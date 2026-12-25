@@ -71,7 +71,9 @@ fn a_duplicate_has_ids_of_its_own() {
     let unchanged = untouched.clips.clone();
     let mut rows = [row(picture, false), row(audio, true), untouched];
     for at in [rat(1, 1), rat(3, 1)] {
-        let splits = division.split_at(&mut rows, at, |r, _| r < 2).unwrap();
+        let splits = division
+            .split_at(&mut rows, |r, _| (r < 2).then_some(at))
+            .unwrap();
         assert_eq!(splits.len(), 2);
     }
     assert!(rows[2].clips.same_snapshot(&unchanged));

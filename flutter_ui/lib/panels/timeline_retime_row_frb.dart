@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 
 import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
@@ -73,7 +74,7 @@ class _RetimeRowState extends State<RetimeRow> {
   }
 
   void _write(BridgeScalar value) =>
-      writeRetimeCurve(widget.layer, value, placement: widget.placement,
+      writeRetimeCurve(widget.layer, widget.scalar.replaceBase(value), placement: widget.placement,
           writeClips: Provider.of<LumitUiState>(context, listen: false).writeClipCurves);
 
   /// A drag starting on a frame with **no key plants one** holding the value
@@ -106,7 +107,7 @@ class _RetimeRowState extends State<RetimeRow> {
       keys: written is BridgeScalar_Keyframed ? written.field0 : null,
     );
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    _preview.request(() => previewRetimeCurve(widget.comp, widget.layer, written,
+    _preview.request(() => previewRetimeCurve(widget.comp, widget.layer, widget.scalar.replaceBase(written),
         placement: widget.placement, frame: ui.playheadFrame.value, scale: ui.viewerScale));
   }
 
@@ -119,7 +120,7 @@ class _RetimeRowState extends State<RetimeRow> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final scalar = widget.scalar;
+    final scalar = widget.scalar.baseCurve;
     final animated = scalar is BridgeScalar_Keyframed;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final playhead = ui.playheadFrame;
@@ -187,8 +188,7 @@ class _RetimeRowState extends State<RetimeRow> {
                   onTap: widget.onLabelTap,
                   child: Row(
                     children: [
-                      Flexible(
-                        child: Text(t.propertyCase(l10n.retime),
+                      propertyLabel(t, null, Text(t.propertyCase(l10n.retime),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.body.copyWith(
@@ -302,7 +302,7 @@ class _RetimeRowState extends State<RetimeRow> {
   /// The map's speed at comp frame [frame], in per cent, or null where it is
   /// playing at 100% or isn't keyed.
   double? _speedAt(int frame) {
-    final scalar = widget.scalar;
+    final scalar = widget.scalar.baseCurve;
     if (scalar is! BridgeScalar_Keyframed) return null;
     final fps = Provider.of<LumitUiState>(context, listen: false).model.fps;
     if (fps <= 0) return null;

@@ -359,6 +359,9 @@ pub fn kept_rows(match_name: &str) -> &'static [&'static str] {
 /// look it hasn't got.
 #[must_use]
 pub fn fresh(name: &str, look: Option<usize>, width: f64, height: f64) -> Option<EffectInstance> {
+    if edge::plugin(name).is_some() {
+        return crate::fx::builtins::instantiate_for_raster(name,width,height);
+    }
     let kind = kind(name)?;
     let mut inst = crate::fx::builtins::instantiate_for_raster(name, width, height)?;
     let Some(chosen) = kind.looks.get(look.unwrap_or(0)) else {
@@ -655,11 +658,7 @@ fn turn(out: &mut EffectInstance) {
             | ("radial_wipe", "start_angle", EffectValue::Float(v))
                 if name == "linear_wipe" || both =>
             {
-                match &mut v.animation {
-                    Animation::Static(a) => *a += 180.0,
-                    Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += 180.0),
-                    Animation::Expression(_) => {}
-                }
+                if let Some(next) = crate::anim::remapped(&v.animation,1.0,180.0) { v.animation = next; }
             }
             ("radial_wipe", "wipe", EffectValue::Choice(c)) if *c < 2 => *c = 1 - *c,
             ("card_wipe", "flip_order", EffectValue::Choice(c)) => *c ^= 1,
@@ -830,7 +829,11 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
 }
 
 fn layer_own<'a>(layer: &'a Layer, clips: [&Clip; 2]) -> std::borrow::Cow<'a, [EffectInstance]> {
-    let worn = |e: &EffectInstance| clips.iter().any(|c| c.effects.iter().any(|x| x.id == e.id));
+    let worn = |e: &EffectInstance| {
+        clips
+            .iter()
+            .any(|c| c.id == e.id || c.effects.iter().any(|x| x.id == e.id))
+    };
     let start = layer.effects.iter().take_while(|e| worn(e)).count();
     let tail = &layer.effects[start..];
     if tail.iter().any(worn) {
@@ -847,14 +850,10 @@ pub fn stack_of<'a>(
     clip: &'a Clip,
 ) -> std::borrow::Cow<'a, [EffectInstance]> {
     use std::borrow::Cow;
-    if clip.effects.is_empty() {
-        return Cow::Borrowed(&[]);
+    let mut stack = clip.render_stack(layer.switches.fx);
+    if stack.is_empty() {
+        return stack;
     }
-    let mut stack = if clip.fx && layer.switches.fx {
-        Cow::Borrowed(clip.effects.as_slice())
-    } else {
-        Cow::Owned(clip.picture_effects(layer.switches.fx).cloned().collect())
-    };
     if !clip.place_start.is_zero() {
         crate::preset::shift_keys(stack.to_mut(), clip.place_start);
     }
@@ -876,11 +875,16 @@ pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
         return crate::grade::groups::worn_at(doc, layer, lt);
     };
-    read_for_picture(doc, layer, super::shown_at(clips, lt))
+    read_for_picture(doc, layer, super::shown_at(clips, lt), lt)
 }
 
-pub fn read_for_picture(doc: &Document, layer: &Layer, picture: Shown<'_>) -> Option<Layer> {
-    let mut worn = crate::grade::groups::worn_for_picture(doc, layer, picture);
+pub fn read_for_picture(
+    doc: &Document,
+    layer: &Layer,
+    picture: Shown<'_>,
+    lt: f64,
+) -> Option<Layer> {
+    let mut worn = crate::grade::groups::worn_for_picture(doc, layer, picture, lt);
     if let Shown::Two {
         outgoing, incoming, ..
     } = picture
@@ -888,6 +892,12 @@ pub fn read_for_picture(doc: &Document, layer: &Layer, picture: Shown<'_>) -> Op
         if drawn_apart(doc, layer, outgoing, incoming) {
             let mut effects = stack_of(doc, layer, outgoing).into_owned();
             effects.extend(stack_of(doc, layer, incoming).into_owned());
+            for clip in [outgoing, incoming] {
+                for mut mask in clip.masks.iter().cloned() {
+                    super::geometry::shift_mask(&mut mask, clip.place_start)?;
+                    worn.get_or_insert_with(|| layer.clone()).masks.push(mask);
+                }
+            }
             if !effects.is_empty() {
                 let read = worn.get_or_insert_with(|| layer.clone());
                 effects.append(&mut read.effects);
@@ -897,3 +907,5 @@ pub fn read_for_picture(doc: &Document, layer: &Layer, picture: Shown<'_>) -> Op
     }
     worn
 }
+
+pub mod edge;

@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 import '../src/rust/api/cut/selection.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
@@ -81,6 +82,7 @@ BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
   return BridgeEffectInstanceInfo(
       id: fx.id,
       name: fx.name,
+      transformCrop: fx.transformCrop,
       customName: fx.customName,
       enabled: fx.enabled,
       audio: fx.audio,
@@ -108,14 +110,20 @@ BridgeRational addCurveTime(BridgeRational a, BridgeRational b,
   return BridgeRational(num: (n ~/ gcd).toInt(), den: (d ~/ gcd).toInt());
 }
 
+BridgeRational clipProgrammeStart(BridgeLayerEntry entry, BridgeClip clip) =>
+    addCurveTime(entry.info.span.startOffset, clip.placeStart);
+
 BridgeScalar clipCurveClock(
     BridgeScalar scalar, BridgeLayerEntry entry, BridgeClip clip,
     {bool local = false}) => shiftCurveClock(
-      scalar, addCurveTime(entry.info.span.startOffset, clip.placeStart),
+      scalar, clipProgrammeStart(entry, clip),
       subtract: local);
 
 BridgeScalar shiftCurveClock(BridgeScalar scalar, BridgeRational origin,
     {bool subtract = false}) {
+  if (scalar is BridgeScalar_Layered) {
+    return scalar.mapStack((v) => shiftCurveClock(v, origin, subtract: subtract));
+  }
   if (scalar is! BridgeScalar_Keyframed &&
       (scalar is! BridgeScalar_Expression || scalar.field2 == null)) {
     return scalar;

@@ -237,7 +237,7 @@ pub(crate) fn part(layer: &Layer, (source, size): Picture, natural: (f32, f32)) 
 /// layer's across the overlap as it is where two footage clips are mixed. A mix
 /// has no name of its own, and each composition inside it keeps the one it was
 /// given.
-fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
+pub(crate) fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
     (
         DrawSource::Nested {
             width: natural.0 as u32,
@@ -320,25 +320,35 @@ fn canvas(
     (outgoing, incoming): (&Clip, &Clip),
     size: (f32, f32),
 ) -> (f32, f32) {
-    if [outgoing, incoming].iter().any(|c| {
-        c.effects
-            .iter()
-            .any(|e| e.enabled && lumit_core::sequence::effect_stack::is_intrinsic(e))
-    }) {
+    if [outgoing, incoming].iter().any(|c| c.placement.is_some()) {
         (comp.width as f32, comp.height as f32)
     } else {
         size
     }
 }
 
+fn clip_coverage(draw: &mut CompLayerDraw, clip: &Clip, lt: f64) {
+    if !clip.masks.is_empty() {
+        let (w, h) = draw.natural_size;
+        draw.mask_cov = Some(crate::build::kept_raster::coverage(
+            &clip.masks,
+            w as u32,
+            h as u32,
+            lt - clip.place_start.to_f64(),
+        ));
+    }
+}
+
 fn place_part(
+    clip: &Clip,
     draw: &mut CompLayerDraw,
     own: &mut Layer,
     comp: &Composition,
     times: (f64, f64),
     context: &Arc<ExpressionContext>,
 ) {
-    if let Some(placement) = clip_placement::take(own, comp, times, context, |_| Default::default())
+    if let Some(placement) =
+        clip_placement::take(clip, own, comp, times, context, |_| Default::default())
     {
         draw.position = draw.anchor;
         draw.scale = (100.0, 100.0);
@@ -362,13 +372,14 @@ fn dissolved(
     over.blend = Blend::Plus;
     if let Some((outgoing, incoming)) = apart {
         for (draw, clip) in [(&mut under, outgoing), (&mut over, incoming)] {
+            clip_coverage(draw, clip, lt);
             let stack = transition::stack_of(doc, layer, clip);
             if stack.is_empty() {
                 continue;
             }
             let mut own = layer.clone();
             (own.effects, own.styles) = (stack.into_owned(), Vec::new());
-            place_part(draw, &mut own, comp, (lt, frame_lt), &context);
+            place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
             run(&own, clip, draw);
         }
     }
@@ -409,7 +420,10 @@ fn wiped(
         swept
     };
     let mut gone = transition::stack_of(doc, layer, outgoing).into_owned();
-    gone.extend(swept(Side::Out, size));
+    let pair = transition::edge::plugin(&effect.effect.match_name).is_some();
+    if !pair {
+        gone.extend(swept(Side::Out, size));
+    }
     let mut come = transition::stack_of(doc, layer, incoming).into_owned();
     let sweep = transition::kind(&effect.effect.match_name).map(|k| k.sweep);
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
@@ -419,9 +433,10 @@ fn wiped(
     let markers = MarkerContext::for_layer(comp, layer);
     let mut run = |draw: &mut CompLayerDraw, stack: Vec<EffectInstance>, clip: &Clip| {
         let mut own = layer.clone();
+        clip_coverage(draw, clip, lt);
         own.effects = stack;
         own.styles.clear();
-        place_part(draw, &mut own, comp, (lt, frame_lt), &context);
+        place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
         prepare(&own, clip, draw);
         let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
             &own.effects,
@@ -440,6 +455,20 @@ fn wiped(
     run(&mut coming, come, incoming);
     let mut going = part(layer, going, natural);
     run(&mut going, gone, outgoing);
+    if pair {
+        return (
+            DrawSource::Transition(Box::new(crate::draw::TransitionDraw {
+                effect: effect.clone(),
+                local,
+                frame: lt / frame_lt.max(1e-9),
+                progress: u,
+                size: (natural.0 as u32, natural.1 as u32),
+                from: going,
+                to: coming,
+            })),
+            natural,
+        );
+    }
     let draws = match transition::share(effect, u) {
         Some(here) => {
             going.opacity *= (1.0 - here) as f32;

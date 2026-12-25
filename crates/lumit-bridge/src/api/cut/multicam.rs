@@ -177,9 +177,9 @@ impl Edit<'_> {
             }
             return Ok(());
         };
-        for (was, later) in self.cut_picked(at, |_, clip| cutting.contains(&clip.id))? {
-            if switching.contains(&was) {
-                let (r, c) = self.find(later)?;
+        for split in self.cut_picked(at, |_, clip| cutting.contains(&clip.id))? {
+            if switching.contains(&split.source) {
+                let (r, c) = self.find(split.right)?;
                 self.rows[r].clips[c].angle = Some(angle);
             }
         }

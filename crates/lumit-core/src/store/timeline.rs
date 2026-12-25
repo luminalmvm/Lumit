@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -41,14 +41,21 @@ impl Change {
     }
 }
 
-fn collect(op: &Op, inverse: &Op, id: Uuid, doc: &Document, changes: &mut Changes) -> Option<()> {
+fn collect(
+    op: &Op,
+    inverse: &Op,
+    id: Uuid,
+    doc: &Document,
+    changes: &mut Changes,
+    artwork: &mut BTreeSet<Uuid>,
+) -> Option<()> {
     use crate::model::LayerKind;
     if let (Op::Batch { ops }, Op::Batch { ops: back }) = (op, inverse) {
         if ops.len() != back.len() {
             return None;
         }
         for (step, undo) in ops.iter().zip(back.iter().rev()) {
-            collect(step, undo, id, doc, changes)?;
+            collect(step, undo, id, doc, changes, artwork)?;
         }
         return Some(());
     }
@@ -71,6 +78,7 @@ fn collect(op: &Op, inverse: &Op, id: Uuid, doc: &Document, changes: &mut Change
                     | Op::SetLayerPuppet { .. }
             )
         {
+            artwork.insert(comp);
             return Some(());
         }
         return None;
@@ -154,7 +162,21 @@ fn latest(journal: &Journal, revision: u64, id: Uuid, doc: &Document) -> Option<
         (&e.inverse, &e.op)
     };
     let mut changes = Changes::new();
-    collect(op, inverse, id, doc, &mut changes)?;
+    let mut artwork = BTreeSet::new();
+    collect(op, inverse, id, doc, &mut changes, &mut artwork)?;
+    if !artwork.is_empty() {
+        for layer in &doc.comp(id)?.layers {
+            if let crate::model::LayerKind::Sequence { clips } = &layer.kind {
+                for (i, clip) in clips.iter().enumerate() {
+                    if artwork
+                        .contains(&clip.adjustment_coverage.unwrap_or_else(|| clip.source.id()))
+                    {
+                        changes.entry(layer.id).or_default().include_clip(i)?;
+                    }
+                }
+            }
+        }
+    }
     Some(changes)
 }
 

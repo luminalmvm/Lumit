@@ -1,3 +1,4 @@
+import 'animation_lane_controls.dart';
 
 import '../state/text_documents.dart';
 import 'package:flutter/services.dart';
@@ -409,18 +410,16 @@ class FoldRow extends StatelessWidget {
     // being in the arena at all is the whole job. The row's own controls sit
     // inside and win their taps ahead of it.
     final rowInset = t.m.timeline.trayInset;
-    final row_ = Listener(
-      // **The whole row takes the press, not just the parts with a widget in
-      // them**. A `Listener` defers to its children by default, and a
-      // property row is mostly empty space — so a click beside the label never
-      // reached this at all, fell through to the outline behind, and *cleared*
-      // the selection instead of making one. Worst on a mask's Path row, which
-      // has no value field and so is almost all empty. A heading keeps
-      // defer-to-child: its own detector owns the click.
-      behavior: picks ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
-      onPointerDown: !picks
+    final child = propertyRowSurface(t,
+      selected: selected,
+      contains: contains,
+      background: theirs?.withValues(alpha: 0.16) ??
+          tint?.withValues(alpha: _clipHeading ? 0.14 : 0.06) ??
+          (_clipHeading ? t.m.wash : null),
+      leftInset: eye == null ? rowInset : 0,
+      onPress: !picks
           ? null
-          : (_) {
+          : () {
               final keys = HardwareKeyboard.instance;
               if (keys.isControlPressed ||
                   keys.isMetaPressed ||
@@ -432,22 +431,6 @@ class FoldRow extends StatelessWidget {
       child: SizedBox(
         height: t.density.laneRow,
         child: Container(
-          // Selected is the full surface; a row that merely *contains* the
-          // selection, the effect heading over a picked parameter, is the
-          // same at half strength, exactly as a layer row marks itself.
-          decoration: BoxDecoration(
-            color: selected
-                ? t.m.fill
-                : contains
-                    ? t.m.wash
-                    : theirs?.withValues(alpha: 0.16) ??
-                        tint?.withValues(alpha: _clipHeading ? 0.14 : 0.06) ??
-                        (_clipHeading ? t.m.wash : null),
-            borderRadius: t.tokens.roomed
-                ? BorderRadius.circular(t.m.rSm)
-                : null,
-          ),
-          margin: EdgeInsets.only(left: eye == null ? rowInset : 0),
           // Someone else's row keeps their bar under this person's own
           // selection too. Painted over the row, so it moves nothing in it.
           foregroundDecoration: theirs == null
@@ -489,13 +472,6 @@ class FoldRow extends StatelessWidget {
         ),
       ),
     );
-    final child = picks
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {},
-            child: row_,
-          )
-        : row_;
     final hint = presentation?.hint;
     return hint == null ? child : LumitTooltip(message: hint, child: child);
   }
@@ -568,7 +544,7 @@ class FoldRow extends StatelessWidget {
           showTransformMenu(context, at, layer, onChanged: onChanged);
     }
     if (path == effectsPath(id)) return (context, at) => _effectsMenu(context, at, layer);
-    if (path == masksPath(id)) return artwork == null ? _masksMenu : null;
+    if (path == masksPath(row.toolClip == null ? id : clipFoldPrefix(row.toolClip!))) return artwork == null ? _masksMenu : null;
     if (_animatorIndexOf(locked ? null : path) case final index?) {
       return (context, at) => _animatorMenu(context, at, index);
     }
@@ -615,7 +591,10 @@ class FoldRow extends StatelessWidget {
   void _masksMenu(BuildContext context, Offset at) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final masks = ui.model.byId(layer.internallayerId)?.info.masks ?? const [];
+    final clip = layer.graphClip;
+    final picture = clip == null ? null : ui.model.placement(clip.toString())?.clip.placementTransform;
+    if (clip != null && picture == null) return;
+    final masks = picture?.masks ?? ui.model.byId(layer.internallayerId)?.info.masks ?? const [];
     showMenuEntriesAt(context, at, [
       MenuEntry(
           l10n.menuAddMask,
@@ -632,8 +611,8 @@ class FoldRow extends StatelessWidget {
                           tool: ToolMode.shapeRectangle,
                           from: (0, 0),
                           to: (
-                            settings.width.toDouble(),
-                            settings.height.toDouble()
+                            picture?.width ?? settings.width.toDouble(),
+                            picture?.height ?? settings.height.toDouble()
                           ),
                         ),
                         closed: true,
@@ -933,6 +912,23 @@ class FoldRow extends StatelessWidget {
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return switch (row) {
+      FoldAnimationRow(:final lane, :final weight, :final scalars, :final expanded) =>
+        AnimationLaneControl(
+          parent: (artwork?.placement.propertyPath(path) ?? path).split('/lane/').first,
+          lane: lane,
+          weight: weight,
+          scalars: artwork == null ? scalars : scalars.map(artwork!.placement.onProgrammeClock).toList(),
+          comp: artwork?.ui.selectedComp ?? comp,
+          onSeek: artwork?.ui.scrubTo ?? onSeek,
+          onChanged: onChanged,
+          select: (_) => onSelectProperty(path),
+          selected: selectedProperties.contains(path),
+          column: valueColumn,
+          expanded: weight ? null : expanded,
+          onToggle: () => onFoldPaths == null
+              ? onToggle(path)
+              : onFoldPaths!([path], !expanded),
+        ),
       // The expression over a keyed row, named beneath it; its lane holds
       // the text.
       FoldExpressionRow() => Padding(
@@ -1933,8 +1929,7 @@ class _FlowRow extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onLabelTap,
               child: Row(children: [
-                Flexible(
-                    child: Text(t.propertyCase(row.kind.label),
+                propertyLabel(t, null, Text(t.propertyCase(row.kind.label),
                         style: t.body.copyWith(
                             color: Color.lerp(
                                 t.textMuted, t.textPrimary, lit)))),
@@ -1975,7 +1970,7 @@ class _FlowRow extends StatelessWidget {
       BridgeScalar_Static(:final field0) => field0,
       // An expression is sampled engine-side too, so it needs no case of its
       // own here — `sampledScalar` is the one place either is evaluated.
-      BridgeScalar_Keyframed() ||
+      BridgeScalar_Layered() || BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
         sampledScalar(rate, timeOfFrame(comp, playheadFrame)),
     };
@@ -2095,8 +2090,7 @@ class _VolumeRowState extends State<_VolumeRow> {
               const SizedBox(width: 4),
               Expanded(
                 child: Row(children: [
-                  Flexible(
-                      child: Text(widget.label ?? t.propertyCase(l10n.volume),
+                  propertyLabel(t, null, Text(widget.label ?? t.propertyCase(l10n.volume),
                           style: t.body.copyWith(color: t.textMuted))),
                   ControlMark(control),
                 ]),

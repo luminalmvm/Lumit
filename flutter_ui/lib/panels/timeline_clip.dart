@@ -1,12 +1,29 @@
 import 'package:flutter/widgets.dart';
 
+import '../src/rust/api/layer.dart' show BridgeClip;
 import '../theme/materials.dart';
 import '../theme/style_sheet.dart' show PartStyle;
 import '../widgets/controls.dart' show ThemeScope;
 
 import 'timeline_extras_frb.dart' show clipEdgeHoverLift, clipEdgeWidth;
 
+class ClipPlacementMotion {
+  final Listenable clock;
+  final (num, num) Function(BridgeClip) span;
+  final int Function() dragShift;
+
+  const ClipPlacementMotion(this.clock, this.span, this.dragShift);
+
+  double offset(BridgeClip clip) => (span(clip).$1 - clip.startFrame).toDouble();
+}
+
+const timelineFontFallback = ['Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji'];
+
 const double clipStripHeight = 14;
+
+double clipKeyHeader(double height, double header) =>
+    header > 0 && header < height ? header : (height - 8).clamp(0.0, clipStripHeight);
+
 const double clipNameSize = 10;
 const double linkedClipMarkWidth = 14;
 const double clipChevronMinWidth = 42;
@@ -15,6 +32,7 @@ bool showClipLink(double width, double height) =>
     width >= 104 && height >= linkedClipMarkWidth;
 
 const double clipCutWidth = 1;
+Color clipWaveInk(Materials m, Color label) => Color.lerp(label, m.ink, 0.78)!;
 Color clipCutInk(Materials m) => m.t.scrim.withValues(alpha: .42);
 
 class TimelineLabels {
@@ -44,7 +62,8 @@ class TimelineLabels {
     if (_cache.length >= 512) _cache.remove(_cache.keys.first)?.dispose();
     return _cache[key] = hit ??
         (TextPainter(
-          text: TextSpan(text: text, style: _style?.copyWith(color: ink)),
+          text: TextSpan(text: text, style: _style?.copyWith(
+              color: ink, fontFamilyFallback: timelineFontFallback)),
           textDirection: _direction,
           maxLines: lines,
           ellipsis: '…',
@@ -75,7 +94,7 @@ class ClipLook {
   Color ink(Color label, bool muted) =>
       muted ? m.t.textDisabled : m.barLabel(label);
 
-  Color wave(Color label) => Color.lerp(label, m.ink, 0.78)!;
+  Color wave(Color label) => clipWaveInk(m, label);
 
   late final Color guide = m.inkAt(0.6);
 

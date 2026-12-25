@@ -26,7 +26,11 @@ List<CutTrackPane> cutTrackPanes(
     {double pictureLeading = 0, ({double video, double audio})? trackHeights}) {
   final end = tops.length - 1;
   if (split <= 0 || split >= end) {
-    return [CutTrackPane(0, end, 0, height, 0, tops.last)];
+    final videoOnly = end > 0 && split == end;
+    return [
+      CutTrackPane(0, end, 0, height, 0, tops.last,
+          fromBottom: videoOnly, leadingPad: videoOnly ? pictureLeading : 0),
+    ];
   }
   final handle = min(8.0, height / 3);
   final free = height - handle;

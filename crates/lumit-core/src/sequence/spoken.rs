@@ -284,6 +284,7 @@ fn footage_words(
     words
         .iter()
         .zip(range)
+        .filter(|(w, _)| w.end.0 > from)
         .map(|(w, index)| Said {
             item,
             index,
@@ -671,7 +672,7 @@ pub fn source_tokens(doc: &Document, item: Uuid, rate: FrameRate, look: &Look) -
             end: w.end.0,
         })
         .collect();
-    let Some(last) = heard.last().map(|h| h.end) else {
+    let Some(last) = heard.iter().map(|h| h.end).max() else {
         return Vec::new();
     };
     let whole = [(Rational::ZERO, last)];

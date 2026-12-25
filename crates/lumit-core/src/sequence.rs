@@ -30,6 +30,7 @@ pub mod clock;
 pub mod edit;
 mod editing;
 pub mod effect_stack;
+pub mod geometry;
 mod freeze_auto;
 pub mod list;
 pub mod nested;
@@ -172,7 +173,7 @@ impl Fade {
 /// One clip on a Sequence layer (docs/03-DATA-MODEL.md §5.3). Times are exact
 /// rationals in seconds; `place_*` are on the layer's timeline, `source_*`
 /// index into the clip's source.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(transparent)]
 pub struct Clip(std::sync::Arc<ClipData>);
 
@@ -246,6 +247,14 @@ pub struct ClipData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Box<geometry::PicturePlacement>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<crate::mask::Mask>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint: Vec<crate::paint::PaintStroke>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub puppet: Option<Box<crate::puppet::PuppetBlock>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph: Option<Box<crate::graph::LayerGraph>>,
     /// The values this clip hands the graphics template it places: what
     /// [`crate::model::Layer::graph_inputs`] is to a Precomp layer. Keyed
@@ -306,6 +315,8 @@ pub struct ClipData {
     pub opacity: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<takes::Take>,
+    #[serde(default, skip_serializing_if = "transition::edge::empty")]
+    pub edges: [Option<Box<EffectInstance>>; 2],
     /// What the overlap at this clip's start draws as, when another clip runs
     /// into it on a picture row ([`transition`]). Unset is the dissolve, and is
     /// left out of the file.
@@ -710,12 +721,12 @@ fn lone_gain(clips: &list::Clips, clip: &Clip, lt: f64) -> f64 {
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
     if since < head && !clips.index().joined(clips, clip, start, true) {
-        gain *= opacity(clip.fade_in.shape, since / head);
+        gain *= transition::edge::gain(clip, false, since / head, clip.fade_in.shape);
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
     if left < tail && !clips.index().joined(clips, clip, end, false) {
-        gain *= opacity(clip.fade_out.shape, left / tail);
+        gain *= transition::edge::gain(clip, true, left / tail, clip.fade_out.shape);
     }
     gain
 }

@@ -195,6 +195,7 @@ struct Edit<'a> {
     rows: Vec<Row>,
     /// Layers of other kinds a ripple has carried, moved in `comp` itself.
     carried: Vec<Uuid>,
+    ripple_keys: sequence::edit::ripple::Ripple,
     /// Ops to run ahead of the rows in the same batch: a composition made
     /// for a clip to play, or a footage layer the razor made a Sequence layer.
     first: Vec<Op>,

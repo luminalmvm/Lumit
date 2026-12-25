@@ -1,4 +1,5 @@
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import '../state/clip_key_times.dart';
 
 class TimelineClipWindow {
   static final _known = Expando<TimelineClipWindow>();
@@ -19,6 +20,7 @@ class TimelineClipWindow {
 
   final List<BridgeClip> clips;
   final List<int> _reach;
+  late final keyed = clips.where((clip) => clip.hasStripKeys).toList(growable: false);
   late final bool hasOverlaps = _overlaps();
   TimelineClipWindow._(this.clips)
       : _reach = List<int>.filled(clips.length, 0) {
@@ -35,6 +37,24 @@ class TimelineClipWindow {
       if (clips[i].startFrame < _reach[i - 1]) return true;
     }
     return false;
+  }
+
+  (double, double) headerInsets(BridgeClip clip, double perFrame,
+      [(num, num) Function(BridgeClip)? span]) {
+    if (!hasOverlaps) return (0, 0);
+    final (first, last) = window(clip.startFrame, clip.startFrame);
+    for (var i = first; i < last; i++) {
+      if (clips[i].id != clip.id) continue;
+      double overlap(int index) {
+        if (index <= 0 || index >= clips.length || clips[index].transition == null) return 0;
+        final a = clips[index - 1], b = clips[index];
+        final end = span?.call(a).$2 ?? a.endFrame;
+        final start = span?.call(b).$1 ?? b.startFrame;
+        return end > start ? (end - start) * perFrame : 0;
+      }
+      return (overlap(i), overlap(i + 1));
+    }
+    return (0, 0);
   }
 
   (int, int) window(int from, int to) {

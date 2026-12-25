@@ -164,7 +164,7 @@ class TimelineProperties {
   void _forgetRoot(String path) {
     _panel._open.remove(path);
     _clipReveals.remove(path);
-    _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+    _panel._revealFolds.removeWhere((p, _) => p == path || isUnderPath(path, p));
     _panel._dropSelectionUnder(path);
   }
 
@@ -229,7 +229,7 @@ class TimelineProperties {
     for (final id in ids) {
       final path = 'c:$id';
       _clipReveals.remove(path);
-      _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+      _panel._revealFolds.removeWhere((p, _) => p == path || isUnderPath(path, p));
       if (filter != RevealFilter.picked || action != null) {
         _panel._dropSelectionUnder(path);
       }
@@ -243,7 +243,9 @@ class TimelineProperties {
       _readArtworkReveals(comp);
       if (action == 'reveal.effects') {
         for (final id in ids) {
-          _panel._revealShut.addAll(_clipReveals['c:$id']!.placementPaths);
+          for (final path in _clipReveals['c:$id']!.placementPaths) {
+            _panel._revealFolds[path] = false;
+          }
         }
       }
     }
@@ -282,7 +284,7 @@ class TimelineProperties {
 
   (CompositionReference?, int?)? _artworkRevealRevision;
 
-  void refreshArtworkReveals() {
+  void refreshArtworkReveals({bool immediate = false}) {
     if (_clipReveals.isEmpty) {
         return;
       }
@@ -290,6 +292,10 @@ class TimelineProperties {
     final comp = revision.$1;
     if (comp == null || revision == _artworkRevealRevision) return;
     _artworkRevealRevision = revision;
+    if (immediate) {
+      _readArtworkReveals(comp);
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_panel.mounted ||
           revision != (_ui.selectedComp, _ui.model.heldRevision) ||
@@ -311,6 +317,9 @@ class TimelineProperties {
       };
     }
     if (native) return const {};
+    if (action == 'reveal.masks' && (clip.placementTransform?.masks.isNotEmpty ?? false)) {
+      return {masksPath(path)};
+    }
     final axis = revealTransformAxis(action);
     final effect = effectPath(path, '${clip.transformEffect ?? clip.id}');
     return switch (axis) {
@@ -501,6 +510,7 @@ class TimelineProperties {
     final rows = layerRows(
         layers: opened,
         open: _panel._open,
+        lanesShut: _panel._folds.lanesShut,
         rowHeight: height,
         hasAudio: _ui.model.media.audioLayers,
       audioOnly: _ui.model.media.audioOnly,
@@ -510,7 +520,7 @@ class TimelineProperties {
         cutLayout: true,
         driven: _driven,
         reveal: _panel._animatedOnly ? everyLayerKeyframed : _panel._revealed,
-        revealShut: _panel._revealShut,
+        revealFolds: _panel._revealFolds,
         namedReveals: _panel._namedReveals,
         revealPicked: _panel._revealPicked,
         compWidth: _panel._revealCompWidth,
@@ -549,27 +559,22 @@ class TimelineProperties {
   List<SnapTarget>? _keyBase;
   Set<SnapTarget> _lastKeys = {};
   Set<SnapTarget> _closedKeys = {};
-  (List<SnapTarget>, (CompositionReference?, int?, int)?, int)? _closedInputs;
+  (List<SnapTarget>, (CompositionReference?, int?, int)?, int, int)? _closedInputs;
   List<SnapTarget> _combinedTargets = const [];
 
   List<SnapTarget> keyTargets(List<SnapTarget> timeline, List<CutTrack> tracks,
       {Iterable<double> masterFrames = const []}) {
     final fps = _ui.model.heldFps;
-    final inputs = (timeline, _revision, _summaries.length);
+    final inputs = (timeline, _revision, _summaries.length, _ui.model.stripRevision);
     if (_closedInputs != inputs) {
       _closedInputs = inputs;
       _closedKeys = {
         for (final track in tracks) ...[
           for (final frame in summary(track.entry).frames)
             SnapTarget(frame, SnapKind.keyframe, layerId: track.id),
-          if (track.mayHaveClipKeys)
-            for (final clip in track.clips)
-              for (final local in track.clipKeyFrames(clip, fps))
-                if (local >= 0 && local <= clip.endFrame - clip.startFrame)
-                  SnapTarget(
-                    local + (track.sound ? clip.startFrame : clip.startExact),
-                    SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString(),
-                  ),
+          for (final clip in track.keyedClips)
+            for (final frame in clip.programmeKeys(fps, sound: track.sound))
+              SnapTarget(frame, SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString()),
         ],
       };
     }
@@ -625,7 +630,7 @@ class TimelineProperties {
           }
         },
         onFoldPaths: (paths, open) {
-          holdHeader?.call(id, path);
+          holdHeader?.call(id, path, reveal: open);
           _panel._foldPaths(paths, open);
         },
         onChanged: _ui.model.refresh,
@@ -683,7 +688,9 @@ class TimelineProperties {
 
   Widget lanes(
       String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets,
-      Listenable motion, double Function(BridgeClip) shift) {
+      ClipPlacementMotion placement) {
+    final motion = placement.clock;
+    final shift = placement.offset;
     final layer = _rows[id]!;
     final rows = layer.drawnRows;
     final tops = _propertyTops[id]!;
@@ -749,23 +756,23 @@ class TimelineProperties {
                             );
                             if (row == null) return;
                             final artwork = layer.artwork[row]?.placement;
-                        if (layer.keysOf(row).isEmpty ||
-                            artwork?.info.switches.locked == true) {
-                            return;
-                          }
-                        final channels = graphChannels(
-                          scope: _ui.propertyScope,
-                            layers: [layer.entry],
-                            selected: [layer.pathOf(row)],
-                            artworkOf: (_) => artwork);
-                        if (plantKeyOnChannels(
+                            if (artwork?.info.switches.locked == true) return;
+                            final path = layer.pathOf(row);
+                            final channels = graphChannels(
+                                scope: _ui.propertyScope,
+                                layers: [layer.entry],
+                                selected: [path],
+                                artworkOf: (_) => artwork);
+                            if (plantKeyOnChannels(
                                 channels: channels,
+                                animateStatic: row is FoldAnimationRow,
                                 frame: magnet
                                     ? axis.frameAt(at.dx).toDouble()
                                     : axis.frameAtExact(at.dx),
                                 fps: _ui.model.fps,
                                 fpsNum: n,
                                 fpsDen: d)) {
+                              _ui.requestSelectProperty(path);
                               _ui.model.refresh();
                             }
                           },
@@ -865,6 +872,7 @@ class TimelineProperties {
         rowId: path,
         band: band,
         keys: layer.keysOf(row),
+        summaryKeys: layer.foldedKeysOf(row),
         axis: axis,
         fps: _ui.model.fps,
         fpsNum: n,

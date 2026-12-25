@@ -1,10 +1,18 @@
+import 'package:lumit_flutter/src/rust/api/presets.dart';
+import 'package:lumit_flutter/panels/preset_actions.dart';
+import 'package:lumit_flutter/panels/preset_library.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/animation_lane_controls.dart';
+import 'package:lumit_flutter/panels/animation_lanes.dart';
+import 'package:lumit_flutter/panels/viewer_animation.dart';
+import 'package:lumit_flutter/shell/menu_animation_frb.dart' show setKeyframeRow, toggleTransformKeys;
 import 'package:lumit_flutter/panels/artwork_target.dart' show selectedViewerClip;
 import 'package:lumit_flutter/panels/clip_artwork_controls.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
@@ -16,10 +24,11 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/properties_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_insert.dart';
 import 'package:lumit_flutter/panels/text_animation_presets.dart';
-import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer;
+import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer, scaleForGizmoHandle;
 import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart' show shapeMask;
 import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
@@ -31,9 +40,11 @@ import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer/clip_transform.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
     show
         BridgeBrushShape,
+        BridgeMask,
         BridgeLayerSwitch,
         BridgePaintMode,
         BridgePuppet,
@@ -43,6 +54,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart'
         BridgeStroke,
         BridgeStrokePoint,
         BridgeTransformProp,
+        LayerReference,
         BridgeVertex;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
@@ -50,7 +62,9 @@ import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix, puppetPinCopy;
+import 'package:lumit_flutter/state/clip_key_times.dart';
+import 'package:lumit_flutter/state/property_changes.dart' show PropertyChanges;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
@@ -74,6 +88,160 @@ BridgeGraphicPlacement _place(CompositionReference comp, BridgeArtwork artwork,
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initEngineForTests);
+
+  testWidgets('a layered preset moves all curves together and undoes as one edit', (tester) async {
+    final session=freshProject();
+    final ui=session.uiState;
+    final project=session.state.project!;
+    final comp=project.newComposition(name:'Animation');
+    ui.setSelectedComp(comp);
+    final first=comp.addSequenceLayer();
+    final second=comp.addSequenceLayer();
+    ui.model.refresh();
+    ui.setSelection([first,second]);
+    BridgeKeyframe key(int frame,double value)=>BridgeKeyframe(
+      time:comp.timeOfFrame(frame:frame),value:value,
+      interpIn:const BridgeSideInterp.linear(),interpOut:const BridgeSideInterp.linear());
+    final lane=BridgeAnimationLane(id:UuidValue.fromString(const Uuid().v4()),name:'',enabled:true,
+      blend:BridgeLaneBlend.additive,value:BridgeScalar.keyframed([key(20,10),key(30,20)]),weight:const BridgeScalar.static_(100));
+    final encoded=await tester.runAsync(()=>encodePresetValues(values:[
+      BridgeScalar.layered(BridgeScalar.keyframed([key(10,100),key(30,150)]),[lane]),
+    ]));
+    final item=LibraryPreset('Scale','test',PresetKind.animation,data:{
+      'values':encoded,'rows':[{'prop':'scaleX','row':'transform/scaleX'}],
+    });
+    final applied=await tester.runAsync(()=>applyLibraryPreset(session.state,ui,item,frame:40));
+    expect(applied,isTrue);
+    for(final layer in [first,second]){
+      final scale=layer.getTransform().scaleX;
+      expect(scale.lanes.length,1);
+      expect(sampleScalar(scalar:scale,time:comp.timeOfFrame(frame:50)),closeTo(135,.001));
+    }
+    project.undo();
+    expect(first.getTransform().scaleX.lanes,isEmpty);
+    expect(second.getTransform().scaleX.lanes,isEmpty);
+    final placed=comp.cutInsertSolid(
+        definition:const BridgeSolidDef(name:'Clip',width:320,height:180,
+          colour:BridgeColourRgba(r:1,g:0,b:0,a:1)),
+        target:second.internallayerId,startFrame:20,endFrame:90);
+    first.setTransforms(props:const [BridgeTransformProp.scaleX],
+      values:[BridgeScalar.keyframed([key(5,100),key(25,150)])]);
+    final saved=first.savePresetParts(name:'Zoom',effects:const [],transformKeys:true,textAnimators:false);
+    final owner=second.forGraph(placed.clip);
+    owner.pasteEffects(text:saved,atFrame:40);
+    final scale=second.getClips().single.placementTransform!.transform.scaleX;
+    expect(sampleScalar(scalar:scale,time:comp.timeOfFrame(frame:50)),closeTo(125,.001));
+    expect(second.getTransform().scaleX,isA<BridgeScalar_Static>());
+    final again=owner.savePresetParts(name:'Again',effects:const [],transformKeys:true,textAnimators:false);
+    second.pasteEffects(text:again,atFrame:15);
+    expect(sampleScalar(scalar:second.getTransform().scaleX,time:comp.timeOfFrame(frame:25)),closeTo(125,.001));
+    ui.model.refresh();
+    final blur=await tester.runAsync(()=>encodePresetValues(values:[
+      BridgeScalar.keyframed([key(0,0),key(10,20)]),
+    ]));
+    final curve=LibraryPreset('Blur','blur',PresetKind.animation,data:{
+      'values':blur,'rows':[{'effect':'blur','slot':0,'param':'radius','axis':-1,'row':'radius'}],
+    });
+    final added=await tester.runAsync(()=>applyLibraryPreset(session.state,ui,curve,
+        target:owner.graphTarget,frame:35));
+    expect(added,isTrue);
+    final effect=owner.graphTarget.appliedInstances().single;
+    final radius=(effect.getValue(id:'radius') as BridgeEffectValue_Float).field0;
+    expect(sampleScalar(scalar:radius,time:comp.timeOfFrame(frame:40)),closeTo(10,.001));
+    project.undo();
+    expect(owner.graphTarget.appliedInstances(),isEmpty);
+  });
+
+  testWidgets('overlapping animation lanes survive graph edits and undo',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Lanes');
+    ui.setSelectedComp(comp);
+    final layer = comp.addSequenceLayer();
+    ui.model.refresh();
+    final path = '${layer.internallayerId}/transform/scaleX';
+    BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+        time: comp.timeOfFrame(frame: frame), value: value,
+        interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear());
+    BridgeAnimationLane lane(BridgeLaneBlend mode, double value) =>
+        BridgeAnimationLane(id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
+            blend: mode, value: BridgeScalar.static_(value),
+            weight: const BridgeScalar.static_(100));
+    final add = lane(BridgeLaneBlend.additive, 20);
+    final factor = lane(BridgeLaneBlend.multiply, 150);
+    final replace = lane(BridgeLaneBlend.override, 80).change(
+        weight: BridgeScalar.keyframed([key(30, 0), key(40, 50), key(50, 0)]));
+    expect(commitChannelEdits({currentGraphChannels(ui,[path]).first:
+        BridgeScalar.keyframed([key(15,100), key(60,145)])}),isTrue);
+    ui.model.refresh();
+    expect(changeLanes(ui,path,(lanes,_)=>lanes.addAll([add,factor,replace])),isTrue);
+    ui.model.refresh();
+    double at(int frame) => sampleScalar(scalar: layer.getTransform().scaleX,
+        time: comp.timeOfFrame(frame:frame));
+    expect(at(30),closeTo(202.5,0.001));
+    expect(at(40),closeTo(148.75,0.001));
+    expect(at(50),closeTo(232.5,0.001));
+    final scale = layer.getTransform().scaleX;
+    ui.animationTargets.focus(lanePath(path, factor, false));
+    final result = viewerValue(ui, '${layer.internallayerId}', scale, 160, comp, 40);
+    expect(result.baseCurve, scale.baseCurve);
+    expect(result.lanes.first, add);
+    expect(result.lanes.last, replace);
+    expect(sampleScalar(scalar: result, time: comp.timeOfFrame(frame: 40)), closeTo(160, 0.001));
+    ui.animationTargets.focus(lanePath(path, replace, false));
+    expect(viewerValue(ui, '${layer.internallayerId}', scale, 160, comp, 30), scale);
+    final child = currentGraphChannels(ui,[lanePath(path,add,false)]).first;
+    expect(commitChannelEdits({child:BridgeScalar.keyframed([key(30,0),key(80,50)])}),isTrue);
+    ui.model.refresh();
+    expect(at(50),closeTo(232.5,0.001));
+    expect(at(80),closeTo(292.5,0.001));
+    final weight=currentGraphChannels(ui,[lanePath(path,factor,true)]).single;
+    expect(commitChannelEdits({weight:const BridgeScalar.static_(0)}),isTrue);
+    expect(at(80),closeTo(195,0.001));
+    project.undo();
+    expect(at(80),closeTo(292.5,0.001));
+    expect(layer.getTransform().scaleX.lanes.length,3);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    ui.selectedLayer.value = layer;
+    ui.activePane.value = Panel.timeline.pane();
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(child: const TimelinePanelFrb(),
+        state: session.state, uiState: ui));
+    await tester.pumpAndSettle();
+    Future<void> reveal() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+    }
+    Set<String> visibleLanes() => {
+      for (final row in tester.widgetList<AnimationLaneControl>(find.byType(AnimationLaneControl)))
+        lanePath(row.parent, row.lane, row.weight),
+    };
+    final stack = {
+      for (final l in [add, factor, replace]) lanePath(path, l, false),
+      lanePath(path, replace, true),
+    };
+    await reveal();
+    expect(visibleLanes(), stack);
+    final group = find.byKey(ValueKey('tl-twirl-$path/lane'));
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    final folded = tester.widget<KeyLane>(find.byKey(ValueKey('tl-keys-$path')));
+    expect(summaryFrames(folded.keys, folded.fps), [15, 60]);
+    expect(summaryFrames(folded.summaryKeys, folded.fps), [30, 40, 50, 80]);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await reveal();
+    expect(visibleLanes(), stack);
+    await reveal();
+    expect(visibleLanes(), isEmpty);
+    await tester.pumpWidget(hostPanel(child: const EffectControlsPanelFrb(),
+        state:session.state,uiState:ui));
+    ui.selectedLayer.value = layer;
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+  });
 
   testWidgets(
       'a clip graph edits its placement with the programme in the Viewer',
@@ -443,6 +611,238 @@ void main() {
         contains('Picture below'));
   });
 
+  testWidgets('a mask stays on its clip and a saved transform respects a different raster', (tester) async {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final track = comp.addSequenceLayer();
+    final first = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'A', width: 1080, height: 1920,
+            colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1)),
+        target: track.internallayerId, startFrame: 0, endFrame: 20);
+    final second = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'B', width: 414, height: 468,
+            colour: BridgeColourRgba(r: 0, g: 1, b: 0, a: 1)),
+        target: track.internallayerId, startFrame: 20, endFrame: 50);
+    BridgePlacementTransform picture() => track.getClips().first.placementTransform!;
+    final canvas = comp.getSize();
+    final x = canvas.width / 1080;
+    final y = canvas.height / 1920;
+    expect(picture().sizing, BridgePictureSizing.original);
+    expect(picture().centre, (canvas.width / 2, canvas.height / 2));
+    final layerTransform = track.getTransform();
+    track.setTransforms(clip: first.clip, props: const [BridgeTransformProp.scaleX],
+        values: const [BridgeScalar.static_(115)]);
+    final creative = picture().transform;
+    for (final (mode, factors) in [
+      (BridgePictureSizing.fit, (y, y)),
+      (BridgePictureSizing.fill, (x, x)),
+      (BridgePictureSizing.stretch, (x, y)),
+    ]) {
+      track.setClipSizing(clip: first.clip, sizing: mode);
+      expect(picture().factors, factors);
+      expect(picture().transform.scaleX, creative.scaleX);
+      expect(picture().transform.anchorX, const BridgeScalar.static_(540));
+      expect(track.getTransform(), layerTransform);
+      expect(track.getClips().last.placementTransform!.sizing, BridgePictureSizing.original);
+    }
+    project.undo();
+    expect(picture().sizing, BridgePictureSizing.fill);
+    project.redo();
+    expect(picture().sizing, BridgePictureSizing.stretch);
+    final target = track.forGraph(first.clip);
+    target.addMask(mask: shapeMask(name: 'A', closed: true, vertices: [
+      for (final (x, y) in [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0)])
+        BridgeVertex(x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+    ]));
+    expect(target.getMasks(), hasLength(1));
+    expect(track.getMasks(), isEmpty);
+    final adjacent = track.forGraph(second.clip);
+    final mask = target.getMasks().single;
+    expect(PropertyChanges.run(track, (change) {
+      change.bind(target).setMask(mask: maskWith(mask, vertices: [
+        const BridgeVertex(x: 18, y: 25, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+        ...mask.vertices.skip(1),
+      ]), at: comp.timeOfFrame(frame: 4));
+      return true;
+    }), isTrue);
+    expect(picture().masks.single.vertices.first.x, 18);
+    expect(track.getMasks(), isEmpty);
+    expect(adjacent.getMasks(), isEmpty);
+    project.undo();
+    expect(target.getMasks().single.vertices.first.x, 0);
+    project.undo();
+    expect(target.getMasks(), isEmpty);
+    final ui = session.uiState;
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.selectTimelineClip(track, second.clip);
+    ui.scrubTo(24);
+    adjacent.addMask(mask: shapeMask(name: 'B', closed: true, vertices: [
+      for (final (x, y) in [(100.0, 100.0), (325.0, 100.0), (325.0, 340.0)])
+        BridgeVertex(x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+    ]));
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const ViewerPanelFrb()));
+    await tester.pumpAndSettle();
+    final view = find.byType(ViewerGizmoLayer);
+    final box = tester.widget<ViewerGizmoLayer>(view).boxes.singleWhere((b) => b.clipId == second.clip);
+    final drag = await tester.startGesture(
+      tester.getTopLeft(view) + box.map.toScreen(100, 100),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var tick = 0; tick < 6; tick++) {
+      await drag.moveBy(const Offset(5, 3));
+      await tester.pump();
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(adjacent.getMasks().single.vertices.first.x, greaterThan(100));
+    expect(target.getMasks(), isEmpty);
+    expect(track.getMasks(), isEmpty);
+    project.undo();
+    expect(adjacent.getMasks().single.vertices.first.x, 100);
+    project.undo();
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final pin = BridgePuppetPin(
+      id: const Uuid().v4obj(), name: 'Pin', kind: BridgePuppetPinKind.position,
+      x: const BridgeScalar.static_(100), y: const BridgeScalar.static_(150),
+      rotation: const BridgeScalar.static_(0), scale: const BridgeScalar.static_(100),
+      amount: const BridgeScalar.static_(0), extent: 50);
+    final reference = comp.timeOfFrame(frame: 24);
+    adjacent.setPuppet(puppet: BridgePuppet(
+        referenceTime: reference, density: 24, expansion: 3, pins: [pin]));
+    expect(PropertyChanges.run(track, (change) {
+      change.bind(adjacent).setPuppetPin(pin: puppetPinCopy(pin, x: const BridgeScalar.static_(120)));
+      return true;
+    }), isTrue);
+    final puppet = track.getClips().last.placementTransform!.puppet!;
+    expect(puppet.referenceTime, reference);
+    expect(puppet.pins.single.x, const BridgeScalar.static_(120));
+    expect(picture().puppet, isNull);
+    expect(track.getPuppet(), isNull);
+    adjacent.deletePuppetPin(id: pin.id);
+    expect(adjacent.getPuppet(), isNull);
+    expect(track.getClips().last.placementTransform?.puppet, isNull);
+    project.undo();
+    expect(adjacent.getPuppet()!.pins.single.x, const BridgeScalar.static_(120));
+    project.redo();
+    expect(adjacent.getPuppet(), isNull);
+    project.undo();
+    project.undo();
+    expect(adjacent.getPuppet()!.pins.single.x, pin.x);
+    project.undo();
+    expect(adjacent.getPuppet(), isNull);
+    track.addClipEffect(clip: first.clip, name: 'transform');
+    final effect = track.getClipEffects(clip: first.clip, onCompClock: false).last;
+    final preset = target.savePreset(name: 'Scale', only: effect.id());
+    track.loadPreset(text: preset, clip: second.clip);
+    final applied = track.getClipEffects(clip: second.clip, onCompClock: false).last;
+    expect(applied.getValue(id: 'anchor_x'), const BridgeEffectValue.float(BridgeScalar.static_(207)));
+    expect(applied.getValue(id: 'position_y'), const BridgeEffectValue.float(BridgeScalar.static_(234)));
+  });
+
+  test('portrait sizing and masks use their own pixels at both preview scales', () async {
+    final project = LumitBridgeState.newProject();
+    try {
+      final comp = project.newComposition(name: 'Programme');
+      final row = comp.addSequenceLayer();
+      final item = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'Portrait', width: 1080, height: 1920,
+          colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1)),
+        target: row.internallayerId, startFrame: 0, endFrame: 60);
+      final canvas = comp.getSize();
+      final flat = row.forGraph(item.clip);
+      BridgeMask rect(double w, double h) => shapeMask(name: 'Area', closed: true, vertices: [
+        for (final (x, y) in [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)])
+          BridgeVertex(x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+      ]);
+      Future<void> check(List<bool> expected) async {
+        for (final edge in [512, 256]) {
+          final image = await comp.thumbnail(frame: 10, maxEdge: edge);
+          expect(image, isNotNull);
+          bool red(double x, double y) {
+            final i = ((y * image!.height).floor() * image.width + (x * image.width).floor()) * 4;
+            return image.rgba[i] > 128 && image.rgba[i+3] > 128;
+          }
+          expect([red(.2,.25), red(.4,.25), red(.6,.25), red(.4,.75)], expected);
+        }
+      }
+      row.setClipSizing(clip: item.clip, sizing: BridgePictureSizing.fit);
+      await check([false,true,true,true]);
+      row.setClipSizing(clip: item.clip, sizing: BridgePictureSizing.fill);
+      await check([true,true,true,true]);
+      project.undo();
+      flat.addMask(mask: rect(540, 1920));
+      await check([false,true,false,true]);
+      row.addMask(mask: rect(canvas.width.toDouble(),canvas.height/2));
+      await check([false,true,false,false]);
+    } finally {
+      project.close();
+    }
+  });
+
+  test('a sized picture keeps its placement and its own effect across a cut and reopening', () async {
+    final project = LumitBridgeState.newProject();
+    final directory = await Directory.systemTemp.createTemp('lumit-placement');
+    try {
+      final comp = project.newComposition(name: 'Programme');
+      final row = comp.addSequenceLayer();
+      final item = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'Portrait', width: 1080, height: 1920,
+          colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1)),
+        target: row.internallayerId, startFrame: 0, endFrame: 60);
+      row.setClipSizing(clip: item.clip, sizing: BridgePictureSizing.fit);
+      row.setTransforms(clip: item.clip, props: const [BridgeTransformProp.scaleX],
+          values: const [BridgeScalar.static_(123)]);
+      final rotation=BridgeScalar.layered(const BridgeScalar.static_(10),[
+        BridgeAnimationLane(id:UuidValue.fromString(const Uuid().v4()),name:'Spin',
+          enabled:true,blend:BridgeLaneBlend.additive,
+          weight:BridgeScalar.keyframed([
+            for(final frame in [12,20,30,51]) BridgeKeyframe(time:comp.timeOfFrame(frame:frame),
+              value:frame==12 || frame==51 ? 0 : 50,interpIn:const BridgeSideInterp.linear(),
+              interpOut:const BridgeSideInterp.linear())
+          ]),value:BridgeScalar.keyframed([
+            for(final frame in [10,40]) BridgeKeyframe(time:comp.timeOfFrame(frame:frame),
+              value:frame.toDouble(),interpIn:const BridgeSideInterp.linear(),
+              interpOut:const BridgeSideInterp.linear())
+          ]))
+      ]);
+      row.setTransforms(clip:item.clip,props:const [BridgeTransformProp.rotation],values:[rotation]);
+      row.addClipEffect(clip: item.clip, name: 'transform');
+      expect(comp.cutRazor(layers: [row], atFrame: 25, linked: false), BridgeCutResult.done);
+      final times={for(final f in [12,20,30,51]) f:comp.timeOfFrame(frame:f)};
+      final path = '${directory.path}/Picture.lum';
+      await project.save(path: path);
+      final reopened = (await LumitBridgeState.openProject(path: path) as BridgeOpened_Opened).project;
+      try {
+        final saved = LayerReference(internalprojectId: reopened.internalid,
+          internalcompId: comp.internalid, internallayerId: row.internallayerId);
+        final clips = saved.getClips();
+        expect(clips, hasLength(2));
+        for (final part in clips) {
+          expect(part.placementTransform!.sizing, BridgePictureSizing.fit);
+          expect(part.placementTransform!.transform.scaleX, const BridgeScalar.static_(123));
+          final curve=part.placementTransform!.transform.rotation;
+          expect(curve.lanes.single.name,'Spin');
+          for(final MapEntry(key:frame,value:t) in times.entries){
+            if(frame<part.startFrame || frame>=part.endFrame)continue;
+            expect(sampleScalar(scalar:curve,time:t),closeTo(sampleScalar(scalar:rotation,time:t),0.0001));
+          }
+          expect(part.transformEffect, part.id);
+          expect(part.effects.where((fx) => fx.id != part.id).single.name, 'transform');
+        }
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      project.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
   testWidgets('a generated solid occupies a gap on the selected Video track', (tester) async {
     final session = freshProject();
     final project = session.state.project!;
@@ -616,6 +1016,8 @@ void main() {
     final box = gizmo.boxes.singleWhere((box) => box.placement != null);
     expect(box.layer, comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id));
     expect(box.scalable, isTrue);
+    ui.focusPictureProperty(box.transformProperty);
+    await tester.pumpAndSettle();
     final oldLayer = box.layer.getTransform();
     final oldTrack = picked.layer.getTransform();
     await tester.dragFrom(
@@ -767,6 +1169,8 @@ void main() {
         internalid: edited.internalcompId);
     final keys = edited.getText()!.keys!.index as BridgeScalar_Keyframed;
     expect(keys.field0.single.time, clock.timeOfFrame(frame: 36));
+    expect(ui.model.placement(right.toString())!.clip.programmeKeys(ui.model.fps)
+        .map((frame) => frame.round()), [48]);
     expect(title.content.getText()!.keys, isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(hostPanel(
@@ -823,6 +1227,91 @@ void main() {
     final original = leftLayer.getTransform().scaleX as BridgeScalar_Keyframed;
     expect(original.field0.single.time, clock.timeOfFrame(frame: 8));
 
+    final addLane = find.byKey(ValueKey('animation-menu-$property-add'));
+    await tester.ensureVisible(addLane);
+    await tester.tap(addLane);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Additive').last);
+    await tester.pumpAndSettle();
+    final offset = leftLayer.getTransform().scaleX.lanes.single;
+    final lane = lanePath(property,offset,false);
+    final watch = find.byKey(ValueKey('kf-stopwatch-$lane'));
+    expect(ui.selectedProperties.value, [lane]);
+    expect(ui.animationTargets[property], offset.id.toString());
+    await tester.ensureVisible(watch);
+    await tester.tap(watch);
+    await tester.pumpAndSettle();
+    final layered = leftLayer.getTransform().scaleX;
+    expect(layered.baseCurve,original);
+    expect((layered.lanes.single.value as BridgeScalar_Keyframed).field0.single.time,
+        clock.timeOfFrame(frame:8));
+    ui.activePane.value = Panel.cutTimeline.pane();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    final group = find.byKey(ValueKey('tl-twirl-$property/lane'));
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(watch, findsNothing);
+    expect(ui.animationTargets[property], offset.id.toString());
+    Iterable<int> stripKeys() => ui.model.placement(left.toString())!.clip
+        .programmeKeys(ui.model.fps).map((frame) => frame.round());
+    ui.scrubTo(29);
+    for (final toggle in [
+      () => setKeyframeRow(session.state, ui).press(),
+      () => toggleTransformKeys(session.state, ui, 'scale'),
+    ]) {
+      expect(toggle(), isTrue);
+      await tester.pumpAndSettle();
+      final changed = leftLayer.getTransform().scaleX;
+      expect(changed.baseCurve, original);
+      final keys = (changed.lanes.single.value as BridgeScalar_Keyframed).field0;
+      expect(keys.last.time, clock.timeOfFrame(frame: 17));
+      expect(stripKeys(), contains(29));
+      project.undo();
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(leftLayer.getTransform().scaleX, layered);
+      expect(stripKeys(), isNot(contains(29)));
+    }
+    ui.scrubTo(20);
+    await tester.tap(addLane);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Multiply').last);
+    await tester.pumpAndSettle();
+    final fresh = leftLayer.getTransform().scaleX.lanes.last;
+    final valuePath = lanePath(property, fresh, false);
+    await tester.tap(find.byKey(ValueKey('tl-twirl-$valuePath')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('kf-stopwatch-${lanePath(property, fresh, true)}')));
+    await tester.pumpAndSettle();
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimationLaneControl), findsNothing);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(watch, findsOneWidget);
+    expect(find.byKey(ValueKey('kf-stopwatch-${lanePath(property, fresh, true)}')), findsOneWidget);
+    final weightKeys = leftLayer.getTransform().scaleX.lanes.last.weight as BridgeScalar_Keyframed;
+    expect(weightKeys.field0.single.time, clock.timeOfFrame(frame: 8));
+    project.undo();
+    project.undo();
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    expect(leftLayer.getTransform().scaleX, layered);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    ui.requestRevealInGraph(lane);
+    await tester.pumpAndSettle();
+    final added = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels.singleWhere((c)=>c.path==lane);
+    expect(added.keys.single.time,comp.timeOfFrame(frame:20));
+    project.undo();
+    project.undo();
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    expect(leftLayer.getTransform().scaleX, original);
+
     ui.requestRevealInGraph(property);
     await tester.pumpAndSettle();
     final channel = tester
@@ -851,6 +1340,7 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    ui.activePane.value = Panel.timeline.pane();
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const TimelinePanelFrb()));
     await tester.pumpAndSettle();
@@ -1137,6 +1627,168 @@ void main() {
     expect(ui.folds.timelineOpen, folds);
   });
 
+  test('cropping a rotated layer preserves its placement and respects a custom pivot', () {
+    final project = LumitBridgeState.newProject();
+    try {
+      final comp = project.newComposition(name: 'Programme');
+      final layer = comp.addSolidLayer();
+      layer.setTransforms(
+          props: const [BridgeTransformProp.rotation, BridgeTransformProp.scaleX],
+          values: const [BridgeScalar.static_(90), BridgeScalar.static_(150)]);
+      double read(BridgeScalar s) => (s as BridgeScalar_Static).field0;
+      final before = layer.getInfo().transform;
+      void crop() {
+        final effect = layer.stageTransformCrop();
+        effect.setValue(id: 'left', value: const BridgeEffectValue.float(BridgeScalar.static_(40)));
+        layer.adoptTransformCrop(crop: effect);
+      }
+      crop();
+      final after = layer.getInfo().transform;
+      final delta = read(before.anchorX) * 0.4;
+      expect(delta, greaterThan(0));
+      expect(read(after.anchorX), closeTo(read(before.anchorX) + delta, 1e-6));
+      expect(read(after.positionX), closeTo(read(before.positionX), 1e-6));
+      expect(read(after.positionY), closeTo(read(before.positionY) + delta * 1.5, 1e-6));
+      project.undo();
+      expect(layer.getInfo().transform.positionY, before.positionY);
+      expect(layer.getEffects(), isEmpty);
+      layer.setTransforms(props: const [BridgeTransformProp.anchorX],
+          values: const [BridgeScalar.static_(11)]);
+      crop();
+      expect(read(layer.getInfo().transform.anchorX), 11);
+      expect(layer.getInfo().transform.positionY, before.positionY);
+    } finally {
+      project.close();
+    }
+  });
+
+  testWidgets('Transform crops stay with their picture and never replace a separate Crop',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState, project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final layer = comp.addSequenceLayer();
+    final solid = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'Picture', width: 800, height: 600,
+            colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1)),
+        target: layer.internallayerId, startFrame: 0, endFrame: 60);
+    layer.addClipEffect(clip: solid.clip, name: 'crop');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.model.refresh();
+    ui.selectTimelineClip(layer, solid.clip);
+    final EffectTarget target = (layer: layer, clip: solid.clip);
+    final history = project.historyEntries().length;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(state: session.state, uiState: ui,
+        size: const Size(1400, 900), shape: ThemeShape.lantern,
+        child: const Row(children: [
+          Expanded(child: EffectControlsPanelFrb()),
+          Expanded(child: ViewerPanelFrb()),
+        ])));
+    await tester.pumpAndSettle();
+    final crop = find.byKey(const ValueKey('transform-crop'));
+    await tester.ensureVisible(crop);
+    await tester.pumpAndSettle();
+    await tester.tap(crop);
+    await tester.pumpAndSettle();
+    expect(ui.selectedProperties.value, contains(target.cropPath));
+    expect(project.historyEntries().length, history);
+    final grip = find.byKey(ValueKey('viewer-crop-${target.emptyCrop.id}-left'));
+    await settleFrb(tester, until: () => grip.evaluate().isNotEmpty);
+    final viewer = find.byType(ViewerGizmoLayer);
+    final before = tester.widget<ViewerGizmoLayer>(viewer).boxes.singleWhere((b) => b.clipId == solid.clip);
+    final drag = await tester.startGesture(tester.getCenter(grip), kind: PointerDeviceKind.mouse);
+    for (var tick = 0; tick < 6; tick++) {
+      await drag.moveBy(const Offset(6, 0));
+      await tester.pump();
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    final stack = target.instances().where((fx) => fx.getInfo().name == 'crop').toList();
+    expect(stack, hasLength(2));
+    expect(stack.first.getInfo().transformCrop, isTrue);
+    expect(stack.last.getInfo().transformCrop, isFalse);
+    expect(stack.last.getValue(id: 'left'), const BridgeEffectValue.float(BridgeScalar.static_(0)));
+    final after = tester.widget<ViewerGizmoLayer>(viewer).boxes.singleWhere((b) => b.clipId == solid.clip);
+    final left = ((stack.first.getValue(id: 'left') as BridgeEffectValue_Float).field0 as BridgeScalar_Static).field0;
+    expect(left, greaterThan(0));
+    expect(after.frameRect.left, closeTo(800 * left / 100, 1e-5));
+    expect(after.map.ax, closeTo(after.frameRect.center.dx, 1e-5));
+    expect((after.corners[1] - before.corners[1]).distance, lessThan(0.001));
+    expect(after.contains(before.corners[0]), isFalse);
+    final edge = after.handleAt(GizmoHandle.left);
+    final scaled = scaleForGizmoHandle(box: after, handle: GizmoHandle.left,
+        pointer: edge, uniform: false);
+    expect(scaled.$1, closeTo(after.map.sx * 100, 1e-5));
+    expect(layer.getEffects(), isEmpty);
+    expect(project.historyEntries().length, history + 1);
+    project.undo();
+    expect(target.instances().where((fx) => fx.getInfo().transformCrop), isEmpty);
+  });
+
+  testWidgets('a Transform effect handle edits only the chosen stack and undoes once',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState, project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final layer = comp.addSequenceLayer();
+    final solid = comp.cutInsertSolid(
+        definition: const BridgeSolidDef(name: 'Picture', width: 800, height: 600,
+            colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1)),
+        target: layer.internallayerId, startFrame: 0, endFrame: 60);
+    layer.addClipEffect(clip: solid.clip, name: 'transform');
+    layer.addEffect(name: 'transform');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.model.refresh();
+    final original = layer.getTransform();
+    final picture = layer.getClips().single.placementTransform!.transform;
+    for (final clip in [solid.clip, null]) {
+      final EffectTarget target = (layer: layer, clip: clip);
+      if (clip == null) {
+        ui.clearTimelineClips();
+        ui.setSelection([layer]);
+      } else {
+        ui.selectTimelineClip(layer, clip);
+      }
+      BridgeEffectInstance selected() => target.instances().singleWhere(
+          (fx) => fx.id() != clip && fx.getInfo().name == 'transform');
+      final effect = selected().id();
+      final path = '${target.path}/effects/$effect/scale_x';
+      final multiply = BridgeAnimationLane(
+          id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
+          blend: BridgeLaneBlend.multiply, value: const BridgeScalar.static_(100),
+          weight: const BridgeScalar.static_(100));
+      expect(changeLanes(ui, path, (lanes, _) => lanes.add(multiply)), isTrue);
+      ui.model.refresh();
+      ui.animationTargets.focus(lanePath(path, multiply, false));
+      ui.setEffectSelection(layer, [effect], clip: clip);
+      await tester.pumpWidget(hostPanel(
+          state: session.state, uiState: ui,
+          shape: clip == null ? ThemeShape.studio : ThemeShape.lantern,
+          child: const ViewerPanelFrb()));
+      await tester.pumpAndSettle();
+      final viewer = find.byType(ViewerGizmoLayer);
+      final box = tester.widget<ViewerGizmoLayer>(viewer).boxes.singleWhere((b) => b.id == layer.internallayerId);
+      expect(box.transformEffect, effect);
+      final before = selected().getValue(id: 'scale_x');
+      final corner = tester.getTopLeft(viewer) + box.handleAt(GizmoHandle.bottomRight);
+      await tester.dragFrom(corner - const Offset(2, 2), const Offset(-45, -32));
+      await tester.pumpAndSettle();
+      final after = selected().getValue(id: 'scale_x') as BridgeEffectValue_Float;
+      expect(after.field0.baseCurve, (before as BridgeEffectValue_Float).field0.baseCurve);
+      expect(after.field0.lanes.single.value, isNot(multiply.value));
+      expect(layer.getTransform(), original);
+      expect(layer.getClips().single.placementTransform!.transform, picture);
+      project.undo();
+      ui.model.refresh();
+      expect(selected().getValue(id: 'scale_x'), before);
+    }
+  });
+
   testWidgets('a Viewer point drag changes the clip effect on its own clock',
       (tester) async {
     final session = freshProject();
@@ -1183,6 +1835,30 @@ void main() {
     expect(centre(row.getEffects().single), layerValue);
     session.state.project!.undo();
     expect(centre(clipEffect()), expected);
+
+    expect(ui.addEffect(row, 'crop', clip: clip), isTrue);
+    BridgeEffectInstance crop() => row.getClipEffects(clip: clip, onCompClock: false).last;
+    final cropId = crop().id();
+    ui.model.refresh();
+    ui.setEffectSelection(row, [cropId], clip: clip);
+    await tester.pumpAndSettle();
+    for (final name in ['left', 'radius']) {
+      final grip = find.byKey(ValueKey('viewer-crop-$cropId-$name'));
+      final cropDrag = await tester.startGesture(tester.getCenter(grip), kind: PointerDeviceKind.mouse);
+      for (var tick = 0; tick < 6; tick++) {
+        await cropDrag.moveBy(const Offset(6, 3));
+        await tester.pump();
+      }
+      await cropDrag.up();
+      await tester.pumpAndSettle();
+      double value() => ((crop().getValue(id: name) as BridgeEffectValue_Float).field0
+          as BridgeScalar_Static).field0;
+      expect(value(), greaterThan(0));
+      session.state.project!.undo();
+      expect(value(), 0);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('a Puppet drag edits the selected split at its source time', (tester) async {
@@ -1255,6 +1931,8 @@ void main() {
         internalid: edited.internalcompId);
     final x = edited.getPuppet()!.pins.single.x as BridgeScalar_Keyframed;
     expect(x.field0.map((k) => source.frameAtTime(time: k.time)), [0, 70]);
+    expect(ui.model.placement(right.toString())!.clip.programmeKeys(ui.model.fps)
+        .map((frame) => frame.round()), contains(130));
     final pinPath = '${clipFoldPrefix(right)}/artwork/puppet/${pin.id}/positionX';
     void checkPin() {
       ui.model.refresh();

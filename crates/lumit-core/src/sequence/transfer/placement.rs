@@ -1,6 +1,6 @@
 use super::{Animation, Clip, Layer, Property};
 use crate::anim::remapped;
-use crate::model::{EffectValue, TransformGroup};
+use crate::model::TransformGroup;
 
 #[derive(Clone, Copy)]
 pub struct Placement {
@@ -42,37 +42,26 @@ impl Placement {
             constant(&t.scale_x)?,
             constant(&t.scale_y)?,
         )?;
-        {
-            let mut active = clip
-                .picture_effects(layer.switches.fx)
-                .filter(|e| e.enabled);
-            if let Some(effect) = active.next() {
-                if active.next().is_some() || !super::super::effect_stack::is_intrinsic(effect) {
-                    return None;
-                }
-                let value = |name| match effect.param(name)? {
-                    EffectValue::Float(p) => constant(p),
-                    _ => None,
-                };
-                if value("rotation")? != 0.0
-                    || value("skew")? != 0.0
-                    || value("opacity")? != 100.0
-                    || value("mix")? != 100.0
-                {
-                    return None;
-                }
-                let clip = Self::new(
-                    value("anchor_x")?,
-                    value("anchor_y")?,
-                    value("position_x")?,
-                    value("position_y")?,
-                    value("scale_x")?,
-                    value("scale_y")?,
-                )?;
-                map.dx += clip.dx * map.scale;
-                map.dy += clip.dy * map.scale;
-                map.scale *= clip.scale;
+        if clip.fx && layer.switches.fx && clip.effects.iter().any(|e| e.enabled) {
+            return None;
+        }
+        if let Some(p) = &clip.placement {
+            let t = &p.transform;
+            if constant(&t.rotation)? != 0. || constant(&t.opacity)? != 100. {
+                return None;
             }
+            let (x, y) = p.factors();
+            let placed = Self::new(
+                constant(&t.anchor_x)?,
+                constant(&t.anchor_y)?,
+                constant(&t.position_x)?,
+                constant(&t.position_y)?,
+                constant(&t.scale_x)? * x,
+                constant(&t.scale_y)? * y,
+            )?;
+            map.dx += placed.dx * map.scale;
+            map.dy += placed.dy * map.scale;
+            map.scale *= placed.scale;
         }
         (map.dx.is_finite() && map.dy.is_finite() && map.scale.is_finite() && map.scale > 0.0)
             .then_some(map)

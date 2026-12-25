@@ -53,6 +53,7 @@ class KeyLane extends StatefulWidget {
   final LayerFoldRow? row;
   final String rowId;
   final List<BridgeKeyframe> keys;
+  final List<BridgeKeyframe> summaryKeys;
   final TimelineAxis axis;
   final double fps;
   final int fpsNum;
@@ -112,6 +113,7 @@ class KeyLane extends StatefulWidget {
     this.row,
     required this.rowId,
     required this.keys,
+    this.summaryKeys = const [],
     required this.axis,
     required this.fps,
     required this.fpsNum,
@@ -434,6 +436,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
   void _commit(int index) {
     _stopScroll();
     final moved = widget.stretch.value;
+    if (moved != null) _direct = true;
     final wasClick = _deltaPx == 0;
     widget.stretch.value = null;
     setState(() {
@@ -526,6 +529,18 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     // detector holding the pointer lives, and the drag runs to the release.
     return Stack(
       children: [
+        if (widget.summaryKeys.isNotEmpty)
+          Positioned.fill(
+            key: const ValueKey<String>('tl-lane-summary'),
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: KeySummary(
+              keys: widget.summaryKeys,
+              fps: widget.fps,
+              shift: widget.barShift,
+              axis: widget.axis,
+            ),
+          ),
         Positioned.fill(
           key: const ValueKey<String>('tl-lane-diamonds'),
           top: top,

@@ -10,18 +10,21 @@ impl<'a> Edit<'a> {
         Ok(frame + i64::from(self.time(frame)? < time))
     }
 
+    fn source_span(&self, clip: &Clip) -> Cut<sequence::placement::SourceSpan> {
+        let project = self.of.project()?;
+        Ok(crate::editorial_placement::sources::edit_span(&project, self.base.as_ref(), clip.source)?)
+    }
+
     pub(super) fn room(&self, clip: &Clip, at_start: bool) -> Cut<Option<Rational>> {
-        let proj = self.of.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = self.base.clone().unwrap_or_else(|| state.store.snapshot());
-        let file = state.path.clone();
-        drop(state);
-        let source = Source::read(file.as_deref(), &doc, clip.source);
-        if clip.source == ClipSource::Adjustment || source.still() {
-            return Ok(None);
+        Ok(self.source_span(clip)?.room(clip, at_start))
+    }
+
+    fn check_trim(&self, clip: &Clip, start: Rational, end: Rational) -> Cut {
+        if (start.is_negative() || end > Rational::ZERO)
+            && !self.source_span(clip)?.permits_trim(clip, start, end) {
+            return Err(BridgeCutResult::Limit.into());
         }
-        let length = source.duration;
-        Ok(clip.spare(at_start, length))
+        Ok(())
     }
 
     pub(super) fn row_of(&self, layer: Uuid) -> Option<usize> {
@@ -133,13 +136,17 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    pub(super) fn razor(&mut self, rows: &[usize], at: Rational, linked: bool) -> Cut<usize> {
+    pub(super) fn under_razor(&self, rows: &[usize], at: Rational) -> Vec<Uuid> {
         let inside = |c: &Clip| c.place_start < at && at < c.place_end();
         let under = rows
             .iter()
             .flat_map(|r| &self.rows[*r].clips)
             .filter(|c| inside(c));
-        let cut = self.chosen(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
+        under.map(|c| c.id).collect()
+    }
+
+    pub(super) fn razor(&mut self, rows: &[usize], at: Rational, linked: bool) -> Cut<usize> {
+        let cut = self.chosen(&self.under_razor(rows, at), linked)?;
         let cut: std::collections::HashSet<_> = cut.into_iter().collect();
         Ok(self.cut_picked(at, |_, clip| cut.contains(&clip.id))?.len())
     }
@@ -148,9 +155,9 @@ impl<'a> Edit<'a> {
         &mut self,
         at: Rational,
         picks: impl Fn(usize, &Clip) -> bool,
-    ) -> Cut<Vec<(Uuid, Uuid)>> {
+    ) -> Cut<Vec<sequence::ownership::Division>> {
         self.divisions
-            .split_at(&mut self.rows, at, picks)
+            .split_at(&mut self.rows, |r, c| picks(r, c).then_some(at))
             .ok_or(BridgeCutResult::Uncuttable.into())
     }
 
@@ -402,6 +409,39 @@ impl<'a> Edit<'a> {
             }
         }
         if copy {
+            let mut redirects = std::collections::BTreeSet::new();
+            for (landing, clip) in &lifted {
+                let row = &self.rows[*landing];
+                if !row.clips.iter().any(|original| {
+                    moving.contains(&original.id)
+                        && covers(original, clip.place_start, clip.place_end())
+                }) {
+                    continue;
+                }
+                if from == to || row.audio_only == sound {
+                    return Err(BridgeCutResult::Overlap.into());
+                }
+                redirects.insert(*landing);
+            }
+            for source in &redirects {
+                let free = self.rows.iter().enumerate().find(|(index, row)| {
+                    row.audio_only != sound && !row.locked && row.fresh.is_none()
+                        && !lifted.iter().any(|(i, _)| i == index)
+                        && !row.clips.iter().any(|existing| {
+                            lifted.iter().any(|(i, clip)| {
+                                i == source && covers(existing, clip.place_start, clip.place_end())
+                            })
+                        })
+                }).map(|(index, _)| index);
+                let destination = free.unwrap_or_else(|| self.add_row(
+                    None, !sound, f64::from(self.comp.width), f64::from(self.comp.height),
+                ));
+                for (landing, _) in &mut lifted {
+                    if *landing == *source {
+                        *landing = destination;
+                    }
+                }
+            }
             self.divisions
                 .duplicate(lifted.iter_mut().map(|(_, clip)| clip));
         }
@@ -453,6 +493,7 @@ impl<'a> Edit<'a> {
             primary.push(r);
             let row = &self.rows[r];
             let old = &row.clips[c];
+            self.check_trim(old, by_start, by_end)?;
             let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
 
             let (start, end) = (next.place_start, next.place_end());
@@ -460,15 +501,8 @@ impl<'a> Edit<'a> {
             let picture = !ripple && !row.audio_only;
             for o in row.clips.iter().filter(over).filter(|_| picture) {
                 let was = overlap || covers(o, old.place_start, old.place_end());
-                let (at_start, grown) = if was && follows(old, o) && follows(&next, o) {
-                    (false, by_end)
-                } else if was && follows(o, old) && follows(o, &next) {
-                    (true, Rational::ZERO.checked_sub(by_start)?)
-                } else {
+                if !was || !(follows(old, o) && follows(&next, o) || follows(o, old) && follows(o, &next)) {
                     return Err(BridgeCutResult::Overlap.into());
-                };
-                if self.room(old, at_start)?.is_some_and(|room| grown > room) {
-                    return Err(BridgeCutResult::Limit.into());
                 }
             }
             self.rows[r].clips[c] = next;
@@ -514,6 +548,9 @@ impl<'a> Edit<'a> {
         } else {
             (other, &row.clips[c])
         };
+        let delta = to.checked_sub(point)?;
+        self.check_trim(left, Rational::ZERO, delta)?;
+        self.check_trim(right, delta, Rational::ZERO)?;
         let (left, left_link, right, right_link) = (left.id, left.link, right.id, right.link);
 
         let partners = self.chosen(&[left, right], linked)?;
@@ -528,8 +565,10 @@ impl<'a> Edit<'a> {
             let (r, c) = self.find(id)?;
             let p = &self.rows[r].clips[c];
             let next = if p.link == left_link && p.place_end() == point {
+                self.check_trim(p, Rational::ZERO, delta)?;
                 trimmed(p, p.place_start, to)
             } else if p.link == right_link && p.place_start == point {
+                self.check_trim(p, delta, Rational::ZERO)?;
                 trimmed(p, to, p.place_end())
             } else {
                 continue;
@@ -543,8 +582,9 @@ impl<'a> Edit<'a> {
         let delta = self.time(by_frames)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
+            let span = self.source_span(&self.rows[r].clips[c])?;
             let slot = &mut self.rows[r].clips[c];
-            *slot = slot.slip(delta).ok_or(BridgeCutResult::Limit)?;
+            *slot = slot.slip_with_span(delta, span).ok_or(BridgeCutResult::Limit)?;
         }
         Ok(())
     }
@@ -552,7 +592,16 @@ impl<'a> Edit<'a> {
     pub(super) fn slide(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
         for id in self.chosen(&[clip], linked)? {
-            let (r, _) = self.find(id)?;
+            let (r, c) = self.find(id)?;
+            let clips = &self.rows[r].clips;
+            let moving = &clips[c];
+            if delta.is_negative() {
+                if let Some(after) = clips.iter().find(|other| other.place_start == moving.place_end()) {
+                    self.check_trim(after, delta, Rational::ZERO)?;
+                }
+            } else if let Some(before) = clips.iter().find(|other| other.place_end() == moving.place_start) {
+                self.check_trim(before, Rational::ZERO, delta)?;
+            }
             self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, id, delta)
                 .ok_or(BridgeCutResult::Limit)?
                 .into();

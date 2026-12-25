@@ -27,6 +27,8 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../src/rust/api/composition.dart';
+import 'dart:math' as math;
+import '../state/caption_tracks.dart';
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 
@@ -199,6 +201,15 @@ class TimelineDragSnap {
     Iterable<SnapTarget> targets, bool enabled, {
     bool Function(SnapTarget)? exclude,
   }) {
+    final move = updateExact(raw, perFrame, sources, targets, enabled, exclude: exclude);
+    return (delta: move.delta.round(), caught: move.caught);
+  }
+
+  ({double delta, SnapTarget? caught}) updateExact(
+    double raw, double perFrame, List<double> sources,
+    Iterable<SnapTarget> targets, bool enabled, {
+    bool Function(SnapTarget)? exclude,
+  }) {
     ({double source, SnapTarget target})? best;
     var nearest = double.infinity;
     for (final source in sources) {
@@ -219,8 +230,8 @@ class TimelineDragSnap {
     _previous = raw;
     _active = best?.source;
     return best == null
-        ? (delta: raw.round(), caught: null)
-        : (delta: (best.target.frame - best.source).round(), caught: best.target);
+        ? (delta: raw, caught: null)
+        : (delta: best.target.frame - best.source, caught: best.target);
   }
 }
 
@@ -258,6 +269,8 @@ List<SnapTarget> snapTargetsOf({
   required int playheadFrame,
   ({int start, int end, bool whole})? work,
   required double fps,
+  CaptionTracks? captions,
+  Set<String> wordRows = const {},
   bool cutTargets = false,
   String? exceptRow,
   ValueListenable<int>? playhead,
@@ -285,6 +298,13 @@ List<SnapTarget> snapTargetsOf({
   for (final entry in layers) {
     final info = entry.info;
     final layerId = entry.layer.internallayerId.toString();
+    final track = captions?.track(layerId);
+    if (track != null && track.length > 0) {
+      if (wordRows.contains(layerId) && track.speech.isNotEmpty) {
+        edits.add(_EditPoints.cues(out.length, edgeCount, layerId, track, words: true));
+        edgeCount += track.speech.length * 2;
+      }
+    }
     final layerTargets = [
       if (info.hasTimelineSpan && (!cutTargets || info.clips.isEmpty)) ...[
         SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId),
@@ -329,16 +349,52 @@ Iterable<SnapTarget> _near(Iterable<SnapTarget> targets, double frame, double ra
     targets is _SnapTargets ? targets.near(frame, radius) : targets;
 
 class _EditPoints {
-  _EditPoints(this.before, this.offset, this.layer, this.window);
+  _EditPoints(this.before, this.offset, this.layer, this.window) : cues = null, words = false;
+  _EditPoints.cues(this.before, this.offset, this.layer, this.cues, {this.words = false}) : window = null;
+  final bool words;
+  final CaptionTrack? cues;
   final int before;
   final int offset;
   final String layer;
-  final TimelineClipWindow window;
+  final TimelineClipWindow? window;
   int get start => before + offset;
-  int get end => start + window.clips.length * 2;
+  int get end => start + (words ? cues!.speech.length : cues?.length ?? window!.clips.length) * 2;
+
+  Iterable<SnapTarget> near(double low, double high) sync* {
+    final track = cues;
+    if (words && track != null) {
+      final last = track.speechBefore(high + 1);
+      for (var i = math.max(0, track.speechBefore(low) - 1); i < last; i++) {
+        final s = track.speech[i];
+        if (s.start >= low && s.start <= high) yield edge(2 * i);
+        if (s.end >= low && s.end <= high) yield edge(2 * i + 1);
+      }
+      return;
+    }
+    final (first, last) = track == null
+        ? window!.window(low.floor(), high.ceil())
+        : (track.firstFrom(low), track.before(high + 1));
+    for (var i = first; i < last; i++) {
+      final a = track?.starts[i] ?? window!.clips[i].startFrame.toDouble();
+      final b = track?.ends[i] ?? window!.clips[i].endFrame.toDouble();
+      if (a >= low && a <= high) yield edge(2*i);
+      if (b >= low && b <= high) yield edge(2*i+1);
+    }
+  }
 
   SnapTarget edge(int index) {
-    final clip = window.clips[index ~/ 2];
+    final track = cues;
+    if (track != null) {
+      final i = index ~/ 2;
+      if (words) {
+        final s = track.speech[i];
+        return SnapTarget(index.isEven ? s.start : s.end, SnapKind.editPoint,
+            layerId: layer, clipId: '$layer/cue/${track.cues[s.at].index}/word/${s.word}');
+      }
+      return SnapTarget(index.isEven ? track.starts[i] : track.ends[i],
+          SnapKind.editPoint, layerId: layer, clipId: '$layer/cue/${track.cues[i].index}');
+    }
+    final clip = window!.clips[index ~/ 2];
     return SnapTarget(
         (index.isEven ? clip.startFrame : clip.endFrame).toDouble(),
         SnapKind.editPoint, clipId: clip.id.toString(), layerId: layer);
@@ -381,12 +437,7 @@ class _SnapTargets extends ListBase<SnapTarget> {
       while (next < fixed.length && fixed[next] < row.before) {
         yield targets[fixed[next++]];
       }
-      final (first, last) = row.window.window(low.floor(), high.ceil());
-      for (var i = first; i < last; i++) {
-        final clip = row.window.clips[i];
-        if (clip.startFrame >= low && clip.startFrame <= high) yield row.edge(2 * i);
-        if (clip.endFrame >= low && clip.endFrame <= high) yield row.edge(2 * i + 1);
-      }
+      yield* row.near(low, high);
     }
     while (next < fixed.length) {
       yield targets[fixed[next++]];

@@ -24,6 +24,7 @@ import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
+import '../state/effect_target.dart' show StackGraphReference;
 import 'layer_fold_frb.dart';
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 
@@ -343,7 +344,7 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
       ]);
       return;
     }
-    final mine = pickedMasks(ui).any((p) => p.$2.contains(widget.mask.id));
+    final mine = pickedMasks(ui).any((p) => p.$1 == widget.layer && p.$2.contains(widget.mask.id));
     if (!mine) widget.onLabelTap?.call();
     final picked = pickedMaskSet(ui);
     final perPoint = picked.isNotEmpty &&
@@ -398,27 +399,44 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
 
 /// The masks picked in the Timeline, by the layer each is on, in stack order.
 /// A mask's own row picks it; a row under it picks a value, not the mask.
-List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui) {
+List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui,
+    {Iterable<String>? paths}) => [
+  for (final (layer, masks) in selectedMaskGroups(ui, paths ?? ui.selectedProperties.value))
+    (layer, [for (final mask in masks) mask.id]),
+];
+
+Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
+    LumitUiState ui, Iterable<String> paths, {bool includePath = false, bool includeValues = false}) sync* {
   final wanted = <String, Set<String>>{};
-  for (final path in ui.selectedProperties.value) {
-    final layerId = layerIdOfPath(path);
-    if (layerId == null) continue;
-    final prefix = '${masksPath(layerId)}/';
-    final rest = path.startsWith(prefix) ? path.substring(prefix.length) : '';
-    if (rest.isEmpty || rest.contains('/')) continue;
-    (wanted[layerId] ??= {}).add(rest);
+  for (final path in paths) {
+    final owner = layerIdOfPath(path);
+    if (owner == null) continue;
+    final prefix = '${masksPath(owner)}/';
+    if (!path.startsWith(prefix)) continue;
+    final rest = path.substring(prefix.length);
+    final id = includeValues ? rest.split('/').first
+        : includePath && rest.endsWith('/path') ? rest.substring(0, rest.length - 5) : rest;
+    if (id.isEmpty || id.contains('/')) continue;
+    (wanted[owner] ??= {}).add(id);
   }
-  return [
-    for (final entry in ui.model.layers)
-      if (wanted[entry.layer.internallayerId.toString()] case final ids?)
-        (
-          entry.layer,
-          [
-            for (final m in entry.info.masks)
-              if (ids.contains(m.id.toString())) m.id,
-          ]
-        ),
-  ];
+  Iterable<(String, LayerReference, List<BridgeMask>)> owners() sync* {
+    for (final id in wanted.keys.where((id) => id.startsWith('c:'))) {
+      final item = ui.model.placement(id.substring(2));
+      if (item == null) continue;
+      if (item.clip.placementTransform case final picture?) {
+        yield (id, item.entry.layer.forGraph(item.clip.id), picture.masks);
+      }
+    }
+    for (final entry in ui.model.layers) {
+      final id = entry.layer.internallayerId.toString();
+      if (wanted.containsKey(id)) yield (id, entry.layer, entry.info.masks);
+    }
+  }
+  if (wanted.isEmpty) return;
+  for (final (owner, layer, masks) in owners()) {
+    final picked = masks.where((m) => wanted[owner]!.contains(m.id.toString())).toList();
+    if (picked.isNotEmpty) yield (layer, picked);
+  }
 }
 
 bool copyPickedMasks(LumitUiState ui) {
@@ -727,14 +745,10 @@ class _MaskValueRowState extends State<MaskValueRow> {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final paths = ui.selectedProperties.value;
     final picked = [
-      for (final entry in ui.model.layers)
-        for (final mask in entry.info.masks)
-          if ('${masksPath(entry.layer.internallayerId.toString())}/${mask.id}'
-                  case final own
-              when paths.contains(own) || paths.contains('$own/path'))
-            (layer: entry.layer, mask: mask),
+      for (final (layer, masks) in selectedMaskGroups(ui, paths, includePath: true))
+        for (final mask in masks) (layer: layer, mask: mask),
     ];
-    final targets = picked.any((p) => p.mask.id == widget.mask.id)
+    final targets = picked.any((p) => p.layer == widget.layer && p.mask.id == widget.mask.id)
         ? picked
         : [(layer: widget.layer, mask: widget.mask)];
     final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);

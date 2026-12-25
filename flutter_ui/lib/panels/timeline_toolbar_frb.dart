@@ -43,6 +43,37 @@ Widget timelineChromeControl(LumitTheme t, Widget child) {
   return height == null ? child : SizedBox(height: height, child: child);
 }
 
+class TimelinePlaybackRate extends StatelessWidget {
+  const TimelinePlaybackRate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    return ValueListenableBuilder<(int, int)>(
+      valueListenable: ui.playbackRate,
+      builder: (context, rate, _) {
+        final (speed, slow) = rate;
+        if (speed == 0) return const SizedBox.shrink();
+        final t = ThemeScope.of(context).theme;
+        final amount = slow == 1
+            ? '${speed.abs()}'
+            : speed.abs() == 1
+                ? '1/$slow'
+                : '${speed.abs() / slow}';
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(start: 8),
+          child: Text(
+            l10n.timelinePlaybackRate(speed < 0 ? '−$amount' : amount),
+            key: const ValueKey('timeline-playback-rate'),
+            textDirection: TextDirection.ltr,
+            style: t.mono.copyWith(fontSize: 11, color: t.textPrimary),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// The outline's toolbar (docs/07 §4.1, §12A.1): the timecode and frame
 /// readouts at the far left, the layer search stretched across the middle as
 /// an inset well, and the Layers / Graph mode segments at the far right — with
@@ -179,6 +210,7 @@ class Toolbar extends StatelessWidget {
             ' / ${model.durationFrames}',
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
           ),
+          const TimelinePlaybackRate(),
           // The search well, stretched between the frame counter and the mode
           // tabs (§12A.1) — with the outline's own [outlineGap] of air at each
           // side (owner, desktop testing). It had the chrome row's 2, which is

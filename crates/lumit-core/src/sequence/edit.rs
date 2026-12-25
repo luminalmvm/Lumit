@@ -5,6 +5,7 @@ use crate::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
 pub mod cues;
+pub mod ripple;
 pub mod streams;
 
 pub struct Row {
@@ -183,6 +184,14 @@ pub struct Plan {
 
 impl Plan {
     pub fn batch(self, original: &Composition) -> Result<Option<Op>, EditError> {
+        self.batch_with_ripple(original, ripple::Ripple::default())
+    }
+
+    pub fn batch_with_ripple(
+        self,
+        original: &Composition,
+        ripple: ripple::Ripple,
+    ) -> Result<Option<Op>, EditError> {
         let comp = self.comp.id;
         let mut ops = self.first;
         let mut added: Vec<(usize, Layer)> = Vec::new();
@@ -294,6 +303,7 @@ impl Plan {
         for layer in self.gone {
             ops.push(Op::RemoveLayer { comp, layer });
         }
+        ripple.append(original, &mut ops)?;
         if ops.is_empty() {
             return Ok(None);
         }

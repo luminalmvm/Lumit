@@ -54,6 +54,7 @@ pub enum BridgeSelectionEdit {
         frames: i64,
         kind: Option<String>,
         look: Option<u32>,
+        settings: Option<String>,
         linked: bool,
     },
     FadeCurve {
@@ -387,8 +388,16 @@ impl Edit<'_> {
                 frames,
                 kind,
                 look,
+                settings,
                 linked,
-            } => self.set_transition(clip, end_edge, frames, kind.as_deref(), look, linked)?,
+            } => self.set_transition(
+                clip,
+                end_edge,
+                frames,
+                kind.as_deref(),
+                (look, settings.as_deref()),
+                linked,
+            )?,
             FadeCurve {
                 clip,
                 into,

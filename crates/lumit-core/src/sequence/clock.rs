@@ -1,3 +1,4 @@
+mod keys;
 pub mod scan;
 
 use super::{Animation, Clip, Rational, SideInterp};
@@ -141,7 +142,7 @@ impl Clip {
                     speed(keys.partition_point(|k| k.time <= local)),
                 )
             }
-            Animation::Expression(_) => {
+            Animation::Layered(_) | Animation::Expression(_) => {
                 let sample = |t| super::placement::mapped_time(map, t);
                 let centre = sample(t);
                 const H: f64 = 1e-5;

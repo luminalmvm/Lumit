@@ -12,6 +12,7 @@ impl Edit<'_> {
             .iter_mut()
             .filter(|r| r.ripples() && (!audio_only || r.audio_only))
         {
+            self.ripple_keys.record(row.id, at, delta);
             row.clips = sequence::shift_from(&row.clips, at, delta)
                 .ok_or(BridgeCutResult::Overlap)?
                 .into();
@@ -44,6 +45,7 @@ impl Edit<'_> {
         }
         for (r, row) in self.rows.iter_mut().enumerate() {
             if row.ripples() {
+                self.ripple_keys.record(row.id, at, delta);
                 let edge = if primary.contains(&r) {
                     primary_edge
                 } else {
@@ -63,8 +65,13 @@ impl Edit<'_> {
             if sequence
                 || layer.switches.locked
                 || layer.switches.exclude_from_ripple
-                || layer.in_point.0 < at
             {
+                continue;
+            }
+            if layer.in_point.0 < at {
+                if layer.out_point.0 > at.min(at.checked_add(delta)?) {
+                    self.ripple_keys.record(layer.id, at, delta);
+                }
                 continue;
             }
             layer.in_point = CompTime(layer.in_point.0.checked_add(delta)?);

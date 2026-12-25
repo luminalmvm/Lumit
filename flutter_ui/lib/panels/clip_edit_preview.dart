@@ -58,15 +58,29 @@ class ClipEditPreview {
     });
   }
 
-  void finish({bool commit = false, bool restore = true}) {
+  int? finish({bool commit = false, bool restore = true}) {
     final edit = _next;
     _next = null;
     final shown = _shown;
     _shown = false;
-    if (edit == null || edit.ui.selectedComp != edit.comp) return;
-    if (commit) {
-      edit.ui.commitClipEdit(edit.action, revision: edit.revision);
-    }
+    if (edit == null || edit.ui.selectedComp != edit.comp) return null;
+    final changed = commit && edit.ui.commitClipEdit(edit.action, revision: edit.revision);
     if (restore && shown) edit.ui.requestFrame();
+    return changed ? edit.ui.model.heldRevision : null;
   }
+}
+
+class _CutDragPreview extends ChangeNotifier implements ValueListenable<CutDrag?> {
+  CutDrag? _value;
+
+  @override
+  CutDrag? get value => _value;
+
+  set value(CutDrag? next) {
+    if (_value == next) return;
+    _value = next;
+    notifyListeners();
+  }
+
+  void adoptTimeline() => _value = null;
 }

@@ -21,6 +21,12 @@ fn given(from: &Clip, to: &Clip) -> Option<Clip> {
     };
     let mut applied = to.clone();
     applied.effects = std::mem::take(&mut from.duplicate().effects);
+    if let (Some(src), Some(dst)) = (&from.placement, &to.placement) {
+        let mut p = src.clone();
+        p.resize(dst.source, dst.canvas);
+        lumit_core::fx::spatial::retarget(&mut applied.effects, src.source, dst.source);
+        applied.placement = Some(p);
+    }
     applied.fx = from.fx;
     applied.gain_db = from.gain_db;
     applied.opacity = from.opacity;
@@ -40,6 +46,18 @@ fn laid(map: &Property, length: Rational, to: &Clip) -> Option<(Option<Property>
     let k = to.place_duration.checked_div(length).ok()?;
     let start = to.source_in.to_f64();
     let animation = match &map.animation {
+        Animation::Layered(_) => {
+            let gain = k.to_f64();
+            let first = map.value_at(0.0);
+            let mut scaled = lumit_core::anim::remapped(&map.animation,gain,start-first*gain)?;
+            scaled.map_clock(&mut |keys| {
+                for key in keys {
+                    key.time = key.time.checked_mul(k).ok()?;
+                }
+                Some(())
+            })?;
+            scaled
+        }
         // A held frame holds `to`'s first.
         Animation::Static(_) => Animation::Static(start),
         Animation::Keyframed(keys) => {

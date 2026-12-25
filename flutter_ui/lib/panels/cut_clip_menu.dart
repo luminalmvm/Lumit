@@ -193,15 +193,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   List<CutTrack> _unlockedTracks() =>
       [for (final track in cutTracks) if (!track.entry.info.switches.locked) track];
 
-  /// One second in this composition's frames: the default transition.
-  int _secondFrames(LumitUiState ui) => max(1, ui.model.fps.round());
-
   void _transition(BridgeClip clip, {required bool endEdge, required int frames}) {
-    _editSelection(BridgeSelectionEdit.transition(
+    _editSelection(sizeClipTransition(
       clip: clip.id,
       endEdge: endEdge,
       frames: frames,
-      linked: linkedForClip(clip.id.toString()),
     ));
   }
 
@@ -211,24 +207,23 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   void _setKind(CutTrack track, BridgeClip clip,
       bool endEdge, String? kind, int frames,
       {int? look, bool show = false}) {
-    final changed = cutUi?.commitClipEdit(BridgeSelectionEdit.transitionKind(
+    final changed = cutUi?.commitClipEdit(setClipTransition(
       clip: clip.id,
       endEdge: endEdge,
       frames: frames,
       kind: kind,
       look: look,
-      linked: linkedForClip(clip.id.toString()),
     ));
     if (changed == true && kind != null && show) {
       final other = cutClipAcross(track, clip, endEdge: endEdge);
-      _showOverlap(track, endEdge ? other : clip);
+      _showOverlap(track, other == null || !endEdge ? clip : other, edge: other == null ? endEdge : null);
     }
   }
 
-  void _showOverlap(CutTrack track, BridgeClip? incoming) {
+  void _showOverlap(CutTrack track, BridgeClip? incoming, {bool? edge}) {
     final ui = cutUi;
     if (ui == null || incoming == null) return;
-    ui.cutOverlap.value = (layer: track.entry.layer, clip: incoming.id);
+    ui.cutOverlap.value = (layer: track.entry.layer, clip: incoming.id, edge: edge);
     setPanelVisible(ui.split, Panel.effectControls, true);
     ui.frontPanel(Panel.effectControls);
   }
@@ -243,8 +238,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   ) {
     final other = cutClipAcross(track, clip, endEdge: endEdge);
     final overlaps = cutEdgeOverlaps(track, clip, endEdge: endEdge);
-    final incoming = endEdge ? other : clip;
-    final now = overlaps ? incoming?.transition : null;
+    final incoming = endEdge && other != null ? other : clip;
+    final now = overlaps ? incoming.transition : other != null ? null : endEdge ? clip.transitionOut : clip.transitionIn;
     String? action(BridgeTransitionKind kind) =>
         _settings.cutDefaultTransition == kind.matchName
             ? 'cut.transition.default'
@@ -271,8 +266,12 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       l10n.cutTransitionWipes,
       l10n.cutTransitionMoves,
       l10n.cutTransitionHits,
+      l10n.transitionOfx,
     ];
     return [
+      if (now != null)
+        _row(close,'$key-save',l10n.presetBrowserTransition,
+          ()=>saveTransitionPreset(context,cutUi!,incoming, edge: other == null ? endEdge : null)),
       _row(close, '$key-dissolve', l10n.cutDissolve,
           () => _setKind(track, clip, endEdge, null, frames),
           action: _settings.cutDefaultTransition == null
@@ -442,10 +441,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// The picked clips' ids, as the engine wants them; a clip the document no
   /// longer holds is left out, since an unknown id throws.
-  List<UuidValue> pickedClipIds() => [
+  List<UuidValue> pickedClipIds({CutTrackKind? kind}) => [
         for (final id in cutPicked)
           if (cutTrackOf[id] case final at?)
-            if (cutTracks[at].clip(id) case final clip?) clip.id,
+            if (kind == null || cutTracks[at].kind == kind)
+              if (cutTracks[at].clip(id) case final clip?) clip.id,
       ];
 
   /// A Cut call, with the one throw it can make - a clip that went away
@@ -458,23 +458,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip's button pressed: its effects in Effect controls, and for
-  /// Pan/Crop a Crop and a Transform on the clip first where it has none.
-  /// The Crop takes edges off the picture, and the Transform's position,
-  /// scale and rotation pan, zoom and turn what is left.
-  void _badge(LumitUiState ui, CutTrack track, BridgeClip clip, CutBadge kind) {
-    // Pan/Crop opens its own window: the clip's frame with the area shown
-    // boxed on it.
-    if (kind == CutBadge.panCrop) {
-      final comp = ui.selectedComp;
-      if (comp == null) return;
-      showCutPanCrop(context,
-          comp: comp,
-          layer: track.entry.layer,
-          clip: clip,
-          onChanged: () => _afterCut(BridgeCutResult.done));
-      return;
-    }
+  void _showClipEffects(LumitUiState ui) {
     if (!panelVisible(ui.split, Panel.effectControls)) {
       setPanelVisible(ui.split, Panel.effectControls, true);
     }
@@ -600,7 +584,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       ui.editClipGraph(track.entry.layer, clip.id, graph);
     }
 
-    final second = _secondFrames(ui);
+    final second = transitionFrames(ui);
     final heard = track.entry.info.switches.audible;
     // A dissolve on the nearer edit point where a neighbour meets it, and a
     // a fade at each end outside an overlap.
@@ -785,7 +769,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 action: 'cut.trim.end.ripple',
                 enabled: inside),
           ], width: 250),
-          if (across || fadesIn || fadesOut)
+          if (track.kind == CutTrackKind.picture || across || fadesIn || fadesOut)
             _flyout(close, 'ctl-menu-transition', l10n.cutTransitionMenu, [
               // A sound track only crossfades. A picture track has every kind,
               // and the way back to a plain cut once there is an overlap.
@@ -797,10 +781,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     () => _transition(clip,
                         endEdge: endEdge, frames: dissolved ? 0 : second),
                     action: 'cut.transition.default'),
-              if (across && track.kind == CutTrackKind.picture) ...[
+              if (track.kind == CutTrackKind.picture) ...[
                 ..._kindRows(close, 'ctl-menu-kind', track, clip, endEdge,
                     second),
-                if (dissolved)
+                if (dissolved || (endEdge ? clip.transitionOut : clip.transitionIn) != null)
                   _cell(
                       close,
                       'ctl-menu-transition-remove',
@@ -817,7 +801,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     clip.fadeIn.seconds > 0
                         ? l10n.cutRemoveFadeIn
                         : l10n.cutFadeIn,
-                    () => _transitionPicked(
+                    () => _transitionPicked(track,
                         endEdge: false,
                         frames: clip.fadeIn.seconds > 0 ? 0 : second),
                     ticked: false),
@@ -828,7 +812,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     clip.fadeOut.seconds > 0
                         ? l10n.cutRemoveFadeOut
                         : l10n.cutFadeOut,
-                    () => _transitionPicked(
+                    () => _transitionPicked(track,
                         endEdge: true,
                         frames: clip.fadeOut.seconds > 0 ? 0 : second),
                     ticked: false),
@@ -971,12 +955,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 rows.clipOpen(clip.id) ? l10n.tipHideProperties : l10n.tipProperties,
                 () => rows.toggleClip(track.id, clip.id)),
           _cell(close, 'ctl-menu-effects', l10n.effectControls,
-              () => _badge(ui, track, clip, CutBadge.fx),
+              () => _showClipEffects(ui),
               enabled: one),
-          if (picture && !clip.sourceIsAdjustment)
-            _cell(close, 'ctl-menu-pan-crop', l10n.cutPanCropMenu,
-                () => _badge(ui, track, clip, CutBadge.panCrop),
-                enabled: one),
           _cell(close, 'ctl-menu-focus', l10n.cutFocusLayers,
               () => ui.focusTimelineLayers(pickedClipIds(), layer: track.entry.layer)),
           if (!one && clip.sourceIsComp && clip.angle == null)
@@ -1125,9 +1105,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// A fade on one end of every picked clip, or none when [frames] is zero.
   /// One undo step.
-  void _transitionPicked({required bool endEdge, required int frames}) {
+  void _transitionPicked(CutTrack track, {required bool endEdge, required int frames}) {
     _editSelection(BridgeSelectionEdit.fade(
-      clips: pickedClipIds(),
+      clips: pickedClipIds(kind: track.kind),
       endEdge: endEdge,
       frames: frames,
     ));

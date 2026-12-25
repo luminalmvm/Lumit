@@ -7,17 +7,7 @@ use crate::api::layer::BridgeShapeItem;
 use lumit_core::model::Document;
 use lumit_core::sequence::ownership::count_uses;
 
-use lumit_core::sequence::ownership::{is_artwork, ARTWORK};
-
-pub(crate) fn artwork_content(comp: &Composition) -> Option<&Layer> {
-    is_artwork(comp)
-        .then(|| {
-            comp.layers.iter().find(|layer| {
-                layer.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
-            })
-        })
-        .flatten()
-}
+use lumit_core::sequence::ownership::{artwork_layer, ARTWORK};
 
 pub(in crate::api::cut) fn artwork_source_ops(
     doc: &lumit_core::model::Document,
@@ -122,9 +112,17 @@ impl CompositionReference {
                 den: duration.den(),
             };
             settings.background = [0.0; 4];
-            let content = artwork.into_layer(&edit.comp)?;
-            let id = content.id;
             let doc = edit.base.as_ref().ok_or(BridgeError::InvalidComp)?;
+            let mut content = artwork.into_layer(&edit.comp)?;
+            if let LayerKind::Text { document } = &mut content.kind {
+                if let Some(style) = edit.comp.layers.iter()
+                    .find(|l| l.id == edit.rows[row].id)
+                    .and_then(|l| lumit_core::captions::titles::template(doc, l))
+                {
+                    crate::captioning::titles_edit::apply(document, &style);
+                }
+            }
+            let id = content.id;
             let (source, ops) = artwork_source_ops(doc, settings, content, duration)?;
             let content_ref = LayerReference::new(project, source, id);
             edit.first = ops;
@@ -169,7 +167,7 @@ impl CompositionReference {
         Ok(placement
             .artwork_source()
             .and_then(|source| doc.comp(source))
-            .and_then(|c| Some((c, artwork_content(c)?))))
+            .and_then(|c| Some((c, artwork_layer(c)?))))
     }
 
     #[frb(sync)]
@@ -191,7 +189,7 @@ impl CompositionReference {
             Err(BridgeError::InvalidComp) => return Ok(None),
             other => other?,
         };
-        let Some(content) = artwork_content(comp) else {
+        let Some(content) = artwork_layer(comp) else {
             return Ok(None);
         };
         let info = crate::api::layer::read::info(

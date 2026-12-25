@@ -66,6 +66,101 @@ void main() {
   setUpAll(initEngineForTests);
   setUpAll(initTestSignals);
   tearDownAll(removeTestSignals);
+  testWidgets('word timing and animated Position follow a title through drag, cancellation and release', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final session = freshProject();
+    final ui = session.uiState;
+    final comp = session.state.project!.newComposition(name: 'Titles');
+    final made = comp.createArtwork(
+        artwork: const BridgeArtwork.title(name: 'One two'),
+        span: const BridgeArtworkSpan(startFrame: 5, endFrame: 65));
+    final layer = made.row;
+    layer.enableWordTiming(clip: made.clip!);
+    ui.setSelectedComp(comp);
+    ui.model.refresh();
+    final artwork = ui.artworkTargets.read(comp, ui.model, (layer: layer, clip: made.clip!))!;
+    artwork.layer.setTransform(prop: BridgeTransformProp.positionX,
+        value: BridgeScalar.keyframed([
+          for (final frame in [12, 32])
+            BridgeKeyframe(time: comp.timeOfFrame(frame: frame), value: frame * 2.0,
+                interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+        ]));
+    ui.activePane.value = Panel.cutTimeline.pane();
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.model.refresh();
+    await tester.pumpWidget(hostPanel(size: const Size(1600, 900),
+        state: session.state, uiState: ui, animationLevel: AnimationLevel.all,
+        child: const CutTimelinePanelFrb()));
+    await tester.pumpAndSettle();
+    final nav = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+    nav.onWindow(0, 120, pan: false);
+    nav.onWindowEnd?.call();
+    await tester.pumpAndSettle();
+    final id = layer.internallayerId;
+    await tester.tap(find.byKey(ValueKey('ctl-words-$id')));
+    await tester.pumpAndSettle();
+    final lane = find.byKey(ValueKey('ctl-lane-$id'));
+    final words = find.byKey(ValueKey('tl-captions-$id'));
+    double firstWord() {
+      final canvas = _StripCanvas();
+      tester.widget<CustomPaint>(words).painter!.paint(canvas, tester.getSize(words));
+      return canvas.invocations.map((r) => r.invocation)
+          .where((call) => call.memberName == #drawRRect)
+          .map((call) => call.positionalArguments.first as RRect)
+          .firstWhere((box) => box.width > 20).left;
+    }
+
+    ui.selectTimelineClip(layer, made.clip!);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    final diamonds = find.descendant(of: find.byKey(const ValueKey('tl-lane-diamonds')),
+        matching: find.byType(CustomPaint)).first;
+    (double, double) paintedLane() {
+      final canvas = _StripCanvas();
+      tester.widget<CustomPaint>(diamonds).painter!.paint(canvas, tester.getSize(diamonds));
+      final calls = canvas.invocations.map((r) => r.invocation);
+      final key = calls.firstWhere((call) => call.memberName == #drawPath).positionalArguments[0] as Path;
+      final band = calls.firstWhere((call) => call.memberName == #drawRect).positionalArguments[0] as Rect;
+      final left = tester.getTopLeft(diamonds).dx;
+      return (left + key.getBounds().center.dx, left + band.left);
+    }
+
+    final axis = (tester.widget<CustomPaint>(lane).painter! as CutTrackPainter).axis;
+    final origin = firstWord();
+    final (key, band) = paintedLane();
+    void checkPlacement(double distance, String step) {
+      final (diamond, shading) = paintedLane();
+      expect(firstWord(), closeTo(origin + distance, .1), reason: step);
+      expect(diamond, closeTo(key + distance, .1), reason: step);
+      expect(shading, closeTo(band + distance, .1), reason: step);
+    }
+
+    for (final cancel in [true, false]) {
+      final box = tester.getRect(lane);
+      final move = await tester.startGesture(Offset(box.left + axis.xOf(24), box.center.dy),
+          kind: PointerDeviceKind.mouse);
+      final distance = axis.perFrame * 12;
+      await move.moveBy(Offset(distance, 0));
+      await tester.pump();
+      checkPlacement(distance, 'during drag');
+      if (cancel) {
+        await move.cancel();
+      } else {
+        await move.up();
+      }
+      for (var i = 0; i < 16; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        checkPlacement(cancel ? 0 : distance, 'release frame $i, cancel=$cancel');
+      }
+      await move.removePointer();
+      await tester.pumpAndSettle();
+    }
+  });
+
   test('automatic output keeps a later audio ending after the picture is trimmed', () {
     final session = freshProject();
     final project = session.state.project!;
@@ -304,6 +399,22 @@ void main() {
         ui.playheadFrame.value = 12;
         await tester.pumpAndSettle();
         expect(tester.getRect(lane(0)).left, closeTo(row.left, 0.1));
+        final key = find.byKey(ValueKey('tl-key-${paths.first}#0'));
+        final originalX = tester.getCenter(key).dx;
+        final move = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+        await move.moveBy(Offset(scale.perFrame * 8, 0));
+        await tester.pump();
+        final dropX = originalX + scale.perFrame * 8;
+        expect(tester.getCenter(key).dx, closeTo(dropX, 0.1));
+        await move.up();
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tester.getCenter(key).dx, closeTo(dropX, 0.1), reason: 'release frame $i');
+        }
+        await move.removePointer();
+        project.undo();
+        ui.model.refresh();
+        await tester.pumpAndSettle();
         final clipLane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
         final motion = (tester.widget<CustomPaint>(clipLane).painter! as CutTrackPainter)
             .selectionMotion!;

@@ -1,7 +1,7 @@
 use crate::api::BridgeError;
 use lumit_core::{
     model::{Document, FootageItem, ProjectItem},
-    sequence::ClipSource,
+    sequence::{placement::SourceSpan, ClipSource},
     time::{FrameRate, Rational},
 };
 use std::{
@@ -13,7 +13,7 @@ use uuid::Uuid;
 #[derive(Default)]
 pub(crate) struct Source<'a> {
     pub name: &'a str,
-    pub duration: Option<Rational>,
+    pub span: SourceSpan,
     rate: Option<FrameRate>,
     #[cfg(feature = "media")]
     probe: Option<std::sync::Arc<lumit_media::probe::MediaProbe>>,
@@ -23,10 +23,10 @@ impl<'a> Source<'a> {
     pub fn footage(path: Option<&Path>, item: &'a FootageItem) -> Self {
         #[cfg(feature = "media")]
         if let Some(media) = crate::api::footage::FootageReference::source_at(path, item)
-            .and_then(crate::probe::ensure_probed)
+            .and_then(crate::probe::held_or_probed)
         {
             return Self {
-                duration: crate::probe::duration(&media),
+                span: crate::probe::editorial_span(&media),
                 name: &item.name,
                 rate: media.video.as_ref().and_then(|video| {
                     FrameRate::new(
@@ -51,8 +51,13 @@ impl<'a> Source<'a> {
             Some(ProjectItem::Footage(item)) => Self::footage(path, item),
             Some(ProjectItem::Composition(c)) => Self {
                 name: &c.name,
-                duration: Some(c.duration.0),
+                span: SourceSpan::composition(c),
                 rate: Some(c.frame_rate),
+                ..Self::default()
+            },
+            item if matches!(source, ClipSource::Solid(_) | ClipSource::Adjustment) => Self {
+                name: item.map_or("", ProjectItem::name),
+                span: SourceSpan::Open,
                 ..Self::default()
             },
             Some(item) => Self {
@@ -88,11 +93,7 @@ impl<'a> Source<'a> {
     }
 
     pub fn still(&self) -> bool {
-        #[cfg(feature = "media")]
-        if let Some(p) = &self.probe {
-            return p.has_picture() && !p.runs_as_video();
-        }
-        false
+        self.span == SourceSpan::Open
     }
 
     pub fn runs(&self) -> bool {
@@ -119,7 +120,7 @@ impl<'a> Source<'a> {
             let end = if self.still() {
                 comp.duration.0
             } else {
-                let frames = self.duration.map_or(1, |d| {
+                let frames = self.span.duration().map_or(1, |d| {
                     comp.frame_rate
                         .nearest_frame_at(lumit_core::time::CompTime(d))
                 });
@@ -142,6 +143,18 @@ impl<'a> Source<'a> {
         let fps = composition.fps();
         (source > fps * 1.005).then_some(100. * fps / source)
     }
+}
+
+pub(crate) fn edit_span(
+    project: &std::sync::RwLock<crate::api::state::LumitBridgeState>,
+    base: Option<&std::sync::Arc<Document>>,
+    source: ClipSource,
+) -> Result<SourceSpan, BridgeError> {
+    let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+    let doc = base.cloned().unwrap_or_else(|| state.store.snapshot());
+    let file = state.path.clone();
+    drop(state);
+    Ok(Source::read(file.as_deref(), &doc, source).span)
 }
 
 pub(crate) struct Sources<'a> {

@@ -56,6 +56,7 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
     joined.source_out = b.source_out;
     joined.place_duration = a.place_duration.checked_add(b.place_duration).ok()?;
     joined.fade_out = b.fade_out;
+    joined.edges[1] = b.edges[1].clone();
     Some(joined)
 }
 

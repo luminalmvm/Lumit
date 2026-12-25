@@ -15,12 +15,13 @@ import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import 'project_graph_drop.dart';
+import 'media_placement.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
 import '../state/caption_tracks.dart';
 import 'copy_ends.dart';
 import 'timeline_captions_frb.dart' show CaptionMarksPainter;
-import 'timeline_clip.dart' show BarMarksPainter;
+import 'timeline_clip.dart' show BarMarksPainter, clipKeyHeader;
 import 'timeline_extras_frb.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
@@ -609,6 +610,8 @@ class _BarState extends State<Bar> {
     final inFrame = info.inFrame;
     final outFrame = info.outFrame;
     final look = t.m.timeline;
+    final keyHeader = widget.showName && hasBar && widget.summaryKeys.isNotEmpty
+        ? clipKeyHeader(look.barHeight, 0) : 0.0;
     final muted = info.kind == BridgeLayerKind.audio
         ? !info.switches.audible
         : !info.switches.visible;
@@ -940,8 +943,18 @@ class _BarState extends State<Bar> {
                         },
                   onHorizontalDragEnd: widget.razor || held
                       ? null
-                      : (_) {
-                          if (_escape.end()) _commit(inFrame, outFrame);
+                      : (details) {
+                          if (!_escape.end()) return;
+                          final save = _grab == BarGrab.move
+                              ? libraryTargetAt(details.globalPosition, View.of(context).viewId,
+                                  layer: widget.entry.layer.internallayerId.toString())
+                              : null;
+                          if (save == null) {
+                            _commit(inFrame, outFrame);
+                          } else {
+                            _abandon();
+                            save();
+                          }
                         },
                   onHorizontalDragCancel: widget.razor || held
                       ? null
@@ -967,7 +980,7 @@ class _BarState extends State<Bar> {
                             left: look.barEdge + 6,
                             right: 2,
                             top: 0,
-                            bottom: 0,
+                            bottom: keyHeader > 0 ? look.barHeight - keyHeader : 0,
                             child: IgnorePointer(
                               child: Align(
                                 alignment: Alignment.centerLeft,
@@ -1091,6 +1104,8 @@ class _BarState extends State<Bar> {
           // to the layer.
           if (widget.summaryKeys.isNotEmpty)
             Positioned.fill(
+              top: keyHeader > 0 ? look.barInset + keyHeader : 0,
+              bottom: keyHeader > 0 ? look.barInset : 0,
               key: ValueKey<String>(
                   'tl-bar-keys-${widget.entry.layer.internallayerId}'),
               child: KeySummary(
@@ -1406,11 +1421,11 @@ List<double> summaryFrames(Iterable<BridgeKeyframe> keys, double fps) =>
 void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
     List<double> frames, SummaryInk ink, {double shift = 0}) {
   if (frames.isEmpty || band.isEmpty || axis.perFrame <= 0) return;
-  final half = ink.outlined ? 3.5 : _summaryKeyHalf;
+  final half = min(ink.outlined ? 3.5 : _summaryKeyHalf, max(1.0, band.height / 2 - 1.5));
   final view = canvas.getLocalClipBounds().inflate(half).intersect(band);
   if (view.isEmpty) return;
-  final first = axis.frameAtExact(view.left) - shift;
-  final last = axis.frameAtExact(view.right) - shift;
+  final first = axis.frameAtExact(view.left) - shift - precisionErrorTolerance;
+  final last = axis.frameAtExact(view.right) - shift + precisionErrorTolerance;
   final paint = Paint()
     ..color = ink.colour
     ..style = ink.outlined ? PaintingStyle.stroke : PaintingStyle.fill
@@ -1441,7 +1456,7 @@ class KeySummaryPainter extends CustomPainter {
   final List<double> frames;
   final TimelineAxis axis;
   final SummaryInk ink;
-  final int shift;
+  final num shift;
 
   const KeySummaryPainter({
     required this.frames, required this.axis, required this.ink, required this.shift,

@@ -298,7 +298,7 @@ fn template_placements_keep_words_timing_and_effects_through_independence_and_un
     let design = project.new_composition("Caption".into(), None)?;
     let mut settings = design.get_settings()?;
     settings.duration = design.time_of_frame(24)?;
-    design.set_settings(settings)?;
+    design.set_settings(settings, None)?;
     let text = design
         .create_artwork(
             BridgeArtwork::Title {

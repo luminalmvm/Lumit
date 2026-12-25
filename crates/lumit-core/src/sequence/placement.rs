@@ -9,6 +9,49 @@ use crate::model::{Layer, LayerKind};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceSpan {
+    Open,
+    Finite(Rational),
+    #[default]
+    Unknown,
+}
+
+impl SourceSpan {
+    pub fn composition(comp: &crate::model::Composition) -> Self {
+        if super::ownership::is_artwork(comp) {
+            Self::Open
+        } else {
+            Self::Finite(comp.duration.0)
+        }
+    }
+
+    pub fn duration(self) -> Option<Rational> {
+        match self {
+            Self::Finite(length) => Some(length),
+            Self::Open | Self::Unknown => None,
+        }
+    }
+
+    pub fn covers(self, first: Rational, last: Rational) -> bool {
+        self == Self::Open
+            || (!first.is_negative() && self.duration().is_none_or(|end| last <= end))
+    }
+
+    pub fn room(self, clip: &Clip, at_start: bool) -> Option<Rational> {
+        if self == Self::Open {
+            return None;
+        }
+        clip.spare(at_start, self.duration())
+    }
+
+    pub fn permits_trim(self, clip: &Clip, start_delta: Rational, end_delta: Rational) -> bool {
+        let fits = |at_start, by| self.room(clip, at_start).is_none_or(|room| by <= room);
+        (!start_delta.is_negative() || start_delta.checked_neg().is_ok_and(|by| fits(true, by)))
+            && (end_delta <= Rational::ZERO || fits(false, end_delta))
+    }
+}
+
 impl Layer {
     pub fn single_footage(&self) -> Option<Uuid> {
         match &self.kind {
@@ -65,6 +108,10 @@ impl Clip {
             fade_in: Fade::default(),
             fade_out: Fade::default(),
             effects: Vec::new(),
+            placement: None,
+            masks: Vec::new(),
+            paint: Vec::new(),
+            puppet: None,
             graph: None,
             inputs: None,
             grade_versions: None,
@@ -79,6 +126,7 @@ impl Clip {
             group: None,
             opacity: 1.0,
             takes: Vec::new(),
+            edges: Default::default(),
             transition: None,
             extra: serde_json::Map::new(),
         })
@@ -95,6 +143,10 @@ pub fn collapsed(layer: &Layer, lt: f64) -> Option<&Clip> {
     match super::shown_at(clips, lt) {
         Shown::One { clip, gain }
             if gain == 1.0
+                && clip.placement.is_none()
+                && clip.masks.is_empty()
+                && clip.paint.is_empty()
+                && clip.puppet.is_none()
                 && clip.angle.is_none()
                 && clip.opacity == 1.0
                 && clip.blend.is_none()
@@ -154,6 +206,13 @@ pub(crate) fn layer_clip_id(layer: Uuid) -> Uuid {
     Uuid::from_u128(layer.as_u128() ^ (0xfu128 << 76))
 }
 
+fn shift_map(map: &mut Property, delta: Rational) -> Option<()> {
+    if matches!(map.animation, Animation::Expression(_)) {
+        return Some(());
+    }
+    crate::preset::shift_property(map, delta)
+}
+
 pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError> {
     if layer.is_adjustment() {
         return Ok(None);
@@ -181,11 +240,7 @@ pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError>
     }
     if let Some(map) = &layer.retime {
         let mut map = map.clone();
-        if let Animation::Keyframed(keys) = &mut map.animation {
-            for key in keys {
-                key.time = key.time.checked_add(shift)?;
-            }
-        }
+        shift_map(&mut map, shift).ok_or(crate::time::TimeError::Overflow)?;
         map.extra.insert(
             COMPOSITION_CLOCK.into(),
             serde_json::json!([start, layer.in_point.0]),
@@ -257,11 +312,7 @@ pub fn as_sequence(native: &Layer) -> Result<Option<Layer>, crate::time::TimeErr
 pub(super) fn rebase_map(map: &Property, by: Rational) -> Option<Property> {
     let (local, parent) = source_clock(map)?;
     let mut result = map.clone();
-    if let Animation::Keyframed(keys) = &mut result.animation {
-        for key in keys {
-            key.time = key.time.checked_sub(by).ok()?;
-        }
-    }
+    shift_map(&mut result, Rational::ZERO.checked_sub(by).ok()?)?;
     result.extra.insert(
         COMPOSITION_CLOCK.into(),
         serde_json::json!([local.checked_add(by).ok()?, parent.checked_add(by).ok()?]),
@@ -277,7 +328,7 @@ pub fn set_retime_map(clip: &mut Clip, mut map: Property) -> Result<(), crate::t
     if !uses_source_clock(&map)
         && matches!(
             &map.animation,
-            Animation::Expression(_) | Animation::Keyframed(_)
+            Animation::Expression(_) | Animation::Keyframed(_) | Animation::Layered(_)
         )
     {
         let turns = match &map.animation {
@@ -339,10 +390,6 @@ pub fn layer_map(
     start: Rational,
 ) -> Result<Property, crate::time::TimeError> {
     property.extra.remove(COMPOSITION_CLOCK);
-    if let Animation::Keyframed(keys) = &mut property.animation {
-        for key in keys {
-            key.time = key.time.checked_add(start)?;
-        }
-    }
+    shift_map(&mut property, start).ok_or(crate::time::TimeError::Overflow)?;
     Ok(property)
 }

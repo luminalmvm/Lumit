@@ -48,6 +48,7 @@ class RetimePanelFrb extends StatefulWidget {
 }
 
 class _RetimePanelFrbState extends State<RetimePanelFrb> {
+  final _scrub = PlayheadScrub();
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Listenable _changes =
@@ -115,7 +116,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
   @override
   void dispose() {
-    playheadDragged(false);
+    _scrub.end();
     _changes.removeListener(_askEngine);
     _typed.dispose();
     super.dispose();
@@ -355,22 +356,20 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         entry == null ? _ui.model.fpsExact : _rateOf(entry);
     return LayoutBuilder(
       builder: (context, box) {
-        void seek(double x) {
+        void seek(double x, {bool press = false}) {
           final share = (x / box.maxWidth).clamp(0.0, 1.0);
           final last = outFrame - 1 < inFrame ? inFrame : outFrame - 1;
           final top = _ui.model.durationFrames - 1;
           final frame = (inFrame + share * (outFrame - inFrame)).round();
-          _ui.scrubTo(frame.clamp(inFrame, last).clamp(0, top < 0 ? 0 : top));
+          _scrub.seek(_ui, frame.clamp(inFrame, last).clamp(0, top < 0 ? 0 : top),
+              press: press);
         }
 
         return GestureDetector(
-          onTapDown: (d) => seek(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) {
-            playheadDragged(true);
-            seek(d.localPosition.dx);
-          },
-          onHorizontalDragEnd: (_) => playheadDragged(false),
-          onHorizontalDragCancel: () => playheadDragged(false),
+          onTapDown: (d) => seek(d.localPosition.dx, press: true),
+          onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
+          onHorizontalDragEnd: (_) => _scrub.end(),
+          onHorizontalDragCancel: _scrub.end,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(t.tokens.rSm),
             child: SizedBox(

@@ -15,6 +15,8 @@ import 'graph_panel.dart' show DrivenParam;
 import 'clip_artwork_binding.dart';
 import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
+import 'animation_lanes.dart' show childLaneKeys;
+import 'graph_maths.dart' show rowKeysOf;
 import 'timeline_group_row_frb.dart';
 import 'timeline_layer_drag.dart';
 
@@ -257,15 +259,18 @@ class LayerRow {
   /// written down, rather than an `open` test remembered at each of five call
   /// sites.
   final List<LayerFoldRow> foldRows;
+  final Map<LayerFoldRow, bool> laneGroups;
   final bool layerPropertiesOpen;
   final Map<LayerFoldRow, ClipArtworkBinding> artwork;
   final Map<LayerFoldRow, TimelineProperty> presentation;
   final Set<String> openClips;
   final Map<String, BridgeClip> placements;
 
-  BridgeClip? clipOf(LayerFoldRow row) => placements.isEmpty ? null :
-      artwork[row]?.placement.clip ?? presentation[row]?.clip ??
-      placements[pathOf(row).split('/').first];
+  BridgeClip? clipOf(LayerFoldRow row) {
+    if (placements.isEmpty) return null;
+    final id = artwork[row]?.target.clip ?? presentation[row]?.clip?.id;
+    return placements[id == null ? pathOf(row).split('/').first : clipFoldPrefix(id)];
+  }
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
 
@@ -389,13 +394,24 @@ class LayerRow {
   List<BridgeKeyframe> keysOf(LayerFoldRow row) =>
       keysOnProgramme(row, laneKeysOf(row));
 
+  List<BridgeKeyframe> foldedKeysOf(LayerFoldRow row) {
+    if (laneGroups[row] == false) {
+      return keysOnProgramme(row, childLaneKeys(animationAxes(row)));
+    }
+    if (row is FoldAnimationRow && !row.weight && !row.expanded) {
+      return keysOnProgramme(row, rowKeysOf([row.lane.weight]));
+    }
+    return const [];
+  }
+
   List<BridgeKeyframe> keysOnProgramme(
       LayerFoldRow row, List<BridgeKeyframe> keys) {
     final binding = artwork[row];
     if (binding == null || keys.isEmpty) return keys;
-    if (!binding.canSeek) return const [];
-    final value =
-        binding.placement.onProgrammeClock(BridgeScalar.keyframed(keys));
+    final clip = clipOf(row);
+    if (clip == null || clip.retimed && clip.endFrame <= clip.startFrame) return const [];
+    final value = binding.placement.onProgrammeClock(BridgeScalar.keyframed(keys),
+        placement: (entry: entry, clip: clip));
     return (value as BridgeScalar_Keyframed).field0;
   }
 
@@ -462,6 +478,7 @@ class LayerRow {
     required this.open,
     required this.layerPropertiesOpen,
     required this.foldRows,
+    this.laneGroups = const {},
     this.artwork = const {},
     this.presentation = const {},
     this.openClips = const {},
@@ -556,7 +573,7 @@ bool hasTimelineClips(BridgeLayerEntry entry) => entry.info.clips.isNotEmpty;
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
 /// rows that answer ([revealFoldRows]). A layer with nothing qualifying comes
-/// back shut. [revealShut] names the headings twirled shut by hand since.
+/// back shut. [revealFolds] holds the folds changed by hand since.
 ///
 /// Three things ask for it. The **Animated filter** (6.43) asks for the
 /// whole comp, and passes [everyLayerKeyframed]. A single **`U`** asks for the
@@ -581,7 +598,8 @@ List<LayerRow> layerRows({
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
-  Set<String> revealShut = const {},
+  Map<String, bool> revealFolds = const {},
+  Set<String> lanesShut = const {},
   Set<String> revealPicked = const {},
   Map<String, GroupHeader> groupHeaders = const {},
   double compWidth = 0,
@@ -608,10 +626,10 @@ List<LayerRow> layerRows({
         busNames: busNames,
       );
       final named = namedReveals[id];
-      final visible = filter == null ? rows : withHeadingsShut(
+      final visible = filter == null ? rows : withRevealFolds(
           revealFoldRows(rows, filter,
               compWidth: compWidth, compHeight: compHeight, layerId: id,
-              picked: named?.paths ?? revealPicked), revealShut);
+              picked: named?.paths ?? revealPicked), revealFolds, id);
       list.append(visible, filter, entry.info.name, action: named?.action);
     }
     final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;
@@ -641,7 +659,7 @@ List<LayerRow> layerRows({
       final placementRows = query == null
           ? clipFoldRows(clip: placement, open: open, programmeLayer: entry)
           : revealedClipRows(entry, placement, query.filter,
-              shut: revealShut, width: compWidth, height: compHeight,
+              folds: revealFolds, width: compWidth, height: compHeight,
               picked: query.picked,
               keepHeader: query.artwork != null);
       if (placementRows.isEmpty) continue;
@@ -655,12 +673,15 @@ List<LayerRow> layerRows({
       list.openClips.add(prefix);
       if (binding != null && (query == null || query.artwork != null)) {
         final root = binding.placement.propertyRoot;
-        final paths = binding.placement.toLayerPaths(
-            (query == null ? open : revealShut)
-                .where((path) => path.startsWith('$root/')).toList()).toSet();
         final source = query == null
-            ? artworkTimelineRows(binding.placement, open: paths)
-            : withHeadingsShut(query.artwork!, paths);
+            ? artworkTimelineRows(binding.placement, open: {
+                for (final path in open)
+                  if (path.startsWith('$root/')) binding.placement.layerPath(path),
+              })
+            : withRevealFolds(query.artwork!, {
+                for (final e in revealFolds.entries)
+                  if (e.key.startsWith('$root/')) binding.placement.layerPath(e.key): e.value,
+              }, binding.layer.internallayerId.toString());
         list.append(source, query?.filter, heading.label, action: query?.action,
             clip: placement, binding: binding, indented: showHeading);
       }
@@ -671,6 +692,23 @@ List<LayerRow> layerRows({
     if (together && list.openClips.isNotEmpty) {
       list.openClips.addAll(clips.map((clip) => clipFoldPrefix(clip.id)));
     }
+    final laneGroups = <LayerFoldRow, bool>{};
+    if (list.rows.isNotEmpty) {
+      list.rows.removeWhere((row) {
+        if (row is! FoldAnimationRow) return false;
+        final parent = row.parent;
+        final expanded = laneGroups.putIfAbsent(parent, () {
+          final binding = list.artwork[parent];
+          final local = foldRowPath(binding?.layer.internallayerId.toString() ?? id, parent);
+          final path = '${binding?.placement.propertyPath(local) ?? local}/lane';
+          final root = layerIdOfPath(path);
+          final filtered = root == id ? filter != null :
+              cutClipReveal.containsKey(root) || identical(reveal, everyLayerKeyframed);
+          return filtered ? revealFolds[path] ?? true : !lanesShut.contains(path);
+        });
+        return !expanded;
+      });
+    }
     final isOpen = layerOpen || list.rows.isNotEmpty;
     out.add(LayerRow(
       entry: entry,
@@ -679,6 +717,7 @@ List<LayerRow> layerRows({
       layerPropertiesOpen: layerOpen,
       rowHeight: rowHeight,
       foldRows: list.rows,
+      laneGroups: laneGroups,
       artwork: list.artwork,
       presentation: list.presentation,
       placements: clips.isEmpty ? const {} : {
@@ -1162,10 +1201,10 @@ List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
     hasAudio: false,
   );
   if (reveal != null) {
-    return withHeadingsShut(revealFoldRows(rows, reveal,
+    return revealFoldRows(rows, reveal,
         layerId: id, picked: picked,
         compWidth: target.sourceSettings.width.toDouble(),
-        compHeight: target.sourceSettings.height.toDouble()), open);
+        compHeight: target.sourceSettings.height.toDouble());
   }
   return rows;
 }

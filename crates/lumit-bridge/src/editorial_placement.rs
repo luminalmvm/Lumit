@@ -3,7 +3,6 @@ pub(crate) mod sources;
 use std::borrow::Cow;
 
 use lumit_core::anim::Animation;
-use lumit_core::captions::CaptionsEdit;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{placement, Clip};
@@ -76,15 +75,6 @@ pub(crate) fn separate_precomposed_sound(
         }
     }
     if let Some((index, sound)) = addition {
-        for op in ops.iter_mut() {
-            if let Op::EditCaptions { edit, .. } = op {
-                if let CaptionsEdit::Set(Some(captions)) = edit.as_mut() {
-                    if captions.source == Some(picture_id) {
-                        std::sync::Arc::make_mut(captions).source = Some(sound.id);
-                    }
-                }
-            }
-        }
         ops.push(Op::AddLayer {
             comp: outer.id,
             index,

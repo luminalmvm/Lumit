@@ -165,13 +165,7 @@ impl Clip {
         }
         let k = length.checked_div(self.place_duration).ok()?;
         let map = self.effective_retime();
-        let animation = match &map.animation {
-            Animation::Keyframed(keys) => {
-                Animation::Keyframed(crate::retime::stretch_keys(keys, Rational::ZERO, k)?)
-            }
-            Animation::Expression(_) => return None,
-            held => held.clone(),
-        };
+        let animation = map.animation.stretched(Rational::ZERO, k)?;
         Some(Clip::from(ClipData {
             place_start: start,
             place_duration: length,
@@ -249,12 +243,12 @@ impl Clip {
         self.end_speeds()
     }
 
-    pub fn source_reach(&self, source_duration: Option<Rational>) -> Option<(Rational, Rational)> {
+    pub fn source_reach(&self, span: placement::SourceSpan) -> Option<(Rational, Rational)> {
         if self.retime.is_some() {
             return None;
         }
         let start = self.place_start.checked_sub(self.source_in).ok()?;
-        let end = start.checked_add(source_duration?).ok()?;
+        let end = start.checked_add(span.duration()?).ok()?;
         Some((start, end))
     }
 
@@ -307,7 +301,11 @@ impl Clip {
         Some(shown.max(a.min(b)).min(a.max(b)))
     }
 
-    pub fn spare(&self, at_start: bool, source_duration: Option<Rational>) -> Option<Rational> {
+    pub(super) fn spare(
+        &self,
+        at_start: bool,
+        source_duration: Option<Rational>,
+    ) -> Option<Rational> {
         let speed = self
             .end_speeds()
             .map_or(1.0, |(v0, v1)| if at_start { v0 } else { v1 });
@@ -338,9 +336,14 @@ impl Clip {
             .effects
             .retain(|fx| crate::fx::builtins::is_audio_effect(&fx.effect.match_name));
         sound.inputs = None;
+        sound.placement = None;
+        sound.masks.clear();
+        sound.paint.clear();
+        sound.puppet = None;
         sound.graph = None;
         sound.grade_versions = None;
         sound.transition = None;
+        sound.edges = Default::default();
         sound.blend = None;
         sound.link = Some(link);
         sound.audible = true;
@@ -382,6 +385,7 @@ impl Clip {
     }
 
     pub fn shift_keys(&mut self, delta: Rational) {
+        self.shift_geometry(delta);
         crate::preset::shift_keys(&mut self.effects, delta);
         if let Some(graph) = &mut self.graph {
             crate::preset::shift_keys(&mut graph.nodes, delta);
@@ -457,6 +461,7 @@ impl Clip {
         left.place_duration = tau_clip;
         left.retime = left_retime;
         left.fade_out = Fade::default();
+        left.edges[1] = None;
         let mut right = self.clone();
         right.source_in = s_cut;
         right.place_start = at;
@@ -464,6 +469,7 @@ impl Clip {
         right.retime = right_retime;
         right.fade_in = Fade::default();
         right.transition = None;
+        right.edges[0] = None;
         right.shift_keys(Rational::ZERO.checked_sub(tau_clip).ok()?);
         Some((left, right))
     }
@@ -480,8 +486,12 @@ impl Clip {
     }
 
     pub fn slip(&self, delta: Rational) -> Option<Clip> {
+        self.slip_with_span(delta, placement::SourceSpan::Unknown)
+    }
+
+    pub fn slip_with_span(&self, delta: Rational, span: placement::SourceSpan) -> Option<Clip> {
         let source_in = self.source_in.checked_add(delta).ok()?;
-        if source_in.is_negative() {
+        if span != placement::SourceSpan::Open && source_in.is_negative() {
             return None;
         }
         let source_out = self.source_out.checked_add(delta).ok()?;
@@ -499,7 +509,7 @@ impl Clip {
                             })
                             .collect(),
                     ),
-                    Animation::Expression(_) => return None,
+                    Animation::Expression(_) | Animation::Layered(_) => return None,
                 },
                 extra: map.extra.clone(),
             }),

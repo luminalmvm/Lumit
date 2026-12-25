@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'fx_section.dart' show FxRowHoverRegion;
 
 import 'dart:math' as math;
 
@@ -935,6 +937,19 @@ Widget timelinePropertyRow({
     final local = artwork?.placement.layerPath(path) ?? path;
     String programme(String key) =>
         artwork?.placement.propertyPath(key) ?? key;
+    Widget decorate(Widget widget) {
+      if (outside || owner.entry.info.switches.locked ||
+          artwork?.info.switches.locked == true || animationAxes(row).isEmpty ||
+          owner.shared.containsKey(row)) {
+        return widget;
+      }
+      return withLaneButton(FxRowHoverRegion(child: widget), path, comp, onChanged,
+          expanded: owner.laneGroups[row],
+          axes: animationAxes(row),
+          setExpanded: (open) => onFoldPaths == null
+              ? onToggle('$path/lane')
+              : onFoldPaths(['$path/lane'], open));
+    }
     return Listener(
       onPointerDown: (event) {
         onPointerDown(event);
@@ -944,10 +959,10 @@ Widget timelinePropertyRow({
               artwork.target.layer, artwork.target.clip);
         }
       },
-      child: FoldRow(
+      child: decorate(FoldRow(
         key: ValueKey<String>('tl-keys-prop-$path'),
         comp: artwork?.source ?? comp,
-        layer: artwork?.layer ?? clipLayers?[owner.presentation[row]?.clip?.id] ?? owner.entry.layer,
+        layer: artwork?.layer ?? row.toolOwner(clipLayers?[owner.presentation[row]?.clip?.id] ?? owner.entry.layer),
         artwork: artwork,
         row: row,
         presentation: owner.presentation[row],
@@ -981,7 +996,7 @@ Widget timelinePropertyRow({
         onChanged: onChanged,
         locked: outside || owner.entry.info.switches.locked ||
             artwork?.info.switches.locked == true,
-      ),
+      )),
     );
   }
 

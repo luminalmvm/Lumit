@@ -14,6 +14,10 @@ pub struct Clock {
 }
 
 impl Clock {
+    pub fn translation(origin: Rational, target: Rational) -> Self {
+        Self { origin, target, scale: Rational::ONE }
+    }
+
     pub fn of(clip: &Clip) -> Option<Self> {
         let speed = clip.constant_speed()?;
         let start = clip.source_in;
@@ -70,13 +74,11 @@ impl Clock {
         if self.scale == Rational::ONE {
             return crate::preset::shift_property(property, self.target);
         }
-        match &mut property.animation {
-            Animation::Keyframed(keys) => {
-                *keys = crate::retime::stretch_keys(keys, Rational::ZERO, self.scale)?;
-            }
-            Animation::Expression(_) => return None,
-            Animation::Static(_) => {}
-        }
+        if matches!(property.animation.base(), Animation::Expression(_)) { return None; }
+        property.animation.map_clock(&mut |keys| {
+            *keys = crate::retime::stretch_keys(keys, Rational::ZERO, self.scale)?;
+            Some(())
+        })?;
         Some(())
     }
 
@@ -166,52 +168,70 @@ impl Clock {
         if let Some(retime) = &mut layer.retime {
             self.property(retime)?;
         }
-        for prop in crate::preset_parts::ROWS.into_iter().chain([
-            TransformProp::Ambient,
-            TransformProp::Diffuse,
-            TransformProp::Specular,
-            TransformProp::Shininess,
-            TransformProp::Metal,
-            TransformProp::LightTransmission,
-            TransformProp::Reflection,
-        ]) {
-            self.property(layer.transform.get_mut(prop)?)?;
-        }
-        self.property(&mut layer.volume_db)?;
-        self.property(&mut layer.pan)?;
-        for send in &mut layer.audio_routes.sends {
-            self.property(&mut send.level_db)?;
-        }
-        for effect in layer.stored_effects_mut() {
-            self.effect(effect)?;
-        }
-        for mask in &mut layer.masks {
-            self.paths(&mut mask.path_keys)?;
-            self.property(&mut mask.opacity)?;
-            self.property(&mut mask.feather)?;
-            self.property(&mut mask.expansion)?;
-            for vertex in &mut mask.vertex_feather {
-                self.property(vertex)?;
-            }
-        }
-        for stroke in &mut layer.paint {
-            self.property(&mut stroke.start)?;
-            self.property(&mut stroke.end)?;
-        }
         if let Some(block) = &mut layer.puppet {
             block.reference_time = self.map(block.reference_time)?;
-            for pin in &mut block.pins {
-                for p in [
-                    &mut pin.x,
-                    &mut pin.y,
-                    &mut pin.rotation,
-                    &mut pin.scale,
-                    &mut pin.amount,
-                ] {
-                    self.property(p)?;
-                }
+        }
+        visit_attributes(self, layer)
+    }
+}
+
+pub(super) fn channels() -> impl Iterator<Item = TransformProp> {
+    crate::preset_parts::ROWS.into_iter().chain([
+        TransformProp::Ambient,
+        TransformProp::Diffuse,
+        TransformProp::Specular,
+        TransformProp::Shininess,
+        TransformProp::Metal,
+        TransformProp::LightTransmission,
+        TransformProp::Reflection,
+    ])
+}
+
+pub(super) fn visit_attributes(
+    visitor: impl crate::shape::animation::Visitor,
+    layer: &mut Layer,
+) -> Option<()> {
+    for prop in channels() {
+        visitor.property(layer.transform.get_mut(prop)?)?;
+    }
+
+    visitor.property(&mut layer.volume_db)?;
+    visitor.property(&mut layer.pan)?;
+    for send in &mut layer.audio_routes.sends {
+        visitor.property(&mut send.level_db)?;
+    }
+    for effect in layer.stored_effects_mut() {
+        for param in &mut effect.params {
+            let mut result = Some(());
+            param.for_each_property_mut(|p| result = result.and_then(|_| visitor.property(p)));
+            result?;
+        }
+    }
+    for mask in &mut layer.masks {
+        visitor.path_keys(&mut mask.path, &mut mask.path_keys)?;
+        visitor.property(&mut mask.opacity)?;
+        visitor.property(&mut mask.feather)?;
+        visitor.property(&mut mask.expansion)?;
+        for vertex in &mut mask.vertex_feather {
+            visitor.property(vertex)?;
+        }
+    }
+    for stroke in &mut layer.paint {
+        visitor.property(&mut stroke.start)?;
+        visitor.property(&mut stroke.end)?;
+    }
+    if let Some(block) = &mut layer.puppet {
+        for pin in &mut block.pins {
+            for p in [
+                &mut pin.x,
+                &mut pin.y,
+                &mut pin.rotation,
+                &mut pin.scale,
+                &mut pin.amount,
+            ] {
+                visitor.property(p)?;
             }
         }
-        Some(())
     }
+    Some(())
 }

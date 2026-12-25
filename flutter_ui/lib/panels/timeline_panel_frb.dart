@@ -29,6 +29,7 @@
 // was reachable through it before the split still is.
 
 import 'dart:async';
+import '../state/clip_key_times.dart';
 import 'dart:collection';
 import 'dart:math';
 
@@ -63,6 +64,7 @@ import '../state/comp_model.dart';
 import '../state/dock.dart';
 import '../state/copies.dart' show clipHasAuthoredLayer;
 import '../state/drag_payloads.dart';
+import 'media_placement.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
@@ -74,6 +76,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 
 import 'timeline_metrics_frb.dart';
+import 'timeline_clip.dart' show ClipPlacementMotion;
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
 import 'layer_source_menu.dart' show canReplaceSource, replaceLayerSources;
@@ -106,7 +109,7 @@ import 'timeline_navigator.dart';
 import '../state/effect_target.dart';
 import 'sequence_view_frb.dart';
 import '../state/caption_tracks.dart';
-import 'timeline_captions_frb.dart';
+import 'timeline_captions_row_frb.dart' show captionSpeechHeight;
 import 'spectral_lane_frb.dart';
 import 'stagger.dart';
 import 'timeline_razor.dart';
@@ -141,6 +144,7 @@ import 'text_animator_rows_frb.dart'
 
 export 'timeline_metrics_frb.dart';
 export 'timeline_layer_rows_frb.dart';
+import 'timeline_mask_rows_frb.dart' show pickedMasks;
 export 'timeline_mask_rows_frb.dart';
 export 'timeline_shape_rows_frb.dart';
 export 'timeline_retime_row_frb.dart';
@@ -217,11 +221,13 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// neither of which exists now. Both remaining views are the Layers outline,
   /// where shut-by-default is the right answer.
   bool _isOpen(String id) => _revealed.containsKey(id) ||
-      (_underReveal(id) ? !_revealShut.contains(id) : _open.contains(id));
+      (_underReveal(id) ? (_revealFolds[id] ?? true) :
+          id.endsWith('/lane') ? !_folds.lanesShut.contains(id) : _open.contains(id));
 
   bool _underReveal(String path) {
     final owner = layerIdOfPath(path);
     if (owner == null) return false;
+    if (_animatedOnly) return true;
     return owner.startsWith('c:')
         ? _properties.hasReveal(owner)
         : _revealed.containsKey(owner);
@@ -230,7 +236,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   void _clearLayerReveal(String id) {
     _revealed.remove(id);
     _namedReveals.remove(id);
-    _revealShut.removeWhere((p) => isUnderPath(id, p));
+    _revealFolds.removeWhere((p, _) => isUnderPath(id, p));
   }
 
   /// Open or shut one twirl. The paths reach below the layer
@@ -243,7 +249,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // shutting the one keyed effect must not bring back Transform and every
     // other effect. The filter lasts until the layer's own twirl turns.
     if (_underReveal(path)) {
-      open ? _revealShut.remove(path) : _revealShut.add(path);
+      _revealFolds[path] = open;
+      return;
+    }
+    if (path.endsWith('/lane')) {
+      open ? _folds.lanesShut.remove(path) : _folds.lanesShut.add(path);
       return;
     }
     _clearLayerReveal(path);
@@ -657,7 +667,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         for (final path in paths) {
           opening ? _open.add(path) : _open.remove(path);
           if (_animatedOnly) {
-            opening ? _revealShut.remove(path) : _revealShut.add(path);
+            _revealFolds[path] = opening;
           }
         }
       });
@@ -1216,14 +1226,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         if (hasTimelineClips(entry))
           entry.layer.internallayerId.toString(): entry,
     };
-    final theme = ThemeScope.of(context).theme;
-    final captions = captionRowHeight(theme);
     return {
       for (final id in {..._sequenceOpen, ..._properties.revealedSequences})
-        if (_captions.has(id))
-          id: captions
-        else if (sequences[id] case final entry?)
-          id: sequenceClipExtraHeight(entry) + (_sequenceGraph[id] ?? 0),
+        if (sequences[id] case final entry?)
+          id: sequenceClipExtraHeight(entry) + (_sequenceGraph[id] ?? 0) +
+              (_captions.track(id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0),
     };
   }
 
@@ -1395,6 +1402,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// controls panel: the picked properties *are* its curves, so it has a new
   /// picture to draw.
   void _selectProperty(String path) {
+    _ui!.animationTargets.focus(path);
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed) {
       if (_selectedProperties.remove(path)) {
@@ -1497,12 +1505,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         List<String>.unmodifiable(_selectedProperties);
   }
 
-  void _followArtworkProperty() {
+  void _followPropertySelection() {
     final ui = _ui!;
     final paths = ui.selectedProperties.value;
-    if ((!paths.any((path) => artworkClipIdOf(path) != null) &&
-            !_selectedProperties.any((path) => artworkClipIdOf(path) != null)) ||
-        listEquals(_selectedProperties, paths)) {
+    if (listEquals(_selectedProperties, paths)) {
       return;
     }
     _selectedProperties
@@ -1537,6 +1543,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final cutRequest = _editorial && _ui?.cutCurveRequest.value != null;
     final path = cutRequest ? _ui?.cutCurveRequest.value : _ui?.selectPropertyRequest.value;
     if (path == null) return;
+    _ui!.animationTargets.focus(path);
     if (cutRequest) {
       _ui!.cutCurveRequest.value = null;
     } else {
@@ -1652,6 +1659,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// In the layer view a press on a row with picked keys narrows everything to
   /// that row, so a value edit there moves those keys and no others.
   void _selectOnEdit(String path) {
+    if (path.contains('/lane/')) _ui!.animationTargets.focus(path);
     if (!_graph && _keysPickedOn(path).isNotEmpty) {
       final members = _sharedPaths[path] ?? [path];
       _laneKeySelection.removeWhere((id) => !members.any((part) => id.startsWith('$part#')));
@@ -1897,6 +1905,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (request == null || !mounted) return;
     _ui!.revealPropertyRequest.value = null;
     final (layerId, action) = request;
+    if (_ui!.cutClips.value.any((pick) => pick.layer.internallayerId == layerId) &&
+        revealTransformAxis(action) != null) {
+      setState(() => _properties.revealPickedClips(RevealFilter.picked, action: action));
+      return;
+    }
     setState(() {
       for (final entry in _ui!.model.layers) {
         if (entry.layer.internallayerId != layerId) continue;
@@ -2265,13 +2278,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   ///
   /// Dropped per layer by [_setOpen] and [_shutLayerDeep] when the layer's own
   /// twirl turns, by hand or by another reveal key. The headings inside it
-  /// fold without ending it ([_revealShut]).
+  /// fold without ending it ([_revealFolds]).
   final Map<String, RevealFilter> _revealed = {};
   final _namedReveals = <String, NamedReveal>{};
 
-  /// The headings twirled shut by hand inside a revealed layer. A reveal
-  /// draws every heading it keeps as open, so these are the exceptions.
-  final Set<String> _revealShut = {};
+  final _revealFolds = <String, bool>{};
 
   /// The rows picked when Reveal selected properties ran, which it keeps
   /// while the pick moves on.
@@ -2319,6 +2330,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _ui!.timelineShortcuts[_host] = _shortcut;
+    if (_host != Panel.audioTimeline) {
+    }
     _revealHeldSequence();
     // Folds and picks follow the animators through undo and redo too.
     watchAnimatorOrder(_ui!);
@@ -2346,6 +2359,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _ui!.copyClaim = _claimCopy;
       _ui!.pasteClaim = _claimPaste;
     }
+    _ui!.pickedGraphRows = _pickedGraphRows;
     _ui!.noteTimelineView = _rememberShownView;
     // After the frame: this runs while the tree is being built, and the Easing
     // panel listening to the claim may already be built in it.
@@ -2379,7 +2393,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui!.revealFilterRequest.addListener(_onRevealFilterRequested);
     _ui!.foldAllRequest.addListener(_onFoldAllRequested);
     _ui!.selectPropertyRequest.addListener(_onSelectPropertyRequested);
-    _ui!.selectedProperties.addListener(_followArtworkProperty);
+    _ui!.selectedProperties.addListener(_followPropertySelection);
     _ui!.timelineClipIds.addListener(_followArtworkClip);
     if (_ui!.selectedProperties.value.any((path) => artworkClipIdOf(path) != null)) {
       _selectedProperties.addAll(_ui!.selectedProperties.value);
@@ -2399,6 +2413,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // The workspace strip landed on an arrangement.
     _ui!.workspace.presetApplied.addListener(_onPresetApplied);
     _ui!.model.addListener(_followRetime);
+    _ui!.model.addListener(_refreshClipBindings);
     _ui!.selectedLayers.addListener(_followRetime);
     _ui!.cutClips.addListener(_followRetime);
     _ui!.cutClip.addListener(_followRetime);
@@ -2622,6 +2637,34 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     });
   }
 
+  void _refreshClipBindings() {
+    final ui = _ui;
+    final comp = ui?.selectedComp;
+    if (ui == null || comp == null || _clipBindings.isEmpty ||
+        SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      return;
+    }
+    _pruneBindings(comp);
+    for (final pick in _clipBindings.keys.toList()) {
+      if (_clipBindings[pick]?.$1 != ui.model.heldRevision) {
+        _readClipBinding(ui, comp, pick);
+      }
+    }
+    _properties.refreshArtworkReveals(immediate: true);
+  }
+
+  void _readClipBinding(LumitUiState ui, CompositionReference comp, ClipSelection pick) {
+    final revision = ui.model.heldRevision;
+    ClipArtworkBinding? binding;
+    try {
+      final placement = ui.artworkTargets.read(comp, ui.model, pick);
+      if (placement != null) binding = ClipArtworkBinding.read(ui, placement);
+    } on Exception {
+      binding = null;
+    }
+    _clipBindings[pick] = (revision, binding);
+  }
+
   ClipArtworkBinding? _clipBindingFor(BridgeLayerEntry entry, BridgeClip clip) {
     if (!clipHasAuthoredLayer(clip)) return null;
     final ui = _ui!;
@@ -2638,15 +2681,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             ui.model.placement(pick.clip.toString())?.entry.layer != pick.layer) {
           return;
         }
-        final latest = ui.model.heldRevision;
-        ClipArtworkBinding? binding;
-        try {
-          final placement = ui.artworkTargets.read(comp, ui.model, pick);
-          if (placement != null) binding = ClipArtworkBinding.read(ui, placement);
-        } on Exception {
-          binding = null;
-        }
-        setState(() => _clipBindings[pick] = (latest, binding));
+        if (_clipBindings[pick]?.$1 == ui.model.heldRevision && _clipBindings.containsKey(pick)) return;
+        _readClipBinding(ui, comp, pick);
+        _foldExtrasReady();
       });
     }
     return held?.$2;
@@ -2784,6 +2821,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       }
       _highlighted = layerIdOfPath(_selectedProperties.first) ?? _highlighted;
     });
+    if (keys.isNotEmpty) {
+      for (final path in _selectedProperties) {
+        _ui!.animationTargets.focus(path);
+      }
+      _publishPropertySelection();
+    }
   }
 
   /// Remove the selected keys — the lane key menu's *Delete key*, the same
@@ -2830,20 +2873,22 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         _deleteSelectedShapeEntries() ||
         _deleteSelectedAnimators() ||
         _deleteSelectedEffects() ||
-        _deleteCaptions() ||
+        deletePickedCaptions() ||
         _deleteSequenceClip();
   }
 
   /// The captions picked in a caption layer's open row go, and the layer
   /// stays.
-  bool _deleteCaptions() {
-    final layer = captionRowPick.value;
+  bool deletePickedCaptions() {
     final ui = _ui;
-    if (layer == null || ui == null) return false;
+    if (ui == null) return false;
     final picked = ui.captionSelection;
-    if (picked.layer != layer.internallayerId || picked.cues.isEmpty) {
-      return false;
-    }
+    final id = picked.timelineLayer;
+    if (id == null || picked.layer != id || picked.cues.isEmpty) return false;
+    final entry = ui.model.byId(id);
+    if (entry == null || !ui.selectedLayers.value.contains(entry.layer)) return false;
+    if (entry.info.switches.locked) return true;
+    final layer = entry.layer;
     try {
       layer.removeCues(cues: picked.cues.toList());
     } catch (_) {
@@ -3285,7 +3330,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// this is not simply read off in the tree.
   void _publishEasingClaim() {
     _ui?.easingApply.value =
-        _graph && _graphLens != GraphLens.value ? null : _applyEasing;
+        _graph && _graphLens != GraphLens.value
+            ? null : _applyEasing;
   }
 
   /// Publish the one selected key's speed and influence to the shell
@@ -3347,7 +3393,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// the channel looked up afresh because the claim is a snapshot.
   void _applyKeyEase(String channelId, int index, KeyEase edit) {
     if (!mounted) return;
-    for (final channel in _channelsNow()) {
+    final channels = _channelsNow();
+    for (final channel in channels) {
       if (channel.id != channelId || index >= channel.keys.length) continue;
       commitChannelEdits({
         channel:
@@ -3718,29 +3765,13 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   bool _deleteSelectedMasks() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    // Mask paths are `<layer>/masks/<mask>`, so the layer and the mask are both
-    // read straight off the selection — no lookup table to keep in step.
-    final wanted = <String, Set<String>>{};
-    for (final path in _selectedProperties) {
-      final layerId = layerIdOfPath(path);
-      if (layerId == null) continue;
-      if (!isUnderPath(masksPath(layerId), path)) continue;
-      (wanted[layerId] ??= {})
-          .add(path.substring(masksPath(layerId).length + 1));
-    }
-    if (wanted.isEmpty) return false;
-
     var deleted = false;
-    for (final entry in ui.model.layers) {
-      final ids = wanted[entry.layer.internallayerId.toString()];
-      if (ids == null) continue;
-      for (final mask in entry.info.masks) {
-        if (!ids.contains(mask.id.toString())) continue;
+    for (final (layer, ids) in pickedMasks(ui, paths: _selectedProperties)) {
+      for (final id in ids) {
         try {
-          entry.layer.deleteMask(id: mask.id);
+          layer.deleteMask(id: id);
           deleted = true;
-        } catch (_) {
-        }
+        } catch (_) {}
       }
     }
     if (!deleted) return false;
@@ -3779,13 +3810,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final active = clips.isNotEmpty ? _properties.pickedClipsRevealed :
         targets.every((id) => _revealed[id] == RevealFilter.keyframed ||
             _revealed[id] == RevealFilter.modified);
-    if (!repeated && active) _revealTaps = 3;
     final filter = switch (_revealTaps) {
-      1 => RevealFilter.keyframed,
+      1 when !active => RevealFilter.keyframed,
       2 => RevealFilter.modified,
       _ => null,
     };
-    if (filter == null) _lastReveal = null;
+    if (_revealTaps >= 3) _lastReveal = null;
     if (clips.isNotEmpty) {
       setState(() => _properties.revealPickedClips(filter));
     } else {
@@ -3814,7 +3844,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         _revealed[id] = filter;
         if (action == 'reveal.effects') {
           for (final effect in entry.info.effects) {
-            _revealShut.add(effectPath(id, '${effect.id}'));
+            _revealFolds[effectPath(id, '${effect.id}')] = false;
           }
         }
         if (action != null) {
@@ -3902,6 +3932,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
     _ui?.model.removeListener(_followRetime);
+    _ui?.model.removeListener(_refreshClipBindings);
     _ui?.selectedLayers.removeListener(_followRetime);
     _ui?.cutClips.removeListener(_followRetime);
     _ui?.cutClip.removeListener(_followRetime);
@@ -3913,11 +3944,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui?.revealFilterRequest.removeListener(_onRevealFilterRequested);
     _ui?.foldAllRequest.removeListener(_onFoldAllRequested);
     _ui?.selectPropertyRequest.removeListener(_onSelectPropertyRequested);
-    _ui?.selectedProperties.removeListener(_followArtworkProperty);
+    _ui?.selectedProperties.removeListener(_followPropertySelection);
     _ui?.timelineClipIds.removeListener(_followArtworkClip);
     _ui?.cutCurveRequest.removeListener(_onSelectPropertyRequested);
     _ui?.timelineClipIds.removeListener(_properties.followClip);
     if (_ui?.deleteClaim == _claimDelete) _ui!.deleteClaim = _priorDeleteClaim;
+    if (_ui?.pickedGraphRows == _pickedGraphRows) _ui!.pickedGraphRows = null;
     if (_ui?.copyClaim == _claimCopy) _ui!.copyClaim = _priorCopyClaim;
     if (_ui?.pasteClaim == _claimPaste) _ui!.pasteClaim = _priorPasteClaim;
     if (_ui?.noteTimelineView == _rememberShownView) {
@@ -4223,24 +4255,38 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   }
 
   void _pickGraphProperty(String path) {
+    _ui!.animationTargets.focus(path);
     setState(() {
+      _graphKeySelection.clear();
       if (!isModifiedClick) _selectedProperties.clear();
       if (!_selectedProperties.contains(path)) _selectedProperties.add(path);
     });
+    _publishPropertySelection();
+  }
+
+  List<String> _pickedGraphRows() {
+    if (!mounted || !_graph || _graphKeySelection.isEmpty) return const [];
+    return _graphRowsFor(_shownChannels(_ui!, _channelsNow())).toList();
+  }
+
+  Set<String> _graphRowsFor(List<GraphChannel> shown) {
+    final paths = {for (final c in shown) c.id: c.path};
+    return {
+      for (final key in _graphKeySelection)
+        if (key.lastIndexOf('#') case final hash when hash > 0)
+          if (paths[key.substring(0, hash)] case final path?) path,
+    };
   }
 
   void _pickKeyRows(List<GraphChannel> shown) {
-    if (_graphLayerFallback) return;
-    for (final id in _graphKeySelection) {
-      final hash = id.lastIndexOf('#');
-      if (hash <= 0) continue;
-      for (final channel in shown) {
-        if (channel.id == id.substring(0, hash) &&
-            !_selectedProperties.contains(channel.path)) {
-          _selectedProperties.add(channel.path);
-        }
+    final picked = _graphRowsFor(shown);
+    for (final path in picked) {
+      _ui!.animationTargets.focus(path);
+      if (!_graphLayerFallback && !_selectedProperties.contains(path)) {
+        _selectedProperties.add(path);
       }
     }
+    if (!_graphLayerFallback) _publishPropertySelection();
   }
 
   void _fitGraph({bool everything = false}) {
@@ -4526,6 +4572,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           label,
         ),
       SolidDragData(:final label) => (frames, label),
+      LibraryDragData(:final label,:final seconds)=>(seconds>0?(seconds*fps).round():still,label),
       TemplateDragData(:final label, :final seconds) => (
           seconds > 0 ? (seconds * fps).round() : still,
           label,
@@ -4697,7 +4744,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // bridge calls per rebuild. The ListenableBuilder repaints the panel when
     // the model refreshes — which happens once per committed change.
     return ListenableBuilder(
-      listenable: Listenable.merge([ui.model, ui.cutClip, if (_editorial) ui.focusedTimelineLayers]),
+      listenable: Listenable.merge([
+        ui.model, ui.cutClip,
+        if (_editorial) ui.focusedTimelineLayers,
+      ]),
       builder: (context, _) => _body(context, ui, comp),
     );
   }
@@ -4850,6 +4900,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         cutClipReveal: _properties.clipReveal,
         cutLayout: _editorial,
         open: _open,
+        lanesShut: _folds.lanesShut,
         rowHeight: t.density.laneRow,
         hasAudio: ui.model.media.audioLayers,
         audioOnly: ui.model.media.audioOnly,
@@ -4862,7 +4913,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               l.layer.internallayerId.toString(): l.info.name,
         },
         reveal: _animatedOnly ? everyLayerKeyframed : _revealed,
-        revealShut: _revealShut,
+        revealFolds: _revealFolds,
         namedReveals: _namedReveals,
         revealPicked: _revealPicked,
         groupHeaders: folds.headers,
@@ -4909,6 +4960,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _publishLaneKeys();
 
     List<SnapTarget> dropSnap() => _dropSnap ??= timelineSnapTargets(
+      captions: _captions,
           rows: rows,
           comp: comp,
           playhead: ui.playheadFrame,
@@ -4947,7 +4999,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           // payload type and this drop honestly takes two.
           child: DragTarget<Object>(
             onWillAcceptWithDetails: (details) =>
-                details.data is FootageDragData ||
+                details.data is LibraryDragData || details.data is FootageDragData ||
                 details.data is CompDragData ||
                 details.data is SolidDragData ||
                 details.data is TemplateDragData,
@@ -4981,7 +5033,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                 setState(() => _highlighted = _replacing = null);
               }
             },
-            onAcceptWithDetails: (details) {
+            onAcceptWithDetails: (details) async {
               _replacing = null;
               _layerDrag.room(null, taken: true);
               final frame = _dropLandingOf(ui, details.data, details.offset,
@@ -5018,6 +5070,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               final at = _dropIndex(
                   ui, layers, blockHeights, details.offset, t.density);
               final app = context.read<LumitState>();
+              if(details.data case final LibraryDragData drag){
+                await placeLibraryDrop(app,ui,comp,drag,frame,row:at);
+                return;
+              }
               if (details.data case TemplateDragData(:final path)) {
                 placeTemplateInTimeline(app, ui, comp, path, row: at, atFrame: frame);
                 return;
@@ -5669,6 +5725,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // markers and for the pane's own key drags. Built from the read model, so
     // it costs no bridge calls.
     final snap = timelineSnapTargets(
+      captions: _captions,
       rows: rows,
       comp: comp,
       playhead: ui.playheadFrame,

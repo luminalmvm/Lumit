@@ -3,6 +3,13 @@ use crate::model::{EffectInstance, Layer, LayerKind};
 
 pub const PLACEMENT: &str = "clip_transform";
 
+pub const TRANSFORM_CROP: &str = "transform_crop";
+
+pub fn is_transform_crop(effect: &EffectInstance) -> bool {
+    effect.effect.match_name == "crop"
+        && effect.extra.get(TRANSFORM_CROP).and_then(serde_json::Value::as_bool) == Some(true)
+}
+
 pub fn is_intrinsic(effect: &EffectInstance) -> bool {
     effect.effect.match_name == "transform"
         && effect
@@ -16,7 +23,7 @@ impl Clip {
     pub fn picture_effects(&self, enabled: bool) -> impl Iterator<Item = &EffectInstance> {
         self.effects
             .iter()
-            .filter(move |fx| (self.fx && enabled) || is_intrinsic(fx))
+            .filter(move |fx| (self.fx && enabled) || is_intrinsic(fx) || is_transform_crop(fx))
     }
 
     pub fn artwork_source(&self) -> Option<uuid::Uuid> {
@@ -59,13 +66,14 @@ pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<L
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
         return None;
     };
-    worn_for_picture(doc, layer, shown_at(clips, lt))
+    worn_for_picture(doc, layer, shown_at(clips, lt), lt)
 }
 
 pub(crate) fn worn_for_picture(
     doc: &crate::model::Document,
     layer: &Layer,
     picture: Shown<'_>,
+    lt: f64,
 ) -> Option<Layer> {
     let (shares, lead) = match picture {
         Shown::Nothing => return None,
@@ -84,7 +92,11 @@ pub(crate) fn worn_for_picture(
             if gain >= 0.5 { incoming } else { outgoing },
         ),
     };
-    let stacked = |clip: &Clip| clip.picture_effects(layer.switches.fx).next().is_some();
+    let stacked = |clip: &Clip| {
+        !super::transition::edge::empty(&clip.edges)
+            || clip.placement.is_some()
+            || (clip.fx && layer.switches.fx && !clip.effects.is_empty())
+    };
     let visible = match picture {
         Shown::Nothing => return None,
         Shown::One { clip, .. } => [Some(clip), None],
@@ -98,6 +110,8 @@ pub(crate) fn worn_for_picture(
     let adjustment = lead.source == ClipSource::Adjustment;
     if !adjustment
         && !shares.iter().flatten().any(|(clip, _)| stacked(clip))
+        && lead.masks.is_empty()
+        && lead.paint.is_empty()
         && lead.blend.is_none()
         && !visible.iter().flatten().any(|clip| wired(clip))
     {
@@ -105,6 +119,18 @@ pub(crate) fn worn_for_picture(
     }
     let mut worn = layer.clone();
     worn.adjustment |= adjustment;
+    if matches!(picture, Shown::One { .. }) || shares[0].is_some() {
+        for (index, stroke) in lead.paint.iter().enumerate() {
+            let mut stroke = stroke.clone();
+            super::geometry::shift_stroke(&mut stroke, lead.place_start)?;
+            worn.paint.insert(index, stroke);
+        }
+        for mask in &lead.masks {
+            let mut mask = mask.clone();
+            super::geometry::shift_mask(&mut mask, lead.place_start)?;
+            worn.masks.push(mask);
+        }
+    }
     for clip in visible.into_iter().flatten().filter(|clip| wired(clip)) {
         if let Some(graph) = &clip.graph {
             let from = worn.graph.nodes.len();
@@ -119,13 +145,16 @@ pub(crate) fn worn_for_picture(
             continue;
         }
         let from = effects.len();
-        effects.extend(clip.picture_effects(layer.switches.fx).cloned());
+        effects.extend(clip.render_stack(layer.switches.fx).into_owned());
         let stack = &mut effects[from..];
         if !clip.place_start.is_zero() {
             crate::preset::shift_keys(stack, clip.place_start);
         }
         if share < 1.0 {
             scale_mix(stack, share);
+        }
+        if matches!(picture, Shown::One { .. }) {
+            super::transition::edge::append(&mut effects, clip, lt);
         }
     }
     if !effects.is_empty() {

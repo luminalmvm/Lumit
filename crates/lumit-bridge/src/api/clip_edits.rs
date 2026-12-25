@@ -54,6 +54,20 @@ pub fn cut_transition_kinds() -> Vec<BridgeTransitionKind> {
                     .collect(),
             })
         })
+        .chain(
+            lumit_core::fx::catalogue::BUILTIN_DEFS
+                .iter()
+                .filter_map(|def| {
+                    let plugin = def.transition()?;
+                    Some(BridgeTransitionKind {
+                        match_name: def.schema().match_name.to_owned(),
+                        label: def.schema().label.to_owned(),
+                        group: 3,
+                        looks: Vec::new(),
+                        swept_rows: vec![plugin.progress_row().to_owned()],
+                    })
+                }),
+        )
         .collect()
 }
 
@@ -146,6 +160,7 @@ impl LayerReference {
     pub fn get_clip_transition(
         &self,
         clip: Uuid,
+        edge: Option<bool>,
     ) -> Result<Option<BridgeEffectInstance>, BridgeError> {
         let (clips, index) = self.clips_and_index(clip)?;
         let offset = self
@@ -154,9 +169,10 @@ impl LayerReference {
             .0
             .checked_add(clips[index].place_start)
             .map_err(|_| BridgeError::InvalidTime)?;
-        Ok(clips[index]
-            .transition
-            .as_ref()
-            .map(|e| BridgeEffectInstance::new(e.clone(), offset)))
+        let chosen = match edge {
+            None => clips[index].transition.as_ref(),
+            Some(end) => clips[index].edges[usize::from(end)].as_deref(),
+        };
+        Ok(chosen.map(|e| BridgeEffectInstance::new(e.clone(), offset)))
     }
 }

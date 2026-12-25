@@ -130,6 +130,7 @@ void main() {
         unit: BridgeUnit.raw,
         derived: false);
     final info = BridgeEffectInstanceInfo(
+      transformCrop: false,
         id: fxId,
         name: 'lumit.glow',
         enabled: true,

@@ -1,0 +1,373 @@
+use crate::anim::Property;
+use crate::mask::{BezierPath, PathKeyframe};
+use crate::model::{Composition, Layer, LayerKind, TransformProp};
+use crate::ops::Op;
+use crate::sequence::transfer;
+use crate::shape::animation::Visitor;
+use crate::time::{Rational, TimeError};
+use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct Ripple {
+    changes: BTreeMap<Uuid, Vec<(Rational, Rational)>>,
+}
+
+impl Ripple {
+    pub fn record(&mut self, layer: Uuid, edge: Rational, delta: Rational) {
+        if !delta.is_zero() {
+            self.changes.entry(layer).or_default().push((edge, delta));
+        }
+    }
+
+    pub(super) fn append(mut self, comp: &Composition, ops: &mut Vec<Op>) -> Result<(), TimeError> {
+        if self.changes.is_empty() {
+            return Ok(());
+        }
+        let mut offsets = BTreeMap::new();
+        let mut converted = BTreeSet::new();
+        let mut effects = BTreeMap::new();
+        let mut graphs = BTreeMap::new();
+        for (index, op) in ops.iter().enumerate() {
+            match op {
+                Op::RemoveLayer { comp: c, layer } if *c == comp.id => {
+                    self.changes.remove(layer);
+                }
+                Op::SetLayerSpan {
+                    comp: c,
+                    layer,
+                    start_offset,
+                    ..
+                } if *c == comp.id => {
+                    offsets.insert(*layer, start_offset.0);
+                }
+                Op::SetLayerKind { comp: c, layer, .. } if *c == comp.id => {
+                    converted.insert(*layer);
+                }
+                Op::SetLayerEffects { comp: c, layer, .. } if *c == comp.id => {
+                    effects.insert(*layer, index);
+                }
+                Op::SetLayerGraph { comp: c, layer, .. } if *c == comp.id => {
+                    graphs.insert(*layer, index);
+                }
+                _ => {}
+            }
+        }
+        for layer in &comp.layers {
+            let Some(changes) = self.changes.remove(&layer.id) else {
+                continue;
+            };
+            let old = layer.start_offset.0;
+            let row = matches!(layer.kind, LayerKind::Sequence { .. })
+                || crate::sequence::placement::from_layer(layer)?.is_some();
+            let new = if row {
+                offsets.get(&layer.id).copied().unwrap_or(old)
+            } else {
+                old
+            };
+            let map = TimeMap::new(changes, old, new)?;
+            let mut next = layer.clone();
+            if let Some(Op::SetLayerEffects { effects, .. }) =
+                effects.get(&layer.id).and_then(|i| ops.get(*i))
+            {
+                next.effects.clone_from(effects);
+            }
+            if let Some(Op::SetLayerGraph { graph, .. }) =
+                graphs.get(&layer.id).and_then(|i| ops.get(*i))
+            {
+                next.graph.clone_from(graph);
+            }
+            let clock = Clock(&map);
+            clock
+                .retime(&mut next, converted.contains(&layer.id))
+                .ok_or(TimeError::Overflow)?;
+            write(comp.id, layer, next, ops);
+        }
+        Ok(())
+    }
+}
+
+struct TimeMap {
+    old: Rational,
+    new: Rational,
+    steps: Vec<(Rational, Rational, Rational)>,
+}
+
+impl TimeMap {
+    fn new(
+        changes: Vec<(Rational, Rational)>,
+        old: Rational,
+        new: Rational,
+    ) -> Result<Self, TimeError> {
+        let mut steps = Vec::with_capacity(changes.len());
+        let mut shift = Rational::ZERO;
+        for (edge, delta) in changes.into_iter().rev() {
+            let start = edge.checked_add(delta.min(Rational::ZERO))?;
+            if steps.last().is_some_and(|&(_, end, _)| end > start) {
+                return Err(TimeError::NotRepresentable);
+            }
+            shift = shift.checked_add(delta)?;
+            steps.push((start, edge, shift));
+        }
+        Ok(Self { old, new, steps })
+    }
+
+    fn key(&self, time: Rational) -> Result<Option<Rational>, TimeError> {
+        let at = time.checked_add(self.old)?;
+        let n = self.steps.partition_point(|(start, _, _)| *start <= at);
+        let shift = if n == 0 {
+            Rational::ZERO
+        } else {
+            let (_, end, shift) = self.steps[n - 1];
+            if at < end {
+                return Ok(None);
+            }
+            shift
+        };
+        Ok(Some(at.checked_add(shift)?.checked_sub(self.new)?))
+    }
+
+    fn keys<T>(&self, keys: &mut Vec<T>, time: impl Fn(&mut T) -> &mut Rational) -> Option<()> {
+        let mut valid = true;
+        keys.retain_mut(|key| {
+            let t = time(key);
+            match self.key(*t) {
+                Ok(Some(next)) => {
+                    *t = next;
+                    true
+                }
+                Ok(None) => false,
+                Err(_) => {
+                    valid = false;
+                    false
+                }
+            }
+        });
+        valid.then_some(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Clock<'a>(&'a TimeMap);
+
+impl Visitor for Clock<'_> {
+    fn property(self, p: &mut Property) -> Option<()> {
+        p.animation.map_clock(&mut |keys| self.0.keys(keys, |k| &mut k.time))?;
+        if let Some(mut keys) = p.keys_under_expression() {
+            self.0.keys(&mut keys, |k| &mut k.time)?;
+            p.set_keys_under_expression(&keys);
+        }
+        Some(())
+    }
+
+    fn path_keys(self, path: &mut BezierPath, keys: &mut Vec<PathKeyframe>) -> Option<()> {
+        if let Some(last) = keys.last() {
+            let last = last.path.clone();
+            self.0.keys(keys, |k| &mut k.time)?;
+            if keys.is_empty() {
+                *path = last;
+            }
+        }
+        Some(())
+    }
+}
+
+fn extra_channels() -> impl Iterator<Item = TransformProp> {
+    use TransformProp::*;
+    [
+        PoiX,
+        PoiY,
+        PoiZ,
+        Zoom,
+        FocusDistance,
+        Aperture,
+        BlurLevel,
+        LightIntensity,
+        LightColourR,
+        LightColourG,
+        LightColourB,
+        ConeAngle,
+        ConeFeather,
+        LightRadius,
+        FalloffDistance,
+        LightWidth,
+        LightHeight,
+        ShadowDarkness,
+        ShadowDiffusion,
+        HazeAmount,
+        HazeDensity,
+        HazeColourR,
+        HazeColourG,
+        HazeColourB,
+        HazeFalloff,
+        HazeScatter,
+        HazeNoise,
+        HazeNoiseSize,
+        HazeNoiseSpeed,
+        BackgroundBlur,
+    ]
+    .into_iter()
+}
+
+impl Clock<'_> {
+    fn retime(self, layer: &mut Layer, converted: bool) -> Option<()> {
+        if converted {
+            layer.graph_inputs = None;
+        }
+        transfer::visit_attributes(self, layer)?;
+        for prop in extra_channels() {
+            if let Some(p) = layer.prop_mut(prop) {
+                self.property(p)?;
+            }
+        }
+        match &mut layer.kind {
+            LayerKind::Shape { contents } => self.visit(contents)?,
+            LayerKind::Text { document } => {
+                self.property(&mut document.path_offset)?;
+                if let Some(keys) = &mut document.keys {
+                    self.property(&mut keys.index)?;
+                }
+                if let Some(number) = &mut document.number {
+                    self.property(&mut number.value)?;
+                }
+                for animator in &mut document.animators {
+                    self.properties(crate::preset_parts::animator_rows(animator))?;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+}
+
+fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
+    let layer = before.id;
+    for prop in transfer::channels().chain(extra_channels()) {
+        let (Some(a), Some(b)) = (before.prop(prop), next.prop(prop)) else {
+            continue;
+        };
+        if a.animation != b.animation {
+            ops.push(Op::SetTransformProperty {
+                comp,
+                layer,
+                prop,
+                animation: b.animation.clone(),
+            });
+        }
+        if a.extra != b.extra {
+            ops.push(Op::SetTransformExpressionSlot {
+                comp,
+                layer,
+                prop,
+                slot: b.extra.get(crate::expression::script::SLOT_KEY).cloned(),
+            });
+        }
+    }
+    if before.volume_db.animation != next.volume_db.animation {
+        ops.push(Op::SetLayerVolume {
+            comp,
+            layer,
+            animation: next.volume_db.animation,
+        });
+    }
+    if before.pan.animation != next.pan.animation {
+        ops.push(Op::SetLayerPan {
+            comp,
+            layer,
+            animation: next.pan.animation,
+        });
+    }
+    if before.audio_routes != next.audio_routes {
+        ops.push(Op::SetLayerRoutes {
+            comp,
+            layer,
+            routes: next.audio_routes,
+        });
+    }
+    if before.masks != next.masks {
+        ops.push(Op::SetLayerMasks {
+            comp,
+            layer,
+            masks: next.masks,
+        });
+    }
+    if before.paint != next.paint {
+        ops.push(Op::SetLayerPaint {
+            comp,
+            layer,
+            strokes: next.paint,
+        });
+    }
+    if before.puppet != next.puppet {
+        ops.push(Op::SetLayerPuppet {
+            comp,
+            layer,
+            puppet: next.puppet,
+        });
+    }
+    if before.effects != next.effects {
+        ops.push(Op::SetLayerEffects {
+            comp,
+            layer,
+            effects: next.effects,
+        });
+    }
+    if before.styles != next.styles {
+        ops.push(Op::SetLayerStyles {
+            comp,
+            layer,
+            styles: next.styles,
+        });
+    }
+    if before.grade_versions != next.grade_versions {
+        ops.push(Op::SetLayerGradeVersions {
+            comp,
+            layer,
+            versions: next.grade_versions.map(Box::new),
+        });
+    }
+    if before.graph != next.graph {
+        ops.push(Op::SetLayerGraph {
+            comp,
+            layer,
+            graph: Box::new(next.graph),
+        });
+    }
+    if next.graph_inputs.is_some() && before.graph_inputs != next.graph_inputs {
+        ops.push(Op::SetLayerGraphInputs {
+            comp,
+            layer,
+            inputs: next.graph_inputs.map(Box::new),
+        });
+    }
+    if before.transform.material.geometry != next.transform.material.geometry {
+        ops.push(Op::SetLayerGeometry {
+            comp,
+            layer,
+            geometry: next.transform.material.geometry,
+        });
+    }
+    match next.kind {
+        LayerKind::Shape { contents } if !matches!(&before.kind,LayerKind::Shape{contents:old} if *old==contents) => {
+            ops.push(Op::SetShapeContents {
+                comp,
+                layer,
+                contents,
+            })
+        }
+        LayerKind::Text { document } if !matches!(&before.kind,LayerKind::Text{document:old} if *old==document) => {
+            ops.push(Op::SetTextDocument {
+                comp,
+                layer,
+                document,
+                graph: None,
+            })
+        }
+        kind @ LayerKind::Model { .. } if kind != before.kind => ops.push(Op::SetLayerKind {
+            comp,
+            layer,
+            kind: Box::new(kind),
+        }),
+        _ => {}
+    }
+}

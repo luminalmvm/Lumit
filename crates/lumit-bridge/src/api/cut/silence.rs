@@ -225,7 +225,11 @@ impl SilenceScan {
             }
             for &(a, b) in spans.iter().rev() {
                 edit.take_span(a, b, &rows, false)?;
-                edit.carry_layers(b, a.checked_sub(b)?)?;
+                let delta = a.checked_sub(b)?;
+                for &r in &rows {
+                    edit.ripple_keys.record(edit.rows[r].id, b, delta);
+                }
+                edit.carry_layers(b, delta)?;
             }
             for &r in &rows {
                 for clip in &mut edit.rows[r].clips {

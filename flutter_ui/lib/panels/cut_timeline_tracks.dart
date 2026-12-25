@@ -11,7 +11,7 @@
 // one of them is a layer, and the ones that hold clips are Sequence layers.
 
 import 'dart:math';
-import 'dart:ui' show Offset, Rect;
+import 'dart:ui' show Rect;
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -20,9 +20,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/timeline_update.dart' show TimelinePlacements;
 import 'timeline_clip_window.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipHeader;
-import 'keyframe_controls_frb.dart' show keysOfScalar;
-import 'layer_fold_frb.dart' show effectValueKeys;
-import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, summaryFrames;
+import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
 import 'timeline_clip.dart' show clipChevronMinWidth, clipStripHeight;
 import 'timeline_disclosure.dart' show timelineDisclosureSize;
 import 'timeline_extras_frb.dart' show TimelineAxis, clipEdgeWidth;
@@ -82,7 +80,7 @@ class CutTrack {
   final TimelineClipWindow _window;
   List<BridgeClip> get clips => _window.clips;
   late final bool hasRetime = clips.any((c) => c.retimed);
-  late final bool mayHaveClipKeys = hasRetime || clips.any((c) => c.effects.isNotEmpty);
+  List<BridgeClip> get keyedClips => _window.keyed;
   late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
   late final bool allSolid = clips.every((c) => c.solid != null);
   late final bool hasFades =
@@ -90,18 +88,12 @@ class CutTrack {
   late final int longestClip =
       clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
   bool get hasOverlaps => _window.hasOverlaps;
-  late final _clipKeyFrames = <(UuidValue, double), List<double>>{};
-
-  List<double> clipKeyFrames(BridgeClip clip, double fps) {
-    if (!clip.retimed && clip.effects.isEmpty) return const [];
-    return _clipKeyFrames.putIfAbsent((clip.id, fps), () =>
-        summaryFrames([
-          if (clip.retimed) ...?keysOfScalar(clip.retime!),
-          for (final effect in clip.effects)
-            for (final param in effect.values) ...effectValueKeys(param.value),
-        ], fps));
+  Rect headerBox(BridgeClip clip, Rect box, double perFrame,
+      [(num, num) Function(BridgeClip)? span]) {
+    if (sound || !hasOverlaps) return box;
+    final (before, after) = _window.headerInsets(clip, perFrame, span);
+    return Rect.fromLTRB(box.left + before, box.top, box.right - after, box.bottom);
   }
-
   static final _main = Expando<CutTrack>();
   static final _sound = Expando<CutTrack>();
 
@@ -437,6 +429,7 @@ int cutFadeFrames(BridgeClip clip, double fps,
 
 double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps,
         {required bool into, int shift = 0}) =>
+    (into ? clip.transitionIn : clip.transitionOut) != null ? 0 :
     min(width, cutFadeFrames(clip, fps, into: into, shift: shift) * axis.perFrame);
 
 double cutFadeOffset(double pixels, bool joined) =>
@@ -457,6 +450,7 @@ double cutFadeOffset(double pixels, bool joined) =>
     final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (width < cutFadeHandleMinWidth) continue;
     for (final into in const [true, false]) {
+      if ((into ? clip.transitionIn : clip.transitionOut) != null) continue;
       final other = cutClipAcross(track, clip, endEdge: !into);
       if (other != null && (into
           ? other.endFrame > clip.startFrame
@@ -721,23 +715,6 @@ BridgeClip? cutClipAfter(CutTrack track, BridgeClip clip) {
   return null;
 }
 
-/// [cutBadges] for [clip] on [track], less any where the clip across its end
-/// runs over it: an overlap shows its transition, not the outgoing clip's
-/// buttons.
-List<(CutBadge, Rect)> cutBadgesOf(
-    CutTrack track, BridgeClip clip, Rect box, TimelineAxis axis,
-    {required bool picture}) {
-  final next = cutEdgeOverlaps(track, clip, endEdge: true)
-      ? cutClipAcross(track, clip, endEdge: true)
-      : null;
-  final into =
-      next == null ? double.infinity : cutPlacedBox(axis, next, sound: track.sound).$1;
-  return [
-    for (final badge in cutBadges(box, picture: picture && !clip.sourceIsAdjustment))
-      if (badge.$2.right <= into) badge,
-  ];
-}
-
 /// [shift] held to what the source can give. The engine allows overrun, a
 /// held frame past the media's end, but an edit that reaches for frames the
 /// file has not got is nearly always a slip of the hand, so the drag stops at
@@ -795,8 +772,6 @@ int cutClampShift({
   return shift.clamp(lo, hi);
 }
 
-enum CutBadge { properties, fx, panCrop }
-
 double cutPictureHeader(double height) =>
     height >= clipStripHeight * 2 ? clipStripHeight : height;
 
@@ -807,21 +782,4 @@ Rect? cutClipChevron(Rect box, {bool sound = false}) {
       : box.height >= audioClipHeader * 2 ? audioClipHeader : box.height;
   return Rect.fromLTWH(box.left + clipEdgeWidth + 1, box.top,
       timelineDisclosureSize, band);
-}
-
-/// Where a clip's buttons sit in its [box]: fx at the top right of every
-/// clip, and Pan/Crop beside it on a picture clip. None on a box too small to
-/// keep room for its name.
-List<(CutBadge, Rect)> cutBadges(Rect box, {required bool picture}) {
-  // Below the band the fade handles are taken in, so a short fade-out's
-  // handle and the fx button never share a pixel.
-  final top = box.top +
-      max(cutFadeHandleHeight, picture ? clipStripHeight : audioClipHeader);
-  final side = min(16.0, box.bottom - top - 2);
-  if (side < 10 || box.width < side * 4 + 24) return const [];
-  final fx = Rect.fromLTWH(box.right - 3 - side, top, side, side);
-  return [
-    (CutBadge.fx, fx),
-    if (picture) (CutBadge.panCrop, fx.shift(Offset(-side - 2, 0))),
-  ];
 }

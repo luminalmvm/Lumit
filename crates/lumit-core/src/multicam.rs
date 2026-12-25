@@ -166,7 +166,7 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     let comp = doc.comp(id)?;
     Some(match clip.angle {
         Some(angle) => Cow::Owned(seen_through(comp, angle)),
-        None => Cow::Borrowed(comp),
+        None => crate::sequence::nested::placed(clip, comp),
     })
 }
 

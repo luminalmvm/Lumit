@@ -39,7 +39,12 @@ class _TimelinePropertyList {
   void share(int start, BridgeClip clip) {
     final added = rows.sublist(start);
     rows.length = start;
+    final stacks = {for (final row in added.whereType<FoldAnimationRow>()) row.parent};
     for (final row in added) {
+      if (stacks.contains(row)) {
+        rows.add(row);
+        continue;
+      }
       final source = artwork[row];
       final key = switch (row) {
         FoldEffectParamRow(:final info, :final param) =>
@@ -167,11 +172,18 @@ class _TimelinePropertyList {
       siblings[instance] ??= siblings.length + 1;
     }
     for (final (i, row) in source.indexed) {
+      if (row is FoldAnimationRow) {
+        final parent = presentation[row.parent]!;
+        presentation[row] = TimelineProperty(
+            parent.depth + row.depth - row.parent.depth, clip: parent.clip);
+        rows.add(row);
+        continue;
+      }
       while (parents.isNotEmpty && parents.last.depth >= row.depth) {
         parents.removeLast();
       }
       if (i + 1 < source.length && source[i + 1].depth > row.depth &&
-          source[i + 1] is! FoldExpressionRow) {
+          source[i + 1] is! FoldExpressionRow && source[i + 1] is! FoldAnimationRow) {
         parents.add(row);
         continue;
       }

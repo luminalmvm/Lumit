@@ -7,7 +7,11 @@ use crate::time::{CompTime, FrameRate, Rational};
 pub(super) fn source_time(clip: &Clip, nested: &Composition, lt: f64) -> f64 {
     let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
     if clip.retime.is_some() {
-        return clip.held_source_time(lt).min(last).max(0.0);
+        let time = clip.held_source_time(lt);
+        if super::placement::SourceSpan::composition(nested) == super::placement::SourceSpan::Open {
+            return time;
+        }
+        return time.min(last).max(0.0);
     }
     if let Some(timing) = nested.template_timing() {
         return template_time(clip, timing, lt).min(last).max(0.0);
@@ -28,12 +32,45 @@ fn template_time(clip: &Clip, timing: Timing, lt: f64) -> f64 {
     crate::template::time::copy_time(timing, ends, clip.place_duration.to_f64(), along)
 }
 
+pub(crate) fn placed<'a>(
+    clip: &Clip,
+    source: &'a Composition,
+) -> std::borrow::Cow<'a, Composition> {
+    use std::borrow::Cow;
+    let Some(content) = super::ownership::artwork_layer(source) else {
+        return Cow::Borrowed(source);
+    };
+    let (a, b) = if clip.retime.is_none() {
+        (clip.source_in, clip.source_out)
+    } else {
+        let Some(span) = clip.source_bounds() else {
+            return Cow::Borrowed(source);
+        };
+        span
+    };
+    let first = CompTime(a);
+    let last = CompTime(b);
+    let exact = crate::captions::titles::is_caption(clip) && clip.retime.is_none();
+    if first >= last
+        || (content.in_point == first && content.out_point == last)
+        || (!exact && content.in_point <= first && content.out_point >= last)
+    {
+        return Cow::Borrowed(source);
+    }
+    let mut placed = source.clone();
+    if let Some(layer) = placed.layers.iter_mut().find(|l| l.id == content.id) {
+        layer.in_point = first;
+        layer.out_point = last;
+    }
+    Cow::Owned(placed)
+}
+
 pub struct NestedClock {
     clip: Clip,
     offset: Rational,
     host: FrameRate,
     source: FrameRate,
-    last: i64,
+    last: Option<i64>,
     template: Option<Timing>,
 }
 
@@ -54,13 +91,15 @@ impl NestedClock {
         source: &Composition,
     ) -> Option<Self> {
         let rate = source.frame_rate;
-        let last = frame_before(rate, source.duration.0)?;
+        let last = super::placement::SourceSpan::composition(source)
+            .duration()
+            .and_then(|d| frame_before(rate, d));
         Some(Self {
             clip: clip.clone(),
             offset: layer.start_offset.0,
             host: host.frame_rate,
             source: rate,
-            last: last.max(0),
+            last,
             template: source.template_timing().filter(|_| clip.retime.is_none()),
         })
     }
@@ -88,7 +127,8 @@ impl NestedClock {
         } else {
             clip.source_at(at)?
         };
-        Some(self.source.frame_at(CompTime(time)).clamp(0, self.last))
+        let frame = self.source.frame_at(CompTime(time));
+        Some(self.last.map_or(frame, |end| frame.clamp(0, end.max(0))))
     }
 
     pub fn programme_frame(&self, frame: i64, focus: i64) -> Option<i64> {

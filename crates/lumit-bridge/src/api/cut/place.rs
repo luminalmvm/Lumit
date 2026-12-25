@@ -4,33 +4,21 @@ pub mod nodes;
 pub mod timeline;
 
 use super::*;
-use crate::api::layer::clip_transform::picture_fit;
 use crate::api::layer::BridgeSpan;
-#[cfg(test)]
-use lumit_core::{anim::Property, model::EffectValue};
+use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 use std::collections::HashSet;
 
 #[cfg(test)]
 #[test]
-#[allow(clippy::expect_used)]
-fn fitting_2k_uses_a_uniform_scale_and_the_track_anchor() {
-    let canvas = (1920.0, 1080.0);
-    for row_x in [960.0, 1024.0] {
-        let effect =
-            picture_fit(Uuid::now_v7(), (2048.0, 1080.0), canvas, (row_x, 540.0)).expect("fit");
-        for (name, value) in [
-            ("anchor_x", 1024.0),
-            ("position_x", row_x),
-            ("scale_x", 93.75),
-            ("scale_y", 93.75),
-        ] {
-            assert_eq!(
-                effect.param(name),
-                Some(&EffectValue::Float(Property::fixed(value)))
-            );
-        }
-    }
-    assert!(picture_fit(Uuid::now_v7(), canvas, canvas, (960.0, 540.0)).is_none());
+fn fitting_2k_leaves_the_creative_scale_at_one_hundred() {
+    let mut p = PicturePlacement::new((2048., 1080.), (1920., 1080.), Sizing::Fit);
+    assert_eq!(p.factors(), (0.9375, 0.9375));
+    assert_eq!(p.transform.scale_x.value_at(0.), 100.);
+    assert_eq!(p.transform.anchor_x.value_at(0.), 1024.);
+    assert_eq!(p.transform.position_x.value_at(0.), 960.);
+    p.resize((1080., 1920.), (1920., 1080.));
+    assert_eq!(p.transform.anchor_x.value_at(0.), 540.);
+    assert_eq!(p.factors(), (0.5625, 0.5625));
 }
 
 #[frb(ignore)]
@@ -97,23 +85,13 @@ struct FootagePlacement {
 }
 
 impl Edit<'_> {
-    fn fit_picture(&self, row: usize, clip: &mut Clip, size: (f64, f64)) -> Cut {
-        let row = &self.rows[row];
-        let layer = row
-            .fresh
-            .as_ref()
-            .or_else(|| self.comp.layers.iter().find(|layer| layer.id == row.id))
-            .ok_or(BridgeError::InvalidLayer)?;
-        let local = clip.place_start.checked_sub(row.offset)?.to_f64();
-        let anchor = (
-            layer.transform.anchor_x.value_at(local),
-            layer.transform.anchor_y.value_at(local),
-        );
+    fn fit_picture(&self, clip: &mut Clip, size: (f64, f64)) {
         let canvas = (f64::from(self.comp.width), f64::from(self.comp.height));
-        if let Some(fit) = picture_fit(clip.id, size, canvas, anchor) {
-            clip.effects.insert(0, fit);
+        if clip.placement.is_some() {
+            clip.resize_picture(size, canvas);
+        } else {
+            clip.placement = Some(Box::new(PicturePlacement::new(size, canvas, Sizing::Fit)));
         }
-        Ok(())
     }
 
     pub(super) fn replace(
@@ -196,19 +174,12 @@ impl Edit<'_> {
             return Err(BridgeCutResult::MissingStreams.into());
         }
         let (first, last) = clip.source_bounds().ok_or(BridgeCutResult::Uncuttable)?;
-        if first.is_negative()
-            || !source.still() && source.duration.is_some_and(|length| last > length)
-        {
+        if !source.span.covers(first, last) {
             return Err(BridgeCutResult::Limit.into());
         }
-        if !row.audio_only
-            && !clip
-                .effects
-                .iter()
-                .any(|e| e.effect.match_name == "transform")
-        {
+        if !row.audio_only {
             let (_, width, height) = source.span_and_size(&self.comp);
-            self.fit_picture(r, &mut clip, (width, height))?;
+            self.fit_picture(&mut clip, (width, height));
         }
         Ok(clip)
     }
@@ -402,9 +373,7 @@ impl Edit<'_> {
             let source_out = trim
                 .and_then(|t| t.out_point)
                 .or_else(|| {
-                    source
-                        .duration
-                        .filter(|&n| n > Rational::ZERO && !source.still())
+                    source.span.duration().filter(|&n| n > Rational::ZERO)
                 })
                 .unwrap_or(Rational::new(5, 1)?);
             let end = at.checked_add(source_out.checked_sub(source_in)?)?;
@@ -587,7 +556,7 @@ impl Edit<'_> {
             clip.audio_streams = plays;
             clip.audible = picture_row != Some(r);
             if picture_row == Some(r) {
-                self.fit_picture(r, &mut clip, (width, height))?;
+                self.fit_picture(&mut clip, (width, height));
             }
             let row = &mut self.rows[r];
             let dropped = clip.id;
@@ -647,7 +616,9 @@ impl Edit<'_> {
             }
             (None, target)
         } else {
-            let picture = Some(target.unwrap_or_else(|| self.add_row(None, false, width, height)));
+            let picture = Some(target.unwrap_or_else(|| {
+                self.add_row(None, false, self.comp.width.into(), self.comp.height.into())
+            }));
             let sound = has_audio.then(|| {
                 self.sound_landing(picture, at, end, false, &[])
                     .unwrap_or_else(|| self.add_row(None, true, width, height))
@@ -666,7 +637,15 @@ impl Edit<'_> {
             .chain(sound)
             .filter(|r| self.rows[*r].clips.iter().any(|c| covers(c, at, end)))
             .collect::<Vec<_>>();
+        let canvas = (self.comp.width.into(), self.comp.height.into());
         let mut insert = |row: usize, mut clip: Clip| {
+            if Some(row) == picture && (width, height) != canvas && clip.placement.is_none() {
+                clip.placement = Some(Box::new(PicturePlacement::new(
+                    (width, height),
+                    canvas,
+                    Sizing::Original,
+                )));
+            }
             clip.audible = Some(row) == sound;
             let dropped = clip.id;
             let clips = &mut self.rows[row].clips;

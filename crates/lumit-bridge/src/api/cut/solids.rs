@@ -3,6 +3,7 @@
 use super::place::graphics::BridgeGraphicPlacement;
 use super::*;
 use crate::api::assets::{linear_of, BridgeSolidDef};
+use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 
 /// How long a solid is when it is put down, in seconds, as long as a still.
 const SOLID_SECONDS: i64 = 5;
@@ -24,7 +25,7 @@ impl Edit<'_> {
         let at = self.time(at_frame.max(0))?;
         let r = match target {
             Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
-            None => self.add_row(None, false, width, height),
+            None => self.add_row(None, false, self.comp.width.into(), self.comp.height.into()),
         };
         if self.rows[r].audio_only {
             return Err(BridgeCutResult::WrongLayer.into());
@@ -33,7 +34,15 @@ impl Edit<'_> {
             return Err(BridgeCutResult::Locked.into());
         }
         let length = Rational::new(SOLID_SECONDS, 1).map_err(|_| BridgeError::InvalidTime)?;
-        let clip = Clip::new(ClipSource::Solid(solid), Rational::ZERO, length, at, length);
+        let mut clip = Clip::new(ClipSource::Solid(solid), Rational::ZERO, length, at, length);
+        let canvas = (self.comp.width.into(), self.comp.height.into());
+        if canvas != (width, height) {
+            clip.placement = Some(Box::new(PicturePlacement::new(
+                (width, height),
+                canvas,
+                Sizing::Original,
+            )));
+        }
         let dropped = clip.id;
         let row = &mut self.rows[r];
         row.clips.push(clip);
@@ -80,14 +89,24 @@ impl CompositionReference {
                     }
                 }
             }
-            let row = edit.overlay_row_for_size(target, at, end, width, height)?;
-            let clip = Clip::new(
+            let row =
+                edit.overlay_row_for_size(target, at, end, edit.comp.width, edit.comp.height)?;
+            let mut clip = Clip::new(
                 ClipSource::Solid(source),
                 Rational::ZERO,
                 length,
                 at,
                 length,
             );
+            let canvas = (edit.comp.width.into(), edit.comp.height.into());
+            let size = (width.into(), height.into());
+            if size != canvas {
+                clip.placement = Some(Box::new(PicturePlacement::new(
+                    size,
+                    canvas,
+                    Sizing::Original,
+                )));
+            }
             placement = Some(BridgeGraphicPlacement {
                 layer: LayerReference::new(self.project_id(), self.id(), edit.rows[row].id),
                 clip: clip.id,

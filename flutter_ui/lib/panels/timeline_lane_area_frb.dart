@@ -10,6 +10,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../state/comp_time.dart';
+import '../state/clip_key_times.dart';
+import 'timeline_clip_window.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -108,10 +110,11 @@ bool commitKeyGesture({
     final curves = <BridgeClipCurve>[];
     final picked = <String>{};
     for (final (place, times) in byRow.values) {
-      if (place.artwork case final target?) {
+      final target=place.artwork;
+      if (target!=null || place.row is FoldAnimationRow || foldRowScalar(place.row) is BridgeScalar_Layered) {
         final bindings = graphChannels(
           scope: scope,
-          layers: [target.entry],
+          layers: [target?.entry ?? place.entry],
           selected: [place.rowId],
           artworkOf: (_) => target,
         );
@@ -171,6 +174,7 @@ bool commitKeyGesture({
 /// when the playhead moves, so the frame it was on at build time is stale by
 /// the first scrub.
 List<SnapTarget> timelineSnapTargets({
+  CaptionTracks? captions,
   required List<LayerRow> rows,
   required CompositionReference comp,
   required ValueListenable<int> playhead,
@@ -178,9 +182,15 @@ List<SnapTarget> timelineSnapTargets({
   required double fps,
 }) =>
     snapTargetsOf(
+      captions: captions,
+      wordRows: {for (final row in rows) if (row.captions && row.sequenceExtra != null) row.id},
       layers: [for (final row in rows) row.entry],
       compMarkers: markersOf(comp),
       keyRows: [
+        for (final layer in rows)
+          if (layer.sequenceExtra != null)
+            for (final clip in TimelineClipWindow.of(layer.entry.info.clips).keyed)
+              (rowId: clipFoldPrefix(clip.id), frames: clip.programmeKeys(fps)),
         // A group header's own rows are places to land like any
         // other lane's — the run is short (a header's stack, open or not).
         for (final layer in rows)
@@ -487,7 +497,7 @@ class LayerArea extends StatelessWidget {
     for (final (layer, row, top, height) in _propertyRows) {
       if (y >= top && y < top + height) {
         if (!layer.covers(row, axis.frameAtExact(x), fps)) continue;
-        if (layer.keysOf(row).isEmpty) return null;
+        if (row is! FoldAnimationRow && layer.keysOf(row).isEmpty) return null;
         return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
     }
@@ -500,7 +510,7 @@ class LayerArea extends StatelessWidget {
   /// The new key takes the value the curve already reads there, so planting
   /// one moves nothing — it is a place to grab. A two-axis row keys both axes,
   /// because one lane diamond stands for the whole row.
-  void _tapGround(Offset local) {
+  void _tapGround(BuildContext context, Offset local) {
     final keyboard = HardwareKeyboard.instance;
     if (!keyboard.isControlPressed && !keyboard.isMetaPressed) {
       onDeselectAll();
@@ -512,6 +522,7 @@ class LayerArea extends StatelessWidget {
         ? axis.frameAt(local.dx).toDouble()
         : axis.frameAtExact(local.dx);
     final planted = plantKeyOnChannels(
+      animateStatic: at.row is FoldAnimationRow,
       channels: graphChannels(scope: scope, layers: [at.layer.entry], selected: [at.rowId],
           artworkOf: (_) => at.layer.artwork[at.row]?.placement),
       frame: frame,
@@ -519,7 +530,10 @@ class LayerArea extends StatelessWidget {
       fpsNum: fpsNum,
       fpsDen: fpsDen,
     );
-    if (planted) onChanged();
+    if (planted) {
+      context.read<LumitUiState>().requestSelectProperty(at.rowId);
+      onChanged();
+    }
   }
 
   /// One key picked: alone, or toggled in and out when [additive].
@@ -794,7 +808,7 @@ class LayerArea extends StatelessWidget {
                                 // landed on instead (docs/07 §4.3), which is why
                                 // the click is reported by position.
                                 onClear: onDeselectAll,
-                                onTapAt: _tapGround,
+                                onTapAt: (at) => _tapGround(context, at),
                               ),
                             ),
                             Positioned.fill(
@@ -896,7 +910,7 @@ class LayerArea extends StatelessWidget {
                                           ),
                                         ),
                                       if (rows[i].bodyDrawn &&
-                                          (rows[i].sequenceExtra == null || rows[i].captions))
+                                          rows[i].sequenceExtra == null)
                                         LayerBlock(
                                           selection: selection,
                                           layerId: rows[i].id,
@@ -967,40 +981,7 @@ class LayerArea extends StatelessWidget {
                                       // the same `sequenceExtra` the
                                       // outline left the gap for, so the
                                       // view and its room are one answer.
-                                      if (rows[i].bodyDrawn &&
-                                          rows[i].sequenceExtra != null &&
-                                          rows[i].captions)
-                                        if (captions?.track(rows[i].id)
-                                            case final track?)
-                                          SizedBox(
-                                            height: rows[i].sequenceExtra,
-                                            child: CaptionsRowFrb(
-                                              key: ValueKey<String>(
-                                                  'tl-captions-row-${rows[i].id}'),
-                                              entry: rows[i].entry,
-                                              track: track,
-                                              axis: axis,
-                                              fpsNum: fpsNum,
-                                              fpsDen: fpsDen,
-                                              hScroll: hScroll,
-                                              snapTargets: snap,
-                                              magnet: magnet,
-                                              razor: razor,
-                                              razorFrameAt: razorFrameAt,
-                                              onSelect: () =>
-                                                  onSelect(rows[i].entry.layer),
-                                              onClose: () => onOpenSequence
-                                                  ?.call(rows[i].entry),
-                                              onChanged: () {
-                                                captions?.reread(
-                                                    rows[i].entry.layer);
-                                                onChanged();
-                                              },
-                                            ),
-                                          ),
-                                      if (rows[i].bodyDrawn &&
-                                          rows[i].sequenceExtra != null &&
-                                          !rows[i].captions)
+                                      if (rows[i].bodyDrawn && rows[i].sequenceExtra != null)
                                         SequenceViewFrb(
                                           snapTargets: snap,
                                           magnet: magnet,
@@ -1028,11 +1009,40 @@ class LayerArea extends StatelessWidget {
                                           onClipProperties: onClipProperties == null
                                               ? null : (clip) => onClipProperties!(rows[i].id, clip),
                                           graphHeight: rows[i].sequenceExtra! -
+                                              (captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0) -
                                               sequenceClipExtraHeight(rows[i].entry),
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
                                           onChanged: onChanged,
-                                        ),
+                                          wrapClips: (body, motion) => Stack(children: [
+                                          Padding(padding: EdgeInsets.only(bottom: captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0), child: body),
+                                          if (rows[i].captions)
+                                            if (captions?.track(rows[i].id) case final track?)
+                                              Positioned.fill(child: CaptionsRowFrb(
+                                              motion: motion,
+                                              key: ValueKey<String>(
+                                                  'tl-captions-row-${rows[i].id}'),
+                                              entry: rows[i].entry,
+                                              track: track,
+                                              axis: axis,
+                                              fpsNum: fpsNum,
+                                              fpsDen: fpsDen,
+                                              hScroll: hScroll,
+                                              snapTargets: snap,
+                                              magnet: magnet,
+                                              razor: razor,
+                                              razorFrameAt: razorFrameAt,
+                                              onSelect: () =>
+                                                  onSelect(rows[i].entry.layer),
+                                              onClose: () => onOpenSequence
+                                                  ?.call(rows[i].entry),
+                                              onChanged: () {
+                                                captions?.reread(
+                                                    rows[i].entry.layer);
+                                                onChanged();
+                                              },
+                                            )),
+                                        ])),
                                       // One lane per fold-out row the outline shows,
                                       // from the same list it builds: keyframe rows
                                       // draw their diamonds, the waveform row its
@@ -1220,6 +1230,7 @@ class LayerArea extends StatelessWidget {
   /// panel from the read model and the memoised marker list — so it costs no
   /// bridge calls, and no lane pays for another lane's targets.
   List<SnapTarget> _snapTargets() => timelineSnapTargets(
+        captions: captions,
         rows: rows,
         comp: comp,
         playhead: playhead,
@@ -1403,7 +1414,8 @@ class LayerArea extends StatelessWidget {
       );
     }
     final rowKeys = owner?.keysOf(row) ?? laneKeysOf(row);
-    if (rowKeys.isEmpty) {
+    final summary = owner?.foldedKeysOf(row) ?? const <BridgeKeyframe>[];
+    if (rowKeys.isEmpty && summary.isEmpty && row is! FoldAnimationRow) {
       // A row an expression drives has no keys to draw, so its lane shows the
       // expression, and that is where it is opened to be written. Only the
       // lead axis is read first, and a transform row may hold one on another.
@@ -1443,6 +1455,7 @@ class LayerArea extends StatelessWidget {
         rowId: rowId,
         band: band,
         keys: rowKeys,
+        summaryKeys: summary,
         axis: axis,
         fps: fps,
         fpsNum: fpsNum,

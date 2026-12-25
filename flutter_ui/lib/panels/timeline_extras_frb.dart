@@ -22,7 +22,8 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
-import '../shell/export_dialog_frb.dart' show showExportDialogFrb;
+import '../state/dock.dart' show WorkspacePreset;
+import '../state/export_session.dart';
 import '../state/settings.dart' show LoopMode;
 import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
@@ -148,7 +149,7 @@ class CompTabsFrb extends StatelessWidget {
           // The single filled action this surface is allowed (§3.1, §12A.1):
           // the same Export the File menu and the command palette run, one
           // click from the composition it would write.
-          Padding(
+          if (uiState.workspace.activePreset != WorkspacePreset.export) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LumitTooltip(
               message: l10n.keyExportTheComposition,
@@ -315,7 +316,7 @@ class CompTabsFrb extends StatelessWidget {
                           ]),
                           const SizedBox(width: 6),
                         ],
-                        LumitTooltip(
+                        if (uiState.workspace.activePreset != WorkspacePreset.export) LumitTooltip(
                           message: l10n.keyExportTheComposition,
                           action: 'file.export',
                           child: HouseButton(
@@ -2016,11 +2017,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _scrollToPointer() => _edgeScroll?.startAutoScrollIfNecessary(
       Rect.fromCenter(center: _pointer, width: 40, height: 0));
 
-  bool _scrubbing = false;
+  final _scrub = PlayheadScrub();
 
   void _scrubBy(DragUpdateDetails d) {
-    _scrubbing = true;
-    playheadDragged(true);
     _pointer = d.globalPosition;
     // From the global position, through the ruler as it stands now. The
     // drag's own local position is measured through the transform taken at
@@ -2049,46 +2048,19 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _scrubStopped() {
     _edgeScroll?.stopAutoScroll();
     _edgeScroll = null;
-    _endJog();
     _scrubEnded();
   }
 
   @override
   void dispose() {
     _edgeScroll?.stopAutoScroll();
-    _endJog();
-    if (_scrubbing) playheadDragged(false);
+    _scrub.end();
     _escape.dispose();
     // A ruler closed with a marker in hand must not leave its line stranded.
     if (_dragMarker != null || _dragSpan != null) markerDragPreview.value = null;
     super.dispose();
   }
 
-  bool _jogging = false;
-
-  void _endJog() {
-    if (!_jogging) return;
-    _jogging = false;
-    widget.comp.audioJogEnd();
-  }
-
-  /// Whether the playhead sounds as it moves: `Ctrl` held (`Cmd` on a Mac),
-  /// or any drag when Settings says so.
-  bool get _sounds {
-    final keys = HardwareKeyboard.instance;
-    return keys.isControlPressed ||
-        keys.isMetaPressed ||
-        (Provider.of<LumitUiState?>(context, listen: false)
-                ?.workspace
-                .scrubOnDrag ??
-            false);
-  }
-
-  /// Move the playhead to the pointer at [x], and while [_sounds] hear the
-  /// comp under it: a [press] sounds one short burst of the frame it lands
-  /// on, and a drag jogs, the pointer's speed the speed it plays at, which
-  /// finds a beat without playing up to it.
-  ///
   void _seek(double x, {bool press = false}) {
     var frame = widget.axis.frameAt(x);
     final caught = press ? null : _playheadSnap.update(
@@ -2104,20 +2076,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
       widget.onPlayheadSnap?.call(caught);
     }
     widget.onSeek(frame);
-    if (!_sounds) {
-      _endJog();
-      return;
-    }
-    final last = max(0, widget.axis.frames - 1);
-    // After the seek, which stops playback first: the engine only sounds a
-    // scrub while the transport is stopped.
-    if (press) {
-      widget.comp.audioScrub(frame: frame.clamp(0, last));
-      return;
-    }
-    _jogging = true;
-    final exact = caught == null ? widget.axis.frameAtExact(x) : frame;
-    widget.comp.audioJog(frame: exact.clamp(0, last).toDouble());
+    _scrub.audition(Provider.of<LumitUiState?>(context, listen: false),
+        widget.comp, frame.clamp(0, max(0, widget.axis.frames - 1)),
+        press: press);
   }
 
   /// Where a drag on the ruler lands: the pointer's own frame, taken to the
@@ -2319,10 +2280,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   void _scrubEnded() {
-    if (_scrubbing) {
-      _scrubbing = false;
-      playheadDragged(false);
-    }
+    _scrub.end();
     if (_caught == null || _dragMarker != null || _dragSpan != null) return;
     if (_dragFrame != null) return;
     setState(() => _caught = null);
@@ -2385,7 +2343,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
         ui.play(loopMode: LoopMode.workArea, range: range);
       }),
       action('region-export', l10n.cutExportRegion, () {
-        showExportDialogFrb(context: context, comp: comp, timeRange: range);
+        openExportPage(context: context, comp: comp, timeRange: range);
       }),
     ];
   }
@@ -2551,7 +2509,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 child: RepaintBoundary(
                   child: CustomPaint(
                     key: const ValueKey('tl-ruler-ticks'),
-                    painter: _RulerTicksPainter(
+                    painter: TimelineTicksPainter(
                       axis: axis,
                       fps: widget.fps,
                       start: widget.fps <= 0
@@ -2931,7 +2889,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 right: 0,
                 bottom: 0,
                 height: t.density.cacheBar,
-                child: IgnorePointer(child: widget.cache!),
+                child: IgnorePointer(child: _ExportRuler(
+                  comp: widget.comp,axis:axis,cache:widget.cache!,
+                )),
               ),
           ],
         ),
@@ -4539,7 +4499,7 @@ String rulerLabelOf(double seconds) {
 /// used to hold them apart. Minor ticks are unchanged: they hang from the
 /// waist upward only, so a subdivided ruler still reads as a row of labels
 /// rather than as a comb.
-class _RulerTicksPainter extends CustomPainter {
+class TimelineTicksPainter extends CustomPainter {
   static const double minorTickLength = 4;
 
   final TimelineAxis axis;
@@ -4555,7 +4515,7 @@ class _RulerTicksPainter extends CustomPainter {
 
   final double inset;
 
-  const _RulerTicksPainter({
+  const TimelineTicksPainter({
     required this.axis,
     required this.fps,
     this.start = 0,
@@ -4637,7 +4597,7 @@ class _RulerTicksPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RulerTicksPainter old) =>
+  bool shouldRepaint(TimelineTicksPainter old) =>
       old.fps != fps ||
       old.start != start ||
       old.inset != inset ||
@@ -5097,4 +5057,46 @@ class SequenceGapsPainter extends CustomPainter {
 
   @override
   bool? hitTest(Offset position) => false;
+}
+
+class _ExportRuler extends StatelessWidget {
+  const _ExportRuler({required this.comp,required this.axis,required this.cache});
+  final CompositionReference comp;
+  final TimelineAxis axis;
+  final Widget cache;
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = context.read<LumitUiState?>();
+    if (ui == null || ui.workspace.activePreset != WorkspacePreset.export) return cache;
+    final d = ui.exportSession.delivery;
+    return ListenableBuilder(listenable:d,builder:(context,_) {
+      final item = d.active;
+      if (item == null || item.comp!=comp.internalid || d.total==0) return cache;
+      final info = item.activity;
+      final first = info?.first ?? item.rangeStartFrame;
+      final end = info?.end ?? item.rangeEndFrame;
+      if (first < 0 || end <= first) return cache;
+      final scope = ThemeScope.of(context);
+      final t = scope.theme;
+      final motion = scope.motion.slide;
+      final start = axis.xOf(first);
+      final width = axis.xOf(end)-start;
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(item.id),
+        tween: Tween(end:d.fraction),
+        duration:motion.duration,curve:motion.curve,
+        builder:(context,amount,_)=>Stack(fit:StackFit.expand,children:[
+          Positioned(left:start,width:width,top:0,bottom:0,
+              child:ColoredBox(color:t.textMuted.withValues(alpha:0.22))),
+          if(info!=null && info.revision>0 && info.previous>info.kept && !d.checking)
+            Positioned(left:start+width*info.kept/d.total,
+              width:width*(info.previous-info.kept).clamp(0,d.total-info.kept.clamp(0,d.total))/d.total,top:0,bottom:0,
+              child:ColoredBox(color:t.animated.withValues(alpha:0.50))),
+          Positioned(left:start,width:width*amount.clamp(0,1),top:0,bottom:0,
+              child:ColoredBox(color:t.textPrimary)),
+        ]),
+      );
+    });
+  }
 }

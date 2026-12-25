@@ -91,6 +91,9 @@ impl Edit<'_> {
         let slot = &mut self.rows[r].clips[c];
         *slot = clip;
         let seconds = seconds.max(Rational::ZERO).min(slot.place_duration);
+        if seconds.is_zero() {
+            slot.edges[usize::from(end_edge)] = None;
+        }
         if end_edge {
             slot.fade_out.seconds = seconds;
         } else {
@@ -294,7 +297,7 @@ impl Edit<'_> {
         end_edge: bool,
         frames: i64,
         kind: Option<&str>,
-        look: Option<u32>,
+        (look, settings): (Option<u32>, Option<&str>),
         linked: bool,
     ) -> Cut {
         let frames = frames.max(0);
@@ -315,8 +318,25 @@ impl Edit<'_> {
                     .find(|o| o.id != id && follows(o, &this))
             };
             let Some(other) = found.cloned() else {
-                if self.rows[r].audio_only && id != clip {
+                if self.rows[r].audio_only {
                     alone.push((id, end_edge));
+                } else {
+                    let fresh = self
+                        .fresh_kind(self.rows[r].id, id, kind, look)?
+                        .map(|effect| crate::api::transitions::from_settings(effect, settings))
+                        .transpose()?;
+                    let length = if end_edge {
+                        this.fade_out.seconds
+                    } else {
+                        this.fade_in.seconds
+                    };
+                    let length = if length.is_zero() {
+                        self.time(frames)?
+                    } else {
+                        length
+                    };
+                    self.fade_alone(id, end_edge, length, &[])?;
+                    self.rows[r].clips[c].edges[usize::from(end_edge)] = fresh.map(Box::new);
                 }
                 continue;
             };
@@ -359,8 +379,19 @@ impl Edit<'_> {
             if self.rows[r].audio_only {
                 continue;
             }
+            for piece in self.rows[r].clips.iter_mut() {
+                if piece.id == incoming {
+                    piece.edges[0] = None;
+                }
+                if piece.id == outgoing {
+                    piece.edges[1] = None;
+                }
+            }
             let row = self.rows[r].id;
-            let fresh = self.fresh_kind(row, incoming, kind, look)?;
+            let fresh = self
+                .fresh_kind(row, incoming, kind, look)?
+                .map(|effect| crate::api::transitions::from_settings(effect, settings))
+                .transpose()?;
             for clip in self.rows[r].clips.iter_mut().filter(|c| c.id == incoming) {
                 // Asked for what it already is with no look, it keeps the rows
                 // it was given.
@@ -369,7 +400,7 @@ impl Edit<'_> {
                     .as_ref()
                     .map(|t| t.effect.match_name.as_str())
                     == kind;
-                if look.is_some() || !same {
+                if settings.is_some() || look.is_some() || !same {
                     clip.transition = fresh.clone();
                 }
                 clip.fade_in.shape = FadeShape::Linear;
@@ -448,6 +479,7 @@ pub(crate) fn set_kind(
         frames,
         kind: kind.map(str::to_owned),
         look,
+        settings: None,
         linked,
     })
 }
@@ -481,15 +513,7 @@ impl Edit<'_> {
                 continue;
             };
             let end_edge = end.is_some();
-            let neighbour = row.clips.iter().any(|o| {
-                o.id != clip.id
-                    && if end_edge {
-                        follows(clip, o)
-                    } else {
-                        follows(o, clip)
-                    }
-            });
-            let kind = kind.filter(|_| !row.audio_only && neighbour);
+            let kind = kind.filter(|_| !row.audio_only);
             actions.push((row.audio_only, clip.id, end_edge, kind));
         }
         if actions.is_empty() {
@@ -507,7 +531,7 @@ impl Edit<'_> {
                     .map(|(id, _)| id),
             );
             if let Some(name) = kind {
-                self.set_transition(id, end_edge, frames, Some(name), None, linked)?;
+                self.set_transition(id, end_edge, frames, Some(name), (None, None), linked)?;
             } else {
                 self.transition(id, end_edge, frames, linked)?;
             }

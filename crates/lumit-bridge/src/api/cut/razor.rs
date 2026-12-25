@@ -2,6 +2,150 @@
 //! made a Sequence layer first, in the same undo step.
 
 use super::*;
+use crate::captioning;
+use lumit_core::captions::titles;
+use std::collections::{HashMap, HashSet};
+
+#[frb(ignore)]
+pub(crate) enum Boundary {
+    Time(Rational),
+    Word { cue: u32, word: u32 },
+}
+
+impl Edit<'_> {
+    fn split_rows(&mut self, rows: &[usize], at: Rational, linked: bool) -> Cut<usize> {
+        self.split_clips(&self.under_razor(rows, at), Boundary::Time(at), linked)
+    }
+
+    fn split_clips(&mut self, clips: &[Uuid], boundary: Boundary, linked: bool) -> Cut<usize> {
+        let picked: HashSet<_> = self.chosen(clips, linked)?.into_iter().collect();
+        let mut captions = HashMap::new();
+        let mut times = HashMap::new();
+        for row in &self.rows {
+            for clip in row.clips.iter().filter(|c| picked.contains(&c.id)) {
+                if let Boundary::Time(t) = boundary {
+                    if t <= clip.place_start || t >= clip.place_end() {
+                        continue;
+                    }
+                    if !titles::is_caption(clip) {
+                        times.insert(clip.id, t);
+                        continue;
+                    }
+                }
+                let doc = self.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+                let (_, text) = doc
+                    .comp(clip.source.id())
+                    .and_then(titles::source)
+                    .ok_or(BridgeError::NotText)?;
+                let cue = text
+                    .captions
+                    .as_ref()
+                    .and_then(|c| c.cues.first())
+                    .ok_or(BridgeError::NotCaptions)?;
+                if let Some((at, word)) = self.word_boundary(clip, cue, &boundary)? {
+                    times.insert(clip.id, at);
+                    captions.insert(clip.id, word);
+                }
+            }
+        }
+        let pieces = self
+            .divisions
+            .split_at(&mut self.rows, |_, clip| times.get(&clip.id).copied())
+            .ok_or(BridgeCutResult::Uncuttable)?;
+        if !captions.is_empty() {
+            let doc = self.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+            let mut writer = captioning::titles_edit::SplitWriter::new(doc);
+            for piece in &pieces {
+                if let Some(&word) = captions.get(&piece.source) {
+                    let (r, i) = self.find(piece.left)?;
+                    let row = &mut self.rows[r];
+                    let pair = row
+                        .clips
+                        .get_mut(i..i + 2)
+                        .ok_or(BridgeError::InvalidItem)?;
+                    let [left, right] = pair else {
+                        return Err(BridgeError::InvalidItem.into());
+                    };
+                    if right.id != piece.right {
+                        return Err(BridgeError::InvalidItem.into());
+                    }
+                    writer.divide(left, right, word, &mut self.first)?;
+                }
+            }
+        }
+        Ok(pieces.len())
+    }
+
+    fn word_boundary(
+        &self,
+        clip: &Clip,
+        cue: &lumit_core::captions::cues::Cue,
+        boundary: &Boundary,
+    ) -> Cut<Option<(Rational, usize)>> {
+        if clip.retime.is_some() {
+            return Err(BridgeCutResult::Uncuttable.into());
+        }
+        let mut best = None;
+        let count = cue.words.len();
+        for k in 1..count {
+            if matches!(boundary, Boundary::Word { word, .. } if *word as usize != k) {
+                continue;
+            }
+            let offset = if cue.extra.contains_key("untimed") {
+                clip.place_duration
+                    .checked_mul(Rational::from_i128(k as i128, count as i128)?)?
+            } else {
+                cue.words[k].start.checked_sub(clip.source_in)?
+            };
+            let at = self.time(self.frame_up(clip.place_start.checked_add(offset)?)?)?;
+            if at <= clip.place_start || at >= clip.place_end() {
+                continue;
+            }
+            let distance = match *boundary {
+                Boundary::Word { .. } => Rational::ZERO,
+                Boundary::Time(t) => at.max(t).checked_sub(at.min(t))?,
+            };
+            best = Some(best.map_or((distance, at, k), |prior| (distance, at, k).min(prior)));
+        }
+        Ok(best.map(|(_, at, k)| (at, k)))
+    }
+}
+
+#[frb(ignore)]
+pub(crate) fn split_caption(layer: &LayerReference, boundary: Boundary) -> Result<(), BridgeError> {
+    let host = CompositionReference::new(layer.project_id(), layer.comp_id());
+    let result = cut(&host, |mut edit| {
+        let row = edit.row_of(layer.id()).ok_or(BridgeError::NotCaptions)?;
+        let clip = match boundary {
+            Boundary::Word { cue, .. } => {
+                let doc = edit.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+                let layer = edit
+                    .comp
+                    .layers
+                    .iter()
+                    .find(|l| l.id == layer.id())
+                    .ok_or(BridgeError::InvalidLayer)?;
+                let list = captioning::ordered(doc, layer).ok_or(BridgeError::NotCaptions)?;
+                list.cues.get(cue as usize).and_then(titles::clip_id)
+            }
+            Boundary::Time(t) => edit.rows[row]
+                .clips
+                .iter()
+                .find(|c| titles::is_caption(c) && c.place_start < t && t < c.place_end())
+                .map(|c| c.id),
+        }
+        .ok_or(BridgeError::NothingToSplit)?;
+        if edit.split_clips(&[clip], boundary, false)? == 0 {
+            return Err(BridgeError::NothingToSplit.into());
+        }
+        edit.commit()
+    })?;
+    match result {
+        BridgeCutResult::Done => Ok(()),
+        BridgeCutResult::Locked => Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked)),
+        _ => Err(BridgeError::NothingToSplit),
+    }
+}
 
 impl Edit<'_> {
     pub(super) fn razor_at(
@@ -19,7 +163,7 @@ impl Edit<'_> {
                 .filter_map(|layer| self.row_of(layer.id()))
                 .collect()
         };
-        if self.razor(&rows, at, linked)? == 0 {
+        if self.split_rows(&rows, at, linked)? == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         Ok(())
@@ -138,7 +282,7 @@ impl CompositionReference {
             let cuts = if rows.is_empty() {
                 0
             } else {
-                edit.razor(&rows, at, false)?
+                edit.split_rows(&rows, at, false)?
             };
             if made.is_empty() && cuts == 0 {
                 return Err(BridgeCutResult::Nothing.into());

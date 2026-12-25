@@ -30,6 +30,7 @@ import 'timeline_timings.dart';
 import 'timeline_layer_rows_frb.dart' show timelineAddEffect;
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'media_placement.dart';
 import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
 
@@ -684,7 +685,16 @@ class _OutlineRowState extends State<OutlineRow> {
                     _dragTravel += d.delta.dy;
                     widget.layerDrag.carry(widget.blockHeights, _dragTravel);
                   },
-                  onVerticalDragEnd: (_) => _commitDrag(),
+                  onVerticalDragEnd: (details) {
+                    final save = libraryTargetAt(details.globalPosition, View.of(context).viewId,
+                        layer: layer.internallayerId.toString());
+                    if (save == null) {
+                      _commitDrag();
+                    } else {
+                      widget.layerDrag.release(widget.blockHeights, cancelled: true);
+                      save();
+                    }
+                  },
                   onVerticalDragCancel: () => widget.layerDrag
                       .release(widget.blockHeights, cancelled: true),
                   child: _name(t, id, info),

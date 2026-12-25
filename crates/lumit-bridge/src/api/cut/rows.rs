@@ -33,6 +33,7 @@ impl<'a> Edit<'a> {
             comp,
             rows,
             carried: Vec::new(),
+            ripple_keys: Default::default(),
             first: Vec::new(),
             gone: Vec::new(),
             arriving: None,

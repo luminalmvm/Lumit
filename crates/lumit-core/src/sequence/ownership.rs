@@ -10,6 +10,15 @@ pub fn is_artwork(comp: &Composition) -> bool {
     comp.extra.get(ARTWORK).and_then(|v| v.as_bool()) == Some(true)
 }
 
+pub fn artwork_layer(comp: &Composition) -> Option<&crate::model::Layer> {
+    if !is_artwork(comp) {
+        return None;
+    }
+    comp.layers
+        .iter()
+        .find(|l| l.extra.get(ARTWORK).and_then(|v| v.as_bool()) == Some(true))
+}
+
 impl ProjectItem {
     pub fn is_private_artwork(&self) -> bool {
         matches!(self, Self::Composition(c) if is_artwork(c))
@@ -155,6 +164,12 @@ impl CopyMap {
 
 type Boundary = std::collections::BTreeMap<(Uuid, crate::time::Rational), Uuid>;
 
+pub struct Division {
+    pub source: Uuid,
+    pub left: Uuid,
+    pub right: Uuid,
+}
+
 #[derive(Default)]
 pub struct Divisions {
     sound_parents: HashMap<Uuid, HashMap<Uuid, Uuid>>,
@@ -189,16 +204,18 @@ impl Divisions {
     pub fn split_at(
         &mut self,
         rows: &mut [super::edit::Row],
-        at: crate::time::Rational,
-        picks: impl Fn(usize, &Clip) -> bool,
-    ) -> Option<Vec<(Uuid, Uuid)>> {
+        boundary: impl Fn(usize, &Clip) -> Option<crate::time::Rational>,
+    ) -> Option<Vec<Division>> {
         let mut pieces = Vec::new();
         let mut heads = HashMap::new();
         let mut tails = HashMap::new();
         let mut changes = Vec::new();
         for (r, row) in rows.iter().enumerate() {
             for (i, clip) in row.clips.iter().enumerate() {
-                if clip.place_start >= at || clip.place_end() <= at || !picks(r, clip) {
+                let Some(at) = boundary(r, clip) else {
+                    continue;
+                };
+                if clip.place_start >= at || clip.place_end() <= at {
                     continue;
                 }
                 let (left, right) = self.split(clip, at)?;
@@ -209,7 +226,11 @@ impl Divisions {
                     parents.insert(left.id, clip.id);
                     parents.insert(right.id, clip.id);
                 }
-                changes.push((clip.id, right.id));
+                changes.push(Division {
+                    source: clip.id,
+                    left: left.id,
+                    right: right.id,
+                });
                 pieces.push((r, i, left, right));
             }
         }
@@ -303,11 +324,13 @@ impl Divisions {
             if c.place_start < start && c.place_end() > end {
                 if let Some(mut left) = c.trim_end(start) {
                     left.fade_out = super::Fade::default();
+                    left.edges[1] = None;
                     out.push(left);
                 }
                 if let Some(mut right) = c.trim_start(end) {
                     right.fade_in = super::Fade::default();
                     right.transition = None;
+                    right.edges[0] = None;
                     let copy = CopyMap::renew(&mut right);
                     self.separate(&mut right, end);
                     self.overwritten
