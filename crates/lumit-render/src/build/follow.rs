@@ -94,6 +94,7 @@ pub(super) struct Spliced {
     pub held: Option<f64>,
     from: Option<f64>,
     echoes: Vec<(i32, f64)>,
+    unseen: Vec<i32>,
 }
 
 impl Spliced {
@@ -126,13 +127,21 @@ impl Spliced {
                 let lt = clocks.local_time(layer, t);
                 let tail = follow::tail(layer, at, how);
                 let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
+                let gone = reads
+                    .iter()
+                    .filter(|(_, at, measure)| measure.is_none() && !clocks.in_span_at(layer, at));
                 Self {
+                    unseen: gone.map(|(o, ..)| *o).collect(),
                     echoes: reads.into_iter().map(|(o, m, _)| (o, m.time)).collect(),
                     ..Self::default()
                 }
             }
             _ => Self::default(),
         }
+    }
+
+    pub(super) fn sees(&self, offset: i32) -> bool {
+        !self.unseen.contains(&offset)
     }
 
     pub(super) fn at(&self, offset: i32, t: f64, dt: f64) -> f64 {
@@ -170,7 +179,8 @@ impl Spliced {
                 .map(|(o, rgba)| (*o, Arc::clone(rgba), now.width, now.height))
                 .collect();
         }
-        self.echoes.iter().filter_map(then).collect()
+        let seen = self.echoes.iter().filter(|(o, _)| self.sees(*o));
+        seen.filter_map(then).collect()
     }
 }
 

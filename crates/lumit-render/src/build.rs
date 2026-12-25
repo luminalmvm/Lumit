@@ -3177,7 +3177,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
                         let filed = clocks.filed_at(layer.id, t_comp, o);
@@ -3415,7 +3415,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .map(|(offset, measure)| {
                         let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);

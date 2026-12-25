@@ -483,12 +483,13 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
         r.render_rgba(&doc, comp, 7, 1.0).unwrap().0
     };
     let plain = shown(&doc, outer);
-    for name in [
-        "echo",
-        "posterize_time",
-        "timewarp",
-        "datamosh",
-        "motion_blur",
+    for (name, start) in [
+        ("echo", 0),
+        ("echo", 6),
+        ("posterize_time", 0),
+        ("timewarp", 0),
+        ("datamosh", 0),
+        ("motion_blur", 0),
     ] {
         let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
         if name == "motion_blur" {
@@ -496,11 +497,13 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
             shutter.unwrap().value = EffectValue::Float(Property::fixed(720.0));
         }
         let mut doc = doc.clone();
-        doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
+        let inside = doc.comp_mut(inner).unwrap();
+        inside.layers[0].in_point = inside.frame_rate.time_of_frame(start).unwrap();
+        inside.layers[0].effects = vec![effect];
         let direct = shown(&doc, inner);
         assert_ne!(direct, plain, "{name} does nothing here");
         let collapsed = shown(&doc, outer);
         let worst = direct.iter().zip(&collapsed).map(|(a, b)| a.abs_diff(*b));
-        assert!(worst.max().unwrap() <= 1, "{name}");
+        assert!(worst.max().unwrap() <= 1, "{name} from frame {start}");
     }
 }

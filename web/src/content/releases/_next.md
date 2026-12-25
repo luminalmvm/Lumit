@@ -78,6 +78,7 @@ section below, and when the release note is written the lines move into it.
 - Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
 - Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
 - Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Echo in a collapsed Precomp layer shows no echoes from before its layer starts or after it ends, as it does on its own.
 - Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
 - A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
 - Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
