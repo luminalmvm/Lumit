@@ -2362,18 +2362,3 @@ class LumitTheme {
 /// background) rather than the design system — the one sanctioned
 /// constructor outside the scheme tables.
 Color documentColour(int r, int g, int b, int a) => Color.fromARGB(a, r, g, b);
-
-extension LumitMaterialTheme on ThemeData {
-  static ThemeData fromLumitTheme(LumitTheme theme) {
-    return ThemeData(
-        brightness:
-            theme.mode == ThemeMode2.dark ? Brightness.dark : Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: theme.accent,
-          surface: theme.surface3,
-          brightness: theme.mode == ThemeMode2.dark
-              ? Brightness.dark
-              : Brightness.light,
-        ));
-  }
-}

@@ -258,15 +258,11 @@ String portfolioText(String text, int max, {bool newlines = false}) {
 
 class PortfolioPreview {
   final String title;
-  final int? expires;
-  final bool expired;
   final List<ReviewVersion> versions;
   final Map<int, String> posters;
 
   const PortfolioPreview({
     required this.title,
-    this.expires,
-    this.expired = false,
     this.versions = const [],
     this.posters = const {},
   });
@@ -284,8 +280,6 @@ class PortfolioPreview {
     }
     return PortfolioPreview(
       title: _text(j['title']),
-      expires: _intOrNull(j['expires']),
-      expired: j['expired'] == true,
       versions: versions,
       posters: posters,
     );
@@ -300,7 +294,6 @@ sealed class PortfolioItem {
         {'kind': 'preview', 'review': final String review} => PortfolioPiece(
             review: review,
             version: _intOrNull((j as Map)['version']),
-            slug: _text(j['slug']),
             title: _text(j['title']),
             about: _text(j['about']),
             credits: _text(j['credits']),
@@ -339,7 +332,7 @@ class PortfolioHeading extends PortfolioItem {
 class PortfolioPiece extends PortfolioItem {
   final String review;
   final int? version;
-  final String slug, title, about, credits;
+  final String title, about, credits;
   final bool featured;
   final int plays;
   final List<int> watch;
@@ -349,7 +342,6 @@ class PortfolioPiece extends PortfolioItem {
   const PortfolioPiece({
     required this.review,
     this.version,
-    this.slug = '',
     this.title = '',
     this.about = '',
     this.credits = '',
@@ -369,7 +361,6 @@ class PortfolioPiece extends PortfolioItem {
       PortfolioPiece(
         review: review,
         version: identical(version, _same) ? this.version : version as int?,
-        slug: slug,
         title: title ?? this.title,
         about: about ?? this.about,
         credits: credits ?? this.credits,
@@ -475,15 +466,12 @@ class PortfolioStats {
 }
 
 class PortfolioLimits {
-  final int items, links, about, headings;
-  const PortfolioLimits(
-      {this.items = 60, this.links = 8, this.about = 2000, this.headings = 20});
+  final int items, headings;
+  const PortfolioLimits({this.items = 60, this.headings = 20});
 
   factory PortfolioLimits.from(Object? j) => j is Map<String, dynamic>
       ? PortfolioLimits(
           items: _intOrNull(j['items']) ?? 60,
-          links: _intOrNull(j['links']) ?? 8,
-          about: _intOrNull(j['about']) ?? 2000,
           headings: _intOrNull(j['headings']) ?? 20,
         )
       : const PortfolioLimits();

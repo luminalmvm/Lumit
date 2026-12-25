@@ -61,7 +61,9 @@ String bakeStatusSentence(BridgePlanarStatus? status) => switch (status?.stage) 
       BridgeTrackStage.failed => status!.failure == BridgeTrackFailure.tooBig
           ? l10n.bakeTooBig
           : l10n.bakeFailed,
-      BridgeTrackStage.done => l10n.bakeBaked(status!.frames),
+      BridgeTrackStage.done => status!.frames < status.clipFrames
+          ? l10n.bakePartial(status.frames, status.clipFrames)
+          : l10n.bakeBaked(status.frames),
     };
 
 class PlanarTrackDisplayFrb extends StatefulWidget {

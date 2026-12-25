@@ -1,4 +1,5 @@
 use serde::ser::{self, Serialize};
+use std::cell::Cell;
 
 use crate::ops::{Op, OpError};
 use crate::read_json::read_with_blank_numbers_as_zero;
@@ -12,7 +13,39 @@ pub(crate) fn finite(op: Op) -> Result<Op, OpError> {
 }
 
 fn all_finite<T: Serialize + ?Sized>(value: &T) -> bool {
-    value.serialize(Look { optional: false }).is_ok()
+    let look = Look {
+        optional: false,
+        zeros: None,
+    };
+    value.serialize(look).is_ok()
+}
+
+pub(crate) fn negative_zeros<T: Serialize + ?Sized>(value: &T) -> Option<Vec<u32>> {
+    let zeros = Zeros::default();
+    let look = Look {
+        optional: false,
+        zeros: Some(&zeros),
+    };
+    value.serialize(look).ok()?;
+    Some(zeros.negative.take())
+}
+
+#[derive(Default)]
+struct Zeros {
+    numbers: Cell<u32>,
+    negative: Cell<Vec<u32>>,
+}
+
+impl Zeros {
+    fn see(&self, v: f64) {
+        let place = self.numbers.get();
+        self.numbers.set(place.wrapping_add(1));
+        if v == 0.0 && v.is_sign_negative() {
+            let mut negative = self.negative.take();
+            negative.push(place);
+            self.negative.set(negative);
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -26,11 +59,19 @@ impl ser::Error for NotFinite {
 }
 
 #[derive(Clone, Copy)]
-struct Look {
+struct Look<'a> {
     optional: bool,
+    zeros: Option<&'a Zeros>,
 }
 
-const INSIDE: Look = Look { optional: false };
+impl Look<'_> {
+    fn inside(self) -> Self {
+        Look {
+            optional: false,
+            ..self
+        }
+    }
+}
 
 macro_rules! passes {
     ($($name:ident: $kind:ty),* $(,)?) => {
@@ -42,11 +83,11 @@ macro_rules! passes {
 
 macro_rules! looks_inside {
     ($($kind:ident::$name:ident),* $(,)?) => {
-        $(impl ser::$kind for Look {
+        $(impl ser::$kind for Look<'_> {
             type Ok = ();
             type Error = NotFinite;
             fn $name<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), NotFinite> {
-                value.serialize(INSIDE)
+                value.serialize(self.inside())
             }
             fn end(self) -> Result<(), NotFinite> {
                 Ok(())
@@ -64,7 +105,7 @@ looks_inside!(
 
 macro_rules! looks_inside_named {
     ($($kind:ident),* $(,)?) => {
-        $(impl ser::$kind for Look {
+        $(impl ser::$kind for Look<'_> {
             type Ok = ();
             type Error = NotFinite;
             fn serialize_field<T: Serialize + ?Sized>(
@@ -72,7 +113,7 @@ macro_rules! looks_inside_named {
                 _: &'static str,
                 value: &T,
             ) -> Result<(), NotFinite> {
-                value.serialize(INSIDE)
+                value.serialize(self.inside())
             }
             fn end(self) -> Result<(), NotFinite> {
                 Ok(())
@@ -83,30 +124,30 @@ macro_rules! looks_inside_named {
 
 looks_inside_named!(SerializeStruct, SerializeStructVariant);
 
-impl ser::SerializeMap for Look {
+impl ser::SerializeMap for Look<'_> {
     type Ok = ();
     type Error = NotFinite;
     fn serialize_key<T: Serialize + ?Sized>(&mut self, _: &T) -> Result<(), NotFinite> {
         Ok(())
     }
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), NotFinite> {
-        value.serialize(INSIDE)
+        value.serialize(self.inside())
     }
     fn end(self) -> Result<(), NotFinite> {
         Ok(())
     }
 }
 
-impl ser::Serializer for Look {
+impl ser::Serializer for Look<'_> {
     type Ok = ();
     type Error = NotFinite;
-    type SerializeSeq = Look;
-    type SerializeTuple = Look;
-    type SerializeTupleStruct = Look;
-    type SerializeTupleVariant = Look;
-    type SerializeMap = Look;
-    type SerializeStruct = Look;
-    type SerializeStructVariant = Look;
+    type SerializeSeq = Self;
+    type SerializeTuple = Self;
+    type SerializeTupleStruct = Self;
+    type SerializeTupleVariant = Self;
+    type SerializeMap = Self;
+    type SerializeStruct = Self;
+    type SerializeStructVariant = Self;
 
     passes!(
         serialize_bool: bool,
@@ -131,6 +172,10 @@ impl ser::Serializer for Look {
     }
 
     fn serialize_f64(self, v: f64) -> Result<(), NotFinite> {
+        if let Some(zeros) = self.zeros {
+            zeros.see(v);
+            return Ok(());
+        }
         if v.is_finite() || self.optional {
             Ok(())
         } else {
@@ -147,7 +192,10 @@ impl ser::Serializer for Look {
     }
 
     fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<(), NotFinite> {
-        value.serialize(Look { optional: true })
+        value.serialize(Look {
+            optional: true,
+            ..self
+        })
     }
 
     fn serialize_unit(self) -> Result<(), NotFinite> {
@@ -178,19 +226,19 @@ impl ser::Serializer for Look {
         _: &'static str,
         value: &T,
     ) -> Result<(), NotFinite> {
-        value.serialize(INSIDE)
+        value.serialize(self.inside())
     }
 
-    fn serialize_seq(self, _: Option<usize>) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
-    fn serialize_tuple(self, _: usize) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    fn serialize_tuple(self, _: usize) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
-    fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
     fn serialize_tuple_variant(
@@ -199,16 +247,16 @@ impl ser::Serializer for Look {
         _: u32,
         _: &'static str,
         _: usize,
-    ) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    ) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
-    fn serialize_map(self, _: Option<usize>) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    fn serialize_map(self, _: Option<usize>) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
-    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 
     fn serialize_struct_variant(
@@ -217,8 +265,8 @@ impl ser::Serializer for Look {
         _: u32,
         _: &'static str,
         _: usize,
-    ) -> Result<Look, NotFinite> {
-        Ok(INSIDE)
+    ) -> Result<Self, NotFinite> {
+        Ok(self.inside())
     }
 }
 

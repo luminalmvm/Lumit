@@ -224,6 +224,29 @@ fn relinking_to_another_file_drops_the_proxy() {
     assert!(item.get_proxy().expect("read").is_none(), "another file");
 }
 
+#[test]
+fn cancelling_an_open_edit_keeps_a_relink_made_meanwhile() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, b"one").expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(file("shot.mov")).expect("imported");
+    project.begin_undo_group().expect("begun");
+    let relinking = std::thread::spawn({
+        let (item, moved) = (item.clone(), file("moved.mov"));
+        move || item.relink(moved)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    project.abandon_undo_group().expect("cancelled");
+    relinking.join().expect("ended").expect("relinked");
+    assert!(item.file_path().expect("a path").ends_with("moved.mov"));
+    project.undo().expect("undone");
+    assert!(item.file_path().expect("a path").ends_with("shot.mov"));
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {

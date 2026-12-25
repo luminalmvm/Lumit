@@ -654,6 +654,7 @@ class _KeyLaneState extends State<KeyLane> {
                   supportedDevices: dragDevices,
                   onSecondaryTapUp: (d) =>
                       widget.onKeyMenu(p.index, d.globalPosition),
+                  dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: (_) => _beginKeyDrag(i),
                   // Ignored once `Escape` has taken the drag: the pointer keeps
                   // travelling after it, and a key that started following again

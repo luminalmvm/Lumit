@@ -1533,15 +1533,18 @@ class BridgeParamPair {
   final String stem;
   final String x;
   final String y;
+  final bool isPoint;
 
   const BridgeParamPair({
     required this.stem,
     required this.x,
     required this.y,
+    required this.isPoint,
   });
 
   @override
-  int get hashCode => stem.hashCode ^ x.hashCode ^ y.hashCode;
+  int get hashCode =>
+      stem.hashCode ^ x.hashCode ^ y.hashCode ^ isPoint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1550,7 +1553,8 @@ class BridgeParamPair {
           runtimeType == other.runtimeType &&
           stem == other.stem &&
           x == other.x &&
-          y == other.y;
+          y == other.y &&
+          isPoint == other.isPoint;
 }
 
 /// What the Sync and Remove affordances would do to one instance
