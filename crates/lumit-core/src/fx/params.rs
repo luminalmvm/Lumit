@@ -703,13 +703,6 @@ impl ResolvedStack {
         }
     }
 
-    pub fn drop_last(&mut self) {
-        if let Some(op) = self.ops.pop() {
-            self.entries.truncate(op.span.start as usize);
-            self.ids.truncate(op.span.start as usize);
-        }
-    }
-
     /// Hand every op of the effect named `name` one more value, after its own
     /// rows: something its layer's comp decides and its stack cannot know.
     pub fn tell(&mut self, name: &str, id: ParamId, value: Value) {

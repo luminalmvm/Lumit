@@ -1010,15 +1010,19 @@ String formatRate(int num, int den) {
 
 /// A typed rate as the exact `(num, den)` pair the engine stores.
 ///
-/// The NTSC family is matched by name rather than derived, because 23.976 is a
-/// *rounding* of 24000/1001 and no amount of arithmetic on the rounded number
-/// gets the exact rate back. Anything else is read on the thousandths grid and
-/// reduced, so 12.5 is 25/2 rather than 12500/1000.
+/// A rate a thousandth under a whole one is the NTSC family, so 23.976 is
+/// 24000/1001. Anything else is read on the thousandths grid and reduced, so
+/// 12.5 is 25/2 rather than 12500/1000.
 (int, int)? parseRate(String text) {
   final value = parseNumberField(text.trim())?.toDouble();
   if (value == null || value <= 0 || value > 1000000) return null;
-  for (final (label, num, den) in compRatePresets) {
-    if ((value - double.parse(label)).abs() < 0.0005) return (num, den);
+  final ntsc = value * 1.001;
+  final whole = ntsc.round();
+  if ((value - value.round()).abs() > 0.0005 &&
+      whole > 0 &&
+      (ntsc - whole).abs() < 0.001) {
+    final g = _gcd(whole * 1000, 1001);
+    return (whole * 1000 ~/ g, 1001 ~/ g);
   }
   const den = 1000;
   final num = (value * den).round();

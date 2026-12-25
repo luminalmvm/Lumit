@@ -226,10 +226,8 @@ pub struct DiscoveredPlugin {
     /// The name the catalogue answers to — the standard's prefix and the
     /// plugin's own id: `clap:<id>` or `vst3:<class id>`.
     pub match_name: String,
-    pub identifier: String,
     pub label: String,
     pub vendor: String,
-    pub module: PathBuf,
     pub def: AudioEffectDef,
 }
 
@@ -527,10 +525,8 @@ fn offer(
         };
         outcome.found.push(DiscoveredPlugin {
             match_name: match_name(descriptor),
-            identifier: descriptor.id.clone(),
             label: descriptor.label.clone(),
             vendor: descriptor.vendor.clone(),
-            module: binary.to_path_buf(),
             def: AudioEffectDef::new(descriptor, schema, binary),
         });
     }

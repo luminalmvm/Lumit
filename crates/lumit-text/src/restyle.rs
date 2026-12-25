@@ -80,22 +80,6 @@ pub fn nudge(p: &mut lumit_core::anim::Property, by: f64) -> bool {
     true
 }
 
-pub fn apply(
-    comp: &mut lumit_core::model::Composition,
-    moves: Vec<(
-        uuid::Uuid,
-        lumit_core::model::TransformProp,
-        lumit_core::anim::Property,
-    )>,
-) {
-    for (id, prop, p) in moves {
-        let layer = comp.layers.iter_mut().find(|l| l.id == id);
-        if let Some(slot) = layer.and_then(|l| l.transform.get_mut(prop)) {
-            *slot = p;
-        }
-    }
-}
-
 /// The point of a block that a restyle leaves where it is: the first
 /// baseline, at the side the lines line up on. In the layer's own pixels.
 fn reference_point(document: &lumit_core::model::TextDocument) -> (f64, f64) {
