@@ -11,6 +11,7 @@ section below, and when the release note is written the lines move into it.
 - A moving 3D layer with its motion blur switch on keeps its own depth for Depth of field pro and other effects that read the scene's depth, where it read as far away and was blurred out of focus.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
+- Delay's **Sync** and **Note** now work, where they did nothing. A project that already has Sync on will sound different. Turn it off to go back to **Time**.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
@@ -32,11 +33,14 @@ section below, and when the release note is written the lines move into it.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- Depth of field's out-of-focus lights have smooth edges, where they were stepped, and its blur grows from nothing as things leave focus, where it jumped in at one pixel. Most blurs also draw faster, and existing ones can look slightly different.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
-- Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
+- Motion blur, Datamosh, Timewarp, Denoise and Optical flow slow motion measure movement more accurately, in plain areas, at the edges of moving things and through flashes, so they can look slightly different. They also measure it much faster.
+- Optical flow slow motion and Timewarp make cleaner frames, where a faint ghost of the other frame could show beside something moving, and those frames are sharper.
+- Lens aberrations stays smooth at a large Size, where a small bright light broke up into separate dots.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
 - Particulate and Smoke and fire with **All 3D layers** on now hit built-in 3D shapes, extruded text and extruded Shape layers, where they passed through them. Particles light those shapes and Model layers too. Particulate's **Floor** gives way to a level layer it hits below it.
@@ -55,10 +59,12 @@ section below, and when the release note is written the lines move into it.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
+- A layer parented to a Shape layer stays where it is while the shape's path or size is keyed, where it was dragged along with the top left corner of the art. If you keyed the layer's Position to make up for that, take those keys out.
 - A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
 - In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.
 - Warps such as Twirl, Ripple, Polar coordinates, Warp, Corner pin, Displacement map and Turbulent displace stay smooth where they shrink the picture, where fine detail broke up and shimmered. Transform does the same when it scales a picture down.
 - A long Motion blur is a smooth streak, where it could show separate copies of a fast edge.
+- Blurred shapes, glows, Clone deformer and the camera's depth of field draw faster, most of all on a Mac.
 - Halftone averages the picture under each cell and its marks join as they grow, so it flickers less. Dark areas and very small cells can look darker.
 - Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
 - Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
@@ -66,5 +72,22 @@ section below, and when the release note is written the lines move into it.
 - A Precomp layer with a mask and motion blur moves its mask with it, where the mask stayed still while the layer blurred.
 - Shapes and text in a composition that Time loop draws at another moment stay sharp when it's shown larger than its own size.
 - A new Particulate is drawn flat on its layer, where it started in the composition's 3D space. For particles in a scene, choose **Layer ▸ New ▸ Particles**. Switching **Composition camera** on hides the layer's own picture, and **Composite on original** shows it again.
+- Particulate on a layer group, or in a node graph, draws its own settings, where it drew the default particles. With **Shape** on **Whole view**, particles fill what the composition shows, or what its camera sees, where they filled a fixed view of their own. With **Persistence** on, particles on a Text or Shape layer stay in place.
 - A quick start opens Lumit straight away, without the splash. The splash still shows while Lumit takes longer, such as when it scans new plugins.
 - In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, Roto brush mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
+- Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
+- Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
+- Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
+- A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
+- Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
+- An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
+- A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
+- Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
+- An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
+- Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
+- Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
+- A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
+- 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
+- The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.

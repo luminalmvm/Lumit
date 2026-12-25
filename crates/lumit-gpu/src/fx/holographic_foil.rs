@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::{GpuContext, OwnShaders};
 
-use super::hologram::Halver;
+use super::hologram::{Copies, Halver};
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -218,9 +218,10 @@ impl HolographicFoilFx {
     }
 
     pub(super) fn build(&self) {
-        for at in 0..self.pipelines.len() {
+        use rayon::prelude::*;
+        (0..self.pipelines.len()).into_par_iter().for_each(|at| {
             self.pipeline(at);
-        }
+        });
     }
 
     /// Pipeline `at` (kernel times two, plus one for the full one), built on
@@ -382,7 +383,8 @@ impl FxEngine {
         let v_out = view(&out);
         // An unset picture is bound to the input, and its flag stays clear.
         let v_pics = pictures.map(|t| view(t.unwrap_or(src)));
-        let halved = (rows[ROW_BEVEL][0] > 0.0).then(|| fx.halver.mips(ctx, src, w, h, true));
+        let halved = (rows[ROW_BEVEL][0] > 0.0)
+            .then(|| fx.halver.mips(ctx, src, w, h, Copies::HalfSizeToOneTexel));
         let v_halved = view(halved.as_ref().unwrap_or(src));
         let sums = fx.sums.draw(ctx, &ubuf);
         let v_sums = view(&sums);

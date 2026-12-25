@@ -10,6 +10,24 @@ import '../theme/motion.dart';
 import '../widgets/controls.dart';
 import 'portfolio_page_tiles.dart';
 
+void portfolioFit(TextEditingController field, int most,
+    {bool newlines = false, int? lines}) {
+  final typed = field.text;
+  final caret = field.selection.isValid ? field.selection.end : typed.length;
+  final after =
+      portfolioText(typed.substring(caret), most, newlines: newlines);
+  var before = portfolioText(typed.substring(0, caret), most - after.length,
+      newlines: newlines);
+  if (lines != null) {
+    final room = lines - '\n'.allMatches(after).length;
+    before = before.split('\n').take(math.max(1, room)).join('\n');
+  }
+  if (before + after == typed) return;
+  field.value = TextEditingValue(
+      text: before + after,
+      selection: TextSelection.collapsed(offset: before.length));
+}
+
 String portfolioLinkLabel(String link) {
   if (link.startsWith('mailto:')) return l10n.portfolioLinkEmail;
   final host = (Uri.tryParse(link)?.host ?? link).toLowerCase();
@@ -103,19 +121,7 @@ class _PortfolioInPlaceState extends State<PortfolioInPlace> {
   }
 
   void _fit() {
-    final typed = _text.text;
-    final fixed =
-        portfolioText(typed, widget.max, newlines: widget.multiline);
-    if (fixed != typed) {
-      _text.value = TextEditingValue(
-          text: fixed,
-          selection: TextSelection.collapsed(
-              offset: math.min(
-                  fixed.length,
-                  portfolioText(_text.selection.textBefore(typed), widget.max,
-                          newlines: widget.multiline)
-                      .length)));
-    }
+    portfolioFit(_text, widget.max, newlines: widget.multiline);
     if (widget.multiline) setState(() {});
   }
 

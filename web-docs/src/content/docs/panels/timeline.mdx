@@ -312,7 +312,9 @@ none selected. With no Node graph panel open, the canvas is drawn below them.
 
 A keyframe's mark is drawn in two halves, one for each side's interpolation: a diamond half
 for linear, an hourglass half for bezier, automatic, bounce, elastic or back, a square half
-for hold.
+for hold. Keyframes on a volume, pan or speed line are drawn the same way. A closed row
+shows the keyframes inside it as smaller marks. Where several share a frame and differ,
+that half is a diamond.
 
 | Action | How |
 | --- | --- |
@@ -352,7 +354,7 @@ stand in the stack there.
 | **A layer marker** | **Edit marker…**, its colour, **Delete marker** and **Delete all markers**. |
 | **The navigator** | **Zoom to fit**, **Zoom in** and **Zoom out**. |
 | **A composition tab** | **Composition settings…**, **Trim comp to work area**, **Flowchart**, **Close** and **Close other tabs**. |
-| **A group's header or bar** | **Rename group**, **Select all**, **Ungroup**, **Precompose group**, **Label colour…** and **Delete group**. |
+| **A group's header or bar** | **Rename group**, **Duplicate**, **Select all**, **Move to group**, **Move out of group** in a group inside another, **Retime**, a tick for the group's mode, **Ungroup**, **Precompose group**, **Label colour…** and **Delete group**. |
 | **Transform** | **Add keyframe** on every transform property, the Layer menu's Transform rows, then **Copy** and **Paste** for the whole transform. |
 | **Effects** | **Add effect ▸** and **Paste effect**. |
 | **An effect's heading** | The same menu as its heading in [Effect controls](/panels/effect-controls/), less **Compositing**. |

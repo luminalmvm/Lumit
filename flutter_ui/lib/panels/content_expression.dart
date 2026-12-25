@@ -24,8 +24,7 @@ void editContentExpression(BuildContext context, CompositionReference comp,
           ? newExpressionLanguage(context)
           : textExpressionLanguage(layer: layer);
   final size = MediaQuery.sizeOf(context);
-  final time =
-      timeOfFrame(comp, context.read<LumitUiState>().playheadFrame.value);
+  final time = context.read<LumitUiState>().timeOn(layer, comp);
 
   void write(BridgeScalar_Expression? next) {
     final text = next?.field0.trim().isEmpty == true ? null : next?.field0;
@@ -121,7 +120,8 @@ class _ContentExpressionState extends State<ContentExpression> {
           expression: expression,
           language: _language,
           layer: widget.layer,
-          time: timeOfFrame(widget.comp, _frame.value));
+          time: timeOfFrame(
+              onClock(widget.comp, widget.layer), _frame.value));
     }, (fault) {
       if (mounted && fault != _fault) setState(() => _fault = fault);
     });

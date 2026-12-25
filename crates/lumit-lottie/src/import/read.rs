@@ -39,15 +39,15 @@ impl Clock {
         })
     }
 
-    /// A frame of the file as exact seconds. A time within a millionth of a
-    /// frame is that frame; any other stays where it is, on the flick grid,
-    /// so a key between frames is never moved onto one.
+    /// A frame of the file as exact seconds. A time within a thousandth of a
+    /// frame is that frame, since exporters write 284.00001 for 284. Any
+    /// other stays where it is, on the flick grid.
     pub fn time(&self, frames: f64) -> Rational {
         if !frames.is_finite() {
             return Rational::ZERO;
         }
         let nearest = frames.round();
-        if (frames - nearest).abs() <= 1e-6 && nearest.abs() < 9e15 {
+        if (frames - nearest).abs() <= 1e-3 && nearest.abs() < 9e15 {
             if let Ok(exact) = self.rate.time_of_frame(nearest as i64) {
                 return exact.0;
             }

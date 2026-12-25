@@ -291,6 +291,14 @@ pub(super) fn feed_source(
                     visited,
                     true,
                 );
+                let fed = fed.and_then(|()| {
+                    let on = ((owner, Some(layer)), inputs);
+                    let times = (comp_time, st);
+                    let own = (doc, nested);
+                    crate::graph_time_key::feed_placed(
+                        h, own.0, own.1, on, times, quality, stamper, visited,
+                    )
+                });
                 visited.pop();
                 fed?;
             }

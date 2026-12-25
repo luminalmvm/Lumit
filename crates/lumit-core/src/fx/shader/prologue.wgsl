@@ -1,5 +1,5 @@
 // The Custom shader's host prologue (docs/impl/custom-shader.md §1.3). Constant
-// text: the header the host fills, the seven bindings the host owns, and the
+// text: the header the host fills, the bindings the host owns, and the
 // helpers so that nobody has to write a wrong one. The user's text is appended
 // after this, and `epilogue.wgsl` after that.
 //
@@ -30,6 +30,7 @@ struct LumitHeader {
 @group(0) @binding(5) var input2: texture_2d<f32>;
 //__LUMIT_PARAMS__
 @group(0) @binding(6) var<uniform> p: Params;
+@group(0) @binding(15) var lumit_between: sampler;
 //__LUMIT_PASSES__
 
 // The frame's size. On a node graph box whose picture reaches past the
@@ -56,29 +57,30 @@ fn lumit_raster() -> vec2<f32> {
     return select(r, vec2<f32>(textureDimensions(src)), r == vec2<f32>(0.0, 0.0));
 }
 
-// Bilinear from a texture there is no sampler for: the four loads and the two
-// lerps, written once so that no two shaders disagree about the half-texel.
-// Clamped to the texture's own size. In an LFX shader `f` is measured in the
-// texture's own pixels too, so a pass drawn at half size is read with the
-// same uv as the full-size picture.
+// A texture at uv, blended between its pixels and clamped at its edges. In an
+// LFX shader `whole` is the raster's size, so a pass drawn at half size is
+// read with the same uv as the full-size picture.
 fn lumit_bilinear(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
-    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1, 1);
-    let hi = max(last, vec2<i32>(0, 0));
+    let whole = vec2<f32>(textureDimensions(t));
+    let at = (uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset)) / whole;
+    return textureSampleLevel(t, lumit_between, at, 0.0);
+}
+
+// Any texture at uv, whatever its size: a pass's own picture is read this way.
+// Blended here, since the card blends in steps of 1/256 of a pixel. A picture
+// hides that, but a map that moves pixels a long way does not.
+fn lumit_read(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let last = max(vec2<i32>(textureDimensions(t)) - vec2<i32>(1, 1), vec2<i32>(0, 0));
     let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);
     let base = floor(f);
     let frac = f - base;
-    let i0 = clamp(vec2<i32>(base), vec2<i32>(0, 0), hi);
-    let i1 = clamp(vec2<i32>(base) + vec2<i32>(1, 1), vec2<i32>(0, 0), hi);
+    let i0 = clamp(vec2<i32>(base), vec2<i32>(0, 0), last);
+    let i1 = clamp(vec2<i32>(base) + vec2<i32>(1, 1), vec2<i32>(0, 0), last);
     let c00 = textureLoad(t, vec2<i32>(i0.x, i0.y), 0);
     let c10 = textureLoad(t, vec2<i32>(i1.x, i0.y), 0);
     let c01 = textureLoad(t, vec2<i32>(i0.x, i1.y), 0);
     let c11 = textureLoad(t, vec2<i32>(i1.x, i1.y), 0);
     return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
-}
-
-// Any texture at uv, whatever its size: a pass's own picture is read this way.
-fn lumit_read(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
-    return lumit_bilinear(t, uv);
 }
 
 fn lumit_sample(uv: vec2<f32>) -> vec4<f32> {

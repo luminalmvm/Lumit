@@ -80,7 +80,7 @@ impl Edit<'_> {
         let (at, end) = match span {
             Some(span) => span,
             None => {
-                let at = self.time(at_frame.max(0))?;
+                let at = self.time_on(target, at_frame.max(0))?;
                 (at, at.checked_add(length)?)
             }
         };
@@ -107,6 +107,7 @@ impl Edit<'_> {
         // What each clip that sounds plays: the first stream as ever, every
         // stream mixed, or a clip to a stream.
         let sounds = arrival.sounds(streams.len());
+        let on = target;
         let target = match target {
             Some(layer) => Some(self.row_of(layer).ok_or(BridgeError::NotSequence)?),
             None => None,
@@ -176,14 +177,17 @@ impl Edit<'_> {
             };
             // An insert opens its own room, so only a clip the point
             // falls inside is in the way.
+            let clocks = GroupClocks::new(&self.comp);
             let free = |row: &&Row| {
-                !row.clips.iter().any(|c| {
-                    if insert {
-                        c.place_start < at && at < c.place_end()
-                    } else {
-                        covers(c, at, end)
-                    }
-                })
+                let there = clocks::share_clock(&clocks, on, row.id);
+                there
+                    && !row.clips.iter().any(|c| {
+                        if insert {
+                            c.place_start < at && at < c.place_end()
+                        } else {
+                            covers(c, at, end)
+                        }
+                    })
             };
             let found = self.rows.iter().filter(open).find(paired);
             let found = found.or_else(|| self.rows.iter().filter(open).find(free));
@@ -220,11 +224,12 @@ impl Edit<'_> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
+        let rows = self.on_rows(on, &rows, at)?;
         if insert {
             // A clip the point falls inside is cut there, so its later half
             // moves along with everything after it.
-            self.razor(&rows, at, linked)?;
-            self.ripple(at, fills)?;
+            self.razor_each(rows.clone(), linked)?;
+            self.ripple_from(on, at, fills)?;
         }
         let link = (rows.len() > 1).then(Uuid::now_v7);
         // The picture clip first where there is one, then a clip to each
@@ -236,10 +241,12 @@ impl Edit<'_> {
         let plays = picture_plays
             .into_iter()
             .chain(on_sound_rows.iter().cloned());
-        for (n, (r, plays)) in rows.into_iter().zip(plays).enumerate() {
+        for (n, ((r, at), plays)) in rows.into_iter().zip(plays).enumerate() {
             let mut clip = Clip::new(ClipSource::Footage(item), source_in, source_out, at, length);
             if fills != length {
-                clip = clip.stretched(at, end).ok_or(BridgeCutResult::Limit)?;
+                clip = clip
+                    .stretched(at, at.checked_add(fills)?)
+                    .ok_or(BridgeCutResult::Limit)?;
             }
             clip.link = link;
             clip.audio_streams = plays;
@@ -296,7 +303,7 @@ impl Edit<'_> {
                 None,
             );
         }
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
         let r = match target {
             Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
             None => self.add_row(None, false, width, height),

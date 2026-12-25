@@ -30,6 +30,7 @@ mod ocio_degrade;
 mod ocio_parity;
 mod particles_layer;
 mod particulate_end_to_end;
+mod particulate_places;
 mod planes_end_to_end;
 mod plugin_failure;
 mod precomp_alpha;
@@ -44,3 +45,5 @@ mod sim_end_to_end;
 mod sim_reference;
 mod smoke_end_to_end;
 mod template_copies;
+
+static BAKE_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());

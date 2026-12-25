@@ -257,7 +257,7 @@ fn frost_v(uv: vec2<f32>) -> vec4<f32> {
 fn rg_read(px: vec2<f32>, blurred: bool) -> vec4<f32> {
     let uv = px / rg_frame();
     if (blurred) {
-        return lumit_read(pass_frost_v, uv);
+        return lumit_bilinear(pass_frost_v, uv);
     }
     return lumit_sample(uv);
 }

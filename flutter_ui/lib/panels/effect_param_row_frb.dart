@@ -75,6 +75,7 @@ import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -788,7 +789,7 @@ class EffectParamRowFrb extends StatelessWidget {
       for (var frame = info.inFrame;
           frame <= math.max(info.inFrame, info.outFrame - 1);
           frame++) {
-        final time = timeOfFrame(comp, frame);
+        final time = timeOfFrame(flatComp(comp), frame);
         final worked = _colourWorked(owner, value.field0, time);
         for (var i = 0; i < 4; i++) {
           keys[i].add(BridgeKeyframe(
@@ -2213,8 +2214,8 @@ class EffectParamRowFrb extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: ColourPickerTap(
               key: ValueKey<String>('fx-colour-$id-${param.id}'),
               initial: now,
@@ -2245,8 +2246,8 @@ class EffectParamRowFrb extends StatelessWidget {
           // it (docs/07 §6.1). **Dragging sweeps it**: the parameter
           // takes the colour under the pointer as it travels, previewed the
           // whole way, and the release is the one edit.
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
@@ -3394,6 +3395,12 @@ class EffectSchemaMemo {
 }
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
+
+Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
+      for (final p in warp.derivedParams)
+        if (p.kind case BridgeParamKind_Float(:final default_))
+          p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
+    };
 
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {

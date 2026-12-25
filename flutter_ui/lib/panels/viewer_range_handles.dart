@@ -26,6 +26,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
 import 'viewer_gizmo.dart' show LayerBox;
 import '../widgets/controls.dart' show dragDevices;
+import 'package:lumit_flutter/state/comp_time.dart';
 
 /// One Range selector's bar: which animator and selector, and its numbers.
 class _Bar {
@@ -113,6 +114,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   Widget _build(BuildContext context, int frame) {
     final box = _box;
     if (box == null) return const SizedBox.shrink();
+    final comp = onClock(widget.comp, box.layer);
     if (!(_isText[box.id] ??= widget.uiState.model.byId(box.id)?.info.kind ==
         BridgeLayerKind.text)) {
       return const SizedBox.shrink();
@@ -165,7 +167,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       (left, right) = (right, left);
     }
     final below = block.lines.last.baseline + block.descent;
-    final seconds = rationalSeconds(widget.comp.timeOfFrame(frame: frame));
+    final seconds = rationalSeconds(timeOfFrame(comp, frame));
 
     // Per cent (or units) of the run ↔ layer x.
     double whole(BridgeRangeSelector s) => s.units == BridgeSelectorUnits.indexed
@@ -226,7 +228,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
         value: value,
         to: scalar is BridgeScalar_Static
             ? BridgeScalar.static_(v)
-            : scalarWithValueAt(scalar, v, widget.comp, frame),
+            : scalarWithValueAt(scalar, v, comp, frame),
         selector: bar.selector,
       );
     }

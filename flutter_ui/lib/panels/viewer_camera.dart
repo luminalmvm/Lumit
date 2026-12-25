@@ -62,6 +62,7 @@ import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeWheelAction;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:lumit_flutter/src/rust/api/system.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'package:lumit_flutter/state/scene_layers.dart' show isPlace;
 import 'package:lumit_flutter/state/tools.dart';
@@ -591,14 +592,6 @@ bool cameraFromView(LumitState app, LumitUiState ui) {
   return true;
 }
 
-/// Whether [span] covers [frame], worked in whole numbers.
-bool _covers(BridgeSpan span, int frame, (int, int) fps) {
-  final (num, den) = fps;
-  bool reached(BridgeRational at) =>
-      frame * den * at.den.toInt() >= at.num.toInt() * num;
-  return reached(span.inPoint) && !reached(span.outPoint);
-}
-
 /// The camera layer the comp looks through at [frame]: the topmost one
 /// that is switched on and live then, as the engine picks it. Off the read
 /// model, so it costs no bridge call.
@@ -607,7 +600,7 @@ BridgeLayerEntry? activeCameraAt(LumitUiState ui, int frame) {
       .where((e) =>
           e.info.kind == BridgeLayerKind.camera &&
           e.info.switches.visible &&
-          _covers(e.info.span, frame, ui.model.fpsExact))
+          ui.covers(e, frame))
       .firstOrNull;
 }
 
@@ -865,6 +858,7 @@ bool writeCameraPose(
   required int frame,
 }) {
   if (props.any((p) => read(tf, p) is BridgeScalar_Expression)) return false;
+  final clocked = onClock(comp, layer);
   try {
     // A parented camera's own values are in its parent's space, so the
     // engine carries the pose back there and that is what is written.
@@ -894,7 +888,7 @@ bool writeCameraPose(
       props: props.toList(),
       values: [
         for (final prop in props)
-          scalarWithValueAt(read(tf, prop), valueOf(prop), comp, frame),
+          scalarWithValueAt(read(tf, prop), valueOf(prop), clocked, frame),
       ],
     );
     return true;
@@ -1228,7 +1222,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       final info = entry.info;
       if (info.kind != BridgeLayerKind.camera) continue;
       if (!info.switches.visible) continue;
-      if (!_covers(info.span, frame, widget.uiState.model.fpsExact)) continue;
+      if (!widget.uiState.covers(entry, frame)) continue;
       final channels = info.transform.camera;
       if (channels == null) continue;
       final tf = info.transform;
@@ -2030,7 +2024,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     if (w == null || w <= viewerNear) return;
     final on = found.point ? m.toScreen(m.ax, m.ay) : at;
     final point = pointUnder(target.pose, _toPicture(on), widget.compSize, w);
-    final frame = ui.playheadFrame.value;
     final riders = ridingAlong(selected, ui.model.heldLayers);
     final surface = ui.model.heldLayers
         .where((e) => e.layer.internallayerId == hit.id)
@@ -2068,13 +2061,15 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             BridgeTransformProp.positionY,
             BridgeTransformProp.positionZ,
           ];
+          final frame = ui.playheadFrame.value;
+          final comp = onClock(widget.comp, entry.layer);
+          final time = comp.timeOfFrame(frame: frame);
           final now = sampleScalars(
-              scalars: [for (final p in props) read(tf, p)],
-              time: widget.comp.timeOfFrame(frame: frame));
+              scalars: [for (final p in props) read(tf, p)], time: time);
           final values = [
             for (var i = 0; i < 3; i++)
               scalarWithValueAt(read(tf, props[i]),
-                  now[i] + [move.$1, move.$2, move.$3][i], widget.comp, frame),
+                  now[i] + [move.$1, move.$2, move.$3][i], comp, frame),
           ];
           // Turned to face the way what it lands on faces in the comp, its
           // parents and this layer's own taken into account.
@@ -2086,9 +2081,9 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
           final turnable =
               !turns.any((p) => read(tf, p) is BridgeScalar_Expression);
           if (align && surface != null && turnable) {
-            final time = widget.comp.timeOfFrame(frame: frame);
             final theirs = sampleScalars(
-                scalars: [for (final p in turns) read(surface, p)], time: time);
+                scalars: [for (final p in turns) read(surface, p)],
+                time: ui.timeOn(hit.layer, widget.comp));
             final mine = sampleScalars(
                 scalars: [for (final p in turns) read(tf, p)], time: time);
             final match = rotationMatching(
@@ -2099,7 +2094,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             props.addAll(turns);
             for (var i = 0; i < 3; i++) {
               values.add(scalarWithValueAt(read(tf, turns[i]),
-                  [match.$1, match.$2, match.$3][i], widget.comp, frame));
+                  [match.$1, match.$2, match.$3][i], comp, frame));
             }
           }
           entry.layer.setTransforms(props: props, values: values);
@@ -2670,7 +2665,8 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   bool _writeCamera(LayerReference layer, BridgeTransform tf, CameraPose pose,
       Set<BridgeTransformProp> props) {
     final wrote = writeCameraPose(layer, tf, pose, props,
-        comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+        comp: widget.comp,
+        frame: widget.uiState.playheadFrame.value);
     if (wrote) widget.onChanged();
     return wrote;
   }

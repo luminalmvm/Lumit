@@ -72,10 +72,11 @@ Set<UuidValue> _pickedItems(
 BridgeShapeItem shownShape(ShapeTarget target) =>
     target.contents.items.lastWhere((i) => target.items.contains(i.id));
 
-double _now(BridgeScalar s, CompositionReference comp, int frame) =>
+double _now(BridgeScalar s, CompositionReference comp, int frame,
+        [LayerReference? on]) =>
     s is BridgeScalar_Static
         ? s.field0
-        : sampledScalar(s, timeOfFrame(comp, frame));
+        : sampledScalar(s, timeOfFrame(comp, frame), on: on);
 
 ShapePaint paintOfShape(BridgeShapeItem item, ToolPaint tools,
     LayerReference layer, CompositionReference comp, int frame) {
@@ -88,7 +89,7 @@ ShapePaint paintOfShape(BridgeShapeItem item, ToolPaint tools,
     fill: item.fill == null ? tools.fill : colour(item.fill!),
     strokeOn: item.stroke != null && !item.strokeHidden,
     stroke: item.stroke == null ? tools.stroke : colour(item.stroke!),
-    width: _now(item.strokeWidth, comp, frame),
+    width: _now(item.strokeWidth, comp, frame, layer),
   );
 }
 
@@ -188,7 +189,6 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     ShapeEdit edit) {
   final comp = ui.selectedComp;
   if (comp == null) return false;
-  final frame = ui.playheadFrame.value;
   final group = targets.length > 1 ? state.project : null;
   var wrote = false;
   group?.beginUndoGroup();
@@ -196,7 +196,8 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     for (final target in targets) {
       try {
         final next = editedContents(
-            target.layer.getShapeContents(), target.items, edit, comp, frame);
+            target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
         if (next == null) continue;
         target.layer.setShapeContents(contents: next, at: null);
         wrote = true;
@@ -223,12 +224,12 @@ void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) 
     _shapeTick.cancel();
     return;
   }
-  final frame = ui.playheadFrame.value;
   _shapeTick.tick(
       ProjectReference(internalid: targets.first.layer.internalprojectId), () {
     for (final target in targets) {
       final next = editedContents(
-          target.layer.getShapeContents(), target.items, edit, comp, frame);
+          target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
       if (next != null) target.layer.setShapeContents(contents: next, at: null);
     }
   });

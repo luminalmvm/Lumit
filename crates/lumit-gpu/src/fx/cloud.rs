@@ -366,7 +366,7 @@ impl CloudFx {
             cache: cache::Bake::new(device),
             map: map::Pack::new(device),
             shade: shade::Bake::new(device),
-            grid_pace: Pace::starting_at(1 << 16),
+            grid_pace: Pace::patchy(1 << 16),
             fine_pace: Pace::starting_at(16),
         }
     }
@@ -781,6 +781,7 @@ impl FxEngine {
             fx,
             noise,
             (&bakes, &mapped),
+            &used.iter().map(|c| c.hidden).collect::<Vec<_>>(),
             &grids,
             environment,
             light,
@@ -964,7 +965,8 @@ impl FxEngine {
         let layer = u64::from(nx) * u64::from(ny);
         let mut z = 0;
         while z < nx {
-            let deep = ((run.next() / layer).min(u64::from(nx - z)) as u32 / 4 * 4).max(4);
+            let deep =
+                ((run.next().min(1 << 18) / layer).min(u64::from(nx - z)) as u32 / 4 * 4).max(4);
             one.shutter[1] = z as f32;
             run.timed(ctx, u64::from(deep) * layer, || {
                 ctx.queue

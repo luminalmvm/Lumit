@@ -35,6 +35,7 @@ import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
+import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
 /// The speed envelope: every clip's map drawn as points and straight lines,
 /// against an axis that grows to hold whatever the curves reach.
@@ -577,9 +578,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   List<BridgeKeyframe> _moved(
       BridgeClip clip, List<BridgeKeyframe> keys, int index, double dx) {
     if (index <= 0 || index >= keys.length - 1) return keys;
-    final perFrame = widget.axis.perFrame;
-    if (perFrame <= 0) return keys;
-    final frames = (dx / perFrame).round();
+    final frames = widget.axis.travel(_xOfKey(clip, keys[index]), dx).round();
     if (frames == 0) return keys;
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
     final wanted = rationalSeconds(keys[index].time) + frames / fps;
@@ -1155,6 +1154,11 @@ class _SpeedEnvelopePainter extends CustomPainter {
     this.bare = false,
   }) : super(repaint: scroll);
 
+  double get edge {
+    final s = scroll;
+    return s != null && s.hasClients ? s.offset : viewportLeft;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final s = scroll;
@@ -1190,7 +1194,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
       )..layout();
       // At the window's edge, not the content's: a label at canvas x 0 is at
       // the start of time and scrolls away the moment the lane moves.
-      painter.paint(canvas, Offset(viewportLeft + 2, at - painter.height));
+      painter.paint(canvas, Offset(edge + 2, at - painter.height));
     }
 
     if (!bare) _paintGuides(canvas, size, lanes);
@@ -1221,9 +1225,9 @@ class _SpeedEnvelopePainter extends CustomPainter {
         }
         final caught = selected.contains(id);
         final hovered = id == hover;
-        canvas.drawCircle(
-          points[i],
-          (caught ? 4.5 : 3.5) + (hovered ? 1.5 : 0),
+        canvas.drawPath(
+          keyMarkPath(keyShapeOf(lane.keys[i]), points[i].dx, points[i].dy,
+              (caught ? 5 : 4) + (hovered ? 1.5 : 0)),
           Paint()
             ..color = hovered
                 ? lit
@@ -1295,7 +1299,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       painter.paint(
-          canvas, Offset(viewportLeft + column + 10, at - painter.height));
+          canvas, Offset(edge + column + 10, at - painter.height));
     }
   }
 

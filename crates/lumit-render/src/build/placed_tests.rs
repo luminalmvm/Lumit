@@ -16,7 +16,8 @@ use super::render_below_at_tests::{
     clip, comp_with, posterize_adjustment, previous_frame_effect, text_layer,
 };
 use crate::decode::{CompJob, CompLayerPixels};
-use crate::draw::{CompLayerDraw, DrawSource, GraphStep};
+use crate::draw::{CompLayerDraw, DrawSource};
+use crate::graph_draw::GraphStep;
 use crate::plan::{plan_comp_frame, Quality};
 
 type Probes = HashMap<Uuid, crate::source::SourceProbe>;
@@ -74,7 +75,7 @@ fn shows(draw: &CompLayerDraw) -> u8 {
     }
 }
 
-fn read_of(plan: &crate::draw::GraphDraw) -> u8 {
+fn read_of(plan: &crate::graph_draw::GraphDraw) -> u8 {
     match plan.steps.first() {
         Some(GraphStep::Read(read)) => shows(read),
         _ => panic!("the graph reads footage"),
@@ -219,4 +220,136 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
         let draw = draws.iter().find(|d| d.layer == host.id);
         assert_eq!(draw.map(|d| read_of(&d.graph_fx[0])), Some(frame));
     }
+}
+
+fn matte_of(layer: Uuid) -> lumit_core::model::MatteRef {
+    lumit_core::model::MatteRef {
+        layer,
+        channel: lumit_core::model::MatteChannel::Alpha,
+        inverted: false,
+        source: Default::default(),
+    }
+}
+
+#[test]
+fn a_held_picture_is_fetched_at_the_time_it_shows() {
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let LayerKind::Footage { item } = footage.kind else {
+        panic!("a footage layer");
+    };
+    let nested = comp_with(10, vec![footage.clone()]);
+    let id = nested.id;
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let middle = comp_with(10, vec![placed(id, 0)]);
+    let middle_id = middle.id;
+    doc.items.push(ProjectItem::Composition(middle.into()));
+    let at = |s| Rational::new(s, 1).unwrap();
+    let mut row = text_layer(0.0);
+    row.kind = LayerKind::Sequence {
+        clips: vec![Clip::new(
+            ClipSource::Comp(middle_id),
+            at(0),
+            at(9),
+            at(0),
+            at(9),
+        )],
+    };
+    let mut own = placed(middle_id, 0);
+    own.effects = posterize_adjustment(1.0).effects;
+
+    for (layers, frame) in [
+        (vec![posterize_adjustment(1.0), placed(middle_id, 0)], 10),
+        (vec![posterize_adjustment(1.0), row.clone()], 10),
+        (vec![own], 10),
+        (vec![placed(middle_id, 0)], 15),
+        (vec![row], 15),
+    ] {
+        let comp = comp_with(10, layers);
+        let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
+        let frames: Vec<_> = jobs.iter().map(|j| j.source_frame).collect();
+        assert_eq!(frames, vec![frame]);
+    }
+
+    let mut source = footage.clone();
+    source.id = Uuid::now_v7();
+    source.switches.visible = false;
+    let mut matted = text_layer(0.0);
+    matted.matte = Some(matte_of(source.id));
+    let post = posterize_adjustment(1.0);
+    let post_id = post.id;
+    let comp = comp_with(10, vec![source, post.clone(), matted.clone()]);
+    let (_, draws) = built(&doc, &comp, 1.5, &probes);
+    let gate = |draws: &[CompLayerDraw]| {
+        let matte = of(draws, matted.id).matte.as_ref().expect("a matte");
+        matte.rgba[0]
+    };
+    let held = of(&draws, post_id).temporal_below.as_ref().expect("held");
+    assert_eq!((gate(&draws), gate(&held.draws)), (15, 10));
+
+    let out = Uuid::now_v7();
+    let wired = CompGraph {
+        nodes: vec![
+            GraphNode::Read {
+                id: Uuid::now_v7(),
+                item,
+                custom_name: None,
+            },
+            GraphNode::Output { id: out },
+        ],
+        ..CompGraph::new_with_output()
+    };
+    let wired = CompGraph {
+        edges: vec![GraphEdge {
+            from: wired.nodes[0].id(),
+            from_port: "output".into(),
+            to: out,
+            to_port: "input".into(),
+        }],
+        ..wired
+    };
+    let mut graph = comp_with(10, Vec::new());
+    graph.graph = Some(wired.clone());
+    let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
+    lumit_core::fx::effects::node_graph::bind(&mut inst, graph.id, &wired);
+    doc.items.push(ProjectItem::Composition(graph.into()));
+    let mut host = text_layer(0.0);
+    host.effects = vec![inst];
+    let host_id = host.id;
+    let comp = comp_with(10, vec![post, host]);
+    let (_, draws) = built(&doc, &comp, 1.5, &probes);
+    let held = of(&draws, post_id).temporal_below.as_ref().expect("held");
+    assert_eq!(read_of(&of(&held.draws, host_id).graph_fx[0]), 10);
+}
+
+#[test]
+fn a_precomp_on_flow_is_found_when_it_is_drawn_again() {
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let nested = comp_with(10, vec![footage]);
+    let id = nested.id;
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let mut slow = placed(id, 0);
+    slow.interpolation = lumit_core::retime::Interpolation::Flow(Default::default());
+    slow.retime = Some({
+        use lumit_core::anim::{Animation, Keyframe, SideInterp};
+        let key = |time: i64, value: f64| Keyframe {
+            time: Rational::new(time, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(10, 5.0)]),
+            extra: serde_json::Map::new(),
+        }
+    });
+    let slow_id = slow.id;
+    let mut reader = posterize_adjustment(1.0);
+    reader.effects = vec![previous_frame_effect()];
+    let reader_id = reader.id;
+    let (_, draws) = built(&doc, &comp_with(10, vec![reader, slow]), 4.3, &probes);
+    let near = &of(&draws, reader_id).flow_below;
+    let shown: Vec<u8> = near.iter().map(|n| shows(of(&n.1, slow_id))).collect();
+    assert_eq!(shown, vec![21, 22]);
 }

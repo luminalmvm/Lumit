@@ -1,5 +1,5 @@
 use lumit_core::fx::params::Params;
-use lumit_gpu::fx::FxEngine;
+use lumit_gpu::fx::{temporal::Fetching, FxEngine};
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxSlot, GpuEffect};
@@ -25,9 +25,12 @@ pub(crate) fn run(
         let AuxData::Fetch(fetch) = aux.data else {
             return draw(fx, aux);
         };
-        let fetch = |offset| ctx.working_in(outside, || fetch(offset));
+        let frame = |offset| ctx.working_in(outside, || (fetch.frame)(offset));
         let mut inner: AuxSlot<'_> = aux;
-        inner.data = AuxData::Fetch(&fetch);
+        inner.data = AuxData::Fetch(Fetching {
+            frame: &frame,
+            at_once: fetch.at_once,
+        });
         draw(fx, inner)
     });
     fx.at_working_depth(ctx, drawn)

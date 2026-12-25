@@ -12,6 +12,7 @@ import 'beats.dart';
 import 'cache.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
+import 'composition/groups.dart';
 import 'cut.dart';
 import 'cut/multicam.dart';
 import 'cut/transcript.dart';
@@ -942,7 +943,7 @@ class CompositionReference {
   /// is the one refusal the export pre-flight makes that a person can act on.
   ///
   /// The dialogue asks after a refusal, to tell that one from the encoder's:
-  /// a `BridgeError` reaches Dart as a handle with nothing readable on it.
+  /// a `BridgeError` reaches Dart as a handle whose kind cannot be read.
   /// Asked of the document, not of the machine, because the machine's answer
   /// is a different question: a machine with no addons at all is the usual
   /// one, and it refuses nothing until a layer asks for a model (§6.3).
@@ -2155,15 +2156,16 @@ class CompositionReference {
               size: size,
               space: space);
 
-  /// Slide each of the given layers by its own number of frames, as one
+  /// Slide each of the given layers by its own travel, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
   /// which fans the bars out rather than moving them together. Each layer
   /// is held at comp zero on its own, so a fan dragged into the wall
   /// piles up against it.
   void fanLayers(
-          {required List<UuidValue> layerIds, required List<int> deltas}) =>
+          {required List<UuidValue> layerIds,
+          required List<BridgeRational> travels}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFanLayers(
-          that: this, layerIds: layerIds, deltas: deltas);
+          that: this, layerIds: layerIds, travels: travels);
 
   /// Press one of a box's Action parameters: `fire_effect_action` for a box.
   ///
@@ -2458,6 +2460,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceGraphRotoStatus(
               that: this, effect: effect);
+
+  List<BridgeGroupClock> groupClocks() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceGroupClocks(
+        that: this,
+      );
 
   UuidValue groupLayers(
           {required List<UuidValue> layerIds, required String name}) =>
@@ -3757,6 +3764,11 @@ class CompositionReference {
   void showDataRow({int? row, LayerReference? host, UuidValue? hostClip}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceShowDataRow(
           that: this, row: row, host: host, hostClip: hostClip);
+
+  List<BridgeShownFrames> shownFrames(
+          {required int first, required int count}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceShownFrames(
+          that: this, first: first, count: count);
 
   /// Slide the given layers along the timeline by `delta` frames, as one
   /// `Op::Batch` — what releasing a move drag on a multi-selection's

@@ -15,7 +15,7 @@
 use lumit_core::anim::Animation;
 use lumit_core::model::TextDocument;
 use lumit_core::shape::modifier::ShapeEntry;
-use lumit_core::text::selector::{SelectorBasis, SelectorShape};
+use lumit_core::text::selector::{SelectorBasis, SelectorShape, SelectorUnits};
 use lumit_core::text::{Caps, GlyphXform, TextAlign};
 use lumit_text::TextBlock;
 use serde_json::{json, Map, Value};
@@ -494,7 +494,7 @@ pub fn document(
                         SelectorBasis::Words => 3,
                         SelectorBasis::Lines => 4,
                     },
-                    "rn": 0,
+                    "rn": u8::from(sel.randomize),
                     "sh": match sel.shape {
                         SelectorShape::Ramp => 2,
                         SelectorShape::RampDown => 3,
@@ -503,11 +503,11 @@ pub fn document(
                         SelectorShape::Bell => 6,
                         _ => 1,
                     },
-                    "r": 1,
+                    "r": 1 + u8::from(sel.units == SelectorUnits::Index),
                     "s": c.prop(&[&sel.start], Class::Px, tolerance::PERCENT),
                     "e": c.prop(&[&sel.end], Class::Px, tolerance::PERCENT),
                     "o": c.prop(&[&sel.offset], Class::Px, tolerance::PERCENT),
-                    "sm": {"a": 0, "k": 100},
+                    "sm": {"a": 0, "k": if sel.shape == SelectorShape::Square { 0 } else { 100 }},
                 }),
             );
             m.insert(

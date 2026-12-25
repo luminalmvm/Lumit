@@ -783,19 +783,20 @@ fn streaming_accumulation_matches_the_one_shot() {
     let colour = ctx.colour();
     let compositor = ctx.compositor();
 
-    // Four genuinely different frames, so an accumulation that lost or
-    // reordered one would show.
+    // Five genuinely different frames, one more than a pass adds, so an
+    // accumulation that lost or reordered one would show.
     let frames: Vec<wgpu::Texture> = [
         [255, 0, 0, 255],
         [0, 255, 0, 200],
         [0, 0, 255, 120],
         [255, 255, 0, 90],
+        [10, 200, 90, 255],
     ]
     .into_iter()
     .map(|rgba| solid_linear(&ctx, colour, rgba, 8, 8))
     .collect();
 
-    let weights = [0.37_f32, 0.11, 0.29, 0.23];
+    let weights = [0.37_f32, 0.11, 0.29, 0.13, 0.1];
     let layers: Vec<(&wgpu::Texture, f32)> = frames.iter().zip(weights).collect();
 
     let one_shot = compositor.accumulate_all_at_once(&ctx, 8, 8, &layers);
@@ -805,7 +806,7 @@ fn streaming_accumulation_matches_the_one_shot() {
     for (frame, weight) in frames.iter().zip(weights) {
         compositor.add_into(&ctx, &mut running, frame, weight);
     }
-    let streamed = compositor.resolve(&ctx, &running);
+    let streamed = compositor.resolve(&ctx, running);
     let got = crate::fx::common::readback_linear_f32(&ctx, &streamed, 8, 8).unwrap();
 
     assert_eq!(

@@ -21,6 +21,7 @@
 // clip, would pass the clip's span and its start.
 
 import 'dart:collection' show UnmodifiableSetView;
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
@@ -28,6 +29,8 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart'
+    show CompositionReference;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:provider/provider.dart';
 
@@ -50,11 +53,12 @@ import 'graph_maths.dart'
         keyEaseOf,
         keyWithEase,
         keysWithKeyOnCurve,
+        rationalSeconds,
         rowKeysOf,
         withTangentMode;
 import 'key_block.dart';
 import 'layer_fold_frb.dart'
-    show asOneUndoStep, laneKeyFrame, timeOfSubframe;
+    show asOneUndoStep, laneKeyFrame, laneKeyFrames, timeOfSubframe;
 import 'timeline_extras_frb.dart'
     show
         PlayheadMarker,
@@ -66,6 +70,7 @@ import 'timeline_extras_frb.dart'
 import 'timeline_key_block_frb.dart' show LaneKeysPainter;
 import 'timeline_key_lane_frb.dart' show KeyLane, keyMenuRows, keyMenuWidth;
 import 'timeline_metrics_frb.dart' show keyShapeOf, laneKeyHalf;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const double fxKeyStripMinWidth = 120;
 const double fxKeyStripDefaultWidth = 220;
@@ -110,6 +115,7 @@ class FxKeyStripScope extends InheritedWidget {
   final TimelineAxis axis;
   final int spanStart;
   final int keyOffset;
+  final CompositionReference? on;
   final double fps;
   final int fpsNum;
   final int fpsDen;
@@ -125,6 +131,7 @@ class FxKeyStripScope extends InheritedWidget {
     required this.axis,
     required this.spanStart,
     required this.keyOffset,
+    required this.on,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
@@ -255,6 +262,8 @@ class FxKeyStripHost extends StatefulWidget {
   /// Effect controls strip.
   final double? width;
 
+  final CompositionReference? on;
+
   final Object? of;
   final Panel panel;
   final Widget child;
@@ -265,6 +274,7 @@ class FxKeyStripHost extends StatefulWidget {
     required this.spanFrames,
     this.keyOffset = 0,
     this.width,
+    this.on,
     this.of,
     this.panel = Panel.effectControls,
     required this.child,
@@ -289,6 +299,15 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
   late final ValueNotifier<Set<String>> _selected =
       ValueNotifier(UnmodifiableSetView(_selection));
   final ValueNotifier<KeyStretch?> _stretch = ValueNotifier(null);
+
+  (int, int) get _span {
+    final (start, frames) = (widget.spanStart, widget.spanFrames);
+    final shown = clockIn(widget.on)
+        ?.spansOrEdge(start.toDouble(), (start + frames).toDouble());
+    if (shown == null) return (start, frames);
+    final from = shown.first.from.floorNear;
+    return (from, max(1, (shown.last.to - 1e-4).ceil() - from));
+  }
 
   void _publish() => _selected.value = UnmodifiableSetView(_selection);
 
@@ -334,7 +353,6 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     _unbind();
     _open.dispose();
     _selected.dispose();
-    _stretch.dispose();
     super.dispose();
   }
 
@@ -431,10 +449,13 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
               if (own.contains(i))
                 BridgeKeyframe(
                   time: timeOfSubframe(
-                      moved.frameOf(laneKeyFrame(keys[i], scope.fps),
+                      moved.frameOf(
+                          laneKeyFrame(
+                              keys[i], scope.fps, scope.on, moved.near),
                           whole: true),
                       scope.fpsNum,
-                      scope.fpsDen),
+                      scope.fpsDen,
+                      scope.on),
                   value: keys[i].value,
                   interpIn: keys[i].interpIn,
                   interpOut: keys[i].interpOut,
@@ -501,7 +522,8 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     final lane = _lanes[rowKey];
     if (lane == null) return;
     final scope = _scopeValues;
-    final time = timeOfSubframe(frame.toDouble(), scope.fpsNum, scope.fpsDen);
+    final time = timeOfSubframe(
+        frame.toDouble(), scope.fpsNum, scope.fpsDen, scope.on);
     final next = <BridgeScalar>[];
     for (final scalar in lane.scalars) {
       if (scalar is! BridgeScalar_Keyframed) {
@@ -509,7 +531,10 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         continue;
       }
       final keys = scalar.field0;
-      if (keys.any((k) => laneKeyFrame(k, scope.fps).round() == frame)) return;
+      if (keys.any((k) => laneKeyFrames([k], scope.fps, scope.on)
+          .any((at) => at.round() == frame))) {
+        return;
+      }
       // Cut into the curve, so it keeps its course through the new key.
       final added = keysWithKeyOnCurve(keys, time);
       next.add(BridgeScalar.keyframed(added));
@@ -622,10 +647,11 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
   void _pasteEase() => _writePicked(
       (keys, own) => keysWithCopiedEase(keys, own.toList()..sort()));
 
-  ({double fps, int fpsNum, int fpsDen}) get _scopeValues {
+  ({double fps, int fpsNum, int fpsDen, CompositionReference? on})
+      get _scopeValues {
     final model = Provider.of<LumitUiState>(context, listen: false).model;
     final (num, den) = model.fpsExact;
-    return (fps: model.fps, fpsNum: num, fpsDen: den);
+    return (fps: model.fps, fpsNum: num, fpsDen: den, on: widget.on);
   }
 
   void _aim(bool open, ThemeScope scope) {
@@ -653,9 +679,10 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         stacked: false,
         reveal: 1,
         playhead: ui.playheadFrame,
-        axis: TimelineAxis(frames: widget.spanFrames, width: width),
-        spanStart: widget.spanStart,
+        axis: TimelineAxis(frames: _span.$2, width: width),
+        spanStart: _span.$1,
         keyOffset: widget.keyOffset,
+        on: widget.on,
         fps: ui.model.fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
@@ -703,15 +730,16 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final fps = ui.model.fps;
     final width = open <= 0 ? 0.0 : full.clamp(0.0, double.infinity);
-    final axis = TimelineAxis(frames: widget.spanFrames, width: width);
+    final axis = TimelineAxis(frames: _span.$2, width: width);
     final rows = FxKeyStripScope._(
       width: width,
       stacked: true,
       reveal: open,
       playhead: ui.playheadFrame,
       axis: axis,
-      spanStart: widget.spanStart,
+      spanStart: _span.$1,
       keyOffset: widget.keyOffset,
+      on: widget.on,
       fps: fps,
       fpsNum: fpsNum,
       fpsDen: fpsDen,
@@ -741,7 +769,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                         Positioned.fill(
                           child: _FxRuler(
                             axis: axis,
-                            spanStart: widget.spanStart,
+                            spanStart: _span.$1,
                             fps: fps,
                             onSeek: (frame) => ui.scrubTo(frame),
                           ),
@@ -751,7 +779,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                             child: _FxPlayhead(
                               playhead: ui.playheadFrame,
                               axis: axis,
-                              spanStart: widget.spanStart,
+                              spanStart: _span.$1,
                             ),
                           ),
                         ),
@@ -773,7 +801,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     final width = full * open;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final fps = ui.model.fps;
-    final axis = TimelineAxis(frames: widget.spanFrames, width: width);
+    final axis = TimelineAxis(frames: _span.$2, width: width);
     final inset = fxKeyStripInset(t);
     final rulerHeight = fxKeyStripRulerHeight * open;
     final rows = KeyedSubtree(
@@ -784,8 +812,9 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         reveal: open,
         playhead: ui.playheadFrame,
         axis: axis,
-        spanStart: widget.spanStart,
+        spanStart: _span.$1,
         keyOffset: widget.keyOffset,
+        on: widget.on,
         fps: fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
@@ -837,7 +866,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                     height: fxKeyStripRulerHeight,
                     child: _FxRuler(
                       axis: axis,
-                      spanStart: widget.spanStart,
+                      spanStart: _span.$1,
                       fps: fps,
                       onSeek: (frame) => ui.scrubTo(frame),
                     ),
@@ -860,7 +889,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                 child: _FxPlayhead(
                   playhead: ui.playheadFrame,
                   axis: axis,
-                  spanStart: widget.spanStart,
+                  spanStart: _span.$1,
                 ),
               ),
             ),
@@ -1243,9 +1272,12 @@ class _FxKeyLaneState extends State<FxKeyLane> {
     int? best;
     var span = 6.0 + 1e-9;
     for (var i = 0; i < keys.length; i++) {
-      final d =
-          (scope.axis.xOf(laneKeyFrame(keys[i], scope.fps) + scope.shift) - dx)
-              .abs();
+      final near = scope.axis.frameAtExact(dx) - scope.shift;
+      final d = (scope.axis.xOf(
+                  laneKeyFrame(keys[i], scope.fps, scope.on, near) +
+                      scope.shift) -
+              dx)
+          .abs();
       if (d <= span) {
         span = d;
         best = i;
@@ -1310,6 +1342,7 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 fpsDen: scope.fpsDen,
                 magnet: true,
                 barShift: scope.shift,
+                on: scope.on,
                 snapTargets: const [],
                 selectedKeys: selected,
                 stretch: scope.stretch,
@@ -1341,18 +1374,24 @@ class FxKeySummaryLane extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final t = ThemeScope.of(context).theme;
+    final clock = clockIn(scope.on);
+    final places = [
+      for (final (i, k) in keys.indexed)
+        if (clock == null)
+          KeyPlace.at(i, laneKeyFrame(k, scope.fps))
+        else
+          ...keyPlacesOf(i, clock, rationalSeconds(k.time) * scope.fps),
+    ];
     return CustomPaint(
       painter: LaneKeysPainter(
-        frames: [
-          for (final k in keys) laneKeyFrame(k, scope.fps) + scope.shift,
-        ],
+        frames: [for (final p in places) p.frame + scope.shift],
         selected: const {},
         axis: scope.axis,
         colour: t.animated,
         chosen: t.textPrimary,
         half: laneKeyHalf / 2,
         corner: t.m.keyCorner / 2,
-        shapes: [for (final k in keys) keyShapeOf(k)],
+        shapes: [for (final p in places) keyShapeOf(keys[p.index])],
       ),
     );
   }

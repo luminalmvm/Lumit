@@ -84,6 +84,7 @@ import 'shader_node_view.dart';
 import 'timeline_extras_frb.dart' show showCompTabMenuFrb, showMenuAt;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'text_animator_rows_frb.dart' show TextAnimatorRowsFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 class _Picked {
   final bool driver;
@@ -725,6 +726,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         )) {
       return;
     }
+    if (picked.info.name == 'mesh_warp' && param == 'reset_mesh') {
+      _writeAll(effect, restingMesh(picked.info));
+      return;
+    }
     if (picked.info.name == 'node_graph' && param == 'open') {
       final project = Provider.of<LumitState>(context, listen: false).project;
       final inner = graphCompById(project, picked.info.nodeGraphComp);
@@ -893,9 +898,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     key: ValueKey<String>('node-anim-${layer.internallayerId}'),
                     layer: layer,
                     onChanged: ui.model.refresh,
-                    comp: comp,
+                    comp: onClock(comp, layer),
                     playheadFrame: frame,
-                    onSeek: (f) => ui.playheadFrame.value = f,
+                    onSeek: ui.scrubTo,
                     open: _animatorsOpen,
                     onToggle: () =>
                         setState(() => _animatorsOpen = !_animatorsOpen),
@@ -1260,7 +1265,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       for (final p in [
         ...instanceParameters(picked.info),
       ])
-        if (_filter.matches(engineLabel(p.label))) p,
+        if (!picked.info.hiddenRows.contains(p.id) &&
+            _filter.matches(engineLabel(p.label)))
+          p,
     ];
 
     // **A point is one row, here as everywhere**. An `_x`/`_y` pair of
@@ -1275,6 +1282,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     // so an effect box and a node graph box both wear it and a Transform's
     // Scale holds its shape here as it does in Effect controls. A driver box
     // has none: its pairs are places, not sizes, and nothing there scales.
+    final comp = onClock(ui.selectedComp!, layer);
     final rows = <Widget>[
       if (picked.info.name == 'custom_shader')
         Padding(
@@ -1301,10 +1309,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           key: ValueKey<String>('node-levels-display-$id'),
           effectId: id,
           values: {
-            for (final p in params)
-              if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+            for (final MapEntry(:key, :value) in values.entries)
+              key: _staged(id, key) ?? value,
           },
-          comp: ui.selectedComp!,
+          comp: comp,
           playheadFrame: playhead,
           onWrite: _write,
           onLive: _live,
@@ -1319,11 +1327,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             key: ValueKey<String>('node-denoise-display-$id'),
             layer: layer,
             effectId: id,
-            comp: ui.selectedComp!,
+            comp: comp,
             playheadFrame: playhead,
             values: {
-              for (final p in params)
-                if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+              for (final MapEntry(:key, :value) in values.entries)
+                key: _staged(id, key) ?? value,
             },
             pressed: _pressed,
             onChanged: ui.model.refresh,
@@ -1334,14 +1342,14 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: RepairDisplayFrb(
             key: ValueKey<String>('node-repair-display-$id'),
-            comp: ui.selectedComp!,
+            comp: comp,
             layer: layer,
             effectId: id,
             matchName: picked.info.name,
             playheadFrame: playhead,
             values: {
-              for (final p in params)
-                if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+              for (final MapEntry(:key, :value) in values.entries)
+                key: _staged(id, key) ?? value,
             },
             pressed: _pressed,
           ),
@@ -1373,9 +1381,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yParam: next,
             xValue: _staged(id, param.id) ?? values[param.id],
             yValue: _staged(id, next.id) ?? values[next.id],
-            comp: ui.selectedComp!,
+            comp: comp,
             playheadFrame: playhead,
-            onSeek: (frame) => ui.playheadFrame.value = frame,
+            onSeek: ui.scrubTo,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1396,11 +1404,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           effectId: id,
           param: param,
           value: _staged(id, param.id) ?? values[param.id],
-          comp: ui.selectedComp!,
+          comp: comp,
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: (frame) => ui.playheadFrame.value = frame,
+          onSeek: ui.scrubTo,
           onWrite: _write,
           onLive: _live,
           twoColumn: true,
@@ -1423,8 +1431,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       final param = params[i];
       final group = byFirstMember[param.id];
       if (group == null) {
-        if (memberOf.containsKey(param.id)) {
-          rows.addAll(rowsFor([param]));
+        if (memberOf[param.id] case final group?) {
+          if (paramGroupVisible(group, values)) rows.addAll(rowsFor([param]));
           i += 1;
           continue;
         }

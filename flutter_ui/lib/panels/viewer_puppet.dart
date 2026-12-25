@@ -38,6 +38,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -313,7 +314,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     var nearest = puppetPinGrab;
     for (final pin in box.puppet?.pins ?? const <BridgePuppetPin>[]) {
       final at =
-          puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
+          puppetPinAt(pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
       final d = (box.map.toScreen(at.dx, at.dy) - screen).distance;
       if (d <= nearest) {
         nearest = d;
@@ -372,7 +373,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                           pins: box?.puppet?.pins ?? const [],
                           dragging: _dragging,
                           dragTo: _dragTo,
-                          comp: widget.comp,
+                          comp: onClock(widget.comp, box?.layer),
                           frame: widget.uiState.playheadFrame.value,
                           mesh: t.hairline,
                           pin: t.accent,
@@ -492,7 +493,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final layer = _target?.layer;
     if (layer == null || _held == null) return;
     _tick.tick(widget.state.project, () {
-      final next = _moved() ?? _held;
+      final next = _moved(layer) ?? _held;
       if (next != null) layer.setPuppetPin(pin: next);
     });
   }
@@ -504,14 +505,14 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final pin = box.puppet?.pins.where((p) => p.id == id).firstOrNull;
     if (pin == null) return;
     final centre =
-        puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
+        puppetPinAt(pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
     // The bend tool on a bend pin turns the region round the pin instead of
     // moving it: the angle is the pointer's about the pin, and `Alt` swaps the
     // turn for a size (docs/impl/puppet.md §5).
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
       double now(BridgeScalar s, double none) =>
-          scalarValueAt(s, widget.comp, widget.uiState.playheadFrame.value) ??
+          scalarValueAt(s, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value) ??
           none;
       final held = _held ?? pin;
       final at = box.map.layerOf(details.localPosition);
@@ -540,7 +541,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   void _onPanEnd() {
     final box = _target;
-    final next = _moved();
+    final next = box == null ? null : _moved(box.layer);
     setState(_clearDrag);
     if (box == null || next == null) return;
     try {
@@ -550,18 +551,18 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     }
   }
 
-  BridgePuppetPin? _moved() {
+  BridgePuppetPin? _moved(LayerReference layer) {
     final was = _held;
     if (was == null) return null;
     final to = _dragTo;
     final rotation = _dragRotation;
     final scale = _dragScale;
-    final frame = widget.uiState.playheadFrame.value;
     // Through `scalarWithValueAt`, so a pin with its stopwatch on lands a
     // keyframe exactly where a mask's opacity would, and a still one just takes
     // the new number (docs/07 §4.3).
     BridgeScalar at(BridgeScalar s, double v) =>
-        scalarWithValueAt(s, v, widget.comp, frame);
+        scalarWithValueAt(
+            s, v, onClock(widget.comp, layer), widget.uiState.playheadFrame.value);
     final next = puppetPinCopy(
       was,
       x: to == null ? null : at(was.x, to.dx),

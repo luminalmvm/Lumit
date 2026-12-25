@@ -371,12 +371,12 @@ class _HouseTextFieldState extends State<HouseTextField>
     setState(() {
       suggestions = widget.autofill!.getSuggestions(
           widget.controller.text, widget.controller.selection.baseOffset);
+      if ((highlightedSuggestion ?? 0) >= suggestions.length) {
+        highlightedSuggestion = null;
+      }
     });
 
     if (suggestions.isEmpty) {
-      setState(() {
-        highlightedSuggestion = null;
-      });
       hideOverlay();
     } else {
       showOverlay();

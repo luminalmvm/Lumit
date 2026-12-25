@@ -188,8 +188,8 @@ class _ModelSettingsBodyState extends State<_ModelSettingsBody> {
               _row(
                   t,
                   l10n.modelUnits,
-                  IgnorePointer(
-                    ignoring: _s.fit,
+                  Inert(
+                    inert: _s.fit,
                     child: AnimatedOpacity(
                       opacity: _s.fit ? 0.45 : 1,
                       duration: const Duration(milliseconds: 120),

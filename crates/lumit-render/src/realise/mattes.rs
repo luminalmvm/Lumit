@@ -22,6 +22,17 @@ pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32))
         )
 }
 
+pub(super) fn stays_solid(l: &CompLayerDraw, below: &[CompLayerDraw], ground: [f64; 4]) -> bool {
+    use lumit_gpu::composite::Blend;
+    let cuts = |b: &CompLayerDraw| {
+        b.blend == Blend::Erase || matches!(b.source, DrawSource::Model(_) | DrawSource::Haze(_))
+    };
+    ground[3] >= 1.0
+        && l.blend == Blend::Normal
+        && !below.iter().any(cuts)
+        && (l.fx.iter()).all(|op| lumit_core::fx::crop_reach::keeps_solid(&op))
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
@@ -84,8 +95,19 @@ impl Realiser<'_> {
         // that byte for byte against the previous implementation.
         let n = ab.samples.len();
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
-            let (draws, camera) = ab.samples.get(k)?;
-            let frame = self.realise(*camera, width, height, background, draws);
+            let sample = ab.samples.get(k)?;
+            let (draws, camera) = (&sample.draws, sample.camera);
+            if let Some(name) = sample.name.get() {
+                return Some(self.realise_nested(
+                    Some(*name),
+                    camera,
+                    width,
+                    height,
+                    background,
+                    draws,
+                ));
+            }
+            let frame = self.realise(camera, width, height, background, draws);
             // Hand this sample's work to the card, no more than a batch behind.
             // A frame is one batch, and nothing a batch allocates comes back
             // until it has run: with the N samples inside it, every sample's
@@ -97,29 +119,59 @@ impl Realiser<'_> {
             Some(frame)
         };
 
+        let shutter = crate::graph_draw::Shutter {
+            mix: ab.mix,
+            matte_channel: ab.matte_channel,
+            matte_invert: ab.matte_invert,
+            anchor: ab.anchor,
+        };
+        self.averaged((tw, th), n, sample_at, matte, &shutter, below)
+    }
+
+    pub(super) fn averaged(
+        &self,
+        (tw, th): (u32, u32),
+        n: usize,
+        mut sample_at: impl FnMut(usize) -> Option<wgpu::Texture>,
+        matte: Option<wgpu::Texture>,
+        shutter: &crate::graph_draw::Shutter,
+        below: &wgpu::Texture,
+    ) -> wgpu::Texture {
         let average = if let Some(matte) = matte {
             // Channel and Invert, once, before anything reads it. The
             // dispatch seam does this for every other effect; this one has no
             // dispatch, so it does it here.
-            let matte =
-                if lumit_core::fx::cpu::matte_needs_prepare(ab.matte_channel, ab.matte_invert) {
-                    self.fx.matte_prepare(
-                        &self.ctx,
-                        &matte,
-                        tw,
-                        th,
-                        ab.matte_channel,
-                        ab.matte_invert,
-                    )
-                } else {
-                    matte
-                };
+            let matte = if lumit_core::fx::cpu::matte_needs_prepare(
+                shutter.matte_channel,
+                shutter.matte_invert,
+            ) {
+                self.fx.matte_prepare(
+                    &self.ctx,
+                    &matte,
+                    tw,
+                    th,
+                    shutter.matte_channel,
+                    shutter.matte_invert,
+                )
+            } else {
+                matte
+            };
             let mut acc: Option<wgpu::Texture> = None;
             for k in 0..n {
                 let Some(frame) = sample_at(k) else { continue };
                 acc = Some(self.fx.with_headroom(&self.ctx, |fx| {
                     let (ctx, acc, n) = (&self.ctx, acc.as_ref(), n as f32);
-                    fx.accumulate_shutter_step(ctx, acc, &frame, &matte, tw, th, ab.anchor, n, k)
+                    fx.accumulate_shutter_step(
+                        ctx,
+                        acc,
+                        &frame,
+                        &matte,
+                        tw,
+                        th,
+                        shutter.anchor,
+                        n,
+                        k,
+                    )
                 }));
             }
             // `n` is not zero — the empty case returned above — so the loop ran
@@ -137,9 +189,9 @@ impl Realiser<'_> {
                 self.compositor
                     .add_into(&self.ctx, &mut running, &frame, weight);
             }
-            self.compositor.resolve(&self.ctx, &running)
+            self.compositor.resolve(&self.ctx, running)
         };
-        let (mode, mix) = ab.mix;
+        let (mode, mix) = shutter.mix;
         if mode != 0 {
             self.fx
                 .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
@@ -201,7 +253,7 @@ impl Realiser<'_> {
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
             let size = m.rgba.size((m.tex_w, m.tex_h));
-            self.kept_input(&m.rgba, size, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, size, m.format, &m.colour_space, !m.fx.is_empty())
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = match &m.nested {
@@ -211,11 +263,6 @@ impl Realiser<'_> {
         let linear = if m.fx.is_empty() {
             linear
         } else {
-            let linear = if m.nested.is_some() {
-                linear
-            } else {
-                self.fx.premultiply(&self.ctx, &linear)
-            };
             let tables = self.load_tables(&m.own.colour_tables);
             // The matte source's **own** baked pictures, uploaded exactly as
             // the layer-input path uploads a referenced layer's. Without them
@@ -239,6 +286,7 @@ impl Realiser<'_> {
                 late: None,
                 neighbour: None,
                 most: None,
+                names: &[],
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.

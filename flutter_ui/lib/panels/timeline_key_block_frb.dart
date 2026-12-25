@@ -501,6 +501,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
   final TimelineAxis axis;
   final ValueNotifier<KeyStretch?> stretch;
   final bool magnet;
+  final List<SnapTarget> snapTargets;
 
   final ValueChanged<KeyStretch> onMove;
 
@@ -516,6 +517,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.axis,
     required this.stretch,
     required this.magnet,
+    required this.snapTargets,
     required this.onMove,
     this.onStage,
     this.project,
@@ -551,10 +553,16 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld())) {
-      by = by.roundToDouble();
+    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+      final moving = {for (final p in widget.places) p.frame};
+      by = snappedDelta(
+        rawFrames: by,
+        perFrame: perFrame,
+        sources: _units == null ? [block.first, block.last] : const [],
+        targets: widget.snapTargets.where((s) =>
+            s.kind != SnapKind.keyframe || !moving.contains(s.frame)),
+        magnet: true,
+      ).delta.toDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
     final room = widget.axis.frames - block.last;
@@ -679,6 +687,8 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
+  final Set<int> unseen;
+
   const LaneKeysPainter({
     required this.frames,
     required this.selected,
@@ -691,6 +701,7 @@ class LaneKeysPainter extends CustomPainter {
     this.hovered,
     this.hoverOf,
     this.rings = const [],
+    this.unseen = const {},
   }) : super(repaint: hoverOf);
 
   @override
@@ -713,6 +724,7 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    final faint = Paint()..color = colour.withValues(alpha: colour.a * 0.35);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
@@ -722,7 +734,9 @@ class LaneKeysPainter extends CustomPainter {
           ? caught
           : i == hovered
               ? under
-              : plain;
+              : unseen.contains(i)
+                  ? faint
+                  : plain;
       final (into, out) = shapes == null || i >= shapes!.length
           ? (KeyShape.diamond, KeyShape.diamond)
           : shapes![i];
@@ -778,6 +792,7 @@ class LaneKeysPainter extends CustomPainter {
       old.hoverOf != hoverOf ||
       !listEquals(old.rings, rings) ||
       !listEquals(old.shapes, shapes) ||
+      !setEquals(old.unseen, unseen) ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width;
 

@@ -54,7 +54,7 @@ pub(super) fn warp_puppet(
     pixels: &mut LayerPixels,
     layer: &lumit_core::model::Layer,
     block: &lumit_core::puppet::PuppetBlock,
-    lt: f64,
+    (lt, shown): (f64, bool),
     solo_at: &impl Fn(&lumit_core::model::Layer, f64) -> Option<LayerPixels>,
 ) {
     let (_, w, h, natural, _) = pixels;
@@ -63,7 +63,7 @@ pub(super) fn warp_puppet(
     // Nothing pinned warps nothing — unless a puppet tool is armed on this
     // layer, in which case the overlay still wants the mesh to aim the next pin
     // at, and the block's own reference time is where it is cut from.
-    if pins.is_empty() && crate::puppet::previewing(layer.id).is_none() {
+    if pins.is_empty() && (!shown || crate::puppet::previewing(layer.id).is_none()) {
         return;
     }
     let nw = natural.0.round().max(1.0) as u32;
@@ -105,14 +105,16 @@ pub(super) fn warp_puppet(
     let solution = lumit_core::puppet::solve(&mesh, &pins, &factorisation);
     // What the Viewer's wireframe draws is the mesh that drew the pixels, not a
     // second copy of it (docs/impl/puppet.md §5): left here, read by the bridge.
-    crate::puppet::publish(
-        layer.id,
-        crate::puppet::Ghost {
-            mesh: Arc::clone(&mesh),
-            deformed: solution.vertices.clone(),
-            inert: solution.inert.clone(),
-        },
-    );
+    if shown {
+        crate::puppet::publish(
+            layer.id,
+            crate::puppet::Ghost {
+                mesh: Arc::clone(&mesh),
+                deformed: solution.vertices.clone(),
+                inert: solution.inert.clone(),
+            },
+        );
+    }
     let margin = margin_of(&mesh, &solution, natural, (w, h));
     let deep = pixels.4 == lumit_media::decode::PixelFormat::Srgb16;
     let codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&pixels.0));

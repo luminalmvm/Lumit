@@ -15,6 +15,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/update_dialog_frb.dart';
+import 'package:lumit_flutter/state/download.dart';
 import 'package:lumit_flutter/state/install_site.dart';
 import 'package:lumit_flutter/state/updates.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -281,6 +282,38 @@ void main() {
           'The downloaded update did not match its '
           'checksum');
       expect(scratch.listSync(), isEmpty);
+    });
+
+    test('what arrived before the network went is kept, and never trusted',
+        () async {
+      final body = utf8.encode('an installer, in two goes');
+      final had = <int>[];
+      final service = _service(
+        fetch: (_) async => _releaseJson(assets: [
+          _asset('lumit-0.2.0-windows-x64-setup.exe',
+              size: body.length, digest: 'sha256:${sha256.convert(body)}'),
+        ]),
+        folder: () => scratch,
+        download: (url, into, {required onProgress, required cancelled}) async {
+          had.add(downloadStarted(into) ? into.lengthSync() : 0);
+          File('${into.path}.etag').writeAsStringSync('"one"');
+          if (had.length == 1) {
+            into.writeAsBytesSync(List.filled(9, 0));
+            throw const SocketException('gone');
+          }
+          into.writeAsBytesSync(body.sublist(had.last),
+              mode: had.last == 0 ? FileMode.write : FileMode.append);
+        },
+      );
+      await service.check();
+      await service.downloadUpdate();
+      expect(service.stage, UpdateStage.failed);
+
+      await service.check();
+      await service.downloadUpdate();
+      expect(had, [0, 9, 0]);
+      expect(service.stage, UpdateStage.ready);
+      expect(service.downloadedInstaller?.readAsBytesSync(), body);
     });
 
     test('cancelling leaves the offer standing', () async {

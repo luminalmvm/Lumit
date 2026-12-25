@@ -64,7 +64,7 @@ class ExpressionAutofillGenerator {
       return ('', 0, 0);
     }
 
-    final isWordChar = RegExp(r'[A-Za-z_.]');
+    final isWordChar = RegExp(r'[A-Za-z0-9_.]');
 
     if (cursor < text.length && !isWordChar.hasMatch(text[cursor])) {
       if (cursor == 0 || !isWordChar.hasMatch(text[cursor - 1])) {
@@ -96,7 +96,7 @@ class ExpressionAutofillGenerator {
   List<ExpressionsSuggestion> getSuggestions(String text, int cursor) {
     var word = getCurrentWord(text, cursor);
 
-    if (word.$1.isEmpty) {
+    if (word.$1.isEmpty || word.$1.startsWith(RegExp('[0-9]'))) {
       return [];
     }
 

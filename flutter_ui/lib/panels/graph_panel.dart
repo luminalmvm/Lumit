@@ -59,7 +59,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
-import '../state/comp_time.dart' show timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
@@ -100,6 +99,7 @@ import 'shader_editor.dart'
 import 'shader_graph.dart' show ShaderGraphPanel, ShaderGraphThumb;
 import 'timeline_extras_frb.dart' show DoubleTap;
 import 'viewer_tool_cursor.dart' show handPanLayer;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 export 'graph_card.dart';
 
@@ -1426,6 +1426,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _onSelectAllRequested() {
     final ui = _ui;
     if (!mounted || ui == null || _showsCompGraph) return;
+    if (ui.shaderGraphEntry.value != null) return;
     if (!ui.selectAllRequestIsFor(Panel.graph)) return;
     setState(() => _pick([for (final n in _graph?.nodes ?? const []) n.node]));
   }
@@ -1576,7 +1577,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       builder: (context, frame, _) => Text(
         sampleScalarWithContext(
           scalar: held.field0,
-          time: timeOfFrame(comp, frame),
+          time: ui.timeOn(layer, comp, frame),
           layer: layer,
           row: BridgeExpressionRow.effect(effect: info.id, param: param),
         ).toStringAsFixed(2),
@@ -1601,6 +1602,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         p == null) {
       return const SizedBox.shrink();
     }
+    final on = onClock(comp, layer);
     final driver = key.startsWith('driver:');
     final values = {for (final v in info.values) v.id: v.value};
     final drag = _driverDrag;
@@ -1611,7 +1613,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         values[id];
     Map<String, BridgeEffectValue> chained(
             String param, BridgeEffectValue value) =>
-        withChained(info, param, value, comp, ui.playheadFrame.value);
+        withChained(info, param, value, on, ui.playheadFrame.value);
     return EffectParamRowFrb(
       key: ValueKey<String>('graph-row-$key-$param'),
       // An effect on the layer's stack. A driver's rows are not a graphics
@@ -1621,11 +1623,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       effectId: info.id,
       param: p,
       value: valueOf(param),
-      comp: comp,
+      comp: on,
       ownerLayerId: layer.internallayerId,
       ownerLayers: ui.model.layers,
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       onWrite: (_, param, value) =>
           _writeParams(key, info, chained(param, value)),
       onLive: (_, param, value) =>
@@ -1634,10 +1636,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
-      riders: [
-        for (final r in held.riders[param] ?? const <BridgeParamInfo>[])
-          (r, valueOf(r.id)),
-      ],
       onAction: (effect, param) => _pressParam(info, driver, effect, param),
     );
   }
@@ -4132,7 +4130,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               ),
             ),
           ),
-          handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+          handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        setState(() => _pan += d);
+      }),
           graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),

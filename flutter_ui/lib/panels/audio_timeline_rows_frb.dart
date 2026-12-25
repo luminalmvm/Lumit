@@ -21,13 +21,12 @@ import '../widgets/controls.dart';
 import '../widgets/name_direction.dart';
 import 'automation_lane.dart';
 import 'automation_mode_chip.dart';
-import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'timeline_clip.dart' show TrackEdge;
 import 'timeline_metrics_frb.dart';
 import 'timeline_extras_frb.dart'
-    show TimelineAxis, iconForKind;
+    show iconForKind;
 import 'timeline_outline_frb.dart' show columnHeadingStyle;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
 import 'timeline_switch.dart';
@@ -628,24 +627,12 @@ class AudioTrackHeaderRow extends StatelessWidget {
   }
 }
 
-/// Where a track's wave is read from: the source's own clock at canvas x 0,
-/// and how fast it runs. Canvas x 0 is the axis's left padding, comp time 0
-/// sits a padding's width in, and the source's own clock runs from there
-/// less wherever the layer starts it.
-(double, double) audioWaveClock(
-    AudioTrackRow track, TimelineAxis axis, double fps) {
-  final startOffset = rationalSeconds(track.entry.info.span.startOffset);
-  final secondsPerPixel =
-      axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps);
-  return (-startOffset - TimelineAxis.pad * secondsPerPixel, secondsPerPixel);
-}
-
 /// A track's level as a readout, or null while it is keyed. Unity says
 /// nothing, so it is left off the lane.
 String? audioLevelReading(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Static(:final field0) when field0.abs() < 0.05 => null,
       BridgeScalar_Static(:final field0) => field0 <= volumeBandFloorDb
           ? l10n.volumeNegInf
-          : '${field0.toStringAsFixed(1)} dB',
+          : '${field0.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
       _ => null,
     };

@@ -12,20 +12,22 @@ impl Edit<'_> {
         at_frame: i64,
         linked: bool,
     ) -> Cut {
-        let at = self.time(at_frame)?;
-        let rows: Vec<usize> = if layers.is_empty() {
-            (0..self.rows.len()).collect()
-        } else {
-            let mut rows = Vec::new();
-            for layer in layers {
-                match self.row_of(layer.id()) {
-                    Some(r) => rows.push(r),
-                    None => rows.extend(self.sequence_row(layer.id(), at)?),
-                }
+        let mut rows: Vec<(usize, Rational)> = Vec::new();
+        if layers.is_empty() {
+            for r in 0..self.rows.len() {
+                rows.push((r, self.time_on(Some(self.rows[r].id), at_frame)?));
             }
-            rows
-        };
-        if self.razor(&rows, at, linked)? == 0 {
+        }
+        for layer in layers {
+            let at = self.time_on(Some(layer.id()), at_frame)?;
+            let row = match self.row_of(layer.id()) {
+                Some(r) => Some(r),
+                None => self.sequence_row(layer.id(), at)?,
+            };
+            rows.extend(row.map(|r| (r, at)));
+        }
+        let made = self.razor_each(rows, linked)?;
+        if made == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         self.commit()

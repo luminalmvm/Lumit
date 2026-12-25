@@ -18,9 +18,9 @@ until it falls silent. The repeats ring on past the end of the layer's sound, fo
 seconds. How long is worked out once, from **Time** and **Feedback** at the start of the
 sound, and does not follow keyframes.
 
-:::note[Not built yet]
-Following the composition's beat grid. **Time** sets the repeat whatever **Sync** says.
-:::
+With **Sync** at 1 the repeat follows the composition's
+[beat grid](/use/markers/#beat-grid) instead, by the length of the note in **Note**. A
+composition with no beat grid uses **Time**. The longest repeat is 2 seconds either way.
 
 ## Parameters
 
@@ -41,8 +41,9 @@ Following the composition's beat grid. **Time** sets the repeat whatever **Sync*
 ## What each control does
 
 - **Time**: how far behind the sound the first repeat lands, in milliseconds.
-- **Note**: the beat division the repeat would land on. It does nothing yet.
-- **Sync**: 1 would follow the beat grid instead of Time. It does nothing yet.
+- **Note**: how long a synced repeat lasts. 0 is a whole note, 1 a half, 2 a quarter, 3 an
+  eighth, 4 a sixteenth, 5 a thirty-second and 6 a sixty-fourth.
+- **Sync**: 1 follows the beat grid by Note. 0 uses Time.
 - **Feedback**: how much of each repeat goes round again.
 - **Damping**: where the low pass in the feedback sits, in Hz.
 - **Ping-pong**: how much of one channel's return crosses into the other. At 100 the repeats

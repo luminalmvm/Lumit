@@ -46,13 +46,14 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
     if (!mounted) return;
     setState(() => _solving = false);
     if (rows == null || rows.isEmpty) {
+      app.postNotice(l10n.gradeNothingToRead);
       _touchCancel();
       return;
     }
     _writeMany({
       for (final e in rows.entries)
-        e.key: (on) => valueAtFrame(
-            ui, on == null ? null : _value(e.key, on), e.value, frame),
+        e.key: (on) => valueAtFrame(ui, shot,
+            on == null ? null : _value(e.key, on), e.value, frame),
     }, onto: (shot, node, list));
   }
 

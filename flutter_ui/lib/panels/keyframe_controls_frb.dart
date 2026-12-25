@@ -47,7 +47,8 @@ import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart' show FxQuiet, FxRowHover, fxStopwatchColumn;
-import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
+import 'graph_maths.dart'
+    show keyframeAmong, keysWithKeyOnCurve, rationalSeconds, rowKeysOf;
 
 /// The zone value [editPickedKeys] sets: the picked keys' indices, and
 /// whether the number was typed.
@@ -136,9 +137,8 @@ BridgeScalar scalarWithValueAt(
     next
       ..add(keyframeAmong(
           scalar.field0, comp.timeOfFrame(frame: frame), value))
-      ..sort((a, b) => comp
-          .frameAtTime(time: a.time)
-          .compareTo(comp.frameAtTime(time: b.time)));
+      ..sort((a, b) =>
+          rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
   }
   return BridgeScalar.keyframed(next);
 }
@@ -257,6 +257,8 @@ class KeyedValueField extends StatefulWidget {
 
   final VoidCallback? onEnd;
 
+  final VoidCallback? onCancel;
+
   final ValueChanged<double>? onStage;
 
   const KeyedValueField({
@@ -267,6 +269,7 @@ class KeyedValueField extends StatefulWidget {
     this.onLive,
     this.onStart,
     this.onEnd,
+    this.onCancel,
     this.onStage,
     this.min = -1000000,
     this.max = 1000000,
@@ -328,7 +331,7 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
             _ordinary(() => (widget.onStage ?? widget.onCommit)(v.toDouble())),
         onDragCancel: () {
           setState(() => _staged = null);
-          widget.onEnd?.call();
+          (widget.onCancel ?? widget.onEnd)?.call();
           _planted = false;
         },
       );
@@ -751,24 +754,24 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   BridgeKeyframe _newKeyAt(List<BridgeKeyframe> keys, int frame, double value) =>
       keyframeAmong(keys, comp.timeOfFrame(frame: frame), value);
 
-  BridgeKeyframe? _neighbour(int frame, {required bool before}) {
-    BridgeKeyframe? best;
-    int? bestFrame;
-    for (final key in _keys) {
-      final at = frameAtTime(comp, key.time);
-      if (before ? at >= frame : at <= frame) continue;
-      if (bestFrame == null || (before ? at > bestFrame : at < bestFrame)) {
-        best = key;
-        bestFrame = at;
-      }
-    }
-    return best;
-  }
+  int? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, _keys, frame, before: before);
 
-  void _seekTo(BridgeKeyframe? key) {
-    if (key == null) return;
-    onSeek(comp.frameAtTime(time: key.time));
+  void _seekTo(int? frame) {
+    if (frame != null) onSeek(frame);
   }
+}
+
+int? _nearestKey(CompositionReference comp, List<BridgeKeyframe> keys, int frame,
+    {required bool before}) {
+  int? best;
+  for (final key in keys) {
+    for (final at in framesShowing(comp, key.time, besides: frame)) {
+      if (before ? at >= frame : at <= frame) continue;
+      if (best == null || (before ? at > best : at < best)) best = at;
+    }
+  }
+  return best;
 }
 
 /// The stopwatch and ◄ ◆ ► for a mask's **shape**.
@@ -828,7 +831,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   bool get animated => _animated;
 
   @override
-  bool hasKeyAt(int frame) => _frames.contains(frame);
+  bool hasKeyAt(int frame) =>
+      keys.any((k) => frameAtTime(comp, k.time) == frame);
 
   @override
   void toggleKeyAt(int frame) => _toggleKeyHere(frame);
@@ -836,23 +840,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   @override
   void toggleAnimatedAt(int frame) => _toggleAnimated(frame);
 
-  /// The frames the shape is keyed on.
-  ///
-  /// **Through the shared memory, not straight at the engine**. This
-  /// getter is read inside the build below, so what it cost was a bridge call
-  /// per key per rebuild — the traffic `bridge_call_budget_test` exists to
-  /// keep out of build paths, and the sibling control four methods up was
-  /// already going through the memo.
-  List<int> get _frames => [for (final k in keys) frameAtTime(comp, k.time)];
-
-  int? _neighbour(int frame, {required bool before}) {
-    int? best;
-    for (final f in _frames) {
-      if (before ? f >= frame : f <= frame) continue;
-      if (best == null || (before ? f > best : f < best)) best = f;
-    }
-    return best;
-  }
+  int? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, keys, frame, before: before);
 
   void _toggleKeyHere(int frame) {
     try {
@@ -892,7 +881,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   Widget _build(
       BuildContext context, int frame, ValueListenable<int> playhead) {
     final t = ThemeScope.of(context).theme;
-    final onKey = _frames.contains(frame);
+    final onKey = hasKeyAt(frame);
     Widget button({
       required String keyName,
       required Widget child,

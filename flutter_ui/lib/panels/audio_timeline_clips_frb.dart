@@ -325,15 +325,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
 
   final DragEscape _escape = DragEscape();
 
-  /// Whether the press that is running began on one of the header's controls.
-  ///
-  /// The header stands over the box, so a press on it hits the box's own
-  /// `Listener` as well - a `Listener` watches every pointer that reaches it
-  /// and cannot be won away from. Without this a tap on the fx toggle also
-  /// picked the clip, and with the razor in hand it also cut it. The header is
-  /// hit first, being on top, so the flag is set before the box sees anything.
-  bool _pressedControl = false;
-
   /// The clip the pointer is on, for what waits for it: the header's controls,
   /// and a gain line still at its usual level. Its own notifier, so the pointer
   /// crossing a clip rebuilds those and not the box or its wave.
@@ -409,7 +400,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
       BarGrab.move => null,
     };
     final sound = reach == edge ? null : reach;
-    final raw = widget.axis.framesOfPx(drag.at.dx - drag.from.dx);
+    final raw = widget.axis.travel(widget.axis.xOf(edge),
+        widget.axis.drag(drag.at.dx - drag.from.dx));
     final snapped = snappedDelta(
       rawFrames: raw,
       perFrame: widget.axis.perFrame,
@@ -508,7 +500,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   void _cancel() {
     if (!mounted) return;
     _escape.end();
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     widget.onStage?.call(null);
@@ -546,7 +537,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         ));
     _publish();
     final now = _drag;
-    if (now != null && !_pressedControl && !widget.razor) {
+    if (now != null && !widget.razor) {
       final edit = _editOf(now);
       if (edit != null) widget.onStage?.call(edit);
     }
@@ -556,14 +547,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     if (!mounted) return;
     final held = _drag;
     final commit = _escape.end();
-    final onControl = _pressedControl;
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     if (held == null || !commit) return;
-    // The header's own control answered this press; the clip is not also
-    // picked by it, and the razor does not also cut through it.
-    if (onControl) return;
     if (widget.razor) {
       if (!held.moved) {
         widget.onRazor(widget.razorFrameAt(_localX(held.from)).round());
@@ -695,19 +681,26 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     if (axis.perFrame <= 0 || widget.fps <= 0 || width <= 0) return;
     final secondsPerPixel = 1 / (axis.perFrame * widget.fps);
     final scroll = widget.hScroll;
-    final viewLeft = scroll != null && scroll.hasClients ? scroll.offset : 0.0;
+    var viewLeft = scroll != null && scroll.hasClients ? scroll.offset : 0.0;
     final viewWidth = scroll != null && scroll.hasClients
         ? scroll.position.viewportDimension
         : axis.width;
+    if (axis is ClockedAxis && axis.mirrored) {
+      viewLeft = axis.width - viewLeft - viewWidth;
+    }
     final from = math.max(left, viewLeft);
     final to = math.min(left + width, viewLeft + viewWidth);
     if (!(to > from)) return;
     // A clip's own placed clock, which is the clock both engine calls bucket
     // in, and the clock the picture is painted from.
     final localStart = _originOf(clip);
+    double at(double x) => axis is ClockedAxis
+        ? localStart +
+            (axis.frameAtExact(x) - _ownSpan(clip).$1) / widget.fps
+        : localStart + (x - left) * secondsPerPixel;
     final request = WaveformRequest.forView(
-      startSeconds: localStart + (from - left) * secondsPerPixel,
-      endSeconds: localStart + (to - left) * secondsPerPixel,
+      startSeconds: at(from),
+      endSeconds: at(to),
       pixels: to - from,
     );
     if (request == null) return;
@@ -823,15 +816,19 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   /// Where a clip's box begins and how wide it is drawn, with whatever the drag
   /// in flight has done to it - the one answer the box and its header share, so
   /// a strip cannot sit anywhere but on its own clip.
-  (double, double) _place(BridgeClip clip) {
+  (double, double) _ownSpan(BridgeClip clip) {
     final (start, end) = _span(clip);
     final drag = _drag;
     final sub = drag != null && drag.clip?.id == clip.id ? _subOf(drag) : 0.0;
-    return audioClipBox(
-      widget.axis,
+    return (
       start + (clip.startExact - clip.startFrame.toInt()) + sub,
       end + (clip.endExact - clip.endFrame.toInt()) + sub,
     );
+  }
+
+  (double, double) _place(BridgeClip clip) {
+    final (start, end) = _ownSpan(clip);
+    return audioClipBox(widget.axis, start, end);
   }
 
   double _widthOf(BridgeClip clip) => _place(clip).$2;
@@ -991,12 +988,13 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           right: 4,
           top: (y + 2).clamp(0.0, math.max(0.0, box - 10)),
           child: IgnorePointer(
-            child: Text(
+            child: Upright(
+                child: Text(
               held.db <= volumeBandFloorDb
                   ? l10n.volumeNegInf
-                  : '${held.db.toStringAsFixed(1)} dB',
+                  : '${held.db.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
               style: t.mono.copyWith(fontSize: 9, color: t.textPrimary),
-            ),
+            )),
           ),
         ),
     ];
@@ -1005,15 +1003,16 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   Widget _content(LumitTheme t, BridgeClip clip, Color label, double width) {
     final id = clip.id.toString();
     final originSeconds = _originOf(clip);
-    final secondsPerPixel = widget.axis.perFrame <= 0 || widget.fps <= 0
-        ? 0.0
-        : 1 / (widget.axis.perFrame * widget.fps);
     // The whole box: a name laid over the wave costs the wave nothing, and a
     // short track has none of its height to spare.
     final height = math.max(1.0, widget.height - 4);
     // The box's own left, which the mark below is measured back from: it is a
     // comp frame and this is drawn in the box's pixels.
     final boxLeft = _place(clip).$1;
+    final (start, end) = _ownSpan(clip);
+    final pieces = widget.fps <= 0
+        ? const <AxisPiece>[]
+        : clipPieces(widget.axis, start, end, boxLeft, width);
     return Stack(children: [
       Positioned(
         left: 0,
@@ -1021,23 +1020,28 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         top: 0,
         bottom: 0,
         child: widget.mode == LaneMode.spectral
-            ? SpectralLane(
-                key: ValueKey<String>('atl-clip-spectral-${clip.id}'),
-                grid: _spectra[id],
-                originSeconds: originSeconds,
-                secondsPerPixel: secondsPerPixel,
-                left: 0,
-                right: width,
-                height: height,
-              )
+            ? Stack(children: [
+                for (final (nth, piece) in pieces.indexed)
+                  SpectralLane(
+                    key: ValueKey<String>(
+                        'atl-clip-spectral-${clip.id}${nth == 0 ? '' : '@$nth'}'),
+                    grid: _spectra[id],
+                    originSeconds: originSeconds + piece.origin / widget.fps,
+                    secondsPerPixel: piece.step / widget.fps,
+                    left: piece.left,
+                    right: piece.right,
+                    height: height,
+                  ),
+              ])
             : CustomPaint(
                 key: ValueKey<String>('atl-clip-wave-${clip.id}'),
-                painter: WaveformPainter(
+                painter: joinedPainter([
+                  for (final piece in pieces) WaveformPainter(
                   peaks: _peaks[id],
-                  originSeconds: originSeconds,
-                  secondsPerPixel: secondsPerPixel,
-                  left: 0,
-                  right: width,
+                  originSeconds: originSeconds + piece.origin / widget.fps,
+                  secondsPerPixel: piece.step / widget.fps,
+                  left: piece.left,
+                  right: piece.right,
                   colours: clipWaveColours(label, t.textPrimary),
                   style: widget.style,
                   height: height,
@@ -1046,7 +1050,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                           widget.track.entry.info.audioGainDb,
                   full: t.error,
                   centre: t.m.line,
-                ),
+                )]),
               ),
       ),
       if (_sourceStartOf(clip) case final frame?)
@@ -1117,14 +1121,15 @@ class _AudioClipStripState extends State<AudioClipStrip> {
             // taken hold of by it.
             Flexible(
               child: IgnorePointer(
-                child: Text(
+                child: Upright(
+                    child: Text(
                   clip.sourceName,
                   key: ValueKey<String>('atl-clip-name-${clip.id}'),
                   style: t.small.copyWith(fontSize: 10, color: ink),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
-                ),
+                )),
               ),
             ),
             // The clip's own level, while it is off 0 dB: a normalised clip
@@ -1229,16 +1234,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     return LumitTooltip(
       message: tip,
       child: HoverMark(
-        builder: (buttonContext, lit) => Listener(
-          // Says the press was the control's, before the box beneath sees it.
-          onPointerDown: (_) => _pressedControl = true,
-          child: GestureDetector(
-            key: ValueKey<String>('atl-clip-$id-${clip.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onPressed(clip, buttonContext),
-            onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
-            child: cell(lit),
-          ),
+        builder: (buttonContext, lit) => GestureDetector(
+          key: ValueKey<String>('atl-clip-$id-${clip.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onPressed(clip, buttonContext),
+          onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
+          child: cell(lit),
         ),
       ),
     );

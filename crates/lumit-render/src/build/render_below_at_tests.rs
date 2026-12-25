@@ -7,7 +7,7 @@ use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-pub(super) fn text_layer(x: f64) -> Layer {
+pub(crate) fn text_layer(x: f64) -> Layer {
     Layer {
         graph: Default::default(),
         markers: Vec::new(),
@@ -88,7 +88,7 @@ fn ramp(from: f64, to: f64) -> Property {
     }
 }
 
-pub(super) fn posterize_adjustment(rate: f64) -> Layer {
+pub(crate) fn posterize_adjustment(rate: f64) -> Layer {
     let mut post = lumit_core::fx::builtins::instantiate("posterize_time").unwrap();
     for p in &mut post.params {
         if p.id == "rate" {
@@ -244,6 +244,42 @@ fn posterised_frame_equals_a_plain_render_at_the_held_time() {
     );
 }
 
+#[test]
+fn a_held_layer_keeps_its_parent_above_the_adjustment() {
+    let mut comp = posterize_comp();
+    let parent = text_layer(40.0);
+    comp.layers[1].parent = Some(parent.id);
+    let (held, moving) = (comp.layers[1].id, parent.id);
+    comp.layers.insert(0, parent);
+    let doc = std::sync::Arc::new(Document::new());
+    let (pixels, mut visited) = (HashMap::new(), vec![comp.id]);
+    let draws = build_comp_draws(&doc, &comp, 0.35, &pixels, &mut visited);
+    let below = draws
+        .iter()
+        .find_map(|d| d.temporal_below.as_ref())
+        .unwrap();
+    assert!(below
+        .draws
+        .iter()
+        .any(|d| d.layer == held && d.pre.is_some()));
+    assert!(below.draws.iter().all(|d| d.layer != moving));
+}
+
+#[test]
+fn soloing_a_time_adjustment_keeps_the_layers_below_it_hidden() {
+    let doc = std::sync::Arc::new(Document::new());
+    for (soloed, shown) in [(vec![0], 0), (vec![0, 1], 1), (Vec::new(), 1)] {
+        let mut comp = posterize_comp();
+        for idx in soloed {
+            comp.layers[idx].switches.solo = true;
+        }
+        let (pixels, mut visited) = (HashMap::new(), vec![comp.id]);
+        let draws = build_comp_draws(&doc, &comp, 0.35, &pixels, &mut visited);
+        let mut below = draws.iter().filter_map(|d| d.temporal_below.as_ref());
+        assert_eq!(below.next().unwrap().draws.len(), shown);
+    }
+}
+
 fn accumulation_adjustment(samples: f64) -> Layer {
     let mut e = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
     for p in &mut e.params {
@@ -290,7 +326,7 @@ fn accumulation_adjustment(samples: f64) -> Layer {
     }
 }
 
-pub(super) fn comp_with(fps: u32, layers: Vec<Layer>) -> Composition {
+pub(crate) fn comp_with(fps: u32, layers: Vec<Layer>) -> Composition {
     Composition {
         graph: None,
         master_volume_db: 0.0,
@@ -622,7 +658,7 @@ pub(super) fn previous_frame_effect() -> lumit_core::model::EffectInstance {
 // A clip that fills the frame, and the item and probe the planner reads
 // it by: 10 fps, the rate of the comps here, so a comp frame is a source
 // frame.
-pub(super) fn clip(doc: &mut Document) -> (Layer, HashMap<Uuid, crate::source::SourceProbe>) {
+pub(crate) fn clip(doc: &mut Document) -> (Layer, HashMap<Uuid, crate::source::SourceProbe>) {
     use lumit_core::model::{FootageItem, MediaRef, ProjectItem};
     let item = Uuid::now_v7();
     doc.items.push(ProjectItem::Footage(FootageItem {
@@ -697,7 +733,9 @@ fn clip_colour(draws: &[CompLayerDraw]) -> [u8; 3] {
     match &draws.first().expect("the clip draws").source {
         DrawSource::Pixels { rgba, .. } => [rgba[0], rgba[1], rgba[2]],
         DrawSource::Graph(plan) => match plan.steps.first() {
-            Some(crate::draw::GraphStep::Read(read)) => clip_colour(std::slice::from_ref(&**read)),
+            Some(crate::graph_draw::GraphStep::Read(read)) => {
+                clip_colour(std::slice::from_ref(&**read))
+            }
             _ => panic!("the graph reads a clip"),
         },
         DrawSource::Nested { draws, .. } => clip_colour(draws),
@@ -754,9 +792,9 @@ fn a_shutter_sample_draws_a_shape_as_large_as_the_camera_above_shows_it() {
         comp.clone().into(),
     ));
     let doc = Arc::new(doc);
-    let size = |draws: &[CompLayerDraw]| {
+    let detail = |draws: &[CompLayerDraw]| {
         draws.iter().find_map(|d| match &d.source {
-            DrawSource::Pixels { tex_w, tex_h, .. } => Some((*tex_w, *tex_h)),
+            DrawSource::Pixels { tex_w, .. } => Some(*tex_w as f32 / d.natural_size.0),
             _ => None,
         })
     };
@@ -773,7 +811,8 @@ fn a_shutter_sample_draws_a_shape_as_large_as_the_camera_above_shows_it() {
         &none,
         &mut vec![comp.id],
     );
-    let drawn = size(&frame).unwrap();
-    assert!(drawn.0 > 1000, "drawn at the camera's zoom, {drawn:?}");
-    assert_eq!(size(&sample), Some(drawn));
+    let drawn = detail(&frame).unwrap();
+    assert!(drawn > 10.0, "drawn at the camera's zoom, {drawn}");
+    let sample = detail(&sample).unwrap();
+    assert!((sample - drawn).abs() < 0.01, "{sample} against {drawn}");
 }

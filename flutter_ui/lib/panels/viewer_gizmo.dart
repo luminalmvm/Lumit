@@ -41,6 +41,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array2;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -49,7 +50,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/mask_colour.dart';
-import '../state/motion_paths.dart' show motionPathWith;
+import '../state/motion_paths.dart' show motionPathWith, motionPointAt;
 import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
@@ -2993,11 +2994,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final frames = live.samples.length ~/ 2;
             final on = box.copyWith(motionPath: live);
             if (frames == 0) return on;
-            final i = (widget.uiState.playheadFrame.value - live.firstFrame)
-                .clamp(0, frames - 1);
-            return on.pivotedAt(Offset(box.map.ax, box.map.ay),
-                Offset(live.samples[2 * i], live.samples[2 * i + 1]),
-                z: i < live.depths.length ? live.depths[i] : null);
+            final own =
+                ownFrameOf(box.layer, widget.uiState.playheadFrame.value)
+                    .clamp(live.firstFrame, live.firstFrame + frames - 1)
+                    .toDouble();
+            final (x, y, z) = motionPointAt(live, own)!;
+            return on.pivotedAt(
+                Offset(box.map.ax, box.map.ay), Offset(x, y), z: z);
           }
         default:
           break;
@@ -3072,16 +3075,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final byId = {
       for (final e in ui.model.heldLayers) e.layer.internallayerId: e
     };
-    final t = ui.playheadFrame.value / ui.model.heldFps;
-    double seconds(BridgeRational r) => r.num / r.den;
     return [
       for (final box in widget.boxes)
         if (!box.marker && !dragged.contains(box.id))
           if (byId[box.id] case final entry?
               when !entry.info.switches.locked &&
                   !entry.info.switches.guide &&
-                  t >= seconds(entry.info.span.inPoint) &&
-                  t < seconds(entry.info.span.outPoint))
+                  ui.covers(entry))
             if (_rectOf([box]) case final rect?) rect,
     ];
   }
@@ -3282,7 +3282,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return;
     }
     if (kind == BridgeLayerKind.sequence && info != null) {
-      final frame = ui.playheadFrame.value;
+      final frame = ui.frameOn(hit.layer);
       for (final clip in info.clips) {
         if (clip.angle != null || !copyHasWords(clip.copy)) continue;
         if (frame < clip.startFrame || frame >= clip.endFrame) continue;
@@ -3362,7 +3362,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               key: const ValueKey('viewer-menu-layer'),
               closeParent: close,
               submenu: (dismiss) => viewerLayerFlyout(
-                  context, dismiss, top?.id ?? picked.first),
+                  context, dismiss, top?.id ?? picked.first, details.globalPosition),
               child: MenuLabel(
                   top == null ? l10n.menuLayer : names[top.id] ?? l10n.menuLayer,
                   ticked: false),
@@ -3567,8 +3567,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                       for (final i in order)
                         mask.vertexFeather.elementAtOrNull(i) ?? mask.feather
                     ]),
-          at: widget.comp
-              .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+          at: _keyTime(box),
         );
         _changed();
       } else {
@@ -3662,7 +3661,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         void close() => closeWith(null);
         return [
           viewerRow(l10n.viewerMenuGoToKey,
-              () => widget.uiState.scrubTo(key.frame), close,
+              () => widget.uiState.scrubTo(compFrameOf(box.layer, key.frame,
+                  near: widget.uiState.playheadFrame.value)), close,
               id: 'viewer-key-go'),
           const MenuDivider(),
           viewerRow(l10n.deleteKey, () => _deleteMotionKey(box, key), close,
@@ -4104,7 +4104,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         try {
           final (anchor, depth) = anchorIn(box, at);
           setPannedBehind(box, anchor,
-              comp: widget.comp,
+              comp: onClock(widget.comp, box.layer),
               frame: widget.uiState.playheadFrame.value,
               depth: depth);
         } catch (_) {
@@ -4135,7 +4135,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           try {
             BridgeScalar keyed(BridgeScalar? was, double v) =>
                 scalarWithValueAt(was ?? BridgeScalar.static_(v), v,
-                    widget.comp, widget.uiState.playheadFrame.value);
+                    onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
@@ -4493,8 +4493,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   void _onPanEnd() {
-    _commitDrag(release: true);
-    _onPanCancel();
+    try {
+      _commitDrag(release: true);
+    } finally {
+      _onPanCancel();
+    }
   }
 
   void _commitDrag({bool release = false}) {
@@ -4725,7 +4728,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _commit3d() {
     if (_delta == Offset.zero) return;
     final moves = _moves3d();
-    final frame = widget.uiState.playheadFrame.value;
     var landed = false;
     asOneUndoStep(
       moves.length > 1
@@ -4741,7 +4743,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final scalar = scalarOf(box.transform!, props[i]);
             if (scalar == null || (now[i] - was[i]).abs() < 1e-9) continue;
             write.add(props[i]);
-            values.add(scalarWithValueAt(scalar, now[i], widget.comp, frame));
+            values.add(scalarWithValueAt(scalar, now[i], onClock(widget.comp, box.layer),
+                widget.uiState.playheadFrame.value));
           }
           if (write.isEmpty) continue;
           try {
@@ -4831,8 +4834,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final scales = _scales();
     if (scales.isEmpty || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
-    BridgeScalar keyed(BridgeScalar? was, double v) =>
-        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
+    BridgeScalar keyed(LayerBox box, BridgeScalar? was, double v) =>
+        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, onClock(widget.comp, box.layer),
             widget.uiState.playheadFrame.value);
     const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
     asOneUndoStep(
@@ -4842,8 +4845,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       () {
         for (final (box, sx, sy) in scales) {
           final values = [
-            keyed(box.transform?.scaleX, sx),
-            keyed(box.transform?.scaleY, sy),
+            keyed(box, box.transform?.scaleX, sx),
+            keyed(box, box.transform?.scaleY, sy),
           ];
           box.layer.setTransforms(props: props, values: values);
           _echoWrite(box, props, values);
@@ -4905,7 +4908,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           final value = scalarWithValueAt(
               box.transform?.rotation ?? BridgeScalar.static_(rotation),
               rotation,
-              widget.comp,
+              onClock(widget.comp, box.layer),
               widget.uiState.playheadFrame.value);
           box.layer
               .setTransform(prop: BridgeTransformProp.rotation, value: value);
@@ -4936,7 +4939,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
       final tf = setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+          comp: onClock(widget.comp, box.layer),
+          frame: widget.uiState.playheadFrame.value);
       if (_staging) _echo[box.id] = tf;
       _changed();
     } catch (_) {
@@ -4985,8 +4989,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // path, which `path_at` would ignore.
           box.layer.setMask(
             mask: moved,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+            at: _keyTime(box),
           );
           landed = true;
           // **A keyed shape edit shows itself in the Timeline**. The
@@ -5016,8 +5019,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // rather than to the still path.
           box.layer.setShapeContents(
             contents: contents,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+            at: _keyTime(box),
           );
           landed = true;
           // A keyed shape edit shows itself in the Timeline: the row
@@ -5096,9 +5098,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return deleted;
   }
 
+  BridgeRational _keyTime(LayerBox box) =>
+      widget.uiState.timeOn(box.layer, widget.comp);
+
   bool _dropPoints() {
-    final ui = widget.uiState;
-    final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);
     var landed = false;
     List<BridgeVertex> kept(
             List<BridgeVertex> vertices, String Function(int) keyOf) =>
@@ -5107,6 +5110,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             if (!_points.contains(keyOf(i))) vertices[i],
         ];
     for (final box in _editablePointBoxes) {
+      final at = _keyTime(box);
       for (final mask in box.masks) {
         final left =
             kept(mask.vertices, (i) => maskPointKey(box.id, mask.id, i));
@@ -5422,6 +5426,8 @@ BridgeTransform transformWith(
     rotationX: put(rotationX, tf.rotationX),
     rotationY: put(rotationY, tf.rotationY),
     opacity: tf.opacity,
+    light: tf.light,
+    material: tf.material,
     camera: camera == null
         ? null
         : BridgeCameraChannels(

@@ -124,7 +124,20 @@ class FriendInvites extends ChangeNotifier {
   SimpleKeyPair? get keys => _keys;
   String? _for;
   Timer? _poll;
-  final Set<String> _seen = {};
+  final Set<String> _seen = {}, _dismissed = {};
+
+  Future<void>? _running;
+  bool _again = false;
+
+  bool _line = false, _lineSinceCheck = false;
+  int _minutesSinceCheck = 0;
+
+  set line(bool up) {
+    if (up == _line) return;
+    _line = up;
+    _lineSinceCheck = false;
+    if (up && _minutesSinceCheck > 0) unawaited(check());
+  }
 
   void start() {
     account.addListener(_accountChanged);
@@ -137,12 +150,22 @@ class FriendInvites extends ChangeNotifier {
     _for = who;
     _keys = null;
     _seen.clear();
+    _lineSinceCheck = false;
     _poll?.cancel();
     waiting = const [];
     notifyListeners();
     if (who == null) return;
     unawaited(_ready(who));
-    _poll = Timer.periodic(const Duration(minutes: 1), (_) => unawaited(check()));
+    _wait();
+  }
+
+  void _wait() {
+    _poll?.cancel();
+    _minutesSinceCheck = 0;
+    _poll = Timer.periodic(const Duration(minutes: 1), (_) {
+      _minutesSinceCheck++;
+      if (!_lineSinceCheck || _minutesSinceCheck >= 10) unawaited(check());
+    });
   }
 
   /// This computer's key for the account, made the first time and kept in
@@ -167,13 +190,34 @@ class FriendInvites extends ChangeNotifier {
     await check();
   }
 
-  Future<void> check() async {
+  Future<void> check() {
+    _again = true;
+    return _running ??= _checks();
+  }
+
+  Future<void> _checks() async {
+    try {
+      while (_again) {
+        _again = false;
+        await _check();
+      }
+    } finally {
+      _running = null;
+    }
+  }
+
+  Future<void> _check() async {
     final keys = _keys, who = _for;
     if (keys == null || who == null) return;
+    _wait();
+    _lineSinceCheck = _line;
     final Map<String, dynamic> j;
     try {
-      j = await account.call('GET', '/v1/invites');
-    } on CloudError {
+      j = await account
+          .call('GET', '/v1/invites')
+          .timeout(const Duration(minutes: 1));
+    } catch (_) {
+      _lineSinceCheck = false;
       return;
     }
     final list = j['invites'];
@@ -193,6 +237,7 @@ class FriendInvites extends ChangeNotifier {
       ));
     }
     if (_for != who) return;
+    opened.removeWhere((i) => _dismissed.contains(i.id));
     waiting = opened;
     notifyListeners();
     for (final invite in opened) {
@@ -221,6 +266,7 @@ class FriendInvites extends ChangeNotifier {
 
   /// Joined or turned down: gone from every computer of the account.
   Future<void> dismiss(String id) async {
+    _dismissed.add(id);
     waiting = [for (final i in waiting) if (i.id != id) i];
     notifyListeners();
     try {

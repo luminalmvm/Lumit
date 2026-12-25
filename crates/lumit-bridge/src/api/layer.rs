@@ -2483,6 +2483,15 @@ fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeErro
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
+pub(crate) fn shown_moment(
+    comp: &lumit_core::model::Composition,
+    layer: Uuid,
+    frame: i64,
+) -> Result<lumit_core::time::CompTime, BridgeError> {
+    use lumit_core::group::retime::{moment_shown, GroupClocks};
+    moment_shown(comp, &GroupClocks::new(comp), layer, frame).ok_or(BridgeError::InvalidTime)
+}
+
 impl BridgeTransformProp {
     #[frb(ignore)]
     pub(crate) fn core(self) -> lumit_core::model::TransformProp {
@@ -3722,10 +3731,12 @@ impl LayerReference {
             Err(refused) => return Ok(refused),
         };
 
-        let at = self
-            .composition()?
+        let comp = self.composition()?;
+        let at = comp
             .frame_rate
-            .time_of_frame(frame)
+            .time_of_frame(lumit_core::group::retime::shown_frame(
+                &comp, layer.id, frame,
+            ))
             .map_err(|_| BridgeError::InvalidTime)?;
         let local =
             at.0.checked_sub(layer.start_offset.0)
@@ -4334,11 +4345,7 @@ impl LayerReference {
                 let mut moved = moved;
                 // A fresh row's own zero is the comp's, so the clip's place is
                 // simply the comp time it was dropped at, never before zero.
-                let at = comp
-                    .frame_rate
-                    .time_of_frame(to_frame.max(0))
-                    .map_err(|_| BridgeError::InvalidTime)?
-                    .0;
+                let at = shown_moment(&comp, self.layer_id, to_frame.max(0))?.0;
                 moved.place_start = at;
                 let (start, end) = (moved.place_start, moved.place_end());
                 let mut row = crate::edits::base_layer(
@@ -4381,10 +4388,7 @@ impl LayerReference {
         layer: &Layer,
         frame: i64,
     ) -> Result<Rational, BridgeError> {
-        let at = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
+        let at = shown_moment(comp, layer.id, frame)?
             .0
             .checked_sub(layer.start_offset.0)
             .map_err(|_| BridgeError::InvalidTime)?;
@@ -4850,10 +4854,7 @@ impl LayerReference {
     pub fn split_at(&self, frame: i64) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let layer = self.item()?;
-        let t = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let t = shown_moment(&comp, self.layer_id, frame)?;
         if t.0 <= layer.in_point.0 || t.0 >= layer.out_point.0 {
             return Err(BridgeError::NothingToSplit);
         }
@@ -5026,10 +5027,7 @@ impl LayerReference {
             return Err(BridgeError::NotSequence);
         };
         let comp = self.composition()?;
-        let at = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let at = shown_moment(&comp, self.layer_id, frame)?;
         // Layer-local: the playhead less where this layer's own time 0 sits.
         let tau =
             at.0.checked_sub(layer.start_offset.0)
@@ -5430,6 +5428,7 @@ impl LayerReference {
     pub fn set_matte(&self, matte: Option<BridgeMatte>) -> Result<(), BridgeError> {
         use lumit_core::model::{LayerInputSource, MatteChannel, MatteRef};
         let (comp, layer) = (self.comp_id, self.layer_id);
+        let was = self.item()?.matte;
         self.commit(lumit_core::ops::Op::SetLayerMatte {
             comp,
             layer,
@@ -5441,7 +5440,9 @@ impl LayerReference {
                     MatteChannel::Alpha
                 },
                 inverted: m.inverted,
-                source: LayerInputSource::default(),
+                source: was
+                    .filter(|w| w.layer == m.layer)
+                    .map_or(LayerInputSource::default(), |w| w.source),
             }),
         })
     }

@@ -368,8 +368,8 @@ mixin _GradePrimaries on _GradeModel {
         commit(v);
       },
     );
-    return IgnorePointer(
-      ignoring: !enabled,
+    return Inert(
+      inert: !enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
         child: Column(
@@ -435,8 +435,8 @@ mixin _GradePrimaries on _GradeModel {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            IgnorePointer(
-              ignoring: !live,
+            Inert(
+              inert: !live,
               child: Opacity(
                 opacity: live ? 1 : 0.5,
                 child: DragValueField(
@@ -627,8 +627,8 @@ mixin _GradePrimaries on _GradeModel {
     List<double> next(num v) =>
         [for (var i = 0; i < 3; i++) i == channel ? v.toDouble() : rgb[i]];
     void commit(num v) => _write(id, (on) => _colourFor(id, next(v), on));
-    return IgnorePointer(
-      ignoring: !enabled,
+    return Inert(
+      inert: !enabled,
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
         child: Column(

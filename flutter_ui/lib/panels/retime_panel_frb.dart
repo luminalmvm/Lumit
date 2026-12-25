@@ -18,6 +18,7 @@ import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../state/playhead_drag.dart';
 import '../state/source_asks.dart';
 import '../state/timecode.dart';
+import '../state/group_clock.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -348,6 +349,9 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     final inFrame = clip?.startFrame.toInt() ?? entry?.info.inFrame ?? 0;
     final outFrame = clip?.endFrame.toInt() ?? entry?.info.outFrame ?? 1;
     final fps = _ui.model.fps;
+    final layer = entry?.layer;
+    int own(int frame) =>
+        layer == null ? frame : ownFrameOf(layer, frame).floorNear;
     // A clip's keys are on its own clock, and a layer's on the composition's.
     final zero = clip == null || fps <= 0 ? 0.0 : inFrame / fps;
     final (fpsNum, fpsDen) =
@@ -359,7 +363,11 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           final last = outFrame - 1 < inFrame ? inFrame : outFrame - 1;
           final top = _ui.model.durationFrames - 1;
           final frame = (inFrame + share * (outFrame - inFrame)).round();
-          _ui.scrubTo(frame.clamp(inFrame, last).clamp(0, top < 0 ? 0 : top));
+          final held = frame.clamp(inFrame, last);
+          final at = layer == null
+              ? held
+              : compFrameOf(layer, held, near: _ui.playheadFrame.value);
+          _ui.scrubTo(at.clamp(0, top < 0 ? 0 : top));
         }
 
         return GestureDetector(
@@ -387,6 +395,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                       outFrame: outFrame,
                       fps: fps,
                       playhead: _ui.playheadFrame,
+                      own: own,
                       ground: t.surface0,
                       fill: t.surface2,
                       line: keys.isEmpty ? t.textMuted : t.textSecondary,
@@ -397,7 +406,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                   ),
                   ValueListenableBuilder<int>(
                     valueListenable: _ui.playheadFrame,
-                    builder: (context, frame, _) {
+                    builder: (context, now, _) {
+                      final frame = own(now);
                       final at = (fps <= 0 ? 0.0 : frame / fps) - zero;
                       final inside = (entry != null || clip != null) &&
                           frame >= inFrame &&
@@ -575,8 +585,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         onClip ? settings.cutFreezeSeconds : settings.retimeHoldSeconds;
     return SizedBox(
       width: 100,
-      child: IgnorePointer(
-        ignoring: !live,
+      child: Inert(
+        inert: !live,
         child: LumitTooltip(
           message: l10n.duration,
           child: TimeReadout(
@@ -609,9 +619,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
       List<RetimeClip> clips, double speed, bool retimed) {
     final onClip = clips.isNotEmpty;
     bool insideClip(int frame) =>
-        clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame);
-    bool insideLayer(int frame) =>
-        targets.any((e) => frame >= e.info.inFrame && frame < e.info.outFrame);
+        clips.any((c) => frameUnder(_ui, c, frame) != null);
+    bool insideLayer(int frame) => targets.any((e) => _ui.covers(e, frame));
     return Wrap(
       spacing: 4,
       runSpacing: 4,
@@ -622,7 +631,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           builder: (context, frame, _) {
             final canFreeze = onClip
                 ? insideClip(frame)
-                : targets.any((e) => canFreezeAt(e, frame));
+                : targets.any(
+                    (e) => canFreezeAt(e, _ui.frameOn(e.layer, frame)));
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -715,6 +725,7 @@ class _SpeedStripPainter extends CustomPainter {
   /// When the keys' clock reads nought, in seconds on the composition's.
   final double clock;
   final int inFrame, outFrame;
+  final int Function(int frame) own;
   final double fps;
   final ValueNotifier<int> playhead;
   final Color ground, fill, line, normal, head;
@@ -725,6 +736,7 @@ class _SpeedStripPainter extends CustomPainter {
     required this.keys,
     required this.clock,
     required this.inFrame,
+    required this.own,
     required this.outFrame,
     required this.fps,
     required this.playhead,
@@ -786,7 +798,7 @@ class _SpeedStripPainter extends CustomPainter {
           ..color = line
           ..strokeWidth = 1.2
           ..style = PaintingStyle.stroke);
-    final frame = playhead.value;
+    final frame = own(playhead.value);
     if (frame >= inFrame && frame <= outFrame) {
       final x = (frame - inFrame) / span * size.width;
       canvas.drawLine(

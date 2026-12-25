@@ -19,6 +19,7 @@ import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Whether a Retime means anything on [entry]: footage and precomps have frames
 /// to choose between. A row of clips does not, since each clip has its own. One
@@ -152,9 +153,9 @@ void setSpeedAtPlayhead(
   final ui = _uiOf(context);
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final fps = ui.model.fps;
-  final at = ui.playheadFrame.value;
   _forEach(context, targets, (entry) {
-    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
+    if (!ui.covers(entry)) return;
+    final at = rationalSeconds(ui.timeOn(entry.layer, compOfLayer(entry.layer)));
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;
@@ -162,26 +163,29 @@ void setSpeedAtPlayhead(
         timeOfSubframe(seconds * fps, fpsNum, fpsDen);
     entry.layer.setRetimeProperty(
         value: BridgeScalar.keyframed(
-            envelopeWithSpeedAt(map.field0, at / fps, percent, timeOf)));
+            envelopeWithSpeedAt(map.field0, at, percent, timeOf)));
   });
 }
 
 void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
     double percent, int frames, SpeedCurve curve) {
-  final model = _uiOf(context).model;
-  final (fpsNum, fpsDen) = model.fpsExact;
-  final fps = model.fps;
-  final at = _uiOf(context).playheadFrame.value;
+  final ui = _uiOf(context);
+  final (fpsNum, fpsDen) = ui.model.fpsExact;
+  final fps = ui.model.fps;
   _forEach(context, targets, (entry) {
-    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
+    if (!ui.covers(entry)) return;
+    double at(int frame) => rationalSeconds(
+        ui.timeOn(entry.layer, compOfLayer(entry.layer), frame));
+    final from = at(ui.playheadFrame.value);
+    final to = at(ui.playheadFrame.value + frames);
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;
     entry.layer.setRetimeProperty(
         value: BridgeScalar.keyframed(rampEnvelope(
             map.field0,
-            at / fps,
-            (at + frames) / fps,
+            from,
+            to > from ? to : from + frames / fps,
             percent,
             curve,
             (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
@@ -202,6 +206,12 @@ List<RetimeClip> retimeClips(LumitUiState ui) {
     }
   }
   return out;
+}
+
+double? frameUnder(LumitUiState ui, RetimeClip c, [int? at]) {
+  final own = ownFrameOf(c.layer, at ?? ui.playheadFrame.value);
+  final frame = own.floorNear;
+  return frame >= c.clip.startFrame && frame < c.clip.endFrame ? own : null;
 }
 
 /// The speed [clip] plays at across its whole length, in per cent.
@@ -296,16 +306,18 @@ void rampClips(BuildContext context, List<RetimeClip> clips, double percent,
   final ui = _uiOf(context);
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final fps = ui.model.fps;
-  final at = ui.playheadFrame.value;
   _forEachClip(context, clips, (layer, clip) {
-    if (at < clip.startFrame || at >= clip.endFrame) return;
-    final from = (at - clip.startFrame.toInt()) / fps;
+    final at = frameUnder(ui, (layer: layer, clip: clip));
+    if (at == null) return;
+    double into(num frame) => (frame - clip.startFrame.toInt()) / fps;
+    final from = into(at);
+    final to = into(ownFrameOf(layer, ui.playheadFrame.value + frames));
     layer.setClipRetime(
         clip: clip.id,
         value: BridgeScalar.keyframed(rampEnvelope(
             keysOf(clip.retime),
             from,
-            from + frames / fps,
+            to > from ? to : from + frames / fps,
             percent,
             curve,
             (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
@@ -320,8 +332,9 @@ void freezeClips(BuildContext context, List<RetimeClip> clips) {
   final comp = ui.selectedComp;
   final at = ui.playheadFrame.value;
   if (comp == null) return;
-  for (final (layer: _, :clip) in clips) {
-    if (at < clip.startFrame || at >= clip.endFrame) continue;
+  for (final target in clips) {
+    if (frameUnder(ui, target) == null) continue;
+    final clip = target.clip;
     final settings = ui.workspace.interface;
     var result = BridgeCutResult.nothing;
     try {
@@ -387,10 +400,9 @@ void holdHere(BuildContext context, LumitUiState ui) {
     freezeClips(context, clips);
     return;
   }
-  final frame = ui.playheadFrame.value;
   final targets = [
     for (final entry in retimeTargets(ui))
-      if (canFreezeAt(entry, frame)) entry,
+      if (canFreezeAt(entry, ui.frameOn(entry.layer))) entry,
   ];
   if (targets.isNotEmpty) freezeAtPlayhead(context, targets);
 }
@@ -468,7 +480,6 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
         },
         child: MenuLabel(label, action: action, enabled: run != null),
       );
-  final frame = ui.playheadFrame.value;
   showMenuAt<Object>(
     context: context,
     position: position,
@@ -479,7 +490,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(
           close,
           l10n.retimeFreeze,
-          targets.any((e) => canFreezeAt(e, frame))
+          targets.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
               ? () => freezeAtPlayhead(context, targets)
               : null,
           action: 'layer.retime.hold',
@@ -487,8 +498,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(
           close,
           l10n.retimeRamp,
-          targets.any((e) =>
-                  frame >= e.info.inFrame && frame < e.info.outFrame)
+          targets.any((e) => ui.covers(e))
               ? () => askToRamp(context, targets, const [], position)
               : null,
           action: 'layer.retime.ramp',
@@ -542,9 +552,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
 /// order as a layer's.
 void showClipRetimeMenu(BuildContext context, LumitUiState ui,
     List<RetimeClip> clips, Offset position) {
-  final frame = ui.playheadFrame.value;
-  final inside =
-      clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame);
+  final inside = clips.any((c) => frameUnder(ui, c) != null);
   final retimed = clips.any((c) => c.clip.retimed);
   Widget row(void Function(Object?) close, String key, String label,
           VoidCallback? run, {String? action}) =>

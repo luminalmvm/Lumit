@@ -42,6 +42,7 @@ import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
 import 'layer_link.dart';
 import 'timeline_snap.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// The Timeline's **panel header strip** (§12A.1, §12A.6: 22 tall): the panel's
 /// own kicker, then the open compositions as tabs running the full width, then
@@ -1759,6 +1760,8 @@ abstract class CacheBarAxis {
   double xOf(int frame);
 }
 
+typedef AxisPiece = ({double left, double right, double origin, double step});
+
 /// The Timeline's one frames-to-pixels mapping, shared by the lane view and
 /// the graph editor so a frame sits at the same x in both — zoom and scroll
 /// included.
@@ -1814,6 +1817,26 @@ class TimelineAxis implements CacheBarAxis {
   /// a distance has no origin, so the padding must not be taken off it.
   double framesOfPx(double dx) => perFrame <= 0 ? 0 : dx / perFrame;
 
+  double travel(double from, double dx) => framesOfPx(dx);
+
+  double drag(double dx) => dx;
+
+  double landed(num frame, double dx) =>
+      frame + framesOfPx(dx).roundToDouble();
+
+  double playheadX(num frame) => xOf(frame);
+
+  List<AxisPiece> pieces(num from, num to) => perFrame <= 0
+      ? const []
+      : [
+          (
+            left: xOf(from),
+            right: xOf(to),
+            origin: -inset / perFrame,
+            step: 1 / perFrame
+          ),
+        ];
+
   @override
   bool operator ==(Object other) =>
       other is TimelineAxis &&
@@ -1823,6 +1846,220 @@ class TimelineAxis implements CacheBarAxis {
 
   @override
   int get hashCode => Object.hash(frames, width, inset);
+}
+
+class ClockedAxis extends TimelineAxis {
+  ClockedAxis(TimelineAxis axis, this.clock, this.run, {this.mirrored = false})
+      : _flat = axis,
+        super(frames: axis.frames, width: axis.width, inset: axis.inset);
+
+  final TimelineAxis _flat;
+  final GroupClock clock;
+  final ShownSpan run;
+  final bool mirrored;
+
+  double _side(double x) => mirrored ? width - x : x;
+
+  @override
+  double xOf(num frame) =>
+      _side(_flat.xOf(clock.compWithin(frame.toDouble(), run)));
+
+  @override
+  double frameAtExact(double x) => _flat.perFrame <= 0
+      ? 0
+      : clock.ownAt(_flat.frameAtExact(_side(x)).clamp(run.from, run.to));
+
+  @override
+  double travel(double from, double dx) =>
+      frameAtExact(from + dx) - frameAtExact(from);
+
+  @override
+  double drag(double dx) => mirrored ? -dx : dx;
+
+  @override
+  double landed(num frame, double dx) {
+    final at = clock.compWithin(frame.toDouble(), run);
+    final by = framesAcross(drag(dx)).roundToDouble();
+    return by == 0
+        ? frame.toDouble()
+        : clock.ownAt((at + by).clamp(run.from, run.to));
+  }
+
+  double framesAcross(double dx) =>
+      _flat.perFrame <= 0 ? 0 : dx / _flat.perFrame;
+
+  @override
+  double playheadX(num frame) => _side(_flat.xOf(frame));
+
+  @override
+  late final double perFrame = () {
+    final from = max(run.from, 0.0);
+    final to = max(min(run.to, frames.toDouble()), from + 1);
+    final own = (clock.ownAt(to) - clock.ownAt(from)).abs();
+    return own < 1e-6
+        ? _flat.perFrame
+        : _flat.perFrame * (to - from) / own;
+  }();
+
+  @override
+  List<AxisPiece> pieces(num from, num to) {
+    final out = <AxisPiece>[];
+    for (final s in clock.stretches) {
+      final a = max(s.from, run.from);
+      final b = min(s.to, run.to);
+      if (a >= b || s.ownFrom == s.ownTo) continue;
+      var (left, right) = (_side(_flat.xOf(a)), _side(_flat.xOf(b)));
+      if (left > right) (left, right) = (right, left);
+      final (x0, x1) = (max(left, xOf(from)), min(right, xOf(to)));
+      if (x1 <= x0) continue;
+      final (f0, f1) = (frameAtExact(x0), frameAtExact(x1));
+      final step = (f1 - f0) / (x1 - x0);
+      if (step > 0) {
+        out.add((left: x0, right: x1, origin: f0 - x0 * step, step: step));
+      }
+    }
+    return out;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClockedAxis &&
+      super == other &&
+      other.clock == clock &&
+      other.run == run &&
+      other.mirrored == mirrored;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, clock, run, mirrored);
+}
+
+class ClockedRows extends StatelessWidget {
+  const ClockedRows(
+      {super.key,
+      required this.layer,
+      required this.axis,
+      required this.builder});
+
+  final LayerReference layer;
+  final TimelineAxis axis;
+  final Widget Function(TimelineAxis axis, bool mirrored) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final clock = clockOf(layer);
+    if (clock == null) return builder(axis, false);
+    final runs = clock.runs;
+    if (runs.length == 1 && !runs.first.backwards) {
+      return builder(ClockedAxis(axis, clock, runs.first), false);
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        for (final (nth, run) in runs.indexed)
+          ClipRect(
+            key: ValueKey<int>(nth),
+            clipper: _RunClip(axis.xOf(run.from), axis.xOf(run.to)),
+            child: _Mirrored(
+              on: run.backwards,
+              child: Transform.flip(
+                flipX: run.backwards,
+                child: builder(
+                    ClockedAxis(axis, clock, run, mirrored: run.backwards),
+                    run.backwards),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Mirrored extends InheritedWidget {
+  const _Mirrored({required this.on, required super.child});
+
+  final bool on;
+
+  @override
+  bool updateShouldNotify(_Mirrored old) => old.on != on;
+}
+
+class Upright extends StatelessWidget {
+  const Upright({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Mirrored>()?.on ?? false
+          ? Transform.flip(flipX: true, child: child)
+          : child;
+}
+
+class _RunClip extends CustomClipper<Rect> {
+  const _RunClip(this.left, this.right);
+
+  final double left;
+  final double right;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(left.clamp(0.0, size.width), -1e4,
+      right.clamp(0.0, size.width), 1e4);
+
+  @override
+  bool shouldReclip(_RunClip old) => old.left != left || old.right != right;
+}
+
+List<AxisPiece> clipPieces(
+        TimelineAxis axis, num start, num end, double left, double width) =>
+    axis is! ClockedAxis
+        ? [
+            (
+              left: 0,
+              right: width,
+              origin: 0,
+              step: axis.perFrame <= 0 ? 0 : 1 / axis.perFrame
+            ),
+          ]
+        : [
+            for (final p in axis.pieces(start, end))
+              (
+                left: p.left - left,
+                right: p.right - left,
+                origin: p.origin + left * p.step - start,
+                step: p.step
+              ),
+          ];
+
+void paintUpright(
+    Canvas canvas, TimelineAxis axis, TextPainter words, Offset at) {
+  if (axis is! ClockedAxis || !axis.mirrored) return words.paint(canvas, at);
+  canvas
+    ..save()
+    ..translate(at.dx + words.width, at.dy)
+    ..scale(-1, 1);
+  words.paint(canvas, Offset.zero);
+  canvas.restore();
+}
+
+CustomPainter joinedPainter(List<CustomPainter> painters) =>
+    painters.length == 1 ? painters.first : JoinedPainter(painters);
+
+class JoinedPainter extends CustomPainter {
+  const JoinedPainter(this.painters);
+
+  final List<CustomPainter> painters;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final painter in painters) {
+      painter.paint(canvas, size);
+    }
+  }
+
+  @override
+  bool shouldRepaint(JoinedPainter old) =>
+      old.painters.length != painters.length ||
+      painters.indexed.any((p) => p.$2.shouldRepaint(old.painters[p.$1]));
 }
 
 class TimelineRuler extends StatefulWidget {
@@ -1982,6 +2219,13 @@ class _TimelineRulerState extends State<TimelineRuler> {
     _escape.dispose();
     // A ruler closed with a marker in hand must not leave its line stranded.
     if (_dragMarker != null || _dragSpan != null) markerDragPreview.value = null;
+    if (_dragFrame != null || _dragMarker != null || _dragSpan != null) {
+      final (work, marker) = (widget.onWorkPreview, widget.onMarkerPreview);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        work?.call(null);
+        marker?.call(null);
+      });
+    }
     super.dispose();
   }
 

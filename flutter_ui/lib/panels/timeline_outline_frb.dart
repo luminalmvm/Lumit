@@ -26,6 +26,7 @@ import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// A scrollbar for a scroll view that is somewhere else in the tree.
 ///
@@ -1139,7 +1140,7 @@ class Outline extends StatelessWidget {
                       // reveal — can find one row among a stack of them.
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                      comp: comp,
+                      comp: onClock(comp, rows[i].entry.layer),
                       layer: rows[i].entry.layer,
                       row: row,
                       valueColumn: valueColumn,

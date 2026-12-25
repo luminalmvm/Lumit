@@ -318,12 +318,7 @@ fn frame_at(
     let projection = if trails.inset == [0.0; 2] {
         projection
     } else {
-        let [mut x, mut y, w] = projection.unwrap_or_default().m;
-        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-            *x += trails.inset[0] * w;
-            *y += trails.inset[1] * w;
-        }
-        Some(Projection { m: [x, y, w] })
+        Some(projection.unwrap_or_default().moved_by(trails.inset))
     }
     .map(|p| p.rescaled(px_scale));
     let back = if streak {
@@ -521,7 +516,7 @@ pub(crate) fn draw(
                     .chain(lumit_core::model::layer_parent_chain(comp, cam.id))
                 {
                     if let Some(one) = comp.layers.iter().find(|l| l.id == id) {
-                        let _ = serde_json::to_writer(&mut h_, one);
+                        lumit_core::feed_json::feed_json(&mut h_, one);
                     }
                 }
             }

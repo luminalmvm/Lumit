@@ -270,7 +270,14 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _anchor = at;
     _selection.choose(_layerId, {cue.index});
     // Onto the first frame it shows on.
-    _ui.scrubTo((widget.track.starts[at] - 1e-6).ceil());
+    final (start, end) = (widget.track.starts[at], widget.track.ends[at]);
+    _ui.scrubTo(switch (widget.axis) {
+      ClockedAxis(:final clock, :final run) when run.backwards =>
+        (clock.compWithin(end, run) + 1e-3).floor() + 1,
+      ClockedAxis(:final clock, :final run) =>
+        (clock.compWithin(start, run) - 1e-3).ceil(),
+      _ => (start - 1e-6).ceil(),
+    });
   }
 
   void _dragStart(DragStartDetails details) {
@@ -330,7 +337,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final axis = widget.axis;
     final start = track.starts[at];
     final end = track.ends[at];
-    final raw = axis.framesOfPx(dx);
+    final raw = axis.travel(axis.xOf(grab == _Grab.end ? end : start), dx);
     final magnet = widget.magnet &&
         !snapSuspended(
             controlPressed: ctrlHeld());
@@ -433,7 +440,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       _selection.choose(_layerId, {cue.index});
       _anchor = at;
     }
-    final playhead = _ui.playheadFrame.value.toDouble();
+    final playhead = _ui.frameOn(widget.entry.layer).toDouble();
     final canSplit =
         track.starts[at] < playhead && playhead < track.ends[at] && !_locked;
     final next =
@@ -693,7 +700,8 @@ class _BlocksPainter extends CustomPainter {
       }
       if (box.width >= _wordsFrom) {
         canvas.clipRect(Rect.fromLTRB(left, top, right - 3, bottom));
-        words(i, text).paint(canvas, Offset(left + clipEdgeWidth + 4, top + 3));
+        paintUpright(canvas, axis, words(i, text),
+            Offset(left + clipEdgeWidth + 4, top + 3));
       }
       canvas.restore();
     }
@@ -732,7 +740,11 @@ class _NowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final i = track.at(playhead.value.toDouble());
+    final frame = playhead.value.toDouble();
+    final i = track.at(switch (axis) {
+      ClockedAxis(:final clock) => clock.ownAt(frame) + 1e-4,
+      _ => frame,
+    });
     if (i == null) return;
     final held = drag;
     final moving = held != null && held.at == i;

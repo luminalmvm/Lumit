@@ -1,0 +1,102 @@
+use lumit_core::group::clock_table::clock_table;
+use lumit_core::group::retime::{moment_shown, GroupClocks};
+use lumit_core::group::LayerGroup;
+
+use super::*;
+
+impl Edit<'_> {
+    pub(super) fn time_on(&self, row: Option<Uuid>, frame: i64) -> Cut<Rational> {
+        let clocks = GroupClocks::new(&self.comp);
+        match row.and_then(|row| moment_shown(&self.comp, &clocks, row, frame)) {
+            Some(at) => Ok(at.0),
+            None => self.time(frame),
+        }
+    }
+
+    pub(super) fn ripple_from(&mut self, row: Option<Uuid>, at: Rational, delta: Rational) -> Cut {
+        let to = at.checked_add(delta)?;
+        self.ripple_by(|edit, clocks, id| {
+            let a = edit.on_clock(clocks, row, id, at)?;
+            let b = edit.on_clock(clocks, row, id, to)?;
+            let by = a.max(b).checked_sub(a.min(b))?;
+            Ok(if delta.is_negative() {
+                (a.max(b), Rational::ZERO.checked_sub(by)?)
+            } else {
+                (a, by)
+            })
+        })
+    }
+
+    pub(super) fn on_rows(
+        &self,
+        from: Option<Uuid>,
+        rows: &[usize],
+        at: Rational,
+    ) -> Cut<Vec<(usize, Rational)>> {
+        let clocks = GroupClocks::new(&self.comp);
+        let on = |r: &usize| Ok((*r, self.on_clock(&clocks, from, self.rows[*r].id, at)?));
+        rows.iter().map(on).collect()
+    }
+
+    pub(super) fn on_clock(
+        &self,
+        clocks: &GroupClocks,
+        from: Option<Uuid>,
+        to: Uuid,
+        at: Rational,
+    ) -> Cut<Rational> {
+        if share_clock(clocks, from, to) {
+            return Ok(at);
+        }
+        let groups = from.map_or(&[][..], |from| clocks.groups(from));
+        let rate = self.comp.frame_rate;
+        let frame = if groups.is_empty() {
+            rate.nearest_frame_at(CompTime(at))
+        } else {
+            let (end, step) = (self.comp.duration.0.to_f64(), 1.0 / rate.fps());
+            let shown = first_shown(&clock_table(groups, end, step), at.to_f64());
+            (shown * rate.fps()).round() as i64
+        };
+        let shown = moment_shown(&self.comp, clocks, to, frame);
+        shown.map_or_else(|| self.time(frame), |shown| Ok(shown.0))
+    }
+
+    pub(super) fn razor_each(
+        &mut self,
+        mut rows: Vec<(usize, Rational)>,
+        linked: bool,
+    ) -> Cut<usize> {
+        rows.sort_by_key(|(_, at)| *at);
+        let mut made = 0;
+        for rows in rows.chunk_by(|a, b| a.1 == b.1) {
+            let at = rows[0].1;
+            let rows: Vec<usize> = rows.iter().map(|(r, _)| *r).collect();
+            made += self.razor(&rows, at, linked)?;
+        }
+        Ok(made)
+    }
+}
+
+pub(super) fn share_clock(clocks: &GroupClocks, a: Option<Uuid>, b: Uuid) -> bool {
+    let groups = a.map_or(&[][..], |a| clocks.groups(a));
+    let ids = |groups: &[&LayerGroup]| groups.iter().map(|g| g.id).collect::<Vec<_>>();
+    ids(groups) == ids(clocks.groups(b))
+}
+
+fn first_shown(table: &[[f64; 2]], own: f64) -> f64 {
+    let mut best = (f64::INFINITY, own);
+    for pair in table.windows(2) {
+        let ([c0, o0], [c1, o1]) = (pair[0], pair[1]);
+        let near = own.clamp(o0.min(o1), o0.max(o1));
+        let part = if o0 == o1 {
+            0.0
+        } else {
+            (near - o0) / (o1 - o0)
+        };
+        let off = (near - own).abs();
+        if off < best.0 - 1e-9 {
+            best = (off, c0 + (c1 - c0) * part);
+        }
+    }
+    best.1
+}

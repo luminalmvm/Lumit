@@ -229,8 +229,8 @@ pub fn hit_layers<'a>(
 /// rename or a label colour keeps the walk.
 pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) {
     h.update(&[u8::from(l.switches.three_d), u8::from(l.switches.visible)]);
-    let _ = serde_json::to_writer(&mut *h, &l.transform);
-    let _ = serde_json::to_writer(&mut *h, &l.start_offset);
+    crate::feed_json::feed_json(h, &l.transform);
+    crate::feed_json::feed_json(h, &l.start_offset);
     for id in crate::model::layer_parent_chain(comp, l.id) {
         if let Some(parent) = comp.layers.iter().find(|p| p.id == id) {
             // A parent is placed in 3D by its switch, and a camera or a light
@@ -240,27 +240,27 @@ pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) 
                 parent.kind,
                 LayerKind::Camera { .. } | LayerKind::Light { .. }
             ) {
-                let _ = serde_json::to_writer(&mut *h, &parent.kind);
+                crate::feed_json::feed_json(h, &parent.kind);
             }
-            let _ = serde_json::to_writer(&mut *h, &parent.transform);
-            let _ = serde_json::to_writer(&mut *h, &parent.start_offset);
+            crate::feed_json::feed_json(h, &parent.transform);
+            crate::feed_json::feed_json(h, &parent.start_offset);
         }
     }
 }
 
 pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
-    let _ = serde_json::to_writer(&mut *h, &l.masks);
+    crate::feed_json::feed_json(h, &l.masks);
     let geometry = crate::extrude::kept(l);
     if !geometry.is_empty() {
-        let _ = serde_json::to_writer(&mut *h, geometry);
+        crate::feed_json::feed_json(h, geometry);
     }
     match &l.kind {
         LayerKind::Model { item, settings } => {
-            let _ = serde_json::to_writer(&mut *h, settings);
+            crate::feed_json::feed_json(h, settings);
             if let Some(crate::model::ProjectItem::Footage(f)) = doc.item(*item) {
                 match &f.media.fingerprint {
                     Some(print) => {
-                        let _ = serde_json::to_writer(&mut *h, print);
+                        crate::feed_json::feed_json(h, print);
                     }
                     None => {
                         h.update(f.media.relative_path.as_bytes());
@@ -275,7 +275,7 @@ pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
             }
         }
         other => {
-            let _ = serde_json::to_writer(&mut *h, other);
+            crate::feed_json::feed_json(h, other);
         }
     }
 }
@@ -337,11 +337,59 @@ pub(crate) fn feed_expressed(
         return;
     }
     for l in comp.layers.iter().filter(|l| l.id != layer.id) {
-        let _ = serde_json::to_writer(&mut *h, l);
+        crate::feed_json::feed_json(h, l);
     }
     feed_place(comp, layer, h);
     for e in layer.effects.iter().filter(|e| e.id != inst.id) {
-        let _ = serde_json::to_writer(&mut *h, e);
+        crate::feed_json::feed_json(h, e);
+    }
+}
+
+#[must_use]
+pub fn fills_view(inst: &EffectInstance) -> bool {
+    const WHOLE_VIEW: u32 = crate::fx::phys::emit_plan::WHOLE_VIEW;
+    matches!(
+        inst.param("emitter_shape"),
+        Some(EffectValue::Choice(WHOLE_VIEW))
+    )
+}
+
+#[must_use]
+pub fn follows_camera(layer: &Layer, inst: &EffectInstance) -> bool {
+    fills_view(inst)
+        && layer.switches.three_d
+        && crate::fx::effects::particulate::rows::is_scene(inst)
+}
+
+#[must_use]
+pub fn fills_room(layer: &Layer, inst: &EffectInstance) -> bool {
+    fills_view(inst) && !follows_camera(layer, inst) && crate::fx::room::wanted(layer)
+}
+
+fn feed_view(comp: &Composition, layer: &Layer, inst: &EffectInstance, h: &mut blake3::Hasher) {
+    let through_camera = follows_camera(layer, inst);
+    let in_room = fills_room(layer, inst);
+    h.update(b"view 2/");
+    h.update(&[u8::from(in_room)]);
+    if !through_camera && !in_room {
+        return;
+    }
+    feed_place(comp, layer, h);
+    let mut expressed = stays::expressed(comp, layer);
+    for l in comp.layers.iter().filter(|_| through_camera) {
+        let LayerKind::Camera { zoom, options, .. } = &l.kind else {
+            continue;
+        };
+        crate::feed_json::feed_json(h, l);
+        feed_place(comp, l, h);
+        let mut rows = options.point_of_interest.iter().chain([zoom]);
+        expressed |= stays::expressed(comp, l)
+            || rows.any(|p| matches!(p.animation, crate::anim::Animation::Expression(_)));
+    }
+    if expressed {
+        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
+            crate::feed_json::feed_json(h, l);
+        }
     }
 }
 
@@ -359,7 +407,7 @@ pub fn definition(
     let mut h = blake3::Hasher::new_derive_key("lumit card walk 2");
     h.update(&comp.width.to_le_bytes());
     h.update(&comp.height.to_le_bytes());
-    let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
+    crate::feed_json::feed_json(&mut h, &comp.frame_rate);
     let stays = stays::stays(layer, inst);
     for p in inst
         .params
@@ -368,7 +416,7 @@ pub fn definition(
         .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
         .filter(|p| p.id != STAY_BEHIND || stays)
     {
-        let _ = serde_json::to_writer(&mut h, p);
+        crate::feed_json::feed_json(&mut h, p);
     }
     // A wire into a look row keeps the walk too. The rest name the whole graph
     // and what feeds it from above.
@@ -377,14 +425,17 @@ pub fn definition(
             if *n == inst.id && !LOOK_ROWS.contains(&port.as_str()))
     });
     if wired {
-        let _ = serde_json::to_writer(&mut h, &layer.graph);
+        crate::feed_json::feed_json(&mut h, &layer.graph);
         for above in layer.effects.iter().take_while(|e| e.id != inst.id) {
-            let _ = serde_json::to_writer(&mut h, above);
+            crate::feed_json::feed_json(&mut h, above);
         }
     }
     feed_expressed(comp, layer, inst, &mut h);
+    if fills_view(inst) {
+        feed_view(comp, layer, inst, &mut h);
+    }
     feed_shape(doc, layer, &mut h);
-    let _ = serde_json::to_writer(&mut h, &layer.start_offset);
+    crate::feed_json::feed_json(&mut h, &layer.start_offset);
     let hits_any = on(inst, "floor_on")
         || on(inst, "physical_collide_all")
         || inst.layer_ref("physical_collide_with").is_some();
@@ -403,7 +454,7 @@ pub fn definition(
     }
     if stays && stays::expressed(comp, layer) {
         for l in comp.layers.iter().filter(|l| l.id != layer.id) {
-            let _ = serde_json::to_writer(&mut h, l);
+            crate::feed_json::feed_json(&mut h, l);
         }
     }
     if hits_any || path.is_some() || stays {

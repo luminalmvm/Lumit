@@ -25,6 +25,7 @@ mod card;
 pub mod chain;
 pub mod gpu;
 pub mod onto;
+mod passing;
 mod rows;
 
 pub(crate) const PATCH: usize = 8;
@@ -43,6 +44,8 @@ pub(crate) const COST_VAR_RATIO: f32 = 0.25;
 /// bilinear interpolation leave ~0.03 residual per pixel even on a perfect
 /// match, and low-contrast patches must not fail on that noise.
 pub(crate) const COST_FLOOR: f32 = 0.05;
+/// Where a patch's overall brightness difference stops counting: a flash isn't motion.
+pub(crate) const LIGHT_CAP2: f32 = 0.015 * 0.015;
 /// Densification / smoothing photometric sigma, in encoded luma (§1: σ ≈ 0.08).
 pub(crate) const SIGMA2: f32 = 0.08 * 0.08;
 /// Flow-range sigma (squared, px²) in the smoothing bilateral: vectors more
@@ -74,11 +77,12 @@ pub(crate) const VR_ALPHA: f32 = 10.0;
 /// Robust penaliser floor: Ψ(a²) = √(a² + ε²).
 pub(crate) const VR_EPS2: f32 = 0.001 * 0.001;
 /// Successive over-relaxation factor. Above 1 the sweep overshoots on purpose,
-/// which is what makes it converge in a handful of passes instead of dozens;
-/// 1.6 is the usual choice for this class of system and is stable here.
-pub(crate) const VR_OMEGA: f32 = 1.6;
-/// SOR sweeps per fixed-point iteration (the paper's θ_vi = 5).
-pub(crate) const VR_SOR: usize = 5;
+/// which is what makes it converge in a few passes instead of dozens.
+pub(crate) const VR_OMEGA: f32 = 1.9;
+pub(crate) const VR_SWEEPS: usize = 24;
+pub(crate) const VR_TILE: usize = 32;
+/// The most rounds a level runs, times the settings' `refine_iters`.
+pub(crate) const VR_ROUNDS: usize = 3;
 /// Normalisation floor for the motion tensors, so a flat region divides by its
 /// own noise rather than by zero.
 pub(crate) const VR_ZETA2: f32 = 0.1 * 0.1;
@@ -102,6 +106,7 @@ pub(crate) const VR_RESIDUAL_FLOOR: f32 = 0.12;
 /// right.
 pub(crate) const VR_RESIDUAL_REL: f32 = 3.0;
 pub(crate) const PICK_NEAR: f32 = 0.25;
+pub(crate) const PICK_NEAR_FAR: f32 = 1.0;
 pub(crate) const PICK_SIGMA2: f32 = 0.0025;
 pub(crate) const PICK_CAP: f32 = 0.03;
 pub(crate) const PICK_GAIN: f32 = 0.9;
@@ -303,48 +308,11 @@ pub fn flow_pair_with(a: &Gray, b: &Gray, set: &FlowSettings) -> (FlowField, Flo
     (flow_core(&pa, &pb, &ga, set), flow_core(&pb, &pa, &gb, set))
 }
 
-/// Forward–backward occlusion mask (impl note §2), on `f`'s pixel grid:
-/// 1 where the pixel has no consistent match in the other frame (it got
-/// covered, or its flow was untrustworthy). Dilated by one pixel, as the
-/// consistency test under-detects at exact boundaries.
-pub fn occlusion(f: &FlowField, g: &FlowField) -> Vec<u8> {
-    dilate3(&occlusion_raw(f, g), f.w, f.h)
-}
-
-/// The §2 consistency test itself, before the safety dilation (the §6.1
-/// accuracy test measures this; synthesis uses the dilated form).
-fn occlusion_raw(f: &FlowField, g: &FlowField) -> Vec<u8> {
-    let (w, h) = (f.w, f.h);
-    let n = w * h;
-    if g.w != w || g.h != h || f.u.len() != n || g.u.len() != n {
-        return vec![0; n]; // mismatched fields: claim nothing
-    }
-    let mut raw = vec![0u8; n];
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if f.valid[i] == 0 {
-                raw[i] = 1;
-                continue;
-            }
-            let (fu, fv) = (f.u[i], f.v[i]);
-            let gu = sample_scalar(&g.u, w, h, x as f32 + fu, y as f32 + fv);
-            let gv = sample_scalar(&g.v, w, h, x as f32 + fu, y as f32 + fv);
-            let cn = ((fu + gu) * (fu + gu) + (fv + gv) * (fv + gv)).sqrt();
-            let fn_ = (fu * fu + fv * fv).sqrt();
-            let gn = (gu * gu + gv * gv).sqrt();
-            let thr = (OCC_REL * (fn_ + gn)).max(OCC_ABS);
-            raw[i] = u8::from(cn > thr);
-        }
-    }
-    raw
-}
-
 /// A smooth per-pixel **confidence** in 0..1 for the forward flow `f` measured
 /// against its backward twin `g` (docs/08 §3.2, FX-19): 1 where the two agree
 /// (a trustworthy vector), tapering to 0 where they disagree — occlusion, a
 /// motion boundary, or textureless drift. The *smooth* cousin of the binary
-/// [`occlusion`] mask, with **no hard threshold**: Motion blur scales each
+/// occlusion test, with **no hard threshold**: Motion blur scales each
 /// pixel's streak length by this, so unreliable regions fade toward unblurred
 /// gradually instead of leaving a hard cut. The raw consistency (1 at a perfect
 /// match, ramping linearly to 0 at the same rel/abs mismatch the binary test
@@ -583,24 +551,6 @@ pub fn hud_weights(a: &Gray, f: &FlowField) -> Vec<f32> {
     out
 }
 
-fn dilate3(mask: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut out = vec![0u8; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            let mut m = 0u8;
-            for oy in -1i32..=1 {
-                for ox in -1i32..=1 {
-                    let qx = (x as i32 + ox).clamp(0, w as i32 - 1) as usize;
-                    let qy = (y as i32 + oy).clamp(0, h as i32 - 1) as usize;
-                    m = m.max(mask[qy * w + qx]);
-                }
-            }
-            out[y * w + x] = m;
-        }
-    }
-    out
-}
-
 /// How wide one frame's samples are, for the synthesis that warps them.
 ///
 /// The synthesis is already arithmetic in `f32` from end to end — the warp,
@@ -668,27 +618,6 @@ fn put_weighed<T: Texel>(buf: &mut [u8], i: usize, v: [f32; 4]) {
     }
 }
 
-fn sample_texel<T: Texel>(rgba: &[u8], w: usize, h: usize, x: f32, y: f32) -> [f32; 4] {
-    if w == 0 || h == 0 {
-        return [0.0; 4];
-    }
-    let x = x.clamp(0.0, (w - 1) as f32);
-    let y = y.clamp(0.0, (h - 1) as f32);
-    let x0 = x.floor() as usize;
-    let y0 = y.floor() as usize;
-    let x1 = (x0 + 1).min(w - 1);
-    let y1 = (y0 + 1).min(h - 1);
-    let fx = x - x0 as f32;
-    let fy = y - y0 as f32;
-    let p = |px: usize, py: usize| weighed::<T>(rgba, py * w + px);
-    let (tl, tr, bl, br) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
-    std::array::from_fn(|c| {
-        let a = tl[c] * (1.0 - fx) + tr[c] * fx;
-        let b = bl[c] * (1.0 - fx) + br[c] * fx;
-        a * (1.0 - fy) + b * fy
-    })
-}
-
 pub fn crossfade_as<T: Texel>(a: &[u8], b: &[u8], phi: f32) -> Vec<u8> {
     let n = a.len().min(b.len()) / T::BYTES;
     let mut out = vec![0u8; n * T::BYTES];
@@ -701,8 +630,9 @@ pub fn crossfade_as<T: Texel>(a: &[u8], b: &[u8], phi: f32) -> Vec<u8> {
 }
 
 /// Synthesise the frame at phase `phi` ∈ [0,1] between A and B (impl note §3):
-/// backward-warp both endpoints along their flow and blend with occlusion-aware
-/// weights. `phi` = 0 returns A, 1 returns B, bit-exactly. `fwd` is flow A→B,
+/// find the motion that passes through each pixel at that moment, read both
+/// frames along it, and leave out a frame that does not show it there. So
+/// what moves keeps its edge over what it uncovers. `phi` = 0 returns A, 1 returns B, bit-exactly. `fwd` is flow A→B,
 /// `bwd` is B→A, both at the frames' full resolution. Where **both** frames
 /// lost sight of a pixel, it falls back to a plain crossfade — the documented
 /// graceful degradation. `hud` is an optional per-pixel HUD guard weight
@@ -761,72 +691,42 @@ pub fn synthesize_with_as<T: Texel>(
     {
         return crossfade_as::<T>(a, b, phi);
     }
-    // Occlusion masks (§2): occ_a marks A-pixels with no match in B (content
-    // that gets covered); occ_b marks B-pixels with no match in A (content
-    // that gets revealed).
-    let occ_a = occlusion(fwd, bwd);
-    let occ_b = occlusion(bwd, fwd);
+    let trust = [agreement(fwd, bwd), agreement(bwd, fwd)];
     let mut out = vec![0u8; n * T::BYTES];
-    for y in 0..h {
+    rows::rows(&mut out, w * T::BYTES, |y, row| {
         for x in 0..w {
             let i = y * w + x;
-            let (xf, yf) = (x as f32, y as f32);
-            // One fixed-point iteration toward the flow *at the destination*
-            // (§3): sample the field, step along it, sample again.
-            let (f0u, f0v) = (fwd.u[i], fwd.v[i]);
-            let f1u = sample_scalar(&fwd.u, w, h, xf - phi * f0u, yf - phi * f0v);
-            let f1v = sample_scalar(&fwd.v, w, h, xf - phi * f0u, yf - phi * f0v);
-            let (b0u, b0v) = (bwd.u[i], bwd.v[i]);
-            let b1u = sample_scalar(&bwd.u, w, h, xf - (1.0 - phi) * b0u, yf - (1.0 - phi) * b0v);
-            let b1v = sample_scalar(&bwd.v, w, h, xf - (1.0 - phi) * b0u, yf - (1.0 - phi) * b0v);
-            let sa = sample_texel::<T>(a, w, h, xf - phi * f1u, yf - phi * f1v);
-            // The backward field points B→A; the forward velocity seen from
-            // B's grid is its negation, hence the minus sign here too.
-            let sb = sample_texel::<T>(b, w, h, xf - (1.0 - phi) * b1u, yf - (1.0 - phi) * b1v);
-            let (oa, ob) = (occ_a[i], occ_b[i]);
-            // How much this pixel should be left alone (HUD guard, §3.1 step 5):
-            // a static, detailed overlay must not be dragged by the motion of
-            // the world sliding underneath it.
+            let here = [x as f32, y as f32];
+            let best = passing::motion_through([fwd, bwd], here, phi);
+            let ends = [-phi, 1.0 - phi].map(|by| passing::along(here, best.m, by));
+            let sa = passing::sharp::<T>(a, (w, h), ends[0]);
+            let sb = passing::sharp::<T>(b, (w, h), ends[1]);
+            let sure = best.sure();
+            let [ga, gb] = match set.occlusion {
+                OcclusionMode::VisibleOnly => best.kept(std::array::from_fn(|k| {
+                    sample_scalar(&trust[k], w, h, ends[k][0], ends[k][1])
+                })),
+                OcclusionMode::Blend => [1.0; 2],
+            };
+            let wa = (1.0 - phi) * (ga + SYNTH_EPS);
+            let wb = phi * (gb + SYNTH_EPS);
             let guard = hud.map_or(0.0, |g| g.get(i).copied().unwrap_or(0.0));
             let (at_a, at_b) = (weighed::<T>(a, i), weighed::<T>(b, i));
             let mixed = std::array::from_fn(|c| {
                 let (la, lb) = (at_a[c], at_b[c]);
-                let synth = if oa == 1 && ob == 1 {
-                    // Neither frame can explain this pixel — revealed
-                    // background with no source anywhere (§3 soft failure).
-                    match set.fallback {
-                        Fallback::Blend => la * (1.0 - phi) + lb * phi,
-                        Fallback::Nearest => {
-                            if phi < 0.5 {
-                                la
-                            } else {
-                                lb
-                            }
-                        }
-                    }
-                } else {
-                    // A's warp is trusted unless the content only exists in B
-                    // (revealed, occ_b), and vice versa (§3 weights). Under
-                    // Blend handling the occlusion terms are dropped, so both
-                    // warps contribute by phase alone: ghosting where the mask
-                    // was right, but no hole where it was wrong.
-                    let (ga, gb) = match set.occlusion {
-                        OcclusionMode::VisibleOnly => (1.0 - f32::from(ob), 1.0 - f32::from(oa)),
-                        OcclusionMode::Blend => (1.0, 1.0),
-                    };
-                    let wa = (1.0 - phi) * ga + SYNTH_EPS;
-                    let wb = phi * gb + SYNTH_EPS;
-                    (wa * sa[c] + wb * sb[c]) / (wa + wb)
-                };
-                // The guard mixes back toward the unwarped blend. For genuinely
-                // static content that *is* the correct picture, since A and B
-                // agree there — so a full guard costs nothing but the smear.
                 let plain = la * (1.0 - phi) + lb * phi;
+                let rest = match set.fallback {
+                    Fallback::Blend => plain,
+                    Fallback::Nearest if phi < 0.5 => la,
+                    Fallback::Nearest => lb,
+                };
+                let made = (wa * sa[c] + wb * sb[c]) / (wa + wb);
+                let synth = rest * (1.0 - sure) + made * sure;
                 synth * (1.0 - guard) + plain * guard
             });
-            put_weighed::<T>(&mut out, i, mixed);
+            put_weighed::<T>(row, x, mixed);
         }
-    }
+    });
     out
 }
 
