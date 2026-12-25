@@ -66,7 +66,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             context, ui.model.layers, ui.model.groups, ui, rows, 0, 0, '');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onSecondaryTapDown: (d) =>
+          onSecondaryTapUp: (d) =>
               _menu(context, d.globalPosition, ui, null, null),
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 4),

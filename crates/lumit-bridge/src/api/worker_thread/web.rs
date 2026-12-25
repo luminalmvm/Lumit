@@ -308,7 +308,9 @@ pub(super) fn sample_pixels(
         return Ok(());
     }
 
-    let document = viewed_through(None, state.camera_views.get(&req.view).copied(), document);
+    let view = state.camera_views.get(&req.view);
+    let view = view.map(|v| super::ViewLatch { matte: None, ..*v });
+    let document = viewed_through(None, view, document);
     let name = state
         .renderer
         .frame_key(&document, req.comp.id, req.frame, quality);

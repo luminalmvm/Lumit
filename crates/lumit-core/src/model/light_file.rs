@@ -85,24 +85,6 @@ impl From<LightDefFile> for LightDef {
 }
 
 fn scaled(mut p: Property, by: f64) -> Property {
-    use crate::anim::{Animation, SideInterp};
-    let side = |s: SideInterp| match s {
-        SideInterp::Bezier { speed, influence } => SideInterp::Bezier {
-            speed: speed * by,
-            influence,
-        },
-        other => other,
-    };
-    match &mut p.animation {
-        Animation::Static(v) => *v *= by,
-        Animation::Keyframed(keys) => {
-            for k in keys {
-                k.value *= by;
-                k.interp_in = side(k.interp_in);
-                k.interp_out = side(k.interp_out);
-            }
-        }
-        Animation::Expression(_) => {}
-    }
+    crate::fx::builtins::scale_property(&mut p, by);
     p
 }

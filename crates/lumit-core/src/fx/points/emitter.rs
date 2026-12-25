@@ -102,7 +102,7 @@ const OUTLINE_SEGMENTS: usize = 128;
 #[must_use]
 pub fn outline_polyline(e: &Emitter) -> MaskPolyline {
     let (hw, hh) = (0.5 * e.width, 0.5 * e.height);
-    let mut points: Vec<[f32; 2]> = match e.shape {
+    let points: Vec<[f32; 2]> = match e.shape {
         EmitterShape::EllipseOutline => (0..=OUTLINE_SEGMENTS)
             .map(|i| {
                 let a = i as f32 / OUTLINE_SEGMENTS as f32 * std::f32::consts::TAU;
@@ -115,12 +115,6 @@ pub fn outline_polyline(e: &Emitter) -> MaskPolyline {
         }
         _ => return MaskPolyline::default(),
     };
-    // A degenerate extent is a shape with nowhere to walk; one point is not a
-    // polyline, so it is given a second coincident one and every birth lands on
-    // the emitter's centre — degrade, never fault (14-ENGINEERING-RULES §4).
-    if points.len() < 2 {
-        points = vec![[0.0, 0.0], [0.0, 0.0]];
-    }
     let mut arc = Vec::with_capacity(points.len());
     let mut total = 0.0f32;
     arc.push(0.0);

@@ -13,7 +13,6 @@
 //! Today the table is empty, and an empty table that parses is exactly the
 //! shipping default: no plugin has yet earned an entry.
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -51,10 +50,6 @@ pub struct PluginQuirks {
     render_timeout_ms: Option<u64>,
     #[serde(default)]
     control_timeout_ms: Option<u64>,
-    /// Pin a suite to a version other than the newest we have, for a plugin
-    /// that asks for a version it then uses incorrectly.
-    #[serde(default)]
-    suite_versions: BTreeMap<String, i32>,
     /// Why this entry exists. Nothing branches on it; it is carried through
     /// so a diagnostic can say why a plugin is being treated specially.
     #[serde(default)]
@@ -68,7 +63,6 @@ pub struct Quirks {
     pub render_timeout: Duration,
     pub control_timeout: Duration,
     pub warm_up_timeout: Duration,
-    pub suite_versions: BTreeMap<String, i32>,
     pub note: Option<String>,
     pub present_as: Option<String>,
 }
@@ -79,7 +73,6 @@ impl Default for Quirks {
             render_timeout: DEFAULT_RENDER_TIMEOUT,
             control_timeout: DEFAULT_CONTROL_TIMEOUT,
             warm_up_timeout: DEFAULT_WARM_UP_TIMEOUT,
-            suite_versions: BTreeMap::new(),
             note: None,
             present_as: None,
         }
@@ -133,7 +126,6 @@ impl QuirksTable {
         if let Some(ms) = entry.control_timeout_ms {
             quirks.control_timeout = Duration::from_millis(ms);
         }
-        quirks.suite_versions = entry.suite_versions.clone();
         quirks.note = entry.note.clone();
         quirks.present_as = entry.present_as.clone();
         quirks

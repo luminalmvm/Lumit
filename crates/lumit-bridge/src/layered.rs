@@ -139,8 +139,8 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 (_, 2) => MaskMode::Subtract,
                 (0, _) => MaskMode::Add,
                 (_, 3) => MaskMode::Intersect,
-                (_, 0) => MaskMode::Difference,
-                _ => MaskMode::Add,
+                (_, 1) => MaskMode::Add,
+                _ => MaskMode::Difference,
             };
             // An inverted mask is the same list with every step turned over.
             let (mode, inverted) = match mode {
@@ -424,6 +424,7 @@ impl Layered {
             let ai = match how {
                 BridgeAiImport::Layers => lumit_media::ai::open(path),
                 BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                BridgeAiImport::Shapes => lumit_media::ai::open_shapes(path),
                 _ => lumit_media::ai::open_sublayers(path, true),
             }
             .ok()?;

@@ -166,16 +166,23 @@ impl AnyInstance {
         }
     }
 
-    /// Whether the plugin has asked to be brought up again — how both standards
-    /// say "my latency changed".
+    /// Whether its latency is no longer the `opened` one. CLAP's can only be
+    /// read again after a restart, so there it is the plugin asking for one.
     #[must_use]
-    pub fn wants_restart(&self) -> bool {
+    pub fn wants_restart(&self, opened: u32) -> bool {
         match self {
             Self::Clap(instance) => instance
                 .host_flags()
                 .restart
                 .load(std::sync::atomic::Ordering::Relaxed),
-            Self::Vst3(instance) => instance.wants_restart(),
+            Self::Vst3(instance) => instance.latency() != opened,
+        }
+    }
+
+    pub(crate) fn answer_restart(&self) {
+        if let Self::Clap(instance) = self {
+            let restart = &instance.host_flags().restart;
+            restart.store(false, std::sync::atomic::Ordering::Relaxed);
         }
     }
 

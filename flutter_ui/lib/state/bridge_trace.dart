@@ -8,13 +8,11 @@ class StackTraceEntry {
   String name;
   late DateTime time;
   late Duration duration;
-  bool async;
 
   StackTraceEntry(
       {required this.name,
       required this.trace,
-      required this.duration,
-      required this.async}) {
+      required this.duration}) {
     time = DateTime.now();
   }
 }
@@ -86,7 +84,7 @@ class CustomHandler extends BaseHandler {
     if (split != null) {
       final item = split.elementAtOrNull(split.length - 2);
       debugInfo.addStackTrace(StackTraceEntry(
-          name: item!, trace: stack, duration: duration, async: true));
+          name: item!, trace: stack, duration: duration));
     }
 
     return result;
@@ -112,7 +110,7 @@ class CustomHandler extends BaseHandler {
     if (split != null) {
       final item = split.elementAtOrNull(split.length - 2);
       debugInfo.addStackTrace(StackTraceEntry(
-          name: item!, trace: stack, duration: duration, async: false));
+          name: item!, trace: stack, duration: duration));
     }
 
     return result;

@@ -6,44 +6,57 @@ use super::linear;
 
 fn blend_of_code(code: &str) -> BlendMode {
     match code {
-        "Drkn" => BlendMode::Darken,
-        "Mltp" => BlendMode::Multiply,
-        "CBrn" => BlendMode::ColourBurn,
+        "Drkn" | "darken" => BlendMode::Darken,
+        "Mltp" | "multiply" => BlendMode::Multiply,
+        "CBrn" | "colorBurn" => BlendMode::ColourBurn,
         "linearBurn" => BlendMode::LinearBurn,
         "darkerColor" => BlendMode::DarkerColour,
-        "linearDodge" => BlendMode::Add,
-        "Lghn" => BlendMode::Lighten,
-        "Scrn" => BlendMode::Screen,
-        "CDdg" => BlendMode::ColourDodge,
+        "linearDodge" | "lddg" => BlendMode::Add,
+        "Lghn" | "lighten" => BlendMode::Lighten,
+        "Scrn" | "screen" => BlendMode::Screen,
+        "CDdg" | "colorDodge" => BlendMode::ColourDodge,
         "lighterColor" => BlendMode::LighterColour,
-        "Ovrl" => BlendMode::Overlay,
-        "SftL" => BlendMode::SoftLight,
-        "HrdL" => BlendMode::HardLight,
+        "Ovrl" | "overlay" => BlendMode::Overlay,
+        "SftL" | "softLight" => BlendMode::SoftLight,
+        "HrdL" | "hardLight" => BlendMode::HardLight,
         "linearLight" => BlendMode::LinearLight,
         "vividLight" => BlendMode::VividLight,
         "pinLight" => BlendMode::PinLight,
         "hardMix" => BlendMode::HardMix,
-        "Dfrn" => BlendMode::Difference,
-        "Xclu" => BlendMode::Exclusion,
+        "Dfrn" | "difference" => BlendMode::Difference,
+        "Xclu" | "exclusion" => BlendMode::Exclusion,
         "blendSubtraction" => BlendMode::Subtract,
         "blendDivide" => BlendMode::Divide,
-        "H   " => BlendMode::Hue,
-        "Strt" => BlendMode::Saturation,
-        "Clr " => BlendMode::Colour,
-        "Lmns" => BlendMode::Luminosity,
+        "H   " | "hue" => BlendMode::Hue,
+        "Strt" | "saturation" => BlendMode::Saturation,
+        "Clr " | "color" => BlendMode::Colour,
+        "Lmns" | "luminosity" => BlendMode::Luminosity,
         _ => BlendMode::Normal,
     }
 }
 
-const STYLES: [(&str, &str); 7] = [
-    ("DrSh", "style_drop_shadow"),
-    ("IrSh", "style_inner_shadow"),
-    ("OrGl", "style_outer_glow"),
-    ("IrGl", "style_inner_glow"),
-    ("SoFi", "style_colour_overlay"),
-    ("FrFX", "style_stroke"),
-    ("ChFX", "style_satin"),
+const STYLES: [(&str, &str, &str); 7] = [
+    ("DrSh", "dropShadowMulti", "style_drop_shadow"),
+    ("IrSh", "innerShadowMulti", "style_inner_shadow"),
+    ("OrGl", "", "style_outer_glow"),
+    ("IrGl", "", "style_inner_glow"),
+    ("SoFi", "solidFillMulti", "style_colour_overlay"),
+    ("FrFX", "frameFXMulti", "style_stroke"),
+    ("ChFX", "", "style_satin"),
 ];
+
+fn first_on(record: &PsdLayer, key: &str, list: &str) -> Option<String> {
+    let on = |at: &str| record.number(&format!("{at}/enab"));
+    let single = format!("lfx2/{key}");
+    if on(&single) == Some(1.0) {
+        return Some(single);
+    }
+    (0..)
+        .map(|i| format!("lfx2/{list}/{i}"))
+        .map_while(|at| Some((on(&at)?, at)))
+        .find(|(on, _)| *on == 1.0)
+        .map(|(_, at)| at)
+}
 
 /// A style's rows that are plain numbers, and Photoshop's key for each. Sizes
 /// are in pixels and the rest in per cent on both sides.
@@ -61,9 +74,12 @@ pub(super) fn styles(psd: &PsdDocument, record: &PsdLayer) -> Vec<EffectInstance
     if record.number("lfx2/masterFXSwitch") == Some(0.0) {
         return out;
     }
-    for (key, name) in STYLES {
-        let number = |leaf: &str| record.number(&format!("lfx2/{key}/{leaf}"));
-        let code = |leaf: &str| record.code(&format!("lfx2/{key}/{leaf}"));
+    for (key, list, name) in STYLES {
+        let Some(at) = first_on(record, key, list) else {
+            continue;
+        };
+        let number = |leaf: &str| record.number(&format!("{at}/{leaf}"));
+        let code = |leaf: &str| record.code(&format!("{at}/{leaf}"));
         // A glow or a stroke painted with a gradient has no one colour.
         let (Some(red), Some(green), Some(blue)) = (
             number("Clr /Rd  "),
@@ -72,7 +88,7 @@ pub(super) fn styles(psd: &PsdDocument, record: &PsdLayer) -> Vec<EffectInstance
         ) else {
             continue;
         };
-        if number("enab") != Some(1.0) || code("PntT").is_some_and(|paint| paint != "SClr") {
+        if code("PntT").is_some_and(|paint| paint != "SClr") {
             continue;
         }
         let Some(mut style) = lumit_core::fx::builtins::instantiate(name) else {
@@ -134,11 +150,9 @@ pub(super) fn styles(psd: &PsdDocument, record: &PsdLayer) -> Vec<EffectInstance
 }
 
 fn gradient_overlay(record: &PsdLayer) -> Option<EffectInstance> {
-    let number = |leaf: &str| record.number(&format!("lfx2/GrFl/{leaf}"));
-    let code = |leaf: &str| record.code(&format!("lfx2/GrFl/{leaf}"));
-    if number("enab") != Some(1.0) {
-        return None;
-    }
+    let at = first_on(record, "GrFl", "gradientFillMulti")?;
+    let number = |leaf: &str| record.number(&format!("{at}/{leaf}"));
+    let code = |leaf: &str| record.code(&format!("{at}/{leaf}"));
     let stop = |i: usize| {
         let colour = |key: &str| number(&format!("Grad/Clrs/{i}/Clr /{key}"));
         let rgb = [colour("Rd  ")?, colour("Grn ")?, colour("Bl  ")?];

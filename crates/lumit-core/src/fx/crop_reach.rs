@@ -63,6 +63,46 @@ pub fn fills_empty(op: &ResolvedFx<'_>) -> bool {
     }
 }
 
+pub const KEEP_SOLID: [&str; 31] = [
+    "add_grain",
+    "black_and_white",
+    "brightness",
+    "cdl",
+    "chromatic_aberration",
+    "colour_balance",
+    "contrast",
+    "exposure",
+    "flash",
+    "gamma",
+    "glow",
+    "hue_saturation",
+    "hue_shift",
+    "invert",
+    "levels",
+    "lut",
+    "noise",
+    "photo_filter",
+    "posterize",
+    "saturation",
+    "scanlines",
+    "shadow_highlight",
+    "sharpen",
+    "sharpen_simple",
+    "srgb_curve",
+    "temperature",
+    "threshold",
+    "tint",
+    "tritone",
+    "vibrancy",
+    "vignette",
+];
+
+#[must_use]
+pub fn keeps_solid(op: &ResolvedFx<'_>) -> bool {
+    let halo_only = || op.params.bool(ParamId::new("halo_only"), false);
+    KEEP_SOLID.contains(&op.def.schema().match_name) && !halo_only()
+}
+
 #[must_use]
 pub fn crop_reach(ops: &ResolvedStack) -> Option<[f32; 2]> {
     ops.iter().try_fold([0.0f32; 2], |sum, op| {

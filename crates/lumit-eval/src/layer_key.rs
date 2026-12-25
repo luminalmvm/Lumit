@@ -298,7 +298,7 @@ pub(super) fn feed_layer_clocked(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        clocks.local_time(layer, t + f64::from(o) * comp_dt),
+                        clocks.local_step(layer, t, o, comp_dt),
                     )
                 };
                 let crosses = |o| {
@@ -317,7 +317,7 @@ pub(super) fn feed_layer_clocked(
                         doc,
                         comp,
                         layer,
-                        clocks.local_time(layer, at),
+                        clocks.local_step(layer, t, o, comp_dt),
                         at,
                         None,
                     );

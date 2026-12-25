@@ -1,5 +1,18 @@
 use lumit_core::model::{BlendMode, Composition, Layer};
 
+pub(super) fn faded_out(layer: &Layer, lt: f64) -> bool {
+    let opacity = &layer.transform.opacity;
+    !layer.switches.motion_blur
+        && layer.blend == BlendMode::Normal
+        && layer.styles.is_empty()
+        && layer.graph.is_empty()
+        && !matches!(
+            opacity.animation,
+            lumit_core::anim::Animation::Expression(_)
+        )
+        && opacity.value_at(lt) <= 0.0
+}
+
 pub(super) fn outside_frame(
     comp: &Composition,
     layer: &Layer,

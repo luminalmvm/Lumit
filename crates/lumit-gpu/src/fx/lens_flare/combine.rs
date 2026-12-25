@@ -10,7 +10,7 @@ use super::trace::{
     GpuWindow, Seen, TraceParams, LOOK_SIDE, PROBE_SIDE, SOFT_SPREAD, SOFT_STEPS, STEPS_PER_SUBMIT,
     WINDOW_BYTES,
 };
-use crate::fx::{work_texture, FxEngine};
+use crate::fx::{work_texture, work_texture_as, FxEngine};
 use crate::GpuContext;
 
 #[repr(C)]
@@ -762,15 +762,11 @@ impl FxEngine {
             // here, so the radius is the number itself over the flare
             // buffer's own divisor — a distance the padding does not
             // change; the passes run over the padded buffer.
-            let radius = {
-                let r = op.ghost_softness.max(0.0) / op.flare_div.max(1) as f32;
-                (r.round() as u32).min(80)
-            };
+            let radius = ((op.ghost_softness.max(0.0) / div as f32).round() as u32).min(80);
             if radius > 0 {
                 let scratch_tex = work_texture(ctx, fpw, fph, "fx-lens-flare-blur-scratch");
-                for pass in 0..3u32 {
+                for _ in 0..3u32 {
                     for dir in 0..2u32 {
-                        let _ = pass;
                         let (src_t, dst_t) = if dir == 0 {
                             (&flare_tex, &scratch_tex)
                         } else {
@@ -890,12 +886,11 @@ impl FxEngine {
             for level in (0..GLOW_LEVELS).rev() {
                 let apart = glow_step(w, h) << level;
                 let [gw, gh] = [w, h].map(|n| n.div_ceil(apart) + 2);
-                let to = crate::fx::lens_blur::scratch(
+                let to = work_texture_as(
                     ctx,
                     gw,
                     gh,
                     wgpu::TextureFormat::Rgba32Float,
-                    wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
                     "fx-lens-flare-glow",
                 )
                 .create_view(&Default::default());

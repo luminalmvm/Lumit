@@ -31,7 +31,7 @@ pub(super) fn contours(data: &usvg::tiny_skia_path::Path, m: &Affine) -> Vec<Bez
     let mut current: Vec<Vertex> = Vec::new();
     let finish = |current: &mut Vec<Vertex>, closed: bool, out: &mut Vec<BezierPath>| {
         let mut vertices = std::mem::take(current);
-        if closed && vertices.len() > 1 {
+        if closed && vertices.len() > 2 {
             if let (Some(first), Some(last)) = (vertices.first(), vertices.last()) {
                 if (first.pos.0 - last.pos.0).abs() < 1e-6
                     && (first.pos.1 - last.pos.1).abs() < 1e-6

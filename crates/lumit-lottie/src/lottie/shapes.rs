@@ -522,7 +522,7 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
                 return None;
             }
             let star = kind == 3;
-            Some(json!({
+            let mut shape = json!({
                 "ty": "sr",
                 "d": 1,
                 "sy": if star { 1 } else { 2 },
@@ -531,9 +531,12 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
                 "r": c.prop(&[&p.rotation], Class::Deg, tolerance::DEGREES),
                 "or": px(&p.outer_radius),
                 "os": {"a": 0, "k": 0},
-                "ir": px(&p.inner_radius),
-                "is": {"a": 0, "k": 0},
-            }))
+            });
+            if star {
+                shape["ir"] = px(&p.inner_radius);
+                shape["is"] = json!({"a": 0, "k": 0});
+            }
+            Some(shape)
         }
     }
 }
@@ -622,10 +625,11 @@ fn stroke_item(
                 } else {
                     ("g", "gap")
                 };
+                let nm = format!("{nm}{}", i / 2 + 1);
                 json!({"n": n, "nm": nm, "v": c.prop(&[p], Class::Px, tolerance::PIXELS)})
             })
             .collect();
-        // Named even when minified: lottie-web doesn't load dashes without.
+        // Named even when minified: lottie-web needs a different name for each.
         d.push(json!({
             "n": "o",
             "nm": "offset",

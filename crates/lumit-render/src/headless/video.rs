@@ -102,6 +102,20 @@ fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {
 }
 
 impl HeadlessRenderer {
+    fn paints(&self, job: &CompJob) -> bool {
+        match (&job.blend, &job.flow) {
+            (None, _) => true,
+            (Some(_), Some(flow)) => {
+                flow.engine == lumit_core::retime::FlowEngineChoice::Dis
+                    && lumit_flow::FlowEngine::takes_video(
+                        job.target_width.unwrap_or(job.natural_w),
+                    )
+                    && self.pool.paints_video(job.item)
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn video_layers(
         &self,
         doc: &Document,
@@ -139,7 +153,7 @@ impl HeadlessRenderer {
             *asked.entry(job.layer).or_default() += 1;
         }
         let held = lumit_core::fx::temporal::posterize_sample_times(
-            &comp.layers,
+            comp,
             &lumit_core::group::retime::GroupClocks::default(),
             t,
         );
@@ -153,8 +167,7 @@ impl HeadlessRenderer {
         let fits = |job: &&CompJob| {
             !job.slate
                 && job.channels.is_none()
-                && job.blend.is_none()
-                && job.flow.is_none()
+                && self.paints(job)
                 && job.temporal.is_empty()
                 && job.flow_neighbours.is_empty()
                 && job.shutter.is_empty()

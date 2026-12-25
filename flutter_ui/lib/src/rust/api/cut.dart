@@ -9,7 +9,7 @@ import 'footage.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_row`, `attach`, `carried_to`, `chosen`, `close_gap`, `commit`, `copy`, `covers`, `cut`, `delete`, `detach`, `find`, `follows`, `forget_copied`, `frame_up`, `has_sound`, `hear`, `is_sound`, `is_still`, `kinds_of`, `land`, `move_by`, `nearest_frames`, `of`, `open`, `razor`, `regroup_later`, `remove_span`, `renew`, `retrimmed`, `ripple_by`, `ripple`, `roll`, `room`, `row_of`, `same_stretch`, `slide`, `slip`, `stretch`, `take_span`, `time`, `trim_to`, `trim`, `with_linked`
+// These functions are ignored because they are not marked as `pub`: `add_row`, `attach`, `carried_to`, `chosen`, `close_gap`, `commit_beside`, `commit`, `copy`, `covers`, `cut`, `delete`, `detach`, `find`, `follows`, `forget_copied`, `frame_up`, `has_sound`, `hear`, `is_sound`, `is_still`, `kinds_of`, `land`, `move_by`, `nearest_frames`, `of`, `open`, `picture_overlaps`, `razor`, `regroup_later`, `remove_span`, `renew`, `retrimmed`, `ripple_by`, `ripple`, `roll`, `room`, `row_of`, `same_stretch`, `slide`, `slip`, `stretch`, `take_span`, `time`, `trim_to`, `trim`, `with_linked`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Edit`, `Row`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 

@@ -407,20 +407,40 @@ class UsageData {
     try {
       final request = await client.postUrl(target);
       request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(payload()));
+      final sent = jsonEncode(payload());
+      request.write(sent);
       final response =
           await request.close().timeout(const Duration(seconds: 15));
       await response.drain<void>();
       if (response.statusCode == 200 || response.statusCode == 204) {
-        _clear();
+        _takeOff(jsonDecode(sent) as Map);
         try {
           store().deleteSync();
         } catch (_) {}
+        if (_effects.isNotEmpty || _panels.isNotEmpty || _counts.isNotEmpty) {
+          _write();
+        }
       }
     } catch (_) {
     } finally {
       client.close(force: true);
     }
+  }
+
+  void _takeOff(Map<dynamic, dynamic> sent) {
+    void take(Map<String, int> from, Object? kept) {
+      if (kept is! Map) return;
+      from.updateAll((key, n) => n - ((kept[key] as int?) ?? 0));
+      from.removeWhere((_, n) => n <= 0);
+    }
+
+    take(_effects, sent['effects']);
+    take(_panels, sent['panels']);
+    final counts = sent['counts'];
+    if (counts is Map) {
+      _counts.forEach((kind, into) => take(into, counts[kind]));
+    }
+    _counts.removeWhere((_, into) => into.isEmpty);
   }
 
   void _clear() {

@@ -23,6 +23,7 @@ mod ae_parts;
 mod essential;
 pub(crate) mod interp;
 mod lex;
+pub(crate) mod linked;
 mod names;
 pub(crate) mod parse;
 mod path;
@@ -347,6 +348,7 @@ thread_local! {
     static OWN_KEYS: std::cell::RefCell<Option<std::rc::Rc<OwnKeys>>> =
         const { std::cell::RefCell::new(None) };
     static FOR_ITS_HALF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static READ_ITSELF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `work` with `own` as the evaluated property's keys.
@@ -366,5 +368,6 @@ pub(crate) fn with_own_keys<T>(own: Option<OwnKeys>, work: impl FnOnce() -> T) -
 /// The keys of the property being evaluated, if it has any under its
 /// expression.
 pub(crate) fn own_keys() -> Option<std::rc::Rc<OwnKeys>> {
+    READ_ITSELF.set(true);
     OWN_KEYS.with(|k| k.borrow().clone())
 }

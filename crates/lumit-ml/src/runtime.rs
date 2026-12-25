@@ -15,10 +15,7 @@
 //! panics when it is not there (§13).
 
 use std::io::Write;
-use std::{
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::{path::Path, sync::OnceLock};
 
 use crate::{error::MlError, store};
 
@@ -132,11 +129,6 @@ pub fn load(dir: &Path) -> Result<&'static Loaded, MlError> {
 pub fn load_installed() -> Result<&'static Loaded, MlError> {
     let installed = store::pack(RUNTIME_ID).ok_or(MlError::RuntimeMissing)?;
     load(&installed.path)
-}
-
-#[must_use]
-pub fn dir() -> Option<PathBuf> {
-    store::pack(RUNTIME_ID).map(|installed| installed.path)
 }
 
 /// Whether the library is open in this process.

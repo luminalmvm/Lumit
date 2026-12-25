@@ -54,9 +54,6 @@ pub fn shading_lights(
     if unlit {
         lights.retain(|l| l.shadow_darkness > 0.0);
     }
-    if lights.is_empty() {
-        return Vec::new();
-    }
     if lights.len() > lumit_gpu::fx::lighting::MAX_LIT_LIGHTS {
         let (lx, ly) = (
             read(layer, &layer.transform.position_x),

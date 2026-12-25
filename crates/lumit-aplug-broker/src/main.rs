@@ -272,7 +272,13 @@ impl Session {
         at: Transport,
     ) -> Result<(), String> {
         match self.play(instance, input, output, events, at) {
-            Ok(()) => say(&mut self.sender, &BrokerMessage::Processed { slot: output }),
+            Ok(restart) => {
+                let slot = output;
+                say(
+                    &mut self.sender,
+                    &BrokerMessage::Processed { slot, restart },
+                )
+            }
             Err(why) => self.failed("process", &why),
         }
     }
@@ -291,7 +297,7 @@ impl Session {
         output: Slot,
         events: &[ParamEvent],
         at: Transport,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let Self {
             ring,
             instances,
@@ -311,7 +317,7 @@ impl Session {
             .map_err(|error| error.to_string())?;
         ring.write_block(output, played)
             .map_err(|error| error.to_string())?;
-        Ok(())
+        Ok(host.wants_restart())
     }
 
     fn save(&mut self, instance: InstanceId) -> Result<(), String> {

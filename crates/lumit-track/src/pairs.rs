@@ -108,14 +108,11 @@ pub struct PairGeometry {
     pub homography: Mat3,
     /// Track ids agreeing with [`Self::fundamental`], ascending.
     pub inliers: Vec<u32>,
-    pub correspondences: usize,
     pub inlier_ratio: f64,
     /// Median displacement left over once the homography's rotation and zoom
     /// are taken out, in source pixels. This is the number that says whether
     /// the pair has any depth information in it.
     pub parallax: f64,
-    pub gric_fundamental: f64,
-    pub gric_homography: f64,
     pub verdict: PairVerdict,
 }
 
@@ -247,11 +244,8 @@ pub fn estimate_pair(
         fundamental,
         homography,
         inliers,
-        correspondences: normalised.len(),
         inlier_ratio,
         parallax,
-        gric_fundamental,
-        gric_homography,
         verdict,
     })
 }
@@ -370,11 +364,8 @@ pub fn select_keyframes(set: &TrackSet, settings: &GeometrySettings) -> Vec<Pair
         }
         match chosen.or(fallback) {
             Some(g) => {
-                let next = g.to;
+                anchor = g.to;
                 out.push(g);
-                // `next > anchor` always, because `to` starts at `anchor + 1`;
-                // the guard is here so a future change cannot loop forever.
-                anchor = if next > anchor { next } else { anchor + 1 };
             }
             None => anchor += 1,
         }
@@ -446,15 +437,9 @@ where
                 sample.push(*c);
             }
         }
-        if sample.len() < budget.sample {
-            continue;
-        }
         minimal(&sample, scratch);
-        for k in 0..scratch.len() {
-            let Some(model) = scratch.get(k).copied() else {
-                continue;
-            };
-            let candidate = score(&model, pts, budget.thr, &residual);
+        for model in scratch.iter() {
+            let candidate = score(model, pts, budget.thr, &residual);
             if candidate.inliers.len() <= best.as_ref().map_or(0, |b| b.inliers.len()) {
                 continue;
             }

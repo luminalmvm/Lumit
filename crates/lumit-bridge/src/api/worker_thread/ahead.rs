@@ -6,8 +6,11 @@ pub(super) fn read_sims_ahead(state: &mut WorkerState) {
         state.ahead_done = true;
         return;
     }
-    let room = if state.seen_disk_location.1.is_some() {
-        let cap = state.applied_disk_budget.min(state.applied_disk_room);
+    let room = if state.disk_sent.location.1.is_some() {
+        let Some(room) = state.disk_sent.room else {
+            return;
+        };
+        let cap = state.disk_sent.budget.min(room);
         cap.saturating_sub(state.disk.stats().0)
     } else {
         0

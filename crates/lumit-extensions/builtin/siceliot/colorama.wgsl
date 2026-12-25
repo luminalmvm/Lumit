@@ -124,7 +124,7 @@ fn cr_rgb(hsl: vec3<f32>) -> vec3<f32> {
     let k = vec3<f32>(0.0, 2.0 / 3.0, 1.0 / 3.0);
     let rgb = clamp(abs(fract(hsl.x + k) * 6.0 - 3.0) - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
     let ch = (1.0 - abs(2.0 * hsl.z - 1.0)) * hsl.y;
-    return hsl.z + ch * (rgb.zyx - 0.5);
+    return hsl.z + ch * (rgb - 0.5);
 }
 
 // One pixel's phase, 0 to 1, from the channel `channel` names; `c` is display

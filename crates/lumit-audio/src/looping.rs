@@ -58,18 +58,8 @@ impl ClockHandle {
     }
 
     #[must_use]
-    pub fn playhead_frames(&self) -> usize {
-        self.shared.mix_position()
-    }
-
-    #[must_use]
     pub fn device_rate(&self) -> u32 {
         self.device_rate
-    }
-
-    #[must_use]
-    pub fn output_latency_seconds(&self) -> f64 {
-        f64::from(self.shared.latency_frames()) / f64::from(self.device_rate.max(1))
     }
 
     #[must_use]

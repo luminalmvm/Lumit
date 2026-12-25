@@ -339,17 +339,9 @@ impl GpuContext {
     pub(super) fn hold_vram(&self, more: lumit_budget::Reservation) {
         let mut charge = self.frame_charge.borrow_mut();
         match charge.as_mut() {
-            // A same-tier fold always succeeds; the branch exists because
-            // `absorb` hands the reservation back rather than dropping it on a
-            // mismatch, and dropping it here would release memory that is very
-            // much still held.
+            // A same-tier fold always succeeds, and both are Vram.
             Some(held) => {
-                if let Err(unabsorbed) = held.absorb(more) {
-                    drop(charge);
-                    // Cannot happen — both are Vram — but if it ever did,
-                    // keeping it is the safe direction.
-                    *self.frame_charge.borrow_mut() = Some(unabsorbed);
-                }
+                let _ = held.absorb(more);
             }
             None => *charge = Some(more),
         }

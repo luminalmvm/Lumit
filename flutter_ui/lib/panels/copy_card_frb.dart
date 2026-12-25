@@ -892,6 +892,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
             EffectPointRowFrb(
               key: ValueKey<String>('copy-row-${draw.id}-${x.id}-pair'),
               controlRow: _controlRow(x.id),
+              isPoint: true,
               ownerLayerId: _first.layer.internallayerId,
               effectId: draw.id,
               xParam: x,

@@ -174,6 +174,18 @@ void main() {
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;
 
+    test('a drag back to where it began moves nothing, target near or not', () {
+      ({int delta, SnapTarget? caught}) after(double frames) => snappedDelta(
+            rawFrames: frames,
+            perFrame: perFrame,
+            sources: const [40, 80],
+            targets: const [SnapTarget(41, SnapKind.marker)],
+            magnet: true,
+          );
+      expect(after(0), (delta: 0, caught: null));
+      expect(after(0.2).delta, 1);
+    });
+
     test('the nearest target wins when several are in reach', () {
       final r = snapFrame(
         frame: 12.4,

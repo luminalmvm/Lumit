@@ -83,14 +83,6 @@ class CaptionTrack {
   }
 
   bool raised(int i) => cues[i].offsetX != 0 || cues[i].offsetY != 0;
-
-  /// Where caption [i] is by its place in the layer's own list.
-  int? placeOf(int index) {
-    for (var i = 0; i < cues.length; i++) {
-      if (cues[i].index == index) return i;
-    }
-    return null;
-  }
 }
 
 /// Every caption layer in the fronted comp, read when its layer changes and

@@ -54,7 +54,6 @@ pub const BROKEN_SIGNAL: EffectPreset = EffectPreset {
         ("time_on", Bool(true)),
         ("time_mode", Choice(BURSTS)),
         ("burst_chance", Float(20.0)),
-        ("burst_length", Float(3.0)),
         ("burst_rest", Float(10.0)),
         ("warp_on", Bool(true)),
         ("warp_distance", Float(60.0)),

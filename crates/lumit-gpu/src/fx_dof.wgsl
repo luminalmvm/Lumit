@@ -293,6 +293,10 @@ fn line(v: f32, coc2: f32) -> vec2<f32> {
     return vec2<f32>(low, max(low, high)) / p.aspect_x;
 }
 
+fn touched(radius: f32) -> i32 {
+    return max(i32(ceil(radius - 0.5)), 0);
+}
+
 // Which line across the aperture stands for a row, and its share of the row. A
 // row is one line across its middle, or two where the edge may lie flat, within
 // as much of the row as the aperture reaches.
@@ -357,7 +361,7 @@ fn look(xy: vec2<i32>, size: vec2<i32>) -> Pixel {
         // In focus: the aperture is inside the pixel, so it keeps itself —
         // no gather, no composite, no Mix. Also the only way a sharp pixel
         // stays bit-exact under a weighted gather.
-        px = Pixel(textureLoad(orig, xy, 0), d, coc, coc > 0.0);
+        px = Pixel(textureLoad(orig, xy, 0), d, coc, coc > 0.5);
         if (!px.live) {
             textureStore(dst, xy, zebra(xy, px.own, coc));
         }
@@ -401,7 +405,7 @@ fn dof_taps(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn by_taps(xy: vec2<i32>, px: Pixel, size: vec2<i32>) -> Sums {
     let coc = px.coc;
     let coc2 = coc * coc;
-    let ri = i32(ceil(coc));
+    let ri = touched(coc);
     let star = p.roundness < 0.0;
     var sums = Sums(NONE, NONE, 0.0);
     for (var dy = -ri; dy <= ri; dy++) {
@@ -506,7 +510,7 @@ fn dof(
     workgroupBarrier();
     let px = look(xy, size);
     if (px.live) {
-        atomicMax(&reach, u32(ceil(px.coc)));
+        atomicMax(&reach, u32(touched(px.coc)));
     }
     workgroupBarrier();
     if (li == 0u) {
@@ -519,7 +523,8 @@ fn dof(
 
     let coc = px.coc;
     let coc2 = coc * coc;
-    let ri = i32(ceil(coc));
+    let above = touched(p.reach_up * coc);
+    let below = touched(p.reach_down * coc);
     let moments = select(1, 3, RIM);
     let layers = moments * select(1, 2, TONAL);
     let half_runs = (r + HALF + 4) / 4;
@@ -592,8 +597,8 @@ fn dof(
         }
         workgroupBarrier();
         if (px.live) {
-            let last = min(rows, xy.y + ri + 1 - top - first);
-            for (var j = max(0, xy.y - ri - top - first); j < last; j++) {
+            let last = min(rows, xy.y + below + 1 - top - first);
+            for (var j = max(0, xy.y - above - top - first); j < last; j++) {
                 let sy = top + first + j;
                 let dy = f32(sy - xy.y);
                 let at = j * row_len + side;

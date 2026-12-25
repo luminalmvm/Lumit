@@ -271,6 +271,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                     width: w,
                     height: h,
                     captions: widget.page.captions,
+                    titleSize:
+                        widget.page.layout == PortfolioLayout.column ? 22 : 15,
                     chosen: false,
                     editable: false,
                     onPress: () {},

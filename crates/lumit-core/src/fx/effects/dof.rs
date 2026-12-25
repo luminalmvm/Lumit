@@ -137,7 +137,7 @@ pub const DOF_ENABLED_WHEN: &[EnabledWhen] = &[
     // every effect uses, instead of a private list of its own.
     matte = (
         "depth",
-        "a depth pass, not a strength: its luma is how far away each pixel is, \
+        "is a depth pass, not a strength: its luma is how far away each pixel is, \
          and the blur widens with the distance from the focus depth — so a \
          mid-grey matte can be perfectly sharp",
     ),

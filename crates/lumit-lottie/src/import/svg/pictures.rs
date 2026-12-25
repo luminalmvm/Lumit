@@ -1,5 +1,5 @@
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use lumit_core::anim::Property;
@@ -14,22 +14,35 @@ use super::{Sx, LIMITS};
 use crate::import::assets::unique;
 use crate::LottieError;
 
-pub(super) fn pictures(beside: PathBuf) -> usvg::ImageHrefResolver<'static> {
+pub(super) fn pictures(beside: PathBuf, lost: Arc<AtomicBool>) -> usvg::ImageHrefResolver<'static> {
     let spent = AtomicU64::new(0);
+    let linked = move |href: &str| {
+        let linked = Path::new(href);
+        let inside = linked
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+        if !inside {
+            return None;
+        }
+        let left = LIMITS.bytes.saturating_sub(spent.load(Ordering::Relaxed));
+        let data = lumit_ingress::read_capped(&beside.join(linked), left).ok()?;
+        spent.fetch_add(data.len() as u64, Ordering::Relaxed);
+        raster(Arc::new(data))
+    };
+    let told = Arc::clone(&lost);
+    let tell = |found: Option<usvg::ImageKind>, lost: &AtomicBool| {
+        lost.fetch_or(found.is_none(), Ordering::Relaxed);
+        found
+    };
     usvg::ImageHrefResolver {
-        resolve_data: Box::new(|_: &str, data: Arc<Vec<u8>>, _: &usvg::Options| raster(data)),
+        resolve_data: Box::new(move |_: &str, data: Arc<Vec<u8>>, _: &usvg::Options| {
+            tell(raster(data), &lost)
+        }),
         resolve_string: Box::new(move |href: &str, _: &usvg::Options| {
-            let linked = Path::new(href);
-            let inside = linked
-                .components()
-                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-            if !inside {
-                return None;
-            }
-            let left = LIMITS.bytes.saturating_sub(spent.load(Ordering::Relaxed));
-            let data = lumit_ingress::read_capped(&beside.join(linked), left).ok()?;
-            spent.fetch_add(data.len() as u64, Ordering::Relaxed);
-            raster(Arc::new(data))
+            tell(
+                linked(&lumit_ingress::unescape(href)).or_else(|| linked(href)),
+                &told,
+            )
         }),
     }
 }

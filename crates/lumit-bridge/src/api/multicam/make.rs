@@ -713,9 +713,6 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
             }
         }
         rows[r].clips.push(clip);
-        if rows[r].size.is_none() {
-            rows[r].size = size;
-        }
     }
     // Picture rows above sound rows, each kind in the order its first file
     // was given.

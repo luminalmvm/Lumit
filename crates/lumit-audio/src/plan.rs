@@ -435,6 +435,9 @@ impl MixPlan {
         }
         let rate_f = f64::from(rate);
         let step_s = (end_s - start_s) / buckets as f64;
+        let paths: Vec<_> = (0..buckets)
+            .map(|b| self.gains_out(((start_s + step_s * (b as f64 + 0.5)) * rate_f) as usize))
+            .collect();
         let mut sums = vec![(0.0f32, 0.0f32, 0.0f64); buckets];
         for clip in self.clips.iter().filter(|c| !c.silent) {
             let c0 = clip.start_frame as f64 / rate_f;
@@ -461,7 +464,10 @@ impl MixPlan {
                     .envelope
                     .as_ref()
                     .map_or(clip.gain, |e| e.gain_at(at + count / 2));
-                let path = self.path_gain(clip.node, (a * rate_f) as usize + count / 2);
+                let path = match clip.node {
+                    NONE => [1.0; 2],
+                    n => paths[b].get(usize::from(n)).copied().unwrap_or_default(),
+                };
                 let g = [own[0] * path[0], own[1] * path[1]];
                 let (lo, hi, rms) = match &pyramid {
                     Some(pyramid) => {
@@ -510,28 +516,35 @@ impl MixPlan {
         out
     }
 
-    /// The faders a node's sound passes on its way out to the master, at
-    /// timeline frame `frame`, multiplied together; the master's own is not
-    /// in it. Sends are not followed, and a strip that is off gives nought.
-    fn path_gain(&self, node: u16, frame: usize) -> [f32; 2] {
-        let mut g = [1.0f32, 1.0];
-        let mut at = node;
-        // At most one step per node: edges only run upward.
-        for _ in 0..=self.nodes.len() {
-            if at == NONE {
-                return g;
-            }
-            let Some(n) = self.nodes.get(usize::from(at)) else {
-                return g;
+    /// The gain from each node's input to the master at timeline frame
+    /// `frame`, through its fader, output and sends. The master's own fader is
+    /// not in it.
+    fn gains_out(&self, frame: usize) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.0f32; 2]; self.nodes.len().min(MAX_NODES)];
+        for n in (0..out.len()).rev() {
+            let node = &self.nodes[n];
+            let fader = node.fader.at(frame);
+            let mut sum = if node.out_on && node.out.is_none() {
+                fader
+            } else {
+                [0.0; 2]
             };
-            if !n.out_on {
-                return [0.0, 0.0];
+            let mut add = |to: u16, gain: [f32; 2]| {
+                if let Some(g) = out.get(usize::from(to)).filter(|_| usize::from(to) > n) {
+                    sum = [sum[0] + gain[0] * g[0], sum[1] + gain[1] * g[1]];
+                }
+            };
+            if let Some(to) = node.out.filter(|_| node.out_on) {
+                add(to, fader);
             }
-            let f = n.fader.at(frame);
-            g = [g[0] * f[0], g[1] * f[1]];
-            at = n.out.unwrap_or(NONE);
+            for send in node.sends.iter().filter(|s| s.on) {
+                let level = send.level.at(frame);
+                let from = if send.pre { [1.0; 2] } else { fader };
+                add(send.to, [level[0] * from[0], level[1] * from[1]]);
+            }
+            out[n] = sum;
         }
-        g
+        out
     }
 
     /// The `(left, right)` of output frame `i` through the whole desk: every

@@ -407,8 +407,8 @@ Widget dialogGroup(
                   )
                 : null,
             padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
-            child: IgnorePointer(
-              ignoring: dimmed,
+            child: Inert(
+              inert: dimmed,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
@@ -545,8 +545,8 @@ Widget dialogFold(
           child: Padding(
             padding:
                 const EdgeInsets.fromLTRB(dialogPadding, 0, dialogPadding, 8),
-            child: IgnorePointer(
-              ignoring: dimmed,
+            child: Inert(
+              inert: dimmed,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,

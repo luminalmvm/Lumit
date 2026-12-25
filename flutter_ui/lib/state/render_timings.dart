@@ -151,23 +151,6 @@ class RenderStageMs {
   const RenderStageMs(this.kind, this.ms);
 }
 
-/// The stage that would explain the total to someone reading the column: the
-/// costliest stage, but only when it is not compositing (whose time the layer
-/// rows already itemise) and only when it genuinely dominates — owning more of
-/// the frame than every other stage combined. Null otherwise, and the header
-/// shows the plain total it always showed.
-RenderStageKind? dominantUnownedStage(List<RenderStageMs> stages) {
-  if (stages.isEmpty) return null;
-  var total = 0.0;
-  RenderStageMs? top;
-  for (final s in stages) {
-    total += s.ms;
-    if (top == null || s.ms > top.ms) top = s;
-  }
-  if (top == null || top.kind == RenderStageKind.composite) return null;
-  return top.ms > total - top.ms ? top.kind : null;
-}
-
 /// A measured cost as the indicators write it: milliseconds to one decimal
 /// place while that is readable, whole milliseconds once the number is large,
 /// and seconds past a thousand — so a column of them stays the same width and

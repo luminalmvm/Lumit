@@ -602,20 +602,19 @@ pub mod puppet {
             return Err("the bench's pins did not take hold of the mesh".into());
         }
 
-        let mut rgba = vec![200u8; (w as usize) * (h as usize) * 4];
+        let rgba = vec![200u8; (w as usize) * (h as usize) * 4];
         let mut warp_ms = f64::INFINITY;
         for _ in 0..REPEATS {
             let t = Instant::now();
             for _ in 0..RUNS {
-                apply_puppet(
-                    &mut rgba,
-                    w,
-                    h,
-                    f64::from(w),
-                    f64::from(h),
+                std::hint::black_box(apply_puppet(
+                    &rgba,
+                    (w, h),
+                    (f64::from(w), f64::from(h)),
+                    [0; 2],
                     &mesh,
                     &solution,
-                );
+                ));
             }
             warp_ms = warp_ms.min(elapsed_ms(t) / f64::from(RUNS));
         }

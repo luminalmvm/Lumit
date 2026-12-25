@@ -75,15 +75,6 @@ impl Limiter {
         self.upsampler = from.upsampler.clone();
     }
 
-    pub fn reset(&mut self) {
-        self.delay.fill(0.0);
-        self.pos = 0;
-        self.head = 0;
-        self.len = 0;
-        self.gain = 1.0;
-        self.upsampler.clear();
-    }
-
     /// Limit `frames` (interleaved stereo) in place to `ceiling`, a linear
     /// true peak. What comes out is [`Self::latency`] frames late. Answers the
     /// smallest gain used.

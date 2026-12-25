@@ -58,14 +58,31 @@ pub(crate) fn kept<T>(shelf: &Shelf<T>, bytes: usize, key: u128, make: impl FnOn
 where
     Kept<T>: ByteSized,
 {
+    match try_kept(shelf, bytes, key, || {
+        Ok::<T, std::convert::Infallible>(make())
+    }) {
+        Ok(made) => made,
+        Err(never) => match never {},
+    }
+}
+
+pub(crate) fn try_kept<T, E>(
+    shelf: &Shelf<T>,
+    bytes: usize,
+    key: u128,
+    make: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E>
+where
+    Kept<T>: ByteSized,
+{
     let found = shelf.lock().ok().and_then(|mut slot| {
         let lru = slot.get_or_insert_with(|| empty(bytes));
         lru.get(&key).map(|k| Arc::clone(&k.0))
     });
     if let Some(found) = found {
-        return found;
+        return Ok(found);
     }
-    let made = Arc::new(make());
+    let made = Arc::new(make()?);
     let gone = shelf.lock().ok().map(|mut slot| {
         let lru = slot.get_or_insert_with(|| empty(bytes));
         if lru
@@ -78,7 +95,7 @@ where
         lru.take_evicted()
     });
     drop(gone);
-    made
+    Ok(made)
 }
 
 fn empty<T>(bytes: usize) -> ByteLru<u128, Kept<T>>
@@ -107,6 +124,8 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
     set(&RASTERS, RASTER_BYTES, ledger);
     use crate::gpufx::type_fill::{WORDS, WORD_BYTES};
     set(&WORDS, WORD_BYTES, ledger);
+    use crate::gpufx::{SAMPLED, SAMPLED_BYTES};
+    set(&SAMPLED, SAMPLED_BYTES, ledger);
 }
 
 /// One letter, or one run of a shape's art at one of its copies.

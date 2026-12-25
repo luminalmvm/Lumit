@@ -302,8 +302,8 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
             {double scale = 1, int decimals = 2}) =>
         !on && widget.hideIdle
             ? const SizedBox.shrink()
-            : IgnorePointer(
-                ignoring: !on,
+            : Inert(
+                inert: !on,
                 child: Opacity(
                   opacity: on ? 1 : 0.5,
                   child: keyFieldRow(

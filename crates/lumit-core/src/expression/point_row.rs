@@ -50,7 +50,41 @@ fn effect_row<'l>(
     Some((vec![float(param)?], 0))
 }
 
-pub(super) fn rows_of<'l>(
+pub(super) fn point_of<'c>(
+    context: &'c super::ExpressionContext,
+    slot: &super::Slot,
+    keys: Option<&[crate::anim::Keyframe]>,
+) -> Option<(&'c crate::model::Layer, Vec<&'c crate::anim::Property>)> {
+    if slot.values().len() < 2 || slot.seed == 0 {
+        return None;
+    }
+    let comp = context.document.comp(context.comp?)?;
+    let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+    Some((layer, rows_of(comp, layer, slot, keys)?))
+}
+
+pub(super) fn one_point(
+    context: &super::ExpressionContext,
+    from: (*const crate::anim::Property, &super::Slot),
+    to: (*const crate::anim::Property, &super::Slot),
+) -> bool {
+    let (a, b) = (from.1.values(), to.1.values());
+    if a.len() != b.len() || a.iter().zip(b).any(|(a, b)| a.to_bits() != b.to_bits()) {
+        return false;
+    }
+    let points = [from.1, to.1].map(|slot| point_of(context, slot, None));
+    let [Some((_, a)), Some((_, b))] = &points else {
+        return points.iter().all(Option::is_none);
+    };
+    let sits = |(property, slot): (*const crate::anim::Property, &super::Slot)| {
+        let row = a.get(usize::from(slot.axis));
+        row.is_some_and(|row| std::ptr::eq(*row, property))
+    };
+    let same = a.len() == b.len() && a.iter().zip(b).all(|(a, b)| std::ptr::eq(*a, *b));
+    same && sits(from) && sits(to)
+}
+
+fn rows_of<'l>(
     comp: &'l crate::model::Composition,
     layer: &'l crate::model::Layer,
     slot: &super::Slot,

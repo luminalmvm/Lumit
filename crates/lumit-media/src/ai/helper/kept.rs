@@ -1,6 +1,7 @@
 use std::sync::TryLockError;
 
 use super::*;
+use crate::ai::paths::objects_held;
 
 struct Server {
     child: Child,
@@ -8,6 +9,7 @@ struct Server {
     input: ChildStdin,
     output: Option<ChildStdout>,
     used: Instant,
+    file: OsString,
 }
 
 const KEPT: usize = 2;
@@ -23,6 +25,7 @@ pub(super) fn ask_kept<T: Send + 'static>(
     exe: &Path,
     args: &[&OsStr],
     deadline: Duration,
+    wait: bool,
     read: fn(&mut dyn Read) -> Option<T>,
 ) -> Result<T, MediaError> {
     let Some(request) = request(args) else {
@@ -35,9 +38,18 @@ pub(super) fn ask_kept<T: Send + 'static>(
         Err(TryLockError::Poisoned(slot)) => Some(slot.into_inner()),
         Err(TryLockError::WouldBlock) => None,
     };
+    let file = args.get(1).copied().unwrap_or_default();
+    let holding = |wanted: Option<&OsStr>| {
+        let mut slots = SERVERS.iter().filter_map(free);
+        slots.find(|slot| slot.as_ref().map(|kept| kept.file.as_os_str()) == wanted)
+    };
     let mut slot = loop {
-        if let Some(slot) = SERVERS.iter().find_map(free) {
+        let found = holding(Some(file)).or_else(|| holding(None));
+        if let Some(slot) = found.or_else(|| SERVERS.iter().find_map(free)) {
             break slot;
+        }
+        if !wait {
+            return ask(exe, args, left(), read);
         }
         if left().is_zero() {
             return Err(bad("the file took too long to read"));
@@ -51,6 +63,7 @@ pub(super) fn ask_kept<T: Send + 'static>(
         let Some(server) = slot.as_mut() else {
             break;
         };
+        server.file = file.to_owned();
         let sent = server
             .input
             .write_all(&request)
@@ -142,6 +155,7 @@ fn start(exe: &Path) -> Option<Server> {
         input,
         output: Some(output),
         used: Instant::now(),
+        file: OsString::new(),
     })
 }
 
@@ -219,6 +233,14 @@ fn watch_idle() {
     });
 }
 
+type Answer = (Vec<u8>, Option<Vec<u8>>);
+
+fn listing(value: &impl serde::Serialize) -> Result<Answer, MediaError> {
+    let mut answer = Vec::new();
+    list(&mut answer, value)?;
+    Ok((answer, None))
+}
+
 pub(super) fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaError> {
     let mut held = None;
     while let Some(args) = requested(input) {
@@ -245,6 +267,17 @@ pub(super) fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<()
                         let head = sides.iter().flat_map(|side| side.to_le_bytes());
                         (head.collect(), None)
                     })
+                }
+                _ => Err(bad("the helper was not asked for anything it does")),
+            },
+            (Some("ai-tree"), Some(path)) if text(2) == Some("shapes") => {
+                describe_shapes(&mut held, Path::new(path)).and_then(|doc| listing(&doc))
+            }
+            (Some("ai-paths"), Some(path)) => match (number(2), part(text(4))?) {
+                (Some(index), Some(OBJECTS)) => {
+                    let artboard = number(3).unwrap_or(0);
+                    objects_held(&mut held, Path::new(path), artboard, index)
+                        .and_then(|paths| listing(&paths))
                 }
                 _ => Err(bad("the helper was not asked for anything it does")),
             },
@@ -279,9 +312,11 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::{request, said_back, serve_kept};
-    use crate::ai::helper::{read_box, read_frame};
+    use crate::ai::helper::{read_box, read_document, read_frame, read_list};
     use crate::ai::tests::with_sublayers;
-    use crate::ai::{piece, piece_box_here, read_layer_here};
+    use crate::ai::{
+        open_sublayers_here, piece, piece_box_here, read_layer_here, read_paths_here, OBJECTS,
+    };
     use std::ffi::OsStr;
     use std::io::Cursor;
 
@@ -349,6 +384,20 @@ mod tests {
                 .unwrap(),
             );
         }
+        input.extend(request(&[OsStr::new("ai-tree"), at, OsStr::new("shapes")]).unwrap());
+        let objects = OBJECTS.to_string();
+        for layer in ["1", "0", "1"] {
+            input.extend(
+                request(&[
+                    OsStr::new("ai-paths"),
+                    at,
+                    OsStr::new(layer),
+                    OsStr::new("0"),
+                    OsStr::new(&objects),
+                ])
+                .unwrap(),
+            );
+        }
 
         let mut out = Vec::new();
         serve_kept(&mut Cursor::new(input), &mut out).unwrap();
@@ -376,6 +425,23 @@ mod tests {
         for _ in 0..2 {
             let again = said_back(&mut answers, read_frame).unwrap().unwrap();
             assert_eq!(again.rgba, hat.rgba);
+        }
+        let listed = said_back(&mut answers, read_document).unwrap().unwrap();
+        let mut own = open_sublayers_here(&path, true).unwrap();
+        for layer in &mut own.artboards[0].layers {
+            layer.pieces.clear();
+        }
+        assert_eq!(listed, own, "the same layers with no pieces");
+        for layer in [1, 0, 1] {
+            let paths = said_back(&mut answers, read_list).unwrap().unwrap();
+            let own = read_paths_here(&path, 0, Some(layer), Some(OBJECTS)).unwrap();
+            assert_eq!(paths, own);
+            let owners: Vec<Option<u32>> = paths.iter().map(|p| p.owner).collect();
+            if layer == 1 {
+                assert_eq!(owners, [None, Some(0), Some(1)]);
+            } else {
+                assert_eq!(owners, [None]);
+            }
         }
         assert!(
             said_back(&mut answers, read_frame).is_none(),

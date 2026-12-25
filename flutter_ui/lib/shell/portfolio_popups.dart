@@ -12,7 +12,7 @@ import '../state/portfolio.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
-import 'portfolio_in_place.dart' show portfolioLinkLabel;
+import 'portfolio_in_place.dart' show portfolioFit, portfolioLinkLabel;
 import 'pro_window.dart' show writtenDay;
 import 'review_send.dart' show reviewErrorText;
 
@@ -383,15 +383,8 @@ class _PortfolioCardState extends State<PortfolioCard> {
       (_about, portfolioPieceAbout, true),
       (_credits, portfolioCredits, true),
     ]) {
-      c.addListener(() {
-        var fixed = portfolioText(c.text, most, newlines: lines);
-        if (c == _credits) fixed = fixed.split('\n').take(6).join('\n');
-        if (fixed != c.text) {
-          c.value = TextEditingValue(
-              text: fixed,
-              selection: TextSelection.collapsed(offset: fixed.length));
-        }
-      });
+      c.addListener(() => portfolioFit(c, most,
+          newlines: lines, lines: c == _credits ? 6 : null));
     }
   }
 

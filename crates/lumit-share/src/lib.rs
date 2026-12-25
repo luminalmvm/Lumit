@@ -29,6 +29,7 @@ pub mod guest;
 pub mod host;
 pub mod invite;
 pub mod kept;
+mod link;
 mod local;
 pub mod online;
 mod reach;
@@ -306,6 +307,7 @@ pub enum Event {
     /// there is. Said at the start of a run of them and not again until
     /// they have stopped for a moment, so a drag says it once.
     LookOnly,
+    Dropped(Vec<Dropped>),
     /// For a copy of a project kept online: another version of Lumit keeps
     /// the project, so this machine is away from it and goes on asking. Said
     /// when it is found so and again if how it stands changes. It joins by

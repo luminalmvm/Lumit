@@ -281,7 +281,12 @@ impl HeadlessRenderer {
         let Some(&(key, bgra)) = self
             .frame_textures
             .keys()
-            .find(|(key, _)| !parked(*key) && !self.demotions.iter().any(|d| d.key == *key))
+            .filter(|(key, _)| !parked(*key) && !self.demotions.iter().any(|d| d.key == *key))
+            .find(|k| {
+                self.frame_textures
+                    .peek(k)
+                    .is_some_and(|f| !f.from_lower_tier)
+            })
         else {
             return false;
         };

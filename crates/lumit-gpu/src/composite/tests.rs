@@ -717,13 +717,14 @@ fn streaming_accumulation_is_the_weighted_sum() {
     let colour = ctx.colour();
     let compositor = ctx.compositor();
 
-    // Four genuinely different frames, so an accumulation that lost or
-    // reordered one would show.
+    // Five genuinely different frames, one more than a pass adds, so an
+    // accumulation that lost or reordered one would show.
     let frames: Vec<wgpu::Texture> = [
         [255, 0, 0, 255],
         [0, 255, 0, 200],
         [0, 0, 255, 120],
         [255, 255, 0, 90],
+        [10, 200, 90, 255],
     ]
     .into_iter()
     .map(|rgba| solid_linear(&ctx, colour, rgba, 8, 8))

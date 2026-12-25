@@ -8,6 +8,7 @@ use crate::ops::{apply, Op, OpError};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// One part of the document an edit touched: the entity, and a path inside it
@@ -107,20 +108,17 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
 }
 
 /// Diff two lists of entities by id. Added and removed entries are keyed
-/// whole, changed ones go to `changed`, and a different order among the ones
-/// in both is keyed on `order`.
-fn diff_list<T: PartialEq>(
+/// whole, the ones in both go to `kept`, changed or not, and a different
+/// order among those is keyed on `order`.
+fn diff_list<T>(
     a: &[T],
     b: &[T],
     id: impl Fn(&T) -> Uuid,
     order: (Uuid, &str),
     keys: &mut BTreeSet<Key>,
     whole: impl Fn(&T, &mut BTreeSet<Key>),
-    changed: impl Fn(&T, &T, &mut BTreeSet<Key>),
+    kept: impl Fn(&T, &T, &mut BTreeSet<Key>),
 ) {
-    if a == b {
-        return;
-    }
     let old: HashMap<Uuid, &T> = a.iter().map(|t| (id(t), t)).collect();
     let new: HashMap<Uuid, &T> = b.iter().map(|t| (id(t), t)).collect();
     for t in a.iter().filter(|t| !new.contains_key(&id(t))) {
@@ -129,8 +127,7 @@ fn diff_list<T: PartialEq>(
     for t in b {
         match old.get(&id(t)) {
             None => whole(t, keys),
-            Some(was) if *was != t => changed(was, t, keys),
-            Some(_) => {}
+            Some(was) => kept(was, t, keys),
         }
     }
     let kept_before = a.iter().map(&id).filter(|i| new.contains_key(i));
@@ -151,7 +148,9 @@ fn whole_item(item: &ProjectItem, keys: &mut BTreeSet<Key>) {
 
 fn item_keys(a: &ProjectItem, b: &ProjectItem, keys: &mut BTreeSet<Key>) {
     match (a, b) {
+        (ProjectItem::Composition(a), ProjectItem::Composition(b)) if Arc::ptr_eq(a, b) => {}
         (ProjectItem::Composition(a), ProjectItem::Composition(b)) => comp_keys(a, b, keys),
+        _ if a == b => {}
         _ => value_keys(a.id(), a, b, keys),
     }
 }
@@ -167,7 +166,11 @@ fn comp_keys(a: &Composition, b: &Composition, keys: &mut BTreeSet<Key>) {
         |l, keys| {
             keys.insert((l.id, String::new()));
         },
-        |x, y, keys| value_keys(x.id, x, y, keys),
+        |x, y, keys| {
+            if x != y {
+                value_keys(x.id, x, y, keys);
+            }
+        },
     );
     macro_rules! fields {
         ($($field:ident),+) => {$(
@@ -205,7 +208,7 @@ fn comp_keys(a: &Composition, b: &Composition, keys: &mut BTreeSet<Key>) {
         extra
     );
     // A field added to the composition since this list was written.
-    if found.is_empty() {
+    if found.is_empty() && a != b {
         found.insert((a.id, String::new()));
     }
     keys.extend(found);

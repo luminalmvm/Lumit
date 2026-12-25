@@ -812,7 +812,8 @@ mixin _GradeModel on State<GradePanelFrb> {
     return _scopeOn(shot) != null
         ? kind == GradeNodeKind.serial
         : _engine.canAdd(kind, shot) &&
-            (kind != GradeNodeKind.outside || _node?.name == correctionName);
+            (kind != GradeNodeKind.outside ||
+                (_shared == null && _node?.name == correctionName));
   }
 
   void _reveal({bool whole = false}) {
@@ -856,7 +857,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,
-          {bool ticked = false, bool enabled = true, String? action}) =>
+          {bool? ticked, bool enabled = true, String? action}) =>
       MenuRow(
         key: ValueKey<String>(key),
         enabled: enabled,
@@ -882,11 +883,11 @@ mixin _GradeModel on State<GradePanelFrb> {
           _row('grade-row-reset', l10n.reset, close,
               () => _within(aside, () => _reset(rows))),
       ],
-      if (menu != null) paramCopyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramKeyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramLastRows(context, menu, close, tickColumn: true),
+      if (menu != null) paramCopyRows(context, menu, close),
+      if (menu != null) paramKeyRows(context, menu, close),
+      if (menu != null) paramLastRows(context, menu, close),
       if (menu != null)
-        paramControlRows(context, menu, close, tickColumn: true),
+        paramControlRows(context, menu, close),
       // The node's and the grade's rows are the current node's, whatever
       // the row was aimed at.
       ..._within(null, () => _groundGroups(close)),
@@ -1027,7 +1028,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),

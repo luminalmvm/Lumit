@@ -121,6 +121,7 @@ class PreviewProgressTracker extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _outstanding = false;
+    _frame = null;
     _fraction = 1.0;
     if (_visible) {
       _visible = false;

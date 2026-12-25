@@ -1,11 +1,8 @@
-// Bombing: copies of a picture scattered over the layer, as LuxCore's Bombing
-// texture. The floor is cut into cells Spacing wide; each cell keeps one copy
-// as often as Density says, moved inside its cell by Jitter, scaled down at
-// random by up to Scale variation and, with Random rotation, turned at random.
-// A copy is the square Source size wide round Source centre in the Bullet
-// layer, drawn Bullet size wide. With no Bullet layer chosen a soft round
-// dot stands in. Copies overlap; one cell's copy lies over another's in an
-// order the seed sets.
+// Bombing: copies of a picture scattered over the layer. The floor is cut into
+// cells Spacing wide; each keeps one copy as often as Density says, moved by
+// Jitter, scaled down by up to Scale variation and turned at random. A copy is
+// the square Source size wide round Source centre in the Bullet layer, or a
+// soft round dot with none chosen. The seed sets which copy lies over which.
 
 struct Params {
     /// @slider(8, 2000) @default(160) @unit(px) Spacing
@@ -88,13 +85,50 @@ fn bb_bullet(f: vec2<f32>, turn: vec2<f32>, px: f32) -> vec4<f32> {
     return lumit_premult(vec4<f32>(p.dot_colour.rgb, p.dot_colour.a * a));
 }
 
-fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let px = lumit_px(uv);
-    let d = px - p.centre;
+fn sx_texel(uv: vec2<f32>) -> vec2<i32> {
+    let at = (uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster();
+    return vec2<i32>(floor(at * vec2<f32>(textureDimensions(dst))));
+}
+
+fn sx_ends() -> vec4<f32> {
+    let from_ = vec2<f32>(lumit.roi_offset);
+    return vec4<f32>(-from_, lumit_raster() - from_) / lumit_size().xyxy;
+}
+
+fn bb_spot(uv: vec2<f32>) -> vec2<f32> {
+    let d = lumit_px(uv) - p.centre;
     let a = -radians(p.rotation);
-    let q = vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
+    return vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) / max(p.spacing, 1.0);
+}
+
+fn bb_first() -> vec2<i32> {
+    let e = sx_ends();
+    let low = min(min(bb_spot(e.xy), bb_spot(e.zy)), min(bb_spot(e.xw), bb_spot(e.zw)));
+    return vec2<i32>(floor(low)) - 3;
+}
+
+// A cell's copy: where it is, how much smaller (-1 for a cell left empty) and
+// how far turned, all from the middle.
+fn bb_dealt(c: vec2<i32>) -> vec4<f32> {
+    let key = sx_key(c);
+    let salt = p.seed * 7u;
+    if (sx_salted(key, salt + 1u) * 100.0 >= p.density) {
+        return vec4<f32>(0.0, 0.0, -1.0, 0.0);
+    }
+    return vec4<f32>(sx_salted(key, salt + 2u), sx_salted(key, salt + 3u), sx_salted(key, salt + 4u), sx_salted(key, salt + 5u)) - 0.5;
+}
+
+fn cells(uv: vec2<f32>) -> vec4<f32> {
+    return bb_dealt(bb_first() + sx_texel(uv));
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
     let s = max(p.spacing, 1.0);
-    let base = vec2<i32>(floor(q / s));
+    let spot = bb_spot(uv);
+    let base = vec2<i32>(floor(spot));
+    let f_in = spot - floor(spot);
+    let first = bb_first();
+    let count = vec2<i32>(textureDimensions(pass_cells));
     let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
     // How many cells away a copy can still reach: a copy is at most Bullet
     // size wide, turned it reaches its diagonal.
@@ -107,25 +141,26 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     var third = vec4<f32>(0.0);
     var fourth = vec4<f32>(0.0);
     var orders = vec4<f32>(-1.0);
-    let salt = p.seed * 7u;
     for (var dy = -r; dy <= r; dy += 1) {
         for (var dx = -r; dx <= r; dx += 1) {
             let c = base + vec2<i32>(dx, dy);
-            let key = sx_key(c);
-            if (sx_salted(key, salt + 1u) * 100.0 >= p.density) {
+            let at = c - first;
+            var copy = vec4<f32>(0.0);
+            if (all(at >= vec2<i32>(0)) && all(at < count)) {
+                copy = textureLoad(pass_cells, at, 0);
+            } else {
+                copy = bb_dealt(c);
+            }
+            let to = (f_in - vec2<f32>(f32(dx), f32(dy)) - 0.5 - copy.xy * p.jitter / 100.0) * s;
+            if (copy.z < -0.75 || dot(to, to) > far * far) {
                 continue;
             }
-            let j = vec2<f32>(sx_salted(key, salt + 2u), sx_salted(key, salt + 3u)) - 0.5;
-            let to = q - (vec2<f32>(c) + 0.5 + j * p.jitter / 100.0) * s;
-            if (dot(to, to) > far * far) {
-                continue;
-            }
-            let scale = 1.0 - sx_salted(key, salt + 4u) * p.scale_variation / 100.0;
+            let scale = 1.0 - (copy.z + 0.5) * p.scale_variation / 100.0;
             let size = max(p.bullet_size * scale, 1e-3);
             var f = to / size;
             var turn = vec2<f32>(1.0, 0.0);
             if (p.random_rotation != 0u) {
-                let t = sx_salted(key, salt + 5u) * 6.2831853;
+                let t = (copy.w + 0.5) * 6.2831853;
                 turn = vec2<f32>(cos(t), sin(t));
                 f = vec2<f32>(f.x * turn.x - f.y * turn.y, f.x * turn.y + f.y * turn.x);
             }
@@ -136,7 +171,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             if (item.a <= 0.0) {
                 continue;
             }
-            let ord = sx_salted(key, salt + 6u);
+            let ord = sx_hash(c, p.seed * 7u + 6u);
             if (ord > orders.x) {
                 fourth = third;
                 third = second;

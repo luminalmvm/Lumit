@@ -686,9 +686,6 @@ class BridgeExportSpec {
   /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
   final int qualityDivisor;
 
-  /// Read frames already banked in the disk cache (nothing is ever written).
-  final bool diskCacheReadOnly;
-
   /// Run each layer's effect stack.
   final bool effects;
 
@@ -777,7 +774,6 @@ class BridgeExportSpec {
     required this.region,
     required this.metadata,
     required this.qualityDivisor,
-    required this.diskCacheReadOnly,
     required this.effects,
     required this.honourSolo,
     this.renderGuides = false,
@@ -831,7 +827,6 @@ class BridgeExportSpec {
       region.hashCode ^
       metadata.hashCode ^
       qualityDivisor.hashCode ^
-      diskCacheReadOnly.hashCode ^
       effects.hashCode ^
       honourSolo.hashCode ^
       renderGuides.hashCode ^
@@ -882,7 +877,6 @@ class BridgeExportSpec {
           region == other.region &&
           metadata == other.metadata &&
           qualityDivisor == other.qualityDivisor &&
-          diskCacheReadOnly == other.diskCacheReadOnly &&
           effects == other.effects &&
           honourSolo == other.honourSolo &&
           renderGuides == other.renderGuides &&

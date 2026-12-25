@@ -236,6 +236,14 @@ pub struct AudioReverbProcessor {
 }
 
 impl AudioReverbProcessor {
+    fn tail_of(values: &[(ParamId, f64)], rate: f64) -> u32 {
+        let room = held(value_of(values, AudioReverb::ROOM_SIZE, 50.0), 0.0, 100.0) / 100.0;
+        let pre = value_of(values, AudioReverb::PRE_DELAY, 20.0);
+        let pre = held(pre, 0.0, MAX_PRE_DELAY_MS) * 0.001 * rate;
+        let longest = (COMBS.last().copied().unwrap_or(1_617.0) + SPREAD) * rate / TUNED_AT;
+        tail_frames(feedback_of_room(room), longest, pre, rate)
+    }
+
     fn new(values: &[(ParamId, f64)], rate: f64) -> Self {
         let room = held(value_of(values, AudioReverb::ROOM_SIZE, 50.0), 0.0, 100.0) / 100.0;
         let pre = held(
@@ -243,13 +251,12 @@ impl AudioReverbProcessor {
             0.0,
             MAX_PRE_DELAY_MS,
         );
-        let longest = (COMBS.last().copied().unwrap_or(1_617.0) + SPREAD) * rate / TUNED_AT;
         // The whole of the Pre-delay row's travel, because a driver may sweep
         // it past what it opened at and a line cannot grow in `process`.
         let pre_line = (MAX_PRE_DELAY_MS * 0.001 * rate) as usize + 4;
         Self {
             rate,
-            tail: tail_frames(feedback_of_room(room), longest, pre * 0.001 * rate, rate),
+            tail: Self::tail_of(values, rate),
             state: Mutex::new(ReverbState {
                 bank: std::array::from_fn(|channel| Bank::new(rate, channel)),
                 pre: [DelayLine::new(pre_line), DelayLine::new(pre_line)],
@@ -373,6 +380,10 @@ impl AudioProcessor for AudioReverbProcessor {
 
     fn tail(&self) -> u32 {
         self.tail
+    }
+
+    fn tail_at(&self, values: &[(ParamId, f64)]) -> u32 {
+        Self::tail_of(values, self.rate)
     }
 }
 

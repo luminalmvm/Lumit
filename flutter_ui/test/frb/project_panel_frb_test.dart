@@ -632,11 +632,12 @@ void main() {
       // presses the button.
       await tester.tap(relink);
       await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
-      // `_doRelink` then awaits the injected picker (a fake-zone future, already
-      // resolved by that pump) and calls the synchronous `relink`, which clears
-      // the panel's status cache — so the row re-probes, and that needs real
-      // event-loop turns again.
-      await settleFrb(tester);
+      // `_relink` then awaits the injected picker (a fake-zone future, already
+      // resolved by that pump) and the engine's own `relink`, which clears the
+      // panel's status cache when it lands. The row re-probes after that, and
+      // all of it needs real event-loop turns again.
+      await settleFrb(tester,
+          until: () => find.text('missing').evaluate().isEmpty);
 
       expect(find.text('missing'), findsNothing,
           reason: 'the item resolves now, so the badge is gone');
@@ -668,7 +669,8 @@ void main() {
       await settleFrb(tester, until: () => measured() == (2.0, 2));
       expect(measured(), (2.0, 2));
 
-      footage.relink(path: _probeableImageFile('large.bmp', side: 4));
+      await tester.runAsync(() =>
+          footage.relink(path: _probeableImageFile('large.bmp', side: 4)));
       await settleFrb(tester, until: () => measured() == (4.0, 4));
       expect(measured(), (4.0, 4));
     });

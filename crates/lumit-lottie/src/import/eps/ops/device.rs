@@ -95,7 +95,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
     ("resourcestatus", |vm| {
         let (kind, name) = (vm.pop()?, vm.pop()?);
         let at = (vm.key(kind)?, vm.key(name)?);
-        let found = vm.resources.contains_key(&at);
+        let found = is(vm, kind, b"FontType") || vm.resources.contains_key(&at);
         if found {
             vm.push_int(0)?;
             vm.push_int(0)?;

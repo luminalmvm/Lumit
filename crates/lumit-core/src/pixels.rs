@@ -236,19 +236,8 @@ fn lanczos_taps(src: u32, dst: u32) -> Vec<Taps> {
                 .map(|s| lanczos3((s as f64 - centre) / filter_scale))
                 .collect();
             let sum: f64 = weights.iter().sum();
-            if sum.abs() > f64::EPSILON {
-                for w in &mut weights {
-                    *w /= sum;
-                }
-            } else {
-                // Degenerate (cannot happen for a > 0 support, but a zero sum
-                // would divide by nothing): fall back to the nearest sample.
-                weights.clear();
-                weights.push(1.0);
-                return Taps {
-                    first: centre.round() as i64,
-                    weights,
-                };
+            for w in &mut weights {
+                *w /= sum;
             }
             Taps { first, weights }
         })

@@ -142,6 +142,7 @@ class _ScreenDropperState extends State<_ScreenDropper> {
     final t = ThemeScope.of(context).theme;
     final at = _at;
     final colour = _under;
+    final room = MediaQuery.sizeOf(context);
     return Stack(
       children: [
         Positioned.fill(
@@ -168,8 +169,12 @@ class _ScreenDropperState extends State<_ScreenDropper> {
         // never covers the pixel being read.
         if (at != null && colour != null)
           Positioned(
-            left: at.dx + 18,
-            top: at.dy + 18,
+            left: at.dx + 120 < room.width ? at.dx + 18 : null,
+            right:
+                at.dx + 120 < room.width ? null : room.width - at.dx + 18,
+            top: at.dy + 60 < room.height ? at.dy + 18 : null,
+            bottom:
+                at.dy + 60 < room.height ? null : room.height - at.dy + 18,
             child: IgnorePointer(
               child: Container(
                 padding: const EdgeInsets.all(4),

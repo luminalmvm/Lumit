@@ -85,7 +85,7 @@ pub fn vector_mask(corners: &[(f64, f64)]) -> ([u8; 4], Vec<u8>) {
 
 #[must_use]
 pub fn described(key: [u8; 4], items: &[(&'static str, Value)]) -> ([u8; 4], Vec<u8>) {
-    let mut body = vec![0; if &key == b"lfx2" { 8 } else { 4 }];
+    let mut body = vec![0; if key.starts_with(b"lfx") { 8 } else { 4 }];
     object(&mut body, items);
     body.resize(body.len().next_multiple_of(2), 0);
     (key, body)

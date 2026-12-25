@@ -57,7 +57,7 @@ def get_active_cam_for_each_frame(scene, start, end):
         for marker in markers:
             if marker.camera:
                 sorted_markers.append([marker.frame, marker])
-        sorted_markers = sorted(sorted_markers)
+        sorted_markers = sorted(sorted_markers, key=lambda m: m[0])
 
         if sorted_markers:
             for frame in range(start, end + 1):
@@ -87,25 +87,23 @@ def convert_name(name):
 
 
 def convert_transform_matrix(matrix, width, height, aspect,
-                             x_rot_correction=False, ae_size=100.0):
-    scale_mat = Matrix.Scale(width, 4)
-
+                             x_rot_correction=False):
     b_loc = matrix.to_translation()
     b_rot = matrix.to_euler('ZYX')
     b_scale = matrix.to_scale()
 
-    x = (b_loc.x * 100.0 / aspect + width / 2.0) * ae_size / 100.0
-    y = (-b_loc.z * 100.0 + height / 2.0) * ae_size / 100.0
-    z = (b_loc.y * 100.0) * ae_size / 100.0
+    x = (b_loc.x * 100.0 / aspect + width / 2.0) * 100.0 / 100.0
+    y = (-b_loc.z * 100.0 + height / 2.0) * 100.0 / 100.0
+    z = (b_loc.y * 100.0) * 100.0 / 100.0
 
     rx =  degrees(b_rot.x)
     ry = -degrees(b_rot.y)
     rz = -degrees(b_rot.z)
     if x_rot_correction:
         rx -= 90.0
-    sx = b_scale.x * ae_size
-    sy = b_scale.y * ae_size
-    sz = b_scale.z * ae_size
+    sx = b_scale.x * 100.0
+    sy = b_scale.y * 100.0
+    sz = b_scale.z * 100.0
 
     return x, y, z, rx, ry, rz, sx, sy, sz
 
@@ -132,7 +130,6 @@ out = sys.argv[sys.argv.index("--") + 1]
 data = get_comp_data(bpy.context)
 scn = data['scn']
 width, height, aspect = data['width'], data['height'], data['aspect']
-ae_size = 100.0
 cams = data['active_cam_frames']
 active_cam_name = ''
 if cams:
@@ -153,7 +150,7 @@ def put(kind, name, prop, value):
 
 def place(kind, name, ob):
     t = convert_transform_matrix(ob.matrix_world.copy(), width, height,
-                                 aspect, True, ae_size)
+                                 aspect, True)
     put(kind, name, 'position', '[%f,%f,%f],' % (t[0], t[1], t[2]))
     put(kind, name, 'orientation', '[%f,%f,%f],' % (t[3], t[4], t[5]))
     return t
@@ -198,7 +195,7 @@ for cam in set(cams) | set(o for o in scn.objects if o.type == 'CAMERA'):
                 matrix = Matrix.Translation(cam.matrix_basis.copy()
                                             @ track.bundle)
                 t = convert_transform_matrix(matrix, width, height, aspect,
-                                             False, ae_size)
+                                             False)
                 put('bundles', name_ae, 'position',
                     '[%f,%f,%f],' % (t[0], t[1], t[2]))
 

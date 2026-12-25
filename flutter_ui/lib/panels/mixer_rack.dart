@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -264,7 +265,7 @@ class InsertRows extends StatelessWidget {
           enabled: act != null,
           onPressed: act ?? () {},
           child:
-              MenuLabel(label, ticked: ticked ?? false, enabled: act != null),
+              MenuLabel(label, ticked: ticked, enabled: act != null),
         );
     showMenuAt<void>(
       context: context,
@@ -369,7 +370,7 @@ class SendRows extends StatelessWidget {
         MenuRow(
           key: ValueKey<String>('send-menu-$key'),
           onPressed: act,
-          child: MenuLabel(label, ticked: ticked ?? false),
+          child: MenuLabel(label, ticked: ticked),
         );
     showMenuAt<void>(
       context: context,
@@ -517,7 +518,8 @@ class _SendLineState extends State<_SendLine> {
     final level = widget.send.level;
     if (level is BridgeScalar_Static) return level.field0;
     return sampledScalar(level,
-        widget.scope.ui.timeOn(widget.entry.layer, widget.scope.comp));
+        widget.scope.ui.timeOn(widget.entry.layer, widget.scope.comp),
+        on: widget.entry.layer);
   }
 
   @override
@@ -551,6 +553,7 @@ class _SendLineState extends State<_SendLine> {
           builder: (context, box) => GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onHorizontalDragStart: (_) {
               final old = _level();
               _old = old;

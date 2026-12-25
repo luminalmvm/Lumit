@@ -19,6 +19,7 @@ pub mod parent_placement;
 mod places;
 mod seed;
 mod speed;
+mod used;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -2014,7 +2015,8 @@ impl Default for Switches {
 /// nothing past the nested duration.
 #[must_use]
 pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
-    let last = (nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
+    let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
+    let last = crate::time::on_grid(last).max(0.0);
     if layer.retime.is_none() {
         // A template with an intro or an outro fits the layer's span: its
         // ends keep their speed and the stretch between them takes what is
@@ -2029,7 +2031,8 @@ pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
         );
         let start = layer.in_point.0.to_f64() - layer.start_offset.0.to_f64();
         let length = layer.out_point.0.to_f64() - layer.in_point.0.to_f64();
-        return crate::template::time::copy_time(timing, ends, length, lt - start).clamp(0.0, last);
+        let along = crate::time::on_grid(lt - start);
+        return crate::template::time::copy_time(timing, ends, length, along).clamp(0.0, last);
     }
     layer.source_time_at(lt).clamp(0.0, last)
 }
@@ -3151,7 +3154,9 @@ impl Layer {
     /// because this is asked from places that hold only the layer.
     pub fn source_time_at(&self, lt: f64) -> f64 {
         match &self.retime {
-            Some(retime) => retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            Some(retime) => crate::time::on_grid(
+                retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            ),
             None => lt,
         }
     }
@@ -3635,10 +3640,6 @@ pub(crate) fn applies_graph(inst: &EffectInstance, id: Uuid) -> bool {
         && crate::fx::effects::node_graph::comp_of(inst) == Some(id)
 }
 
-fn effects_apply_graph(effects: &[EffectInstance], id: Uuid) -> bool {
-    effects.iter().any(|e| applies_graph(e, id))
-}
-
 fn collect_graph_effect_footage(
     doc: &Document,
     effects: &[EffectInstance],
@@ -3694,50 +3695,14 @@ pub struct CompLink {
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
 pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
-    comp.layers
-        .iter()
-        .any(|l| layer_names_item(l, id) || effects_apply_graph(&l.effects, id))
-        || comp
-            .groups
-            .iter()
-            .any(|g| effects_apply_graph(&g.effects, id))
-        || comp.graph.as_ref().is_some_and(|g| {
-            g.read_names_item(id)
-                || g.nodes.iter().any(|n| {
-                    matches!(n, crate::comp_graph::GraphNode::Fx(inst)
-                        if applies_graph(inst, id))
-                })
-        })
-        || comp
-            .effects()
-            .flat_map(pictures)
-            .any(|(_, item)| item == id)
+    used::placed(comp).any(|item| item == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
 /// contribution to [`Document::item_is_used`].
-///
-/// Written as an exhaustive match so a new [`LayerKind`] cannot quietly place
-/// an item the `in use` badge then fails to notice: the compiler asks.
 #[must_use]
 pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
-    match &layer.kind {
-        LayerKind::Footage { item } | LayerKind::Model { item, .. } => *item == id,
-        LayerKind::Solid { def } => *def == id,
-        LayerKind::Precomp { comp } => *comp == id,
-        LayerKind::Sequence { clips } => clips.iter().flat_map(|c| c.sources()).any(|s| match s {
-            crate::sequence::ClipSource::Footage(item) => item == id,
-            crate::sequence::ClipSource::Comp(comp) => comp == id,
-            crate::sequence::ClipSource::Solid(def) => def == id,
-        }),
-        LayerKind::Text { .. }
-        | LayerKind::Shape { .. }
-        | LayerKind::Camera { .. }
-        | LayerKind::Light { .. }
-        | LayerKind::Mesh { .. }
-        | LayerKind::Adjustment
-        | LayerKind::Null => false,
-    }
+    used::named(layer).any(|item| item == id)
 }
 
 // Footage is the large one, and boxing it would touch every place an item is

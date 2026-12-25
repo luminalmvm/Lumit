@@ -25,7 +25,7 @@ fn groups(width: u32, height: u32) -> u32 {
 }
 
 impl FramePacker {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(crate) fn new(ctx: &GpuContext) -> Self {
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,

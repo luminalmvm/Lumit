@@ -1,5 +1,6 @@
 use crate::anim::{Animation, Property};
 use crate::fx::noise::hash01;
+use crate::fx::phys::emit_plan::GRID;
 use crate::fx::schema::ParamKind;
 use crate::model::{EffectInstance, EffectParam, EffectValue};
 
@@ -18,6 +19,12 @@ const ROWS: &[(&str, Option<(f64, f64)>)] = &[
     ("target_x", None),
     ("target_y", None),
     ("target_z", None),
+    ("grid_columns", None),
+    ("grid_rows", None),
+    ("grid_planes", None),
+    ("grid_spacing_x", None),
+    ("grid_spacing_y", None),
+    ("grid_spacing_z", None),
     ("force_offset_x", None),
     ("force_offset_y", None),
     ("force_offset_z", None),
@@ -153,7 +160,16 @@ pub fn load(e: &EffectInstance) -> f64 {
         .map(|g| k.powi(g))
         .sum();
     let trail = v("trail_grain_rate", 0.0) * amount * life;
-    let bursts = v("emit_burst_count", 0.0) + v("launch_burst", 0.0) + v("impact_burst", 0.0);
+    let on_grid = matches!(e.param("emitter_shape"), Some(EffectValue::Choice(GRID)))
+        && matches!(e.param("grid_full"), Some(EffectValue::Bool(true)));
+    let burst = match e.param("burst_mode") {
+        Some(EffectValue::Choice(1..)) if on_grid => ["grid_columns", "grid_rows", "grid_planes"]
+            .map(|id| v(id, 1.0).round().clamp(1.0, 1000.0))
+            .iter()
+            .product(),
+        _ => v("emit_burst_count", 0.0),
+    };
+    let bursts = burst + v("launch_burst", 0.0) + v("impact_burst", 0.0);
     (v("physical_rate", 0.0) * amount * life + bursts) * (1.0 + split) * (1.0 + trail)
 }
 

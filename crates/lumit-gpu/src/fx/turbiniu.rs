@@ -1,5 +1,5 @@
-use super::lens_blur::{bind_layout, scratch, Slot};
-use super::{at_depth, work_texture, FxEngine};
+use super::lens_blur::{bind_layout, Slot};
+use super::{at_depth, work_texture, work_texture_as, FxEngine};
 use crate::{GpuContext, OwnShaders};
 use wgpu::util::DeviceExt;
 
@@ -181,12 +181,11 @@ impl FxEngine {
                 wgpu::BufferUsages::VERTEX,
             )
         });
-        let ink = scratch(
+        let ink = work_texture_as(
             ctx,
             w * oversample,
             h * oversample,
             INK_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             "turbiniu-ink",
         );
         let out = work_texture(ctx, w, h, "turbiniu-out");

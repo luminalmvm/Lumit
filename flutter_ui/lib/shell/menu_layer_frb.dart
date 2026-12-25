@@ -22,6 +22,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/orient.dart' show BridgeOrient;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
@@ -144,12 +145,20 @@ VoidCallback _inParentOrder(LumitState app, LumitUiState ui,
     }
 
     asOneUndoStep(app.project, () {
-      for (final held in [...entries]
+      var held = _reread(ui);
+      final written = <UuidValue>{};
+      for (final entry in [...entries]
         ..sort((a, b) => depth(a).compareTo(depth(b)))) {
+        final id = entry.layer.internallayerId;
+        if (written.isNotEmpty && _readsOthers(id, held, written)) {
+          held = _reread(ui);
+          written.clear();
+        }
+        final now = held[id];
+        if (now == null) continue;
+        written.add(id);
         try {
-          ui.model.refresh();
-          body(ui.model.heldLayers.firstWhere((entry) =>
-              entry.layer.internallayerId == held.layer.internallayerId));
+          body(now);
         } catch (_) {
           // The layer went away or refused. The rest still run.
         }
@@ -157,6 +166,33 @@ VoidCallback _inParentOrder(LumitState app, LumitUiState ui,
     });
     app.notifyDocumentChanged();
   };
+}
+
+Map<UuidValue, BridgeLayerEntry> _reread(LumitUiState ui) {
+  ui.model.refresh();
+  return {
+    for (final entry in ui.model.heldLayers) entry.layer.internallayerId: entry,
+  };
+}
+
+bool _readsOthers(UuidValue id, Map<UuidValue, BridgeLayerEntry> held,
+    Set<UuidValue> written) {
+  final seen = <UuidValue>{};
+  for (UuidValue? up = id; up != null && seen.add(up);) {
+    final entry = held[up];
+    if (entry == null) return false;
+    final tf = entry.info.transform;
+    if (written.contains(up) ||
+        entry.info.kind == BridgeLayerKind.text ||
+        entry.info.kind == BridgeLayerKind.camera ||
+        tf.orient != BridgeOrient.off ||
+        BridgeTransformProp.values
+            .any((prop) => read(tf, prop) is BridgeScalar_Expression)) {
+      return true;
+    }
+    up = entry.info.parent;
+  }
+  return false;
 }
 
 /// The mask a Timeline row has picked, with the layer it sits on — or null

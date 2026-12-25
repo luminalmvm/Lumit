@@ -25,9 +25,11 @@ pub(crate) mod room;
 pub mod smoke;
 mod soon;
 pub mod spill;
+pub(crate) mod stand_in;
 mod start;
 mod still;
 mod turns;
+mod view;
 #[cfg(not(target_arch = "wasm32"))]
 mod volume_file;
 

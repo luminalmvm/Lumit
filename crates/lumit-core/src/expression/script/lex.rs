@@ -73,6 +73,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             continue;
         }
         if c == '/' && chars.get(i + 1) == Some(&'*') {
+            let start = i;
             i += 2;
             loop {
                 match chars.get(i) {
@@ -81,18 +82,16 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                         i += 2;
                         break;
                     }
-                    Some(c) => {
-                        if *c == '\n' || *c == '\r' {
-                            newline = true;
-                            line += 1;
-                        }
-                        i += 1;
-                    }
+                    Some(_) => i += 1,
                 }
             }
+            let breaks = breaks(&chars, start, i);
+            newline |= breaks > 0;
+            line += breaks;
             continue;
         }
 
+        let start = i;
         let tok = if c.is_ascii_digit() || (c == '.' && next_is_digit(&chars, i + 1)) {
             number(&chars, &mut i, line)?
         } else if c == '"' || c == '\'' {
@@ -130,6 +129,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
             line,
             newline_before: newline,
         });
+        line += breaks(&chars, start, i);
         newline = false;
     }
     out.push(Token {
@@ -138,6 +138,16 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
         newline_before: true,
     });
     Ok(out)
+}
+
+fn breaks(chars: &[char], start: usize, end: usize) -> u32 {
+    (start..end)
+        .filter(|i| match chars.get(*i) {
+            Some('\n') => i.checked_sub(1).and_then(|i| chars.get(i)) != Some(&'\r'),
+            Some('\r' | '\u{2028}' | '\u{2029}') => true,
+            _ => false,
+        })
+        .count() as u32
 }
 
 fn next_is_digit(chars: &[char], i: usize) -> bool {
@@ -274,6 +284,7 @@ fn template(chars: &[char], i: &mut usize, line: u32, depth: u32) -> Result<Tok,
     if depth > MAX_TEMPLATE_DEPTH {
         return Err(format!("line {line}: text nested too deep"));
     }
+    let opened = *i;
     let mut pieces = Vec::new();
     let mut text = String::new();
     loop {
@@ -314,12 +325,11 @@ fn template(chars: &[char], i: &mut usize, line: u32, depth: u32) -> Result<Tok,
                     *i += 1;
                 }
                 pieces.push(TemplatePiece::Text(std::mem::take(&mut text)));
+                let above = line - 1 + breaks(chars, opened, start);
+                let code = chars.get(start..*i - 1).unwrap_or_default();
+                let above = std::iter::repeat_n('\n', above as usize);
                 pieces.push(TemplatePiece::Code(
-                    chars
-                        .get(start..*i - 1)
-                        .unwrap_or_default()
-                        .iter()
-                        .collect(),
+                    above.chain(code.iter().copied()).collect(),
                 ));
             }
             Some(c) => {

@@ -193,6 +193,7 @@ impl AudioProcessor for ChorusAudio {
         state.wet.set_target(wet_of(values));
         let voices = (row(values, AudioChorus::VOICES, 2.0).round() as i64).clamp(1, MAX_VOICES);
         let speed = row(values, AudioChorus::RATE, 0.5);
+        state.phase.settle(speed, self.rate);
         let spread = row(values, AudioChorus::SPREAD, 90.0);
 
         for (i, o) in input
@@ -232,6 +233,12 @@ impl AudioProcessor for ChorusAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

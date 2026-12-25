@@ -98,7 +98,6 @@ pub(super) fn below(
     for l in alone.layers.iter_mut().take(idx + 1) {
         if !matches!(l.kind, LayerKind::Camera { .. } | LayerKind::Light { .. }) {
             l.switches.visible = false;
-            l.switches.solo = false;
         }
     }
     leave_out_repeats(offsets, |o| keys.nested_key(doc, &alone, at(o)));

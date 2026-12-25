@@ -192,6 +192,7 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
               max: 100000,
               decimals: 0,
               resetTo: resetTo,
+              stageLive: false,
               onChangeLive: (v) => setState(() => live(v.round())),
               onChangeEnd: set,
               onDragCancel: () => setState(() => live(null)),
@@ -259,8 +260,8 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
             children: [
               // An overlap lays the layers end to end, which leaves the offset
               // nothing to say.
-              IgnorePointer(
-                ignoring: overlap > 0,
+              Inert(
+                inert: overlap > 0,
                 child: Opacity(
                   opacity: overlap > 0 ? 0.4 : 1,
                   child: textCell(

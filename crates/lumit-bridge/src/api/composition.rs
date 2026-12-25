@@ -1883,10 +1883,7 @@ impl CompositionReference {
             comp.id = copies[id];
             // A duplicate of a graphics template is a template of its own,
             // no longer the library's.
-            if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
-                (template.library, template.version, template.saved) = (None, 0, None);
-                comp.set_template(Some(&template));
-            }
+            super::project_item::leave_the_library(&mut comp);
             let base = format!("{} copy", comp.name);
             comp.name = (1..)
                 .map(|n| {

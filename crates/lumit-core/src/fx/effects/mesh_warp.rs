@@ -47,8 +47,6 @@ use lumit_fx_macros::Effect;
 
 pub const MAX_CELLS: u32 = 31;
 
-pub const MAX_VERTICES: usize = ((MAX_CELLS + 1) * (MAX_CELLS + 1)) as usize;
-
 /// The six rows of one crossing, by the end of their id: where it is, how far
 /// its row handle reaches, how far its column handle reaches.
 pub const AXES: [&str; 6] = ["x", "y", "hx", "hy", "vx", "vy"];
@@ -100,11 +98,6 @@ pub fn clamp_grid(rows: i64, columns: i64) -> (u32, u32) {
 #[must_use]
 pub fn vertex_id(rows: u32, columns: u32, r: u32, c: u32, axis: &str) -> String {
     format!("mesh_{rows}x{columns}_r{r}c{c}_{axis}")
-}
-
-#[must_use]
-pub fn is_vertex_id(id: &str) -> bool {
-    id.starts_with("mesh_")
 }
 
 /// Where crossing `(r, c)` sits on a flat grid, per cent of the layer.

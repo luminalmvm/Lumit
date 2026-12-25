@@ -1,3 +1,4 @@
+use crate::fx::phys::emit_plan::GRID;
 use crate::fx::phys::settings::Settings;
 use lumit_fx_macros::Rows;
 
@@ -11,6 +12,7 @@ pub const SHAPES: &[&str] = &[
     "Shot",
     "Mask path",
     "Whole view",
+    "Grid",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Rows)]
@@ -225,6 +227,75 @@ pub struct PhysicalEmitter {
 
     #[slider(label = "Target z", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub target_z: f32,
+
+    #[counter(
+        label = "Columns",
+        min = 1,
+        max = 100,
+        default = 10,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_columns: i32,
+
+    #[counter(
+        label = "Rows",
+        min = 1,
+        max = 100,
+        default = 6,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_rows: i32,
+
+    #[counter(
+        label = "Planes",
+        min = 1,
+        max = 100,
+        default = 1,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_planes: i32,
+
+    #[slider(
+        label = "Spacing x",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_x: f32,
+
+    #[slider(
+        label = "Spacing y",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_y: f32,
+
+    #[slider(
+        label = "Spacing z",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_z: f32,
+
+    #[toggle(label = "Burst on every point", default = true)]
+    pub grid_full: bool,
 
     #[slider(
         label = "Start",
@@ -499,9 +570,22 @@ pub struct PhysicalEmitter {
 }
 
 impl PhysicalEmitter {
+    fn grid_points(&self) -> [u32; 3] {
+        [self.grid_columns, self.grid_rows, self.grid_planes].map(|n| n.clamp(1, 1000) as u32)
+    }
+
+    #[must_use]
+    pub fn burst_size(&self) -> f32 {
+        if self.emitter_shape == GRID && self.grid_full {
+            self.grid_points().iter().product::<u32>() as f32
+        } else {
+            self.emit_burst_count
+        }
+    }
+
     pub fn apply(&self, s: &mut Settings, metres: impl Fn(f32) -> f32) {
         let shape = self.emitter_shape;
-        if shape == 1 || shape == 2 {
+        if shape == 1 || shape == 2 || shape == GRID {
             s.shape_turn = -self.emitter_turn.to_radians();
         }
         if shape <= 1 {
@@ -514,8 +598,21 @@ impl PhysicalEmitter {
         s.shape_fill = match shape {
             1 | 3 if self.emitter_filled => 1,
             2 if self.box_outline => 2,
+            GRID => 3,
             _ => 0,
         };
+        if shape == GRID {
+            let points = self.grid_points();
+            let spacing = [
+                self.grid_spacing_x,
+                self.grid_spacing_y,
+                self.grid_spacing_z,
+            ];
+            s.grid_points = points;
+            s.box_extent =
+                std::array::from_fn(|k| metres(spacing[k]).max(0.0) * (points[k] - 1) as f32);
+            s.circle_radius = s.box_extent.iter().fold(0.001, |r, v| (v * 0.5).max(r));
+        }
         s.shape_density = u32::from(self.emitter_density && shape != 5);
         if shape != 5 {
             s.layer_shown = 0;

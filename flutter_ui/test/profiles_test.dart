@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/state/custom_easings.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/secret_store.dart';
@@ -71,6 +73,29 @@ class _ToServer extends HttpOverrides {
 }
 
 void main() {
+  test('a list that will not read is kept beside the one written over it', () {
+    final workspace = _workspace('damaged');
+    final settings = File(Workspace.storeOverride!);
+    settings.parent.createSync(recursive: true);
+    File at(String name) =>
+        File('${settings.parent.path}${Platform.pathSeparator}$name');
+    for (final name in ['workspace.json', 'profiles.json', 'easings.json']) {
+      at(name).writeAsStringSync('$name {"ends": here,}');
+    }
+    workspace
+      ..load()
+      ..save();
+    final profiles =
+        ProfilesState(workspace, AccountState(), afterApply: () {});
+    addTearDown(profiles.dispose);
+    CustomEasings.reload();
+    CustomEasings.add('Mine', easingPresets.first.curve);
+    for (final name in ['workspace.json', 'profiles.json', 'easings.json']) {
+      expect(jsonDecode(at(name).readAsStringSync()), isNotNull);
+      expect(at('$name.bad').readAsStringSync(), startsWith(name));
+    }
+  });
+
   test('a profile comes back as it was left, and the machine stays put',
       () async {
     final w = _workspace('profiles-switch');

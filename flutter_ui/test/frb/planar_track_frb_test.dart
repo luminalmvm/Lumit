@@ -13,12 +13,26 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/planar_track_display_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/track.dart';
 
 import 'frb_test_support.dart';
 
 void main() {
   setUpAll(initEngineForTests);
+
+  test('a bake that reached its limit says how far it got', () {
+    String said(int frames) => bakeStatusSentence(BridgePlanarStatus(
+        stage: BridgeTrackStage.done,
+        done: 0,
+        total: 0,
+        frames: frames,
+        clipFrames: 600,
+        reanchors: 0));
+    expect(said(200), '200 of 600 frames baked');
+    expect(said(600), 'Baked 600 frames');
+  });
 
   group('Planar track (frb)', () {
     ({LumitState state, LumitUiState uiState, LayerReference layer})

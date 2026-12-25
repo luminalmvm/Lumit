@@ -152,7 +152,11 @@ abstract final class IconStyle {
       final own = found[_key(icon.name)];
       final glyph = glyphOf(icon);
       final name = glyph == null ? null : _names[glyph];
-      if (own != null && name != null) found.putIfAbsent(name, () => own);
+      if (own != null &&
+          name != null &&
+          !_names.containsValue(_key(icon.name))) {
+        found.putIfAbsent(name, () => own);
+      }
     }
     return found;
   }

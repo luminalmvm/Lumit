@@ -1,4 +1,7 @@
+use crate::api::state::journal_file;
+use lumit_project::JournalFile;
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
@@ -24,5 +27,25 @@ impl Drop for Saving {
         }
         drop(saving);
         DONE.notify_all();
+    }
+}
+
+pub(crate) struct NamedJournal {
+    document: Uuid,
+    file: Option<JournalFile>,
+}
+
+impl NamedJournal {
+    pub(crate) fn of(document: Uuid, target: &Path) -> Self {
+        let file = journal_file(document, Some(target));
+        Self { document, file }
+    }
+
+    pub(crate) fn for_document(self, document: Uuid, target: &Path) -> Option<JournalFile> {
+        if document == self.document {
+            self.file
+        } else {
+            journal_file(document, Some(target))
+        }
     }
 }

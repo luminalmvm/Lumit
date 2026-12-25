@@ -523,9 +523,20 @@ impl Realiser<'_> {
                 );
                 let room = from.union(want);
                 let mut moved_paths = None;
+                let mut moved_points = None;
                 if room != frame {
                     let (x, y) = (-room.x as f32, -room.y as f32);
-                    ops.set_in([x, y], [x, y, w as f32, h as f32]);
+                    let carried = points.iter().any(|p| p.trails.is_some());
+                    let by = if carried { [0.0; 2] } else { [x, y] };
+                    ops.set_in(by, [x, y, w as f32, h as f32]);
+                    moved_points = carried.then(|| {
+                        let by = [x, y].map(|v| v / scale.max(1e-6));
+                        let mut points = points.clone();
+                        for s in &mut points {
+                            s.projection = Some(s.projection.unwrap_or_default().moved_by(by));
+                        }
+                        points
+                    });
                     moved_paths = ops.get(0).filter(|_| !mask_paths.is_empty()).map(|op| {
                         crate::build::audio_spectrum_levels::moved(mask_paths, op.params, [x, y])
                     });
@@ -604,7 +615,7 @@ impl Realiser<'_> {
                     // nested graph was lowered into these very steps
                     // rather than left as an op.
                     moved_paths.as_deref().unwrap_or(mask_paths),
-                    points,
+                    moved_points.as_deref().unwrap_or(points),
                     &crate::fxops::Side {
                         roto: &roto,
                         planes: &planes,

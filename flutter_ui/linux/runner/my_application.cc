@@ -167,7 +167,10 @@ static void set_open_at_sign_in(gboolean on) {
   if (g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) {
     exec = g_strdup("flatpak run " APPLICATION_ID " --background");
   } else {
-    g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+    g_autofree gchar* self = g_strdup(g_getenv("APPIMAGE"));
+    if (self == nullptr) {
+      self = g_file_read_link("/proc/self/exe", nullptr);
+    }
     if (self == nullptr) {
       return;
     }

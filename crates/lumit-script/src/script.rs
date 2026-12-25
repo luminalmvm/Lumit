@@ -522,6 +522,11 @@ impl Desk<'_> {
                     serde_json::from_str(&b).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
                 self.call(a, args)
             }
+            "read" => {
+                let args =
+                    serde_json::from_str(&b).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
+                commands::read::run(self.host, &a, args)
+            }
             "chooseFile" => {
                 let extensions: Vec<String> = serde_json::from_str(&b).unwrap_or_default();
                 let Some(path) = (self.choose_file)(&a, &extensions) else {
@@ -566,8 +571,9 @@ impl Desk<'_> {
     }
 }
 
-const ASKED: [&str; 14] = [
+const ASKED: [&str; 15] = [
     "call",
+    "read",
     "chooseFile",
     "readText",
     "exists",

@@ -897,17 +897,6 @@ pub fn presets_dir_path() -> Option<String> {
 /// group are found, named and sorted by exactly the same rules.
 #[frb(ignore)]
 pub(crate) fn presets_in(dir: &std::path::Path, extension: &str) -> Vec<BridgePresetInfo> {
-    #[derive(serde::Deserialize)]
-    struct Named {
-        name: Option<String>,
-        // Presence is the "is this actually one of ours" check — an effect
-        // preset carries `effects`, a node group carries `nodes`. What is in
-        // them is parsed properly at load time.
-        effects: Option<serde_json::Value>,
-        nodes: Option<serde_json::Value>,
-        transform: Option<serde_json::Value>,
-        animators: Option<serde_json::Value>,
-    }
     let mut out: Vec<BridgePresetInfo> = Vec::new();
     for folder in crate::api::presets::folders_under(dir) {
         let Some(group) = crate::api::presets::group_of(dir, &folder) else {
@@ -917,38 +906,24 @@ pub(crate) fn presets_in(dir: &std::path::Path, extension: &str) -> Vec<BridgePr
             continue;
         };
         out.extend(entries.filter_map(|entry| {
-            let path = entry.ok()?.path();
+            let entry = entry.ok()?;
+            let path = entry.path();
             if !path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
             {
                 return None;
             }
-            let text = std::fs::read_to_string(&path).ok()?;
-            // It must at least be one of our documents with its list in it; the
-            // saved display name wins, the file's stem stands in without one.
-            let named: Named = serde_json::from_str(&text).ok()?;
-            if !named
-                .effects
-                .as_ref()
-                .or(named.nodes.as_ref())
-                .is_some_and(serde_json::Value::is_array)
-            {
-                return None;
-            }
-            let name = named
-                .name
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))?;
+            let facts = crate::preset_facts::of(&entry, &path)?;
             Some(BridgePresetInfo {
-                name,
+                name: facts.name,
                 path: path.to_string_lossy().into_owned(),
                 group: group.clone(),
-                keyed: named.transform.is_some() || named.animators.is_some(),
+                keyed: facts.keyed,
             })
         }));
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_cached_key(|preset| preset.name.to_lowercase());
     out
 }
 
@@ -1780,6 +1755,7 @@ pub struct BridgeParamPair {
     pub stem: String,
     pub x: String,
     pub y: String,
+    pub is_point: bool,
 }
 
 /// An effect's vector pairs, in schema order — the fourth static list beside
@@ -1805,6 +1781,7 @@ pub fn list_pairs(effect: String) -> Vec<BridgeParamPair> {
     schema
         .pairs()
         .map(|p| BridgeParamPair {
+            is_point: schema.drags_as_a_point(&p),
             stem: p.stem.to_owned(),
             x: p.x.to_owned(),
             y: p.y.to_owned(),

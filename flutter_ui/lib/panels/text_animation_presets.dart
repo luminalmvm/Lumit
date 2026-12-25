@@ -383,24 +383,6 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
   };
 }
 
-List<MenuEntry> captionPresetRows(LumitState app, LumitUiState ui) {
-  bool isText(BridgeLayerEntry entry) => entry.info.kind == BridgeLayerKind.text;
-  return [
-    for (final preset in CaptionAnimationPreset.values)
-      MenuEntry(
-        preset.title,
-        onSelection(
-          app,
-          ui,
-          (entry) => addTextAnimator(entry.layer,
-              adding: [captionPresetAnimator(preset)]),
-          when: isText,
-          name: preset.title,
-        ),
-      ),
-  ];
-}
-
 /// [scalar] played backwards: the same key times, the values the other way
 /// round, each side's ease with them. Unkeyed comes back as it was.
 BridgeScalar reversedScalar(BridgeScalar scalar) {

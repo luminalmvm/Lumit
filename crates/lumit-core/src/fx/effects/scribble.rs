@@ -168,11 +168,11 @@ pub const SCRIBBLE_ENABLED_WHEN: &[crate::fx::schema::EnabledWhen] =
 ///
 /// Tied to the spacing rather than shipped as two more controls, and tied
 /// *there* rather than to the stroke width because what the waver must not do is
-/// walk one stroke into its neighbour. A fifth of the gap, over four gaps, moves
-/// the paper by about a third of a stroke width per stroke width travelled: a
+/// walk one stroke into its neighbour. Two fifths of the gap, over four gaps, move
+/// the paper by up to two thirds of a stroke width per stroke width travelled: a
 /// hand's waver, and comfortably short of the point where a displacement folds
 /// the picture back on itself.
-const WIGGLE_AMPLITUDE: f32 = 0.2;
+const WIGGLE_AMPLITUDE: f32 = 0.4;
 const WIGGLE_WAVELENGTH: f32 = 4.0;
 
 impl Scribble {

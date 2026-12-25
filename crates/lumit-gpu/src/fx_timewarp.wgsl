@@ -37,6 +37,10 @@ fn picture_at(which: u32, at: vec2i) -> vec4f {
     return textureLoad(b, q, 0);
 }
 
+fn brightness(c: vec4f) -> f32 {
+    return sqrt(max(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)), 0.0));
+}
+
 fn motion_size() -> vec2f {
     return vec2f(f32(P.fw), f32(P.fh));
 }

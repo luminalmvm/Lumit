@@ -209,6 +209,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
             graph: lumit_core::graph::LayerGraph::default(),
             offset_s: 0.0,
             base_s: 0.0,
+            clock_s: 0.0,
             jobs: Default::default(),
         })),
         retime: None,
@@ -370,7 +371,7 @@ impl lumit_core::fx::audio_chain::AudioProcessor for TestInsert {
 
 struct TestInsertDef {
     schema: &'static lumit_core::fx::schema::EffectSchema,
-    latency: u32,
+    latency: Option<u32>,
 }
 
 impl lumit_core::fx::registry::EffectDef for TestInsertDef {
@@ -389,16 +390,16 @@ impl lumit_core::fx::registry::EffectDef for TestInsertDef {
         _rate: u32,
         _offline: bool,
     ) -> Option<Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>> {
-        Some(Arc::new(TestInsert {
-            latency: self.latency,
-        }))
+        self.latency.map(|latency| {
+            Arc::new(TestInsert { latency }) as Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>
+        })
     }
 }
 
 /// Register one stand-in plugin under `name`. Registration is additive and
 /// by name, so each test takes a name of its own and they cannot tread on
 /// one another.
-fn register_insert(name: &'static str, latency: u32) {
+fn register_insert(name: &'static str, latency: Option<u32>) {
     let schema: &'static lumit_core::fx::schema::EffectSchema =
         Box::leak(Box::new(lumit_core::fx::schema::EffectSchema {
             match_name: name,
@@ -465,6 +466,7 @@ fn chain_of(
         graph: Default::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
     })
 }
@@ -486,7 +488,7 @@ fn tone(rate: u32, seconds: f64, value: f32) -> Arc<lumit_media::audio::AudioBuf
 #[test]
 fn the_insert_runs_before_the_fader_not_after_it() {
     let rate = 48_000u32;
-    register_insert("clap:lumit.test.prefader", 0);
+    register_insert("clap:lumit.test.prefader", Some(0));
     let source = tone(rate, 1.0, 0.8);
     let mut one = job("a.mp4", 0.0, 1.0, 0.0);
     one.volume = Property::fixed(-6.0);
@@ -509,6 +511,19 @@ fn the_insert_runs_before_the_fader_not_after_it() {
     );
 }
 
+#[test]
+fn a_plugin_that_will_not_open_wears_a_badge() {
+    let name = "clap:lumit.test.shut";
+    register_insert(name, None);
+    let insert = insert_instance(name, Property::fixed(1.0));
+    let id = insert.id;
+    let mut one = job("a.mp4", 0.0, 1.0, 0.0);
+    one.chain = Some(chain_of(vec![insert]));
+    let source = tone(48_000, 1.0, 0.8);
+    let dry = baked(&[(source, one)], 48_000, 1.0);
+    assert!((dry[0] - 0.8).abs() < 1e-6, "the sound plays dry");
+    assert!(lumit_render::gpufx::ofx::error_of(id).is_some());
+}
 /// **Latency is compensated by placing the sound earlier** (the note's §7
 /// plan 3): a plugin that answers N frames late has its run put down N
 /// frames sooner and made N frames longer, so the wet lands where the dry
@@ -517,7 +532,7 @@ fn the_insert_runs_before_the_fader_not_after_it() {
 fn a_latent_plugin_is_placed_earlier_by_exactly_its_latency() {
     let rate = 48_000u32;
     let latency = 128u32;
-    register_insert("clap:lumit.test.latent", latency);
+    register_insert("clap:lumit.test.latent", Some(latency));
     let source = tone(rate, 2.0, 0.2);
     let mut one = job("a.mp4", 1.0, 2.0, 0.0);
     one.chain = Some(chain_of(vec![insert_instance(
@@ -572,7 +587,7 @@ fn clip_fade(
 fn a_shaped_crossfade_with_a_clip_effect_mixes_the_same_in_both_paths() {
     use lumit_core::sequence::FadeShape;
     let rate = 48_000u32;
-    register_insert("clap:lumit.test.crossfade", 0);
+    register_insert("clap:lumit.test.crossfade", Some(0));
     let a_source = tone(rate, 1.0, 0.4);
     let b_source = tone(rate, 1.5, 0.8);
     let mut a = job("a.mp4", 0.0, 1.0, 0.0);
@@ -714,6 +729,7 @@ fn a_volume_wired_to_what_another_layer_does_is_mixed_again() {
             graph: Default::default(),
             offset_s: 0.0,
             base_s: 0.0,
+            clock_s: 0.0,
             jobs: Default::default(),
         };
         chain.graph.nodes.push(instantiate(node).unwrap());

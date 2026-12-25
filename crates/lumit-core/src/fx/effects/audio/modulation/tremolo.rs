@@ -121,6 +121,7 @@ impl AudioProcessor for TremoloAudio {
         state.depth.set_target(depth_of(values));
         let shape = shape_of(row(values, AudioTremolo::SHAPE, 0.0));
         let speed = row(values, AudioTremolo::RATE, 5.0);
+        state.phase.settle(speed, self.rate);
         let offset = row(values, AudioTremolo::STEREO_PHASE, 0.0);
         let left = Lfo::new(shape, speed, 0.0);
         let right = Lfo::new(shape, speed, offset);
@@ -141,6 +142,12 @@ impl AudioProcessor for TremoloAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

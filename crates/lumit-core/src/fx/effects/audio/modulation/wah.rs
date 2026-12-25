@@ -174,6 +174,7 @@ impl AudioProcessor for WahAudio {
         let sensitivity =
             row(values, AudioWah::SENSITIVITY, 50.0).clamp(0.0, 100.0) / 100.0 * MAX_FOLLOW_GAIN;
         let speed = row(values, AudioWah::RATE, 1.5);
+        state.phase.settle(speed, self.rate);
         let lfo = Lfo::new(Shape::Sine, speed, 0.0);
 
         for (i, o) in input
@@ -211,6 +212,12 @@ impl AudioProcessor for WahAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

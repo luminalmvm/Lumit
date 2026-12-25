@@ -252,8 +252,7 @@ void showFloatingWindowMenu(
               row(
                   'maximise',
                   MenuLabel(
-                      maximised ? l10n.windowRestore : l10n.windowMaximise,
-                      ticked: false),
+                      maximised ? l10n.windowRestore : l10n.windowMaximise),
                   () => _ask('maximise', window: window)),
               row('full-screen',
                   MenuLabel(l10n.windowFullScreen, ticked: fullScreen),
@@ -261,10 +260,10 @@ void showFloatingWindowMenu(
               row('on-top', MenuLabel(l10n.windowKeepOnTop, ticked: onTop),
                   () => onSetOnTop(!onTop)),
               const MenuDivider(),
-              row('dock', MenuLabel(l10n.windowPanelsToMain, ticked: false),
+              row('dock', MenuLabel(l10n.windowPanelsToMain),
                   onDock),
               const MenuDivider(),
-              row('close', MenuLabel(l10n.close, ticked: false),
+              row('close', MenuLabel(l10n.close),
                   () => _ask('close', window: window)),
             ],
           ),

@@ -89,7 +89,7 @@ class CustomEasings {
       if (!f.existsSync()) return;
       _list = _parse(f.readAsStringSync());
     } catch (_) {
-      // A corrupt file reads as an empty collection — never a crash.
+      setAside(storeFile());
     }
   }
 

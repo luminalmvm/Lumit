@@ -29,14 +29,19 @@ pub(super) fn comp_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompArgs {
-    comp: String,
+    pub(super) comp: String,
 }
 
 pub(super) fn comp_get(host: &dyn Host, a: CompArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let mut answer = comp_json(comp);
-    answer["layers"] = comp.layers.iter().map(|l| layer_json(comp, l)).collect();
+    answer["layers"] = comp
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(n, l)| super::layer_json_at(Some(n), l))
+        .collect();
     answer["markers"] = markers_json(&comp.markers, comp.frame_rate, Rational::ZERO);
     answer["comment"] = json!(doc.item_comments.get(&comp.id).map_or("", String::as_str));
     answer["groups"] = super::groups::groups_json(comp);
@@ -238,7 +243,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
                 _ => None,
             })
     };
-    let (ops, id) = edits::precompose_ops(
+    let (mut ops, id) = edits::precompose_ops(
         &doc,
         comp,
         edits::Precompose {
@@ -252,6 +257,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
             source_size: &|layer| host.source_size(comp.id, layer),
         },
     )?;
+    host.follow_copies(&doc, comp, &mut ops);
     commit(store, ops)?;
     let doc = store.snapshot();
     let comp = doc
@@ -370,6 +376,7 @@ fn replace_frame(
     scale: f32,
     out: &Path,
 ) -> Result<(u32, u32), ScriptError> {
+    host.may_write_over(comp, out)?;
     let temporary = out.with_file_name(format!(".{}.png", uuid::Uuid::now_v7()));
     let written = host
         .render_frame(comp, frame, scale, &temporary)

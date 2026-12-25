@@ -100,12 +100,12 @@ void main() {
     await tester.pump();
     final band = find.byKey(ValueKey<String>('tl-volume-band-$id'));
     final at = tester.getRect(band).topLeft;
-    final points = (tester
+    List<Offset> points() => (tester
             .widget<CustomPaint>(find.descendant(
                 of: band, matching: find.byType(CustomPaint)))
             .painter! as VolumeBandPainter)
         .points;
-    final middle = Offset.lerp(points.first, points.last, 0.5)!;
+    final middle = Offset.lerp(points().first, points().last, 0.5)!;
     final press = await tester.startGesture(at + middle,
         kind: PointerDeviceKind.mouse);
     await tester.pump(const Duration(milliseconds: 60));
@@ -118,6 +118,15 @@ void main() {
     final keys = (layer.getVolumeDb() as BridgeScalar_Keyframed).field0;
     expect(keys.first.value, lessThan(-1));
     expect(keys.last.value, -80);
+
+    final again = await tester.startGesture(at + points().first,
+        kind: PointerDeviceKind.mouse);
+    await again.moveBy(const Offset(0, -10));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await again.up();
+    await tester.pump();
+    expect(layer.getVolumeDb(), BridgeScalar.keyframed(keys));
   });
 
   testWidgets('the rubber band writes volume keyframes and drags their level',

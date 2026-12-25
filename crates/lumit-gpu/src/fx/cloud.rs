@@ -781,6 +781,7 @@ impl FxEngine {
             fx,
             noise,
             (&bakes, &mapped),
+            &used.iter().map(|c| c.hidden).collect::<Vec<_>>(),
             &grids,
             environment,
             light,

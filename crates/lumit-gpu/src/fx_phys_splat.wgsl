@@ -111,6 +111,7 @@ struct PhysTrail {
 @group(0) @binding(21) var<storage, read_write> phys_args: array<u32, 12>;
 
 const PHYS_LEVELS: u32 = 7u;
+const PHYS_LEVEL_RIM: u32 = 2u;
 const PHYS_LIGHT_WORDS: u32 = 6u;
 const PHYS_TAIL_WORDS: u32 = 16u;
 const PHYS_LANES: u32 = 64u;
@@ -134,8 +135,16 @@ var<workgroup> phys_tile_head: vec4<u32>;
 var<workgroup> phys_scan: array<u32, 256>;
 var<workgroup> phys_tile_spans: array<PhysSpan, 64>;
 
+fn phys_level_rim(level: u32) -> u32 {
+    return select(PHYS_LEVEL_RIM, 0u, level == 0u);
+}
+
 fn phys_level_dim(n: u32, level: u32) -> u32 {
-    return (n + (1u << level) - 1u) >> level;
+    return ((n + (1u << level) - 1u) >> level) + 2u * phys_level_rim(level);
+}
+
+fn phys_level_middle(level: u32) -> vec2<f32> {
+    return vec2<f32>(f32(phys_level_dim(phys_view.size.x, level)), f32(phys_level_dim(phys_view.size.y, level))) * 0.5;
 }
 
 fn phys_level_base(level: u32) -> u32 {
@@ -179,7 +188,8 @@ fn phys_hide(level: u32, px: i32, py: i32, z: f32, r: f32) -> f32 {
     }
     let dims = vec2<i32>(textureDimensions(phys_occluder));
     let s = f32(1u << level);
-    let q = clamp(vec2<i32>((vec2<f32>(f32(px), f32(py)) + 0.5) * s), vec2<i32>(0), dims - 1);
+    let rim = f32(phys_level_rim(level));
+    let q = clamp(vec2<i32>((vec2<f32>(f32(px), f32(py)) + 0.5 - rim) * s), vec2<i32>(0), dims - 1);
     let behind = textureLoad(phys_occluder, q, 0).r + phys_view.depth.y;
     let w = phys_view.depth.x * z;
     let soft = max(r * s * w / phys_view.lens.x, 1e-6);
@@ -432,8 +442,8 @@ fn phys_bokeh(level: u32, x: f32, y: f32, r: f32, rgb: vec3<f32>, soft: bool, b:
     let normal_draw = r < select(1.5, 1.0, level > 0u) || soft;
     let sa = sqrt(iris.aspect);
     var m = mat2x2<f32>(sa, 0.0, 0.0, 1.0 / sa);
-    let c = vec2<f32>(f32(phys_level_dim(phys_view.size.x, level)), f32(phys_level_dim(phys_view.size.y, level))) * 0.5;
-    let hd = max(length(c), 0.001);
+    let c = phys_level_middle(level);
+    let hd = max(length(c - f32(phys_level_rim(level))), 0.001);
     let pc = vec2<f32>(x, y) - c;
     let lc = length(pc);
     var ks = 1.0;
@@ -785,10 +795,11 @@ fn phys_span(job: PhysJob) -> PhysSpan {
     }
     let scale = exp2(-f32(level));
     rl = min(rl, 40.0);
-    let xa = a.x * scale;
-    let ya = a.y * scale;
-    let xb = b.x * scale;
-    let yb = b.y * scale;
+    let rim = f32(phys_level_rim(level));
+    let xa = a.x * scale + rim;
+    let ya = a.y * scale + rim;
+    let xb = b.x * scale + rim;
+    let yb = b.y * scale + rim;
     let margin = rl + 2.0;
     let lw = f32(phys_level_dim(phys_view.size.x, level));
     let lh = f32(phys_level_dim(phys_view.size.y, level));

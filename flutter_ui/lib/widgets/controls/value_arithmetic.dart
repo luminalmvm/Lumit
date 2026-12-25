@@ -89,3 +89,8 @@ class _Arithmetic {
   static bool _isNumberChar(int unit) =>
       (unit >= 0x30 && unit <= 0x39) || unit == 0x2e;
 }
+
+String fixedText(num value, int places) {
+  final text = value.toStringAsFixed(places);
+  return double.parse(text) == 0 ? text.replaceFirst('-', '') : text;
+}

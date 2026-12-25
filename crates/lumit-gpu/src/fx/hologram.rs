@@ -193,9 +193,10 @@ impl HologramFx {
     }
 
     pub(super) fn build(&self) {
-        for at in 0..self.pipelines.len() {
+        use rayon::prelude::*;
+        (0..self.pipelines.len()).into_par_iter().for_each(|at| {
             self.pipeline(at);
-        }
+        });
     }
 
     /// Kernel `at`, built on first use with FULL and SHARES fixed. A kernel

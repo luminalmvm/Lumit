@@ -62,6 +62,7 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
   @override
   void initState() {
     super.initState();
+    _was = _name.text;
     _name.addListener(_typed);
     if (_name.text.isNotEmpty) _pending = _check();
   }
@@ -74,6 +75,8 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
     super.dispose();
   }
 
+  late String _was;
+
   void _typed() {
     String clean(String text) =>
         text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
@@ -85,6 +88,8 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
               offset: clean(_name.selection.textBefore(_name.text)).length));
       return;
     }
+    if (fixed == _was) return;
+    _was = fixed;
     _wait?.cancel();
     setState(() {
       _answer = null;
@@ -141,6 +146,8 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
     if (why == null) {
       widget.close();
       if (widget.publish) widget.published();
+    } else if (why == 'subdomain_taken') {
+      _pending = _check();
     } else {
       widget.say(portfolioErrorText(why));
     }

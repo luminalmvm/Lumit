@@ -612,3 +612,92 @@ fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }
+
+fn roll(seed: &mut u64, below: i64) -> i64 {
+    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    (*seed >> 33) as i64 % below
+}
+
+fn rolled_clips(seed: &mut u64, sources: &[ClipSource], angles: &[Option<Uuid>]) -> Vec<Clip> {
+    let mut at = 0;
+    let mut clips = Vec::new();
+    for _ in 0..6 {
+        let source = sources[roll(seed, sources.len() as i64) as usize];
+        let (from, length) = (roll(seed, 8_000), 500 + roll(seed, 3_000));
+        let mut clip = Clip::new(source, s(from), s(from + length), s(at), s(length));
+        if matches!(source, ClipSource::Comp(_)) {
+            clip.angle = angles[roll(seed, angles.len() as i64) as usize];
+        }
+        if roll(seed, 6) == 0 {
+            let start = from as f64 / 1000.0;
+            let mut fast = crate::anim::Property::fixed(0.0);
+            fast.animation =
+                crate::anim::Animation::Keyframed(vec![key(0, start), key(4, start + 7.0)]);
+            clip.retime = Some(fast);
+        }
+        at += length - roll(seed, 400);
+        clips.push(clip);
+    }
+    clips
+}
+
+#[test]
+fn an_index_changes_no_caption_of_a_cut() {
+    let mut seed = 11;
+    let mut said = 0;
+    for round in 0..40 {
+        let items = [Uuid::from_u128(1), Uuid::from_u128(2)];
+        let footage = items.map(ClipSource::Footage);
+        let mut cameras = vec![layer_named("Wide", items[0])];
+        for _ in 0..2 {
+            let mut clips = rolled_clips(&mut seed, &footage, &[]);
+            if round % 4 != 0 {
+                clips.retain(|c| c.retime.is_none());
+            }
+            cameras.push(layer("Angle", LayerKind::Sequence { clips }));
+        }
+        let mut angles: Vec<Option<Uuid>> = cameras.iter().map(|l| Some(l.id)).collect();
+        angles.push(None);
+        let inner = comp("Cameras", cameras);
+        let sources = [ClipSource::Comp(inner.id), footage[0], footage[1]];
+        let clips = rolled_clips(&mut seed, &sources, &angles);
+        let row = layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: clips.clone(),
+            },
+        );
+        let cues = (0..12).map(|_| {
+            let (at, long) = (roll(&mut seed, 10_000), 300 + roll(&mut seed, 2_000));
+            let words = (0..3).map(|k| word("so", at + k * long / 3, at + (k + 1) * long / 3));
+            let item = items[roll(&mut seed, 2) as usize];
+            cue(Some(item), words.collect())
+        });
+        let held = captions(Some(row.id), cues.collect());
+        let doc = holding(vec![inner]);
+
+        let index = Index::new(&doc, &held, Some(&row));
+        for step in 0..90 {
+            let t = f64::from(step) * 0.17;
+            let plain = said_at(&doc, &held, Some(&row), t, 0.0, None);
+            let found = said_at(&doc, &held, Some(&row), t, 0.0, Some(&index));
+            assert_eq!(found, plain, "round {round} at {t}");
+            said += usize::from(plain.cue.is_some());
+        }
+        for clip in clips.iter().filter(|c| c.source == sources[0]) {
+            let (low, high) = (clip.source_in.to_f64(), clip.source_out.to_f64());
+            let Some(heard) = Cues::new(&held).in_comp(&doc, clip, (low, high)) else {
+                continue;
+            };
+            for (i, cue) in held.cues.iter().enumerate() {
+                let inner = |s: f64| {
+                    let layers = crate::multicam::heard_layers(&doc, clip);
+                    nearest(&doc, layers, cue.item.unwrap(), s, low, 0)
+                };
+                let plays = stretch(cue, inner).is_some_and(|(a, b)| a.max(low) < b.min(high));
+                assert!(heard.contains(&i) || !plays, "round {round}, cue {i}");
+            }
+        }
+    }
+    assert_ne!(said, 0);
+}

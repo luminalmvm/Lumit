@@ -1,5 +1,7 @@
 //! Fresh links for the later pieces of a divided link.
 
+use std::collections::HashMap;
+
 use super::*;
 
 type Pieces = Vec<Vec<(usize, usize)>>;
@@ -15,6 +17,7 @@ type Pieces = Vec<Vec<(usize, usize)>>;
 #[frb(ignore)]
 pub(super) fn relink(rows: &mut [Row]) {
     let mut pieces: Vec<(Uuid, Pieces)> = Vec::new();
+    let mut places: HashMap<Uuid, usize> = HashMap::new();
     for (r, row) in rows.iter().enumerate() {
         let mut order: Vec<usize> = (0..row.clips.len()).collect();
         order.sort_by_key(|i| row.clips[*i].place_start);
@@ -22,8 +25,7 @@ pub(super) fn relink(rows: &mut [Row]) {
             let Some(link) = row.clips[i].link else {
                 continue;
             };
-            let at = pieces.iter().position(|(l, _)| *l == link);
-            let at = at.unwrap_or_else(|| {
+            let at = *places.entry(link).or_insert_with(|| {
                 pieces.push((link, Vec::new()));
                 pieces.len() - 1
             });

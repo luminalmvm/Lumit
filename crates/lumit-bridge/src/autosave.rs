@@ -163,22 +163,21 @@ fn now() -> (Duration, u32) {
 
 /// One round: every open project considered, the moved ones written.
 ///
-/// Returns what was written, which is what the tests read. The registry guard
-/// is taken, copied out and dropped before any project's own lock — the lock
-/// order rule in `api/state.rs`.
-pub(crate) fn sweep(keep: u32) -> Vec<PathBuf> {
+/// The registry guard is taken, copied out and dropped before any project's
+/// own lock — the lock order rule in `api/state.rs`.
+pub(crate) fn sweep(keep: u32) {
     let open: Vec<Uuid> = match crate::api::state::PROJECTS.read() {
         Ok(projects) => projects.keys().copied().collect(),
-        Err(_) => return Vec::new(),
+        Err(_) => return,
     };
     // A closed project's mark is dead weight; without this a process that
     // opened projects all day would carry a revision for every one of them.
     lock(&LAST).retain(|id, _| open.contains(id));
     lock(&UNWRITTEN).retain(|id, _| open.contains(id));
 
-    open.into_iter()
-        .filter_map(|id| sweep_one(id, keep))
-        .collect()
+    for id in open {
+        sweep_one(id, keep);
+    }
 }
 
 pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {

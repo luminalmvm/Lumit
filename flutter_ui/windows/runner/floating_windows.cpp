@@ -237,20 +237,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
   return DefSubclassProc(window, message, wparam, lparam);
 }
 
-// The rectangle a WINDOWPLACEMENT keeps, which is in workspace coordinates:
-// screen coordinates less the space the taskbar takes on that monitor.
-RECT WorkspaceOffset(const RECT& screen_rect, bool to_screen) {
-  HMONITOR monitor = MonitorFromRect(&screen_rect, MONITOR_DEFAULTTONEAREST);
-  MONITORINFO info{sizeof(info)};
-  RECT out = screen_rect;
-  if (GetMonitorInfo(monitor, &info)) {
-    const LONG dx = info.rcWork.left - info.rcMonitor.left;
-    const LONG dy = info.rcWork.top - info.rcMonitor.top;
-    OffsetRect(&out, to_screen ? dx : -dx, to_screen ? dy : -dy);
-  }
-  return out;
-}
-
 flutter::EncodableValue RectValue(const RECT& r) {
   return flutter::EncodableValue(flutter::EncodableList{
       flutter::EncodableValue(static_cast<double>(r.left)),

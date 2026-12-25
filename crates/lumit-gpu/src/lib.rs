@@ -930,7 +930,7 @@ mod colour;
 mod colour_readback;
 mod colour_upload;
 mod command_batch;
-mod compiling;
+pub mod compiling;
 pub mod composite;
 mod deep_source;
 pub mod device;

@@ -5,13 +5,12 @@
 part of 'graph_editor_frb.dart';
 
 /// One row: shuts the menu, then runs. [action] is the keymap's, for its chord.
-/// Every row keeps the tick column, so the names in a menu share one edge.
 Widget _tickRow(
   void Function(Object?) close,
   String label,
   VoidCallback? run, {
   String? action,
-  bool ticked = false,
+  bool? ticked,
   String? keyName,
 }) =>
     MenuRow(
@@ -211,8 +210,7 @@ extension _GraphMenus on GraphEditorFrbState {
           ...dynamicEaseMenuRows(
               keyPrefix: 'graph-curve-menu',
               close: () => close(null),
-              onPick: (side) => shape(BridgeSideInterp.dynamic_(side)),
-              ticked: false),
+              onPick: (side) => shape(BridgeSideInterp.dynamic_(side))),
         const MenuDivider(),
         ..._curveListRows(close, channel),
       ],

@@ -335,6 +335,7 @@ impl FxEngine {
         }
         // A kept point wrote white and a refused one nothing.
         self.points_probe(ctx, src, w, h, field, op)
+            .unwrap_or_else(|| vec![[0.0; 4]; count])
             .iter()
             .map(|px| px.iter().any(|v| *v > 0.0))
             .collect()
@@ -342,7 +343,7 @@ impl FxEngine {
 
     /// The colour of `field` under each of `op`'s points, premultiplied RGBA,
     /// one per point in order. `None` reads `src`. A point off the picture
-    /// reads its nearest edge. Costs one small synchronous readback.
+    /// reads its nearest edge. Costs one small readback, `None` if it failed.
     pub fn points_sampled(
         &self,
         ctx: &GpuContext,
@@ -351,7 +352,7 @@ impl FxEngine {
         h: u32,
         field: Option<&wgpu::Texture>,
         op: &PointsDrawOp<'_>,
-    ) -> Vec<[f32; 4]> {
+    ) -> Option<Vec<[f32; 4]>> {
         let plain = PointsDrawOp {
             field: FieldTest::None,
             ..*op
@@ -360,8 +361,8 @@ impl FxEngine {
     }
 
     /// One pixel per point, drawn by the vertex stage and read back: white or
-    /// nothing under a field test, the field's own colour without one. A
-    /// readback that fails answers black for every point.
+    /// nothing under a field test, the field's own colour without one. `None`
+    /// when the readback failed.
     fn points_probe(
         &self,
         ctx: &GpuContext,
@@ -370,10 +371,10 @@ impl FxEngine {
         h: u32,
         field: Option<&wgpu::Texture>,
         op: &PointsDrawOp<'_>,
-    ) -> Vec<[f32; 4]> {
+    ) -> Option<Vec<[f32; 4]>> {
         let count = op.points.len();
         if count == 0 {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let pw = ((count as f64).sqrt().ceil() as u32).max(1);
         let ph = (count as u32).div_ceil(pw).max(1);
@@ -413,33 +414,31 @@ impl FxEngine {
             target.size(),
         );
         ctx.submit([encoder.finish()]);
-        let mut read = vec![[0.0f32; 4]; count];
         // The browser build answers with what an earlier frame kept.
-        if let Some(data) =
-            crate::device::read_buffer::<u8>(ctx, ("points-stood", count, w, h), &buffer)
-        {
-            for (i, out) in read.iter_mut().enumerate() {
-                let at = (i as u32 / pw * padded + i as u32 % pw * bytes) as usize;
-                let Some(px) = data.get(at..at + bytes as usize) else {
-                    continue;
+        let data = crate::device::read_buffer::<u8>(ctx, ("points-stood", count, w, h), &buffer);
+        ctx.recycle(target);
+        let data = data?;
+        let mut read = vec![[0.0f32; 4]; count];
+        for (i, out) in read.iter_mut().enumerate() {
+            let at = (i as u32 / pw * padded + i as u32 % pw * bytes) as usize;
+            let Some(px) = data.get(at..at + bytes as usize) else {
+                continue;
+            };
+            for (c, v) in out.iter_mut().enumerate() {
+                *v = match bytes {
+                    16 => px
+                        .get(c * 4..c * 4 + 4)
+                        .and_then(|b| b.try_into().ok())
+                        .map_or(0.0, f32::from_le_bytes),
+                    8 => px
+                        .get(c * 2..c * 2 + 2)
+                        .and_then(|b| b.try_into().ok())
+                        .map_or(0.0, |b| super::common::f16_to_f32(u16::from_le_bytes(b))),
+                    _ => px.get(c).map_or(0.0, |b| f32::from(*b) / 255.0),
                 };
-                for (c, v) in out.iter_mut().enumerate() {
-                    *v = match bytes {
-                        16 => px
-                            .get(c * 4..c * 4 + 4)
-                            .and_then(|b| b.try_into().ok())
-                            .map_or(0.0, f32::from_le_bytes),
-                        8 => px
-                            .get(c * 2..c * 2 + 2)
-                            .and_then(|b| b.try_into().ok())
-                            .map_or(0.0, |b| super::common::f16_to_f32(u16::from_le_bytes(b))),
-                        _ => px.get(c).map_or(0.0, |b| f32::from(*b) / 255.0),
-                    };
-                }
             }
         }
-        ctx.recycle(target);
-        read
+        Some(read)
     }
 
     /// One set of points, sent to the card. A pixel per point when `probe` gives

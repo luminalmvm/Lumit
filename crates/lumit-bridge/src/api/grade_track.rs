@@ -367,11 +367,12 @@ const TRACK_EDGE: u32 = 1280;
 /// `doc` with the shot drawn in its stack's own pixels: the comp the size of
 /// `raster` and the layer unmoved, unparented and flat, so a pixel of the
 /// picture is a pixel of the window's rows.
-fn own_pixels(doc: &Document, comp: Uuid, layer: Uuid, raster: (f64, f64)) -> Document {
+pub(crate) fn own_pixels(doc: &Document, comp: Uuid, layer: Uuid, raster: (f64, f64)) -> Document {
     let mut own = doc.clone();
     if let Some(c) = own.comp_mut(comp) {
         c.width = raster.0.round().max(1.0) as u32;
         c.height = raster.1.round().max(1.0) as u32;
+        c.groups.iter_mut().for_each(|g| g.retime = None);
         if let Some(l) = c.layers.iter_mut().find(|l| l.id == layer) {
             l.transform = TransformGroup::default();
             l.parent = None;

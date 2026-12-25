@@ -168,6 +168,25 @@ void main() {
       .whereType<RotoOverlayPainter>()
       .single;
 
+  test('each edge pixel is joined to the ones it touches', () {
+    List<Set<int>> joins(List<double> boundary) {
+      final flat = rotoEdgeJoins(Float32List.fromList(boundary));
+      return [
+        for (var i = 0; i < flat.length; i += 2) {flat[i], flat[i + 1]},
+      ];
+    }
+
+    const corner = [4.0, 7.0, 5.0, 7.0, 6.0, 8.0, 6.0, 9.0, 20.0, 9.0];
+    const want = [
+      {0, 1},
+      {1, 2},
+      {2, 3},
+    ];
+    expect(joins(corner), want);
+    expect(joins([for (final v in corner) v * 3]), want,
+        reason: 'and on the coarser grid a busy edge is sent on');
+  });
+
   group('The Roto tools over the picture (frb)', () {
     testWidgets('a scribble lands as a document stroke in source pixels',
         (tester) async {

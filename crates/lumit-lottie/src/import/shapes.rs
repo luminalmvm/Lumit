@@ -122,6 +122,7 @@ pub(super) struct Drawn {
     pub primitive: Option<ShapePrimitive>,
     pub mods: Vec<ModifierKind>,
     pub merge: Option<u32>,
+    pub joined: bool,
 }
 
 pub(super) struct Art {
@@ -212,17 +213,15 @@ fn walk<'v>(
                     .push((at, arts.into_iter().map(Box::new).map(Piece::Art).collect()));
             }
             "tm" | "rp" | "op" => {
-                if let Some(kind) = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?
-                {
-                    let arts: usize = level.blocks.iter().map(|(_, a)| a.len()).sum();
-                    cx.budget.take_items((level.drawn.len() + arts) as u64)?;
-                    for d in &mut level.drawn {
-                        d.mods.push(kind.clone());
-                    }
-                    for piece in level.blocks.iter_mut().flat_map(|(_, p)| p) {
-                        if let Piece::Art(art) = piece {
-                            art.mods.push(kind.clone());
-                        }
+                let kind = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?;
+                let arts: usize = level.blocks.iter().map(|(_, a)| a.len()).sum();
+                cx.budget.take_items((level.drawn.len() + arts) as u64)?;
+                for d in &mut level.drawn {
+                    d.mods.push(kind.clone());
+                }
+                for piece in level.blocks.iter_mut().flat_map(|(_, p)| p) {
+                    if let Piece::Art(art) = piece {
+                        art.mods.push(kind.clone());
                     }
                 }
             }
@@ -237,8 +236,9 @@ fn walk<'v>(
                     Some(5) => Some(4),
                     _ => None,
                 };
-                for d in &mut level.drawn {
+                for d in level.drawn.iter_mut().skip(1).filter(|d| !d.joined) {
                     d.merge = code;
+                    d.joined = true;
                 }
             }
             "tr" | "no" => {}
@@ -409,6 +409,7 @@ fn shape(
         primitive,
         mods: Vec::new(),
         merge: None,
+        joined: false,
     };
     if ty == "sh" {
         let closed = node.get("closed").and_then(Value::as_bool);
@@ -561,19 +562,18 @@ fn modifier(
     ty: &str,
     chain: &Affine,
     paths: usize,
-) -> Result<Option<ModifierKind>, LottieError> {
+) -> Result<ModifierKind, LottieError> {
     let clock = cx.clock;
-    Ok(Some(match ty {
+    Ok(match ty {
         "tm" => {
             if num(node.get("m")) == Some(2.0) && paths > 1 {
                 cx.approximated(here.clone(), "Trim paths");
             }
-            ModifierKind::Trim(Trim {
-                start: cx.one(here, "Start", node.get("s"), 0.0)?,
-                end: cx.one(here, "End", node.get("e"), 100.0)?,
-                offset: cx.one(here, "Offset", node.get("o"), 0.0)?,
-                extra: serde_json::Map::new(),
-            })
+            ModifierKind::Trim(Trim::either_way(
+                cx.one(here, "Start", node.get("s"), 0.0)?,
+                cx.one(here, "End", node.get("e"), 100.0)?,
+                cx.one(here, "Offset", node.get("o"), 0.0)?,
+            ))
         }
         "op" => {
             let mut amount = cx.one(here, "Amount", node.get("a"), 0.0)?;
@@ -618,7 +618,7 @@ fn modifier(
                 .carried(chain),
             )
         }
-    }))
+    })
 }
 
 /// A path carried through a still transform: points through the whole of it,

@@ -33,12 +33,6 @@ impl DisplayParams {
     }
 }
 
-impl Default for DisplayParams {
-    fn default() -> Self {
-        Self::NEUTRAL
-    }
-}
-
 impl ColourEngine {
     pub fn new(ctx: &GpuContext) -> Self {
         // The OCIO sampler is prepended rather than included: WGSL has no
@@ -567,15 +561,6 @@ impl ColourEngine {
     /// a DXGI share handle must be BGRA or ANGLE cannot open the surface, and
     /// it declines silently. Encoded by the same hardware sRGB write as
     /// [`Self::display`], so the values are bit-identical, reordered.
-    pub fn display_bgra(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        view: DisplayParams,
-    ) -> wgpu::Texture {
-        self.display_bgra_through(ctx, src, view, None)
-    }
-
     pub fn display_bgra_through(
         &self,
         ctx: &GpuContext,

@@ -69,9 +69,6 @@ pub(crate) fn styles(
     transform: &TransformGroup,
 ) -> Vec<EffectInstance> {
     let members = group(props, "ADBE Layer Styles");
-    if members.is_empty() {
-        return Vec::new();
-    }
 
     // The comp-wide light, for the styles that follow it. After Effects'
     // scripts hand the *resolved* `localLightingAngle` whether or not Use
@@ -220,7 +217,7 @@ fn one(
         "solidFill" => Some(colour_overlay(conv, path, node)),
         "gradientFill" => Some(gradient_overlay(conv, path, node)),
         "frameFX" => Some(stroke(conv, path, node)),
-        "chromeFX" => Some(satin(conv, path, node, global_angle)),
+        "chromeFX" => Some(satin(conv, path, node)),
         "bevelEmboss" => Some(bevel(conv, path, node, global_angle)),
         // **Pattern Overlay is not one of the nine** (§1's family is
         // Photoshop's, minus the pattern that needs an image library Lumit has
@@ -371,12 +368,7 @@ fn stroke(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
     fx.done()
 }
 
-fn satin(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    node: &Property,
-    _global_angle: Option<f64>,
-) -> Option<EffectInstance> {
+fn satin(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Satin", "style_satin")?;
     fx.colour(conv, "chromeFX/color", "satin_colour");
     fx.float(conv, "chromeFX/opacity", "opacity", 1.0, 0.0);

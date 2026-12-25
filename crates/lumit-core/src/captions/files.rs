@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_web_caption_keeps_a_less_than_sign() {
-        let web = "WEBVTT\n\n00:01.000 --> 00:02.000\n5 &lt; 6 &amp;lt; <i>7</i>\n";
+        let web = "WEBVTT\n\nNOTE Shot 4\n00:01.000 --> 00:02.000\n5 &lt; 6 &amp;lt; <i>7</i>\n";
         let read = super::super::read_file("Sum.vtt", web).unwrap();
         assert_eq!(read[0].text(), "5 < 6 &lt; 7");
         let back = vtt::read(&vtt::write(&read, "")).unwrap();

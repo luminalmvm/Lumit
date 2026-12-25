@@ -33,6 +33,7 @@ pub struct FlareSurface {
     pub coating_design: f32,
 }
 
+#[derive(Clone)]
 pub struct Prescription {
     pub focal_mm: f32,
     /// Surfaces front to back with running vertex z.
@@ -55,7 +56,7 @@ pub(crate) fn parse_lens(text: &str) -> Option<Prescription> {
         surfaces.push(FlareSurface {
             radius_mm: r.radius_mm,
             z_mm: z,
-            semi_ap_mm: r.semi_ap_mm,
+            semi_ap_mm: 0.5 * r.semi_ap_mm,
             cauchy_a: a,
             cauchy_b: b,
             coating_layers: r.coating,

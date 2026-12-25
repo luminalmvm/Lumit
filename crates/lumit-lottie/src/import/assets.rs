@@ -236,14 +236,14 @@ fn decoded(
         "image/svg+xml" => "svg",
         _ => "png",
     };
-    let text: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-    cx.budget.take_bytes(text.len() as u64 / 4 * 3 + 3)?;
+    cx.budget.take_bytes(body.len() as u64 / 4 * 3 + 3)?;
     let bytes = if head.ends_with(";base64") {
+        let text: String = body.chars().filter(|c| !c.is_whitespace()).collect();
         base64::engine::general_purpose::STANDARD
             .decode(text.as_bytes())
             .ok()
     } else {
-        Some(text.into_bytes())
+        Some(lumit_ingress::unescape(body).into_bytes())
     };
     let Some(bytes) = bytes else {
         cx.row(

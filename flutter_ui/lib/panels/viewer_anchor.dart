@@ -191,20 +191,6 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
   return tf;
 }
 
-BridgeTransform transformPannedBehind(
-    LayerBox box, BridgeTransform tf, Offset anchor) {
-  final (:position, :z) = panBehindFor(box, anchor);
-  final stored = anchor + box.anchorShift;
-  return transformWith(
-    tf,
-    anchorX: stored.dx,
-    anchorY: stored.dy,
-    positionX: position.dx,
-    positionY: position.dy,
-    positionZ: z,
-  );
-}
-
 class ViewerAnchorLayer extends StatefulWidget {
   final bool active;
 
@@ -485,7 +471,3 @@ class _AnchorCursorPainter extends CustomPainter {
       old.outline != outline ||
       old.accent != accent;
 }
-
-@visibleForTesting
-double distanceBetween(Offset a, Offset b) =>
-    math.sqrt(math.pow(a.dx - b.dx, 2) + math.pow(a.dy - b.dy, 2));

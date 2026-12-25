@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::*;
 
 pub(super) struct Held {
@@ -5,6 +7,8 @@ pub(super) struct Held {
     pdf: Pdf,
     doc: AiDocument,
     cuts: Vec<[Option<Option<Cuts>>; 2]>,
+    tree: Option<Option<Rc<private::Tree>>>,
+    agreed: Vec<Option<Option<Agreed>>>,
 }
 
 pub(super) fn hold<'a>(
@@ -20,11 +24,14 @@ pub(super) fn hold<'a>(
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     let (pdf, doc) = guarded(move || parse(bytes))?;
     let cuts = doc.artboards.iter().map(|_| [None, None]).collect();
+    let agreed = doc.artboards.iter().map(|_| None).collect();
     Ok(held.insert(Held {
         file,
         pdf,
         doc,
         cuts,
+        tree: None,
+        agreed,
     }))
 }
 
@@ -66,17 +73,52 @@ pub(super) fn piece_box_held(
 }
 
 pub(super) struct Agreed {
-    tree: private::Tree,
+    tree: Rc<private::Tree>,
     tops: Vec<usize>,
     shift: (f64, f64),
     points: sublayers::Painted,
     paints: Vec<Vec<runs::Paint>>,
 }
 
-pub(super) fn agreed(pdf: &Pdf, page: &Page<'_>, doc: &AiArtboard) -> Option<Agreed> {
-    let text = private::text(pdf)?;
-    let tree = private::tree(&text)?;
-    drop(text);
+fn tree_of(pdf: &Pdf) -> Option<Rc<private::Tree>> {
+    private::tree(&private::text(pdf)?).map(Rc::new)
+}
+
+pub(super) type Looked<'a> = (&'a Pdf, &'a AiArtboard, Option<&'a Agreed>);
+
+pub(super) fn looked(held: &mut Held, artboard: u32) -> Result<Looked<'_>, MediaError> {
+    let at = usize::try_from(artboard).map_err(|_| bad("no artboard"))?;
+    let (pdf, tree) = (&held.pdf, &mut held.tree);
+    let (Some(doc), Some(known)) = (held.doc.artboards.get(at), held.agreed.get_mut(at)) else {
+        return Err(bad("no artboard"));
+    };
+    let page = page(pdf, artboard)?;
+    let known = known.get_or_insert_with(|| {
+        let tree = tree.get_or_insert_with(|| tree_of(pdf)).clone()?;
+        agreed(tree, page, doc)
+    });
+    Ok((pdf, doc, known.as_ref()))
+}
+
+pub(super) fn describe_shapes(
+    held: &mut Option<Held>,
+    path: &Path,
+) -> Result<AiDocument, MediaError> {
+    let held = hold(held, path)?;
+    guarded(|| {
+        let mut doc = held.doc.clone();
+        for (artboard, board) in (0u32..).zip(doc.artboards.iter_mut()) {
+            if let Ok((_, _, Some(agreed))) = looked(held, artboard) {
+                for (layer, top) in board.layers.iter_mut().zip(&agreed.tops) {
+                    layer.sublayers = inside(&agreed.tree, *top).1;
+                }
+            }
+        }
+        Ok(doc)
+    })
+}
+
+fn agreed(tree: Rc<private::Tree>, page: &Page<'_>, doc: &AiArtboard) -> Option<Agreed> {
     let tops: Vec<usize> = (0..tree.nodes.len())
         .filter(|n| tree.nodes.get(*n).is_some_and(|n| n.parent.is_none()))
         .collect();
@@ -137,7 +179,7 @@ pub(super) fn cut(
     doc: &AiArtboard,
     groups: bool,
 ) -> Option<(
-    private::Tree,
+    Rc<private::Tree>,
     Vec<usize>,
     Vec<Option<(sublayers::Cut, Vec<runs::Paint>)>>,
 )> {
@@ -147,7 +189,7 @@ pub(super) fn cut(
         shift,
         points,
         paints,
-    } = agreed(pdf, page, doc)?;
+    } = agreed(tree_of(pdf)?, page, doc)?;
     let cuts = tops
         .iter()
         .zip(paints)
@@ -194,27 +236,28 @@ pub(super) fn inside(tree: &private::Tree, top: usize) -> (Vec<usize>, Vec<AiSub
     (nodes, list)
 }
 
-#[allow(clippy::type_complexity)]
+pub(super) type Told = (sublayers::Starts, Vec<Option<u32>>, Vec<String>);
+
 pub(super) fn objects(
-    pdf: &Pdf,
     page: &Page<'_>,
     doc: &AiArtboard,
+    agreed: Option<&Agreed>,
     keep: usize,
-) -> Option<(sublayers::Starts, Vec<Option<u32>>, Vec<String>)> {
-    let data = page.page_stream()?;
-    let ops = runs::ops(data)?;
-    let agreed = agreed(pdf, page, doc);
-    let paints = match &agreed {
-        Some(agreed) => agreed.paints.get(keep)?.clone(),
-        None => layer_paints(page, data, &ops)
-            .remove(&doc.layers.get(keep)?.switch)
-            .unwrap_or_default(),
+) -> Option<Told> {
+    let read;
+    let (paints, points) = match agreed {
+        Some(agreed) => (agreed.paints.get(keep)?, &agreed.points),
+        None => {
+            let data = page.page_stream()?;
+            let ops = runs::ops(data)?;
+            let mut paints = layer_paints(page, data, &ops);
+            let mine = paints.remove(&doc.layers.get(keep)?.switch);
+            let points = sublayers::painted_points(page, data, &ops);
+            read = (mine.unwrap_or_default(), points);
+            (&read.0, &read.1)
+        }
     };
-    let points = match &agreed {
-        Some(agreed) => agreed.points.clone(),
-        None => sublayers::painted_points(page, data, &ops),
-    };
-    let (b, of, _) = sublayers::flattened(&paints, &points);
+    let (b, of, _) = sublayers::flattened(paints, points);
     let blends = of
         .iter()
         .map(|at| paints.get(*at).map(|p| p.blend.clone()).unwrap_or_default())

@@ -62,7 +62,7 @@ fn bursts_of(
         && rows(clock.frame - 1).is_some_and(|b| b.emit_trigger > 0.5);
     let count = burst_count(
         e.burst_mode,
-        e.emit_burst_count,
+        e.burst_size(),
         e.emit_burst_interval,
         clock.frame - (f64::from(e.begin_at.max(0.0)) / dt).ceil() as i64,
         e.emit_trigger > 0.5 && !high,
@@ -338,6 +338,65 @@ mod tests {
             assert!(a == b, "the same particles in the same order");
         }
         let_go();
+    }
+
+    #[test]
+    fn a_burst_puts_one_particle_on_every_grid_point() {
+        use lumit_core::fx::phys::{emit_plan, prepared, twin};
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            return;
+        };
+        let fixed = |v: f64| EffectValue::Float(Property::fixed(v));
+        let (doc, comp, layer, effect) = one(vec![
+            ("emitter_shape", EffectValue::Choice(emit_plan::GRID)),
+            ("grid_columns", fixed(7.0)),
+            ("grid_rows", fixed(5.0)),
+            ("grid_planes", fixed(3.0)),
+            ("grid_spacing_y", fixed(80.0)),
+            ("grid_spacing_z", fixed(40.0)),
+            ("emitter_turn", fixed(30.0)),
+            ("burst_mode", EffectValue::Choice(1)),
+            ("physical_rate", fixed(0.0)),
+            ("particle_speed", fixed(0.0)),
+            ("weight", fixed(0.0)),
+            ("turbulence", fixed(0.0)),
+            ("material", EffectValue::Choice(0)),
+            ("particle_life", fixed(60.0)),
+        ]);
+        let read = |frame: i64| {
+            let work = phys::walk_to(&ctx, &doc, comp, layer, effect, frame).unwrap();
+            work.read(&ctx).unwrap()
+        };
+        let_go();
+        for frame in 0..12 {
+            read(frame);
+        }
+        let played = read(12);
+        let_go();
+        let jumped = read(12);
+        assert!(played == jumped, "a jump lands where playing does");
+        let_go();
+
+        let src = Source::find(&doc, comp, layer, effect, lumit_core::fx::drivers::NO_CLONE);
+        let s = settings_at(&src.unwrap(), 12).unwrap();
+        let centre = emit_plan::pose(&s, 0.0).pos;
+        let (sin, cos) = s.shape_turn.sin_cos();
+        let mut points = std::collections::HashSet::new();
+        let particles = jumped[HEAD_BYTES as usize..].chunks_exact(PART_BYTES as usize);
+        for particle in particles {
+            let word = |i: usize| u32::from_le_bytes(particle[i * 4..][..4].try_into().unwrap());
+            let id = word(13);
+            let seed = prepared::seed_hash(s.seed);
+            let [x, y, z] = twin::grid_point(id, s.grid_points, s.box_extent, seed);
+            let want = [x * cos - y * sin, x * sin + y * cos, z];
+            for (k, w) in want.into_iter().enumerate() {
+                let got = f32::from_bits(word(k)) - centre[k];
+                assert!((got - w).abs() < 1e-4, "particle {id}: {got} for {w}");
+            }
+            points.insert([x, y, z].map(f32::to_bits));
+        }
+        assert_eq!(points.len(), 7 * 5 * 3);
+        assert_eq!(jumped.len(), (HEAD_BYTES + 105 * PART_BYTES) as usize);
     }
 
     #[test]

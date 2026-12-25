@@ -50,9 +50,7 @@ impl FxCache {
     /// ([`Self::keep_outputs`]).
     pub fn put_nested(&mut self, key: u128, tex: Tex) {
         self.carry(key, &tex);
-        if self.files() {
-            self.file(key, tex);
-        }
+        self.file(key, tex);
         self.saw([key]);
     }
 

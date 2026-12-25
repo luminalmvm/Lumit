@@ -8,6 +8,7 @@ use crate::api::{
     composition::CompositionReference,
     folder::FolderReference,
     footage::FootageReference,
+    project::ProjectReference,
     solid::SolidReference,
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
@@ -250,8 +251,7 @@ impl ItemReference {
     }
 
     /// File the item into `folder`: out of whatever folder listed it, onto the
-    /// end of that one, as one undo step. The panel's drag onto a folder row
-    /// and its **Move to folder** menu entry both land here.
+    /// end of that one, as one undo step.
     ///
     /// The composition is the engine's ([`lumit_core::ops::move_to_folder_ops`]),
     /// and so are the refusals: an item or folder that no longer exists is
@@ -359,6 +359,13 @@ impl ItemReference {
     }
 }
 
+pub(super) fn leave_the_library(comp: &mut lumit_core::model::Composition) {
+    if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
+        (template.library, template.version, template.saved) = (None, 0, None);
+        comp.set_template(Some(&template));
+    }
+}
+
 /// Builds the copies [`ItemReference::duplicate`] adds, children before the
 /// folder that holds them.
 struct Copier<'a> {
@@ -385,6 +392,7 @@ impl Copier<'_> {
             ProjectItem::Composition(c) => {
                 let c = Arc::make_mut(c);
                 c.id = copy;
+                leave_the_library(c);
                 lumit_render::passes::fresh_ids_keeping_parts(self.doc, std::slice::from_mut(c))?;
             }
             ProjectItem::Folder(f) => {
@@ -418,10 +426,27 @@ impl Copier<'_> {
     }
 }
 
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn move_items(&self, items: Vec<Uuid>, folder: Option<Uuid>) -> Result<(), BridgeError> {
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        let doc = state.store.snapshot();
+        let mut ops = lumit_core::ops::folders::move_items_ops(&doc, &items, folder)
+            .ok_or(BridgeError::InvalidItem)?;
+        let op = match ops.len() {
+            0 => return Ok(()),
+            1 => ops.remove(0),
+            _ => lumit_core::ops::Op::Batch { ops },
+        };
+        state.store.commit(op).map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+}
+
 impl FootageReference {
     /// When the file was last changed, in seconds since 1970, for the Project
-    /// panel's Date column. `None` for a file that is not there, and for a
-    /// numbered run of stills, which is no one file.
+    /// panel's Date column. `None` for a file that is not there.
     pub fn modified(&self) -> Result<Option<i64>, BridgeError> {
         let path = {
             let proj = self.project()?;

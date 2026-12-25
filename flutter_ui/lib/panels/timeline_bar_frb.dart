@@ -1077,6 +1077,7 @@ class _BarState extends State<Bar> {
                       ? null
                       : (d) => _downDx = d.localPosition.dx,
                   supportedDevices: dragDevices,
+                  dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: widget.razor || held
                       ? null
                       // No select here: every drag begins with the down, and the

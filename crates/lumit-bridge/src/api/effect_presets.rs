@@ -30,22 +30,11 @@ impl BridgeEffectInstance {
 /// else, in the library's order: what that effect's own menu can apply.
 #[frb(sync)]
 pub fn list_presets_for(name: String) -> Vec<BridgePresetInfo> {
-    let only = |path: &str| {
-        let text = std::fs::read_to_string(path).ok()?;
-        if !text.contains(name.as_str()) {
-            return Some(false);
-        }
-        let preset = lumit_core::preset::from_json(&text).ok()?;
-        let kind =
-            preset.wiring.is_none() && preset.effects.iter().all(|e| e.effect.match_name == name);
-        Some(
-            kind && (preset.effects.len() == 1
-                || lumit_core::fx::effects::particulate::systems::one_effect(&preset.effects)),
-        )
-    };
     crate::api::effect::list_presets()
         .into_iter()
-        .filter(|p| !p.keyed && only(&p.path) == Some(true))
+        .filter(|p| {
+            !p.keyed && crate::preset_facts::holds_one(std::path::Path::new(&p.path), &name)
+        })
         .collect()
 }
 

@@ -462,7 +462,7 @@ impl VideoDecoder {
     /// pixels, and a preview-tier downsample would silently change what a
     /// solved focal length means.
     pub fn frame_luma(&mut self, n: usize) -> Result<LumaFrame, MediaError> {
-        use crate::interpret::Pick;
+        use crate::interpret::{finish, Pick};
         let it = self.index.interpret;
         // A smaller stand-in is measured at its original's size, so a track
         // made on it is in the original's pixels. A turned picture is
@@ -470,16 +470,21 @@ impl VideoDecoder {
         if self.own.is_some() || self.turns != 0 {
             return Ok(luma_of(&self.frame_rgba(n, None)?));
         }
+        let brightness = |frame: &AVFrame| {
+            if is_float(frame.format) {
+                let read = finish(convert_rgba(frame, None, None)?, &it);
+                return Ok(luma_of(&read));
+            }
+            convert_luma(frame)
+        };
         if it.is_plain() {
-            let frame = self.frame_exact(n)?;
-            return convert_luma(&frame);
+            return brightness(&self.frame_exact(n)?);
         }
         // A reading that only renumbers the file's frames, or changes what
         // their alpha or their numbers mean, has the same brightness in the
         // same place: the file's own frame is the answer, at its own size.
         if let (Pick::Whole(raw), None) = (it.pick(n, self.index.entries.len()), it.pixel_aspect) {
-            let frame = self.frame_exact(raw)?;
-            return convert_luma(&frame);
+            return brightness(&self.frame_exact(raw)?);
         }
         let frame = self.frame_rgba(n, None)?;
         Ok(luma_of(&frame))
@@ -849,7 +854,7 @@ pub(crate) fn luma_of(frame: &DecodedFrame) -> LumaFrame {
         PixelFormat::LinearF32 => px
             .get(c * 4..c * 4 + 4)
             .and_then(|b| <[u8; 4]>::try_from(b).ok())
-            .map_or(0.0, f32::from_le_bytes),
+            .map_or(0.0, |b| depth::encoded(f32::from_le_bytes(b))),
         PixelFormat::Srgb16 => px
             .get(c * 2..c * 2 + 2)
             .and_then(|b| <[u8; 2]>::try_from(b).ok())

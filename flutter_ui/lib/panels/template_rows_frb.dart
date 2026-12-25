@@ -292,8 +292,8 @@ class TemplateValue extends StatelessWidget {
             templateReadout(
                 t,
                 control.kind == BridgeControlKind.angle
-                    ? '${field0.toStringAsFixed(1)}°'
-                    : field0.toStringAsFixed(2),
+                    ? '${fixedText(field0, 1)}°'
+                    : fixedText(field0, 2),
                 ink: t.animated)),
         BridgeControlValue_Point(:final field0) => templateReadout(
             t, [for (final v in field0) v.toStringAsFixed(1)].join(', '),

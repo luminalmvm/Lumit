@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use lumit_core::model::{Document, ProjectItem};
@@ -29,25 +30,45 @@ pub(super) fn find_folder(doc: &Document, key: &str) -> Result<Uuid, ScriptError
     }
 }
 
-fn folder_of(doc: &Document, id: Uuid) -> Option<Uuid> {
+pub(super) fn folder_of(doc: &Document, id: Uuid) -> Option<Uuid> {
     doc.items.iter().find_map(|i| match i {
         ProjectItem::Folder(f) if f.children.contains(&id) => Some(f.id),
         _ => None,
     })
 }
 
-fn item_json(host: &dyn Host, doc: &Document, item: &ProjectItem) -> Value {
-    let kind = match item {
+pub(super) fn folders_of(doc: &Document) -> HashMap<Uuid, Uuid> {
+    let mut folders = HashMap::new();
+    for item in &doc.items {
+        if let ProjectItem::Folder(f) = item {
+            for child in &f.children {
+                folders.entry(*child).or_insert(f.id);
+            }
+        }
+    }
+    folders
+}
+
+pub(super) fn kind_of(item: &ProjectItem) -> &'static str {
+    match item {
         ProjectItem::Footage(_) => "footage",
         ProjectItem::Folder(_) => "folder",
         ProjectItem::Composition(_) => "comp",
         ProjectItem::Solid(_) => "solid",
-    };
+    }
+}
+
+pub(super) fn item_json(
+    media: Option<&dyn Host>,
+    doc: &Document,
+    item: &ProjectItem,
+    folder: Option<Uuid>,
+) -> Value {
     let mut answer = json!({
         "id": item.id(),
         "name": item.name(),
-        "kind": kind,
-        "folder": folder_of(doc, item.id()),
+        "kind": kind_of(item),
+        "folder": folder,
         "comment": doc.item_comments.get(&item.id()).map_or("", String::as_str),
     });
     if let ProjectItem::Footage(f) = item {
@@ -62,7 +83,8 @@ fn item_json(host: &dyn Host, doc: &Document, item: &ProjectItem) -> Value {
         answer["interpretation"] = json!(f.interpretation);
         answer["colour_space"] = json!(f.colour_space);
         // The file as it is read, or null when it will not read.
-        answer["media"] = json!(host.footage_info(f.id).map(|m| json!({
+        let media = media.and_then(|host| host.footage_info(f.id));
+        answer["media"] = json!(media.map(|m| json!({
             "width": m.width,
             "height": m.height,
             "frame_rate": m.frame_rate.map(|r| json!({ "num": r.num(), "den": r.den() })),
@@ -83,7 +105,12 @@ fn item_json(host: &dyn Host, doc: &Document, item: &ProjectItem) -> Value {
 
 pub(super) fn item_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let items: Vec<Value> = doc.items.iter().map(|i| item_json(host, &doc, i)).collect();
+    let folders = folders_of(&doc);
+    let items: Vec<Value> = doc
+        .items
+        .iter()
+        .map(|i| item_json(Some(host), &doc, i, folders.get(&i.id()).copied()))
+        .collect();
     Ok(json!({ "items": items }))
 }
 
@@ -177,7 +204,7 @@ pub(super) fn item_set(host: &dyn Host, a: ItemSetArgs) -> Result<Value, ScriptE
     let item = doc
         .item(id)
         .ok_or_else(|| ScriptError::Failed("The item went away.".into()))?;
-    Ok(item_json(host, &doc, item))
+    Ok(item_json(Some(host), &doc, item, folder_of(&doc, id)))
 }
 
 #[derive(Deserialize)]
@@ -198,7 +225,7 @@ pub(super) fn folder_new(host: &dyn Host, a: FolderArgs) -> Result<Value, Script
     let item = doc
         .item(id)
         .ok_or_else(|| ScriptError::Failed("The folder was not made.".into()))?;
-    Ok(item_json(host, &doc, item))
+    Ok(item_json(Some(host), &doc, item, folder_of(&doc, id)))
 }
 
 #[derive(Deserialize)]

@@ -114,8 +114,6 @@ pub struct BridgeExportSpec {
     /// The preview-resolution divisor the export renders at: 1 = Full, 2 =
     /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
     pub quality_divisor: u32,
-    /// Read frames already banked in the disk cache (nothing is ever written).
-    pub disk_cache_read_only: bool,
     /// Run each layer's effect stack.
     pub effects: bool,
     /// Honour solo switches.
@@ -249,7 +247,6 @@ impl Default for BridgeExportSpec {
             region: Vec::new(),
             metadata: Vec::new(),
             quality_divisor: 1,
-            disk_cache_read_only: false,
             effects: true,
             honour_solo: true,
             render_guides: false,
@@ -747,7 +744,7 @@ impl CompositionReference {
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
     /// The dialogue asks after a refusal, to tell that one from the encoder's:
-    /// a `BridgeError` reaches Dart as a handle with nothing readable on it.
+    /// a `BridgeError` reaches Dart as a handle whose kind cannot be read.
     /// Asked of the document, not of the machine, because the machine's answer
     /// is a different question: a machine with no addons at all is the usual
     /// one, and it refuses nothing until a layer asks for a model (§6.3).

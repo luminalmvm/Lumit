@@ -22,6 +22,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -538,6 +539,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         child: MouseRegion(
           cursor: SystemMouseCursors.resizeLeftRight,
           child: GestureDetector(
+            dragStartBehavior: DragStartBehavior.down,
             behavior: HitTestBehavior.opaque,
             supportedDevices: dragDevices,
             onHorizontalDragStart: (_) =>
@@ -660,6 +662,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeLeftRight,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
               _clipMenu(clip, d.globalPosition, d.localPosition.dx),
@@ -770,7 +773,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         enabled: enabled,
         onPressed: () => close(answer),
         child:
-            MenuLabel(label, action: action, enabled: enabled, ticked: false),
+            MenuLabel(label, action: action, enabled: enabled),
       );
 
   bool get _clipsHeld => cutClipsHeld(
@@ -883,7 +886,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   sequenceShapeClipboard =
                       widget.entry.layer.copySequenceShape();
                 },
-                child: MenuLabel(l10n.clipCopyLayerCuts, ticked: false),
+                child: MenuLabel(l10n.clipCopyLayerCuts),
               ),
               MenuRow(
                 key: const ValueKey('seq-menu-paste-shape'),
@@ -893,7 +896,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   _pasteShape();
                 },
                 child: MenuLabel(l10n.clipPasteLayerCuts,
-                    enabled: sequenceShapeClipboard != null, ticked: false),
+                    enabled: sequenceShapeClipboard != null),
               ),
             ]);
   }

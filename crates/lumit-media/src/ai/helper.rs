@@ -27,10 +27,10 @@ use std::time::{Duration, Instant};
 use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
-use super::pieces::{piece_box_held, read_layer_held};
+use super::pieces::{describe_shapes, piece_box_held, read_layer_held};
 use super::{
     bad, open_here, open_sublayers_here, piece_box_here, read_layer_here, read_paths_here,
-    AiArtboard, AiDocument, AiPart, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
+    AiArtboard, AiDocument, AiPart, LIMITS, MAX_SIDE, OBJECTS, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -115,6 +115,18 @@ pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, Me
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+pub(super) fn open_shapes(path: &Path) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| describe_shapes(&mut None, path));
+    };
+    let args = [
+        OsStr::new("ai-tree"),
+        path.as_os_str(),
+        OsStr::new("shapes"),
+    ];
+    ask_kept(&exe, &args, DEADLINE, false, read_document)
+}
+
 fn part(text: Option<&str>) -> Result<Option<AiPart>, MediaError> {
     let Some(text) = text.filter(|s| *s != "-") else {
         return Ok(None);
@@ -163,7 +175,7 @@ pub(super) fn read_layer(
         OsStr::new(&bounds),
     ];
     if keep {
-        ask_kept(&exe, &args, deadline, read_frame)
+        ask_kept(&exe, &args, deadline, true, read_frame)
     } else {
         ask(&exe, &args, deadline, read_frame)
     }
@@ -186,7 +198,7 @@ pub(super) fn piece_box(
         OsStr::new(&run),
         OsStr::new(&artboard),
     ];
-    ask_kept(&exe, &args, DEADLINE, read_box)
+    ask_kept(&exe, &args, DEADLINE, true, read_box)
 }
 
 pub(super) fn read_paths(
@@ -198,6 +210,7 @@ pub(super) fn read_paths(
     let Some(exe) = broker_exe() else {
         return without_helper(|| read_paths_here(path, artboard, index, run));
     };
+    let keep = index.is_some() && run == Some(OBJECTS);
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
     let (index, run, artboard) = (
         number(index),
@@ -211,13 +224,17 @@ pub(super) fn read_paths(
         OsStr::new(&artboard),
         OsStr::new(&run),
     ];
-    ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
+    if keep {
+        ask_kept(&exe, &args, DEADLINE, false, read_list)
+    } else {
+        ask(&exe, &args, DEADLINE, read_list)
+    }
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
 /// `out`: `ai-open`, `ai-tree`, `ai-box`, `ai-paths` or `ai-read`, each with a
 /// path and then the numbers the callers above send, or `-` for none.
-/// `ai-serve` answers `ai-read` and `ai-box` requests off its input instead.
+/// `ai-serve` answers the requests `ask_kept` sends off its input instead.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
@@ -225,10 +242,13 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
         (Some("ai-serve"), _) => serve_kept(&mut std::io::stdin().lock(), out)?,
-        (Some("ai-tree"), Some(path)) => list(
-            out,
-            &open_sublayers_here(Path::new(path), text(2) != Some("sublayers"))?,
-        )?,
+        (Some("ai-tree"), Some(path)) => {
+            let doc = match text(2) {
+                Some("shapes") => describe_shapes(&mut None, Path::new(path))?,
+                cut => open_sublayers_here(Path::new(path), cut != Some("sublayers"))?,
+            };
+            list(out, &doc)?;
+        }
         (Some("ai-paths"), Some(path)) => {
             let artboard = number(3).unwrap_or(0);
             let paths = read_paths_here(Path::new(path), artboard, number(2), part(text(4))?)?;
@@ -291,6 +311,10 @@ fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
     let sides = |a: &AiArtboard| side_in_range(a.width) && side_in_range(a.height);
     (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
+}
+
+fn read_list(from: &mut dyn Read) -> Option<Vec<AiPath>> {
+    listed(from, MAX_PATHS)
 }
 
 fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {

@@ -1,8 +1,7 @@
-// Scratches: thin curved strokes scattered at random, as Octane's
-// Scratches. Each layer scatters one scratch per cell; every further layer's
-// cells are Steps times smaller, so its scratches are finer and more. Curl
-// bends them, Rotation sets their mean direction and Spread how far each
-// strays from it.
+// Scratches: thin curved strokes scattered at random. Each layer scatters one
+// scratch per cell; every further layer's cells are Steps times smaller, so
+// its scratches are finer and more. Curl bends them, Rotation sets their mean
+// direction and Spread how far each strays from it.
 
 struct Params {
     /// @counter(1, 8) @default(3) Layers
@@ -57,25 +56,71 @@ fn sx_salted(key: u32, salt: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
-fn sc_one(o: vec2<f32>, key: u32, len: f32, px: f32, salt: u32) -> f32 {
+fn sx_texel(uv: vec2<f32>) -> vec2<i32> {
+    let at = (uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster();
+    return vec2<i32>(floor(at * vec2<f32>(textureDimensions(dst))));
+}
+
+fn sx_ends() -> vec4<f32> {
+    let from_ = vec2<f32>(lumit.roi_offset);
+    return vec4<f32>(-from_, lumit_raster() - from_) / lumit_size().xyxy;
+}
+
+struct ScLayer {
+    len: f32,
+    first: vec2<i32>,
+    rows: i32,
+};
+
+fn sc_layer(len: f32) -> ScLayer {
+    let ends = sx_ends();
+    let first = vec2<i32>(floor(lumit_px(ends.xy) / len)) - 1;
+    return ScLayer(len, first, i32(floor(lumit_px(ends.zw).y / len)) + 2 - first.y);
+}
+
+// Where a scratch is (past the cell in an empty one), its turn and its bend, all from the middle.
+fn sc_dealt(c: vec2<i32>, salt: u32) -> vec4<f32> {
+    let key = sx_key(c);
     if (sx_salted(key, salt) > p.density / 100.0) {
+        return vec4<f32>(9.0, 0.0, 0.0, 0.0);
+    }
+    return vec4<f32>(sx_salted(key, salt + 1u), sx_salted(key, salt + 2u), sx_salted(key, salt + 3u), sx_salted(key, salt + 4u)) - 0.5;
+}
+
+fn cells(uv: vec2<f32>) -> vec4<f32> {
+    let at = sx_texel(uv);
+    var top = 0;
+    var len = max(p.length, 1.0);
+    for (var l = 0; l < clamp(p.layers, 1, 8); l += 1) {
+        let layer = sc_layer(len);
+        if (at.y < top + layer.rows) {
+            return sc_dealt(layer.first + vec2<i32>(at.x, at.y - top), 100u + u32(l) * 16u);
+        }
+        top += layer.rows;
+        len /= max(p.steps, 1.0);
+    }
+    return vec4<f32>(9.0, 0.0, 0.0, 0.0);
+}
+
+fn sc_one(o: vec2<f32>, c: vec2<i32>, dealt: vec4<f32>, len: f32, px: f32, salt: u32) -> f32 {
+    if (dealt.x > 1.0) {
         return 0.0;
     }
-    let d = o - vec2<f32>(sx_salted(key, salt + 1u), sx_salted(key, salt + 2u)) * len;
+    let d = o - (dealt.xy + 0.5) * len;
     let half = len * 0.5;
     // Curl lifts a scratch no further than a quarter of its half length.
     let side = half * 0.25 * abs(p.curl) / 100.0 + 0.5 * (max(p.width, 0.05) + px);
     if (dot(d, d) > half * half + side * side) {
         return 0.0;
     }
-    let a = radians(p.rotation) + (sx_salted(key, salt + 3u) - 0.5) * 3.1415927 * p.spread / 100.0;
+    let a = radians(p.rotation) + dealt.z * 3.1415927 * p.spread / 100.0;
     let dir = vec2<f32>(cos(a), sin(a));
     let x = dot(d, dir);
     if (abs(x) > half) {
         return 0.0;
     }
     // Bent into a parabola Curl of a length deep, each its own way.
-    let bend = p.curl / 100.0 * (sx_salted(key, salt + 4u) * 2.0 - 1.0) * 0.5;
+    let bend = p.curl / 100.0 * dealt.w;
     let y = dot(d, vec2<f32>(-dir.y, dir.x)) - bend * (x * x / half - half * 0.5);
     let along = x * x / (half * half);
     let taper = 1.0 - along * along;
@@ -85,7 +130,7 @@ fn sc_one(o: vec2<f32>, key: u32, len: f32, px: f32, salt: u32) -> f32 {
     if (cover <= 0.0) {
         return 0.0;
     }
-    return cover * taper * (0.5 + 0.5 * sx_salted(key, salt + 5u));
+    return cover * taper * (0.5 + 0.5 * sx_hash(c, salt + 5u));
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
@@ -93,7 +138,10 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let px = 1.0 / max(lumit.comp_scale, 1e-3);
     var cover = 0.0;
     var len = max(p.length, 1.0);
+    let size = vec2<i32>(textureDimensions(pass_cells));
+    var top = 0;
     for (var l = 0; l < clamp(p.layers, 1, 8); l += 1) {
+        let layer = sc_layer(len);
         // A scratch reaches at most half its length from its cell's point, so
         // cells as big as the scratch need only the neighbours.
         let corner = floor(q / len);
@@ -105,10 +153,19 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             for (var i = -1; i <= 1; i += 1) {
                 let o = f - vec2<f32>(f32(i), f32(j)) * len;
                 if (all(o > vec2<f32>(-reach)) && all(o < vec2<f32>(len + reach))) {
-                    cover = max(cover, sc_one(o, sx_key(base + vec2<i32>(i, j)), len, px, salt));
+                    let c = base + vec2<i32>(i, j);
+                    let at = c - layer.first + vec2<i32>(0, top);
+                    var dealt = vec4<f32>(0.0);
+                    if (all(at >= vec2<i32>(0)) && all(at < size)) {
+                        dealt = textureLoad(pass_cells, at, 0);
+                    } else {
+                        dealt = sc_dealt(c, salt);
+                    }
+                    cover = max(cover, sc_one(o, c, dealt, len, px, salt));
                 }
             }
         }
+        top += layer.rows;
         len /= max(p.steps, 1.0);
     }
     let c = mix(lumit_premult(p.background), lumit_premult(p.colour), cover);

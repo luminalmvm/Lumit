@@ -142,9 +142,7 @@ List<Widget> mixValueRows({
   double reset = 0,
   String? suffix,
   List<(String, double)> sides = const [],
-  bool tickColumn = false,
 }) {
-  final tick = tickColumn ? false : null;
   final value = scalar is BridgeScalar_Static
       ? scalar.field0
       : sampledScalar(scalar, timeOfFrame(comp, frame));
@@ -171,7 +169,7 @@ List<Widget> mixValueRows({
         put(reset, resets: true);
       },
       child: MenuLabel(resetLabel,
-          enabled: driven || value != reset, ticked: tick),
+          enabled: driven || value != reset),
     ),
     MenuRow(
       key: const ValueKey<String>('mixer-value-ask'),
@@ -188,7 +186,7 @@ List<Widget> mixValueRows({
             suffix: suffix);
         if (typed != null && context.mounted) put(typed);
       },
-      child: MenuLabel(askLabel, enabled: !driven, ticked: tick),
+      child: MenuLabel(askLabel, enabled: !driven),
     ),
     for (final (label, side) in sides)
       MenuRow(
@@ -198,7 +196,7 @@ List<Widget> mixValueRows({
           close();
           put(side);
         },
-        child: MenuLabel(label, enabled: !driven, ticked: tick),
+        child: MenuLabel(label, enabled: !driven),
       ),
     if (!driven) ...[
       const MenuDivider(),
@@ -213,8 +211,7 @@ List<Widget> mixValueRows({
           }
           onChanged();
         },
-        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
-            ticked: tick),
+        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe),
       ),
     ],
   ];

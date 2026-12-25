@@ -80,7 +80,7 @@ impl<'a> TextBlock<'a> {
     /// was a style, so old projects and their cached frames stay as they were.
     fn plain(&self) -> bool {
         let unstyled = self.style.is_default() && self.paragraph.is_default();
-        unstyled && !self.boxed && !self.text.contains(['\n', '\r'])
+        unstyled && !self.boxed && !self.text.contains(['\n', '\r', '\t'])
     }
 }
 
@@ -320,7 +320,7 @@ pub struct LineLayout {
 /// an empty layer stands where the first capital will.
 #[must_use]
 pub fn line_layout(text: &str, size: f32, animated: bool) -> LineLayout {
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
     let margin = if animated { animator_margin(size) } else { 0.0 };
     let w = walk(text, size);
     let (ascent, descent) = font()
@@ -359,7 +359,7 @@ pub fn line_layout(text: &str, size: f32, animated: bool) -> LineLayout {
 /// colour (encoded to sRGB bytes here; alpha carries the glyph coverage).
 pub fn rasterise_line(text: &str, size: f32, rgb8: [u8; 3]) -> RasterText {
     let font = font();
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
 
     let Walk {
         glyphs,
@@ -506,7 +506,7 @@ pub fn glyph_outlines(
     offset: f32,
 ) -> Vec<GlyphOutline> {
     let font = font();
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, styled::MAX_SIZE);
     let Ok(face) = ttf_parser::Face::parse(INTER, 0) else {
         return Vec::new();
     };
@@ -532,14 +532,10 @@ pub fn glyph_outlines(
     let mut pen = 0.0f32;
     for ch in text.chars() {
         let (metrics, _) = font.rasterize(ch, size);
+        let straight = pen;
         let wanted = offset + pen;
         pen += metrics.advance_width;
         let frame = match path {
-            None => Frame {
-                origin: [wanted, -min_y],
-                along: [1.0, 0.0],
-                down: [0.0, 1.0],
-            },
             Some(p) if !p.is_empty() => {
                 let s = if p.closed {
                     if total > 0.0 {
@@ -561,8 +557,8 @@ pub fn glyph_outlines(
             }
             // A path that names nothing lays straight, the one reading the
             // whole feature keeps.
-            Some(_) => Frame {
-                origin: [wanted, -min_y],
+            _ => Frame {
+                origin: [straight, -min_y],
                 along: [1.0, 0.0],
                 down: [0.0, 1.0],
             },

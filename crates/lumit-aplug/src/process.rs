@@ -147,16 +147,6 @@ impl Block {
         self.context = at.vst3();
     }
 
-    #[must_use]
-    pub fn input(&self) -> &[f32] {
-        &self.input
-    }
-
-    #[must_use]
-    pub fn output(&self) -> &[f32] {
-        &self.output
-    }
-
     /// Everything the boundary needs at once: the two planar buffers, the
     /// sorted events and the transport. One method because the buffers are
     /// handed over as `*mut` and the rest as `*const` **in the same call**,

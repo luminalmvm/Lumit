@@ -102,10 +102,13 @@ impl PresetLibrary {
     /// and refusing to open the export dialog over it would be absurd.
     pub fn load(path: &Path) -> Self {
         let mut library = Self::default();
-        let kept = std::fs::read_to_string(path)
+        let kept = std::fs::read(path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
-            .unwrap_or_default();
+            .and_then(|text| serde_json::from_slice::<Vec<serde_json::Value>>(&text).ok())
+            .unwrap_or_else(|| {
+                let _ = std::fs::copy(path, path.with_extension("json.bad"));
+                Vec::new()
+            });
         for value in kept {
             match serde_json::from_value(value.clone()) {
                 Ok(preset) => library.user.push(preset),

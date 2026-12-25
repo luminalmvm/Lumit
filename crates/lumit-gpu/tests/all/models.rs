@@ -117,12 +117,12 @@ fn a_lit_model_and_a_crossing_layer_cut_where_they_meet() {
         shadow_darkness: 0.0,
         shadow_diffusion: 0.0,
     };
-    let draw = |lights: &[LightingLight]| {
+    let draw = |scene: &Arc<lumit_scene::ModelScene>, lights: &[LightingLight]| {
         lease
             .fx()
             .model(
                 &lease,
-                &scene,
+                scene,
                 &ModelView {
                     comp: (W, H),
                     render_scale: 1.0,
@@ -169,7 +169,7 @@ fn a_lit_model_and_a_crossing_layer_cut_where_they_meet() {
         premultiplied: false,
     };
     let frame = |lights: &[LightingLight]| {
-        let model = draw(lights);
+        let model = draw(&scene, lights);
         let piece = CompositeLayer {
             texture: &model.colour,
             size: (W as f32, H as f32),
@@ -227,6 +227,23 @@ fn a_lit_model_and_a_crossing_layer_cut_where_they_meet() {
         ..key
     };
     assert!(at(&frame(&[behind]), 175, 90)[0] < 0.01);
+
+    let ball = |length: f32| {
+        let mut ball = fixtures::sphere(0.5, 12, 8, Some(0));
+        ball.normals
+            .iter_mut()
+            .for_each(|n| *n = n.map(|v| v * length));
+        let scene = fixtures::scene(
+            vec![(ball, [0.0; 3])],
+            vec![Material::default()],
+            Vec::new(),
+        );
+        let drawn = draw(&Arc::new(scene), &[key]).colour;
+        lease.colour().readback_linear_f32(&lease, &drawn).unwrap()
+    };
+    let (unit, short) = (ball(1.0), ball(1e-6));
+    let apart = unit.iter().zip(&short).map(|(a, b)| (a - b).abs());
+    assert!(apart.fold(0.0, f32::max) < 1e-3, "a short normal is smooth");
 }
 
 #[test]

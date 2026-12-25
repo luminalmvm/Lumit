@@ -260,7 +260,6 @@ pub(super) fn choose(
         let n = here.len().min(MOST);
         let mut next = vec![0.0f64; n.max(1)];
         let mut from = [0u8; MOST];
-        let before = score.len();
         for (i, slot) in next.iter_mut().enumerate() {
             let node = here.get(i).filter(|_| i < n).map_or(0.0, |l| l.cover);
             let mut best = f64::NEG_INFINITY;
@@ -268,7 +267,6 @@ pub(super) fn choose(
                 let link = share
                     .get(t)
                     .and_then(|m| m.get(i)?.get(j).copied().flatten())
-                    .filter(|_| i < n && j < before)
                     .unwrap_or(UNSURE);
                 // Strictly better only, so a tie keeps the larger layer.
                 let v = s + SHARE * link;

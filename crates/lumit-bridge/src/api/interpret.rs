@@ -490,10 +490,12 @@ impl FootageReference {
     /// Where this item's file is and how it is read, with the lock let go.
     #[frb(ignore)]
     pub(crate) fn source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
-        let state = self.project()?;
-        let proj = state.read().map_err(|_| BridgeError::ReadFailed)?;
-        match proj.store.snapshot().item(self.id) {
-            Some(ProjectItem::Footage(f)) => Ok(Self::resolve_source(&proj, f)),
+        let (doc, project) = self.snapshot()?;
+        match doc.item(self.id) {
+            Some(ProjectItem::Footage(f)) => {
+                let path = Self::resolve_in(project.as_deref(), f);
+                Ok(path.map(|path| Self::source_at(path, f)))
+            }
             _ => Err(BridgeError::InvalidItem),
         }
     }
@@ -514,7 +516,7 @@ impl FootageReference {
         let path = path
             .filter(|path| lumit_ingress::files::exists(path))
             .ok_or(BridgeError::MediaPathUnresolved)?;
-        self.relink(path.to_string_lossy().into_owned())
+        crate::relink::relink(self, path.to_string_lossy().into_owned(), false)
     }
 }
 

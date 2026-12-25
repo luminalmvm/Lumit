@@ -468,6 +468,10 @@ pub trait EffectDef: Sync + Send + 'static {
         self.row_state(inst)
     }
 
+    fn reads_layer(&self, _: Params<'_>) -> bool {
+        true
+    }
+
     fn hides_disabled_rows(&self, inst: &EffectInstance) -> bool {
         let _ = inst;
         false
@@ -931,9 +935,9 @@ impl Catalogue {
             .get(match_name)
             .copied()
             .or_else(|| {
-                self.registered()
-                    .into_iter()
-                    .find(|d| d.schema().match_name == match_name)
+                let made = self.registered();
+                let named = |n: &str| made.iter().find(|d| d.schema().match_name == n).copied();
+                named(match_name).or_else(|| named(&super::catalogue::other_vst3_name(match_name)?))
             })
     }
 

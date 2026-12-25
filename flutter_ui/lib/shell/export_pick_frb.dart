@@ -412,7 +412,9 @@ class _ExportPickState extends State<_ExportPick> {
         continue;
       }
       var path = row.file;
-      if ((keepBoth || queued.contains(path.toLowerCase())) &&
+      if ((keepBoth ||
+              !taken.contains(row) ||
+              queued.contains(path.toLowerCase())) &&
           exportPathTaken(
               path: path,
               codec: spec.codec,

@@ -318,8 +318,8 @@ class Gizmo3d {
   final List<Vec3> axes;
   final List<Vec3> turns;
 
-  /// The screen's right, down and away, in parent space.
-  final Vec3 viewX, viewY, viewZ;
+  /// The screen's right and down, in parent space.
+  final Vec3 viewX, viewY;
 
   /// How far in parent space an arrow reaches.
   final double unit;
@@ -328,7 +328,7 @@ class Gizmo3d {
   final List<Vec3> own;
 
   Gizmo3d._(this.rows, this.origin, this.viewScale, this.at, this.axes,
-      this.turns, this.viewX, this.viewY, this.viewZ, this.unit, this.own);
+      this.turns, this.viewX, this.viewY, this.unit, this.own);
 
   /// The handles of [map]'s layer at [at] in its parent's space, null where
   /// that point is behind the eye. [local] are the axes Local mode points
@@ -365,7 +365,6 @@ class Gizmo3d {
           : [for (final a in axes) _unit(a)],
       vx,
       vy,
-      vz,
       gizmoArrowLength / perUnit,
       scales ? [for (final a in local) _unit(a)] : const [],
     );
@@ -390,7 +389,7 @@ class Gizmo3d {
     ];
     final view = screenAxes(rows, at);
     if (view == null) return null;
-    final (vx, vy, vz, perScreen) = view;
+    final (vx, vy, _, perScreen) = view;
     final perUnit = map.viewScale * perScreen;
     if (perUnit < 1e-12) return null;
     return Gizmo3d._(
@@ -402,7 +401,6 @@ class Gizmo3d {
       [for (final a in turns) _unit(a)],
       vx,
       vy,
-      vz,
       gizmoArrowLength / perUnit,
       const [],
     );

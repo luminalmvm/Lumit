@@ -22,7 +22,10 @@ use super::Conv;
 #[derive(Clone)]
 pub(super) enum Op {
     Bake(Bake),
-    Merge(u32),
+    Merge {
+        of: usize,
+        mode: u32,
+    },
     /// Lumit's offset, in pixels, and whether After Effects' own would look
     /// the same: Lumit's corners are always round, and it draws no copies.
     Offset(LumProperty, bool),
@@ -68,16 +71,12 @@ pub(super) fn read(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Opt
             "ADBE Vector PuckerBloat Amount",
             10.0,
         ))),
-        // Merge, Add, Subtract, Intersect, Exclude Intersections, where Lumit
-        // has union for the first two.
-        "ADBE Vector Filter - Merge" => {
-            Op::Merge(match still("ADBE Vector Merge Type", 1.0) as u32 {
-                3 => 2,
-                4 => 3,
-                5 => 4,
-                _ => 1,
-            })
-        }
+        // Merge, Add, Subtract, Intersect, Exclude Intersections. The first
+        // leaves the paths to the fill rule.
+        "ADBE Vector Filter - Merge" => Op::Merge {
+            of: std::ptr::from_ref(node) as usize,
+            mode: (still("ADBE Vector Merge Type", 1.0) as u32).clamp(1, 5) - 1,
+        },
         "ADBE Vector Filter - Offset" => Op::Offset(
             one(conv, "ADBE Vector Offset Amount", 10.0),
             still("ADBE Vector Offset Line Join", 1.0) == 2.0

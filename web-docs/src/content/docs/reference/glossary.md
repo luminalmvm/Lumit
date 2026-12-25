@@ -108,11 +108,6 @@ areas and components of Lumit.
 | **Driver** | A box that makes a value rather than a picture and drives a parameter through a wire. |
 | **Wire**, **port** | A connection on the Node graph panel, and the socket it plugs into. |
 | **Points stream** | The points an effect produces for each frame. Never stored. |
-| **Simulate** | [Particulate](/effects/generate/particulate/) working each frame out from the frame before, on the graphics card. |
-| **Collide with** | The layer whose shapes and masks Particulate's particles hit. |
-| **Flock** | Particulate's particles steering by their neighbours. |
-| **Sparks** | Small particles Particulate throws out as one of its particles dies, hits something or flies. |
-| **Trails** | Particulate drawing each frame's particles over the picture kept from the frame before. |
 | **Shapes** | Paths on a wire. A Read box hands out the paths of the shape layers in the composition it reads. |
 | **Read box** | A box bringing a project item into a node graph. |
 | **Input box** | A box standing for a value or a picture handed into a node graph from outside. |

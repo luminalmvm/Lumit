@@ -52,52 +52,28 @@ class ExpressionsApi {
 }
 
 class FunctionDef {
-  int baseHash;
-  int fullHash;
-  String namespace;
-  String access;
   String name;
-  bool isAnonymous;
-  String type;
-  int numParams;
   List<Parameter> params;
-  String? returnType;
   List<String> docComments;
   String signature;
   bool isGetter;
 
   FunctionDef({
-    required this.baseHash,
-    required this.fullHash,
-    required this.namespace,
-    required this.access,
     required this.name,
-    required this.isAnonymous,
-    required this.type,
-    required this.numParams,
     required this.params,
     required this.docComments,
-    required this.returnType,
     required this.signature,
     this.isGetter = false,
   });
 
   factory FunctionDef.fromJson(Map<String, dynamic> json) {
     return FunctionDef(
-      baseHash: json['baseHash'].toInt(),
-      fullHash: json['fullHash'].toInt(),
-      namespace: json['namespace'],
-      access: json['access'],
       name: json['name'],
-      isAnonymous: json['isAnonymous'],
-      type: json['type'],
-      numParams: json['numParams'].toInt(),
       params: json.containsKey("params")
           ? (json['params'] as List<dynamic>)
               .map((i) => Parameter.fromJson(i))
               .toList()
           : [],
-      returnType: json['returnType'],
       docComments: (json['docComments'] as List<dynamic>? ?? [])
           .map((i) => i.toString())
           .toList(),
@@ -109,17 +85,14 @@ class FunctionDef {
 }
 
 class Parameter {
-  final String name;
   final String type;
 
   Parameter({
-    required this.name,
     required this.type,
   });
 
   factory Parameter.fromJson(Map<String, dynamic> json) {
     return Parameter(
-      name: json['name'] ?? "",
       type: json['type'] ?? "",
     );
   }

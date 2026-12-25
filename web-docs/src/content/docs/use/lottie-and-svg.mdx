@@ -158,7 +158,9 @@ Either way:
   picture are its layer's masks.
 
 :::note[What an SVG import leaves out]
-Text, filters, SVG masks and patterns. A `miter-clip` corner is cut as a bevel past its limit.
+Text, filters, SVG masks, patterns, and a picture that is missing or is itself an SVG. A
+`miter-clip` corner is cut as a bevel past its limit. An outline stretched more one way than
+the other gets one width all round.
 The **Import report** lists what was left out or drawn as the nearest match. An animated SVG
 comes in still.
 :::

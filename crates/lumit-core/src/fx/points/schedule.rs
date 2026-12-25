@@ -1,4 +1,6 @@
 use super::*;
+use crate::fx::drivers::ring_wave::{RingWave, Rings};
+use std::sync::Arc;
 
 /// The most frames [`Schedule::scan`] records births for.
 ///
@@ -366,16 +368,20 @@ impl Schedule {
 
 type Ring = (u64, u32, [u32; 3]);
 
+type Wave = (RingWave, [f32; 2], f64, Arc<Rings>);
+
 #[derive(Debug, Default)]
 pub struct Cloud {
     cell: f32,
     bins: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
     places: std::sync::RwLock<std::collections::HashMap<Ring, [f32; 2]>>,
+    waves: std::sync::RwLock<Vec<Wave>>,
 }
 
 impl Cloud {
     /// The bin size, px@comp.
     const CELL: f32 = 32.0;
+    const WAVES: usize = 8;
 
     /// The points at `positions` (px@comp).
     #[must_use]
@@ -412,6 +418,34 @@ impl Cloud {
         at
     }
 
+    pub(crate) fn rings(
+        &self,
+        wave: &RingWave,
+        frame: [f32; 2],
+        t: f64,
+        make: impl FnOnce() -> Rings,
+    ) -> Arc<Rings> {
+        let wave = RingWave {
+            minimum: 0.0,
+            maximum: 0.0,
+            add_up: false,
+            spin: 0.0,
+            ..*wave
+        };
+        let same = |w: &&Wave| (w.0, w.1, w.2) == (wave, frame, t);
+        let known = self.waves.read().ok();
+        if let Some(found) = known.and_then(|ws| ws.iter().find(same).map(|w| Arc::clone(&w.3))) {
+            return found;
+        }
+        let made = Arc::new(make());
+        if let Ok(mut waves) = self.waves.write() {
+            if waves.len() < Self::WAVES {
+                waves.push((wave, frame, t, Arc::clone(&made)));
+            }
+        }
+        made
+    }
+
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
     pub fn near(&self, at: [f32; 2], within: f32) -> bool {
@@ -435,7 +469,7 @@ impl Cloud {
 /// made on the card ([`PointsSchedule::late_drive`]). Carried, never compared:
 /// the drivers and the time it reads are already in the frame key.
 #[derive(Clone)]
-pub struct LateDrive(pub std::sync::Arc<dyn Fn(&mut PointsStream) + Send + Sync>);
+pub struct LateDrive(pub Arc<dyn Fn(&mut PointsStream) + Send + Sync>);
 
 impl std::fmt::Debug for LateDrive {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -526,8 +560,8 @@ pub struct PointsSchedule {
     /// For a Clone deformer: the copies the Clone to points above stamped, as
     /// outlines, px@comp. Only the first Vector deformer under a Clone to
     /// points of Shape layers has them. Folded into the frame key.
-    pub clone_shapes: Option<std::sync::Arc<crate::fx::effects::clone_deformer::CloneShapes>>,
-    pub boolean_shape: Option<std::sync::Arc<crate::fx::effects::clone_deformer::BooleanShape>>,
+    pub clone_shapes: Option<Arc<crate::fx::effects::clone_deformer::CloneShapes>>,
+    pub boolean_shape: Option<Arc<crate::fx::effects::clone_deformer::BooleanShape>>,
 }
 
 /// One letter of a Text layer as it is laid out, in the layer's own px. A

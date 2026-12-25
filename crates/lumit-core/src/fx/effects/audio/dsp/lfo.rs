@@ -38,13 +38,17 @@ pub const SQUARE_SLEW_FRAMES: f64 = 8.0;
 /// run would have put it. One phase serves however many oscillators an effect
 /// runs: each applies its own offset when it reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Phase(f64);
+pub struct Phase {
+    cycle: f64,
+    frame: i64,
+    wound: Option<i64>,
+}
 
 impl Phase {
     /// The phase `offset_deg` further along, from 0 up to 1.
     #[must_use]
     pub fn along(self, offset_deg: f64) -> f64 {
-        let at = (self.0 + offset_deg / 360.0).rem_euclid(1.0);
+        let at = (self.cycle + offset_deg / 360.0).rem_euclid(1.0);
         if at.is_finite() {
             at
         } else {
@@ -58,9 +62,29 @@ impl Phase {
     /// the rest of the bake, so a step that is not a finite number leaves it
     /// where it stood.
     pub fn advance(&mut self, rate_hz: f64, sample_rate: f64) {
-        let next = (self.0 + rate_hz / sample_rate.max(1.0)).rem_euclid(1.0);
+        self.step(rate_hz, sample_rate, 1);
+    }
+
+    pub fn wind(&mut self, frame: i64) {
+        self.wound = Some(frame);
+    }
+
+    pub fn settle(&mut self, rate_hz: f64, sample_rate: f64) {
+        let Some(frame) = self.wound.take() else {
+            return;
+        };
+        let by = frame.saturating_sub(self.frame);
+        if by != 0 {
+            self.step(rate_hz, sample_rate, by);
+        }
+    }
+
+    fn step(&mut self, rate_hz: f64, sample_rate: f64, frames: i64) {
+        self.frame = self.frame.saturating_add(frames);
+        let by = rate_hz * frames as f64 / sample_rate.max(1.0);
+        let next = (self.cycle + by).rem_euclid(1.0);
         if next.is_finite() {
-            self.0 = next;
+            self.cycle = next;
         }
     }
 }

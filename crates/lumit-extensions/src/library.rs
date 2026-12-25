@@ -120,6 +120,17 @@ pub fn pack(items: &[LibraryItem], out: &Path) -> Result<u32, ExtensionError> {
             name,
         });
     }
+    if 1 + files.len() + folders.len() > MAX_FILES {
+        return Err(ExtensionError::TooLarge);
+    }
+    let mut seen = BTreeSet::new();
+    for (inside, _) in &files {
+        let name = plain(inside)
+            .ok_or_else(|| invalid(&format!("a package cannot hold a file named {inside}")))?;
+        if !seen.insert(name.to_lowercase()) {
+            return Err(invalid(&format!("two files are both named {inside}")));
+        }
+    }
     let count = u32::try_from(listed.len()).map_err(|_| ExtensionError::TooLarge)?;
     let list = serde_json::to_vec(&List {
         format: FORMAT.to_owned(),
@@ -322,6 +333,13 @@ mod tests {
         assert!(back
             .iter()
             .all(|item| fs::read(&item.path).unwrap() == b"LUT"));
+        let twice = ["Warm.cube", "warm.cube"].map(|name| LibraryItem {
+            kind: "luts".into(),
+            path: lut.clone(),
+            name: name.into(),
+        });
+        let package = root.join("twice.lumlibrary");
+        assert!(pack(&twice, &package).is_err() && !package.exists());
         let _ = fs::remove_dir_all(&root);
     }
 

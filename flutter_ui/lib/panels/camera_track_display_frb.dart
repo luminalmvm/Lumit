@@ -361,6 +361,13 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
       BridgeLinkState.unresolved => (l10n.trackLinkLost, t.warning),
       BridgeLinkState.unlinked => ('', t.textMuted),
     };
+    final locked = Provider.of<LumitUiState>(context, listen: false)
+            .model
+            .byId(widget.camera.internallayerId)
+            ?.info
+            .switches
+            .locked ??
+        false;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -383,7 +390,7 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
             label: l10n.trackClearCorrections,
             tip: l10n.tipTrackClearCorrections,
             keyName: 'tf-camera-link-clear',
-            onPressed: () {
+            onPressed: locked ? null : () {
               try {
                 clearCameraCorrections(camera: widget.camera);
               } catch (_) {
@@ -399,7 +406,7 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
           label: l10n.trackConvertToKeyframes,
           tip: l10n.tipTrackConvert,
           keyName: 'tf-camera-link-convert',
-          onPressed: () {
+          onPressed: locked ? null : () {
             try {
               convertCameraToKeyframes(camera: widget.camera);
             } catch (_) {

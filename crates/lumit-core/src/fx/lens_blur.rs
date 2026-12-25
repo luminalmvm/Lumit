@@ -379,6 +379,10 @@ impl Lens {
         }
         lo
     }
+
+    pub(super) fn open_fstop(&self, start_z: f32) -> f32 {
+        self.focal / (2.0 * self.entrance_pupil(start_z).max(0.05))
+    }
 }
 
 fn bundle(lens: &Lens, theta: f32, iris: Iris, fr: f32, ep: f32, start_z: f32) -> [Vec<Exit>; 3] {
@@ -660,11 +664,6 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
         rx.sensor_z_mm *= k;
         rx.focal_mm = p.focal_mm;
     }
-    // The files' `semi_ap` column is the clear diameter: halved, every
-    // bundled lens traces to its stated f-number.
-    for s in &mut rx.surfaces {
-        s.semi_ap_mm *= 0.5;
-    }
     let stop_full = rx
         .surfaces
         .iter()
@@ -683,7 +682,7 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
     let native = if stated > 0.0 {
         stated
     } else {
-        lens.focal / (2.0 * lens.entrance_pupil(start_z).max(0.05))
+        lens.open_fstop(start_z)
     };
     lens.stop_r = stop_full * (native / p.fstop.max(native)).clamp(0.02, 1.0);
     let ep = lens.entrance_pupil(start_z).max(0.02);

@@ -6,12 +6,8 @@
 //! volumetric walk draws the result, lit by the comp's lights, cut off by what is
 //! in front of it. The layer's own picture never shows.
 
-use crate::fx::params::Value;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
-use crate::fx::{
-    params::ParamId, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
-    schema::EffectSchema,
-};
+use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 use lumit_fx_macros::Effect;
 
@@ -753,8 +749,6 @@ impl EffectDef for SmokeDef {
     fn shape_inputs(&self) -> &'static [&'static str] {
         &["emit_layer", "collide_with"]
     }
-
-    fn resolve_derived(&self, _cx: &ResolveCx<'_>, _push: &mut dyn FnMut(ParamId, Value)) {}
 }
 
 /// Rows that only change how smoke is drawn, so a change to them keeps every

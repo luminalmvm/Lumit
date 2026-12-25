@@ -792,9 +792,9 @@ class ScopedChange {
 
   /// The project item list changed: an item was added, removed, renamed,
   /// refiled or relinked. The Project panel rebuilds on this and ignores
-  /// everything else, so tweaking a layer value no longer re-probes every
-  /// footage file on disk.
+  /// everything else.
   final bool items;
+  final List<UuidValue>? touched;
 
   /// An edit made on this machine. False for one from someone else in a
   /// shared project, and for anything that is not an edit at all.
@@ -807,6 +807,7 @@ class ScopedChange {
     this.item,
     this.layer,
     required this.items,
+    this.touched,
     required this.local,
     this.converted,
     this.autosaveFailed,
@@ -818,6 +819,7 @@ class ScopedChange {
       item.hashCode ^
       layer.hashCode ^
       items.hashCode ^
+      touched.hashCode ^
       local.hashCode ^
       converted.hashCode ^
       autosaveFailed.hashCode;
@@ -831,6 +833,7 @@ class ScopedChange {
           item == other.item &&
           layer == other.layer &&
           items == other.items &&
+          touched == other.touched &&
           local == other.local &&
           converted == other.converted &&
           autosaveFailed == other.autosaveFailed;

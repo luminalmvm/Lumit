@@ -304,7 +304,12 @@ pub(super) fn resolve(comps: &mut [Comp], items: &[Item]) {
             let (Some(id), true) = (controller.id.clone(), shared) else {
                 continue;
             };
-            let own = source.and_then(|source| size_of(source, comps, items));
+            let adjusts = layer
+                .and_then(|l| l.switches.as_ref()?.adjustment)
+                .unwrap_or(false);
+            let own = source
+                .filter(|_| !(adjusts && first == Some("ADBE Effect Parade")))
+                .and_then(|source| size_of(source, comps, items));
             let whole = (
                 f64::from(comp.width.unwrap_or_default()),
                 f64::from(comp.height.unwrap_or_default()),

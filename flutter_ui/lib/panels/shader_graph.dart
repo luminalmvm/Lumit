@@ -385,10 +385,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui = ui;
     ui.model.addListener(_reload);
     ui.shaderGraphNode.addListener(_onPickAsked);
     ui.graphBoxMenuAsk.addListener(_onMenuAsked);
+    ui.selectAllRequest.addListener(_onSelectAll);
     // While the inner graph is the panel's face, Ctrl+Space adds a shader
     // box — the owner's "can't add options in the custom shader view".
     // Chained over the outer canvas's own claim, which stands down while a
@@ -410,6 +412,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     if (_ui?.consoleClaim == _consoleClaim) {
       _ui!.consoleClaim = _priorConsoleClaim;
     }
@@ -428,6 +431,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   bool _publishing = false;
+
+  void _onSelectAll() {
+    if (!mounted || !(_ui?.selectAllRequestIsFor(Panel.graph) ?? false)) return;
+    setState(() => _selection.addAll([for (final b in _boxes()) b.node.id]));
+    _publishPick();
+  }
 
   void _onPickAsked() {
     if (_publishing || !mounted) return;

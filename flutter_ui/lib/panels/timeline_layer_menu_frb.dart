@@ -93,7 +93,8 @@ Future<void> showLayerMenuFrb(
   return showMenuEntriesAt(
     context,
     position,
-    layerMenuEntries(context, app, ui, entry, onRename: onRename, view: view),
+    layerMenuEntries(context, app, ui, entry,
+        onRename: onRename, view: view, at: position),
   );
 }
 
@@ -109,6 +110,7 @@ List<MenuEntry> layerMenuEntries(
   BridgeLayerEntry entry, {
   VoidCallback? onRename,
   List<MenuEntry> view = const [],
+  Offset? at,
 }) {
   final comp = ui.selectedComp!;
   final layer = entry.layer;
@@ -262,9 +264,9 @@ List<MenuEntry> layerMenuEntries(
     MenuEntry.submenu(l10n.menuBlendingMode, blendRows(app, ui)),
     MenuEntry.submenu(l10n.menuTrackMatte, matteRows(app, ui)),
     MenuEntry(l10n.menuLabelColour, () async {
-      final at = _menuOrigin(context);
-      final picked =
-          await showLabelPicker(context, at, keyPrefix: 'tl-label');
+      final picked = await showLabelPicker(
+          context, at ?? _menuOrigin(context),
+          keyPrefix: 'tl-label');
       if (picked == null) return;
       // A label is one of the writes a locked layer still takes.
       asOneUndoStep(app.project, () {
@@ -553,9 +555,9 @@ List<MenuEntry> audioRows(
     if (several) ...[
       MenuEntry.divider(),
       MenuEntry(l10n.menuSplitAudioStreams,
-          locked ? null : () => _streams(app, entries, split: true)),
+          locked ? null : () => layerAudioStreams(app, entries, split: true)),
       MenuEntry(l10n.menuMergeAudioStreams,
-          locked ? null : () => _streams(app, entries, split: false)),
+          locked ? null : () => layerAudioStreams(app, entries, split: false)),
     ],
     if (createCaptions != null) ...[
       MenuEntry.divider(),
@@ -566,7 +568,7 @@ List<MenuEntry> audioRows(
 
 /// Split or merge the selection's audio streams, one line in the status line
 /// for the whole batch where nothing changed.
-void _streams(LumitState app, List<BridgeLayerEntry> entries,
+void layerAudioStreams(LumitState app, List<BridgeLayerEntry> entries,
     {required bool split}) {
   var changed = false;
   asOneUndoStep(app.project, () {

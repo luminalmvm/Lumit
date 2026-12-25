@@ -83,10 +83,11 @@ List<(BridgeShapeItem, RampPoint, RampPoint)> pickedRamps(
   return out;
 }
 
-double rampValueAt(BridgeScalar scalar, CompositionReference comp, int frame) =>
+double rampValueAt(BridgeScalar scalar, LayerReference layer,
+        CompositionReference comp, int frame) =>
     scalar is BridgeScalar_Static
         ? scalar.field0
-        : sampledScalar(scalar, timeOfFrame(comp, frame));
+        : sampledScalar(scalar, timeOfFrame(comp, frame), on: layer);
 
 void writeRampPoint(LayerReference layer, RampPoint point, Offset to,
     CompositionReference comp, int frame) {

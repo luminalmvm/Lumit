@@ -115,6 +115,8 @@ are exact seconds, on the comp's clock.
 | --- | --- |
 | `project.info` | `{path, unsaved, items, comps, can_undo, can_redo}`. `path` is `null` before the first save. `unsaved` says whether there are unsaved changes. `items` and `comps` are counts. |
 | `project.save` | `{path}`, where it was saved. |
+| `project.pack` | `{path, files, fonts, missing_fonts}`, where it was packed, how many files and fonts went in, and the fonts that could not. |
+| `project.set` | `{colour_mixing, colour_depth, anti_aliasing, colour_config, working_space, notes}` as they now are. |
 | `comp.list` | `{comps}`, a list of comps. |
 | `comp.get` | The comp, with `layers` as a list of layers, `markers` and `comment`. |
 | `comp.new`, `comp.set` | The comp. |
@@ -126,21 +128,37 @@ are exact seconds, on the comp's clock.
 | `item.list` | `{items}`, a list of items. |
 | `item.set`, `folder.new` | The item. |
 | `layer.add`, `layer.write` | The layer. `warnings` names new fields Lumit keeps but ignores, and any missing font or face. Lumit uses Inter if the family is missing, or another face of the same family if only the face is missing. |
+| `layer.add_many` | `{layers}`, each `{id, warnings}`. |
 | `shape.add`, `layer.set`, `layer.composite`, `layer.keys` | The layer. `shape.add` adds `origin`, the point in the paths' pixels where the layer's own pixels start, and the `anchor` and `position` it set. |
 | `layer.get` | The layer, with `properties` and `markers`. |
 | `layer.read` | The whole layer as a `.lum` file keeps it. |
 | `layer.delete` | `{deleted}`, the layer's id. |
+| `layer.sample` | `{times, values}`, a value for each time. |
+| `layer.place` | `{places}`, each `{time, comp, picture}`, with the points as `[x, y, z]` in the comp and as they are drawn. |
+| `camera.pose` | `{poses}`, each `{time, layer, position, rotation, zoom, depth_of_field}`. `layer` is `null` with no camera. |
+| `group.new`, `group.set` | The group: `{id, name, label, parent, layers, pass_through, retime, effects}`. `effects` is a count. |
+| `group.delete` | `{deleted: true}`. |
+| `clip.list` | `{clips}`, a list of clips. |
+| `clip.add`, `clip.set` | The clip: `{id, item, at, duration, source_in, source_out, gain_db, gain_keys, fade_in, fade_out, transition}`. A fade is `{duration, shape}`. |
+| `clip.delete` | `{id}`, the id of the clip that went. |
 | `markers.set` | `{markers}`, how many were set. |
 | `effect.list` | `{effects}`, a list of effects, top first. |
 | `effect.get`, `effect.add`, `effect.set` | The effect. |
 | `effect.remove` | `{effects}`, the effects left on the layer, top first. |
+| `effect.press` | `{done: true, effect}`, the effect's id. |
+| `effect.catalogue` | `{effects}`, each `{id, name, category, params, presets}`. |
+| `model.info` | `{materials, parts, takes, cameras, lights}`. A material is `{index, name}`, and a part `{index, name, path, depth}`. |
+| `model.set` | The effect that holds the material or part. |
 | `layer.drive` | `{drivers, effect, param}`: the ids of the drivers it made, the effect's id and the row's id. |
 | `footage.import` | `{items}`, each `{id, name}`. |
 | `export.cancel` | `{}`. |
 | `export.start` | `{job}`, a number for `export.status` and `export.cancel`. |
 | `export.status` | `{state, done, total, path, message}`. `state` is `running`, `done`, `failed` or `cancelled`, `done` and `total` count frames, and `message` says why it failed. |
 | `export.vector` | `{file, left_out}`: the file written, and a line for each thing that did not come across. |
+| `export.save_preset` | `{name}`, the preset's name. |
 | `lottie.import` | `{comp, name, left_out}`: the main comp's id and name, and a line for each thing that did not come across. |
+| `svg.import` | The same as `lottie.import`. |
+| `blender.import` | The comp. |
 | `grade.get`, `grade.set` | `{versions, group}`: `versions` as a list of `{id, name, live}`, and the grade group's id, `null` for none. |
 | `grade.groups` | A list of `{id, name, members}`. `members` is a count. |
 | `comp.controls` | `{controls}`, each `{id, label, kind, group, value, options, range}`. `kind` is `number`, `angle`, `point`, `colour`, `checkbox`, `menu`, `text`, `font` or `footage`. |

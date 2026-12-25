@@ -665,7 +665,7 @@ fn publish_zero_copy(
     // already made was invisible to the scrub that wanted it, and the picture
     // was composited from scratch with the cache bar showing green over it.
     let _ = mode;
-    if let Some(shown) = stand_in(state, comp, frame, scale, document, true) {
+    if let Some(shown) = stand_in(state, comp, frame, scale, document, zero_copy_wants_bgra()) {
         send_shared(state, frame, &shown, stream);
     }
     // Through the ladder, not straight to a composite — see `prepare_frame`.
@@ -675,7 +675,7 @@ fn publish_zero_copy(
         comp,
         frame,
         still_quality(scale),
-        true,
+        zero_copy_wants_bgra(),
         cacheable,
     ) {
         Ok(prepared) => prepared,

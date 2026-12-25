@@ -5,6 +5,8 @@
 //! that keeps each path it is asked to paint instead of painting it. Clipping
 //! masks, placed pictures and live text are left out.
 
+use std::path::Path;
+
 use hayro::hayro_interpret::encode::EncodedShadingType;
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::gradient::SvgGradientKind;
@@ -16,7 +18,8 @@ use hayro::hayro_interpret::{
 };
 use hayro::kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Vec2};
 
-use super::{bad, load, page, picked, sublayers, AiPart, OBJECTS};
+use super::pieces::{hold, looked, objects, pick, Held, Told};
+use super::{bad, guarded, page, picked, sublayers, AiArtboard, AiPart, Pdf};
 use crate::MediaError;
 
 /// The most points a layer's paths may hold. A detailed logo is a few
@@ -119,21 +122,34 @@ pub(super) fn paths(
     index: Option<u32>,
     run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
-    let whole = run == Some(OBJECTS);
-    let held = match (whole, index) {
-        (true, Some(keep)) => {
-            let pdf = load(bytes.clone())?;
-            let page = page(&pdf, artboard)?;
-            let doc = super::describe(&pdf, page)?;
-            usize::try_from(keep)
-                .ok()
-                .and_then(|keep| super::pieces::objects(&pdf, page, &doc, keep))
-        }
-        _ => None,
-    };
-    let run = run.filter(|_| !whole);
     let (pdf, doc) = picked(bytes, artboard, index, run)?;
-    let page = page(&pdf, artboard)?;
+    walked(&pdf, artboard, &doc, None)
+}
+
+pub(super) fn objects_held(
+    held: &mut Option<Held>,
+    path: &Path,
+    artboard: u32,
+    index: u32,
+) -> Result<Vec<AiPath>, MediaError> {
+    let held = hold(held, path)?;
+    guarded(|| {
+        let (pdf, doc, agreed) = looked(held, artboard)?;
+        let whole = page(pdf, artboard)?;
+        let keep = usize::try_from(index).ok();
+        let told = keep.and_then(|keep| objects(whole, doc, agreed, keep));
+        let picked = pick(pdf, artboard, doc, &mut [None, None], Some(index), None)?;
+        walked(picked.as_ref().unwrap_or(pdf), artboard, doc, told)
+    })
+}
+
+fn walked(
+    pdf: &Pdf,
+    artboard: u32,
+    doc: &AiArtboard,
+    held: Option<Told>,
+) -> Result<Vec<AiPath>, MediaError> {
+    let page = page(pdf, artboard)?;
     // The same fit the picture is drawn with, so the paths land on it.
     let (wide, high) = page.render_dimensions();
     let fit = Affine::scale_non_uniform(

@@ -1,11 +1,64 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use crate::api::layer::LayerReference;
 use crate::api::state::LumitBridgeState;
 use crate::framecache::disk::Location;
-use lumit_core::model::{Document, EffectInstance};
+use lumit_core::model::{CacheLocation, Document, EffectInstance};
 use uuid::Uuid;
+
+#[derive(PartialEq)]
+struct Asked {
+    epoch: u64,
+    document: Uuid,
+    own: Option<CacheLocation>,
+    path: Option<PathBuf>,
+}
+
+#[derive(Default)]
+pub(crate) struct KeptRoot {
+    asked: Option<Asked>,
+    root: Option<PathBuf>,
+}
+
+impl KeptRoot {
+    pub(crate) fn root(
+        &mut self,
+        project: &LumitBridgeState,
+        epoch: u64,
+        location: &Location,
+    ) -> Option<PathBuf> {
+        let document = project.store.snapshot();
+        let asked = Asked {
+            epoch,
+            document: document.id,
+            own: document.cache_location.clone(),
+            path: project.path.clone(),
+        };
+        if self.asked.as_ref() != Some(&asked) {
+            let by_file = matches!(chosen(&document, location), Location::Custom(_));
+            let there = || !by_file || asked.path.as_deref().is_none_or(Path::exists);
+            let before = there();
+            self.root = root(project, location);
+            let found = before && there();
+            self.asked = found.then_some(asked);
+        }
+        self.root.clone()
+    }
+}
+
+fn chosen(document: &Document, location: &Location) -> Location {
+    match document.cache_location.clone() {
+        Some(CacheLocation::AppData) => Location::AppData,
+        Some(CacheLocation::BesideProject) => Location::BesideProject,
+        Some(CacheLocation::Custom { folder }) if !folder.is_empty() => {
+            Location::Custom(PathBuf::from(folder))
+        }
+        // A custom location with no folder in it is not a location.
+        Some(CacheLocation::Custom { .. }) => Location::AppData,
+        None => location.clone(),
+    }
+}
 
 /// The folder `project` caches in, for the application's `location`. The
 /// project's own answer wins where it has one: a project told to cache on a
@@ -14,17 +67,7 @@ use uuid::Uuid;
 pub(crate) fn root(project: &LumitBridgeState, location: &Location) -> Option<PathBuf> {
     let document = project.store.snapshot();
     let (doc_id, path) = (document.id, project.path.clone());
-    let location = match document.cache_location.clone() {
-        Some(lumit_core::model::CacheLocation::AppData) => Location::AppData,
-        Some(lumit_core::model::CacheLocation::BesideProject) => Location::BesideProject,
-        Some(lumit_core::model::CacheLocation::Custom { folder }) if !folder.is_empty() => {
-            Location::Custom(PathBuf::from(folder))
-        }
-        // A custom location with no folder in it is not a location.
-        Some(lumit_core::model::CacheLocation::Custom { .. }) => Location::AppData,
-        None => location.clone(),
-    };
-    match location {
+    match chosen(&document, location) {
         Location::AppData => lumit_project::frame_cache_dir(doc_id),
         Location::BesideProject => match path.as_deref() {
             Some(path) => lumit_cache::disk::sidecar_root(path),

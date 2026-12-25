@@ -1544,7 +1544,7 @@ class ShapePaintRow extends StatelessWidget {
     if (scalar is BridgeScalar_Static) return scalar.field0;
     final comp = ui.selectedComp;
     if (comp == null) return 100;
-    return sampledScalar(scalar, ui.timeOn(layer, comp));
+    return sampledScalar(scalar, ui.timeOn(layer, comp), on: layer);
   }
 
   /// One of the gradient's colours as it reads under the playhead.

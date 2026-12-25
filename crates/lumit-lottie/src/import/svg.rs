@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
@@ -77,10 +79,11 @@ fn build(
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
 
     let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
+    let lost = Arc::new(AtomicBool::new(false));
     let options = usvg::Options {
         resources_dir: Some(beside.clone()),
         max_depth: LIMITS.depth,
-        image_href_resolver: pictures(beside.clone()),
+        image_href_resolver: pictures(beside.clone(), Arc::clone(&lost)),
         ..usvg::Options::default()
     };
     let text = std::str::from_utf8(bytes).map_err(|_| LottieError::NotSvg)?;
@@ -132,6 +135,11 @@ fn build(
         carry_on,
     };
     cx.go_on()?;
+
+    if lost.load(Ordering::Relaxed) {
+        let place = cx.comp.clone();
+        cx.left_out(&place, "Picture");
+    }
 
     if let Some(drawing) = drawing {
         let place = cx.comp.clone();

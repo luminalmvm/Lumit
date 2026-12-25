@@ -191,7 +191,7 @@ pub fn pixel(e: [f32; 3], corr: [f32; 3], n: [f32; 3], k: &FilmKernel, t: &[f32]
         if k.grain > 0.0 {
             for c in 0..3 {
                 let d = k.grey[c] + k.slope[c] * (e[c].max(1e-10)).log10();
-                out[c] *= 10f32.powf(sigma(c, d) * n[c] / k.slope[c].max(1e-3));
+                out[c] *= 10f32.powf(sigma(c, d) * n[c] / k.slope[c].abs().max(1e-3));
             }
         }
         return out;

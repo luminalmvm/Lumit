@@ -48,6 +48,10 @@ fn ct_source(at: vec2<i32>) -> vec2<f32> {
     } else {
         c = lumit_sample2((vec2<f32>(at) + 0.5 - vec2<f32>(lumit.roi_offset)) / lumit_size());
     }
+    return ct_channel(c);
+}
+
+fn ct_channel(c: vec4<f32>) -> vec2<f32> {
     switch p.channel {
         case 1u: { return vec2<f32>(c.r, c.a); }
         case 2u: { return vec2<f32>(c.g, c.a); }
@@ -114,9 +118,50 @@ fn ct_side(at: vec2<i32>, dir: vec2<i32>, here: vec2<f32>, sigma: f32, first: bo
     return sum;
 }
 
+struct CtPairs {
+    sum: vec4<f32>,
+    total: f32,
+};
+
+fn ct_pairs(t: texture_2d<f32>, at: vec2<i32>, dir: vec2<i32>, sigma: f32, reach: i32) -> CtPairs {
+    let fall = -0.5 / max(sigma * sigma, 1e-6);
+    var out = CtPairs(ct_pixel(t, at), 1.0);
+    for (var i = 1; i <= reach; i += 2) {
+        let a = ct_pixel(t, at - dir * i);
+        let b = ct_pixel(t, at + dir * i);
+        let c = ct_pixel(t, at - dir * (i + 1));
+        let d = ct_pixel(t, at + dir * (i + 1));
+        let x = f32(i);
+        let near = exp(fall * x * x);
+        let next = select(0.0, exp(fall * (x + 1.0) * (x + 1.0)), i < reach);
+        out.sum += (a + b) * near + (c + d) * next;
+        out.total += 2.0 * (near + next);
+    }
+    return out;
+}
+
 fn ct_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let at = ct_at(uv);
     let sigma = max(p.smoothing * lumit.comp_scale, 0.0);
+    let mapped = lumit.input2_on > 0.5;
+    if (p.break_at <= 0.0 && sigma < 42.0
+        && (!first || !mapped || all(textureDimensions(input2) == textureDimensions(src)))) {
+        let reach = i32(ceil(sigma * 3.0));
+        var out: CtPairs;
+        if (!first) {
+            out = ct_pairs(pass_across, at, dir, sigma, reach);
+        } else if (mapped) {
+            out = ct_pairs(input2, at, dir, sigma, reach);
+        } else {
+            out = ct_pairs(src, at, dir, sigma, reach);
+        }
+        let sum = out.sum / out.total;
+        var level = vec2<f32>(sum.r + sum.g, sum.b + sum.a);
+        if (first) {
+            level = ct_channel(sum);
+        }
+        return vec4<f32>(ct_split(level.x), ct_split(level.y));
+    }
     let here = ct_tap(at, first);
     let sum = vec3<f32>(here, 1.0) + ct_side(at, -dir, here, sigma, first)
         + ct_side(at, dir, here, sigma, first);

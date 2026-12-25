@@ -623,18 +623,6 @@ impl Broker {
         std::mem::take(&mut self.notes)
     }
 
-    /// The path the current ring was made at, for the tests that assert the
-    /// name is unguessable and that it is unlinked once both ends hold it.
-    ///
-    /// Not private, because those tests live in `lumit-ofx-broker` — the
-    /// package that owns the binary, which is the only place a test can spawn a
-    /// real second process. Not a general accessor either: it is named so that
-    /// nothing in the application reaches for it by accident.
-    #[must_use]
-    pub fn ring_path_for_test(&self) -> String {
-        self.ring.spec().path.clone()
-    }
-
     /// One action, with its deadline and its consequences: a failure is a
     /// strike, and a strike is either a restart or the end of the plugin.
     fn action(

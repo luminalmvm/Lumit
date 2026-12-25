@@ -26,8 +26,8 @@ thread_local! {
     // interpreter inside the first, and a budget each would multiply: twenty
     // layers that each follow the one before would be a million full runs.
     static RUNNING: Cell<u32> = const { Cell::new(0) };
-    static SPENT: Cell<u32> = const { Cell::new(0) };
-    static LIMIT: Cell<u32> = const { Cell::new(MAX_STEPS) };
+    pub(super) static SPENT: Cell<u32> = const { Cell::new(0) };
+    pub(super) static LIMIT: Cell<u32> = const { Cell::new(MAX_STEPS) };
 }
 
 /// Held for as long as an evaluation runs on this thread. The first one in

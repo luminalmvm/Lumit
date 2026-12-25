@@ -14,7 +14,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -372,6 +372,7 @@ class ViewerReferenceLayer extends StatelessWidget {
           ? SystemMouseCursors.resizeLeftRight
           : SystemMouseCursors.resizeUpDown,
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         key: const ValueKey('viewer-reference-seam'),
         behavior: HitTestBehavior.opaque,
@@ -954,6 +955,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             if (e.buttons == kSecondaryButton) _g.pick.value = null;
           },
           child: GestureDetector(
+            dragStartBehavior: DragStartBehavior.down,
             supportedDevices: dragDevices,
             key: const ValueKey('viewer-grade-pick'),
             behavior: HitTestBehavior.opaque,
@@ -1027,6 +1029,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
           child: MouseRegion(
             cursor: SystemMouseCursors.move,
             child: GestureDetector(
+              dragStartBehavior: DragStartBehavior.down,
               supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => drag(4, d.delta),
@@ -1043,6 +1046,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             child: MouseRegion(
               cursor: SystemMouseCursors.precise,
               child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 supportedDevices: dragDevices,
                 behavior: HitTestBehavior.opaque,
                 onPanStart: (_) => setState(() => _corner = i),

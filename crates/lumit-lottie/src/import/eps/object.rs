@@ -160,14 +160,10 @@ impl Arena {
         self.dicts.get_mut(dict as usize)
     }
 
-    pub fn key(&mut self, obj: Obj) -> Option<Key> {
+    pub fn key(&self, obj: Obj) -> Option<Key> {
         Some(match obj.kind {
-            Kind::Null => return None,
+            Kind::Null | Kind::Str(_) => return None,
             Kind::Name(n) => Key::Name(n),
-            Kind::Str(s) => {
-                let text = self.bytes(s).to_vec();
-                Key::Name(self.name(&text))
-            }
             Kind::Int(n) => Key::Number((n as f64).to_bits()),
             Kind::Real(n) => Key::Number((n + 0.0).to_bits()),
             Kind::Bool(b) => Key::Bool(b),

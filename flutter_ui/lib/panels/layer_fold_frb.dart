@@ -1265,6 +1265,7 @@ List<LayerFoldRow> withHeadingsShut(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        shown: row.shown,
         inside: [
           ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
         ],
@@ -2481,9 +2482,9 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 ///
 /// The same rule a single key's drag follows, applied to the whole set at once:
 /// every key keeps its value and its eases, only its time moves, and the write
-/// is refused outright — returning false, changing nothing — when the result
-/// would not strictly ascend. All or nothing per row, because a half-applied
-/// stretch is a block that has come apart.
+/// is refused outright — returning false, changing nothing — when two keys
+/// would share a time. A key may pass another. All or nothing per row, because
+/// a half-applied stretch is a block that has come apart.
 ///
 /// A gesture that touches several rows is several calls, one op each. The
 /// caller wraps them in an undo group ([asOneUndoStep]) so the whole of it is
@@ -2505,7 +2506,7 @@ bool moveLaneKeys({
     List<BridgeKeyframe> keys,
   ) {
     if (times.keys.any((i) => i < 0 || i >= keys.length)) return null;
-    final next = [
+    return keysApartInOrder([
       for (var i = 0; i < keys.length; i++)
         if (times[i] case final time?)
           BridgeKeyframe(
@@ -2516,16 +2517,7 @@ bool moveLaneKeys({
           )
         else if (!times.containsKey(i))
           keys[i],
-    ];
-    // Strictly ascending, or nothing: the engine refuses a curve whose times
-    // do not, and refusing here means the gesture leaves the document exactly
-    // as it found it rather than writing some rows and failing on others.
-    for (var i = 1; i < next.length; i++) {
-      if (rationalSeconds(next[i].time) <= rationalSeconds(next[i - 1].time)) {
-        return null;
-      }
-    }
-    return next;
+    ]);
   }
 
   List<BridgeKeyframe>? moved(List<BridgeKeyframe> keys) => movedBy(times, keys);

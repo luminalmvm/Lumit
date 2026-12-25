@@ -32,6 +32,8 @@ fn a_gltf_triangle_opens() {
         "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],
         "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
             "min":[0,0,0],"max":[1,1,0]}}],
+        "animations":[{{"samplers":[{{"input":0,"output":0}}],"channels":[
+            {{"sampler":0,"target":{{"path":"pointer"}}}}]}}],
         "bufferViews":[{{"buffer":0,"byteLength":36}}],
         "buffers":[{{"byteLength":36,"uri":"data:application/octet-stream;base64,{data}"}}]}}"#
     );
@@ -93,7 +95,8 @@ fn each_side_of_a_mirrored_uv_seam_keeps_its_own_tangents() {
     for face in p.indices.chunks_exact(3) {
         let side: f32 = face.iter().map(|&i| p.positions[i as usize][0]).sum();
         for &i in face {
-            let tangent = p.tangents[i as usize][0];
+            let [tangent, _, _, way] = p.tangents[i as usize];
+            assert_eq!(way, -side.signum(), "up a normal map is against v");
             assert!((tangent - side.signum()).abs() < 1e-4, "{face:?} {tangent}");
         }
     }
@@ -153,7 +156,7 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
     .unwrap();
     std::fs::write(
         dir.join("quad.mtl"),
-        "newmtl a\nmap_Kd paint.TGA\nnewmtl b\nmap_Kd paint.bmp\n",
+        "newmtl \nKd 1 1 1\nnewmtl a\nmap_Kd paint.TGA\nnewmtl b\nmap_Kd paint.bmp\n",
     )
     .unwrap();
     let targa = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 32];
@@ -167,7 +170,11 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
 
     let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     assert_eq!(scene.missing, Vec::<String>::new());
-    for m in scene.materials.iter().filter(|m| !m.name.is_empty()) {
+    for m in scene
+        .materials
+        .iter()
+        .filter(|m| ["a", "b"].contains(&m.name.as_str()))
+    {
         let texture = m.base_colour_texture.unwrap().texture;
         let image = scene.textures[texture].image.as_ref().unwrap();
         assert_eq!(image.rgba8, [10, 20, 30, 255], "{}", m.name);
@@ -203,11 +210,14 @@ fn an_obj_tiles_its_picture_and_cuts_it_with_another() {
     .unwrap();
     std::fs::write(
         dir.join("quad.mtl"),
-        "newmtl a\nmap_Kd -s 4 2 -o 0.5 0.25 paint.bmp\nmap_d mask.bmp\n",
+        "newmtl a\nmap_Kd -s 4 2 -o 0.5 0.25 paint.bmp\nmap_d mask.bmp\nmap_Bump step.tga\n",
     )
     .unwrap();
     std::fs::write(dir.join("paint.bmp"), bitmap([30, 20, 10])).unwrap();
     std::fs::write(dir.join("mask.bmp"), bitmap([90, 90, 90])).unwrap();
+    let mut step = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 24, 32];
+    step.extend([0u8, 0, 0, 0, 0, 0, 255, 255, 255]);
+    std::fs::write(dir.join("step.tga"), step).unwrap();
 
     let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let m = scene.materials.iter().find(|m| m.name == "a").unwrap();
@@ -216,6 +226,9 @@ fn an_obj_tiles_its_picture_and_cuts_it_with_another() {
     assert_eq!((placed.scale, placed.offset), ([4.0, 2.0], [0.5, -1.25]));
     let image = scene.textures[paint.texture].image.as_ref().unwrap();
     assert_eq!(image.rgba8, [10, 20, 30, 90]);
+    let slopes = m.normal_texture.unwrap().texture;
+    let slopes = &scene.textures[slopes].image.as_ref().unwrap().rgba8;
+    assert_eq!(slopes[..8], [242, 128, 185, 255, 13, 128, 185, 255]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

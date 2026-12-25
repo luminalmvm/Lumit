@@ -21,10 +21,6 @@ mod vm;
 const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
 const DRAWN: f64 = 0.8;
 
-pub fn is_eps(bytes: &[u8]) -> bool {
-    header::postscript(bytes).is_some()
-}
-
 pub fn import_as(
     bytes: &[u8],
     source: &Path,

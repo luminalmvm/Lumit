@@ -131,7 +131,8 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
     if (s case BridgeScalar_Static(:final field0)) return field0;
     final box = _box;
     if (box == null) return 0;
-    return sampledScalar(s, widget.uiState.timeOn(box.layer, widget.comp));
+    return sampledScalar(s, widget.uiState.timeOn(box.layer, widget.comp),
+        on: box.layer);
   }
 
   Vec3 _three(List<String> ids) =>

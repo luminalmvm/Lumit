@@ -133,7 +133,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final t = ThemeScope.of(context).theme;
     final id = layer.internallayerId;
     final playhead = ui.playheadFrame.value;
-    void seek(int frame) => ui.playheadFrame.value = frame;
+    final seek = ui.scrubTo;
     final fold = _foldCards(context, ui, comp, entry, playhead, seek);
     List<Widget> cards(List<String> names) => [
           for (final name in names)

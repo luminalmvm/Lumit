@@ -290,6 +290,14 @@ void pressGraphBox(BuildContext context, CompositionReference comp,
 /// How far apart several boxes dropped at once are stacked, canvas units.
 const double _dropStep = 100;
 
+const _needsLayer = {
+  'scene_pass',
+  'part_matte',
+  'cloud',
+  'smoke',
+  'depth_points',
+};
+
 class _Flight extends GraphFlight {
   final BridgeCompEdge? detached;
   _Flight(super.from, super.to, {this.detached});
@@ -827,7 +835,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ownerLayerId: node.id,
       ownerLayers: const [],
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       onWrite: (node, param, value) =>
           _writeParams(node, _withChained(info, param, value)),
       onLive: (node, param, value) =>
@@ -1343,8 +1351,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         if (!nodeNames.contains(effect.name)) effect,
       ...nodes,
     ]) {
-      if (info.name == 'node_graph') continue;
-      if (info.name == 'scene_pass' || info.name == 'part_matte') continue;
+      if (info.name == 'node_graph' || _needsLayer.contains(info.name)) continue;
       if (wire != null && !_fitsEntry(info, wire)) continue;
       entries.add(FxConsoleEntry(
         label: engineLabel(info.label),
@@ -2552,7 +2559,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         final info = [
           ...(widget.effectsLister ?? listEffects)(),
           ...(widget.nodesLister ?? listGraphNodes)(),
-        ].where((e) => e.name == name && name != 'node_graph').firstOrNull;
+        ].where((e) =>
+            e.name == name &&
+            name != 'node_graph' &&
+            !_needsLayer.contains(name)).firstOrNull;
         if (info != null) _addFx(info, at);
     }
   }
@@ -2879,7 +2889,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           )))),
         ),
       ),
-      handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+      handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        setState(() => _pan += d);
+      }),
       graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),

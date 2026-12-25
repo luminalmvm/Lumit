@@ -29,6 +29,34 @@ pub fn mix32(x: u32) -> u32 {
 }
 
 #[must_use]
+pub fn shuffled(i: u32, n: u32, seed: u32) -> u32 {
+    let bits = 32 - n.saturating_sub(1).leading_zeros();
+    let mask = 1u32.checked_shl(bits).unwrap_or(0).wrapping_sub(1);
+    let s = (bits / 2).max(1);
+    let mut x = i;
+    loop {
+        let mut k = seed;
+        for _ in 0..4 {
+            k = mix32(k.wrapping_add(0x9E37_79B9));
+            x = x.wrapping_mul(k | 1).wrapping_add(k >> 7) & mask;
+            x ^= x >> s;
+        }
+        if x < n.max(1) {
+            return x;
+        }
+    }
+}
+
+#[must_use]
+pub fn grid_point(id: u32, points: [u32; 3], extent: Vec3, seed: u32) -> Vec3 {
+    let [nx, ny, _] = points;
+    let n = points.iter().product::<u32>().max(1);
+    let i = shuffled(id % n, n, seed);
+    let cell = [i % nx, i / nx % ny, i / nx / ny];
+    std::array::from_fn(|k| extent[k] * (cell[k] as f32 / (points[k].max(2) - 1) as f32 - 0.5))
+}
+
+#[must_use]
 pub fn unit_float(x: u32) -> f32 {
     (x >> 8) as f32 * TWO_POW_M24
 }

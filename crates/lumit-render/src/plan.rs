@@ -304,6 +304,7 @@ pub struct PlanContext<'a> {
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
     pub(crate) between: &'a [f64],
+    pub(crate) filed: Option<f64>,
     pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
 }
 
@@ -392,6 +393,13 @@ pub fn collect_comp_jobs(
     if let Some(graph) = &comp.graph {
         // Viewed on its own or placed as a Precomp layer, so a picture Input's
         // preview item is drawn and has to be decoded (§5.11).
+        let drawn: Vec<f64> = ctx.filed.map(|_| t).into_iter().collect();
+        let moments = &[&drawn, moments].concat()[..];
+        let t = ctx.filed.unwrap_or(t);
+        let ctx = &PlanContext {
+            filed: None,
+            ..*ctx
+        };
         if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) {
             let clock = lumit_core::comp_graph::time::Clock::of(comp);
             let values = |at| ctx.inputs.map_or_else(Vec::new, |inputs| inputs(at));
@@ -482,7 +490,7 @@ fn collect_graph_jobs(
                 comp,
                 layer: None,
                 t,
-                between: &[],
+                between: ctx.between,
             };
             nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
@@ -639,17 +647,14 @@ fn nested_graph_jobs(
         return;
     };
     let ctx = &PlanContext {
-        between: &[],
+        between: host.between,
+        filed: None,
         inputs: None,
         ..*ctx
     };
     visited.push(named);
     match nested.graph.as_ref() {
         Some(graph) if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) => {
-            let ctx = &PlanContext {
-                between: host.between,
-                ..*ctx
-            };
             let values = |at| host.values(ctx, inst, graph, at);
             let (clock, times) = (host.clock(), (t, moments));
             graph_time::collect(
@@ -720,6 +725,7 @@ pub(crate) fn planned(
         magnified: 1.0,
         chain: &[],
         between: &[],
+        filed: None,
         inputs: None,
     };
     let mut jobs = Vec::new();
@@ -875,6 +881,9 @@ impl CompJob {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod held_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

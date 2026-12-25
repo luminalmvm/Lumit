@@ -418,7 +418,7 @@ impl FlowParams {
     /// to the frame picker, which itself ignores a rate at/above native.
     pub fn input_fps_at(&self, lt: f64) -> Option<f64> {
         let v = self.input_fps.value_at(lt);
-        (v >= 0.5).then_some(v)
+        (v >= 0.5).then(|| crate::time::FrameRate::typed(v))
     }
 
     /// The rate the clip is actually *read* at for flow at local time `lt`,

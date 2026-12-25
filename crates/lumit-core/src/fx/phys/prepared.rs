@@ -115,19 +115,23 @@ pub struct View {
     pub focal_px: f32,
 }
 
-#[must_use]
-pub fn view(s: &Settings, width: i32) -> View {
-    let mut f = unit_or(sub(s.look_at, s.eye), [0.0; 3]);
-    if dot(f, f).sqrt() == 0.0 {
-        f = [0.0, 0.0, -1.0];
-    }
+fn across(f: [f32; 3]) -> [[f32; 3]; 2] {
     let u0 = if 0.999 < f[1].abs() {
         [0.0, 0.0, -1.0]
     } else {
         [0.0, 1.0, 0.0]
     };
     let r = unit_or(cross(f, u0), [0.0; 3]);
-    let u = cross(r, f);
+    [r, cross(r, f)]
+}
+
+#[must_use]
+pub fn view(s: &Settings, width: i32) -> View {
+    let mut f = unit_or(sub(s.look_at, s.eye), [0.0; 3]);
+    if dot(f, f).sqrt() == 0.0 {
+        f = [0.0, 0.0, -1.0];
+    }
+    let [r, u] = across(f);
     let roll = (s.eye_roll * std::f32::consts::PI) / 180.0;
     let (sin, cos) = roll.sin_cos();
     View {
@@ -136,6 +140,18 @@ pub fn view(s: &Settings, width: i32) -> View {
         up: [0, 1, 2].map(|i| cos * u[i] - sin * r[i]),
         forward: f,
         focal_px: (s.lens_mm / s.film_mm) * width as f32,
+    }
+}
+
+impl Settings {
+    pub fn see_through(&mut self, v: &View, size: [i32; 2]) {
+        let [r, u] = across(v.forward);
+        self.eye = v.pos;
+        self.look_at = [0, 1, 2].map(|i| v.pos[i] + v.forward[i]);
+        self.eye_roll = dot(v.right, u).atan2(dot(v.right, r)).to_degrees();
+        [self.frame_width, self.frame_height] = size.map(|n| n.max(1));
+        self.film_mm = crate::camera::FILM_MM as f32;
+        self.lens_mm = v.focal_px / self.frame_width as f32 * self.film_mm;
     }
 }
 

@@ -42,7 +42,6 @@ BridgeExportSpec presetExportSpec({
     region: Float64List(0),
     metadata: const [],
     qualityDivisor: stored.qualityDivisor,
-    diskCacheReadOnly: stored.diskCacheReadOnly,
     effects: stored.effects,
     honourSolo: stored.honourSolo,
     renderGuides: stored.renderGuides,

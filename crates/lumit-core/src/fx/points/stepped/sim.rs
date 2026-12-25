@@ -345,6 +345,54 @@ pub(crate) fn feed_expressed(
     }
 }
 
+#[must_use]
+pub fn fills_view(inst: &EffectInstance) -> bool {
+    const WHOLE_VIEW: u32 = crate::fx::phys::emit_plan::WHOLE_VIEW;
+    matches!(
+        inst.param("emitter_shape"),
+        Some(EffectValue::Choice(WHOLE_VIEW))
+    )
+}
+
+#[must_use]
+pub fn follows_camera(layer: &Layer, inst: &EffectInstance) -> bool {
+    fills_view(inst)
+        && layer.switches.three_d
+        && crate::fx::effects::particulate::rows::is_scene(inst)
+}
+
+#[must_use]
+pub fn fills_room(layer: &Layer, inst: &EffectInstance) -> bool {
+    fills_view(inst) && !follows_camera(layer, inst) && crate::fx::room::wanted(layer)
+}
+
+fn feed_view(comp: &Composition, layer: &Layer, inst: &EffectInstance, h: &mut blake3::Hasher) {
+    let through_camera = follows_camera(layer, inst);
+    let in_room = fills_room(layer, inst);
+    h.update(b"view 2/");
+    h.update(&[u8::from(in_room)]);
+    if !through_camera && !in_room {
+        return;
+    }
+    feed_place(comp, layer, h);
+    let mut expressed = stays::expressed(comp, layer);
+    for l in comp.layers.iter().filter(|_| through_camera) {
+        let LayerKind::Camera { zoom, options, .. } = &l.kind else {
+            continue;
+        };
+        crate::feed_json::feed_json(h, l);
+        feed_place(comp, l, h);
+        let mut rows = options.point_of_interest.iter().chain([zoom]);
+        expressed |= stays::expressed(comp, l)
+            || rows.any(|p| matches!(p.animation, crate::anim::Animation::Expression(_)));
+    }
+    if expressed {
+        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
+            crate::feed_json::feed_json(h, l);
+        }
+    }
+}
+
 /// Everything a simulation reads, as one name: its kept states and its bake are
 /// found by it. What only changes how it looks is left out, so a change to Size
 /// or Colour draws again rather than walking again.
@@ -361,10 +409,15 @@ pub fn definition(
     h.update(&comp.height.to_le_bytes());
     crate::feed_json::feed_json(&mut h, &comp.frame_rate);
     let stays = stays::stays(layer, inst);
+    let on_grid = matches!(
+        inst.param("emitter_shape"),
+        Some(EffectValue::Choice(crate::fx::phys::emit_plan::GRID))
+    );
     for p in inst
         .params
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
+        .filter(|p| on_grid || !p.id.starts_with("grid_"))
         .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
         .filter(|p| p.id != STAY_BEHIND || stays)
     {
@@ -383,6 +436,9 @@ pub fn definition(
         }
     }
     feed_expressed(comp, layer, inst, &mut h);
+    if fills_view(inst) {
+        feed_view(comp, layer, inst, &mut h);
+    }
     feed_shape(doc, layer, &mut h);
     crate::feed_json::feed_json(&mut h, &layer.start_offset);
     let hits_any = on(inst, "floor_on")

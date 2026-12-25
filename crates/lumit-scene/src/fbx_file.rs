@@ -162,30 +162,31 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         scene.meshes.push(copy);
     }
 
-    scene.materials = root.materials.iter().map(|m| material(m, &id)).collect();
+    scene.materials = root
+        .materials
+        .iter()
+        .map(|m| material(&root, m, &id))
+        .collect();
 
     for t in &root.textures {
         r.check()?;
-        let (file, bytes) = if t.content.is_empty() {
+        let bytes = if t.content.is_empty() {
             let file = [&t.absolute_filename, &t.relative_filename, &t.filename]
                 .into_iter()
                 .filter(|n| !n.is_empty())
                 .find_map(|n| find(&r.dir, n));
             match file {
-                Some(f) => {
-                    let bytes = r.read_file(&f)?;
-                    (Some(f), Some(bytes))
-                }
+                Some(f) => Some(r.read_file(&f)?),
                 None => {
                     let named = [&t.relative_filename, &t.filename]
                         .into_iter()
                         .find(|n| !n.is_empty());
                     r.missing.extend(named.map(|n| n.to_string()));
-                    (None, None)
+                    None
                 }
             }
         } else {
-            (None, Some(t.content.to_vec()))
+            Some(t.content.to_vec())
         };
         let name = [&t.relative_filename, &t.filename, &t.element.name]
             .into_iter()
@@ -202,7 +203,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         };
         scene.textures.push(Texture {
             name: t.element.name.to_string(),
-            file,
             image,
             wrap_u: wrap(t.wrap_u),
             wrap_v: wrap(t.wrap_v),
@@ -211,6 +211,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     }
     pack_metal_rough(r, &root, &mut scene, &id)?;
     pack_opacity(r, &root, &mut scene, &id)?;
+    slope_bumps(r, &mut scene)?;
 
     scene.cameras = root
         .cameras
@@ -225,8 +226,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                     ymag: c.orthographic_size.y as f32 / 2.0,
                 },
             },
-            znear: c.near_plane as f32,
-            zfar: Some(c.far_plane as f32),
         })
         .collect();
 
@@ -248,7 +247,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 ufbx::LightType::Directional => l.intensity as f32,
                 _ => l.intensity as f32 / (4.0 * std::f32::consts::PI),
             },
-            range: None,
             // ufbx gives whole cone angles in degrees.
             inner_cone: (l.inner_angle as f32 / 2.0).to_radians(),
             outer_cone: (l.outer_angle as f32 / 2.0).to_radians(),
@@ -383,7 +381,16 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
         let obj = r.read_file(r.path)?;
         for name in obj_libraries(&obj) {
             match find(&r.dir, &name) {
-                Some(file) => mtl.extend(r.read_file(&file)?),
+                Some(file) => {
+                    for line in r.read_file(&file)?.split(|&b| b == b'\n') {
+                        let line = line.trim_ascii();
+                        mtl.extend(line);
+                        if line == b"newmtl" {
+                            mtl.extend(b" unnamed");
+                        }
+                        mtl.push(b'\n');
+                    }
+                }
                 None => r.missing.push(name),
             }
             mtl.push(b'\n');
@@ -439,7 +446,11 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
     })
 }
 
-fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Material {
+fn material(
+    root: &ufbx::Scene,
+    m: &ufbx::Material,
+    id: &dyn Fn(&ufbx::Element) -> usize,
+) -> Material {
     let p = &m.pbr;
     let real = |map: &MaterialMap, default: f32| {
         if map.has_value {
@@ -448,7 +459,7 @@ fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Materia
             default
         }
     };
-    let tex = |map: &MaterialMap| texture_of(map, id);
+    let tex = |map: &MaterialMap| texture_of(root, map, id);
     // A picture named with no colour (an OBJ's map_Kd with no Kd) shows as it
     // is, rather than multiplied down to black.
     let base = match p.base_color.has_value || p.base_color.texture.is_none() {
@@ -499,7 +510,11 @@ fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Materia
     }
 }
 
-fn texture_of(map: &MaterialMap, id: &dyn Fn(&ufbx::Element) -> usize) -> Option<TextureRef> {
+fn texture_of(
+    root: &ufbx::Scene,
+    map: &MaterialMap,
+    id: &dyn Fn(&ufbx::Element) -> usize,
+) -> Option<TextureRef> {
     let t = map.texture.as_ref().filter(|_| map.texture_enabled)?;
     // A layered texture points at its file textures; the first stands in.
     let t = if t.has_file {
@@ -507,9 +522,13 @@ fn texture_of(map: &MaterialMap, id: &dyn Fn(&ufbx::Element) -> usize) -> Option
     } else {
         t.file_textures.iter().next()?
     };
+    let second = root.meshes.iter().any(|mesh| {
+        let set = |n: usize| mesh.uv_sets.get(n).map(|s| &*s.name);
+        set(0) != Some(&*t.uv_set) && set(1) == Some(&*t.uv_set)
+    });
     Some(TextureRef {
         texture: id(&t.element),
-        uv_set: 0,
+        uv_set: second.into(),
         transform: tiling(t),
     })
 }
@@ -537,6 +556,55 @@ fn tiling(t: &ufbx::Texture) -> Option<UvTransform> {
     })
 }
 
+fn slope_bumps(r: &mut Reader, scene: &mut ModelScene) -> Result<(), SceneError> {
+    let mut made = std::collections::HashMap::new();
+    for m in &mut scene.materials {
+        let Some(bump) = m.normal_texture.as_mut() else {
+            continue;
+        };
+        if let Some(&slopes) = made.get(&bump.texture) {
+            bump.texture = slopes;
+            continue;
+        }
+        let Some(texture) = scene.textures.get(bump.texture) else {
+            continue;
+        };
+        let grey = |p: &[u8]| p[0].abs_diff(p[1]).max(p[1].abs_diff(p[2])) < 8;
+        let Some(image) = texture
+            .image
+            .as_ref()
+            .filter(|i| i.rgba8.chunks_exact(4).all(grey))
+        else {
+            continue;
+        };
+        let (w, h) = (image.width as usize, image.height as usize);
+        r.take(w * h * 4)?;
+        let at = |x: usize, y: usize| f32::from(image.rgba8[(y % h * w + x % w) * 4]) / 255.0;
+        let mut rgba8 = Vec::with_capacity(w * h * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let across = at(x + w - 1, y) - at(x + 1, y);
+                let up = at(x, y + 1) - at(x, y + h - 1);
+                let n = glam::Vec3::new(across, up, 0.5).normalize() * 0.5 + 0.5;
+                rgba8.extend((n * 255.0).round().to_array().map(|v| v as u8));
+                rgba8.push(255);
+            }
+        }
+        let slopes = Texture {
+            image: Some(Image {
+                width: image.width,
+                height: image.height,
+                rgba8,
+            }),
+            ..texture.clone()
+        };
+        made.insert(bump.texture, scene.textures.len());
+        bump.texture = scene.textures.len();
+        scene.textures.push(slopes);
+    }
+    Ok(())
+}
+
 fn pack_opacity(
     r: &mut Reader,
     root: &ufbx::Scene,
@@ -544,7 +612,7 @@ fn pack_opacity(
     id: &dyn Fn(&ufbx::Element) -> usize,
 ) -> Result<(), SceneError> {
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
-        let Some(cut) = texture_of(&m.pbr.opacity, id) else {
+        let Some(cut) = texture_of(root, &m.pbr.opacity, id) else {
             continue;
         };
         let base = out.base_colour_texture;
@@ -607,7 +675,7 @@ fn pack_metal_rough(
 ) -> Result<(), SceneError> {
     let mut packed = Vec::new();
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
-        let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(map, id));
+        let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(root, map, id));
         let [metal, rough] = named.map(|t| scene.textures.get(t?.texture)?.image.as_ref());
         let Some((w, h)) = metal
             .or(rough)
@@ -637,7 +705,7 @@ fn pack_metal_rough(
         });
         out.metallic_roughness_texture = Some(TextureRef {
             texture: scene.textures.len() + packed.len() - 1,
-            uv_set: 0,
+            uv_set: named.iter().flatten().next().map_or(0, |t| t.uv_set),
             transform: named.iter().flatten().find_map(|t| t.transform),
         });
         if metal.is_some() {
@@ -813,12 +881,10 @@ fn weld(p: &mut Primitive) {
 }
 
 fn pick<T: Copy>(values: &mut Vec<T>, keep: &[usize]) {
-    if !values.is_empty() {
-        *values = keep
-            .iter()
-            .filter_map(|&v| values.get(v).copied())
-            .collect();
-    }
+    *values = keep
+        .iter()
+        .filter_map(|&v| values.get(v).copied())
+        .collect();
 }
 
 fn quat(q: ufbx::Quat) -> [f32; 4] {

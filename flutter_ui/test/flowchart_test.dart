@@ -45,7 +45,7 @@ void main() {
   // overlay the first one mounted.
   late BuildContext ctx;
   Future<bool> open(WidgetTester tester, CompositionReference comp,
-      {Offset? anchor}) async {
+      {Offset? anchor, CompositionReference? front}) async {
     await tester.pumpWidget(Directionality(
       textDirection: TextDirection.ltr,
       child: ThemeScope(
@@ -63,6 +63,7 @@ void main() {
     final shown = showFlowchartFrb(
       context: ctx,
       comp: comp,
+      front: front,
       anchor: anchor,
       onOpen: opened.add,
       read: (c) => flows[c],
@@ -129,6 +130,24 @@ void main() {
     await press(tester, [LogicalKeyboardKey.enter]);
     expect(opened, isEmpty);
     expect(chart, findsNothing);
+  });
+
+  testWidgets('Enter fronts the middle comp while another one is open',
+      (tester) async {
+    await open(tester, shot, front: film);
+    await press(tester, [LogicalKeyboardKey.enter]);
+    expect(opened, [shot]);
+  });
+
+  testWidgets('a chart taller than the window opens on its own comp',
+      (tester) async {
+    final busy = _comp(8);
+    flows[busy] = BridgeCompFlow(name: 'Logo', usedBy: [
+      for (var i = 0; i < 60; i++) link(_comp(100 + i), 'Reel $i'),
+    ], uses: const []);
+    await open(tester, busy);
+    final middle = tester.getCenter(find.text('Logo'));
+    expect(tester.getRect(chart).contains(middle), isTrue);
   });
 
   testWidgets('arrowing past a comp that carries on slides the chart to it',

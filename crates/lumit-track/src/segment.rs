@@ -113,9 +113,6 @@ pub fn segment_dynamic_tracks(
             continue;
         }
         let dirty = profile.iter().filter(|p| p.1).count();
-        if dirty == 0 {
-            continue;
-        }
         let Some(first_dirty) = profile.iter().position(|p| p.1) else {
             continue;
         };
@@ -132,9 +129,8 @@ pub fn segment_dynamic_tracks(
     for (id, decision) in decisions {
         match decision {
             Decision::Moving => {
-                if set.mark_moving(id) {
-                    out.moving.push(id);
-                }
+                set.mark_moving(id);
+                out.moving.push(id);
             }
             Decision::SplitAt(at) => {
                 if let Some(child) = set.split_track(id, at) {
@@ -461,16 +457,9 @@ fn scale_only_fit(pts: &[Correspondence]) -> Option<ScaleFit> {
 /// the public store because segmentation is the only thing entitled to decide
 /// it (docs/impl/tracking.md §2's "phase 2 sets it").
 impl TrackSet {
-    pub(crate) fn mark_moving(&mut self, id: u32) -> bool {
-        let Ok(i) = self.tracks.binary_search_by_key(&id, |t| t.id) else {
-            return false;
-        };
-        match self.tracks.get_mut(i) {
-            Some(t) => {
-                t.state = TrackState::Moving;
-                true
-            }
-            None => false,
+    pub(crate) fn mark_moving(&mut self, id: u32) {
+        if let Ok(i) = self.tracks.binary_search_by_key(&id, |t| t.id) {
+            self.tracks[i].state = TrackState::Moving;
         }
     }
 }

@@ -796,7 +796,7 @@ pub fn frame_rect(p: super::params::Params<'_>) -> Option<[f32; 4]> {
 /// picture, by the name the two share: Offset's Shift.
 fn is_distance(effect: &str, stem: &str) -> bool {
     match stem {
-        "shift" | "spacing" | "jitter" | "grid_size" | "padding" => true,
+        "shift" | "spacing" | "jitter" | "grid_size" | "grid_spacing" | "padding" => true,
         "emitter_speed" | "arc_drift" | "force_offset" | "wind" => true,
         "atmosphere_offset" | "beam_offset" => true,
         "offset" => matches!(effect, "clone_to_points" | "label_points" | "vary_points"),
@@ -998,6 +998,12 @@ impl EffectSchema {
         self.pairs().filter(move |pair| {
             px(pair.x) && px(pair.y) && !is_distance(self.match_name, pair.stem)
         })
+    }
+
+    #[must_use]
+    pub fn drags_as_a_point(&self, pair: &ParamPair) -> bool {
+        let moves_the_picture = matches!(pair.stem, "shift" | "offset" | "position");
+        moves_the_picture || !is_distance(self.match_name, pair.stem)
     }
 
     #[must_use]

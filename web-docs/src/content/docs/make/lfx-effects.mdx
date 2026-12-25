@@ -217,6 +217,11 @@ live while any term holds, and every `@enabled_if` on a field must hold:
 
 A rule with a term that cannot be read is dropped, and its rows stay live.
 
+`@reads_input(N)` says the shader reads the second input only while this field is on option
+N, for a choice or a toggle, or above N for a number. Lumit doesn't draw that layer the
+rest of the time and `lumit.input2_on` is 0, so the effect costs less. With one on several
+fields, all of them must hold.
+
 ### When it does not draw
 
 - A shader that is refused or does not compile leaves the picture as it came in. Effect

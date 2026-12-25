@@ -115,3 +115,37 @@ fn apply_masks_u16(
         px[6..8].copy_from_slice(&(a as u16).to_le_bytes());
     }
 }
+
+fn melts(layer: &Layer) -> bool {
+    let dressed = !layer.masks.is_empty() || !layer.paint.is_empty() || layer.puppet.is_some();
+    let live = |e: &lumit_core::model::EffectInstance| {
+        e.enabled
+            && lumit_core::fx::temporal::effect_flow_neighbour(&e.effect.match_name) == Some(-1)
+    };
+    dressed && layer.switches.fx && layer.effects.iter().any(live)
+}
+
+pub(super) fn before(
+    layer: &Layer,
+    neighbours: &[(i32, Arc<Vec<u8>>, u32, u32)],
+    lt: f64,
+    source: &crate::draw::DrawSource,
+    natural: (f32, f32),
+    solo_at: &impl Fn(&Layer, f64) -> Option<super::LayerPixels>,
+) -> Option<crate::draw::Bytes> {
+    let (_, rgba, w, h) = neighbours.iter().find(|(o, ..)| *o == -1)?;
+    if !melts(layer) {
+        return None;
+    }
+    let format = match source {
+        crate::draw::DrawSource::Pixels { format, .. } => *format,
+        _ => PixelFormat::Srgb8,
+    };
+    let sizes = (*w, *h, natural);
+    let rgba = stamped(layer, lt, None, Arc::clone(rgba).into(), sizes, format);
+    let mut made = (rgba, *w, *h, natural, format);
+    if let Some(block) = &layer.puppet {
+        super::puppet_warp::warp_puppet(&mut made, layer, block, (lt, false), solo_at);
+    }
+    Some(made.0)
+}

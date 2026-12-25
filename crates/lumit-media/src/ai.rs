@@ -208,6 +208,10 @@ fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaErr
     })
 }
 
+pub fn open_shapes(path: &Path) -> Result<AiDocument, MediaError> {
+    helper::open_shapes(path)
+}
+
 pub fn probe(
     path: &Path,
     artboard: u32,
@@ -337,6 +341,9 @@ fn read_paths_here(
     index: Option<u32>,
     run: Option<AiPart>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
+    if let Some(index) = index.filter(|_| run == Some(OBJECTS)) {
+        return paths::objects_held(&mut None, path, artboard, index);
+    }
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || paths::paths(bytes, artboard, index, run))
 }

@@ -170,8 +170,8 @@ class _MulticamBodyState extends State<_MulticamBody> {
             onClose: widget.onCancel,
             keyPrefix: 'multicam',
           ),
-          IgnorePointer(
-            ignoring: busy,
+          Inert(
+            inert: busy,
             child: Padding(
               padding: dialogBodyPadding,
               child: Column(

@@ -97,7 +97,8 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             continue;
         }
         if line.starts_with("NOTE") || line.starts_with("STYLE") || line.starts_with("REGION") {
-            while i < lines.len() && !lines[i].trim().is_empty() {
+            i += 1;
+            while i < lines.len() && !lines[i].trim().is_empty() && timings(lines[i]).is_none() {
                 i += 1;
             }
             continue;

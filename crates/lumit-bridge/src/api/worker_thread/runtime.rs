@@ -406,11 +406,8 @@ pub(super) fn worker_loop(
         // Zero and "never opened", so the first sync applies whatever the
         // settings hold and opens the folder for the project that is loaded —
         // see the note on `applied_vram_budget` below.
-        applied_disk_budget: 0,
-        applied_disk_room: u64::MAX,
-        disk_room_asked: crate::turns::long_ago(DISK_ROOM_EVERY),
+        disk_sent: DiskSent::new(),
         seen_disk_clears: crate::framecache::disk::clears(),
-        seen_disk_location: (u64::MAX, None),
         // NOT the wish's current value. A fresh renderer's cache holds the
         // built-in default, and the settings' value is usually already in that
         // atomic by the time a worker starts — restored at launch, or left there

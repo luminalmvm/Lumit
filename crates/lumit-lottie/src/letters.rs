@@ -98,6 +98,7 @@ pub fn beyond_a_text_layer(a: &TextAnimator) -> bool {
         || s.kind != SelectorKind::Range
         || s.mode != SelectorMode::Range
         || s.invert
+        || s.randomize
         || shape
         || zero.iter().any(|p| !still(p, 0.0))
 }

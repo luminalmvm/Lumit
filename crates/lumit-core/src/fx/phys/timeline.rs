@@ -28,40 +28,6 @@ pub struct Shutter {
     pub last: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ForceReach {
-    pub kind: u32,
-    pub radius: f32,
-    pub core: f32,
-    pub feather_inv: f32,
-    pub p1: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Reach<'a> {
-    pub base_step: f32,
-    pub cell: Option<f32>,
-    pub turbulence: f32,
-    pub turbulence_octaves: u32,
-    pub turbulence_scale: f32,
-    pub turbulence_evolve: f32,
-    pub detail: f32,
-    pub detail_scale: f32,
-    pub rise_speed: f32,
-    pub rise_width: f32,
-    pub emitter_swirl: f32,
-    pub circle_radius: f32,
-    pub forces: &'a [ForceReach],
-    pub gust: f32,
-    pub gust_hz: f32,
-    pub converge_stirred: bool,
-    pub twinkle: f32,
-    pub twinkle_hz: f32,
-    pub glint: f32,
-    pub glint_rate: f32,
-    pub floor_glow_smoothing: f32,
-}
-
 impl Timing {
     #[must_use]
     pub fn frame_seconds(&self) -> f64 {
@@ -150,57 +116,4 @@ pub fn shutter(
         first,
         last,
     })
-}
-
-#[must_use]
-pub fn coarse_step(r: &Reach) -> (f32, f32) {
-    let h0 = r.base_step;
-    let mut step = (h0 * 8.0).min(1.0 / 240.0).max(h0);
-    let mut len = r.cell.map_or(1e6, |h| h.min(1e6));
-    if r.turbulence > 0.0 {
-        let o = r.turbulence_octaves.min(8).saturating_sub(1);
-        let q = 2.03f32.powf(o as f32);
-        len = len.min(r.turbulence_scale / q);
-        if r.turbulence_evolve > 0.0 {
-            step = step.min(0.1 / (r.turbulence_evolve * q));
-        }
-    }
-    if r.detail > 0.0 && r.cell.is_some() {
-        len = len.min(r.detail_scale);
-    }
-    if r.rise_speed != 0.0 && r.rise_width > 0.0 {
-        len = len.min(r.rise_width * 0.5);
-    }
-    if r.emitter_swirl != 0.0 {
-        len = len.min(r.circle_radius.max(0.01) * 0.5);
-    }
-    for f in r.forces {
-        let mut k = if matches!(f.kind, 8 | 9) { 0.3 } else { 1.0 };
-        match f.kind {
-            1 | 2 => k = 0.24,
-            3 => k = f.core / f.radius,
-            4 => k = (3.0 / (f.radius * f.p1)).min(1.0),
-            _ => {}
-        }
-        if (1..=7).contains(&f.kind) {
-            k = k.min((1.0 / f.feather_inv).max(0.25));
-        }
-        len = len.min(f.radius.max(0.01) * 0.5 * k);
-    }
-    if r.gust > 0.0 && r.gust_hz > 0.0 {
-        step = step.min(0.1 / r.gust_hz);
-    }
-    if r.converge_stirred {
-        step = h0;
-    }
-    if r.twinkle > 0.0 {
-        step = step.min(0.1 / r.twinkle_hz.max(1.0));
-    }
-    if r.glint > 0.0 {
-        step = step.min(0.05 / r.glint_rate.max(0.1));
-    }
-    if r.floor_glow_smoothing > 0.0 {
-        step = step.min(r.floor_glow_smoothing / 48.0);
-    }
-    (len, step)
 }

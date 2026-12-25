@@ -72,7 +72,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     final workspace = widget.ui.workspace;
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;
-    _colours = Map.of(tokensOf(widget.ui.theme));
+    _colours = Map.of(tokensOf(workspace.solidTheme));
     _releaseEscape = EscapeLadder.register(EscapeRung.dialog, () {
       unawaited(_close());
       return true;

@@ -41,7 +41,7 @@ struct Params {
 pub(super) struct LazyAudioSpectrum(OnceLock<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>);
 
 impl LazyAudioSpectrum {
-    fn get(&self, ctx: &GpuContext) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+    pub(super) fn get(&self, ctx: &GpuContext) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
         self.0.get_or_init(|| {
             let device = &ctx.device;
             let working = ctx.working();

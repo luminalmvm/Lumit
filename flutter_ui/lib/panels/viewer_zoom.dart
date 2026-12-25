@@ -14,6 +14,7 @@
 // the gestures and draws the box while it is being dragged — it changes nothing
 // itself, it says what was asked for and the panel applies it.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -195,6 +196,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           // `_alt`, not the platform's answer: what the pointer showed is

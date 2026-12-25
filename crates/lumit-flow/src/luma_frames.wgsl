@@ -13,6 +13,11 @@ struct LumaParams {
 @group(0) @binding(1) var<storage, read> frame: array<u32>;
 @group(0) @binding(2) var<storage, read_write> out: array<f32>;
 
+fn encoded(c: vec3f) -> vec3f {
+    let v = clamp(c, vec3f(0.0), vec3f(65504.0));
+    return select(1.055 * pow(v, vec3f(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3f(0.0031308));
+}
+
 fn colour(x: u32, y: u32) -> vec3f {
     let i = (y * p.sw + x) * p.words;
     if (p.words == 1u) {
@@ -21,7 +26,7 @@ fn colour(x: u32, y: u32) -> vec3f {
     if (p.words == 2u) {
         return vec3f(unpack2x16unorm(frame[i]), unpack2x16unorm(frame[i + 1u]).x);
     }
-    return bitcast<vec3f>(vec3u(frame[i], frame[i + 1u], frame[i + 2u]));
+    return encoded(bitcast<vec3f>(vec3u(frame[i], frame[i + 1u], frame[i + 2u])));
 }
 
 @compute @workgroup_size(8, 8)

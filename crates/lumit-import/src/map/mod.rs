@@ -796,7 +796,7 @@ fn composition(
     let mut layers: Vec<_> = ae
         .layers
         .iter()
-        .filter_map(|layer| layers::map_layer(&mut conv, &path, layer, items, &ids, &mut origins))
+        .filter_map(|layer| layers::map_layer(&mut conv, &path, layer, items, &mut origins))
         .collect();
     // A layer parented to text or a shape sits in that layer's own space,
     // whose origin moved with its anchor.

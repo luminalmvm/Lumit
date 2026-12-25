@@ -573,6 +573,14 @@ void writeWhole(File file, String text) {
   }
 }
 
+void setAside(File file) {
+  try {
+    if (file.existsSync()) file.copySync('${file.path}.bad');
+  } on FileSystemException {
+    return;
+  }
+}
+
 /// How many sets of displays an arrangement is remembered for. A machine meets
 /// a handful (the laptop alone, at the desk, at the office), so the oldest of
 /// more than this many is forgotten.
@@ -1590,6 +1598,9 @@ class Workspace extends ChangeNotifier {
   LumitTheme _theme = LumitTheme.dark();
   LumitTheme get theme => _theme;
 
+  LumitTheme _solidTheme = LumitTheme.dark();
+  LumitTheme get solidTheme => _solidTheme;
+
   Workspace() {
     recompose();
   }
@@ -1673,6 +1684,7 @@ class Workspace extends ChangeNotifier {
     // a see-through window, clear unless the style tints the room. Last, so
     // the Room setting can't paint over either.
     LumitTheme seen(LumitTheme t) {
+      _solidTheme = t;
       WindowBackdrop.tint = const Color(0x00000000);
       final picture = style?.roomPicture;
       if (picture != null && !StyleSheet.solid && File(picture).existsSync()) {
@@ -1814,7 +1826,7 @@ class Workspace extends ChangeNotifier {
   /// name first.
   String duplicateActiveTheme() {
     final name = availableThemeName('${themeChoice.label} copy');
-    saveCustomTheme(CustomTheme.from(name, theme, base: baseScheme));
+    saveCustomTheme(CustomTheme.from(name, solidTheme, base: baseScheme));
     return name;
   }
 
@@ -2659,13 +2671,20 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  /// Remember [session] for the project at [path], persisted immediately so the
-  /// next open restores it. A no-op write when the session is unchanged, so the
-  /// piggybacked [save] does not churn the store on every identical update.
+  /// Remember [session] for the project at [path], so the next open restores
+  /// it. Written once the changes have stopped for a second, or by whatever
+  /// calls [flushSession] or [save] first. Nothing when it is unchanged.
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    save();
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
+  }
+
+  Timer? _sessionSoon;
+
+  void flushSession() {
+    if (_sessionSoon != null) save();
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3218,7 +3237,7 @@ class Workspace extends ChangeNotifier {
         if (moved) save();
       }
     } catch (_) {
-      // A corrupt store falls back to defaults — never a crash.
+      setAside(storeFile());
     } finally {
       _onFile = _asRead(toJson());
     }
@@ -3291,6 +3310,7 @@ class Workspace extends ChangeNotifier {
     'remote_folders',
     'saved_expression_languages',
     'saved_expressions',
+    'share_hosted',
     'scope_setups',
     'sessions',
     'setup_docks',
@@ -3390,6 +3410,8 @@ class Workspace extends ChangeNotifier {
       _themesKept != null && _themesKeptFor == themesFolder();
 
   void save() {
+    _sessionSoon?.cancel();
+    _sessionSoon = null;
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);

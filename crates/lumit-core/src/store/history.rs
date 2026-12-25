@@ -14,7 +14,7 @@ impl DocumentStore {
             .lock()
             .undo
             .iter()
-            .map(|e| e.op.clone())
+            .map(|e| e.op.unpack())
             .collect()
     }
 

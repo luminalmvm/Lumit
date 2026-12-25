@@ -389,7 +389,9 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       return;
     }
     for (final box in _selected) {
-      if (box.scalable && !riders.contains(box.id)) {
+      if (box.scalable &&
+          !riders.contains(box.id) &&
+          !(box.map.projected && _turnDriven(box))) {
         _startRotations[box.id.uuid] = box.rotationDegrees;
       }
     }
@@ -695,7 +697,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final time = widget.uiState.timeOn(box.layer, widget.comp);
     double read(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, time),
+          _ => sampledScalar(s, time, on: box.layer),
         };
     return sampledOrientation(
             d.orientationX, d.orientationY, d.orientationZ, time) ??

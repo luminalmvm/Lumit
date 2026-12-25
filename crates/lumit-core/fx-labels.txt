@@ -381,6 +381,7 @@ Burst chance
 Burst count
 Burst interval
 Burst length
+Burst on every point
 Bursts
 Buya
 By speed

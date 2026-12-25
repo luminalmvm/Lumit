@@ -13,6 +13,15 @@ pub(crate) fn headless(
     action: Action,
     stop: &AtomicBool,
 ) -> Result<(), ScriptError> {
+    registered(state, |project| press(project, action, stop))
+        .unwrap_or_else(|| Err(ScriptError::Failed("The project cannot be opened.".into())))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn registered<T>(
+    state: crate::api::state::LumitBridgeState,
+    read: impl FnOnce(Uuid) -> T,
+) -> Option<T> {
     use crate::api::state::PROJECTS;
     use std::sync::{Arc, RwLock};
 
@@ -26,12 +35,10 @@ pub(crate) fn headless(
     }
 
     let id = Uuid::now_v7();
-    PROJECTS
-        .write()
-        .map_err(|_| ScriptError::Failed("The project cannot be opened.".into()))?
-        .insert(id, Arc::new(RwLock::new(state)));
+    let projects = PROJECTS.write();
+    projects.ok()?.insert(id, Arc::new(RwLock::new(state)));
     let _registered = Registered(id);
-    press(id, action, stop)
+    Some(read(id))
 }
 
 pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), ScriptError> {

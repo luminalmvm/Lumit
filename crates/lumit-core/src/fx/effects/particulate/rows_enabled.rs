@@ -810,6 +810,7 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
     not_shape("target_x", 5),
     not_shape("target_x", 7),
     not_shape("target_x", 8),
+    not_shape("target_x", 9),
     not_shape("target_y", 0),
     not_shape("target_y", 1),
     not_shape("target_y", 2),
@@ -817,6 +818,7 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
     not_shape("target_y", 5),
     not_shape("target_y", 7),
     not_shape("target_y", 8),
+    not_shape("target_y", 9),
     not_shape("target_z", 0),
     not_shape("target_z", 1),
     not_shape("target_z", 2),
@@ -824,6 +826,7 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
     not_shape("target_z", 5),
     not_shape("target_z", 7),
     not_shape("target_z", 8),
+    not_shape("target_z", 9),
     on("sheen", "particle_shape", 1),
     on("sheen_focus", "particle_shape", 1),
     EnabledWhen {

@@ -43,11 +43,6 @@ const String themeFileExtension = 'lumtheme';
 /// `.lumtheme` is refused rather than half-loaded.
 const String themeFileFormat = 'lumit-theme';
 
-/// The document version. Bumped only if the *shape* changes — adding colours
-/// does not, because unknown keys are already ignored and missing ones already
-/// fall back to the base.
-const int themeFileVersion = 1;
-
 String encodeThemeFile(CustomTheme theme) {
   final base = theme.baseScheme.build();
   final out = StringBuffer()

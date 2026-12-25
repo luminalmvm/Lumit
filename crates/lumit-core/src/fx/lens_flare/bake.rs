@@ -468,13 +468,13 @@ pub fn bake_glass(p: &LensFlareParams, lens_text: Option<&str>) -> FlareBaked {
     if !keeps_own_coating(lens_text.filter(|_| from_file).unwrap_or(entry.text)) {
         mix_file_coatings(&mut lens.surfaces);
     }
-    add_camera_stack(&mut lens, p.extras.body);
-    let front_semi_ap = lens.surfaces[0].semi_ap_mm;
     let native_fstop = if entry_native > 0.0 {
         entry_native
     } else {
-        (lens.focal_mm / (2.0 * front_semi_ap.max(0.1))).max(0.7)
+        crate::fx::lens_fan::open_fstop(&lens).max(0.7)
     };
+    add_camera_stack(&mut lens, p.extras.body);
+    let front_semi_ap = lens.surfaces[0].semi_ap_mm;
     let pupil_mm = (lens.focal_mm / (2.0 * native_fstop) * 1.5)
         .max(1.0)
         .min(front_semi_ap);

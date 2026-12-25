@@ -137,8 +137,8 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
           label,
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: IgnorePointer(
-              ignoring: !live,
+            child: Inert(
+              inert: !live,
               child: Opacity(
                 opacity: live ? 1 : 0.4,
                 child: HouseToggle(
@@ -168,8 +168,8 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
         l10n.reviewMail,
         Row(
           children: [
-            IgnorePointer(
-              ignoring: !mailOn,
+            Inert(
+              inert: !mailOn,
               child: Opacity(
                 opacity: mailOn ? 1 : 0.4,
                 child: HouseToggle(

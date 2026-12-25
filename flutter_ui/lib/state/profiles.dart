@@ -331,7 +331,7 @@ class ProfilesState extends ChangeNotifier {
         }
       }
     } catch (_) {
-      // No file yet, or one that will not read: start with one profile.
+      setAside(_index);
     }
     if (all.isEmpty) {
       // The settings this machine already has become the first profile,
@@ -522,7 +522,8 @@ class ProfilesState extends ChangeNotifier {
   Future<void> remove(Profile profile) async {
     if (profile == current || !all.remove(profile)) return;
     await deleteSecret(profile.slot);
-    for (final what in const [
+    for (final what in [
+      for (final group in ProfileGroup.values) 'before-sync.${group.name}',
       'settings',
       'synced',
       'reviews',

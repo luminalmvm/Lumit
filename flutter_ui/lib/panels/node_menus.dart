@@ -48,28 +48,25 @@ Future<void> _show(
     for (final g in groups)
       if (g.any((r) => r.run != null)) [for (final r in g) if (r.run != null) r],
   ];
-  final ticks = kept.any((g) => g.any((r) => r.ticked != null));
   return showMenuAt<void>(
     context: context,
     position: at,
     rows: (close) => [
       for (final (i, g) in kept.indexed) ...[
         if (i > 0) const MenuDivider(),
-        for (final r in g) _draw(r, () => close(null), ticks: ticks),
+        for (final r in g) _draw(r, () => close(null)),
       ],
     ],
   );
 }
 
-/// One row as the menu draws it. [ticks] keeps a tick column on every row
-/// when any row in the menu has a tick, so the names line up.
-Widget _draw(_Row r, VoidCallback close, {required bool ticks}) {
+Widget _draw(_Row r, VoidCallback close) {
   if (r.submenu case final submenu?) {
     return SubmenuRow(
       key: ValueKey<String>('graph-menu-${r.key}'),
       closeParent: close,
       submenu: submenu,
-      child: MenuLabel(r.text, ticked: ticks ? false : null),
+      child: MenuLabel(r.text),
     );
   }
   return MenuRow(
@@ -82,7 +79,7 @@ Widget _draw(_Row r, VoidCallback close, {required bool ticks}) {
     child: MenuLabel(r.text,
         action: r.action,
         enabled: r.enabled,
-        ticked: ticks ? (r.ticked ?? false) : null),
+        ticked: r.ticked),
   );
 }
 
@@ -171,7 +168,7 @@ Future<void> showGraphBoxMenu(
   if (effect != null) {
     List<Widget> draw(List<_Row> rows, VoidCallback close) => [
           for (final r in rows)
-            if (r.run != null) _draw(r, close, ticks: true),
+            if (r.run != null) _draw(r, close),
         ];
     effect.showMenu(context, at,
         onStartRename: onRename,

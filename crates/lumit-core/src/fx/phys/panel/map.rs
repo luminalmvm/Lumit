@@ -53,7 +53,7 @@ impl Panel {
         } else {
             (f64::from(self.duration) + f64::from(self.start)) as f32
         };
-        out.shape = self.shape.min(8);
+        out.shape = self.shape.min(crate::fx::phys::emit_plan::GRID);
         let size_m = over(self.emitter_size);
         out.circle_radius = if size_m <= 0.001 { 0.001 } else { size_m };
         out.box_extent = self.box_size.map(|b| per(b) * size_m);

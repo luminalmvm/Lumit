@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
 use lumit_core::fx::effects::particulate::design;
 use lumit_core::model::{Document, EffectInstance, EffectValue, LinearColour};
 use lumit_eval::epoch::{Epoch, EpochToken};
@@ -148,10 +148,8 @@ fn physical(e: &EffectInstance) -> bool {
 }
 
 fn scaled(p: &mut Property, by: f64) {
-    match &mut p.animation {
-        Animation::Static(v) => *v *= by,
-        Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value *= by),
-        Animation::Expression(_) => {}
+    if let Some(scaled) = lumit_core::anim::remapped(&p.animation, by, 0.0) {
+        p.animation = scaled;
     }
 }
 

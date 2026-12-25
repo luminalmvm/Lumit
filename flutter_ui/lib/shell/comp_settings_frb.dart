@@ -468,6 +468,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         : parseRate(_fps.text) ?? was;
   }
 
+  bool _keeps(String text, String shown) =>
+      widget.onLive != null &&
+      text == shown &&
+      _rate == (widget.initial.fpsNum, widget.initial.fpsDen);
+
   void _rateEdited() {
     final now = _timesAt(_rate);
     if (_duration.text == _shown.duration) _duration.text = now.duration;
@@ -534,9 +539,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       height: _height,
       fpsNum: rate.$1,
       fpsDen: rate.$2,
-      duration: frames != null
-          ? secondsOfFrames(frames, rate.$1, rate.$2)
-          : parseDurationHms(_duration.text) ?? widget.initial.duration,
+      duration: _keeps(_duration.text, _shown.duration)
+          ? widget.initial.duration
+          : frames != null
+              ? secondsOfFrames(frames, rate.$1, rate.$2)
+              : parseDurationHms(_duration.text) ?? widget.initial.duration,
       background: F32Array4(Float32List.fromList(_background)),
       shutterAngle: _shutterAngle,
       motionBlurSamples: _samples,
@@ -548,7 +555,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
-    if (widget.onStart case final onStart?) {
+    if (widget.onStart case final onStart?
+        when !_keeps(_start.text, _shown.start)) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
       onStart(at != null
           ? secondsOfFrames(at, rate.$1, rate.$2)
@@ -1002,15 +1010,19 @@ String formatRate(int num, int den) {
 
 /// A typed rate as the exact `(num, den)` pair the engine stores.
 ///
-/// The NTSC family is matched by name rather than derived, because 23.976 is a
-/// *rounding* of 24000/1001 and no amount of arithmetic on the rounded number
-/// gets the exact rate back. Anything else is read on the thousandths grid and
-/// reduced, so 12.5 is 25/2 rather than 12500/1000.
+/// A rate a thousandth under a whole one is the NTSC family, so 23.976 is
+/// 24000/1001. Anything else is read on the thousandths grid and reduced, so
+/// 12.5 is 25/2 rather than 12500/1000.
 (int, int)? parseRate(String text) {
   final value = parseNumberField(text.trim())?.toDouble();
   if (value == null || value <= 0 || value > 1000000) return null;
-  for (final (label, num, den) in compRatePresets) {
-    if ((value - double.parse(label)).abs() < 0.0005) return (num, den);
+  final ntsc = value * 1.001;
+  final whole = ntsc.round();
+  if ((value - value.round()).abs() > 0.0005 &&
+      whole > 0 &&
+      (ntsc - whole).abs() < 0.001) {
+    final g = _gcd(whole * 1000, 1001);
+    return (whole * 1000 ~/ g, 1001 ~/ g);
   }
   const den = 1000;
   final num = (value * den).round();

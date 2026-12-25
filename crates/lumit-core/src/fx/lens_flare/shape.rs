@@ -232,15 +232,3 @@ impl From<FlareLight> for ShapedLight {
         }
     }
 }
-
-impl From<&FlareLight> for ShapedLight {
-    fn from(light: &FlareLight) -> Self {
-        Self::from(*light)
-    }
-}
-
-impl From<&ShapedLight> for ShapedLight {
-    fn from(light: &ShapedLight) -> Self {
-        light.clone()
-    }
-}

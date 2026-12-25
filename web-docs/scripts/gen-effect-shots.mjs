@@ -171,7 +171,7 @@ for (const entry of readdirSync(raws, { withFileTypes: true, recursive: true }))
   const meta = parse(entry.name);
   if (!meta) continue;
   const rel = join(entry.parentPath ?? entry.path, entry.name).slice(raws.length + 1);
-  const dir = join(OUT, dirname(rel));
+  const dir = join(OUT, dirname(rel).replace(/^textures\b/, "generate"));
   mkdirSync(dir, { recursive: true });
   const raw = readFileSync(join(raws, rel));
   jobs.push(

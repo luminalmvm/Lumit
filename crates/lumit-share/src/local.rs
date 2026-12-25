@@ -1,7 +1,8 @@
 use crate::{Dropped, MAX_DROPPED};
 use lumit_core::model::{MediaRef, ProjectItem};
 use lumit_core::{model::Document, ops::Op};
-use lumit_project::{comp_size_is_sane, resolve_all_media, resolve_media, Resolved};
+use lumit_project::moved::{resolve_among, MovedFiles};
+use lumit_project::{comp_size_is_sane, resolve_all_media, Resolved};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -91,18 +92,43 @@ fn target(op: &serde_json::Value, before: &Document) -> Option<(String, Option<S
 /// machine's copy of it. `have` is the document here and `root` the folder
 /// this machine keeps the project's footage under.
 pub(crate) fn place(op: &mut Op, have: &Document, root: Option<&Path>) {
+    let mut named = Vec::new();
+    media_in(op, &mut named);
+    let mut moved = MovedFiles::of(named);
+    place_among(op, have, root, &mut moved);
+}
+
+fn media_in<'a>(op: &'a Op, named: &mut Vec<&'a MediaRef>) {
     match op {
-        Op::Batch { ops } => ops.iter_mut().for_each(|op| place(op, have, root)),
+        Op::Batch { ops } => ops.iter().for_each(|op| media_in(op, named)),
         Op::AddItem { item, .. } => {
-            if let ProjectItem::Footage(footage) = &mut **item {
-                find(&mut footage.media, have.packed_ref(footage.id), root);
+            if let ProjectItem::Footage(footage) = &**item {
+                named.push(&footage.media);
             }
         }
-        Op::SetMediaRef { id, media } => find(media, have.packed_ref(*id), root),
+        Op::SetMediaRef { media, .. } => named.push(media),
+        Op::SetItemProxy {
+            proxy: Some(proxy), ..
+        } => named.push(&proxy.media),
+        _ => {}
+    }
+}
+
+fn place_among(op: &mut Op, have: &Document, root: Option<&Path>, moved: &mut MovedFiles) {
+    match op {
+        Op::Batch { ops } => ops
+            .iter_mut()
+            .for_each(|op| place_among(op, have, root, moved)),
+        Op::AddItem { item, .. } => {
+            if let ProjectItem::Footage(footage) = &mut **item {
+                find(&mut footage.media, have.packed_ref(footage.id), root, moved);
+            }
+        }
+        Op::SetMediaRef { id, media } => find(media, have.packed_ref(*id), root, moved),
         Op::SetItemProxy {
             id,
             proxy: Some(proxy),
-        } => find(&mut proxy.media, proxy_of(have, *id), root),
+        } => find(&mut proxy.media, proxy_of(have, *id), root, moved),
         _ => {}
     }
 }
@@ -111,7 +137,7 @@ pub(crate) fn place(op: &mut Op, have: &Document, root: Option<&Path>) {
 /// which is every relink a peer makes to its own copy. Otherwise look for the
 /// file under `root`, by name and then by fingerprint. Not found is not an
 /// error: the item shows as missing here until it is relinked.
-fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>) {
+fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>, moved: &mut MovedFiles) {
     if let Some(had) = had {
         let same = match (&had.fingerprint, &media.fingerprint) {
             (Some(a), Some(b)) => a.likely_same_content(b),
@@ -131,7 +157,7 @@ fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>) {
         return;
     }
     if let Some(root) = root {
-        if let Resolved::Found { path, .. } = resolve_media(media, root, &[]) {
+        if let Resolved::Found { path, .. } = resolve_among(media, root, &[], moved) {
             media.absolute_path = path.to_string_lossy().into_owned();
         }
     }
@@ -171,12 +197,13 @@ pub(crate) fn settle(doc: &mut Document, have: Option<&Document>, root: Option<&
 }
 
 pub(crate) fn carry(doc: &mut Document, have: &Document) {
+    let none = &mut MovedFiles::of([]);
     for item in &mut doc.items {
         if let ProjectItem::Footage(footage) = item {
-            find(&mut footage.media, have.packed_ref(footage.id), None);
+            find(&mut footage.media, have.packed_ref(footage.id), None, none);
         }
     }
     for (id, proxy) in &mut doc.proxies {
-        find(&mut proxy.media, proxy_of(have, *id), None);
+        find(&mut proxy.media, proxy_of(have, *id), None, none);
     }
 }

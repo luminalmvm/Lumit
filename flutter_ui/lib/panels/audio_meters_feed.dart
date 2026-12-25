@@ -169,16 +169,14 @@ class StripLevels {
 }
 
 /// Everything one poll learned: strips by layer id (the empty id is the
-/// master), and whether anything has hit the ceiling since the lights were
-/// last put out.
+/// master).
 class AudioMeterFrame {
   final Map<String, StripLevels> strips;
-  final bool clipped;
 
-  const AudioMeterFrame(this.strips, {required this.clipped});
+  const AudioMeterFrame(this.strips);
 
   static const AudioMeterFrame silence =
-      AudioMeterFrame(<String, StripLevels>{}, clipped: false);
+      AudioMeterFrame(<String, StripLevels>{});
 
   /// The named strip's bars, silent when the engine has nothing for it — a
   /// paused transport, a strip past the meter bank, a mix not yet loaded.
@@ -330,9 +328,8 @@ class AudioMeterFeed {
         holdRight: _hold('${meter.layer}/R', meter.peakRight, now),
       );
     }
-    final next = AudioMeterFrame(strips, clipped: anyClipped);
-    if (!mapEquals(next.strips, frame.value.strips) ||
-        next.clipped != frame.value.clipped) {
+    final next = AudioMeterFrame(strips);
+    if (!mapEquals(next.strips, frame.value.strips)) {
       frame.value = next;
     }
     if (lamps != null) clips.value = lamps;

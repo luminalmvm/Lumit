@@ -153,7 +153,9 @@ fn vs_mesh(v: VertexIn, @builtin(instance_index) slot: u32) -> VsOut {
     out.pos = frame.clip * vec4<f32>(at, 1.0);
     out.pos.z = CUT_NEAR;
     out.at = at;
-    out.normal = (place * vec4<f32>(n * v.normal, 0.0)).xyz;
+    let normal = (place * vec4<f32>(n * v.normal, 0.0)).xyz;
+    let long = length(normal);
+    out.normal = select(vec3<f32>(0.0), normal / long, long > 0.0);
     out.tangent = vec4<f32>((model * vec4<f32>(v.tangent.xyz, 0.0)).xyz, v.tangent.w);
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;

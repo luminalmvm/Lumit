@@ -9,6 +9,19 @@ use crate::fx::tests::resolve_bag;
 use crate::time::FrameRate;
 
 #[test]
+fn a_grid_visits_every_point_once_a_round() {
+    for n in [1, 2, 3, 60, 28_428, 65_536] {
+        for seed in [0, 7, u32::MAX] {
+            let mut seen = vec![false; n as usize];
+            for i in 0..n {
+                let at = super::twin::shuffled(i, n, seed) as usize;
+                assert!(!std::mem::replace(&mut seen[at], true), "{at} of {n} twice");
+            }
+        }
+    }
+}
+
+#[test]
 #[allow(clippy::unwrap_used)]
 fn promoting_and_replacing_systems_preserves_the_scene_and_neighbouring_effects() {
     use crate::fx::builtins::instantiate;

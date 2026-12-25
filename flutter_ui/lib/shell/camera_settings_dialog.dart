@@ -337,7 +337,9 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
         width: cameraWell + 60,
       );
 
-  Widget _presetRow(LumitTheme t) => dialogDropdown<double?>(
+  Widget _presetRow(LumitTheme t) => _zoom == null
+      ? _animated(t, 'preset')
+      : dialogDropdown<double?>(
         t,
         id: 'camera-preset',
         value: _preset,

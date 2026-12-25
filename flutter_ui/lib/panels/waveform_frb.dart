@@ -140,16 +140,6 @@ class WaveformRequest {
   /// key would fetch the same summary, so the second is never sent.
   String get key => '${startSeconds.toStringAsFixed(4)}'
       '|${endSeconds.toStringAsFixed(4)}|$buckets';
-
-  @override
-  bool operator ==(Object other) =>
-      other is WaveformRequest &&
-      other.startSeconds == startSeconds &&
-      other.endSeconds == endSeconds &&
-      other.buckets == buckets;
-
-  @override
-  int get hashCode => Object.hash(startSeconds, endSeconds, buckets);
 }
 
 /// The rate the engine takes a wave's samples at, as it takes its peaks.

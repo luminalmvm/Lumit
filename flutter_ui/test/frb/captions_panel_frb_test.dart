@@ -8,9 +8,12 @@ import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/state/timecode.dart';
 
 import 'frb_test_support.dart';
 
@@ -80,6 +83,74 @@ void main() {
       expect((kept.enabled, kept.solo, kept.follow, kept.followOffset),
           (false, true, 'Other', 0.25));
     });
+
+    for (final (name, ends, from, to, typed) in [
+      ('slowed', (0.0, 5.0), '00:00:01:00', '00:00:04:00', '00:00:02:00'),
+      ('reversed', (10.0, 0.0), '00:00:08:01', '00:00:09:31', '00:00:09:00'),
+    ]) {
+      testWidgets('captions in a $name group follow the ruler',
+          (tester) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        p.uiState.setSelectedComp(comp);
+        final dir = Directory.systemTemp.createTempSync('lumit-captions-');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final srt = File('${dir.path}/captions.srt')
+          ..writeAsStringSync('1\n00:00:00,500 --> 00:00:02,000\nOne\n\n'
+              '2\n00:00:02,500 --> 00:00:04,000\nTwo\n');
+        final layer = comp.importCaptions(
+            path: srt.path,
+            name: 'Captions',
+            look: captionLook(CaptionStyle.plain, height: 1080));
+        final group = comp.createLayerGroup(name: 'Group');
+        comp.moveGroupEntries(
+            entries: [layer.internallayerId],
+            target: group,
+            drop: BridgeGroupDrop.inside);
+        const linear = BridgeSideInterp.linear();
+        comp.setGroupRetime(
+            group: group,
+            enabled: true,
+            value: BridgeScalar.keyframed([
+              for (final (second, value) in [(0, ends.$1), (10, ends.$2)])
+                BridgeKeyframe(
+                    time: BridgeRational(num: second, den: 1),
+                    value: value,
+                    interpIn: linear,
+                    interpOut: linear),
+            ]));
+        clearGroupClocks();
+        p.uiState.model.refresh();
+        p.uiState.selectedLayer.value = layer;
+        const size = Size(900, 500);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(hostPanel(
+            size: size,
+            state: p.state,
+            uiState: p.uiState,
+            child: const CaptionsPanelFrb()));
+        await tester.pump();
+        String shown(String key) =>
+            tester.widget<Text>(find.byKey(ValueKey<String>(key))).data!;
+        expect((shown('caption-in-0'), shown('caption-out-0')), (from, to));
+        await tester.tap(find.byKey(const ValueKey('caption-row-0')));
+        await tester.pump(const Duration(milliseconds: 400));
+        final (n, d) = p.uiState.model.fpsExact;
+        expect(timecodeOfRate(p.uiState.playheadFrame.value, n, d), from);
+
+        await tester.tap(find.byKey(const ValueKey('caption-in-0')));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.byKey(const ValueKey('caption-in-0')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.enterText(
+            find.byKey(const ValueKey('caption-timing')), typed);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect((shown('caption-in-0'), shown('caption-out-0')), (typed, to));
+      });
+    }
 
     testWidgets('Replace moves on, and Cut leaves the layer', (tester) async {
       final p = freshProject();

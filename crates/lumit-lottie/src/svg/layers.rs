@@ -126,9 +126,10 @@ impl Svg<'_> {
         for id in chain.iter().rev() {
             if let Some(parent) = scope.comp.layers.iter().find(|l| l.id == *id) {
                 open += self.transform(scope, parent, out);
-                // A child's position is in its parent's own pixels, which
-                // start at the corner of a Shape parent's art.
-                let corner = self.art_corner(scope, parent);
+                // A child's position is measured from the corner of a Shape
+                // parent's art at the head of the layer.
+                let (x, y) = art_head(parent);
+                let corner = Value::Still(vec![x, y]);
                 let px = [tolerance::PIXELS; 2];
                 open += self.factor(out, "translate", &corner, &px, &pair);
             }
@@ -281,8 +282,12 @@ impl Svg<'_> {
             && (keyed(&tr.position_x) || keyed(&tr.position_y));
         if curved {
             let flat = !layer.switches.three_d;
+            let start = layer.start_offset.0.to_f64();
             let p = self.sampled(scope, layer, &[px, px], &mut |lt| {
-                let at = position(tr, lt, flat, &|p| p.value_at(lt));
+                let context = self.context(scope, layer, lt + start);
+                let at = position(tr, lt, flat, &|p| {
+                    p.value_at_with_context(lt, context.clone())
+                });
                 vec![at.0, at.1]
             });
             open += self.factor(out, "translate", &p, &[px, px], &pair);
@@ -340,11 +345,7 @@ impl Svg<'_> {
         // A Shape layer's art is drawn in its own coordinates, and its
         // anchor is read from the corner of the art's box at the head of the
         // layer (`model::art_shift`), so that corner joins the anchor.
-        let (sx, sy) = match &layer.kind {
-            LayerKind::Shape { contents } => lumit_core::shape::contents_bounds(contents, 0.0)
-                .map_or((0.0, 0.0), |(x, y, _, _)| (x, y)),
-            _ => (0.0, 0.0),
-        };
+        let (sx, sy) = art_head(layer);
         let anchor = self
             .value(scope, layer, &[&tr.anchor_x, &tr.anchor_y], &[px, px])
             .map(|d, v| -(v + if d == 0 { sx } else { sy }));
@@ -384,13 +385,12 @@ impl Svg<'_> {
     /// Where `layer`'s own pixels start, in the coordinates its art is drawn
     /// in: a Shape layer's art box corner at each moment (the corner at its
     /// head moved by `model::art_shift`), nought for any other kind. Its
-    /// children and its masks are placed from there.
+    /// masks are placed from there.
     pub(super) fn art_corner(&self, scope: &Scope<'_>, layer: &Layer) -> Value {
-        let LayerKind::Shape { contents } = &layer.kind else {
+        if !matches!(layer.kind, LayerKind::Shape { .. }) {
             return Value::Still(vec![0.0, 0.0]);
-        };
-        let (x0, y0) = lumit_core::shape::contents_bounds(contents, 0.0)
-            .map_or((0.0, 0.0), |(x, y, _, _)| (x, y));
+        }
+        let (x0, y0) = art_head(layer);
         self.sampled(scope, layer, &[tolerance::PIXELS; 2], &mut |lt| {
             let (dx, dy) = lumit_core::model::art_shift(layer, lt);
             vec![x0 + dx, y0 + dy]
@@ -673,4 +673,12 @@ pub(super) fn pair(s: &Svg<'_>, v: &[f64]) -> String {
         s.px(v.first().copied().unwrap_or(0.0)),
         s.px(v.get(1).copied().unwrap_or(0.0))
     )
+}
+
+fn art_head(layer: &Layer) -> (f64, f64) {
+    match &layer.kind {
+        LayerKind::Shape { contents } => lumit_core::shape::contents_bounds(contents, 0.0)
+            .map_or((0.0, 0.0), |(x, y, _, _)| (x, y)),
+        _ => (0.0, 0.0),
+    }
 }

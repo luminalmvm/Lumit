@@ -26,7 +26,6 @@ pub(super) struct Walk<'a> {
     pub(super) apart: bool,
     pub(super) sampled: bool,
     pub(super) shifted: bool,
-    pub(super) held: bool,
     /// How a collapsed precomp's layers are seen: through the camera of the
     /// comp it was collapsed into, in that comp's frame, inside the collapsed
     /// layers' placement. `None` is this comp's own.
@@ -48,7 +47,6 @@ impl Walk<'static> {
         apart: false,
         sampled: false,
         shifted: false,
-        held: false,
         seen_through: None,
         magnified: 1.0,
         video: None,

@@ -13,11 +13,19 @@ function asked(request) {
   });
 }
 
+const owed = new Set();
+
 // Copy what changed since the last time into storage.
 function keep() {
-  const changed = wasm_bindgen.lumit_web_changed();
-  if (!base || !changed.length) return;
-  const files = base.transaction('files', 'readwrite').objectStore('files');
+  const fresh = wasm_bindgen.lumit_web_changed();
+  if (!base || !fresh.length) return;
+  const changed = new Set([...owed, ...fresh]);
+  owed.clear();
+  const work = base.transaction('files', 'readwrite');
+  work.onabort = () => {
+    for (const path of changed) owed.add(path);
+  };
+  const files = work.objectStore('files');
   for (const path of changed) {
     const bytes = wasm_bindgen.lumit_web_file(path);
     if (bytes) files.put(bytes, path);

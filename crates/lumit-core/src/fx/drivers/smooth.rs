@@ -95,15 +95,11 @@ impl EffectDef for SmoothDef {
             return;
         }
         let mut sum = 0.0f64;
-        let mut n = 0u32;
         for i in 0..TAPS {
             let f = f64::from(i) / f64::from(TAPS - 1);
             let t = cx.lt - half + f * 2.0 * half;
             match (cx.sample_input)(VALUE_PORT, t) {
-                Some(v) => {
-                    sum += f64::from(v.as_f32());
-                    n += 1;
-                }
+                Some(v) => sum += f64::from(v.as_f32()),
                 // The port is unwired, or the evaluation budget is spent. Either
                 // way there is nothing to average and the typed value stands.
                 None => {
@@ -112,6 +108,6 @@ impl EffectDef for SmoothDef {
                 }
             }
         }
-        push(VALUE_PORT, Value::Float((sum / f64::from(n)) as f32));
+        push(VALUE_PORT, Value::Float((sum / f64::from(TAPS)) as f32));
     }
 }

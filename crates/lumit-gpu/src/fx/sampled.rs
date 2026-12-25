@@ -337,3 +337,25 @@ impl FxEngine {
         self.sampled.get_or_init(|| Sampled::new(ctx))
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kernel_is_made_at_every_colour_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        for bits in [8, 16, 32] {
+            ctx.set_working_bits(bits);
+            ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            build(&ctx);
+            let refused = pollster::block_on(ctx.device.pop_error_scope());
+            ctx.set_working_bits(16);
+            assert!(refused.is_none(), "{bits}: {}", refused.unwrap());
+        }
+    }
+}

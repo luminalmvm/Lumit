@@ -94,8 +94,10 @@ class InstanceHome {
     this.commitUnplugging,
   });
 
-  factory InstanceHome.layer(LayerReference layer) => InstanceHome(
-        read: layer.getEffects,
+  factory InstanceHome.layer(LayerReference layer,
+          {List<BridgeEffectInstance> Function()? read}) =>
+      InstanceHome(
+        read: read ?? layer.getEffects,
         commit: (stack) => _committed(() => layer.setEffects(effects: stack)),
         draw: (stack) => _drawStaged(
             layer.internalprojectId, () => layer.setEffects(effects: stack)),
