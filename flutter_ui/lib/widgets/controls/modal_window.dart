@@ -474,26 +474,17 @@ void showWindowMenu(BuildContext context, Offset at, {VoidCallback? onClose}) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MenuRow(
-              key: const ValueKey('window-menu-reset'),
-              onPressed: () {
-                close(null);
-                window._reset();
-              },
-              child: MenuLabel(window.widget.initialSize == null
-                  ? l10n.windowResetPlace
-                  : l10n.windowResetSizeAndPlace),
-            ),
+            commandRow(
+                window.widget.initialSize == null
+                    ? l10n.windowResetPlace
+                    : l10n.windowResetSizeAndPlace,
+                window._reset,
+                () => close(null),
+                id: 'window-menu-reset'),
             if (onClose != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('window-menu-close'),
-                onPressed: () {
-                  close(null);
-                  onClose();
-                },
-                child: MenuLabel(l10n.close),
-              ),
+              commandRow(l10n.close, onClose, () => close(null),
+                  id: 'window-menu-close'),
             ],
           ],
         ),

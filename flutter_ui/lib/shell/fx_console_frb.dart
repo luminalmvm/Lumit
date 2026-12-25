@@ -661,14 +661,10 @@ class _FxConsoleState extends State<_FxConsole> {
                 (l10n.fxConsoleAll, null),
                 (heading, heading),
               ])
-                MenuRow(
-                  onPressed: () {
-                    close(null);
-                    _category = group;
-                    _toTop();
-                  },
-                  child: MenuLabel(word, ticked: _category == group),
-                ),
+                commandRow(word, () {
+                  _category = group;
+                  _toTop();
+                }, () => close(null), ticked: _category == group),
             ],
           ),
           child: Container(
@@ -693,34 +689,19 @@ class _FxConsoleState extends State<_FxConsole> {
         context: context,
         position: at,
         rows: (close) => [
-          MenuRow(
-            onPressed: () {
-              close(null);
-              widget.onClose();
-              entry.run();
-            },
-            child: MenuLabel(
-                entry.kind == FxConsoleKind.composition
-                    ? l10n.graphOpenComp
-                    : l10n.effectAddToSelected),
-          ),
+          commandRow(
+              entry.kind == FxConsoleKind.composition
+                  ? l10n.graphOpenComp
+                  : l10n.effectAddToSelected, () {
+            widget.onClose();
+            entry.run();
+          }, () => close(null)),
           if (entry.onFavourite case final star?)
-            MenuRow(
-              onPressed: () {
-                close(null);
-                star();
-              },
-              child: MenuLabel(l10n.tipFavourite,
-                  ticked: entry.favourite ?? false),
-            ),
+            commandRow(l10n.tipFavourite, star, () => close(null),
+                ticked: entry.favourite ?? false),
           if (entry.manual case final page?)
-            MenuRow(
-              onPressed: () {
-                close(null);
-                openExternalLink(page);
-              },
-              child: MenuLabel(l10n.effectManualPage),
-            ),
+            commandRow(l10n.effectManualPage, () => openExternalLink(page),
+                () => close(null)),
           if (entry.onReveal != null) const MenuDivider(),
           if (entry.onRename case final rename?)
             _libraryRow(close, l10n.renameEllipsis, rename),
@@ -743,14 +724,10 @@ class _FxConsoleState extends State<_FxConsole> {
   /// shows would be out of date.
   Widget _libraryRow(
           void Function(void) close, String label, VoidCallback act) =>
-      MenuRow(
-        onPressed: () {
-          close(null);
-          widget.onClose();
-          act();
-        },
-        child: MenuLabel(label),
-      );
+      commandRow(label, () {
+        widget.onClose();
+        act();
+      }, () => close(null));
 
   Widget _entryRow(LumitTheme t, FxConsoleEntry entry, {required bool hot}) =>
       HoverFill(

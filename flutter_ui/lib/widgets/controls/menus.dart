@@ -296,6 +296,26 @@ class _MenuRowState extends State<MenuRow> {
   }
 }
 
+/// A row that closes its menu, then runs [pick]. Null [pick] draws it disabled.
+Widget commandRow(
+  String text,
+  VoidCallback? pick,
+  VoidCallback close, {
+  String? id,
+  String? action,
+  bool? ticked,
+}) =>
+    MenuRow(
+      key: id == null ? null : ValueKey<String>(id),
+      enabled: pick != null,
+      onPressed: () {
+        close();
+        pick?.call();
+      },
+      child: MenuLabel(text,
+          action: action, ticked: ticked, enabled: pick != null),
+    );
+
 /// Whether an open menu is answering the key being pressed. The arrows and
 /// Enter belong to the menu while one is up, so a panel behind it does not
 /// act on them as well.

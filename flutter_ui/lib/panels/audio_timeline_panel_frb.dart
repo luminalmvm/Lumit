@@ -1930,16 +1930,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       width: 180,
       rows: (close) => [
         if (tracks.isNotEmpty) _laneSubmenu(tracks, () => close(null)),
-        MenuRow(
-          key: const ValueKey<String>('atl-menu-reset-heights'),
-          enabled: _trackRows.isNotEmpty,
-          onPressed: () {
-            close(null);
-            setState(_trackRows.clear);
-          },
-          child: MenuLabel(l10n.audioTracksResetHeights,
-              enabled: _trackRows.isNotEmpty),
-        ),
+        commandRow(
+            l10n.audioTracksResetHeights,
+            _trackRows.isNotEmpty ? () => setState(_trackRows.clear) : null,
+            () => close(null),
+            id: 'atl-menu-reset-heights'),
       ],
     );
   }
@@ -2435,16 +2430,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           child: MenuLabel(l10n.menuPaste,
               action: 'edit.paste', enabled: _clipsHeld),
         ),
-        MenuRow(
-          key: const ValueKey<String>('atl-menu-gap-close'),
-          enabled: canClose,
-          onPressed: () {
-            close(null);
-            _afterCut(_cut(() =>
-                comp.cutCloseGap(layer: track.entry.layer, atFrame: own)));
-          },
-          child: MenuLabel(l10n.cutCloseGap, enabled: canClose),
-        ),
+        commandRow(
+            l10n.cutCloseGap,
+            canClose
+                ? () => _afterCut(_cut(() =>
+                    comp.cutCloseGap(layer: track.entry.layer, atFrame: own)))
+                : null,
+            () => close(null),
+            id: 'atl-menu-gap-close'),
         const MenuDivider(),
         _selectAllRow(() => close(null)),
         const MenuDivider(),
@@ -2504,34 +2497,25 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             child: fadeShapeLabel(preset, falling: !into, ticked: preset.shape == held.shape),
           ),
         const MenuDivider(),
-        MenuRow(
-          key: ValueKey<String>('atl-fade-custom-${clip.id}'),
-          onPressed: () {
-            close(null);
-            final partner =
-                clipFadePartner(track.entry.info.clips, clip, into: into);
-            showClipFadePopover(
-              context: context,
-              position: at,
-              outgoing: (into ? partner : clip)?.fadeOut.shape,
-              incoming: (into ? clip : partner)?.fadeIn.shape,
-              onApply: (outgoing, incoming) => _writeFadeShapes(track, clip,
-                  into: into, outgoing: outgoing, incoming: incoming),
-            );
-          },
-          child: MenuLabel(l10n.clipFadeCustom),
-        ),
+        commandRow(l10n.clipFadeCustom, () {
+          final partner =
+              clipFadePartner(track.entry.info.clips, clip, into: into);
+          showClipFadePopover(
+            context: context,
+            position: at,
+            outgoing: (into ? partner : clip)?.fadeOut.shape,
+            incoming: (into ? clip : partner)?.fadeIn.shape,
+            onApply: (outgoing, incoming) => _writeFadeShapes(track, clip,
+                into: into, outgoing: outgoing, incoming: incoming),
+          );
+        }, () => close(null), id: 'atl-fade-custom-${clip.id}'),
         // An overlap is its fade: it goes when the clips stop overlapping.
         if (partner == null && held.seconds > 0)
-          MenuRow(
-            key: ValueKey<String>('atl-fade-remove-${clip.id}'),
-            onPressed: () {
-              close(null);
-              _writeFade(track, (clip: clip, into: into, seconds: 0));
-            },
-            child: MenuLabel(
-                into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut),
-          ),
+          commandRow(
+              into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut,
+              () => _writeFade(track, (clip: clip, into: into, seconds: 0)),
+              () => close(null),
+              id: 'atl-fade-remove-${clip.id}'),
       ],
     );
   }
@@ -2772,26 +2756,18 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (var n = 0; n < clip.takes.length; n++)
-                        MenuRow(
-                          key: ValueKey<String>('atl-clip-take-$n'),
-                          onPressed: () {
-                            dismiss();
-                            if (n == 0) return;
-                            _afterCut(_cut(
-                                () => comp.cutSetTake(clip: clip.id, take: n)));
-                          },
-                          child: MenuLabel(clip.takes[n], ticked: n == 0),
-                        ),
+                        commandRow(clip.takes[n], () {
+                          if (n == 0) return;
+                          _afterCut(_cut(
+                              () => comp.cutSetTake(clip: clip.id, take: n)));
+                        }, dismiss, id: 'atl-clip-take-$n', ticked: n == 0),
                       const MenuDivider(),
-                      MenuRow(
-                        key: const ValueKey<String>('atl-clip-take-delete'),
-                        onPressed: () {
-                          dismiss();
-                          _afterCut(_cut(() =>
-                              comp.cutDeleteTake(clip: clip.id, take: 0)));
-                        },
-                        child: MenuLabel(l10n.cutDeleteTake),
-                      ),
+                      commandRow(
+                          l10n.cutDeleteTake,
+                          () => _afterCut(_cut(() =>
+                              comp.cutDeleteTake(clip: clip.id, take: 0))),
+                          dismiss,
+                          id: 'atl-clip-take-delete'),
                     ],
                   ),
                 ),

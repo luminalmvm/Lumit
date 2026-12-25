@@ -521,14 +521,11 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final interp in BridgeRetimeInterp.values)
-                    MenuRow(
-                      onPressed: () {
-                        dismiss();
-                        setInterpolation(context, targets, interp);
-                      },
-                      child:
-                          MenuLabel(interpLabel(interp), ticked: interp == now),
-                    ),
+                    commandRow(
+                        interpLabel(interp),
+                        () => setInterpolation(context, targets, interp),
+                        dismiss,
+                        ticked: interp == now),
                 ],
               ),
             );

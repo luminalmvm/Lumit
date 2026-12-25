@@ -216,15 +216,8 @@ Future<void> showColourWellMenu(
     context: context,
     position: at,
     builder: (close) {
-      Widget row(String id, String label, VoidCallback? run) => MenuRow(
-            key: ValueKey<String>('swatch-menu-$id'),
-            enabled: run != null,
-            onPressed: () {
-              close(null);
-              run?.call();
-            },
-            child: MenuLabel(label, enabled: run != null),
-          );
+      Widget row(String id, String label, VoidCallback? run) =>
+          commandRow(label, run, () => close(null), id: 'swatch-menu-$id');
       return FloatSurface(
         child: IntrinsicWidth(
           child: Column(

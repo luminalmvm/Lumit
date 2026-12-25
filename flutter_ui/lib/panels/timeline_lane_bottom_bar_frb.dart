@@ -129,14 +129,9 @@ class LaneBottomBar extends StatelessWidget {
               () => nudge(false)),
           if (magnet case final on?) ...[
             const MenuDivider(),
-            MenuRow(
-              key: const ValueKey('tl-lane-bar-snap'),
-              onPressed: () {
-                close(null);
-                onToggleMagnet?.call();
-              },
-              child: MenuLabel(l10n.cutSnap, ticked: on),
-            ),
+            commandRow(
+                l10n.cutSnap, () => onToggleMagnet?.call(), () => close(null),
+                id: 'tl-lane-bar-snap', ticked: on),
           ],
         ];
       },

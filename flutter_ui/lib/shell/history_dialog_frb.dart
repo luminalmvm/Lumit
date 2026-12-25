@@ -193,16 +193,9 @@ class _HistoryDialogState extends State<_HistoryDialog> {
               _applied < _rows.length ? _applied + 1 : null,
               action: 'edit.redo'),
           const MenuDivider(),
-          MenuRow(
-            key: const ValueKey('history-menu-clear'),
-            enabled: _rows.isNotEmpty,
-            onPressed: () {
-              close(null);
-              _clear();
-            },
-            child: MenuLabel(l10n.historyClearEllipsis,
-                enabled: _rows.isNotEmpty),
-          ),
+          commandRow(l10n.historyClearEllipsis,
+              _rows.isNotEmpty ? _clear : null, () => close(null),
+              id: 'history-menu-clear'),
         ];
       },
     );

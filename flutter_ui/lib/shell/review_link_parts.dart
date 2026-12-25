@@ -150,15 +150,8 @@ void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items,
     rows: (close) => [
       for (final item in kept)
         if (item case (final id, final words, final run)?)
-          MenuRow(
-            key: ValueKey<String>('review-menu-$id'),
-            enabled: run != null,
-            onPressed: () {
-              close(null);
-              run?.call();
-            },
-            child: MenuLabel(words, enabled: run != null, ticked: ticks[id]),
-          )
+          commandRow(words, run, () => close(null),
+              id: 'review-menu-$id', ticked: ticks[id])
         else
           const MenuDivider(),
     ],

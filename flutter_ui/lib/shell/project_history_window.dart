@@ -1252,19 +1252,9 @@ class _HistoryState extends State<_History> {
   }
 
   List<Widget> _menu(BackupVersion version, VoidCallback close) {
-    Widget row(String id, String label, VoidCallback? then) {
-      final live = then != null && !_busy;
-      return MenuRow(
-        key: ValueKey<String>('history-$id-${version.n}'),
-        enabled: live,
-        onPressed: () {
-          close();
-          then?.call();
-        },
-        child: MenuLabel(label, enabled: live),
-      );
-    }
-
+    Widget row(String id, String label, VoidCallback? then) =>
+        commandRow(label, _busy ? null : then, close,
+            id: 'history-$id-${version.n}');
     final run = _runOf[version.n];
     return [
       if (_open)
@@ -1597,17 +1587,14 @@ class _HistoryState extends State<_History> {
               context: context,
               position: at,
               rows: (close) => [
-                MenuRow(
-                  key: ValueKey<String>('history-unfold-${version.n}'),
-                  onPressed: () {
-                    close(null);
-                    setState(() {
-                      _unfolded.add(version.n);
-                      _foldAt = null;
-                    });
-                  },
-                  child: MenuLabel(l10n.backupUnfoldAutosaves),
-                ),
+                commandRow(
+                    l10n.backupUnfoldAutosaves,
+                    () => setState(() {
+                          _unfolded.add(version.n);
+                          _foldAt = null;
+                        }),
+                    () => close(null),
+                    id: 'history-unfold-${version.n}'),
               ],
             )),
           ));

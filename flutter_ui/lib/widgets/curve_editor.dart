@@ -291,60 +291,37 @@ class _CurveEditorState extends State<CurveEditor> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (near < 0)
-                  MenuRow(
-                    key: const ValueKey('curve-menu-add'),
-                    enabled: points.length < curveMaxPoints,
-                    onPressed: () {
-                      done();
-                      _addAt(local);
-                    },
-                    child: MenuLabel(l10n.curveAddPoint,
-                        enabled: points.length < curveMaxPoints),
-                  )
+                  commandRow(
+                      l10n.curveAddPoint,
+                      points.length < curveMaxPoints
+                          ? () => _addAt(local)
+                          : null,
+                      done,
+                      id: 'curve-menu-add')
                 else
-                  MenuRow(
-                    key: const ValueKey('curve-menu-delete'),
-                    enabled: middle,
-                    onPressed: () {
-                      done();
-                      widget.onCommit([
-                        for (var i = 0; i < points.length; i++)
-                          if (i != near) points[i],
-                      ]);
-                    },
-                    child: MenuLabel(l10n.curveDeletePoint,
-                        enabled: middle),
-                  ),
-                MenuRow(
-                  key: const ValueKey('curve-menu-reset'),
-                  enabled: bent,
-                  onPressed: () {
-                    done();
-                    widget.onCommit(widget.rest);
-                  },
-                  child: MenuLabel(l10n.tipResetCurve,
-                      enabled: bent),
-                ),
+                  commandRow(
+                      l10n.curveDeletePoint,
+                      middle
+                          ? () => widget.onCommit([
+                                for (var i = 0; i < points.length; i++)
+                                  if (i != near) points[i],
+                              ])
+                          : null,
+                      done,
+                      id: 'curve-menu-delete'),
+                commandRow(l10n.tipResetCurve,
+                    bent ? () => widget.onCommit(widget.rest) : null, done,
+                    id: 'curve-menu-reset'),
                 const MenuDivider(),
-                MenuRow(
-                  key: const ValueKey('curve-menu-copy'),
-                  onPressed: () {
-                    done();
-                    Clipboard.setData(ClipboardData(text: asText));
-                  },
-                  child: MenuLabel(l10n.curveCopy),
-                ),
-                MenuRow(
-                  key: const ValueKey('curve-menu-paste'),
-                  onPressed: () async {
-                    done();
-                    final data = await Clipboard.getData(Clipboard.kTextPlain);
-                    if (data?.text == asText) return;
-                    final parsed = _pointsIn(data?.text ?? '');
-                    if (parsed != null && mounted) widget.onCommit(parsed);
-                  },
-                  child: MenuLabel(l10n.curvePaste),
-                ),
+                commandRow(l10n.curveCopy,
+                    () => Clipboard.setData(ClipboardData(text: asText)), done,
+                    id: 'curve-menu-copy'),
+                commandRow(l10n.curvePaste, () async {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (data?.text == asText) return;
+                  final parsed = _pointsIn(data?.text ?? '');
+                  if (parsed != null && mounted) widget.onCommit(parsed);
+                }, done, id: 'curve-menu-paste'),
                 if (more.isNotEmpty) ...[const MenuDivider(), ...more],
               ],
             ),
@@ -833,14 +810,8 @@ class _CurveChannelEditorState extends State<CurveChannelEditor> {
           l10n.curveGraphSizeMedium,
           l10n.curveGraphSizeLarge,
         ].indexed)
-          MenuRow(
-            key: ValueKey<String>('${widget.keyPrefix}-size-$i'),
-            onPressed: () {
-              close();
-              _setSize(curvePlotSizes[i]);
-            },
-            child: MenuLabel(word, ticked: i == _sizeStep),
-          ),
+          commandRow(word, () => _setSize(curvePlotSizes[i]), close,
+              id: '${widget.keyPrefix}-size-$i', ticked: i == _sizeStep),
       ];
 
   Color? _colourOf(int channel) {

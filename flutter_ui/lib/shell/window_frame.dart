@@ -235,14 +235,9 @@ void showFloatingWindowMenu(
     context: context,
     position: at,
     builder: (close) {
-      MenuRow row(String key, Widget label, VoidCallback act) => MenuRow(
-            key: ValueKey<String>('floating-menu-$key'),
-            onPressed: () {
-              close(null);
-              act();
-            },
-            child: label,
-          );
+      Widget row(String key, String label, VoidCallback act, {bool? ticked}) =>
+          commandRow(label, act, () => close(null),
+              id: 'floating-menu-$key', ticked: ticked);
       return FloatSurface(
         child: IntrinsicWidth(
           child: Column(
@@ -251,20 +246,17 @@ void showFloatingWindowMenu(
             children: [
               row(
                   'maximise',
-                  MenuLabel(
-                      maximised ? l10n.windowRestore : l10n.windowMaximise),
+                  maximised ? l10n.windowRestore : l10n.windowMaximise,
                   () => _ask('maximise', window: window)),
-              row('full-screen',
-                  MenuLabel(l10n.windowFullScreen, ticked: fullScreen),
-                  () => onFullScreen(!fullScreen)),
-              row('on-top', MenuLabel(l10n.windowKeepOnTop, ticked: onTop),
-                  () => onSetOnTop(!onTop)),
+              row('full-screen', l10n.windowFullScreen,
+                  () => onFullScreen(!fullScreen),
+                  ticked: fullScreen),
+              row('on-top', l10n.windowKeepOnTop, () => onSetOnTop(!onTop),
+                  ticked: onTop),
               const MenuDivider(),
-              row('dock', MenuLabel(l10n.windowPanelsToMain),
-                  onDock),
+              row('dock', l10n.windowPanelsToMain, onDock),
               const MenuDivider(),
-              row('close', MenuLabel(l10n.close),
-                  () => _ask('close', window: window)),
+              row('close', l10n.close, () => _ask('close', window: window)),
             ],
           ),
         ),

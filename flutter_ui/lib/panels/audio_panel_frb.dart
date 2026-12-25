@@ -364,13 +364,8 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
           width: 200,
           rows: (close) => [
             for (final option in options)
-              MenuRow.option(
-                onPressed: () {
-                  close(null);
-                  onPick(option);
-                },
-                child: MenuLabel(label(option), ticked: option == current),
-              ),
+              commandRow(label(option), () => onPick(option), () => close(null),
+                  ticked: option == current),
           ],
         ),
         child: child,
@@ -381,36 +376,27 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
         position: at,
         width: 170,
         rows: (close) => [
-          MenuRow(
-            key: const ValueKey('beats-sensitivity-reset'),
-            enabled: _sensitivity != 50,
-            onPressed: () {
-              close(null);
-              setState(() => _sensitivity = 50);
-            },
-            child: MenuLabel(l10n.reset, enabled: _sensitivity != 50),
-          ),
+          commandRow(
+              l10n.reset,
+              _sensitivity != 50
+                  ? () => setState(() => _sensitivity = 50)
+                  : null,
+              () => close(null),
+              id: 'beats-sensitivity-reset'),
           const MenuDivider(),
-          MenuRow(
-            onPressed: () {
-              close(null);
-              Clipboard.setData(
-                  ClipboardData(text: _sensitivity.round().toString()));
-            },
-            child: MenuLabel(l10n.paramMenuCopyValue),
-          ),
-          MenuRow(
-            onPressed: () async {
-              close(null);
-              final data = await Clipboard.getData(Clipboard.kTextPlain);
-              final parsed =
-                  data?.text == null ? null : parseNumberField(data!.text!);
-              if (parsed != null && mounted) {
-                setState(() => _sensitivity = parsed.toDouble().clamp(0, 100));
-              }
-            },
-            child: MenuLabel(l10n.paramMenuPasteValue),
-          ),
+          commandRow(
+              l10n.paramMenuCopyValue,
+              () => Clipboard.setData(
+                  ClipboardData(text: _sensitivity.round().toString())),
+              () => close(null)),
+          commandRow(l10n.paramMenuPasteValue, () async {
+            final data = await Clipboard.getData(Clipboard.kTextPlain);
+            final parsed =
+                data?.text == null ? null : parseNumberField(data!.text!);
+            if (parsed != null && mounted) {
+              setState(() => _sensitivity = parsed.toDouble().clamp(0, 100));
+            }
+          }, () => close(null)),
         ],
       );
 

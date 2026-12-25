@@ -893,19 +893,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = -1; i < blendModeNames().length; i++)
-                          MenuRow.option(
-                            key: ValueKey<String>('ctl-menu-blend-$i'),
-                            onPressed: () {
-                              close(null);
-                              _setBlend(i < 0 ? null : i);
-                            },
-                            child: MenuLabel(
+                          commandRow(
                               i < 0
                                   ? l10n.clipBlendFromLayer
                                   : engineLabel(blendModeNames()[i]),
-                              ticked: clip.blend == (i < 0 ? null : i),
-                            ),
-                          ),
+                              () => _setBlend(i < 0 ? null : i),
+                              () => close(null),
+                              id: 'ctl-menu-blend-$i',
+                              ticked: clip.blend == (i < 0 ? null : i)),
                       ],
                     ),
                   ),

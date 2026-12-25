@@ -769,14 +769,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
 
   Widget _menuRow(String id, String label, void Function(void) close,
           Future<void> Function() then) =>
-      MenuRow(
-        key: ValueKey<String>('library-menu-$id'),
-        onPressed: () {
-          close(null);
-          unawaited(_safe(then()));
-        },
-        child: MenuLabel(label),
-      );
+      commandRow(label, () => unawaited(_safe(then())), () => close(null),
+          id: 'library-menu-$id');
 
   @override
   Widget build(BuildContext context) {

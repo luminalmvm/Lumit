@@ -1459,23 +1459,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (i, s) in _model.speakers.indexed)
-                    MenuRow.option(
-                      key: ValueKey<String>('transcript-menu-speaker-$i'),
-                      onPressed: () {
-                        dismiss();
-                        _setSpeaker(s.id);
-                      },
-                      child: MenuLabel(s.name, ticked: _selectedSpeaker == i),
-                    ),
+                    commandRow(s.name, () => _setSpeaker(s.id), dismiss,
+                        id: 'transcript-menu-speaker-$i',
+                        ticked: _selectedSpeaker == i),
                   if (_model.speakers.isNotEmpty) const MenuDivider(),
-                  MenuRow(
-                    key: const ValueKey('transcript-menu-speaker-new'),
-                    onPressed: () {
-                      dismiss();
-                      _newSpeaker();
-                    },
-                    child: MenuLabel(l10n.transcriptNewSpeaker),
-                  ),
+                  commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
+                      id: 'transcript-menu-speaker-new'),
                 ],
               ),
             ),
@@ -1641,14 +1630,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                         _s.transcriptTextSize + 1),
                     ('reset', l10n.reset, 13.0),
                   ])
-                    MenuRow(
-                      key: ValueKey<String>('transcript-more-size-$key'),
-                      onPressed: () {
-                        dismiss();
-                        _setTextSize(size);
-                      },
-                      child: MenuLabel(label),
-                    ),
+                    commandRow(label, () => _setTextSize(size), dismiss,
+                        id: 'transcript-more-size-$key'),
                 ],
               ),
             ),

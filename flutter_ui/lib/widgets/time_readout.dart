@@ -209,27 +209,18 @@ class _TimeReadoutState extends State<TimeReadout>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MenuRow(
-              key: const ValueKey('time-readout-copy'),
-              onPressed: () {
-                close(null);
-                Clipboard.setData(
-                    ClipboardData(text: widget.format(widget.frame)));
-              },
-              child: MenuLabel(l10n.paramMenuCopyValue),
-            ),
-            MenuRow(
-              key: const ValueKey('time-readout-paste'),
-              onPressed: () async {
-                close(null);
-                final data = await Clipboard.getData(Clipboard.kTextPlain);
-                final frame = widget.parse(data?.text?.trim() ?? '');
-                if (frame == null || !mounted) return;
-                widget.onCommit(
-                    frame.clamp(widget.minFrame, widget.maxFrame));
-              },
-              child: MenuLabel(l10n.paramMenuPasteValue),
-            ),
+            commandRow(
+                l10n.paramMenuCopyValue,
+                () => Clipboard.setData(
+                    ClipboardData(text: widget.format(widget.frame))),
+                () => close(null),
+                id: 'time-readout-copy'),
+            commandRow(l10n.paramMenuPasteValue, () async {
+              final data = await Clipboard.getData(Clipboard.kTextPlain);
+              final frame = widget.parse(data?.text?.trim() ?? '');
+              if (frame == null || !mounted) return;
+              widget.onCommit(frame.clamp(widget.minFrame, widget.maxFrame));
+            }, () => close(null), id: 'time-readout-paste'),
           ],
         ),
       ),

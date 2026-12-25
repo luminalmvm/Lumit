@@ -266,26 +266,18 @@ class ProjectMark extends StatelessWidget {
                 },
                 child: MenuLabel(l10n.menuSaveAs, action: 'file.save.as'),
               ),
-              MenuRow(
-                key: const ValueKey('status-project-revert'),
-                enabled: path != null && dirty,
-                onPressed: () {
-                  close(null);
-                  revertToSavedFrb(context, state, path!);
-                },
-                child: MenuLabel(l10n.menuRevertToSaved,
-                    enabled: path != null && dirty),
-              ),
+              commandRow(
+                  l10n.menuRevertToSaved,
+                  path != null && dirty
+                      ? () => revertToSavedFrb(context, state, path!)
+                      : null,
+                  () => close(null),
+                  id: 'status-project-revert'),
               if (path != null && !kIsWeb) ...[
                 const MenuDivider(),
-                MenuRow(
-                  key: const ValueKey('status-project-reveal'),
-                  onPressed: () {
-                    close(null);
-                    revealInFolder(path: path!);
-                  },
-                  child: MenuLabel(l10n.projectShowInFolder),
-                ),
+                commandRow(l10n.projectShowInFolder,
+                    () => revealInFolder(path: path!), () => close(null),
+                    id: 'status-project-reveal'),
               ],
             ],
           ),
@@ -602,29 +594,25 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
         context: context,
         position: at,
         rows: (close) => [
-          MenuRow(
-            key: const ValueKey('cache-menu-clear-all'),
-            enabled: _tiers.any((tier) => tier.used > 0),
-            onPressed: () async {
-              close(null);
-              for (final tier in _read()) {
-                if (tier.used > 0) await tier.clear();
-              }
-              _tick();
-            },
-            child: MenuLabel(l10n.cacheClearAll,
-                enabled: _tiers.any((tier) => tier.used > 0)),
-          ),
+          commandRow(
+              l10n.cacheClearAll,
+              _tiers.any((tier) => tier.used > 0)
+                  ? () async {
+                      for (final tier in _read()) {
+                        if (tier.used > 0) await tier.clear();
+                      }
+                      _tick();
+                    }
+                  : null,
+              () => close(null),
+              id: 'cache-menu-clear-all'),
           const MenuDivider(),
-          MenuRow(
-            key: const ValueKey('cache-menu-settings'),
-            onPressed: () {
-              close(null);
-              showSettingsWindowFrb(context,
-                  initialPage: SettingsPage.previewAndCache);
-            },
-            child: MenuLabel(l10n.cacheSettingsEllipsis),
-          ),
+          commandRow(
+              l10n.cacheSettingsEllipsis,
+              () => showSettingsWindowFrb(context,
+                  initialPage: SettingsPage.previewAndCache),
+              () => close(null),
+              id: 'cache-menu-settings'),
         ],
       );
 

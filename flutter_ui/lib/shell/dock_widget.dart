@@ -1809,14 +1809,9 @@ class _DividerState extends State<_Divider> {
           position: d.globalPosition,
           builder: (close) => FloatSurface(
             child: IntrinsicWidth(
-              child: MenuRow(
-                key: const ValueKey('seam-menu-reset'),
-                onPressed: () {
-                  close(null);
-                  widget.onReset(_extent());
-                },
-                child: MenuLabel(l10n.resetSplit),
-              ),
+              child: commandRow(l10n.resetSplit,
+                  () => widget.onReset(_extent()), () => close(null),
+                  id: 'seam-menu-reset'),
             ),
           ),
         ),
@@ -2301,14 +2296,8 @@ List<Widget> _tabRows(DockTabs tabs, int front, VoidCallback close,
         void Function(int) pick) =>
     [
       for (final (i, child) in tabs.children.indexed)
-        MenuRow(
-          key: ValueKey<String>('dock-tabs-${child.id.panel.name}'),
-          onPressed: () {
-            close();
-            pick(i);
-          },
-          child: MenuLabel(paneTitle(child.id), ticked: i == front),
-        ),
+        commandRow(paneTitle(child.id), () => pick(i), close,
+            id: 'dock-tabs-${child.id.panel.name}', ticked: i == front),
     ];
 
 /// A tab body that is mounted always, built only while visible.
@@ -2649,23 +2638,12 @@ void _showPaneMenu(
               }),
               const MenuDivider(),
             ],
-            MenuRow(
-              key: const ValueKey('tab-menu-close'),
-              onPressed: () {
-                close(null);
-                onClose(pane);
-              },
-              child: MenuLabel(l10n.closePanel),
-            ),
+            commandRow(l10n.closePanel, () => onClose(pane), () => close(null),
+                id: 'tab-menu-close'),
             if (others.isNotEmpty)
-              MenuRow(
-                key: const ValueKey('tab-menu-close-others'),
-                onPressed: () {
-                  close(null);
-                  dock._closeOthers(pane, group!);
-                },
-                child: MenuLabel(l10n.closeOtherPanels),
-              ),
+              commandRow(l10n.closeOtherPanels,
+                  () => dock._closeOthers(pane, group!), () => close(null),
+                  id: 'tab-menu-close-others'),
             MenuRow(
               key: const ValueKey('tab-menu-maximise'),
               onPressed: () {
@@ -2694,14 +2672,9 @@ void _showPaneMenu(
                     action: 'panel.float'),
               ),
               if (groupFloats)
-                MenuRow(
-                  key: const ValueKey('tab-menu-pop-out-group'),
-                  onPressed: () {
-                    close(null);
-                    dock._float(pane, group: true);
-                  },
-                  child: MenuLabel(l10n.groupToNewWindow),
-                ),
+                commandRow(l10n.groupToNewWindow,
+                    () => dock._float(pane, group: true), () => close(null),
+                    id: 'tab-menu-pop-out-group'),
               if (floating != null)
                 MenuRow(
                   key: const ValueKey('tab-menu-dock'),
@@ -2713,15 +2686,12 @@ void _showPaneMenu(
                       action: 'panel.dock'),
                 ),
               if (floating != null)
-                MenuRow(
-                  key: const ValueKey('tab-menu-on-top'),
-                  onPressed: () {
-                    close(null);
-                    dock._setOnTop(floating.id, !floating.onTop);
-                  },
-                  child: MenuLabel(l10n.windowKeepOnTop,
-                      ticked: floating.onTop),
-                ),
+                commandRow(
+                    l10n.windowKeepOnTop,
+                    () => dock._setOnTop(floating.id, !floating.onTop),
+                    () => close(null),
+                    id: 'tab-menu-on-top',
+                    ticked: floating.onTop),
             ],
             const MenuDivider(),
             SubmenuRow(
@@ -2732,46 +2702,32 @@ void _showPaneMenu(
             ),
             if (group != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('tab-menu-stacked'),
-                onPressed: () {
-                  close(null);
-                  group.stacked = !group.stacked;
-                  if (group.stacked && group.open.isEmpty) {
-                    group.setOpen(group.activePane.id, true);
+              commandRow(l10n.panelGroupStacked, () {
+                group.stacked = !group.stacked;
+                if (group.stacked && group.open.isEmpty) {
+                  group.setOpen(group.activePane.id, true);
+                }
+                onGroupChanged?.call();
+              }, () => close(null),
+                  id: 'tab-menu-stacked', ticked: group.stacked),
+              if (group.stacked)
+                commandRow(l10n.panelGroupSolo, () {
+                  group.solo = !group.solo;
+                  // Turning it on keeps the panel that was clicked and
+                  // shuts the rest, which is what the setting now means.
+                  if (group.solo && group.isOpen(pane)) {
+                    group.setOpen(pane, true);
+                  } else if (group.solo && group.open.length > 1) {
+                    group.setOpen(group.open.first, true);
                   }
                   onGroupChanged?.call();
-                },
-                child: MenuLabel(l10n.panelGroupStacked, ticked: group.stacked),
-              ),
-              if (group.stacked)
-                MenuRow(
-                  key: const ValueKey('tab-menu-solo'),
-                  onPressed: () {
-                    close(null);
-                    group.solo = !group.solo;
-                    // Turning it on keeps the panel that was clicked and
-                    // shuts the rest, which is what the setting now means.
-                    if (group.solo && group.isOpen(pane)) {
-                      group.setOpen(pane, true);
-                    } else if (group.solo && group.open.length > 1) {
-                      group.setOpen(group.open.first, true);
-                    }
-                    onGroupChanged?.call();
-                  },
-                  child: MenuLabel(l10n.panelGroupSolo, ticked: group.solo),
-                ),
+                }, () => close(null), id: 'tab-menu-solo', ticked: group.solo),
             ],
             if (ui != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('tab-menu-reset'),
-                onPressed: () {
-                  close(null);
-                  ui.resetLayout();
-                },
-                child: MenuLabel(l10n.menuResetWorkspace),
-              ),
+              commandRow(
+                  l10n.menuResetWorkspace, ui.resetLayout, () => close(null),
+                  id: 'tab-menu-reset'),
             ],
           ],
         ),
@@ -2835,14 +2791,9 @@ Widget _addPanelMenu(_DockWidgetState dock, PaneId beside, VoidCallback dismiss)
         for (final (i, group) in groups.indexed) ...[
           if (i > 0) const MenuDivider(),
           for (final panel in group)
-            MenuRow(
-              key: ValueKey<String>('tab-menu-add-${panel.name}'),
-              onPressed: () {
-                dismiss();
-                dock._addPanel(panel, beside: beside);
-              },
-              child: MenuLabel(panel.title),
-            ),
+            commandRow(panel.title, () => dock._addPanel(panel, beside: beside),
+                dismiss,
+                id: 'tab-menu-add-${panel.name}'),
         ],
       ],
     ),

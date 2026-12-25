@@ -993,12 +993,6 @@ class _ViewPicker extends StatelessWidget {
     final view = ui.viewOf(viewId);
     final display = ui.displayOf(viewId);
     final faces = ui.facesShown(viewId);
-    Widget row(String key, bool on, String text, VoidCallback pick) =>
-        MenuRow(
-          key: ValueKey<String>(key),
-          onPressed: pick,
-          child: MenuLabel(text, ticked: on),
-        );
     void open(BuildContext context, Offset at) {
       // Asked as the menu opens, never on a rebuild.
       final models = ui.holdsModels(viewId);
@@ -1043,15 +1037,16 @@ class _ViewPicker extends StatelessWidget {
           if (models) ...[
             const MenuDivider(),
             for (final d in BridgeModelDisplay.values)
-              row('viewer-display-${d.name}', d == display, d.title, () {
-                close(null);
-                ui.setModelDisplay(viewId, display: d);
-              }),
+              viewerRow(d.title, () => ui.setModelDisplay(viewId, display: d),
+                  () => close(null),
+                  id: 'viewer-display-${d.name}', ticked: d == display),
             const MenuDivider(),
-            row('viewer-display-faces', faces, l10n.viewerDisplayFaces, () {
-              close(null);
-              ui.setModelDisplay(viewId, faces: !faces);
-            }),
+            viewerRow(
+                l10n.viewerDisplayFaces,
+                () => ui.setModelDisplay(viewId, faces: !faces),
+                () => close(null),
+                id: 'viewer-display-faces',
+                ticked: faces),
           ],
           const MenuDivider(),
           viewerRow(l10n.menuOpenIn3dViewport, ui.addViewportPanel,

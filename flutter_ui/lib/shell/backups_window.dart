@@ -171,14 +171,8 @@ class _BackupsState extends State<_Backups> {
   /// Everything there is to do with [project], for its card's own menu and
   /// for a right click. Open comes first: it is what the window is for.
   List<Widget> _menu(BackupProject project, VoidCallback close) {
-    MenuRow row(String id, String label, VoidCallback then) => MenuRow(
-          key: ValueKey<String>('backups-$id-${project.id}'),
-          onPressed: () {
-            close();
-            then();
-          },
-          child: MenuLabel(label),
-        );
+    Widget row(String id, String label, VoidCallback then) =>
+        commandRow(label, then, close, id: 'backups-$id-${project.id}');
     final here = _backup.localPath(project.id);
     return [
       row('open', l10n.backupCardOpen, () => unawaited(_open(project))),

@@ -669,26 +669,22 @@ class _DragValueFieldState extends State<DragValueField>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.resetTo != null) ...[
-                  MenuRow(
-                    enabled: !_atDefault,
-                    onPressed: () {
-                      done();
-                      _edit(
-                          true,
-                          () => widget.onChanged(
-                              widget.resetTo!.clamp(widget.min, widget.max)));
-                    },
-                    child: MenuLabel(l10n.reset, enabled: !_atDefault),
-                  ),
+                  commandRow(
+                      l10n.reset,
+                      _atDefault
+                          ? null
+                          : () => _edit(
+                              true,
+                              () => widget.onChanged(widget.resetTo!
+                                  .clamp(widget.min, widget.max))),
+                      done),
                   const MenuDivider(),
                 ],
-                MenuRow(
-                  onPressed: () {
-                    done();
-                    Clipboard.setData(ClipboardData(text: _plain(widget.value)));
-                  },
-                  child: MenuLabel(l10n.paramMenuCopyValue),
-                ),
+                commandRow(
+                    l10n.paramMenuCopyValue,
+                    () => Clipboard.setData(
+                        ClipboardData(text: _plain(widget.value))),
+                    done),
                 MenuRow(
                   enabled: pasted != null,
                   onPressed: () {

@@ -132,37 +132,18 @@ Widget _rightClick(
 
 Widget resetPageRow(VoidCallback reset, VoidCallback close,
         {bool enabled = true}) =>
-    MenuRow(
-      key: const ValueKey('settings-menu-reset-page'),
-      enabled: enabled,
-      onPressed: () {
-        close();
-        reset();
-      },
-      child: MenuLabel(l10n.settingsResetPage, enabled: enabled),
-    );
+    commandRow(l10n.settingsResetPage, enabled ? reset : null, close,
+        id: 'settings-menu-reset-page');
 
 List<Widget> _settingMenu(SettingState setting, VoidCallback close) => [
       if (setting.reset case final reset?)
-        MenuRow(
-          key: const ValueKey('settings-menu-reset'),
-          enabled: setting.changed,
-          onPressed: () {
-            close();
-            reset();
-          },
-          child: MenuLabel(l10n.reset, enabled: setting.changed),
-        ),
+        commandRow(l10n.reset, setting.changed ? reset : null, close,
+            id: 'settings-menu-reset'),
       if (setting.reset != null && setting.copy != null) const MenuDivider(),
       if (setting.copy case final copy?)
-        MenuRow(
-          key: const ValueKey('settings-menu-copy'),
-          onPressed: () {
-            close();
-            Clipboard.setData(ClipboardData(text: copy));
-          },
-          child: MenuLabel(l10n.paramMenuCopyValue),
-        ),
+        commandRow(l10n.paramMenuCopyValue,
+            () => Clipboard.setData(ClipboardData(text: copy)), close,
+            id: 'settings-menu-copy'),
     ];
 
 /// One row: what it is on the left, its control beside it.
