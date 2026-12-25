@@ -29,6 +29,7 @@ pub mod guest;
 pub mod host;
 pub mod invite;
 pub mod kept;
+mod link;
 mod local;
 pub mod online;
 mod reach;

@@ -20,6 +20,7 @@ section below, and when the release note is written the lines move into it.
 - Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
+- The export window no longer has **Disk cache**, which never changed an export. Presets saved with it still open.
 - Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
