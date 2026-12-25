@@ -299,6 +299,7 @@ class _FlareWindowState extends State<FlareWindow>
   @override
   void dispose() {
     _escape();
+    _viewer.cancel();
     _ticker.dispose();
     _name.dispose();
     _listName.dispose();

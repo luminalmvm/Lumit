@@ -517,18 +517,24 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final path = await (widget.loadPicker ?? pickPresetToOpen)();
     if (path == null) return;
     if (!File(path).existsSync()) return;
+    void refuse() {
+      if (!mounted) return;
+      context
+          .read<LumitState>()
+          .postNotice(l10n.presetFileNotPreset, error: true);
+    }
+
     final String text;
     try {
       text = await readEffectPreset(path: path);
     } catch (_) {
-      return;
+      return refuse();
     }
     try {
       layers.first.pasteEffects(
           text: text, atFrame: _boundUi!.playheadFrame.value);
     } catch (_) {
-      // Not a preset: the picker will take any file, so this is a normal
-      // thing for a user to do and not something to shout about.
+      return refuse();
     }
     _refreshPresets();
   }
@@ -1270,7 +1276,7 @@ class _EffectRow extends StatelessWidget {
       onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
       child: _libraryRow(
         context,
-        label: effect.label,
+        label: engineLabel(effect.label),
         favourite: favourite,
         onToggleFavourite: onToggleFavourite,
         onApply: onApply,
@@ -1283,7 +1289,7 @@ class _EffectRow extends StatelessWidget {
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(effect.label, style: t.small),
+          child: Text(engineLabel(effect.label), style: t.small),
         ),
       ),
       child: row,

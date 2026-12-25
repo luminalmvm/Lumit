@@ -860,7 +860,7 @@ List<MenuEntry> _newLayerRows(BuildContext context, LumitState app) => [
 /// What a layer's row in a picture menu opens: the layer menu a row in the
 /// Timeline has, for the layer [id], acting on the selection as it does there.
 Widget viewerLayerFlyout(
-    BuildContext context, VoidCallback dismiss, UuidValue id) {
+    BuildContext context, VoidCallback dismiss, UuidValue id, Offset at) {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final entry =
@@ -869,7 +869,7 @@ Widget viewerLayerFlyout(
     entry == null
         ? const []
         : layerMenuEntries(context, app, ui, entry,
-            onRename: layerRowRename(id)),
+            onRename: layerRowRename(id), at: at),
     dismiss,
   );
 }

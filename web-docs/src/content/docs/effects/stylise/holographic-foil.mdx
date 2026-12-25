@@ -90,7 +90,7 @@ PBR Neutral curve and AgX as published for three.js.
 | **Widest pitch (nm)** | Slider | 400 to 2000; down to 200 and up to 5000 | 740 | - |
 | **Star size (µm)** | Slider | 150 to 1500; down to 20 and up to 20000 | 600 | - |
 | **Stars** | Slider | 0 to 30; up to 100 | 3 | Per cent |
-| **Base colour** | Colour | Each channel 0 to 4, scene-linear | 0.0037, 0.003, 0.0176, 1 | - |
+| **Base colour** | Colour | Each channel 0 to 4, scene-linear | 0.004, 0.003, 0.018, 1 | - |
 | **Dot size (µm)** | Slider | 100 to 1500; down to 10 and up to 20000 | 470 | - |
 | **Dot cover** | Slider | 10 to 80; down to 1 and up to 90 | 40 | Per cent |
 | **Sparkle › Irregularity** | Slider | 0 to 1 | 0.8 | - |
@@ -162,16 +162,16 @@ PBR Neutral curve and AgX as published for three.js.
 | **Bow axis** | Dropdown | Across · Along | Across | - |
 | **Wear** | Slider | 0 to 100 | 0 | Per cent |
 | **Height map** | Layer | Any layer in the composition | None | - |
-| **Maps › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | Stretch to fit | - |
+| **Height map › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | Stretch to fit | - |
 | **Repeats** | Slider | 1 to 12; up to 100 | 1 | - |
 | **Wrap** | Dropdown | Repeat · Mirror · Clamp | Repeat | - |
 | **Foil mask** | Layer | Any layer in the composition | None | - |
-| **Maps › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
+| **Foil mask › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
 | **Direction map** | Layer | Any layer in the composition | None | - |
-| **Maps › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
+| **Direction map › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
 | **Reading** | Dropdown | Angle · Along edges | Along edges | - |
 | **Pitch map** | Layer | Any layer in the composition | None | - |
-| **Maps › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
+| **Pitch map › Placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
 | **Pitch at white (nm)** | Slider | 500 to 2000; down to 200 and up to 5000 | 1600 | - |
 | **Environment** | Layer | Any layer in the composition | None | - |
 | **Amount** | Slider | 0 to 200; up to 1000 | 100 | Per cent |
@@ -204,8 +204,7 @@ In the Effect Controls panel:
 - **Surface** groups **Coat roughness**, **Relief**, **Strength**, **Scale**, **Relief on**, **Invert**, **Bevel width (mm)**, **Bevel height (µm)**, **Profile**, **Softness**, **Waviness**, **Orange peel (µm)**, **Lines**, **Line pitch (mm)**, **Line height (µm)**, **Bow (mm)**, **Bow axis**, **Wear**, and starts closed.
 - **Maps** groups **Height map**, **Placement**, **Repeats**, **Wrap**, **Foil mask**, **Placement**, **Direction map**, **Placement**, **Reading**, **Pitch map**, **Placement**, **Pitch at white (nm)**, **Environment**, **Amount**, and starts closed.
 - **Output** groups **Exposure**, **Highlights**, **Quality**, **Seed**, and starts closed.
-- **Groove angle** is editable while **Pattern** is set to Linear.
-- **Groove angle** is editable while **Material** is set to Prism or Sparkle.
+- **Groove angle** is editable while **Pattern** is set to Linear and **Material** is set to Prism or Sparkle.
 - **Pattern** is editable while **Material** is set to Prism or Sparkle.
 - **Orientation jitter** is editable while **Material** is set to Prism or Sparkle.
 - **Pitch jitter** is editable while **Material** is set to Prism or Sparkle.
@@ -219,38 +218,26 @@ In the Effect Controls panel:
 - **Edge width (nm)** is editable while **Tint** is set to Custom.
 - **Floor** is editable while **Tint** is set to Custom.
 - **Relief** is editable while **Height map** names no layer.
-- **Scale** is editable while **Height map** names no layer.
+- **Scale** is editable while **Height map** names no layer and **Relief** is anything but Bevel from alpha.
 - **Strength** is editable while **Relief** is anything but Bevel from alpha.
-- **Scale** is editable while **Relief** is anything but Bevel from alpha.
 - **Surface › Invert** is editable while **Relief** is anything but Bevel from alpha.
-- **Bevel width (mm)** is editable while **Relief** is set to Bevel from alpha.
-- **Bevel height (µm)** is editable while **Relief** is set to Bevel from alpha.
-- **Profile** is editable while **Relief** is set to Bevel from alpha.
-- **Surface › Softness** is editable while **Relief** is set to Bevel from alpha.
-- **Bevel width (mm)** is editable while **Height map** names no layer.
-- **Bevel height (µm)** is editable while **Height map** names no layer.
-- **Profile** is editable while **Height map** names no layer.
-- **Surface › Softness** is editable while **Height map** names no layer.
+- **Bevel width (mm)** is editable while **Relief** is set to Bevel from alpha and **Height map** names no layer.
+- **Bevel height (µm)** is editable while **Relief** is set to Bevel from alpha and **Height map** names no layer.
+- **Profile** is editable while **Relief** is set to Bevel from alpha and **Height map** names no layer.
+- **Surface › Softness** is editable while **Relief** is set to Bevel from alpha and **Height map** names no layer.
 - **Line pitch (mm)** is editable while **Lines** is anything but None.
 - **Line height (µm)** is editable while **Lines** is anything but None.
-- **Maps › Placement** is editable while **Height map** names a layer.
+- **Height map › Placement** is editable while **Height map** names a layer.
 - **Repeats** is editable while **Height map** names a layer.
 - **Wrap** is editable while **Height map** names a layer.
-- **Maps › Placement** is editable while **Foil mask** names a layer.
-- **Maps › Placement** is editable while **Direction map** names a layer.
-- **Reading** is editable while **Direction map** names a layer.
-- **Maps › Placement** is editable while **Pitch map** names a layer.
-- **Pitch at white (nm)** is editable while **Pitch map** names a layer.
+- **Foil mask › Placement** is editable while **Foil mask** names a layer.
+- **Direction map › Placement** is editable while **Direction map** names a layer and **Pattern** is set to From map and **Material** is set to Prism or Sparkle.
+- **Reading** is editable while **Direction map** names a layer and **Pattern** is set to From map and **Material** is set to Prism or Sparkle.
+- **Pitch map › Placement** is editable while **Pitch map** names a layer and **Material** is set to Prism, Sparkle or Vortex.
+- **Pitch at white (nm)** is editable while **Pitch map** names a layer and **Material** is set to Prism, Sparkle or Vortex.
 - **Amount** is editable while **Environment** names a layer.
-- **Direction map** is editable while **Pattern** is set to From map.
-- **Maps › Placement** is editable while **Pattern** is set to From map.
-- **Reading** is editable while **Pattern** is set to From map.
-- **Direction map** is editable while **Material** is set to Prism or Sparkle.
-- **Maps › Placement** is editable while **Material** is set to Prism or Sparkle.
-- **Reading** is editable while **Material** is set to Prism or Sparkle.
+- **Direction map** is editable while **Pattern** is set to From map and **Material** is set to Prism or Sparkle.
 - **Pitch map** is editable while **Material** is set to Prism, Sparkle or Vortex.
-- **Maps › Placement** is editable while **Material** is set to Prism, Sparkle or Vortex.
-- **Pitch at white (nm)** is editable while **Material** is set to Prism, Sparkle or Vortex.
 - **Matte** scales Coverage per pixel: white keeps the grating, black leaves plain mirror foil. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
