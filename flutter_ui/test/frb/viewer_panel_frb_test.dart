@@ -2129,6 +2129,47 @@ void main() {
       expect(carried.last.closed, isFalse);
     });
 
+    testWidgets('a masked layer moves from the picture with no row picked',
+        (tester) async {
+      final p = withLayer();
+      BridgeVertex at(double x, double y) => BridgeVertex(
+          x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0);
+      p.layer.addMask(
+        mask: BridgeMask(
+          id: UuidValue.fromString(const Uuid().v4()),
+          name: 'Rectangle',
+          vertices: [at(560, 340), at(1360, 340), at(1360, 740), at(560, 740)],
+          closed: true,
+          inverted: false,
+          opacity: const BridgeScalar.static_(100),
+          mode: BridgeMaskMode.add,
+          feather: const BridgeScalar.static_(0),
+          vertexFeather: const [],
+          expansion: const BridgeScalar.static_(0),
+          pathKeys: const [],
+        ),
+      );
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      double x() =>
+          (p.layer.getTransform().positionX as BridgeScalar_Static).field0;
+      final before = x();
+      final path = p.layer.getMasks().single.vertices;
+
+      final gesture =
+          await tester.startGesture(fittedRect(tester, p.comp).center);
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(x(), greaterThan(before));
+      expect(p.layer.getMasks().single.vertices, path);
+    });
+
     testWidgets('a mask\'s points can be swept up and dragged', (tester) async {
       final p = withLayer();
       p.layer.addMask(
