@@ -371,7 +371,9 @@ impl<'a> Art<'a> {
             (Some(taper), true) => taper.applied(lines, t),
             _ => lines.into_iter().map(|l| (l, Vec::new())).collect(),
         };
-        let seamed = item.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
+        let ends = item.stroke_ends.as_deref();
+        let seamed = ends.is_some_and(|e| !e.is_round());
+        let dots = ends.is_none_or(|e| e.cap != super::ends::BUTT);
         lines
             .into_iter()
             .flat_map(|(points, pressures)| {
@@ -379,7 +381,7 @@ impl<'a> Art<'a> {
                     vec![(points, pressures)]
                 } else {
                     let offset = item.dash_offset.value_at(t) * scale;
-                    let dashes = dashed(&points, &pressures, &pattern, offset);
+                    let dashes = dashed(&points, &pressures, &pattern, offset, dots);
                     if seamed {
                         joined_at_start(&points, dashes)
                     } else {
@@ -819,17 +821,20 @@ fn joined_at_start(points: &[(f64, f64)], mut dashes: Vec<Pressed>) -> Vec<Press
 /// where a solid one is an invisible one.
 const MAX_DASHES: usize = 4096;
 
+const DOT: f64 = 1e-3;
+
 /// `points` cut into its dashes: the "on" pieces of `pattern` (dash, gap, dash,
 /// gap, in the polyline's own units), started `offset` along the path.
 ///
-/// The cutting is the same length-measured cut a trim makes, so a dash and a
-/// trim agree about where "ten units along" is. `pressures` is cut with the
-/// points, so a dash keeps the width the line had where it falls.
+/// The cutting is the length-measured cut a trim makes. `pressures` is cut with
+/// the points, so a dash keeps the width the line had where it falls. With
+/// `dots` a dash of no length still draws its caps.
 pub(super) fn dashed(
     points: &[(f64, f64)],
     pressures: &[f64],
     pattern: &[f64],
     offset: f64,
+    dots: bool,
 ) -> Vec<Pressed> {
     let whole = || vec![(points.to_vec(), pressures.to_vec())];
     let cycle: f64 = pattern.iter().sum();
@@ -852,12 +857,13 @@ pub(super) fn dashed(
     while at < total {
         let length = pattern[i % pattern.len()];
         let end = at + length;
-        if i.is_multiple_of(2) && length > 0.0 && end > 0.0 && at < total {
+        let to = if dots { end.max(at + DOT) } else { end };
+        if i.is_multiple_of(2) && to > at && to > 0.0 {
             let piece = crate::paint::trimmed_with(
                 points,
                 pressures,
                 at.max(0.0) / total * 100.0,
-                end.min(total) / total * 100.0,
+                to.min(total) / total * 100.0,
             );
             if piece.0.len() >= 2 {
                 out.push(piece);

@@ -296,3 +296,23 @@ fn a_dash_is_measured_against_the_length_a_path_says_it_has() {
     assert_eq!(dashes(0).0, "line");
     assert_eq!(dashes(0).1.first(), Some(&100.0));
 }
+
+#[test]
+fn what_an_svg_loses_is_in_the_report() {
+    let said = |art: &str| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <radialGradient id="r"><stop stop-color="red"/><stop offset="1"/></radialGradient>
+            {art}</svg>"##
+        );
+        let rows = read(&svg).report;
+        rows.iter().map(|r| r.reason.to_string()).collect::<String>()
+    };
+    let missing = said(r#"<image href="not here.png" width="5" height="5"/>"#);
+    assert!(missing.contains("Picture"), "{missing}");
+    let line = r#"<path d="M0 0h5v5" stroke="red" transform="scale(3 1)"/>"#;
+    assert!(said(line).contains("Stroke width"));
+    let mirrored =
+        r##"<rect width="5" height="5" y="-5" fill="url(#r)" transform="scale(1 -1)"/>"##;
+    assert_eq!(said(mirrored), "");
+}
