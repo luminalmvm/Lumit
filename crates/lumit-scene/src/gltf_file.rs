@@ -11,8 +11,9 @@ use crate::{
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     let bytes = r.read_file(r.path)?;
-    let gltf::Gltf { document, mut blob } =
-        gltf::Gltf::from_slice(&bytes).map_err(|e| r.fail(e))?;
+    let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&bytes)
+        .or_else(|e| without_pointers(&bytes).ok_or(e))
+        .map_err(|e| r.fail(e))?;
     drop(bytes);
 
     let mut buffers = Vec::new();
@@ -478,6 +479,26 @@ fn info(t: &gltf::texture::Info) -> TextureRef {
             scale: x.scale(),
         }),
     }
+}
+
+fn without_pointers(bytes: &[u8]) -> Option<gltf::Gltf> {
+    use serde_json::{from_slice, from_value, Value};
+    let (json, blob) = match bytes.starts_with(b"glTF") {
+        true => {
+            let glb = gltf::Glb::from_slice(bytes).ok()?;
+            (glb.json, glb.bin.map(|b| b.into_owned()))
+        }
+        false => (bytes.into(), None),
+    };
+    let mut root: Value = from_slice(&json).ok()?;
+    for clip in root.get_mut("animations")?.as_array_mut()? {
+        clip.get_mut("channels")?.as_array_mut()?.retain(|c| {
+            let target = &c["target"];
+            target["node"].is_u64() && target["path"] != "pointer"
+        });
+    }
+    let document = gltf::Document::from_json(from_value(root).ok()?).ok()?;
+    Some(gltf::Gltf { document, blob })
 }
 
 /// KHR_texture_transform on the normal and occlusion slots, which the gltf

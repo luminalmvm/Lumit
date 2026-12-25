@@ -32,6 +32,8 @@ fn a_gltf_triangle_opens() {
         "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],
         "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
             "min":[0,0,0],"max":[1,1,0]}}],
+        "animations":[{{"samplers":[{{"input":0,"output":0}}],"channels":[
+            {{"sampler":0,"target":{{"path":"pointer"}}}}]}}],
         "bufferViews":[{{"buffer":0,"byteLength":36}}],
         "buffers":[{{"byteLength":36,"uri":"data:application/octet-stream;base64,{data}"}}]}}"#
     );
