@@ -272,7 +272,7 @@ final List<EasingPreset> easingPresets = [
   EasingPreset('quartOut', EasingCurve(0.25, 1, 0.5, 1)),
   EasingPreset('quartInOut', EasingCurve(0.76, 0, 0.24, 1)),
   EasingPreset('expoIn', EasingCurve(0.7, 0, 0.84, 0)),
-  EasingPreset('expoOut', EasingCurve(0.16, 1, 0.84, 1)),
+  EasingPreset('expoOut', EasingCurve(0.16, 1, 0.3, 1)),
   EasingPreset('expoInOut', EasingCurve(0.87, 0, 0.13, 1)),
   EasingPreset('backIn', EasingCurve(0.36, 0, 0.66, -0.5)),
   EasingPreset('backOut', EasingCurve(0.34, 1.5, 0.64, 1)),
