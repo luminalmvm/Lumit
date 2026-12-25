@@ -259,6 +259,11 @@ fn keep_both_finds_a_name_that_writes_over_nothing() {
         at("frames_2.png")
     );
     assert!(!taken::path_taken(&at("other.png"), "png", burn, &[]));
+    assert_eq!(
+        to_reveal(&at("frames.png")),
+        Some(at("frames.00001.png").into())
+    );
+    assert_eq!(to_reveal(&at("other.png")), None);
 
     std::fs::write(at("talk.en.srt"), b"").unwrap();
     assert!(!taken::path_taken(&at("talk.mp4"), "h264", burn, &[]));

@@ -373,7 +373,9 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
     final t = ThemeScope.of(context).theme;
     final was = _nested ? _wasNested : _was;
     if (setting == _Setting.background) {
-      final colours = {for (final s in was) _colourOf(s.background)};
+      final colours = {
+        for (final s in was) _picked(s.background).onScreen.clipped
+      };
       return ClipRect(
         child: Row(children: [
           for (final colour in colours.take(5)) ...[
@@ -400,10 +402,8 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
     return FittedText(values.join(', '), dialogMono(t));
   }
 
-  Color _colourOf(List<double> linear) {
-    int byte(int i) => (linear[i].clamp(0.0, 1.0) * 255).round();
-    return Color.fromARGB(255, byte(0), byte(1), byte(2));
-  }
+  PickedColour _picked(List<double> linear) =>
+      PickedColour(linear[0], linear[1], linear[2]);
 
   Widget _chip(LumitTheme t, Color colour, Color edge) => Container(
         width: compSwatch.width,
@@ -475,7 +475,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
   }
 
   Widget _swatch(LumitTheme t) {
-    final colour = _colourOf(_background);
+    final picked = _picked(_background);
     return HoverMark(
       swells: true,
       builder: (context, lit) => GestureDetector(
@@ -484,7 +484,7 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
         onTapDown: (d) => showColourPicker(
           context: context,
           position: d.globalPosition,
-          initial: PickedColour.of(colour),
+          initial: picked,
           presets: t.backgroundPresets,
           linear: true,
           onCommit: (c) => _set(
@@ -496,8 +496,8 @@ class _SetCompsBodyState extends State<_SetCompsBody> {
                     1.0,
                   ]),
         ),
-        child: _chip(
-            t, colour, Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
+        child: _chip(t, picked.onScreen.clipped,
+            Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
       ),
     );
   }

@@ -280,13 +280,13 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     final hi = _held == points.length - 1
         ? (widget.periodic ? 0.999 : 1.0)
         : points[_held + 1][0] - _gap;
-    setState(() {
-      points[_held] = [
-        ends ? points[_held][0] : at[0].clamp(math.min(lo, hi), math.max(lo, hi)),
-        at[1],
-      ];
-    });
-    widget.onLive(_out(_dropped(d.localPosition) ?? points));
+    final moved = [...points];
+    moved[_held] = [
+      ends ? points[_held][0] : at[0].clamp(math.min(lo, hi), math.max(lo, hi)),
+      at[1],
+    ];
+    setState(() => _dragging = moved);
+    widget.onLive(_out(_dropped(d.localPosition) ?? moved));
   }
 
   /// The list without the held point once it is dragged well clear of the

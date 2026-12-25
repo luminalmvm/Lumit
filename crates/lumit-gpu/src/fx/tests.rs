@@ -237,10 +237,18 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
     for step in [1.0, 3.0] {
         let mut cpu = quantised.clone();
         lumit_core::fx::cpu::blur_gaussian_field(&mut cpu, w, h, 7.0, field, step);
-        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step);
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, None);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         assert!(worst < 2e-2, "field at step {step}: worst diff {worst}");
+        let [x0, y0, x1, y1] = [11, 5, 30, 14];
+        let part = (step <= 1.0).then_some(([x0, y0, x1, y1], 7));
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, part);
+        let part = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        for y in y0..y1 {
+            let row = |x| ((y * w + x) * 4) as usize;
+            assert_eq!(part[row(x0)..row(x1)], gpu[row(x0)..row(x1)], "row {y}");
+        }
     }
 
     // **The width probe.** One bright pixel on black, blurred at radius 10 under
@@ -8856,7 +8864,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            matte[i] = x as f32 / (w - 1) as f32;
+            matte[i] = 4.0 * x as f32 / (w - 1) as f32;
             matte[i + 1] = y as f32 / (h - 1) as f32;
             matte[i + 2] = 0.25;
             matte[i + 3] = f32::from(x > 8 && x < 24 && y > 6 && y < 18);
@@ -8911,7 +8919,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
         assert!(
-            (gpu[i + 3] - matte[i]).abs() < 1e-3,
+            (gpu[i + 3] - matte[i].min(1.0)).abs() < 1e-3,
             "alpha at {} is {} not {}",
             i / 4,
             gpu[i + 3],
@@ -8972,7 +8980,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
             } else {
                 0.5
             };
-            source[i] = (x as f32 / (w - 1) as f32) * a;
+            source[i] = (4.0 * x as f32 / (w - 1) as f32) * a;
             source[i + 1] = (y as f32 / (h - 1) as f32) * a;
             source[i + 2] = 0.25 * a;
             source[i + 3] = a;
@@ -9025,7 +9033,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
-        let want = source[i] / source[i + 3];
+        let want = (source[i] / source[i + 3]).min(1.0);
         assert!(
             (gpu[i + 3] - want).abs() < 1e-3,
             "alpha at {} is {} not {want}",

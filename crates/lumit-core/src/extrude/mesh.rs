@@ -383,7 +383,7 @@ fn strip(face: &mut Face, ring: &Ring, rows: &[Row]) {
                 face.normals
                     .push([(out[0] * no) as f32, (out[1] * no) as f32, nz as f32]);
                 face.tangents
-                    .push([edge[0] as f32, edge[1] as f32, 0.0, 1.0]);
+                    .push([edge[0] as f32, edge[1] as f32, 0.0, -1.0]);
                 face.uv0
                     .push([ring.along[walk.min(n)] as f32, row.z as f32]);
             }
@@ -478,7 +478,7 @@ fn cap(face: &mut Face, points: &[[f64; 2]], triangles: &[[u32; 3]], z: f64, fro
     let Ok(base) = u32::try_from(face.positions.len()) else {
         return;
     };
-    let (nz, w) = if front { (-1.0, -1.0) } else { (1.0, 1.0) };
+    let (nz, w) = if front { (-1.0, 1.0) } else { (1.0, -1.0) };
     for p in points {
         face.positions.push([p[0] as f32, p[1] as f32, z as f32]);
         face.normals.push([0.0, 0.0, nz]);
@@ -585,6 +585,16 @@ mod tests {
                         .fold([0.0; 3], |s, n| [s[0] + n[0], s[1] + n[1], s[2] + n[2]]);
                     let dot = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
                     assert!(dot > -1e-3, "face {k} shows from inside, {style:?}");
+                    let [p, q, r] = [t[0], t[1], t[2]].map(|i| face.uv0[i as usize]);
+                    let (du, dv) = ([q[0] - p[0], r[0] - p[0]], [q[1] - p[1], r[1] - p[1]]);
+                    let det = du[0] * dv[1] - du[1] * dv[0];
+                    let down: f32 = {
+                        let [x, y, z, w] = face.tangents[t[0] as usize];
+                        let up = cross(face.normals[t[0] as usize], [x, y, z]);
+                        let way = |i: usize| (du[0] * e2[i] - du[1] * e1[i]) * det.signum();
+                        (0..3).map(|i| up[i] * w * way(i)).sum()
+                    };
+                    assert!(down < 1e-3, "face {k} lights a bump upside down");
                 }
             }
             let z = |f: &Face| f.positions[0][2];

@@ -33,6 +33,7 @@ impl LumitBridgeState {
         // looked at again, on that project's own thread: a clip placed in
         // a composition is one it now wants a stand-in of.
         crate::footage::Carrier::changed(project_id);
+        crate::brought_back::changed(project_id, &document_change);
 
         // **Nothing is invalidated here, and that is the point.** This
         // used to drop every held frame of every composition on every committed

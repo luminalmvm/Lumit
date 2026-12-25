@@ -544,7 +544,14 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
     }
     try {
       deleteTemplate(path: template.path);
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        context
+            .read<LumitState>()
+            .postNotice(l10n.libraryNotDeleted(template.name), error: true);
+      }
+      return;
+    }
     if (ui.workspace.titleTemplate == template.path) {
       ui.workspace.setTitleTemplate('');
     }

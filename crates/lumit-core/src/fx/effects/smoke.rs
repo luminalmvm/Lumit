@@ -904,7 +904,7 @@ pub fn definition(
     use crate::fx::points::stepped::sim::{feed_beats, feed_place, feed_shape};
     let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 6");
     feed_beats(comp, &mut h);
-    let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
+    crate::feed_json::feed_json(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {
         h.update(&c.to_le_bytes());
@@ -918,11 +918,11 @@ pub fn definition(
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
     {
-        let _ = serde_json::to_writer(&mut h, p);
+        crate::feed_json::feed_json(&mut h, p);
     }
-    let _ = serde_json::to_writer(&mut h, &layer.start_offset);
+    crate::feed_json::feed_json(&mut h, &layer.start_offset);
     // A wire into any of its rows, and what feeds it.
-    let _ = serde_json::to_writer(&mut h, &layer.graph);
+    crate::feed_json::feed_json(&mut h, &layer.graph);
     feed_shape(doc, layer, &mut h);
     let mut hits = solid_layers(comp, inst, layer.id).peekable();
     let trails = matches!(inst.param("trail"), Some(EffectValue::Bool(true)));

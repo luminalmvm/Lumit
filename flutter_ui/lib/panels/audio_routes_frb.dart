@@ -102,6 +102,7 @@ List<BridgeLayerEntry> audioMenuTargets(BridgeLayerEntry clicked,
 /// Whether a volume or a pan stands off zero at [frame]. A keyed one resets at
 /// the playhead, so one already at zero there has nothing to reset.
 bool levelMoved(BridgeScalar scalar, CompositionReference comp, int frame) =>
+    scalar is BridgeScalar_Expression ||
     (scalar is BridgeScalar_Static
         ? scalar.field0
         : sampledScalar(scalar, timeOfFrame(comp, frame))) !=

@@ -417,7 +417,7 @@ class _MixerStripState extends State<MixerStrip> {
   double _sampled(BridgeScalar scalar, int frame) =>
       scalar is BridgeScalar_Static
           ? scalar.field0
-          : sampledScalar(scalar, timeOfFrame(_comp, frame));
+          : sampledScalar(scalar, timeOfFrame(_comp, frame), on: _entry.layer);
 
   StripPosition? get _placed =>
       widget.feed.positions.value[_entry.layer.internallayerId.toString()];

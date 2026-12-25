@@ -422,6 +422,30 @@ impl Repeater {
 }
 
 impl Trim {
+    pub fn either_way(start: Property, end: Property, offset: Property) -> Self {
+        let times = |p: &Property| match &p.animation {
+            crate::anim::Animation::Keyframed(keys) => {
+                keys.iter().map(|k| k.time.to_f64()).collect()
+            }
+            _ => vec![0.0],
+        };
+        let backwards = times(&start)
+            .into_iter()
+            .chain(times(&end))
+            .all(|t| start.value_at(t) >= end.value_at(t));
+        let (start, end) = if backwards {
+            (end, start)
+        } else {
+            (start, end)
+        };
+        Self {
+            start,
+            end,
+            offset,
+            extra: serde_json::Map::new(),
+        }
+    }
+
     /// True when the trim at `t` would change the art. An untrimmed shape is
     /// rasterised from its **bezier** rather than from a polyline of it, so
     /// the identity case draws the pixels it always drew.

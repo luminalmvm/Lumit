@@ -2483,7 +2483,7 @@ fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeErro
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
-fn shown_moment(
+pub(crate) fn shown_moment(
     comp: &lumit_core::model::Composition,
     layer: Uuid,
     frame: i64,
@@ -5428,6 +5428,7 @@ impl LayerReference {
     pub fn set_matte(&self, matte: Option<BridgeMatte>) -> Result<(), BridgeError> {
         use lumit_core::model::{LayerInputSource, MatteChannel, MatteRef};
         let (comp, layer) = (self.comp_id, self.layer_id);
+        let was = self.item()?.matte;
         self.commit(lumit_core::ops::Op::SetLayerMatte {
             comp,
             layer,
@@ -5439,7 +5440,9 @@ impl LayerReference {
                     MatteChannel::Alpha
                 },
                 inverted: m.inverted,
-                source: LayerInputSource::default(),
+                source: was
+                    .filter(|w| w.layer == m.layer)
+                    .map_or(LayerInputSource::default(), |w| w.source),
             }),
         })
     }

@@ -194,6 +194,7 @@ fn settings_of(src: &Source<'_>, lt: f64) -> Option<Settings> {
     s.edge_box[1] -= h / ppm;
     s.edge_box[2] += w / ppm;
     s.solids = u32::from(super::colliders::has_solids(src));
+    super::view::follow(src, lt, [w, h], ppm, &mut s);
     Some(s)
 }
 

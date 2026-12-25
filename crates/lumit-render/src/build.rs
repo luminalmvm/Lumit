@@ -20,9 +20,9 @@
 
 use crate::decode::CompLayerPixels;
 use crate::draw::{
-    CompLayerDraw, DofInputDraw, DrawSource, GraphDraw, GraphStep, LayerInputDraw, MatteDraw,
-    TemporalBelow,
+    CompLayerDraw, DofInputDraw, DrawSource, LayerInputDraw, MatteDraw, TemporalBelow,
 };
+use crate::graph_draw::{GraphDraw, GraphStep};
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
@@ -42,10 +42,14 @@ mod accumulation;
 mod art;
 mod clone_deformer;
 mod group_fx;
-use group_fx::{resolve_layer_fx, GroupFx};
+use group_fx::{resolve_fx, resolve_layer_fx, GroupFx};
 pub(crate) mod fx_key;
+mod graph_host;
 mod graph_lower;
 mod graph_steps;
+mod graph_time;
+use graph_host::{graph_comp_draw, GraphLower, Landed, MAX_REPEAT_STEPS, MAX_TIMED_STEPS};
+use graph_time::{Loop, Scope};
 pub(crate) mod kept_raster;
 mod lens_files;
 mod parent_math;
@@ -54,7 +58,7 @@ pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
-mod room;
+pub(crate) mod room;
 mod samples;
 pub(crate) mod shading;
 mod text_raster;
@@ -688,6 +692,8 @@ fn comp_walk(
     let inner = Walk {
         video: None,
         values: &[],
+        quiet: &[],
+        held: false,
         seen_through: Some(seen),
         chain: None,
         through: None,
@@ -1007,7 +1013,7 @@ fn comp_walk(
         // through its mesh. The mesh is built over the same solo picture at the
         // block's reference time, which is the alpha the pins were placed on.
         if let Some(block) = &layer.puppet {
-            puppet_warp::warp_puppet(&mut pixels, layer, block, lt, &solo_at);
+            puppet_warp::warp_puppet(&mut pixels, layer, block, (lt, true), &solo_at);
         } else if let Some((density, expansion)) = crate::puppet::previewing(layer.id) {
             // A puppet tool is armed on a layer nobody has pinned yet: the mesh
             // the first click has to land inside does not exist until this
@@ -1053,6 +1059,11 @@ fn comp_walk(
         magnified: with.magnified,
         host: None,
         fps: None,
+        at: lumit_core::comp_graph::time::At::new(t_comp, frame_t).sampled(with.sampled),
+        raw: frame_pixels,
+        boxes: &[],
+        clock: lumit_core::comp_graph::time::Clock::of(comp),
+        heard: (comp, 0.0),
     };
 
     // The values a Precomp layer of a node graph hands the graph's Inputs
@@ -1062,16 +1073,23 @@ fn comp_walk(
     let graph_values = |src: &lumit_core::model::Layer,
                         graph: &lumit_core::comp_graph::CompGraph,
                         lt: f64|
-     -> Vec<(String, lumit_core::model::EffectValue)> {
+     -> walk::Handed {
         let Some(inst) = src.graph_inputs.as_ref() else {
-            return Vec::new();
+            return walk::Handed::default();
         };
         // Resolved only where the layer has wires at all: a resolve builds a
         // points projection, and the overwhelming case has nothing to
         // substitute.
         let drivers =
             (!src.graph.edges.is_empty()).then(|| drivers_for(src, lt, context_of(src.id)));
-        lumit_core::fx::effects::node_graph::overrides_of(inst, graph, drivers.as_ref())
+        walk::Handed::of(
+            doc,
+            (comp, src),
+            inst,
+            graph,
+            (t_comp, lt),
+            drivers.as_ref(),
+        )
     };
 
     let driven_inputs = |src: &lumit_core::model::Layer| -> bool {
@@ -1118,8 +1136,8 @@ fn comp_walk(
             let draws = comp_walk(
                 doc,
                 &within,
-                t_comp,
-                frame_t,
+                clocks.comp_time(src.id, t_comp),
+                clocks.comp_time(src.id, frame_t),
                 pixels_by_layer,
                 &mut visited_path.clone(),
                 keys,
@@ -1178,7 +1196,7 @@ fn comp_walk(
                 .graph
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
-                .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
+                .map_or_else(walk::Handed::default, |graph| graph_values(src, graph, slt));
             let named = rebuild_keys.filter(|_| {
                 !elsewhen
                     || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, (0, false))
@@ -1193,7 +1211,8 @@ fn comp_walk(
                 rebuild_keys,
                 false,
                 Walk {
-                    values: &values,
+                    values: &values.values,
+                    quiet: &values.quiet,
                     ..inner
                 },
                 None,
@@ -1463,21 +1482,13 @@ fn comp_walk(
                         .map_or([0, 0], |(texels, _)| texels);
                     let scale = room.map_or(1.0, |(_, scale)| scale.max(1e-6));
                     let inset = [grow[0] as f32 / scale, grow[1] as f32 / scale];
-                    let moved = |p: lumit_core::fx::points::Projection| {
-                        let [mut x, mut y, w] = p.m;
-                        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                            *x += inset[0] * w;
-                            *y += inset[1] * w;
-                        }
-                        lumit_core::fx::points::Projection { m: [x, y, w] }
-                    };
                     let projection = if grow == [0, 0] {
                         projection
                     } else {
                         for stream in &mut wired.streams {
-                            stream.projection = moved(stream.projection);
+                            stream.projection = stream.projection.moved_by(inset);
                         }
-                        Some(moved(projection.unwrap_or_default()))
+                        Some(projection.unwrap_or_default().moved_by(inset))
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
@@ -1548,9 +1559,7 @@ fn comp_walk(
                     // **A Particulate with Trails on** draws every frame from the
                     // in point on the card, each from the driver walk at its own
                     // time, so there is nothing to scan here.
-                    if let Some(layer) =
-                        owner.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
-                    {
+                    if lumit_core::fx::points::stepped::carried(comp, e) {
                         return lumit_core::fx::points::schedule::PointsSchedule {
                             schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
@@ -1564,14 +1573,23 @@ fn comp_walk(
                             label,
                             grow,
                             stepped: None,
-                            trails: Some(crate::trails::carriage(
-                                &context.document,
-                                comp,
-                                layer,
-                                e,
-                                clone_number,
-                                inset,
-                            )),
+                            trails: match owner {
+                                Some(layer) => Some(crate::trails::carriage(
+                                    &context.document,
+                                    comp,
+                                    layer,
+                                    e,
+                                    clone_number,
+                                    inset,
+                                )),
+                                None => crate::sim::stand_in::carriage(
+                                    doc,
+                                    comp,
+                                    (effects, &Default::default()),
+                                    e,
+                                    clone_number,
+                                ),
+                            },
                             clone_shapes: None,
                             boolean_shape: None,
                         };
@@ -1879,6 +1897,7 @@ fn comp_walk(
          effects: &[lumit_core::model::EffectInstance],
          lt: f64,
          frame_lt: f64,
+         asks: Option<Uuid>,
          feed: &dyn Fn(&lumit_core::model::EffectInstance, &str) -> Option<DofInputDraw>|
          -> Vec<GraphDraw> {
             use lumit_core::model::EffectNamespace;
@@ -1917,68 +1936,20 @@ fn comp_walk(
             // have been read, exactly as it is on any other effect. A group
             // header carries no graph, so nothing substitutes there.
             let drivers = owner.map(|l| drivers_for(l, lt, context_of(l.id)));
-            instances
-                .into_iter()
-                .map(|e| {
-                    let mut path = visited_path.clone();
-                    let inner = lumit_core::fx::effects::node_graph::comp_of(e)
-                        .filter(|id| !path.contains(id))
-                        .and_then(|id| doc.comp(id))
-                        .and_then(|c| c.graph.as_ref().map(|g| (c, g)));
-                    let Some((inner_comp, inner_graph)) = inner else {
-                        // A dangling, cyclic or layer-comp reference: the
-                        // passthrough, and no plan to walk.
-                        return GraphDraw {
-                            width: comp.width,
-                            height: comp.height,
-                            room: doc.graph_room.frames(),
-                            steps: Vec::new(),
-                            output: None,
-                        };
-                    };
-                    let mut plan = GraphDraw {
-                        width: inner_comp.width,
-                        height: inner_comp.height,
-                        room: doc.graph_room.frames(),
-                        steps: Vec::new(),
-                        output: None,
-                    };
-                    // The first picture Input is the layer's own picture; every
-                    // further one is a layer row of this instance, which the
-                    // schema never sees because those rows are derived (§1.5).
-                    let mut feeds = vec![GraphFeed::Provided];
-                    for picture in inner_graph
-                        .inputs()
-                        .filter(|i| i.kind == lumit_core::comp_graph::InputKind::Picture)
-                        .skip(1)
-                    {
-                        feeds.push(GraphFeed::Picture(Box::new(
-                            feed(e, &picture.id)
-                                .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer),
-                        )));
-                    }
-                    let overrides = lumit_core::fx::effects::node_graph::overrides_of(
-                        e,
-                        inner_graph,
-                        drivers.as_ref(),
-                    );
-                    path.push(inner_comp.id);
-                    plan.output = lower.lower(
-                        inner_comp,
-                        inner_graph,
-                        lumit_core::comp_graph::GraphView {
-                            values: &overrides,
-                            // Applied as an effect: every picture Input is fed
-                            // from the host, so no preview item stands in.
-                            pictures_fed: true,
-                        },
-                        &mut feeds,
-                        &mut path,
-                        &mut plan,
-                    );
-                    plan
-                })
-                .collect()
+            let applied = graph_host::Applied {
+                held: with.held,
+                drivers: drivers.as_ref(),
+                owner,
+                asks,
+                wrapped: on_comp.get().is_some(),
+                by,
+                comp,
+                t: (t_comp, filed_t),
+                path: &visited_path,
+                keys: rebuild_keys,
+            };
+            let graphs = instances.into_iter();
+            graphs.map(|e| applied.draw(&lower, e, feed)).collect()
         };
 
     // **Where a map sits**, for an effect with a Map placement row beside the
@@ -2081,6 +2052,7 @@ fn comp_walk(
                 &src.effects,
                 slt,
                 frame_slt,
+                None,
                 &layer_slot_plain,
             );
         }
@@ -2131,27 +2103,20 @@ fn comp_walk(
         };
         input.place = place;
         if src.switches.fx {
-            let shape = lumit_core::model::Layer {
-                effects: src
-                    .effects
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, e)| last.map_or(!is_backdrop(e), |n| *i < n))
-                    .map(|(_, e)| e.clone())
-                    .collect(),
-                styles: if upto.is_some() {
-                    Vec::new()
-                } else {
-                    src.styles.clone()
-                },
-                ..src.clone()
+            let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
+                Some(n) => (src.effects[..n.min(src.effects.len())].into(), &[]),
+                None if src.effects.iter().any(is_backdrop) => {
+                    let plain = src.effects.iter().filter(|e| !is_backdrop(e));
+                    (plain.cloned().collect::<Vec<_>>().into(), &src.styles)
+                }
+                None => (src.effects[..].into(), &src.styles),
             };
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = input.tex_w as f32 / input.natural[0].max(1.0);
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
-            let drivers = drivers_for(&shape, slt, context.clone());
-            input.fx = resolve_layer_fx(
-                &shape,
+            let drivers = drivers_for(src, slt, context.clone());
+            input.fx = resolve_fx(
+                (&run, styles),
                 &drivers,
                 slt,
                 slt,
@@ -2163,30 +2128,27 @@ fn comp_walk(
             )
             .1;
             let src_frame = analysed_frame(doc, src, slt, pixels_by_layer.get(&src.id).copied());
-            input.colour_tables = colour_tables(&shape.effects, slt);
-            input.flare_lens_files = flare_lens_files(&shape.effects, slt, comp, t_comp);
-            input.roto_mattes = roto_mattes_for(&shape.effects, src_frame);
-            input.planes = planes_for(
-                &shape.effects,
-                src_frame,
-                plane_blend(pixels_by_layer, src.id),
-            );
+            input.colour_tables = colour_tables(&run, slt);
+            input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
+            input.roto_mattes = roto_mattes_for(&run, src_frame);
+            input.planes = planes_for(&run, src_frame, plane_blend(pixels_by_layer, src.id));
             // Its birth schedules, so a Particulate above a Time loop or a
             // Timewarp draws its particles at the other moment too.
-            input.points_schedules =
-                points_schedules_for(Some(src), &shape.effects, slt, slt, None);
+            input.points_schedules = points_schedules_for(Some(src), &run, slt, slt, None);
         }
         Some(input)
     };
-    let graph_fx_for =
-        |owners: (
-            Option<&lumit_core::model::Layer>,
-            Option<&lumit_core::model::Layer>,
-        ),
-         effects: &[lumit_core::model::EffectInstance],
-         lt: f64,
-         frame_lt: f64|
-         -> Vec<GraphDraw> { graph_fx_with(owners, effects, lt, frame_lt, &layer_slot) };
+    let graph_fx_for = |owners: (
+        Option<&lumit_core::model::Layer>,
+        Option<&lumit_core::model::Layer>,
+    ),
+                        effects: &[lumit_core::model::EffectInstance],
+                        lt: f64,
+                        frame_lt: f64|
+     -> Vec<GraphDraw> {
+        let asks = owners.1.map(|l| l.id).filter(|_| !gating.get());
+        graph_fx_with(owners, effects, lt, frame_lt, asks, &layer_slot)
+    };
 
     let clone_pictures = |owner: uuid::Uuid,
                           e: &lumit_core::model::EffectInstance,
@@ -2584,6 +2546,7 @@ fn comp_walk(
             graph,
             lumit_core::comp_graph::GraphView {
                 values: with.values,
+                quiet: with.quiet,
                 pictures_fed: false,
             },
             &visited_path,
@@ -2687,6 +2650,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below: None,
             flow_below: Vec::new(),
+            before: None,
             in_scene: None,
         });
     };
@@ -2770,7 +2734,8 @@ fn comp_walk(
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
         let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
-        let spliced_reads = follow::Spliced::of(comp, &clocks, layer, (t_comp, filed_t), spliced);
+        let spliced_reads =
+            follow::Spliced::of(doc, comp, &clocks, layer, (t_comp, filed_t), spliced);
         let shown_lt = spliced_reads.held.unwrap_or(lt);
         let tr = &layer.transform;
         // The neighbour pictures a flow-consuming effect on this layer measures
@@ -2938,7 +2903,7 @@ fn comp_walk(
         // reads; the effect and every effect after it run on it, in comp
         // space (`follow`).
         if !adjusts && !with.rebuild && !spliced && comp.graph.is_none() {
-            if let Some(split) = follow::split(layer) {
+            if let Some(split) = follow::split(doc, layer) {
                 if let Some(d) = follow::wrap(
                     follow::Frame {
                         doc,
@@ -3164,7 +3129,7 @@ fn comp_walk(
                                 .filter(|_| !with.rebuild)
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
-                                    let lt = clocks.local_time(layer, at);
+                                    let lt = clocks.local_step(layer, t_comp, o, dt);
                                     match picture(clip, (lt, at), None, Some((false, None)))? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
@@ -3183,7 +3148,7 @@ fn comp_walk(
                 }
                 let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
                 let at = |o: i32| spliced_reads.at(o, t_comp, dt);
-                let lt_at = |o: i32| clocks.local_time(layer, at(o));
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
@@ -3214,7 +3179,8 @@ fn comp_walk(
                     .filter(|_| !with.rebuild)
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
-                        let (draws, camera) = seen_then(at, f64::from(o), (false, None))?;
+                        let filed = clocks.filed_at(layer.id, t_comp, o);
+                        let (draws, camera) = seen_then(at, filed, (false, None))?;
                         Some((o, draws, camera, measure))
                     })
                     .collect();
@@ -3269,10 +3235,8 @@ fn comp_walk(
                     (st, frame_st) = (a, a);
                 }
                 let fps = comp.frame_rate.fps();
-                if let Some((a, _, _)) = with
-                    .sampled
-                    .then(|| lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps))
-                    .flatten()
+                if let Some((a, _, _)) =
+                    lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps)
                 {
                     frame_st = a;
                 }
@@ -3328,7 +3292,9 @@ fn comp_walk(
                     .graph
                     .as_ref()
                     .filter(|_| layer.graph_inputs.is_some())
-                    .map_or_else(Vec::new, |graph| graph_values(layer, graph, st));
+                    .map_or_else(walk::Handed::default, |graph| {
+                        graph_values(layer, graph, st)
+                    });
                 // In a rebuild the frame keeps its name when it is the picture
                 // its own frame would show, so the frame after this one finds
                 // it made already.
@@ -3369,7 +3335,8 @@ fn comp_walk(
                         rebuild_keys,
                         false,
                         Walk {
-                            values: &values,
+                            values: &values.values,
+                            quiet: &values.quiet,
                             magnified: gain,
                             chain: chain.as_deref(),
                             ..inner
@@ -3390,12 +3357,9 @@ fn comp_walk(
                 // the neighbour's own moment (`pixels_at_moment`).
                 // Empty unless one of those effects is live.
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 let nested_at = |offset: i32| {
-                    lumit_core::model::nested_source_time(
-                        layer,
-                        nested,
-                        clocks.local_time(layer, spliced_reads.at(offset, t_comp, dt)),
-                    )
+                    lumit_core::model::nested_source_time(layer, nested, lt_at(offset))
                 };
                 let crosses =
                     |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, nested_at(o));
@@ -3405,8 +3369,7 @@ fn comp_walk(
                     Some(nested_at(o))
                 });
                 let mut nested_then =
-                    |at: f64, nt: f64, sampled: bool, force: Option<MotionBlur>| {
-                        let lt = clocks.local_time(layer, at);
+                    |(lt, at): (f64, f64), nt: f64, sampled: bool, force: Option<MotionBlur>| {
                         let placed = lumit_core::template::placed::for_layer(
                             project, comp, layer, lt, at, None,
                         );
@@ -3424,7 +3387,9 @@ fn comp_walk(
                             .graph
                             .as_ref()
                             .filter(|_| layer.graph_inputs.is_some())
-                            .map_or_else(Vec::new, |graph| graph_values(layer, graph, nt));
+                            .map_or_else(walk::Handed::default, |graph| {
+                                graph_values(layer, graph, nt)
+                            });
                         let mut then = comp_walk(
                             doc,
                             nested,
@@ -3437,7 +3402,8 @@ fn comp_walk(
                             Walk {
                                 rebuild: true,
                                 sampled: sampled || with.sampled,
-                                values: &values,
+                                values: &values.values,
+                                quiet: &values.quiet,
                                 magnified: gain,
                                 ..inner
                             },
@@ -3450,7 +3416,7 @@ fn comp_walk(
                     .into_iter()
                     .filter(|_| !with.rebuild)
                     .map(|(offset, measure)| {
-                        let at = spliced_reads.at(offset, t_comp, dt);
+                        let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
                         (offset, then, camera, measure)
                     })
@@ -3464,7 +3430,7 @@ fn comp_walk(
                                 repeats::name(keys, (project, comp), layer, *nested_id, (at, nt))
                             };
                             accumulation::precomp(shutter, (t_comp, st), name, |at, nt, force| {
-                                nested_then(at, nt, true, force)
+                                nested_then((clocks.local_time(layer, at), at), nt, true, force)
                             })
                         })
                         .map(|mut ab| {
@@ -3480,7 +3446,7 @@ fn comp_walk(
                         .graph
                         .as_ref()
                         .filter(|_| layer.graph_inputs.is_some())
-                        .map_or_else(Vec::new, |graph| graph_values(layer, graph, b));
+                        .map_or_else(walk::Handed::default, |graph| graph_values(layer, graph, b));
                     let mut draws = comp_walk(
                         doc,
                         nested,
@@ -3492,7 +3458,8 @@ fn comp_walk(
                         false,
                         Walk {
                             rebuild: true,
-                            values: &values,
+                            values: &values.values,
+                            quiet: &values.quiet,
                             magnified: gain,
                             ..inner
                         },
@@ -3760,6 +3727,7 @@ fn comp_walk(
                     // below-stack again at each neighbour time. Empty unless
                     // one of those effects is live, which is the whole cost
                     // gate — nothing else on an adjustment layer builds it.
+                    before: None,
                     flow_below: if with.rebuild {
                         Vec::new()
                     } else {
@@ -3898,6 +3866,9 @@ fn comp_walk(
             .filter(|_| comp_clips.is_none())
             .map(|lp| spliced_reads.decoded(lp, t_comp, comp.frame_rate.fps()))
             .unwrap_or_default();
+        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let at = spliced_reads.local(&clocks, layer, -1, (t_comp, dt));
+        let before = art::before(layer, &neighbours, at, &source, natural, &solo_at);
         // The dense motion fields, one per offset a flow-consuming effect
         // asked for, shared from the same decode job.
         let flow_fields = pixels_by_layer
@@ -4039,6 +4010,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below,
             flow_below,
+            before,
             in_scene: crate::realise::scene::carried(
                 doc,
                 comp,
@@ -4156,108 +4128,6 @@ pub(crate) fn colour_tables(
         .collect()
 }
 
-/// What one **picture Input** of a node graph reads (docs/impl/
-/// node-graph-comp.md §1.5), in Input order. An Input with no entry reads
-/// transparent, which is the comp viewed on its own.
-enum GraphFeed {
-    /// The first picture Input when the graph is applied as an effect: the
-    /// layer's own picture at that point in the stack, which only `run_ops`
-    /// holds.
-    Provided,
-    /// A further picture Input of that effect: one of the host comp's layers,
-    /// rendered alone on the carriage a depth pass travels. Boxed, since a
-    /// layer picture is far larger than the other two.
-    Picture(Box<LayerInputDraw>),
-    /// A step of the plan being built. A nested graph reads the outer box's
-    /// sockets, so its Input boxes are aliases of steps that are already there
-    /// and no second plan is made.
-    Step(Option<usize>),
-}
-
-/// A node graph composition's whole draw list: one draw at identity placement
-/// (docs/impl/node-graph-comp.md §2.3), lowered under `view`.
-///
-/// **Every road that reaches a comp with a graph comes through here** - the
-/// comp viewed on its own, a Precomp layer of it, a matte or layer-input
-/// reference, and a Read box - so what a placed graph's own Input values are
-/// worth cannot depend on which road asked (§5.3).
-///
-/// `visited` is the ancestor chain of comps with this one already on it, so a
-/// graph that reads its own comp stops at the cycle instead of recursing for
-/// ever.
-///
-/// The Audio level driver's tap is made for **this** comp, since a driver
-/// inside the graph hears the mix of the composition it sits in.
-fn graph_comp_draw(
-    lower: &GraphLower<'_>,
-    comp: &lumit_core::model::Composition,
-    graph: &lumit_core::comp_graph::CompGraph,
-    view: lumit_core::comp_graph::GraphView<'_>,
-    visited: &[Uuid],
-) -> CompLayerDraw {
-    let audio = crate::audio_tap::DocumentAudio::new(lower.doc, comp, lower.t);
-    let lower = GraphLower {
-        audio: &audio,
-        host: None,
-        fps: None,
-        ..*lower
-    };
-    let mut plan = GraphDraw {
-        width: comp.width,
-        height: comp.height,
-        room: lower.doc.graph_room.frames(),
-        steps: Vec::new(),
-        output: None,
-    };
-    let mut path = visited.to_vec();
-    plan.output = lower.lower(comp, graph, view, &mut [], &mut path, &mut plan);
-    let (w, h) = (comp.width as f32, comp.height as f32);
-    CompLayerDraw {
-        layer: comp.id,
-        source: DrawSource::Graph(Box::new(plan)),
-        natural_size: (w, h),
-        position: (w * 0.5, h * 0.5),
-        anchor: (w * 0.5, h * 0.5),
-        scale: (100.0, 100.0),
-        rotation_deg: 0.0,
-        opacity: 100.0,
-        z: 0.0,
-        rotation_x_deg: 0.0,
-        rotation_y_deg: 0.0,
-        three_d: false,
-        ends_run: false,
-        matte: None,
-        display_blend: false,
-        blend: lumit_gpu::composite::Blend::Normal,
-        mask_cov: None,
-        pre: None,
-        fx: Default::default(),
-        fx_ids: Vec::new(),
-        neighbours: Vec::new(),
-        flow_fields: Vec::new(),
-        colour_tables: Vec::new(),
-        dof_inputs: Vec::new(),
-        mattes: Vec::new(),
-        mask_paths: Vec::new(),
-        roto_mattes: Vec::new(),
-        planes: Vec::new(),
-        points_schedules: Vec::new(),
-        flare_lens_files: Vec::new(),
-        graph_fx: Vec::new(),
-        // The graph's boxes resolved in its own frame's pixels; the realiser
-        // rescales them to whatever raster it walks at.
-        fx_ref_width: Some(comp.width as f32),
-        fx_input_key: None,
-        mb: Vec::new(),
-        lights: Vec::new(),
-        material: Default::default(),
-        temporal_below: None,
-        accumulation_below: None,
-        flow_below: Vec::new(),
-        in_scene: None,
-    }
-}
-
 /// Which frame of its source `layer` shows at layer time `lt`: the number an
 /// analysis files a matte or a plane under.
 ///
@@ -4331,44 +4201,6 @@ fn plane_of(
     })
 }
 
-const MAX_REPEAT_STEPS: usize = 4096;
-
-/// Where one output socket of a box landed in a graph's plan: the box, the
-/// socket, and the step, `None` where it reads transparent.
-type Landed = (Uuid, std::borrow::Cow<'static, str>, Option<usize>);
-
-/// What the node graph lowering carries, unchanged at every depth: the
-/// project, the comp being walked, the frame, and the fetch the draw builder
-/// already has for one layer's own pixels.
-///
-/// Bundled for `PlanContext`'s reason - the walk recurses through nested
-/// graphs, and a dozen loose parameters at every level is a list to get wrong.
-///
-/// Copied rather than borrowed where the clock changes: a graph applied as an
-/// effect runs on the host layer's time, and everything else it carries is the
-/// same at every depth.
-#[derive(Clone, Copy)]
-struct GraphLower<'a> {
-    doc: &'a Arc<lumit_core::model::Document>,
-    t: f64,
-    frame_t: f64,
-    pixels_by_layer: &'a PixelsByLayer<'a>,
-    keys: Option<&'a dyn crate::cache::NestedKeyer>,
-    /// The Audio level driver's samples, from the walk that already made them,
-    /// so a driver inside a graph hears what a driver on a layer hears.
-    audio: &'a crate::audio_tap::DocumentAudio<'a>,
-    /// One layer's own picture, alone: the draw builder's own `pixels_for`,
-    /// handed in so a Read box fetches by the very road a layer does.
-    pixels_for: &'a dyn Fn(&lumit_core::model::Layer) -> Option<LayerPixels>,
-    /// Which copy of how many the walk is rendered as, for a Clone index box
-    /// in the graph and for every comp the graph reads.
-    clone: (u32, u32),
-    sampled: bool,
-    magnified: f32,
-    host: Option<&'a lumit_core::model::Layer>,
-    fps: Option<f64>,
-}
-
 /// One Read box's draw: the synthetic layer's placement, no effects, and every
 /// carriage empty. What it draws is a picture at default placement, which is
 /// the whole of what a Read box means.
@@ -4426,6 +4258,7 @@ pub(crate) fn read_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }
@@ -4530,9 +4363,9 @@ fn below_draws_cloned(
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
-    // markers and camera, the layers beneath the adjustment, and the cameras,
-    // lights and nulls above it, which draw nothing but say how the rest is seen
-    // and lit. `frame_t` is the true playhead, so an effect
+    // markers and camera, the layers beneath the adjustment, and those above it
+    // hidden, so a parent, a matte or a Layer row still finds its layer.
+    // `frame_t` is the true playhead, so an effect
     // in the below-stack flagged sample_temporally == false holds at the frame
     // time instead of the sample time `tau` (docs/impl/temporal-rerender.md §5).
     let mut below_comp = comp.clone();
@@ -4579,18 +4412,16 @@ fn seeing_above(
     below: &[lumit_core::model::Layer],
 ) -> Vec<lumit_core::model::Layer> {
     use lumit_core::model::LayerKind;
-    let seeing = |l: &&lumit_core::model::Layer| {
-        matches!(
+    let under: std::collections::HashSet<_> = below.iter().map(|l| l.id).collect();
+    let above = comp.layers.iter().filter(|l| !under.contains(&l.id));
+    let hidden = above.cloned().map(|mut l| {
+        l.switches.visible &= matches!(
             l.kind,
             LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Null
-        ) && !below.iter().any(|b| b.id == l.id)
-    };
-    comp.layers
-        .iter()
-        .filter(seeing)
-        .chain(below)
-        .cloned()
-        .collect()
+        );
+        l
+    });
+    hidden.chain(below.iter().cloned()).collect()
 }
 
 /// The held below-stack for a temporal adjustment (Posterize Time everything-
@@ -4650,6 +4481,7 @@ pub(crate) mod motion_blur;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;
+pub(crate) mod shared_moments;
 pub(crate) mod walk;
 
 #[cfg(test)]
@@ -4670,7 +4502,7 @@ mod points_projection_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod render_below_at_tests;
+pub(crate) mod render_below_at_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

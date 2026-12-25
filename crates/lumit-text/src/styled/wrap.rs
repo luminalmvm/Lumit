@@ -14,6 +14,7 @@ pub(super) fn lines_of(text: &str) -> Vec<(usize, Vec<char>)> {
                 out.push((start, std::mem::take(&mut current)));
                 start = i + 1;
             }
+            '\t' => current.push(' '),
             _ => current.push(ch),
         }
         previous = ch;

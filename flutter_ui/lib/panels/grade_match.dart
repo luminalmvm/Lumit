@@ -46,6 +46,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
     if (!mounted) return;
     setState(() => _solving = false);
     if (rows == null || rows.isEmpty) {
+      app.postNotice(l10n.gradeNothingToRead);
       _touchCancel();
       return;
     }

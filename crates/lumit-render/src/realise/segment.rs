@@ -24,6 +24,7 @@ impl Realiser<'_> {
         let (haze, layers) = crate::haze::peel(layers);
         let in_space =
             camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
+        let whole = capture.is_some() || haze.is_some() || below.is_some();
         let mut linear_textures: Vec<wgpu::Texture> = Vec::with_capacity(layers.len());
         // A layer's picture before the camera blurred it, for the depth pass,
         // where a small solid far off focus would otherwise fade out of it.
@@ -158,6 +159,7 @@ impl Realiser<'_> {
                     grow,
                     (width, height),
                     claimed.as_ref(),
+                    whole || !l.mb.is_empty(),
                 );
                 if scene_depth.is_some() || below.is_some() {
                     sharp.resize(linear_textures.len() + 1, None);
@@ -218,6 +220,7 @@ impl Realiser<'_> {
                             *grow,
                             size,
                             depth.as_ref(),
+                            whole || !l.mb.is_empty(),
                         );
                         self.layer_done(l, started, fx_ms);
                         lit
@@ -277,9 +280,8 @@ impl Realiser<'_> {
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .map(|l| {
-                l.matte
-                    .as_ref()
-                    .map(|m| self.matte_texture(width, height, cam_mat, m, region))
+                let matte = l.matte.as_ref().filter(|_| l.opacity > 0.0);
+                matte.map(|m| self.matte_texture(width, height, cam_mat, m, region))
             })
             .collect();
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> = linear_textures

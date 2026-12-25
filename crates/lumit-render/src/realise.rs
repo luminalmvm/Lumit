@@ -14,9 +14,8 @@
 //! Because every caller drives this one walk, a comp looks the same in the
 //! viewport, in Flutter, and in the exported file.
 
-use crate::draw::{
-    AccumulationBelow, CompLayerDraw, DrawSource, GraphDraw, GraphStep, LayerInputDraw,
-};
+use crate::draw::{AccumulationBelow, CompLayerDraw, DrawSource, LayerInputDraw};
+use crate::graph_draw::{GraphDraw, GraphStep};
 use grow::{grow_offset, grow_size};
 use order::{draw_order, gas_under, runs_of};
 use shadows::{casts_shadows, shadow_only};
@@ -295,6 +294,7 @@ impl Realiser<'_> {
             .filter(|(d, _)| d.background)
             .and_then(|(d, e)| self.environment_background(e, d, camera, (width, height)));
         let environment = lit_by.as_ref().map(|(_, e)| e);
+        let on_ground = acc.is_none();
         let mut start = 0usize;
         // The depth of the layers below, made only when an adjustment layer's
         // effect reads it, as metres per unit of the camera's view.
@@ -473,7 +473,9 @@ impl Realiser<'_> {
                 )
             };
             let everywhere = mattes::adjusts_everything(l, (width, height));
-            let adjusted = if everywhere && background == [0.0; 4] {
+            let covered = background == [0.0; 4]
+                || (on_ground && mattes::stays_solid(l, &layers[..i], background));
+            let adjusted = if everywhere && covered {
                 processed
             } else {
                 let coverage = if everywhere {

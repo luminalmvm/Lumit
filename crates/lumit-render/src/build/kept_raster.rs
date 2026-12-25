@@ -64,6 +64,14 @@ static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new
 
 const HELD_NAMES: usize = 4096;
 
+static LARGE: std::sync::Mutex<Option<Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn let_go_of_large() {
+    if let Ok(mut large) = LARGE.lock() {
+        *large = None;
+    }
+}
+
 fn find<T, R>(index: &Index<T>, name: u128, read: impl FnOnce(&T) -> Option<R>) -> Option<R> {
     index.lock().ok()?.as_ref()?.get(&name).and_then(read)
 }
@@ -96,6 +104,11 @@ pub(super) fn lent(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u
 fn made(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
     let made = make();
     remember(name, &made);
+    if made.len() > RASTER_BYTES && made.len() as u64 <= PLANNED_BYTES {
+        if let Ok(mut large) = LARGE.lock() {
+            *large = Some(Arc::clone(&made));
+        }
+    }
     made
 }
 
@@ -338,6 +351,7 @@ pub(crate) fn shape_art<'c>(
         None => lumit_core::shape::contents_with_origin(contents, lt, context),
     };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
+    let (left, top) = (x0, y0);
     let shift = stored.map_or((0.0, 0.0), |(x, y)| ((x - x0) as f32, (y - y0) as f32));
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
@@ -354,7 +368,11 @@ pub(crate) fn shape_art<'c>(
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let reach = super::region::reach((comp, layer), lt, context, seen);
     let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
-    let k = super::region::whole_scale(sight.shown, size);
+    let k = super::region::whole_scale(sight.shown, size).min(
+        reach
+            .as_ref()
+            .map_or(f64::INFINITY, |reach| reach.sharpest_scale()),
+    );
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
             let [u0, v0, u1, v1] = r.part;
@@ -378,7 +396,9 @@ pub(crate) fn shape_art<'c>(
     let part = reach.as_ref().and_then(|reach| {
         let drawn = lumit_core::shape::drawn_bounds(&contents, lt);
         let drawn = drawn.map(|(x0, y0, x1, y1)| [x0, y0, x1, y1]);
-        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, reach)
+        let seen = sight.seen(reach);
+        let seen = seen.map(|[u0, v0, u1, v1]| [left + u0, top + v0, left + u1, top + v1]);
+        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, seen, reach)
     });
     let corner = region.map_or([0, 0], |r| r.corner);
     let ((x0, y0, x1, y1), (w, h), natural, origin, corner) = match part {
@@ -618,6 +638,32 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn a_picture_too_large_for_the_shelf_is_drawn_once_a_frame() {
+        let makes = std::cell::Cell::new(0);
+        let ask = |name| {
+            kept(name, || {
+                makes.set(makes.get() + 1);
+                Arc::new(vec![0; RASTER_BYTES + 1])
+            });
+        };
+        let once = (0..20).any(|turn| {
+            makes.set(0);
+            ask(u128::MAX - turn);
+            ask(u128::MAX - turn);
+            makes.get() == 1
+        });
+        assert!(
+            once,
+            "another test's frame may end between two asks, not every time"
+        );
+        let_go_of_large();
+        makes.set(0);
+        ask(u128::MAX);
+        assert_eq!(makes.get(), 1, "let go of when the frame ends");
+        let_go_of_large();
     }
 
     #[test]

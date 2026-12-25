@@ -502,7 +502,9 @@ class LumitUiState extends ChangeNotifier {
   late final ReviewsState reviews = ReviewsState(account, profiles);
   late final PortfolioState portfolio = PortfolioState(account);
   late final PhoneLine phones = PhoneLine(account, _app, workspace, reviews)
-    ..onLibrary = (() => unawaited(library.syncNow()));
+    ..onLibrary = (() => unawaited(library.syncNow()))
+    ..onInvite = (() => unawaited(friendInvites.check()))
+    ..onLine = ((up) => friendInvites.line = up);
 
   late final FriendInvites friendInvites = FriendInvites(account);
 
@@ -716,7 +718,7 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel);
+    activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
     // Which tab a group fronts is part of the arrangement, and the arrangement
     // persists — `touch` both redraws the dock and writes it down.

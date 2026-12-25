@@ -44,7 +44,15 @@ pub fn points_at(
 /// The points of `p` showing at comp time `t`, placed: `None` outside the
 /// analysed span.
 fn placed(r: &Reader<'_>, p: &Planned, t: f64) -> Option<Vec<ShownPoint>> {
-    let (doc, comp, layer) = (r.doc, r.comp, r.layer);
+    let doc = r.doc;
+    let comp = &*crate::group::retime::stilled(r.comp, t);
+    let layer = comp.layers.iter().find(|l| l.id == r.layer.id)?;
+    let r = &Reader {
+        doc,
+        comp,
+        layer,
+        inst: r.inst,
+    };
     let a = &p.filed.analysis;
     let lt = crate::time::layer_time(t, layer.start_offset.0);
     // The points of the frame the picture shows, as the decode picks it.

@@ -10,10 +10,12 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod alpha_range;
 mod flash;
 mod limits;
 mod point_generators;
 mod round_corners;
+mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
@@ -328,7 +330,9 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
     ];
     let sampled = |layers: &[Layer]| -> Vec<f64> {
-        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = layers.to_vec();
+        let all = posterize_sample_times(&comp, &Default::default(), 0.37);
         all.iter().map(|s| s.time).collect()
     };
     let st = sampled(&layers);
@@ -351,6 +355,32 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 
     let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
+
+    let mut hidden = layer(LayerKind::Adjustment, vec![post.clone()]);
+    hidden.switches.visible = false;
+    let mut over = layer(LayerKind::Adjustment, vec![post.clone()]);
+    over.out_point = secs(1, 4);
+    let mut unwired = layer(LayerKind::Adjustment, vec![post.clone()]);
+    unwired.graph.out_unwired = true;
+    let both = vec![post.clone(), instantiate("accumulation_mb").unwrap()];
+    for off in [hidden, over, unwired, layer(LayerKind::Adjustment, both)] {
+        let st = sampled(&[off, footage(vec![])]);
+        assert!((st[1] - 0.37).abs() < 1e-9);
+    }
+    let mut alone = footage(vec![]);
+    alone.switches.solo = true;
+    let st = sampled(&[layer(LayerKind::Adjustment, vec![post.clone()]), alone]);
+    assert!((st[1] - 0.37).abs() < 1e-9);
+
+    let mut coarse = post.clone();
+    for p in coarse.params.iter_mut().filter(|p| p.id == "rate") {
+        p.value = EffectValue::Float(Property::fixed(5.0));
+    }
+    let mut ending = layer(LayerKind::Adjustment, vec![coarse]);
+    ending.out_point = secs(7, 20);
+    let grid = layer(LayerKind::Adjustment, vec![post]);
+    let st = sampled(&[grid, ending, footage(vec![])]);
+    assert!((st[2] - 0.2).abs() < 1e-9);
 }
 
 #[test]
@@ -358,7 +388,15 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
     let doc = crate::model::Document::new();
-    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(&doc, l, &Default::default(), t);
+    let opened = |l: &[Layer], t: f64| {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = l.to_vec();
+        crate::fx::temporal::shutter::opened(&doc, &comp, &Default::default(), t)
+    };
+    let shutters = |l: &[Layer], t: f64| -> Vec<Vec<f64>> {
+        let offsets = |o: &Vec<_>| o.iter().map(|o: &shutter::Open| o.offset).collect();
+        opened(l, t).iter().map(offsets).collect()
+    };
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -618,51 +656,8 @@ fn dof_near_far_override_and_fall_back_to_the_aperture_master() {
     );
 }
 
-/// The times **one box** asks its input at (node-graph-comp.md §5.2), one
-/// family at a time. `dt` is half a second here, so a frame offset and a
-/// second are never the same number by accident.
 #[test]
-fn input_times_are_the_boxs_own_time_and_the_frames_it_reads() {
-    let dt = 0.5;
-    let times = |match_name: &str| input_times(&instantiate(match_name).unwrap(), 4.0, dt);
-
-    assert_eq!(times("blur"), vec![4.0]);
-
-    let echo = times("echo");
-    assert_eq!(echo[0], 4.0);
-    assert_eq!(echo.len(), 17, "the frame itself and sixteen behind it");
-    assert_eq!(echo[1], 3.5);
-    assert_eq!(echo[16], 4.0 - 16.0 * dt);
-
-    assert_eq!(times("motion_blur"), vec![4.0, 4.5]);
-    assert_eq!(times("datamosh"), vec![4.0, 3.5]);
-
-    // Posterize time holds: the grid time alone, and no second entry, because
-    // what it shows is that frame and not a blend of two.
-    let mut post = instantiate("posterize_time").unwrap();
-    set_float(&mut post, "rate", 2.0);
-    assert_eq!(input_times(&post, 4.3, dt), vec![4.0]);
-
-    let acc = instantiate("accumulation_mb").unwrap();
-    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
-        .expect("the effect resolves")
-        .sample_offsets();
-    let got = input_times(&acc, 4.0, dt);
-    assert_eq!(got.len(), want.len() + 1);
-    assert_eq!(got[0], 4.0);
-    assert_eq!(got[1], 4.0 + want[0] * dt);
-
-    let mut shift = instantiate("time_offset").unwrap();
-    set_float(&mut shift, "offset", -1.25);
-    assert_eq!(input_times(&shift, 4.0, dt), vec![2.75]);
-
-    let mut off = instantiate("echo").unwrap();
-    off.enabled = false;
-    assert_eq!(input_times(&off, 4.0, dt), vec![4.0]);
-}
-
-#[test]
-fn a_node_graph_effects_demands_join_the_layers_window() {
+fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     use crate::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
     use crate::graph::{INPUT_PORT, OUTPUT_PORT};
     use crate::model::{Document, ProjectItem};
@@ -717,16 +712,27 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
     layer.effects = vec![inst];
 
-    let dt = 0.04;
-    let window = layer_temporal_window(&doc, &layer, 1.0, dt);
-    assert_eq!(
-        window,
-        (-16..=0).collect::<Vec<i32>>(),
-        "the graph's Echo reads the layer's own sixteen frames back"
-    );
+    let clocks = crate::group::retime::GroupClocks::new(&comp);
+    let docs = crate::comp_graph::demands::Docs {
+        doc: &doc,
+        shared: None,
+    };
+    let asked = |layer: &Layer| {
+        let now = crate::group::retime::Moment::plain(1.0);
+        crate::comp_graph::demands::host_moments(docs, &comp, &clocks, layer, &now, 1.0)
+    };
+    let mut times: Vec<f64> = asked(&layer).iter().map(|m| m.moment.time).collect();
+    times.sort_by(f64::total_cmp);
+    let dt = 1.0 / comp.frame_rate.fps();
+    let one = [instantiate("echo").unwrap()];
+    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt);
+    let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
+    want.sort_by(f64::total_cmp);
+    assert_eq!(times, want, "one for each echo the Echo in the graph shows");
+    assert!(crate::fx::follow::stack_split(&doc, &layer.effects).is_some());
 
     layer.effects = vec![instantiate("blur").unwrap()];
-    assert_eq!(layer_temporal_window(&doc, &layer, 1.0, dt), vec![0]);
+    assert!(asked(&layer).is_empty());
 }
 
 #[test]
@@ -5216,14 +5222,6 @@ fn depth_of_field_draws_the_true_shape_of_the_aperture() {
                 "{name}: the blur jumps from {pair:?} by {} px",
                 (i + 1) as f32 * 0.05
             );
-        }
-    }
-}
-
-fn set_float(e: &mut EffectInstance, id: &str, v: f64) {
-    for p in &mut e.params {
-        if p.id == id {
-            p.value = EffectValue::Float(Property::fixed(v));
         }
     }
 }

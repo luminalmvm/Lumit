@@ -2,6 +2,7 @@ use super::*;
 
 const UNSENT_SHARE: u64 = 16;
 const UNSENT_FLOOR: u64 = 256 << 20;
+const SENT_AFTER_AN_EFFECT: u64 = 128 << 20;
 
 impl std::ops::Deref for EncoderGuard<'_> {
     type Target = wgpu::CommandEncoder;
@@ -47,7 +48,7 @@ impl Drop for EncoderGuard<'_> {
 }
 
 const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
-    Some(32)
+    Some(20)
 } else {
     None
 };
@@ -68,7 +69,7 @@ impl GpuContext {
         self.return_staging();
         self.return_lent();
         *self.last_submission.borrow_mut() = Some(index.clone());
-        self.keep_within(&self.submitted, index.clone(), pacing::SUBMITS_IN_FLIGHT);
+        self.keep_within(&self.submitted, index.clone(), pacing::submits_in_flight());
         self.submits
             .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
         let noted = std::mem::take(&mut *self.noted.borrow_mut());
@@ -144,12 +145,6 @@ impl GpuContext {
     /// dropped frames sat un-freed until something asked the device a question
     /// for its own reasons.
     ///
-    /// Reported twice from a Mac at tens of gigabytes: the second reading
-    /// caught it in the act — 5 000-odd live buffers and 6 GB held, then 8
-    /// buffers and 2.9 GB moments later, because opening a panel happened to
-    /// poll. Memory that comes back only when the user does something
-    /// unrelated is a leak in every sense that matters.
-    ///
     /// Non-blocking: this drains what has already finished and returns. It is
     /// cheap enough to call on every turn of the worker's loop, which is
     /// exactly what it is for.
@@ -195,10 +190,32 @@ impl GpuContext {
 
     /// An empty queue on a live device means everything noted finished.
     pub(super) fn forget_finished(&self, done: wgpu::MaintainResult) {
+        #[cfg(target_os = "macos")]
+        self.notice_refused_work();
         if done.is_queue_empty() && !self.device_lost() {
             if let Ok(mut noted) = self.in_flight.lock() {
                 noted.clear();
             }
+        }
+    }
+
+    /// Lose the device once Metal has given up on some of its work: wgpu calls
+    /// work finished whether or not it succeeded, and nothing after it runs.
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    fn notice_refused_work(&self) {
+        if self.device_lost() {
+            return;
+        }
+        // SAFETY: the HAL reference stays inside the callback.
+        let why = unsafe {
+            self.device.as_hal::<wgpu::hal::api::Metal, _, _>(|device| {
+                device.and_then(|device| device.refused().get().cloned())
+            })
+        };
+        if let Some(why) = why {
+            crate::diagnose(&format!("lumit-gpu: Metal gave up on some work: {why}"));
+            self.queue.submit([]);
         }
     }
 
@@ -590,6 +607,12 @@ impl GpuContext {
         };
         let index = self.submit([enc.finish()]);
         self.pace(index);
+    }
+
+    #[must_use]
+    pub fn flush_is_due(&self) -> bool {
+        let enough = self.unsent.get() >= SENT_AFTER_AN_EFFECT;
+        self.unified_memory && (enough || cfg!(not(target_os = "macos")))
     }
 
     pub fn flush_if_heavy(&self) {

@@ -182,8 +182,10 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     })
 }
 
+const LARGEST: f64 = 16384.0;
+
 fn dimension(v: Option<&Value>) -> u32 {
-    read::num(v).map_or(512, |n| n.round().clamp(1.0, 16384.0) as u32)
+    read::num(v).map_or(512, |n| n.round().clamp(1.0, LARGEST) as u32)
 }
 
 fn id_text(v: &Value) -> Option<String> {

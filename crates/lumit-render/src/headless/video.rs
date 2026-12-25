@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn plain(effects: &[EffectInstance]) -> bool {
+fn plain(doc: &Document, effects: &[EffectInstance]) -> bool {
     let from_the_picture = |e: &EffectInstance| {
         let known = BUILTIN_DEFS.get(&e.effect.match_name);
         e.effect.namespace == EffectNamespace::Builtin
@@ -27,10 +27,10 @@ fn plain(effects: &[EffectInstance]) -> bool {
                 .any(|p| matches!(p.value, EffectValue::Layer(Some(_))))
     };
     effects.iter().filter(|e| e.enabled).all(from_the_picture)
-        && lumit_core::fx::follow::stack_split(effects).is_none()
+        && lumit_core::fx::follow::stack_split(doc, effects).is_none()
 }
 
-fn supported(layer: &Layer, item: Uuid, t: f64) -> bool {
+fn supported(doc: &Document, layer: &Layer, item: Uuid, t: f64) -> bool {
     let shows = match &layer.kind {
         LayerKind::Footage { item: own } => *own == item,
         LayerKind::Sequence { clips } => {
@@ -41,7 +41,7 @@ fn supported(layer: &Layer, item: Uuid, t: f64) -> bool {
                         && gain == 1.0
                         && clip.inputs.is_none()
                         && clip.grade_versions.is_none()
-                        && plain(&clip.effects)
+                        && plain(doc, &clip.effects)
                 }
                 _ => false,
             }
@@ -60,7 +60,7 @@ fn supported(layer: &Layer, item: Uuid, t: f64) -> bool {
         && crate::puppet::previewing(layer.id).is_none()
         && layer.graph == Default::default()
         && layer.grade_versions.is_none()
-        && plain(&layer.effects)
+        && plain(doc, &layer.effects)
 }
 
 fn builds_below_again(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bool {
@@ -102,6 +102,20 @@ fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {
 }
 
 impl HeadlessRenderer {
+    fn paints(&self, job: &CompJob) -> bool {
+        match (&job.blend, &job.flow) {
+            (None, _) => true,
+            (Some(_), Some(flow)) => {
+                flow.engine == lumit_core::retime::FlowEngineChoice::Dis
+                    && lumit_flow::FlowEngine::takes_video(
+                        job.target_width.unwrap_or(job.natural_w),
+                    )
+                    && self.pool.paints_video(job.item)
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn video_layers(
         &self,
         doc: &Document,
@@ -139,7 +153,7 @@ impl HeadlessRenderer {
             *asked.entry(job.layer).or_default() += 1;
         }
         let held = lumit_core::fx::temporal::posterize_sample_times(
-            &comp.layers,
+            comp,
             &lumit_core::group::retime::GroupClocks::default(),
             t,
         );
@@ -153,8 +167,7 @@ impl HeadlessRenderer {
         let fits = |job: &&CompJob| {
             !job.slate
                 && job.channels.is_none()
-                && job.blend.is_none()
-                && job.flow.is_none()
+                && self.paints(job)
                 && job.temporal.is_empty()
                 && job.flow_neighbours.is_empty()
                 && job.shutter.is_empty()
@@ -167,7 +180,7 @@ impl HeadlessRenderer {
                     .all(|&n| n > 0 && n <= side)
                 && asked.get(&job.layer) == Some(&1)
                 && layers.get(&job.layer).is_some_and(|l| {
-                    supported(l, job.item, t)
+                    supported(doc, l, job.item, t)
                         && crate::colour::footage_colour_space(doc, &l.kind).is_none()
                 })
         };

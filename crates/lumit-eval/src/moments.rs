@@ -24,6 +24,7 @@ pub(crate) fn feed_own_moments(
 ) -> Option<()> {
     feed_clip_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
     feed_shutter(h, (doc, comp), layer, t, quality, stamper, visited)?;
+    super::graph_time_key::feed_host(h, doc, comp, layer, t, quality, stamper, visited)?;
     let clocks = GroupClocks::new(comp);
     let times =
         lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, layer, &Moment::plain(t), t);
@@ -217,7 +218,13 @@ fn feed_between(
         let item = match node {
             GraphNode::Read { item, .. } => Some(item),
             GraphNode::Input { input, .. } => input.preview.as_ref(),
-            _ => None,
+            GraphNode::Fx(inst) => {
+                if let Some((nested, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+                    within(h, doc, nested, t);
+                }
+                None
+            }
+            GraphNode::Output { .. } => None,
         };
         match item.and_then(|item| doc.item(*item)) {
             Some(ProjectItem::Composition(nested)) => within(h, doc, nested, t),
@@ -225,9 +232,22 @@ fn feed_between(
             _ => {}
         }
     }
+    let headers = comp.groups.iter();
+    let headers = headers.filter(|g| lumit_core::group::header_live(g));
+    for inst in headers.flat_map(|g| &g.effects) {
+        if let Some((graph, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+            within(h, doc, graph, t);
+        }
+    }
     let clocks = GroupClocks::new(comp);
     for layer in comp.layers.iter().filter(|l| clocks.in_span(l, t)) {
         let lt = clocks.local_time(layer, t);
+        for inst in layer.effects.iter().filter(|_| layer.switches.fx) {
+            if let Some((graph, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+                let at = lumit_core::fx::temporal::effect_time_on(layer, lt);
+                within(h, doc, graph, at);
+            }
+        }
         match &layer.kind {
             LayerKind::Footage { item } => {
                 let shown = Some((layer, &layer.interpolation, lt));
@@ -330,8 +350,7 @@ fn feed_clip_moments(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = comp.layers.iter().position(|l| l.id == layer.id);
     let clocks = GroupClocks::new(comp);
-    let shutter =
-        lumit_core::fx::temporal::accumulation_shutter_offsets(doc, &comp.layers, &clocks, t);
+    let shutter = lumit_core::fx::temporal::shutter::opened(doc, comp, &clocks, t);
     let plays_comp = clips
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
@@ -343,20 +362,21 @@ fn feed_clip_moments(
     } else {
         Vec::new()
     };
-    let near = |off: f64| (off, t + off * dt);
-    let held = |(off, tau)| (off, lumit_core::fx::temporal::held_in(comp, tau));
-    let neighbours = window.into_iter().filter(|&o| o != 0).map(f64::from);
-    for (off, tau) in at
+    let near = |o: i32| {
+        let (off, lt) = (f64::from(o), clocks.local_step(layer, t, o, dt));
+        (off, t + off * dt, lt)
+    };
+    let neighbours = window.into_iter().filter(|&o| o != 0);
+    for (off, tau, lt) in at
         .and_then(|at| shutter.get(at))
         .into_iter()
         .flatten()
-        .map(|&off| held(near(off)))
+        .map(|open| (open.offset, open.time, open.local))
         .chain(neighbours.map(near))
     {
         h.update(b"clip-moment/");
         feed_f64(h, off);
         crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
-        let lt = clocks.local_time(layer, tau);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
         if plays_comp {
             h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());

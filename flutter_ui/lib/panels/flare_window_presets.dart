@@ -218,7 +218,9 @@ extension _Presets on _FlareWindowState {
   Future<void> _deletePreset(BridgeFlarePreset p) async {
     try {
       await deleteFlare(name: p.name);
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) _redraw(() => _said = l10n.libraryNotDeleted(p.name));
+    }
     if (mounted) _redraw(() => _presets = flarePresets());
   }
 }
