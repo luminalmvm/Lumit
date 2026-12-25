@@ -11,10 +11,10 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import '../state/os_keys.dart';
 import '../state/group_clock.dart';
 import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
-import '../src/rust/api/solid.dart';
 import 'timeline_captions_row_frb.dart';
 import 'dart:math';
 
@@ -2181,7 +2181,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     var tool = _toolOf(ui);
     _toggleOnUp = null;
     final edge = secondary ? null : handle ?? (tool == CutTool.select && hit == null &&
-            !keys.isControlPressed ? _edgeAt(ui, at.dx) : null);
+            !ctrlHeld() ? _edgeAt(ui, at.dx) : null);
     if (secondary || edge != null) {
       final range = ui.activeCutTimeSelection;
       final drag = _regionDrag = RegionDrag(_laneAxis, at.dx, left: edge,
@@ -2200,7 +2200,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // does. The edge is still trimmed from anywhere below the handle.
     final fade = _fadeAt(ui, track, index, at, tool);
     if (fade != null) hit = (clip: fade.clip, grab: fade.grab);
-    final pair = fade == null && tool == CutTool.select && !keys.isControlPressed &&
+    final pair = fade == null && tool == CutTool.select && !ctrlHeld() &&
         !keys.isAltPressed && !keys.isShiftPressed ? _cutAt(track, hit, at.dx) : null;
     if (pair != null) {
       tool = CutTool.roll;
@@ -2230,7 +2230,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final id = hit.clip.id.toString();
       _lastPressed = id;
       setState(() => _selected = _withMates(id));
-      if ((keys.isControlPressed || keys.isMetaPressed) &&
+      if ((ctrlHeld()) &&
           _heard(track, hit.clip)) {
         _plantGain(track, hit.clip, at);
         return;
@@ -2260,13 +2260,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     // Ctrl on an edge with Select or Ripple stretches the clip.
     final vegas = ui.workspace.interface.cutVegasDrags;
-    final stretch = keys.isControlPressed &&
+    final stretch = ctrlHeld() &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive = !stretch && marqueeAdds;
-    final altCopy = !vegas && keys.isAltPressed && !keys.isControlPressed &&
+    final altCopy = !vegas && keys.isAltPressed && !ctrlHeld() &&
         tool == CutTool.select && fade == null && hit?.grab == BarGrab.move;
     final isolated = !vegas && keys.isAltPressed && !additive && !altCopy;
     if (pair == null && hit != null && tool != CutTool.razor) {
@@ -2278,7 +2278,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       // it can be dragged.
       _lastPressed = id;
       final these = isolated ? {id} : _withMates(id);
-      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
+      final range = vegas && keys.isShiftPressed && !ctrlHeld()
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
@@ -2288,7 +2288,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         } else if (range != null) {
           _selected = range;
         } else if (additive &&
-            keys.isControlPressed &&
+            ctrlHeld() &&
             _selected.contains(id)) {
           _toggleOnUp = id;
         } else if (additive) {
@@ -2330,9 +2330,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _lastPressed = hit?.clip.id.toString();
     if (track != null) _lastTrack = track.id;
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
-    _duplicating = altCopy || (body && keys.isControlPressed && !keys.isAltPressed);
+    _duplicating = altCopy || (body && ctrlHeld() && !keys.isAltPressed);
     if (body && keys.isAltPressed) {
-      if (keys.isControlPressed) {
+      if (ctrlHeld()) {
         tool = CutTool.slide;
       } else if (vegas) {
         tool = CutTool.slip;
@@ -2395,8 +2395,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final held = _gainHeld;
     if (held == null || !_escape.running) return;
     // Ctrl moves it a tenth as far, as the speed line does.
-    final keys = HardwareKeyboard.instance;
-    final fine = keys.isControlPressed || keys.isMetaPressed;
+    final fine = ctrlHeld();
     final travelled = held.travelled + dy * (fine ? 0.1 : 1);
     final tall = max(3.0, held.height - 4);
     final heard = _heard(held.track, held.clip);
@@ -2592,11 +2591,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final under = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
     final fade = _press == null ? _fadeAt(ui, track, row, at, tool) : null;
     final canPick = _press == null && tool == CutTool.select;
-    final pair = canPick && fade == null && !HardwareKeyboard.instance.isControlPressed &&
+    final pair = canPick && fade == null && !ctrlHeld() &&
         !HardwareKeyboard.instance.isAltPressed &&
         !HardwareKeyboard.instance.isShiftPressed ? _cutAt(track, under, at.dx) : null;
     _overRange.value = canPick && under == null &&
-        !HardwareKeyboard.instance.isControlPressed && _edgeAt(ui, at.dx) != null;
+        !ctrlHeld() && _edgeAt(ui, at.dx) != null;
     _overGain.value = canPick && under != null && under.grab == BarGrab.move &&
         !HardwareKeyboard.instance.isAltPressed &&
         _onGainLine(track!, row!, under.clip, at);

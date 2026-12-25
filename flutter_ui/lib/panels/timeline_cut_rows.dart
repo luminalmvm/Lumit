@@ -901,7 +901,7 @@ class TimelineProperties {
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: n,
         fpsDen: d,
         comp: _ui.selectedComp!)) {

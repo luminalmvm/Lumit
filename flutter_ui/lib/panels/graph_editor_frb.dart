@@ -1654,8 +1654,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       perFrame: perFrame,
       includePlayhead: true,
       wholeFrames: false,
-      enabled: widget.magnet && !HardwareKeyboard.instance.isControlPressed,
+      enabled: widget.magnet && !snapSuspended(controlPressed: ctrlHeld()),
     );
+    if (drag.dxPx.abs() < 0.5) return (frames: 0, caught: null);
     if (caught == null) return (frames: raw, caught: null);
     return (frames: caught.frame - base, caught: caught);
   }
@@ -1673,7 +1674,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               ? -drag.dyPx / height * span
               : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
-      if (widget.magnet && !HardwareKeyboard.instance.isControlPressed && dFrames != 0) {
+      if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld()) && dFrames != 0) {
         moved = moved.roundToDouble();
       }
       return (moved, value + dValue);

@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../src/rust/api/layer.dart' show BridgeClip;
+import '../state/os_keys.dart';
 import '../state/caption_selection.dart';
 import '../state/caption_tracks.dart';
 import '../widgets/controls.dart';
@@ -358,7 +359,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       ],
       widget.snapTargets,
       widget.magnet && !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
       exclude: (s) {
         final id = '$_layerId/cue/${drag.track.cues[item.at].index}';
         final next = drag.next;
