@@ -302,14 +302,16 @@ fn advance(
             work.sweep = (1 << whole.ilog2()).min(PATHS - work.paths);
         }
         let slices = sliced(run.next(), u64::from(work.sweep), deep - work.slice);
-        let size = [
-            CELLS[0].div_ceil(4),
-            CELLS[1].div_ceil(4),
-            slices.div_ceil(4),
-        ];
-        let at = [work.paths, work.sweep, work.slice, slices];
+        let parts = if ctx.unified_memory { 2 } else { 1 };
+        let rows = CELLS[1] / parts;
+        let size = [CELLS[0].div_ceil(4), rows.div_ceil(4), slices.div_ceil(4)];
         run.timed(ctx, u64::from(work.sweep) * u64::from(slices), || {
-            dispatch(ctx, work, &[(&bake.trace, size)], at);
+            for part in 0..parts {
+                let rows = ((part * rows) << 16) | slices;
+                let at = [work.paths, work.sweep, work.slice, rows];
+                dispatch(ctx, work, &[(&bake.trace, size)], at);
+                ctx.flush();
+            }
         });
         work.slice += slices;
         if work.slice >= deep {

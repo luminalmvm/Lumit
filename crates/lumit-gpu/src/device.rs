@@ -444,6 +444,9 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
         | wgpu::Features::FLOAT32_FILTERABLE
         | wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32
         | wgpu::Features::PIPELINE_CACHE;
+    if cfg!(not(target_os = "macos")) {
+        wanted |= wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    }
     if !adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
         .flags

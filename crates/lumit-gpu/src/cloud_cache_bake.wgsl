@@ -270,8 +270,8 @@ fn gas_cache_reach(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(4, 4, 4)
 fn gas_cache_trace(@builtin(global_invocation_id) id0: vec3<u32>) {
   let n = gas_cells();
-  let id = vec3<u32>(id0.x, id0.y, id0.z + gas_cache_run.z);
-  if (any(id >= n) || id0.z >= gas_cache_run.w) { return; }
+  let id = vec3<u32>(id0.x, id0.y + (gas_cache_run.w >> 16u), id0.z + gas_cache_run.z);
+  if (any(id >= n) || id0.z >= (gas_cache_run.w & 0xffffu)) { return; }
   let cell = gas_cell_index(id);
   if (gas_cache_occ[gas_cell_count() + cell] == 0u) { return; }
   let p = gas_cell_centre(id);

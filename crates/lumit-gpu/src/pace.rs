@@ -1,7 +1,9 @@
 use crate::GpuContext;
-use std::sync::{Mutex, PoisonError};
+use std::cell::OnceCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-const MOST_SHARED: u64 = 1 << 16;
+const MOST_SHARED: u64 = 1 << 15;
 const MOST_DISCRETE: u64 = 1 << 18;
 const TARGET: f32 = 0.05;
 const LONGEST: f32 = 0.4;
@@ -15,6 +17,7 @@ struct Known {
     each: f32,
     peak: f32,
     least: f32,
+    room: u64,
 }
 
 impl Known {
@@ -60,7 +63,9 @@ impl Pace {
     pub(crate) fn units(&self) -> u64 {
         let known = self.known();
         if known.each > 0.0 {
-            ((TARGET / known.each) as u64).clamp(1, known.most(self.patchy))
+            ((TARGET / known.each) as u64)
+                .clamp(1, known.most(self.patchy))
+                .min(known.room)
         } else {
             self.first
         }
@@ -79,8 +84,10 @@ impl Pace {
                 each: 0.0,
                 peak: known.peak * FADES,
                 least: known.least,
+                room: 0,
             },
             fresh: known.each <= 0.0,
+            clock: OnceCell::new(),
         }
     }
 }
@@ -90,6 +97,7 @@ pub(crate) struct Run<'a> {
     next: u64,
     known: Known,
     fresh: bool,
+    clock: OnceCell<Option<Clock>>,
 }
 
 impl Run<'_> {
@@ -100,15 +108,31 @@ impl Run<'_> {
     pub(crate) fn timed(&mut self, ctx: &GpuContext, units: u64, draw: impl FnOnce()) {
         ctx.flush();
         let _ = ctx.device.poll(wgpu::Maintain::Wait);
+        let clock = self.clock.get_or_init(|| Clock::new(ctx)).as_ref();
         let began = web_time::Instant::now();
+        if let Some(clock) = clock {
+            clock.mark(ctx, 0);
+        }
         draw();
+        if let Some(clock) = clock {
+            clock.mark(ctx, 1);
+        }
         ctx.flush();
+        if let Some(clock) = clock {
+            clock.ask();
+        }
         let _ = ctx.device.poll(wgpu::Maintain::Wait);
-        self.took(units, began.elapsed().as_secs_f32());
+        let waited = began.elapsed().as_secs_f32();
+        self.took(units, clock.and_then(Clock::read), waited);
     }
 
-    fn took(&mut self, units: u64, seconds: f32) {
+    fn took(&mut self, units: u64, drawn: Option<f32>, waited: f32) {
         let units = units.max(1);
+        let seconds = drawn
+            .filter(|drawn| *drawn > 0.0 && *drawn <= waited)
+            .unwrap_or(waited);
+        let room = ((units as f32 * LONGEST / waited.max(1e-6)) as u64).max(1);
+        self.known.room = self.known.room.max(room);
         let each = seconds.max(1e-6) / units as f32;
         self.known.each = self.known.each.max(each);
         if !std::mem::take(&mut self.fresh) {
@@ -121,12 +145,82 @@ impl Run<'_> {
         };
         self.next = ((TARGET / each) as u64)
             .clamp(1, units.saturating_mul(GROWTH))
-            .min(self.known.most(self.pace.patchy));
+            .min(self.known.most(self.pace.patchy))
+            .min(room);
         *self
             .pace
             .known
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = self.known;
+    }
+}
+
+struct Clock {
+    set: wgpu::QuerySet,
+    marks: wgpu::Buffer,
+    seen: wgpu::Buffer,
+    ready: Arc<AtomicBool>,
+    tick: f32,
+}
+
+impl Clock {
+    const BYTES: u64 = 16;
+
+    fn new(ctx: &GpuContext) -> Option<Self> {
+        let wanted = wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        if !ctx.device.features().contains(wanted) {
+            return None;
+        }
+        let buffer = |usage| {
+            ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("pace"),
+                size: Self::BYTES,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Some(Self {
+            set: ctx.device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("pace"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            }),
+            marks: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+            seen: buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
+            ready: Arc::default(),
+            tick: ctx.queue.get_timestamp_period() * 1e-9,
+        })
+    }
+
+    fn mark(&self, ctx: &GpuContext, at: u32) {
+        let mut encoder = ctx.encoder("pace");
+        encoder.write_timestamp(&self.set, at);
+        if at == 1 {
+            encoder.resolve_query_set(&self.set, 0..2, &self.marks, 0);
+            encoder.copy_buffer_to_buffer(&self.marks, 0, &self.seen, 0, Self::BYTES);
+        }
+    }
+
+    fn ask(&self) {
+        let ready = Arc::clone(&self.ready);
+        self.seen
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |got| {
+                ready.store(got.is_ok(), Ordering::Release);
+            });
+    }
+
+    fn read(&self) -> Option<f32> {
+        if !self.ready.swap(false, Ordering::AcqRel) {
+            return None;
+        }
+        let marks: [u64; 2] = {
+            let seen = self.seen.slice(..).get_mapped_range();
+            bytemuck::pod_read_unaligned(&seen)
+        };
+        self.seen.unmap();
+        let ticks = marks[1].checked_sub(marks[0]).filter(|ticks| *ticks > 0)?;
+        Some(ticks as f32 * self.tick)
     }
 }
 
@@ -167,11 +261,41 @@ mod tests {
         let pace = Pace::starting_at(100);
         let mut run = pace.run();
         assert_eq!(run.next(), 100);
-        run.took(100, 0.001);
+        run.took(100, None, 0.001);
         assert_eq!(run.next(), 400);
-        run.took(400, 1.0);
+        run.took(400, None, 1.0);
         assert!(run.next() <= 20);
         assert!(pace.units() <= 20);
+    }
+
+    #[test]
+    fn waiting_for_a_busy_processor_keeps_jobs_big() {
+        let after = |clock: bool| {
+            let pace = Pace::patchy(1 << 12);
+            let mut run = pace.run();
+            for k in 0..40 {
+                let drawn = run.next() as f32 * if k % 2 == 0 { 1e-7 } else { 1e-6 };
+                run.took(run.next(), clock.then_some(drawn), drawn + 0.13);
+            }
+            run.next()
+        };
+        assert!(after(true) >= 1 << 15, "{}", after(true));
+        assert!(after(false) < 1 << 8, "{}", after(false));
+    }
+
+    #[test]
+    fn a_card_with_a_broken_clock_never_gets_an_endless_job() {
+        for broken in [0.0, 1e-9, f32::NAN, f32::MAX] {
+            let pace = Pace::starting_at(16);
+            for _ in 0..5 {
+                let mut run = pace.run();
+                for _ in 0..60 {
+                    let waited = run.next() as f32 * 1e-6;
+                    assert!(waited < 0.5, "{broken} {waited}");
+                    run.took(run.next(), Some(broken), waited);
+                }
+            }
+        }
     }
 
     #[test]
@@ -181,15 +305,15 @@ mod tests {
         for _ in 0..30 {
             let mut run = pace.run();
             for _ in 0..40 {
-                run.took(run.next(), run.next() as f32 * sky);
+                run.took(run.next(), None, run.next() as f32 * sky);
             }
             assert!(run.next() as f32 * thick < 1.0);
             assert!(pace.units() as f32 * thick < 1.0);
         }
         let mut run = pace.run();
-        run.took(run.next(), run.next() as f32 * thick);
+        run.took(run.next(), None, run.next() as f32 * thick);
         for _ in 0..40 {
-            run.took(run.next(), run.next() as f32 * sky);
+            run.took(run.next(), None, run.next() as f32 * sky);
         }
         assert!(run.next() as f32 * thick <= 0.41);
     }
@@ -199,10 +323,10 @@ mod tests {
         let pace = Pace::patchy(1 << 12);
         let mut run = pace.run();
         for _ in 0..40 {
-            run.took(run.next(), run.next() as f32 * 1e-12);
+            run.took(run.next(), None, run.next() as f32 * 1e-12);
         }
         assert!(run.next() > 1920 * 1080);
-        for (shared, cap) in [(true, 65_536), (false, 262_144)] {
+        for (shared, cap) in [(true, 32_768), (false, 262_144)] {
             for marches in [1, 4, 16] {
                 let jobs = sent((1920, 1080), shared, marches);
                 let most = jobs.iter().map(|t| u64::from(t[2]) * u64::from(t[3]));
