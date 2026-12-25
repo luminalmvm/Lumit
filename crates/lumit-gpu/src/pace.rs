@@ -1,5 +1,5 @@
 use crate::GpuContext;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -115,11 +115,11 @@ impl Run<'_> {
         let clock = self.clock.get_or_init(|| Clock::new(ctx)).as_ref();
         let began = web_time::Instant::now();
         if let Some(clock) = clock {
-            clock.mark(ctx, 0);
+            clock.begin(ctx);
         }
         draw();
         if let Some(clock) = clock {
-            clock.mark(ctx, 1);
+            clock.end(ctx);
         }
         ctx.flush();
         if let Some(clock) = clock {
@@ -160,7 +160,9 @@ impl Run<'_> {
 }
 
 struct Clock {
-    set: wgpu::QuerySet,
+    set: RefCell<wgpu::QuerySet>,
+    slot: Cell<u32>,
+    ended: Cell<u64>,
     marks: wgpu::Buffer,
     seen: wgpu::Buffer,
     ready: Arc<AtomicBool>,
@@ -169,6 +171,15 @@ struct Clock {
 
 impl Clock {
     const BYTES: u64 = 16;
+    const SLOTS: u32 = 256;
+
+    fn slots(ctx: &GpuContext) -> wgpu::QuerySet {
+        ctx.device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("pace"),
+            ty: wgpu::QueryType::Timestamp,
+            count: Self::SLOTS,
+        })
+    }
 
     fn new(ctx: &GpuContext) -> Option<Self> {
         let wanted = wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
@@ -184,11 +195,9 @@ impl Clock {
             })
         };
         Some(Self {
-            set: ctx.device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("pace"),
-                ty: wgpu::QueryType::Timestamp,
-                count: 2,
-            }),
+            set: RefCell::new(Self::slots(ctx)),
+            slot: Cell::new(0),
+            ended: Cell::new(0),
             marks: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
             seen: buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
             ready: Arc::default(),
@@ -196,13 +205,22 @@ impl Clock {
         })
     }
 
-    fn mark(&self, ctx: &GpuContext, at: u32) {
-        let mut encoder = ctx.encoder("pace");
-        encoder.write_timestamp(&self.set, at);
-        if at == 1 {
-            encoder.resolve_query_set(&self.set, 0..2, &self.marks, 0);
-            encoder.copy_buffer_to_buffer(&self.marks, 0, &self.seen, 0, Self::BYTES);
+    fn begin(&self, ctx: &GpuContext) {
+        if self.slot.get() >= Self::SLOTS {
+            self.set.replace(Self::slots(ctx));
+            self.slot.set(0);
         }
+        let mut encoder = ctx.encoder("pace");
+        encoder.write_timestamp(&self.set.borrow(), self.slot.get());
+    }
+
+    fn end(&self, ctx: &GpuContext) {
+        let (set, first) = (self.set.borrow(), self.slot.get());
+        let mut encoder = ctx.encoder("pace");
+        encoder.write_timestamp(&set, first + 1);
+        encoder.resolve_query_set(&set, first..first + 2, &self.marks, 0);
+        encoder.copy_buffer_to_buffer(&self.marks, 0, &self.seen, 0, Self::BYTES);
+        self.slot.set(first + 2);
     }
 
     fn ask(&self) {
@@ -223,9 +241,14 @@ impl Clock {
             bytemuck::pod_read_unaligned(&seen)
         };
         self.seen.unmap();
-        let ticks = marks[1].checked_sub(marks[0]).filter(|ticks| *ticks > 0)?;
-        Some(ticks as f32 * self.tick)
+        let ticks = between(marks, self.ended.get());
+        self.ended.set(self.ended.get().max(marks[1]));
+        Some(ticks? as f32 * self.tick)
     }
+}
+
+fn between([began, ended]: [u64; 2], last: u64) -> Option<u64> {
+    (began >= last && ended > began).then(|| ended - began)
 }
 
 fn most_at_once(shared: bool) -> u64 {
@@ -300,6 +323,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_reading_left_from_the_job_before_is_not_used() {
+        assert_eq!(between([100, 150], 0), Some(50));
+        assert_eq!(between([160, 400], 150), Some(240));
+        assert_eq!(between([100, 150], 150), None);
+        assert_eq!(between([0, 0], 0), None);
+        assert_eq!(between([9, 3], 0), None);
     }
 
     #[test]
