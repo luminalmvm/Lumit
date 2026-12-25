@@ -1338,7 +1338,7 @@ List<LayerFoldRow> withRevealFolds(
   final shut = {for (final e in folds.entries) if (!e.value) e.key};
   final out = <LayerFoldRow>[];
   int? under;
-  for (final row in rows) {
+  for (final (index, row) in rows.indexed) {
     if (under != null && row.depth > under) continue;
     under = null;
     if (row is FoldAnimationRow && !row.weight) {
@@ -1358,7 +1358,12 @@ List<LayerFoldRow> withRevealFolds(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        shown: row.shown,
+        toolClip: row.toolClip,
         effectTarget: row.effectTarget,
+        inside: [
+          ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
+        ],
       ));
     } else if (row is FoldGroupRow &&
         row.waveform == true &&

@@ -25,7 +25,7 @@ void main() {
     for (final split in [0, tops.length - 1]) {
       final pane = cutTrackPanes(tops, split, 108, .5).single;
       expect(pane.viewport, 108);
-      expect(pane.contentTop(20), 20);
+      expect(pane.contentTop(20), split == 0 ? 20 : 102);
     }
   });
 }

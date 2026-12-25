@@ -109,7 +109,7 @@ bool pasteTransition(LumitUiState ui) {
     return false;
   }
   final c = placement.clip;
-  final frame = ui.playheadFrame.value;
+  final frame = ui.frameOn(placement.entry.layer);
   final end = (pick == null
       ? frame - c.startFrame > c.endFrame - frame
       : pick.edge == true);
@@ -166,9 +166,12 @@ class _Lane extends State<TransitionLane> {
             sc.position.hasContentDimensions
         ? sc.position
         : null;
-    final l = pos?.pixels ?? 0;
-    final (a, b) = list.window(axis.frameAt(l) - 1,
-        axis.frameAt(l + (pos?.viewportDimension ?? axis.width)) + 1);
+    final wide = pos?.viewportDimension ?? axis.width;
+    final from = pos?.pixels ?? 0;
+    final l = axis is ClockedAxis && axis.mirrored
+        ? axis.width - from - wide
+        : from;
+    final (a, b) = list.window(axis.frameAt(l) - 1, axis.frameAt(l + wide) + 1);
     for (var i = a; i < b; i++) {
       final c = list.clips[i];
       if (c.transition == null &&
@@ -340,11 +343,11 @@ class _Lane extends State<TransitionLane> {
                                           borderRadius:
                                               BorderRadius.circular(radius)),
                                       alignment: Alignment.center,
-                                      child: Text(text,
+                                      child: Upright(child: Text(text,
                                           style: t.small
                                               .copyWith(height: 1, color: ink),
                                           maxLines: 1,
-                                          overflow: TextOverflow.ellipsis)))))),
+                                          overflow: TextOverflow.ellipsis))))))),
             )));
   }
 

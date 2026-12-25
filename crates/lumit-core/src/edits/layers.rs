@@ -1,4 +1,5 @@
 use crate::anim::{Animation, Property};
+use crate::group::retime::{moment_shown, GroupClocks};
 use crate::model::{Composition, Layer};
 use crate::ops::{Op, OpError};
 use crate::routes::AudioSend;
@@ -199,11 +200,9 @@ pub fn reset_level(
         Animation::Static(_) => Animation::Static(0.0),
         Animation::Keyframed(keys) => {
             let mut keys = keys.clone();
-            let at = comp
-                .frame_rate
-                .time_of_frame(frame)
-                .and_then(|t| t.0.checked_sub(row.start_offset.0))
-                .map_err(|_| OpError::InvalidSpan)?;
+            let at = moment_shown(comp, &GroupClocks::new(comp), row.id, frame)
+                .and_then(|t| t.0.checked_sub(row.start_offset.0).ok())
+                .ok_or(OpError::InvalidSpan)?;
             let index = keys.partition_point(|k| k.time < at);
             if let Some(key) = keys.get_mut(index).filter(|k| k.time == at) {
                 if key.value == 0.0 {

@@ -118,7 +118,8 @@ extension _SpeechPainter on _BlocksPainter {
           if (box.width > 12 && box.height > 8) {
             final inset = editable && box.width >= 32 ? 9.0 : 3.0;
             final title = words(track.wordAt(i).text, m.t.textPrimary, box.width - inset * 2);
-            title.paint(canvas, Offset(left + inset, box.center.dy - title.height / 2));
+            paintUpright(canvas, axis, title,
+                Offset(left + inset, box.center.dy - title.height / 2));
           }
           ink.color = m.timeline.ground.withValues(alpha: .62);
           if (!changing && a > left) canvas.drawRect(Rect.fromLTRB(left, y, math.min(a, right), bottom), ink);

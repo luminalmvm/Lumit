@@ -1878,6 +1878,9 @@ class ClockedAxis extends TimelineAxis {
 
   double _side(double x) => mirrored ? width - x : x;
 
+  double get runLeft => _side(_flat.xOf(mirrored ? run.to : run.from));
+  double get runRight => _side(_flat.xOf(mirrored ? run.from : run.to));
+
   @override
   double xOf(num frame) =>
       _side(_flat.xOf(clock.compWithin(frame.toDouble(), run)));
@@ -1949,6 +1952,28 @@ class ClockedAxis extends TimelineAxis {
 
   @override
   int get hashCode => Object.hash(super.hashCode, clock, run, mirrored);
+}
+
+typedef ShownTime = ({
+  Object key,
+  double Function(double shown) own,
+  double Function(double own) shown
+});
+
+ShownTime? shownTime(TimelineAxis axis, num opens, double left, double fps) {
+  if (axis is! ClockedAxis) return null;
+  final second = axis.perFrame * fps;
+  return (
+    key: (axis, opens, left),
+    own: (shown) => (axis.frameAtExact(left + shown * second) - opens) / fps,
+    shown: (own) => (axis.xOf(opens + own * fps) - left) / second,
+  );
+}
+
+String runId(TimelineAxis axis, String id) {
+  if (axis is! ClockedAxis) return id;
+  final nth = axis.clock.runs.indexOf(axis.run);
+  return nth > 0 ? '$id~$nth' : id;
 }
 
 class ClockedRows extends StatelessWidget {

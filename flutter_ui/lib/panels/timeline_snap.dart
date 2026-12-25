@@ -30,6 +30,7 @@ import '../src/rust/api/beats.dart';
 import '../src/rust/api/composition.dart';
 import 'dart:math' as math;
 import '../state/caption_tracks.dart';
+import '../state/group_clock.dart';
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_beat_grid.dart';
@@ -245,11 +246,13 @@ class TimelineDragSnap {
   final _anchors = <double, PlayheadSnap>{};
   double? _active;
   double? _previous = 0;
+  double? _start = 0;
 
   void reset({double? from = 0}) {
     _anchors.clear();
     _active = null;
     _previous = from;
+    _start = from;
   }
 
   ({int delta, SnapTarget? caught}) update(
@@ -285,6 +288,10 @@ class TimelineDragSnap {
     _anchors.removeWhere((source, _) => !sources.contains(source));
     _previous = raw;
     _active = best?.source;
+    final start = _start;
+    if (start != null && (raw - start).abs() * perFrame < 0.5) {
+      return (delta: start, caught: null);
+    }
     return best == null
         ? (delta: raw, caught: null)
         : (delta: best.target.frame - best.source, caught: best.target);
@@ -357,6 +364,35 @@ List<SnapTarget> snapTargetsOf({
     final info = entry.info;
     final layerId = entry.layer.internallayerId.toString();
     final track = captions?.track(layerId);
+    final clock = clockOf(entry.layer);
+    if (clock != null) {
+      void add(num frame, SnapKind kind, [String? clipId]) => out.addAll([
+            for (final s in clock.showings(frame.toDouble()))
+              SnapTarget(s.from, kind, layerId: layerId, clipId: clipId),
+          ]);
+      if (track != null && wordRows.contains(layerId)) {
+        for (final s in track.speech) {
+          final id = '$layerId/cue/${track.cues[s.at].index}/word/${s.word}';
+          add(s.start, SnapKind.editPoint, id);
+          add(s.end, SnapKind.editPoint, id);
+        }
+      }
+      if (info.hasTimelineSpan && (!cutTargets || info.clips.isEmpty)) {
+        for (final s in shownSpans(entry, fps)) {
+          out
+            ..add(SnapTarget(s.from, SnapKind.layerIn, layerId: layerId))
+            ..add(SnapTarget(s.to, SnapKind.layerOut, layerId: layerId));
+        }
+      }
+      for (final m in info.markers) {
+        add(m.frame, SnapKind.marker);
+      }
+      for (final clip in info.clips) {
+        add(clip.startFrame, SnapKind.editPoint, clip.id.toString());
+        add(clip.endFrame, SnapKind.editPoint, clip.id.toString());
+      }
+      continue;
+    }
     if (track != null && track.length > 0) {
       if (wordRows.contains(layerId) && track.speech.isNotEmpty) {
         edits.add(_EditPoints.cues(out.length, edgeCount, layerId, track, words: true));
@@ -593,6 +629,15 @@ class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
 List<SnapTarget> onOwnClock(List<SnapTarget> targets, TimelineAxis axis) =>
     axis is ClockedAxis ? _OwnTargets(targets, axis) : targets;
 
+SnapTarget? onShownClock(SnapTarget? caught, TimelineAxis axis) =>
+    caught == null || axis is! ClockedAxis
+        ? caught
+        : SnapTarget(axis.clock.compWithin(caught.frame, axis.run), caught.kind,
+            minPerFrame: caught.minPerFrame,
+            clipId: caught.clipId,
+            layerId: caught.layerId,
+            markerId: caught.markerId);
+
 class _OwnTargets extends ListBase<SnapTarget> {
   _OwnTargets(this._targets, this._axis);
 
@@ -613,7 +658,10 @@ class _OwnTargets extends ListBase<SnapTarget> {
     return SnapTarget(
         shown ? _axis.clock.ownAt(target.frame) : double.negativeInfinity,
         target.kind,
-        minPerFrame: target.minPerFrame);
+        minPerFrame: target.minPerFrame,
+        clipId: target.clipId,
+        layerId: target.layerId,
+        markerId: target.markerId);
   }
 
   @override

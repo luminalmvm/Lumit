@@ -4,7 +4,7 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
   Widget _spectrum(
       CutTrack track, TimelineAxis axis, double fps, double height, ClipLook look) {
     if (fps <= 0 || axis.perFrame <= 0) return const SizedBox.shrink();
-    final step = 1 / (axis.perFrame * fps);
+    final back = axis is ClockedAxis && axis.mirrored;
     final top = cutClipInset + audioClipHeader;
     final bottom = height - cutClipInset;
     return IgnorePointer(
@@ -15,8 +15,11 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
           listenable: Listenable.merge([_hLane, _drag]),
           builder: (context, _) {
             final position = positionOf(_hLane);
-            final from = position?.pixels ?? 0;
-            final to = from + (position?.viewportDimension ?? _laneViewport);
+            final wide = position?.viewportDimension ?? _laneViewport;
+            final from = back
+                ? axis.width - (position?.pixels ?? 0) - wide
+                : position?.pixels ?? 0;
+            final to = from + wide;
             final layer = track.entry.layer;
             final info = track.entry.info;
             final media = context.read<LumitState>().itemsRevision;
@@ -28,6 +31,7 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               required double left,
               required double width,
               required double origin,
+              required double step,
               required Object content,
               required Future<BridgeSpectrogram> Function(WaveformRequest) read,
             }) {
@@ -66,11 +70,36 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               );
             }
 
-            Widget clipSpectrum(int index) {
+            Iterable<Widget> pieces({
+              required String id,
+              required num start,
+              required num end,
+              required double left,
+              required double width,
+              required double origin,
+              required Object content,
+              required Future<BridgeSpectrogram> Function(WaveformRequest) read,
+            }) => [
+                  for (final (nth, p)
+                      in clipPieces(axis, start, end, left, width).indexed)
+                    lane(
+                      id: nth == 0 ? runId(axis, id) : '${runId(axis, id)}/$nth',
+                      left: left + p.left,
+                      width: p.right - p.left,
+                      origin: origin + (p.origin + p.left * p.step) / fps,
+                      step: p.step / fps,
+                      content: content,
+                      read: read,
+                    ),
+                ];
+
+            Iterable<Widget> clipSpectrum(int index) {
               final clip = track.clips[index];
               final (left, width) = cutPlacedBox(axis, clip, sound: true);
-              return lane(
+              return pieces(
                 id: clip.id.toString(),
+                start: clip.startExact,
+                end: clip.endExact,
                 left: left,
                 width: width,
                 origin: rationalSeconds(clip.placeStart),
@@ -94,8 +123,10 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
 
             return Stack(children: [
               if (track.layerWave)
-                lane(
+                ...pieces(
                   id: track.id,
+                  start: info.inFrame.toInt(),
+                  end: info.outFrame.toInt(),
                   left: axis.xOf(info.inFrame.toInt()),
                   width: axis.xOf(info.outFrame.toInt()) -
                       axis.xOf(info.inFrame.toInt()),
@@ -110,7 +141,7 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               for (var i = first; i < last; i++)
                 if (_drag.value?.clips.contains(track.clips[i].id.toString()) !=
                     true)
-                  clipSpectrum(i),
+                  ...clipSpectrum(i),
             ]);
           },
         ),

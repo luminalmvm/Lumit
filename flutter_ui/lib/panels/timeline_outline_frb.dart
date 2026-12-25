@@ -904,6 +904,8 @@ Widget timelinePropertyRow({
   Widget controls(LayerFoldRow row, int playheadFrame, {bool outside = false}) {
     final artwork = owner.artwork[row];
     final path = owner.pathOf(row);
+    final layer = clipLayers?[owner.presentation[row]?.clip?.id] ??
+        owner.entry.layer;
     final local = artwork?.placement.layerPath(path) ?? path;
     String programme(String key) =>
         artwork?.placement.propertyPath(key) ?? key;
@@ -931,8 +933,8 @@ Widget timelinePropertyRow({
       },
       child: decorate(FoldRow(
         key: ValueKey<String>('tl-keys-prop-$path'),
-        comp: artwork?.source ?? comp,
-        layer: artwork?.layer ?? row.toolOwner(clipLayers?[owner.presentation[row]?.clip?.id] ?? owner.entry.layer),
+        comp: artwork?.source ?? onClock(comp, layer),
+        layer: artwork?.layer ?? row.toolOwner(layer),
         artwork: artwork,
         row: row,
         presentation: owner.presentation[row],

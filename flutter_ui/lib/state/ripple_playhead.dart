@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../src/rust/api/cut/selection.dart';
 import 'comp_model.dart';
+import 'group_clock.dart';
 
 class TimelineSplice {
   final List<(int, int)> _edges = [];
@@ -45,6 +46,27 @@ int rippleFrame(int frame, int edge, int delta) =>
     frame >= edge ? frame + delta : min(frame, edge + delta);
 
 int Function()? followRipple(
+    BridgeSelectionEdit action, CompModel model, int frame) {
+  final lead = switch (action) {
+    BridgeSelectionEdit_Delete(:final clips) => clips.firstOrNull,
+    BridgeSelectionEdit_Move(:final clips) => clips.firstOrNull,
+    BridgeSelectionEdit_Stretch(:final clips) => clips.firstOrNull,
+    BridgeSelectionEdit_Trim(:final clip) => clip,
+    _ => null,
+  };
+  final layer =
+      lead == null ? null : model.placements[lead.toString()]?.entry.layer;
+  final clock = layer == null ? null : clockOf(layer);
+  if (clock == null) return _follow(action, model, frame);
+  final next =
+      _follow(action, model, clock.ownAt(frame.toDouble()).floorNear);
+  if (next == null) return null;
+  return () => clock
+      .compAt(next().toDouble(), near: frame.toDouble())
+      .floorNear;
+}
+
+int Function()? _follow(
     BridgeSelectionEdit action, CompModel model, int frame) {
   Iterable<String> targets(Iterable<Object> clips, bool linked) {
     final ids = clips.map((id) => id.toString());

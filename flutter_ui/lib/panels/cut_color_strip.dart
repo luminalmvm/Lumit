@@ -13,9 +13,15 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_assets.dart';
+import 'timeline_extras_frb.dart' show ShownTime;
+import 'timeline_memory.dart';
 import '../src/rust/api/footage/analysis.dart';
 
 const _frames = 64;
+const _tries = 3;
+const _retryAfter = Duration(seconds: 5);
+
+const _margin = 10.0;
 typedef CutColorRead = Future<(Uint32List, bool)> Function(
     int page, int pages, bool background);
 typedef CutColorLoad = ({int pages, bool built});
@@ -134,14 +140,30 @@ class CutFrameColors {
   }
 }
 
-class CutColorStore {
+class CutColorStore implements TimelinePool {
   static final _sessions = Expando<CutColorStore>();
   static CutColorStore of(Object session) =>
-      _sessions[session] ??= CutColorStore();
+      _sessions[session] ??= CutColorStore(TimelineMemory.of(session));
+  final TimelineMemory _memory;
+  CutColorStore([TimelineMemory? memory])
+      : _memory = memory ?? TimelineMemory() {
+    _memory.add(this);
+  }
   final _assets = <String, CutFrameColors>{};
   final _requests = <(CutFrameColors, int, int, bool), Future<CutColorLoad>>{};
   final _resident = <(CutFrameColors, int), int>{};
-  int _bytes = 0;
+  @override
+  int bytes = 0;
+
+  @override
+  bool evict() {
+    if (_resident.length < 2) return false;
+    final first = _resident.keys.first;
+    bytes -= _resident.remove(first)!;
+    first.$1._evict(first.$2);
+    return true;
+  }
+
   CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
     final asset =
         _assets.putIfAbsent(key, () => CutFrameColors(key, fps, frames, read));
@@ -171,14 +193,10 @@ class CutColorStore {
           final data = _ColorPage(frames);
           source._insert(index, data);
           final size = (frames.length + 1) * 8 + frames.lengthInBytes;
-          _bytes += size;
+          bytes += size;
           _resident[(source, index)] = size;
         }
-        while (_bytes > 96 * 1024 * 1024 && _resident.length > 1) {
-          final first = _resident.keys.first;
-          _bytes -= _resident.remove(first)!;
-          first.$1._evict(first.$2);
-        }
+        _memory.trim();
         return (pages: count, built: built);
       } finally {
         _requests.remove(key);
@@ -214,6 +232,11 @@ class _Section {
 
   double along(double seconds) =>
       _inverse(time, start, end, a, b, seconds, linear);
+
+  _Section seen(ShownTime on, double slip, {double? from, double? to}) =>
+      _Section(source, from ?? on.shown(start - slip) + slip,
+          to ?? on.shown(end - slip) + slip,
+          (t) => time((on.own(t - slip) + slip).clamp(start, end)), false);
 
   _Span get span => (
         source: source,
@@ -516,7 +539,7 @@ class CutColorStrips {
   final _spans = <_Span>[];
   final _warm = <_Span>{};
   final _cursor = <_Span, int>{};
-  final _frontier = <CutFrameColors, int>{};
+  final _frontier = <_Span, int>{};
   final _pictures = <String, _StripDrawing>{};
   final _arrivals = <_Arrival>[];
   late final Ticker _ticker;
@@ -524,7 +547,9 @@ class CutColorStrips {
   bool _animate = false;
   Timer? _retry;
   Timer? _seekTimer;
-  final _failures = <(CutFrameColors, int), DateTime>{};
+  int? _mediaRevision;
+  final _failures = <CutFrameColors, int>{};
+  final _resting = <CutFrameColors>{};
   bool _busy = false, _paused = false, _disposed = false;
 
   CutColorStrips(this.store, this.assets, this.refresh, this.repaint,
@@ -593,6 +618,7 @@ class CutColorStrips {
               if (!asset.accept(status)) throw status;
               return (values, built);
             });
+      if (colors != null) _forgive(colors);
       _media[file] = (asset: asset, colors: colors);
       refresh();
       if (former?.colors != colors) repaint();
@@ -603,14 +629,19 @@ class CutColorStrips {
   }
 
   void want(LayerReference layer, BridgeClip clip, int mediaRevision,
-      int editRevision, double from, double to, double width) {
+      int editRevision, double from, double to, double width, {String? run}) {
     if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         to <= from ||
         width <= 0) {
       return;
     }
-    final id = clip.id.toString();
+    if (_mediaRevision != mediaRevision) {
+      _mediaRevision = mediaRevision;
+      _failures.clear();
+      _resting.clear();
+    }
+    final id = run ?? clip.id.toString();
     CutFrameColors? direct;
     _Angle? angle;
     var sources = const <String, CutFrameColors>{};
@@ -651,24 +682,30 @@ class CutColorStrips {
       return;
     }
     _visible.add(id);
-    void warm(CutFrameColors src) {
-      _warm.add((source: src, first: 0, last: (src.length - 1) ~/ _frames));
+    void warm(CutFrameColors src, (double, double) used) {
+      final (a, b) = used;
+      _warm.add((
+        source: src,
+        first: src.frame(math.min(a, b) - _margin) ~/ _frames,
+        last: src.frame(math.max(a, b) + _margin) ~/ _frames
+      ));
     }
 
-    if (direct != null) {
-      warm(direct);
-      if (!clip.retimed) {
-        final origin = rationalSeconds(clip.sourceIn);
-        _spans.add((
-          source: direct,
-          first: direct.frame(origin + from) ~/ _frames,
-          last: direct.frame(origin + to) ~/ _frames
-        ));
-        return;
-      }
+    final origin = rationalSeconds(clip.sourceIn);
+    final whole = (origin, origin + rationalSeconds(clip.placeDuration));
+    if (direct != null && !clip.retimed) {
+      warm(direct, whole);
+      _spans.add((
+        source: direct,
+        first: direct.frame(origin + from) ~/ _frames,
+        last: direct.frame(origin + to) ~/ _frames
+      ));
+      return;
     }
     final clock=assets.clocks.visible(clip,from,to,width);
     if(clock==null) return;
+    final (low, high) = clip.retimed ? clock.sourceBounds : whole;
+    if (direct != null) warm(direct, (low, high));
     if (angle != null) {
       final (lo,hi) = clock.bounds(from,to);
       for (final part in angle.parts) {
@@ -676,7 +713,14 @@ class CutColorStrips {
         final b=math.min(hi-angle.offset,part.end);
         if(b>=a)assets.clocks.visible(part.clip,a-part.start,b-part.start,width);
         final src = sources[part.clip.source.toString()];
-        if (src != null) warm(src);
+        if (src == null) continue;
+        final first = math.max(math.min(low, high) - angle.offset, part.start);
+        final last = math.min(math.max(low, high) - angle.offset, part.end);
+        if (last < first) continue;
+        final inner = assets.clocks.read(part.clip);
+        if (inner != null) {
+          warm(src, inner.bounds(first - part.start, last - part.start));
+        }
       }
     }
     final view = _View(clip, direct, angle, sources, assets.clocks,clock);
@@ -695,8 +739,7 @@ class CutColorStrips {
       return true;
     });
     _cursor.removeWhere((span, _) => !_spans.contains(span));
-    final sources = _warm.map((s) => s.source).toSet();
-    _frontier.removeWhere((src, _) => !sources.contains(src));
+    _frontier.removeWhere((span, _) => !_warm.contains(span));
     _pump();
   }
 
@@ -711,7 +754,9 @@ class CutColorStrips {
             span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
       if (page > last ||
-          (_seekTimer == null && page == (_frontier[span.source] ?? 0))) {
+          (_seekTimer == null &&
+              _warm.any((w) =>
+                  w.source == span.source && page == _edge(w)))) {
         continue;
       }
       _cursor[span] = last + 1;
@@ -719,16 +764,16 @@ class CutColorStrips {
       return;
     }
     if (_seekTimer != null) return;
+    (_Span, int, int)? ahead;
     for (final span in _warm) {
-      var page = _frontier[span.source] ?? 0;
+      if (_resting.contains(span.source)) continue;
+      var page = _edge(span);
       while (page <= span.last && span.source.has(page)) {
         page =
             span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
-      _frontier[span.source] = page;
-      if (page > span.last || _failures.containsKey((span.source, page))) {
-        continue;
-      }
+      _frontier[span] = page;
+      if (page > span.last) continue;
       var visible = false;
       var count = span.last - page + 1;
       for (final view in _spans.where((s) => s.source == span.source)) {
@@ -740,19 +785,31 @@ class CutColorStrips {
           count = math.min(count, last - page + 1);
         }
       }
-      _load(span, page, math.min(visible ? 32768 : 256, count), !visible);
-      return;
+      if (visible) {
+        _load(span, page, math.min(32768, count), false);
+        return;
+      }
+      ahead ??= (span, page, math.min(256, count));
+    }
+    if (ahead case (final span, final page, final count)) {
+      _load(span, page, count, true);
     }
   }
 
-  void _failed(CutFrameColors src, int page) {
-    _failures[(src, page)] = DateTime.now().add(const Duration(seconds: 5));
-    _retry ??= Timer.periodic(const Duration(seconds: 5), (timer) {
-      _failures.removeWhere((_, until) => !until.isAfter(DateTime.now()));
-      if (_failures.isEmpty) {
-        timer.cancel();
-        _retry = null;
-      }
+  int _edge(_Span warm) => _frontier[warm] ?? warm.first;
+
+  void _forgive(CutFrameColors src) {
+    _failures.remove(src);
+    _resting.remove(src);
+  }
+
+  void _failed(CutFrameColors src, {bool busy = false}) {
+    final failures = _failures[src] = (_failures[src] ?? 0) + (busy ? 0 : 1);
+    _resting.add(src);
+    if (failures >= _tries) return;
+    _retry ??= Timer(_retryAfter, () {
+      _retry = null;
+      _resting.removeWhere((s) => (_failures[s] ?? 0) < _tries);
       _cursor.clear();
       _pump();
     });
@@ -768,10 +825,11 @@ class CutColorStrips {
         _cursor[span] = page + loaded.pages;
       } else {
         if (loaded.pages == 0 && !src.has(page)) {
-          _failed(src, page);
+          _failed(src);
           return;
         }
-        _frontier[src] = page + math.max(1, loaded.pages);
+        _forgive(src);
+        _frontier[span] = page + math.max(1, loaded.pages);
         if (background && !loaded.built) return;
       }
       final extra = math.max<int>(0, loaded.pages - 1);
@@ -793,8 +851,10 @@ class CutColorStrips {
         }
       }
       repaint();
-    }, onError: (Object _) {
-      if (!_disposed) _failed(src, page);
+    }, onError: (Object why) {
+      if (!_disposed) {
+        _failed(src, busy: why == BridgeAnalysisStatus.pending);
+      }
     }).whenComplete(() {
       _busy = false;
       _pump();
@@ -803,14 +863,14 @@ class CutColorStrips {
 
   bool paint(Canvas canvas, LayerReference layer, BridgeClip clip, Rect box,
       Rect view, double pxPerSecond,
-      {double slip = 0}) {
+      {double slip = 0, ShownTime? on, String? run}) {
     if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         pxPerSecond <= 0 ||
         view.isEmpty) {
       return false;
     }
-    final id = clip.id.toString();
+    final id = run ?? clip.id.toString();
     CutFrameColors? direct;
     _AngleMedia? nested;
     if (clip.sourceIsComp) {
@@ -834,18 +894,31 @@ class CutColorStrips {
       nested == null ? 0 : assets.clocks.version,
       from,
       view.size,
-      pxPerSecond
+      pxPerSecond,
+      on?.key
     );
     var drawing = _pictures[id];
     if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
       drawing?.dispose();
       final row =
           _View(clip, direct, nested?.angle, nested?.sources ?? const {},assets.clocks,clock);
+      final to = from + view.width / pxPerSecond;
+      final List<_Section> sections;
+      if (on == null) {
+        sections = row.sections(from, to, view.width).toList();
+      } else {
+        final first = on.own(from - slip) + slip;
+        final last = math.max(first + 1e-6, on.own(to - slip) + slip);
+        sections = [
+          for (final s in row.sections(first, last, view.width))
+            s.seen(on, slip,
+                from: s.start <= first ? from : null,
+                to: s.end >= last ? to : null),
+        ];
+      }
       drawing = _pictures[id] = _StripDrawing(
           geometry,
-          row
-              .sections(from, from + view.width / pxPerSecond, view.width)
-              .toList(),
+          sections,
           from,
           pxPerSecond,
           view.width,

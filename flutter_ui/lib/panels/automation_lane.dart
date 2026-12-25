@@ -197,14 +197,15 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
   bool _live = false;
 
   void _commitAt(BridgeScalar scalar, num value, int frame) {
+    final next = scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame);
+    final changed = _live || next != scalar;
     if (_live) {
       _dropLive();
-    } else {
-      widget.write(
-          scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame));
+    } else if (changed) {
+      widget.write(next);
     }
     setState(() => _staged = null);
-    widget.onChanged();
+    if (changed) widget.onChanged();
   }
 
   void _move(num value) {

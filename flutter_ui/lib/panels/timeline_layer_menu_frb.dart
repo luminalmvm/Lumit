@@ -36,7 +36,7 @@ import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
-import 'retime_commands.dart' show canRetime, reverseRow;
+import 'retime_commands.dart' show canRetime, reverseRow, setRetime;
 import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -213,11 +213,8 @@ List<MenuEntry> layerMenuEntries(
             info.retime == null
                 ? l10n.menuEnableRetime
                 : l10n.menuDisableRetime,
-            editing(() {
-              for (final e in unlocked.where(canRetime)) {
-                app.toggleRetime(e.layer);
-              }
-            }),
+            editing(() => setRetime(context,
+                unlocked.where(canRetime).toList(), info.retime == null)),
             action: 'layer.retime.enable'),
         MenuEntry(l10n.menuStretch,
             editing(() => _stretch(context, app, ui, entry, unlocked))),

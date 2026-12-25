@@ -312,6 +312,15 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     return best;
   }
 
+  double _reach(int place, int side) {
+    var reach = 6.0;
+    for (final x in _xs) {
+      final half = (x - _xs[place]) * side / 2;
+      if (half > 0 && half < reach) reach = half;
+    }
+    return reach;
+  }
+
   int? _keyNear(double dx) => switch (_nearestKey(dx)) {
         final at? when at < _places.length => _places[at].index,
         _ => null,
@@ -333,11 +342,13 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     _pickedAtStart = !widget.selectedKeys.contains('${widget.rowId}#$i');
     if (_pickedAtStart) widget.onSelectKey(i, _additive);
     setState(() {
-      _keySnap.begin(laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift);
       _gestureTargets = widget.readSnapTargets?.call();
       _dragging = i;
       _slot = _places.take(place).where((p) => p.index == i).length;
       _near = clockIn(widget.on) == null ? null : _places[place].frame;
+      _keySnap.begin(
+          laneKeyFrame(widget.keys[i], widget.fps, widget.on, _near) +
+              widget.barShift);
       _deltaPx = 0;
       // Captured now so the set cannot change underneath the drag, exactly as
       // the block stretch captures its own.
@@ -396,9 +407,10 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     final moved = perFrame <= 0 ? base : base + _deltaPx / perFrame;
     final clamped = moved.clamp(0.0, widget.axis.frames.toDouble());
     final own = {
-      for (final k in widget.keys) laneKeyFrame(k, widget.fps) + widget.barShift,
+      for (final frame in laneKeyFrames(widget.keys, widget.fps, widget.on))
+        frame + widget.barShift,
     };
-    final enabled = widget.magnet && !HardwareKeyboard.instance.isControlPressed;
+    final enabled = widget.magnet && !snapSuspended(controlPressed: ctrlHeld());
     _caught = _keySnap.update(
       frame: clamped,
       targets: _gestureTargets ?? widget.snapTargets,
@@ -408,6 +420,10 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       wholeFrames: false,
       enabled: enabled,
     );
+    if (_deltaPx.abs() < 0.5) {
+      _caught = null;
+      return base;
+    }
     return _caught?.frame ?? (enabled ? clamped.roundToDouble() : clamped);
   }
 
@@ -449,6 +465,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     if (!mounted) return;
     setState(() {
       _dragging = null;
+      _near = null;
       _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
@@ -471,6 +488,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     widget.stretch.value = null;
     setState(() {
       _dragging = null;
+      _near = null;
       _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
@@ -540,8 +558,9 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     final caught = _caught;
     final dragging = _dragging;
     final selected = {
-      for (final (i,p) in places.indexed)
-        if (widget.selectedKeys.contains('${widget.rowId}#${p.index}')) i,
+      if (widget.selectedKeys.isNotEmpty)
+        for (final (i,p) in places.indexed)
+          if (widget.selectedKeys.contains('${widget.rowId}#${p.index}')) i,
     };
     final direct = dense || dragging != null || widget.stretch.value != null || widget.barShift != 0;
     final spec = ThemeScope.of(context).motion.makeWay;
@@ -569,8 +588,16 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       null => widget.entry?.info.kind == BridgeLayerKind.audio
           ? timelineAudioTint(t, band.label) : t.labelColour(band.label),
     };
+    final owned = band == null ? null : switch (clockIn(widget.on)) {
+      final clock? => () {
+          final spans = clock.spansOrEdge(
+              band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble());
+          return (spans.first.from, spans.last.to);
+        }(),
+      null => (band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble()),
+    };
     Widget hint(Widget child) => band == null ? child : LumitTooltip(
-      message: '${shownClipName(band.clip)} · ${timecodeOfRate(band.clip.startFrame.toInt(), widget.fpsNum, widget.fpsDen)}',
+      message: '${shownClipName(band.clip)} · ${timecodeOfRate(owned!.$1.floorNear, widget.fpsNum, widget.fpsDen)}',
       maxWidth: 320,
       child: child,
     );
@@ -602,9 +629,9 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
-              ownership: band == null || tint == null ? null : (
-                start: band.clip.startFrame.toDouble() + widget.barShift,
-                end: band.clip.endFrame.toDouble() + widget.barShift,
+              ownership: owned == null || tint == null ? null : (
+                start: owned.$1 + widget.barShift,
+                end: owned.$2 + widget.barShift,
                 tint: tint,
               ),
               half: height < 12 ? height * 0.39 : laneKeyHalf,
@@ -690,9 +717,9 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
           for (final (i, p) in places.indexed)
             Positioned(
               key: ValueKey<String>('tl-key-slot-${widget.rowId}#${p.name}'),
-              left: widget.axis.xOf(frames[i]) - 6,
+              left: _xs[i] - _reach(i, -1),
               top: top,
-              width: 12,
+              width: _reach(i, -1) + _reach(i, 1),
               height: height,
               child: hint(MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,

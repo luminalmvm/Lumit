@@ -66,7 +66,7 @@ class SelectedKey {
 
   SelectedKey shifted(double delta) => delta == 0 ? this : SelectedKey(
       entry: entry, artwork: artwork, row: row, rowId: rowId,
-      index: index, frame: frame + delta, top: top, height: height);
+      index: index, frame: frame + delta, top: top, height: height, on: on);
 
   const SelectedKey({
     required this.entry,
@@ -80,12 +80,9 @@ class SelectedKey {
     this.on,
   });
 
-  Iterable<double> get shownAt => switch (clockIn(on)) {
-        final clock? => clock
-            .showings(clock.ownAt(frame))
-            .map((s) => s.from)
-            .followedBy([frame]),
-        null => [frame],
+  double frameNear(double? near) => switch (clockIn(on)) {
+        final clock? => clock.compAt(clock.ownAt(frame), near: near),
+        null => frame,
       };
 }
 
@@ -119,14 +116,14 @@ bool commitKeyGesture({
     final frame = moved.frameOf(
         moved.near == null || place.on is! ClockedComp
             ? place.frame
-            : laneKeyFrame(laneKeysOf(place.row)[place.index],
-                fpsNum / fpsDen, place.on, moved.near),
+            : place.frameNear(moved.near),
         whole: whole,
         row: place.rowId);
     (byRow[place.rowId] ??= (place, {})).$2[place.index] =
         timeOfSubframe(frame, fpsNum, fpsDen, place.on);
   }
   if (byRow.isEmpty) return false;
+  final alsoMoving = {...byRow.keys};
   return PropertyChanges.run(byRow.values.first.$1.entry.layer, (changes) {
     final channels = <GraphChannel>[];
     final curves = <BridgeClipCurve>[];
@@ -158,9 +155,11 @@ bool commitKeyGesture({
               curves.addAll(values);
               return true;
             },
-            entry: staged, row: place.row, times: times, comp: comp)) {
+            entry: staged, row: place.row, times: times, comp: comp,
+            alsoMoving: alsoMoving)) {
           return false;
         }
+        ids?.addAll(keyIdsAfter(place.rowId, laneKeysOf(place.row), times));
       }
     }
     if (curves.isNotEmpty && !scope.stageCurves(changes.draft, curves)) {
@@ -213,7 +212,16 @@ List<SnapTarget> timelineSnapTargets({
         for (final layer in rows)
           if (layer.sequenceExtra != null)
             for (final clip in TimelineClipWindow.of(layer.entry.info.clips).keyed)
-              (rowId: clipFoldPrefix(clip.id), frames: clip.programmeKeys(fps)),
+              (
+                rowId: clipFoldPrefix(clip.id),
+                frames: switch (clockOf(layer.entry.layer)) {
+                  final clock? => clip
+                      .programmeKeys(fps)
+                      .expand((frame) => clock.showings(frame))
+                      .map((s) => s.from),
+                  null => clip.programmeKeys(fps),
+                },
+              ),
         // A group header's own rows are places to land like any
         // other lane's — the run is short (a header's stack, open or not).
         for (final layer in rows)
@@ -230,7 +238,8 @@ List<SnapTarget> timelineSnapTargets({
               // has thousands of keys on each of seven lanes, and a list of
               // them per lane is a rebuild's worth of allocation handed to a
               // set that keeps one target a frame anyway.
-              frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
+              frames: laneKeyFrames(
+                  layer.keysOf(row), fps, onClock(comp, layer.entry.layer)),
             ),
       ],
       playheadFrame: playhead.value,
@@ -483,22 +492,24 @@ class LayerArea extends StatelessWidget {
     this.snapInto,
   });
 
-  Iterable<(LayerRow, LayerFoldRow, double, double)> get _propertyRows sync* {
+  Iterable<(LayerRow, LayerFoldRow, double, double, CompositionReference)>
+      get _propertyRows sync* {
     var y = 0.0;
     for (final layer in rows) {
       var top = y + layer.rowHeight;
       for (final row in layer.drawnGroupRows) {
-        yield (layer, row, top, layer.rowHeight);
+        yield (layer, row, top, layer.rowHeight, comp);
         top += layer.rowHeight;
       }
       if (layer.bodyDrawn) {
+        final on = onClock(comp, layer.entry.layer);
         top = y + layer.propertiesTop;
         for (final row in layer.drawnRows) {
           final layout = layer.bands(row, fps, axis.perFrame);
           for (final part in layer.members(row)) {
             final band = layout[part];
             final height = layer.rowHeight / (band?.count ?? 1);
-            yield (layer, part, top + (band?.slot ?? 0) * height, height);
+            yield (layer, part, top + (band?.slot ?? 0) * height, height, on);
           }
           top += layer.rowHeight;
         }
@@ -509,12 +520,17 @@ class LayerArea extends StatelessWidget {
 
   Set<String> _keysIn(Rect rect) {
     final caught = <String>{};
-    for (final (layer, row, top, height) in _propertyRows) {
+    bool inside(double frame) {
+      final x = axis.xOf(frame);
+      return x >= rect.left && x <= rect.right;
+    }
+
+    for (final (layer, row, top, height, on) in _propertyRows) {
       if (top > rect.bottom || top + height < rect.top) continue;
       final keys = layer.keysOf(row);
       for (var i = 0; i < keys.length; i++) {
-        final x = axis.xOf(laneKeyFrame(keys[i], fps));
-        if (x >= rect.left && x <= rect.right) {
+        if (inside(laneKeyFrame(keys[i], fps, on)) ||
+            on is ClockedComp && laneKeyFrames([keys[i]], fps, on).any(inside)) {
           caught.add('${layer.pathOf(row)}#$i');
         }
       }
@@ -523,9 +539,10 @@ class LayerArea extends StatelessWidget {
   }
 
   ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y, double x) {
-    for (final (layer, row, top, height) in _propertyRows) {
+    for (final (layer, row, top, height, on) in _propertyRows) {
       if (y >= top && y < top + height) {
-        if (!layer.covers(row, axis.frameAtExact(x), fps)) continue;
+        final at = axis.frameAtExact(x);
+        if (!layer.covers(row, clockIn(on)?.ownAt(at) ?? at, fps)) continue;
         if (row is! FoldAnimationRow && layer.keysOf(row).isEmpty) return null;
         return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
@@ -591,19 +608,12 @@ class LayerArea extends StatelessWidget {
   /// rows and layers, and a lane knows only its own — the same reason the
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
-    if (commitKeyGesture(
-      scope: scope,
-      places: _selectedKeyPlaces(),
-      moved: moved,
-      whole: magnet &&
-          !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
-      fpsNum: fpsNum,
-      fpsDen: fpsDen,
-      comp: comp,
-    )) {
-      onChanged();
+    final ids = <String, String>{};
+    if (!_writeHeldKeys(moved, ids)) return;
+    if (ids.entries.any((e) => e.key != e.value)) {
+      onKeysSelected({for (final id in selectedKeys.value) ids[id] ?? id});
     }
+    onChanged();
   }
 
   bool _writeHeldKeys(KeyStretch moved, [Map<String, String>? ids]) =>
@@ -665,8 +675,9 @@ class LayerArea extends StatelessWidget {
   List<SelectedKey> _keyPlaces(bool Function(String id) held,
       {Set<String>? onRows}) {
     final out = <SelectedKey>[];
-    for (final (layer, row, top, height) in _propertyRows) {
+    for (final (layer, row, top, height, on) in _propertyRows) {
       final rowId = layer.pathOf(row);
+      if (onRows != null && !onRows.contains(rowId)) continue;
       final keys = layer.keysOf(row);
       final artwork = layer.artwork[row]?.placement;
       for (var i = 0; i < keys.length; i++) {
@@ -677,9 +688,10 @@ class LayerArea extends StatelessWidget {
           row: row,
           rowId: rowId,
           index: i,
-          frame: laneKeyFrame(keys[i], fps, onClock(comp, layer.entry.layer)),
+          frame: laneKeyFrame(keys[i], fps, on),
           top: top,
           height: height,
+          on: on,
         ));
       }
     }
@@ -696,7 +708,10 @@ class LayerArea extends StatelessWidget {
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
     // it is the line that used to follow the pointer between frames.
     double razorFrameAt(double x) => razorSnap.frameAt(
-        x, axis, snap, magnet && !HardwareKeyboard.instance.isControlPressed);
+        x, axis, snap, magnet && !snapSuspended(controlPressed: ctrlHeld()));
+    double Function(double x) razorOn(TimelineAxis on) => on is ClockedAxis
+        ? (x) => on.clock.ownAt(razorFrameAt(on.mirrored ? on.width - x : x))
+        : razorFrameAt;
     // The blade pointer and the line that says where the cut lands.
     // Round the whole area rather than inside a bar: the line spans every row,
     // and a pointer clipped to one bar would vanish at its edges. Inert — and
@@ -943,7 +958,7 @@ class LayerArea extends StatelessWidget {
                                                   in rows[i].drawnGroupRows)
                                                 SizedBox(
                                                   height: t.density.laneRow,
-                                                  child: _lane(t, rows[i].entry, row, snap),
+                                                  child: _lane(t, rows[i].entry, row, snap, comp),
                                                 ),
                                             ],
                                           ),
@@ -1021,8 +1036,11 @@ class LayerArea extends StatelessWidget {
                                       // outline left the gap for, so the
                                       // view and its room are one answer.
                                       if (rows[i].bodyDrawn && rows[i].sequenceExtra != null)
-                                        SequenceViewFrb(
-                                          snapTargets: snap,
+                                        ClockedRows(
+                                          layer: rows[i].entry.layer,
+                                          axis: axis,
+                                          builder: (axis, mirrored) => SequenceViewFrb(
+                                          snapTargets: onOwnClock(snap, axis),
                                           magnet: magnet,
                                           sourceWaves: sourceWaves,
                                           mediaRevision: mediaRevision,
@@ -1034,12 +1052,13 @@ class LayerArea extends StatelessWidget {
                                           fps: fps,
                                           fpsNum: fpsNum,
                                           fpsDen: fpsDen,
-                                          hScroll: hScroll,
+                                          hScroll: mirrored ? null : hScroll,
                                           style: waveformStyle,
                                           razor: razor,
                                           onRazor: (frame) =>
                                               onRazor(rows[i].entry, frame),
-                                          razorFrameAt: razorFrameAt,
+                                          razorFrameAt: (x) => razorFrameAt(
+                                              mirrored ? axis.width - x : x),
                                           onSelect: () =>
                                               onSelect(rows[i].entry.layer),
                                           onClose: () => onOpenSequence
@@ -1066,11 +1085,11 @@ class LayerArea extends StatelessWidget {
                                               axis: axis,
                                               fpsNum: fpsNum,
                                               fpsDen: fpsDen,
-                                              hScroll: hScroll,
+                                              hScroll: mirrored ? null : hScroll,
                                               snapTargets: onOwnClock(snap, axis),
                                               magnet: magnet,
                                               razor: razor,
-                                              razorFrameAt: razorFrameAt,
+                                              razorFrameAt: razorOn(axis),
                                               onSelect: () =>
                                                   onSelect(rows[i].entry.layer),
                                               onClose: () => onOpenSequence
@@ -1081,7 +1100,7 @@ class LayerArea extends StatelessWidget {
                                                 onChanged();
                                               },
                                             )),
-                                        ])),
+                                        ]))),
                                       // One lane per fold-out row the outline shows,
                                       // from the same list it builds: keyframe rows
                                       // draw their diamonds, the waveform row its
@@ -1105,7 +1124,9 @@ class LayerArea extends StatelessWidget {
                                                 SizedBox(
                                                   height: t.density.laneRow,
                                                   child: rows[i].lane(row, fps, axis.perFrame, (part, band) => _lane(
-                                                      t, rows[i].entry, part, snap, owner: rows[i], band: band)),
+                                                      t, rows[i].entry, part, snap,
+                                                      onClock(comp, rows[i].entry.layer),
+                                                      owner: rows[i], band: band)),
                                                 ),
                                             ],
                                           ),
@@ -1278,7 +1299,8 @@ class LayerArea extends StatelessWidget {
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,
-      List<SnapTarget> snapTargets, {LayerRow? owner, ClipLane? band}) {
+      List<SnapTarget> snapTargets, CompositionReference comp,
+      {LayerRow? owner, ClipLane? band}) {
     final id = entry.layer.internallayerId.toString();
     final artwork = owner?.artwork[row]?.placement;
     final rowId = owner?.pathOf(row) ?? foldRowPath(id, row);
@@ -1463,6 +1485,8 @@ class LayerArea extends StatelessWidget {
           keys: owner?.keysOnProgramme(row, keys) ?? keys,
           fps: fps,
           shift: keyShiftOf(preview, id),
+          on: comp,
+          ownShift: ownKeyShift(preview, entry, fps),
           axis: axis,
         ),
       );
@@ -1516,6 +1540,7 @@ class LayerArea extends StatelessWidget {
         fpsDen: fpsDen,
         magnet: magnet,
         barShift: comp is ClockedComp ? 0 : keyShiftOf(preview, id),
+        on: comp,
         ownShift: ownKeyShift(preview, entry, fps),
         snapTargets: snapTargets,
         // The **whole** selection, not this layer's share of it: a lane draws

@@ -1238,6 +1238,33 @@ fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
 }
 
 #[test]
+fn a_level_reset_in_a_slowed_group_keys_the_time_it_shows() {
+    let mut doc = Document::new();
+    let (c, group) = grouped_pair(&mut doc);
+    let half = Keyframe {
+        time: rat(4, 1),
+        ..key(2)
+    };
+    let slowed = doc.comp_mut(c).unwrap();
+    slowed.frame_rate = FrameRate::new(24, 1).unwrap();
+    slowed.groups[0].retime = Some(Property {
+        animation: Animation::Keyframed(vec![key(0), half]),
+        ..Property::zero()
+    });
+    slowed.layers[0].volume_db.animation = Animation::Keyframed(vec![key(0), key(5)]);
+    assert_eq!(slowed.groups[0].id, group);
+    let op = layers::reset_level(comp(&doc, c), &comp(&doc, c).layers[0], false, 48)
+        .unwrap()
+        .unwrap();
+    run(&mut doc, &[op]);
+    let Animation::Keyframed(keys) = &comp(&doc, c).layers[0].volume_db.animation else {
+        panic!("a keyed volume");
+    };
+    let keys: Vec<_> = keys.iter().map(|k| (k.time, k.value)).collect();
+    assert_eq!(keys, [(rat(0, 1), 0.0), (rat(1, 1), 0.0), (rat(5, 1), 5.0)]);
+}
+
+#[test]
 fn precomposing_layers_in_a_group_keeps_their_place_in_it() {
     for picks in [vec!["a"], vec!["b"], vec!["a", "b"]] {
         let mut doc = Document::new();

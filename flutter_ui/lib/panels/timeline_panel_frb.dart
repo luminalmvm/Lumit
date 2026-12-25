@@ -38,7 +38,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
+import 'package:lumit_flutter/src/rust/api/footage.dart'
+    show BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -112,10 +113,10 @@ import 'timeline_captions_row_frb.dart' show captionSpeechHeight;
 import 'spectral_lane_frb.dart';
 import 'stagger.dart';
 import 'timeline_razor.dart';
-import 'cut_timeline_tracks.dart' show CutTrack;
+import 'cut_timeline_tracks.dart' show CutTrack, cutClock;
 import 'automation_lane.dart' show AutomationLane, AutomationLaneArea, LaneKind, automationLaneMinRows;
 import 'automation_pass_line.dart' show AutomationPassFeed;
-import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, snappedDelta, snapSuspended, withKeyTargets;
+import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, onOwnClock, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'place_items.dart';
 import 'artwork_edit_target.dart';
@@ -521,6 +522,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// document revision moves.
   void _refreshBounds(CompModel model, int fpsNum, int fpsDen) {
     final layers = model.layers;
+    final asked = <UuidValue, Future<BridgeMediaInfo?>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
@@ -528,14 +530,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         continue;
       }
       _footageFrames[id] = null;
-      final ItemReference? source;
-      try {
-        source = entry.layer.getSourceItem();
-      } catch (_) {
-        continue;
-      }
-      if (source is! ItemReference_Footage) continue;
-      source.field0.mediaInfo().then((info) {
+      footageInfoOf(entry, asked)?.then((info) {
         if (!mounted || info == null) return;
         setState(() {
           _footageFrames[id] = footageSourceFrames(info, fpsNum, fpsDen);
@@ -2727,7 +2722,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (carrier == null) return null;
     final path = '$id/retime';
     return GraphChannel(path: path, id: path, label: '${group.name} · ${l10n.retime}',
-      colourIndex: 0, scalar: curve, entry: carrier, retime: true,
+      colourIndex: 0, scalar: curve, entry: carrier, retime: true, scope: ui.propertyScope,
       groupRetime: (comp, id),
     );
   }
@@ -2954,13 +2949,15 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
     final selection = _actionKeySelection(channels, partners: true);
-    if (selection.isEmpty) return false;
-    var removed = false;
-    asOneUndoStep(_project, () {
-      removed = deleteKeysFromChannels(
-          channels: channels, selectedKeys: selection);
-    });
-    if (removed) setState(_laneKeySelection.clear);
+    if (selection.isEmpty) {
+      setState(_laneKeySelection.clear);
+      return true;
+    }
+    asOneUndoStep(
+        _project,
+        () => deleteKeysFromChannels(
+            channels: channels, selectedKeys: selection));
+    setState(_laneKeySelection.clear);
     ui.model.refresh();
     return true;
   }
@@ -2981,14 +2978,20 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (!mounted || _ui?.activePanel != _host) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return (_graph && _graphKeySelection.isNotEmpty && _deleteGraphKeys()) ||
-        (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
-        _deleteSelectedMasks() ||
-        _deleteSelectedShapeEntries() ||
-        _deleteSelectedAnimators() ||
-        _deleteSelectedEffects() ||
-        deletePickedCaptions() ||
-        _deleteSequenceClip();
+    var deleted = false;
+    asOneUndoStep(
+        _project,
+        () => deleted = (_graph &&
+                _graphKeySelection.isNotEmpty &&
+                _deleteGraphKeys()) ||
+            (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedMasks() ||
+            _deleteSelectedShapeEntries() ||
+            _deleteSelectedAnimators() ||
+            _deleteSelectedEffects() ||
+            deletePickedCaptions() ||
+            _deleteSequenceClip());
+    return deleted;
   }
 
   /// The captions picked in a caption layer's open row go, and the layer
@@ -5870,15 +5873,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // The one shared target list (docs/07 §4.5), for the ruler's edges and
     // markers and for the pane's own key drags. Built from the read model, so
     // it costs no bridge calls.
-    final snap = timelineSnapTargets(
-      captions: _captions,
-      rows: rows,
-      comp: comp,
-      playhead: ui.playheadFrame,
-      work: !_editorial ? work : null,
-      fps: ui.model.fps,
-      frames: frames,
-    );
+    final snap = HeldSnapTargets()
+      ..gather = () => timelineSnapTargets(
+            captions: _captions,
+            rows: rows,
+            comp: comp,
+            playhead: ui.playheadFrame,
+            work: !_editorial ? work : null,
+            fps: ui.model.fps,
+            frames: frames,
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -6347,7 +6351,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             bars: [
               for (final row in rows)
                 if (row.bodyDrawn && row.entry.info.hasTimelineSpan)
-                  (row.entry.info.inFrame, row.entry.info.outFrame),
+                  switch (shownEnds(row.entry, ui.model.fps)) {
+                    (final from, final to) => (from.round(), to.round()),
+                  },
             ],
           ),
           ],

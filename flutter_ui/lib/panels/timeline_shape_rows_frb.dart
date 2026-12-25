@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 
-import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/main.dart';
@@ -21,6 +20,8 @@ import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
+import 'package:lumit_flutter/state/staged_edit.dart';
 import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'clip_artwork_binding.dart';
@@ -525,7 +526,9 @@ void expandShapeCopies(LumitUiState ui, LayerReference layer,
   final comp = artwork?.source ?? ui.selectedComp;
   if (comp == null) return;
   try {
-    final time = comp.timeOfFrame(frame: artwork?.playhead.value ?? ui.playheadFrame.value);
+    final time = artwork == null
+        ? ui.timeOn(layer, comp)
+        : comp.timeOfFrame(frame: artwork.playhead.value);
     void expand(LayerReference target, UuidValue? id) =>
         target.expandShapeCopies(repeater: id, time: time, intoLayers: intoLayers);
     if (artwork == null) {
@@ -1633,21 +1636,28 @@ class ShapePaintRow extends StatelessWidget {
     );
   }
 
+  BridgeRational? _time(LumitUiState ui) {
+    if (artwork case final artwork?) {
+      return timeOfFrame(artwork.source, artwork.playhead.value);
+    }
+    final comp = ui.selectedComp;
+    return comp == null ? null : ui.timeOn(layer, comp);
+  }
+
   double _now(BridgeScalar scalar, LumitUiState ui) {
     if (scalar is BridgeScalar_Static) return scalar.field0;
-    final comp = artwork?.source ?? ui.selectedComp;
-    if (comp == null) return 100;
-    return sampledScalar(scalar,
-        timeOfFrame(comp, artwork?.playhead.value ?? ui.playheadFrame.value));
+    final time = _time(ui);
+    if (time == null) return 100;
+    return sampledScalar(scalar, time, on: layer);
   }
 
   /// One of the gradient's colours as it reads under the playhead.
   BridgeColourRgba _nowColour(BridgeColour? c, LumitUiState ui) {
     if (c == null) return _defaultEnd;
-    final comp = ui.selectedComp;
-    final v = comp == null
+    final time = _time(ui);
+    final v = time == null
         ? [_now(c.r, ui), _now(c.g, ui), _now(c.b, ui), _now(c.a, ui)]
-        : sampledColour(c, ui.timeOn(layer, comp), layer);
+        : sampledColour(c, time, layer);
     return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
   }
 
@@ -1674,8 +1684,11 @@ class ShapePaintRow extends StatelessWidget {
     if (was is BridgeScalar_Static) return BridgeScalar.static_(to);
     final comp = artwork?.source ?? ui.selectedComp;
     if (was is! BridgeScalar_Keyframed || comp == null) return was;
-    if ((_now(was, ui) - to).abs() < 0.05) return was;
-    return scalarWithValueAt(was, to, comp, artwork?.playhead.value ?? ui.playheadFrame.value);
+    if (((from ?? _now(was, ui)) - to).abs() < within) return was;
+    return artwork == null
+        ? scalarWithValueAt(
+            was, to, onClock(comp, layer), ui.playheadFrame.value)
+        : scalarWithValueAt(was, to, comp, artwork!.playhead.value);
   }
 
   /// [was] holding [to] now, channel by channel as [_held] holds a number.
@@ -1757,44 +1770,36 @@ class ShapePaintRow extends StatelessWidget {
   void _editStops(
       BuildContext context, Offset at, ValueListenable<GradientRamp> live) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final throttle=PreviewThrottle();
-    List<BridgeShapeEntry> contents(GradientRamp ramp) =>
-        layer.getShapeContents().withItem(
-            item.id,
-            (other) => _onRamp(other, (v) => _withRamp(v, ramp, ui)));
+    final tick = StagedEdit();
+    void write(GradientRamp ramp) {
+      List<BridgeShapeEntry> change(List<BridgeShapeEntry> entries) =>
+          entries.withItem(item.id,
+              (other) => _onRamp(other, (v) => _withRamp(v, ramp, ui)));
+      if (artwork case final artwork?) {
+        artwork.editShapeContents(change);
+      } else {
+        layer.setShapeContents(
+            contents: change(layer.getShapeContents()), at: null);
+      }
+    }
+
     showGradientStopsPopover(
       context: context,
       position: at,
       live: live,
-      onCancel: throttle.cancel,
-      onPreview: (ramp) => throttle.request(() {
-        try {
-          ui.selectedComp?.renderFrameWithShapePreview(
-            occurrence: artwork?.placement.occurrence,
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: layer,
-            contents: contents(ramp),
-          );
-        } catch (_) {
-          // A preview is a courtesy; the drag carries on without it.
-        }
-      }),
+      onCancel: tick.cancel,
+      onPreview: (ramp) => tick.tick(
+          ProjectReference(internalid: layer.internalprojectId),
+          () => write(ramp)),
       onCommit: (ramp) {
         try {
-          final written = contents(ramp);
-          if (artwork == null) {
-            layer.setShapeContents(contents: written, at: null);
-          } else {
-            artwork!.editShapeContents((entries) => entries.withItem(
-                item.id, (other) => _onRamp(other, (v) => _withRamp(v, ramp, ui))));
-          }
+          write(ramp);
           onChanged();
         } catch (_) {
         }
-        throttle.cancel();
+        tick.cancel();
       },
-    ).whenComplete(throttle.cancel);
+    ).whenComplete(tick.cancel);
   }
 
   @override

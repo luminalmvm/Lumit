@@ -419,6 +419,15 @@ double cutShownAt(CutTrack track, num own, {num? near}) =>
 
 /// Where a clip's box begins and how wide it is drawn: never under two pixels,
 /// so a clip of one frame is still something the pointer can find.
+num cutOpens(BridgeClip clip, (num, num) span, CutDrag? held,
+    {required bool sound}) {
+  if (!sound) return span.$1;
+  final moved = held != null &&
+      held.grab == BarGrab.move &&
+      held.clips.contains(clip.id.toString());
+  return span.$1 + clip.startExact - clip.startFrame + (moved ? held.sub : 0);
+}
+
 (double, double) cutClipBox(TimelineAxis axis, num start, num end) {
   final left = axis.xOf(start);
   return (left, (axis.xOf(end) - left).clamp(2.0, double.infinity));
@@ -478,7 +487,16 @@ int cutFadeFrames(BridgeClip clip, double fps,
 double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps,
         {required bool into, int shift = 0}) =>
     (into ? clip.transitionIn : clip.transitionOut) != null ? 0 :
-    min(width, cutFadeFrames(clip, fps, into: into, shift: shift) * axis.perFrame);
+    min(width, _fadePixels(clip, axis,
+        cutFadeFrames(clip, fps, into: into, shift: shift), into: into));
+
+double _fadePixels(BridgeClip clip, TimelineAxis axis, int frames,
+        {required bool into}) =>
+    axis is! ClockedAxis
+        ? frames * axis.perFrame
+        : into
+            ? axis.xOf(clip.startFrame + frames) - axis.xOf(clip.startFrame)
+            : axis.xOf(clip.endFrame) - axis.xOf(clip.endFrame - frames);
 
 double cutFadeOffset(double pixels, bool joined) =>
     joined ? max(5.5, pixels) : pixels;
