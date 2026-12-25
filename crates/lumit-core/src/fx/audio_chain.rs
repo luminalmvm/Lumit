@@ -710,7 +710,7 @@ mod tests {
             let mut level = self.level.lock().unwrap();
             *level = (*level * self.fall).max(input[0]);
             output.fill(*level);
-            steady < (self.dies_at * AUDIO_BLOCK_FRAMES) as i64
+            (steady as usize) / AUDIO_BLOCK_FRAMES < self.dies_at
         }
 
         fn may_ring_on(&self) -> bool {
