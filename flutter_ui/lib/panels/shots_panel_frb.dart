@@ -419,7 +419,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
     setPanelVisible(ui.split, panel, true);
     activatePanelTab(ui.split, panel);
     ui.activePane.value = panel.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   /// The shots a menu row acts on: the pressed one, and the others picked

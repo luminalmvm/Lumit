@@ -2271,6 +2271,7 @@ BridgeShapeItem shapeItemWith(
     fillHidden: fillHidden ?? item.fillHidden,
     strokeHidden: strokeHidden ?? item.strokeHidden,
     pathKeys: item.pathKeys,
+    pathExpression: item.pathExpression,
     // Writing a dash or a gap into an item that has neither makes the pair:
     // there is no separate "add dashes" gesture, and a list of one would only
     // be read as a pair anyway.

@@ -232,7 +232,9 @@ Each button's tooltip gives its name and its shortcut.
 | **Retiming** | Project, Effect controls and Effects tabbed on the left, the Retime panel open on the right, with Easing, Stagger and Expressions shut below it, and the Timeline on the speed graph. |
 | **Cut** | Project, Transcript, Effect controls, Effects, Presets and Notes tabbed on the left, a Viewer showing a source view beside the composition, and the [NLE timeline](/use/cutting/) across the bottom with the Mixer at its right. |
 
-Each workspace remembers its panels, tab order, active tabs and split sizes when you switch or reopen Lumit. Drag a tab to the left or right edge of another tab to insert it there. A dot marks a changed layout.
+Drag a tab to the left or right edge of another tab to insert it there. Each preset keeps how you last left it, through a switch to another workspace and a restart,
+and carries a dot on the strip while that differs from how it shipped. Choosing it again
+brings your arrangement back, and only **Reset workspace** goes back to the shipped one.
 
 A right-click on a name on the strip has the rows of **Window ▸ Workspace** for that
 workspace. On a preset, **Reset workspace** there puts that preset back to how it shipped.
@@ -272,7 +274,9 @@ on screen where they are.
 
 Saving writes the panel arrangement into the `.lum`, without its floating windows. A
 project opened on a machine for the first time opens in that arrangement. After that it
-opens as it was last left on that machine.
+opens as it was last left on that machine. Someone else's arrangement is only borrowed: your
+own comes back when you choose a workspace or close the project, and none of the workspaces
+you have changed or saved is touched.
 
 | Yours, per user | The project's |
 | --- | --- |

@@ -545,3 +545,40 @@ fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
     let loose = GroupOrder::add_above(grouped.comp(comp).unwrap(), ids[0], layer("e"));
     assert!(matches!(loose.unwrap(), Op::AddLayer { index: 0, .. }));
 }
+
+#[test]
+fn a_replaced_layer_keeps_its_place_in_the_group() {
+    use lumit_core::group::order::GroupOrder;
+
+    let (doc, comp, ids) = doc_with_four();
+    let mut store = DocumentStore::new(doc);
+    let commit = |store: &mut DocumentStore, ops| store.commit(Op::Batch { ops }).unwrap();
+    let group = group_of_ids("Pair", &ids[1..3]);
+    commit(
+        &mut store,
+        vec![Op::GroupLayers {
+            comp,
+            index: 0,
+            group,
+        }],
+    );
+    let doc = store.snapshot();
+    let at = doc.comp(comp).unwrap();
+    let same = at.layers[2].clone();
+    commit(&mut store, GroupOrder::replace(at, ids[2], same).unwrap());
+    let doc = store.snapshot();
+    let at = doc.comp(comp).unwrap();
+    let (new, extra) = (layer("new"), layer("extra"));
+    let (new_id, extra_id) = (new.id, extra.id);
+    commit(&mut store, GroupOrder::replace(at, ids[1], new).unwrap());
+    let doc = store.snapshot();
+    let at = doc.comp(comp).unwrap();
+    let below = GroupOrder::add_beside(at, ids[2], vec![extra], 1).unwrap();
+    commit(&mut store, vec![below]);
+
+    let doc = store.snapshot();
+    let at = doc.comp(comp).unwrap();
+    let stack: Vec<_> = at.layers.iter().map(|l| l.id).collect();
+    assert_eq!(stack, [ids[0], new_id, ids[2], extra_id, ids[3]]);
+    assert_eq!(at.groups[0].members, [new_id, ids[2], extra_id]);
+}

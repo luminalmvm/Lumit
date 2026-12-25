@@ -690,7 +690,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     setPanelVisible(ui.split, Panel.effectControls, true);
     activatePanelTab(ui.split, Panel.effectControls);
     ui.activePane.value = Panel.effectControls.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,

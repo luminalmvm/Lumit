@@ -225,7 +225,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final ui = cutUi;
     if (ui == null || incoming == null) return;
     ui.cutOverlap.value = (layer: track.entry.layer, clip: incoming.id, edge: edge);
-    setPanelVisible(ui.split, Panel.effectControls, true);
+    if (!panelVisible(ui.split, Panel.effectControls)) {
+      setPanelVisible(ui.split, Panel.effectControls, true);
+      ui.panelsChanged();
+    }
     ui.frontPanel(Panel.effectControls);
   }
 
@@ -464,7 +467,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       setPanelVisible(ui.split, Panel.effectControls, true);
     }
     activatePanelTab(ui.split, Panel.effectControls);
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   /// One row of a menu: shuts the menu, then runs. Every menu here is made of

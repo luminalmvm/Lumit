@@ -18,8 +18,10 @@ use uuid::Uuid;
 use crate::api::{effect::BridgeScalar, layer::LayerReference, solid::SolidReference, BridgeError};
 
 pub(crate) mod animators;
+pub(crate) mod document;
 pub(crate) mod style;
 mod text;
+use document::text_document_of;
 use style::{paragraph_of, read_paragraph, read_style, style_of};
 
 /// A colour as the document stores it: scene-linear RGBA, which may exceed 1
@@ -890,40 +892,6 @@ pub(crate) fn colour_of(c: lumit_core::model::LinearColour) -> BridgeColourRgba 
         b: f64::from(c.0[2]),
         a: f64::from(c.0[3]),
     }
-}
-
-#[frb(ignore)]
-/// The document as the model holds it, for every path that writes text.
-pub(crate) fn text_document_of(
-    document: BridgeTextDocument,
-    offset: lumit_core::time::Rational,
-) -> Result<lumit_core::model::TextDocument, BridgeError> {
-    Ok(lumit_core::model::TextDocument {
-        text: document.text,
-        // An empty box means no expression, not an expression that says
-        // nothing — otherwise clearing the field would leave the layer
-        // permanently blank with no way back to its words. Applied here, in
-        // the one conversion, so every writer of a text document gets it.
-        expression: document.expression.filter(|e| !e.trim().is_empty()),
-        keys: crate::api::text_keys::write(document.keys, offset)?,
-        number: crate::api::text_keys::write_number(document.number, offset)?,
-        size: document.size,
-        fill: linear_of(document.fill),
-        path: document.path,
-        path_offset: lumit_core::anim::Property {
-            animation: document.path_offset.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
-        animators: document
-            .animators
-            .into_iter()
-            .map(|a| animators::animator_from(a, offset))
-            .collect::<Result<Vec<_>, _>>()?,
-        style: Box::new(style_of(document.style)),
-        paragraph: paragraph_of(document.paragraph),
-        captions: None,
-        extra: serde_json::Map::new(),
-    })
 }
 
 /// Slide an animatable number by `delta` without changing its shape — every

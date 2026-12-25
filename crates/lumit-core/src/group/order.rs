@@ -141,7 +141,7 @@ impl GroupOrder {
         original: Uuid,
         layer: Layer,
     ) -> Result<crate::ops::Op, OpError> {
-        Self::add_beside(comp, original, layer, 0)
+        Self::add_beside(comp, original, vec![layer], 0)
     }
 
     pub fn add_below(
@@ -149,13 +149,13 @@ impl GroupOrder {
         original: Uuid,
         layer: Layer,
     ) -> Result<crate::ops::Op, OpError> {
-        Self::add_beside(comp, original, layer, 1)
+        Self::add_beside(comp, original, vec![layer], 1)
     }
 
-    fn add_beside(
+    pub fn add_beside(
         comp: &Composition,
         original: Uuid,
-        layer: Layer,
+        layers: Vec<Layer>,
         below: usize,
     ) -> Result<crate::ops::Op, OpError> {
         use crate::ops::Op;
@@ -164,29 +164,30 @@ impl GroupOrder {
             .iter()
             .position(|l| l.id == original)
             .ok_or(OpError::UnknownLayer)?;
-        let id = layer.id;
-        let add = Op::AddLayer {
-            comp: comp.id,
-            index: index + below,
-            layer: Box::new(layer),
-        };
+        let ids: Vec<_> = layers.iter().map(|layer| layer.id).collect();
+        let mut ops: Vec<_> = (index + below..)
+            .zip(layers)
+            .map(|(index, layer)| Op::AddLayer {
+                comp: comp.id,
+                index,
+                layer: Box::new(layer),
+            })
+            .collect();
         let mut order = Self::read(comp)?;
-        let Some(at) = order.position(original).filter(|at| at.parent.is_some()) else {
-            return Ok(add);
-        };
-        let beside = GroupPosition {
-            index: at.index + below,
-            ..at
-        };
-        order.insert(beside, &[id])?;
-        Ok(Op::Batch {
-            ops: vec![
-                add,
-                Op::SetGroupOrder {
-                    comp: comp.id,
-                    order: Box::new(order),
-                },
-            ],
+        if let Some(at) = order.position(original).filter(|at| at.parent.is_some()) {
+            let beside = GroupPosition {
+                index: at.index + below,
+                ..at
+            };
+            order.insert(beside, &ids)?;
+            ops.push(Op::SetGroupOrder {
+                comp: comp.id,
+                order: Box::new(order),
+            });
+        }
+        Ok(match ops.len() {
+            1 => ops.remove(0),
+            _ => Op::Batch { ops },
         })
     }
 
@@ -206,6 +207,41 @@ impl GroupOrder {
             comp: comp.id,
             order: Box::new(order),
         }))
+    }
+
+    pub fn replace(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<Vec<crate::ops::Op>, OpError> {
+        use crate::ops::Op;
+        let index = comp
+            .layers
+            .iter()
+            .position(|l| l.id == original)
+            .ok_or(OpError::UnknownLayer)?;
+        let id = layer.id;
+        let mut ops = vec![
+            Op::RemoveLayer {
+                comp: comp.id,
+                layer: original,
+            },
+            Op::AddLayer {
+                comp: comp.id,
+                index,
+                layer: Box::new(layer),
+            },
+        ];
+        let mut order = Self::read(comp)?;
+        if let Some(at) = order.position(original).filter(|at| at.parent.is_some()) {
+            order.remove(original)?;
+            order.insert(at, &[id])?;
+            ops.push(Op::SetGroupOrder {
+                comp: comp.id,
+                order: Box::new(order),
+            });
+        }
+        Ok(ops)
     }
 
     pub fn duplicate_group(

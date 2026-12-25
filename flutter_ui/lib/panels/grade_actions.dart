@@ -317,7 +317,7 @@ bool toggleLightbox(LumitUiState ui) {
     activatePanelTab(ui.split, Panel.shots);
     ui.activePane.value = pane;
     ui.maximisedPane.value = pane;
-    ui.workspace.touch();
+    ui.panelsChanged();
   } else if (ui.maximisedPane.value == pane) {
     ui.maximisedPane.value = null;
   }

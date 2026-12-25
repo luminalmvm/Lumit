@@ -32277,6 +32277,10 @@
   "@fxFadeTo": {
     "description": "Effect controls: a control on Contours, how far apart in pixels the lines are once they are drawn in full. Below Fade from they are not drawn."
   },
+  "fxBreakAt": "Break at",
+  "@fxBreakAt": {
+    "description": "Effect controls: a control on Contours, how sudden a change in the channel from one pixel to the next must be to count as an edge, where the lines stop."
+  },
   "fxMapPosition": "Map position",
   "@fxMapPosition": {
     "description": "Effect controls: an option of Direction on Hatch. The map holds a position (red and green across the ground, blue its height), and the strokes run along the ground and stay on it."

@@ -116,7 +116,7 @@ fn a_proximity_selector_follows_its_null() {
             &comp.layers[1],
             &document,
             "WWWWWW",
-            0.0,
+            (0.0, 0.0),
             &[],
         );
         (

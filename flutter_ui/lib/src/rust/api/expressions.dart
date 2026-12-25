@@ -3,6 +3,7 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../api.dart';
 import '../frb_generated.dart';
 import '../lib.dart';
 import 'effect.dart';
@@ -11,12 +12,25 @@ import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-String? textExpressionFault(
+Future<String?> contentExpressionFault(
         {required String expression,
+        BridgeExpressionLanguage? language,
         required BridgeRational time,
         required LayerReference layer}) =>
-    BridgeLib.instance.api.crateApiExpressionsTextExpressionFault(
-        expression: expression, time: time, layer: layer);
+    BridgeLib.instance.api.crateApiExpressionsContentExpressionFault(
+        expression: expression, language: language, time: time, layer: layer);
+
+BridgeExpressionLanguage textExpressionLanguage(
+        {required LayerReference layer}) =>
+    BridgeLib.instance.api
+        .crateApiExpressionsTextExpressionLanguage(layer: layer);
+
+void setTextExpression(
+        {required LayerReference layer,
+        required String expression,
+        required BridgeExpressionLanguage language}) =>
+    BridgeLib.instance.api.crateApiExpressionsSetTextExpression(
+        layer: layer, expression: expression, language: language);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Expressions>>
 abstract class Expressions implements RustOpaqueInterface {

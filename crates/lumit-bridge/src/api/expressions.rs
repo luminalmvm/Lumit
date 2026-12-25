@@ -4,8 +4,9 @@ use flutter_rust_bridge::frb;
 use lumit_core::{expression::ExpressionContext, time::Rational};
 
 use crate::api::{
-    effect::{document_for, BridgeRational},
+    effect::{document_for, BridgeExpressionLanguage, BridgeRational},
     layer::LayerReference,
+    BridgeError,
 };
 
 #[frb(opaque)]
@@ -17,9 +18,9 @@ impl Expressions {
     }
 }
 
-#[frb(sync)]
-pub fn text_expression_fault(
+pub fn content_expression_fault(
     expression: String,
+    language: Option<BridgeExpressionLanguage>,
     time: BridgeRational,
     layer: LayerReference,
 ) -> Option<String> {
@@ -33,7 +34,51 @@ pub fn text_expression_fault(
         current_depth: 0,
         inputs: None,
     });
-    lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
-        lumit_core::expression::evaluate_text(&expression, Some(context)).err()
+    lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || match language
+    {
+        Some(language) => {
+            lumit_core::expression::evaluate_text(language.read(), &expression, Some(context)).err()
+        }
+        None => lumit_core::expression::path::evaluate(&expression, &context).err(),
+    })
+}
+
+#[frb(sync)]
+pub fn text_expression_language(layer: LayerReference) -> BridgeExpressionLanguage {
+    match layer.item().map(|l| l.kind) {
+        Ok(lumit_core::model::LayerKind::Text { document }) => BridgeExpressionLanguage::of(
+            lumit_core::expression::script::Language::of(&document.extra),
+        ),
+        _ => BridgeExpressionLanguage::Rhai,
+    }
+}
+
+#[frb(sync)]
+pub fn set_text_expression(
+    layer: LayerReference,
+    expression: String,
+    language: BridgeExpressionLanguage,
+) -> Result<(), BridgeError> {
+    let lumit_core::model::LayerKind::Text { mut document } = layer.item()?.kind else {
+        return Err(BridgeError::NotText);
+    };
+    let key = lumit_core::expression::script::SLOT_KEY;
+    document.expression = (!expression.trim().is_empty()).then_some(expression);
+    if document.expression.is_some() {
+        let mut note = document
+            .extra
+            .remove(key)
+            .filter(|v| v.is_object())
+            .unwrap_or_else(|| serde_json::json!({}));
+        note["language"] = language.read().id().into();
+        document.extra.insert(key.into(), note);
+    } else {
+        document.extra.remove(key);
+    }
+    layer.commit(lumit_core::ops::Op::SetTextDocument {
+        comp: layer.comp_id,
+        layer: layer.layer_id,
+        document,
+        graph: None,
     })
 }

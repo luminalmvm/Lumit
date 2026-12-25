@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
 
@@ -21,7 +22,8 @@ pub(crate) fn feed_own_moments(
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
     feed_clip_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
-    let times = lumit_core::fx::moments::own_moment_comp_times(comp, layer, t);
+    let clocks = GroupClocks::new(comp);
+    let times = lumit_core::fx::moments::own_moments_at(comp, &clocks, layer, &Moment::plain(t), t);
     if times.is_empty() {
         return Some(());
     }
@@ -31,8 +33,9 @@ pub(crate) fn feed_own_moments(
         .iter()
         .position(|l| l.id == layer.id)
         .map_or(&[][..], |i| &comp.layers[i + 1..]);
-    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
-    for tau in times {
+    for m in times {
+        let (tau, comp) = (m.time, &*clocks.on_clock(comp, m.on));
+        let clocks = GroupClocks::new(comp);
         feed_f64(h, tau);
         // The layer itself is built at every moment, in its span or not. The
         // layers below an adjustment are drawn as the comp draws them there,
@@ -77,7 +80,7 @@ fn feed_clip_moments(
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
     let (fx, on) = (&layer.effects, layer.switches.fx);
-    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let lt = GroupClocks::new(comp).local_time(layer, t);
     let window = if plays_comp && stack_is_temporal(fx, on) {
         stack_temporal_window(fx, on, lt / dt, 1.0 / dt)
     } else {

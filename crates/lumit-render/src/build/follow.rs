@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::fx::follow::{self, Follow};
+use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{BlendMode, Composition, Document, Layer, LayerKind};
 use uuid::Uuid;
 
@@ -73,8 +74,12 @@ impl Extras {
 /// and lights stay switched on, since they light and see the layer.
 fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Composition {
     let mut inner = comp.clone();
-    // A group header's effects run on the finished picture, outside.
-    inner.groups.clear();
+    // A group header's effects run on the finished picture, outside. Its
+    // Retime still says when the layer is.
+    for group in &mut inner.groups {
+        group.effects.clear();
+        group.pass_through = true;
+    }
     for l in &mut inner.layers {
         l.switches.solo = false;
         if l.id == layer.id {
@@ -88,12 +93,6 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
         }
     }
     inner
-}
-
-/// The comp times the picture of `layer` is built at around comp time `t`,
-/// for the planner, which fetches its footage there.
-pub(crate) fn moments(comp: &Composition, layer: &Layer, t: f64) -> Vec<f64> {
-    follow::times(comp, layer, t)
 }
 
 /// The layer's draw as a comp-sized picture of the layer as the effects above
@@ -118,23 +117,31 @@ pub(super) fn wrap(
         lt: (lt, effect_lt, _),
     } = f;
     let inner = inner(comp, layer, (at, how));
-    let mut walk = |tau: f64, rebuild: bool| {
+    let clocks = GroupClocks::new(comp);
+    let times = follow::times(
+        comp,
+        &clocks,
+        layer,
+        t,
+        with.on.map_or(frame_t, |on| on.frame),
+    );
+    let mut walk = |tau: Moment, rebuild: bool| {
         comp_walk(
             doc,
-            &inner,
-            tau,
+            &clocks.on_clock(&inner, tau.on),
+            tau.time,
             frame_t,
             pixels_by_layer,
             visited,
             None,
             false,
-            Walk { rebuild, through: None, ..*with },
+            Walk { rebuild, through: None, on: tau.on.or(with.on), ..*with },
             None,
         )
     };
     let now = match how {
-        Follow::Hold => follow::held_time(layer, t),
-        Follow::Neighbours | Follow::Moments => t,
+        Follow::Hold => times.first().copied().unwrap_or(Moment::plain(t)),
+        Follow::Neighbours | Follow::Moments => Moment::plain(t),
     };
     let members = walk(now, false);
     if members.is_empty() {
@@ -144,7 +151,7 @@ pub(super) fn wrap(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The same picture at another moment. A neighbour carries no neighbours
     // of its own.
-    let mut then = |tau: f64| {
+    let mut then = |tau: Moment| {
         let mut draws = walk(tau, true);
         strip_temporal_inputs(&mut draws);
         draws
@@ -155,7 +162,7 @@ pub(super) fn wrap(
             .map(|(offset, tau, measure)| {
                 (
                     offset,
-                    then(tau),
+                    then(Moment::plain(tau)),
                     Some(crate::track::camera_pose(doc, comp, tau)),
                     measure.into_iter().collect(),
                 )
@@ -170,7 +177,7 @@ pub(super) fn wrap(
     // On a frame where it shows the frame itself it reads no moments, and its
     // slot stays as it was.
     let moments = if how == Follow::Moments {
-        follow::times(comp, layer, t)
+        times
     } else {
         Vec::new()
     };
@@ -179,8 +186,9 @@ pub(super) fn wrap(
             moments
                 .into_iter()
                 .map(|tau| {
-                    let camera = Some(crate::track::camera_pose(doc, comp, tau));
-                    LayerInputDraw::Layer(picture_of(comp, then(tau), camera, tau))
+                    let at = tau.beside(t);
+                    let camera = Some(crate::track::camera_pose(doc, comp, at));
+                    LayerInputDraw::Layer(picture_of(comp, then(tau), camera, at))
                 })
                 .collect(),
         )

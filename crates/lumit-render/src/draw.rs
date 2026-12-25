@@ -84,9 +84,9 @@ pub struct MatteDraw {
     /// comp's size. A comp has no pixels until it is rendered, so `pixels_for`
     /// answers None for one, and a track matte set to a precomp silently
     /// gated nothing at all until this field existed (the layer-input twin of
-    /// the same hole was `DofInputDraw::nested`). The masks toggle does not
-    /// apply to a comp reference, which renders as itself; Effects and masks
-    /// runs the Precomp layer's own stack on it.
+    /// the same hole was `DofInputDraw::nested`). Masks cuts it to the Precomp
+    /// layer's own masks, and Effects and masks runs that layer's own stack on
+    /// it too.
     pub nested: Option<Box<NestedInputDraw>>,
     /// The matte source's own OCIO colour space, carried for the same
     /// reason and read the same way as [`DrawSource::Pixels::colour_space`]: a
@@ -181,8 +181,8 @@ pub struct DofInputDraw {
     /// nested comp's size. `pixels_for` has no pixels for a comp (they only
     /// exist on the GPU), which is why "a white circle in a precomp" as a
     /// flare matte silently detected nothing until this field existed. The
-    /// source-mode masks/effects toggles do not apply to a comp reference —
-    /// the comp renders as itself, its layers' own effects included.
+    /// source-mode masks/effects toggles say whether the Precomp layer's own
+    /// masks and stack run on it, as they do for a [`MatteDraw`].
     pub nested: Option<Box<NestedInputDraw>>,
     /// The referenced layer's own OCIO colour space, as
     /// [`MatteDraw::colour_space`] carries a matte's: a Light wrap background
@@ -337,6 +337,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
+    pub mask_cov: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
 }
 
 impl NestedInputDraw {

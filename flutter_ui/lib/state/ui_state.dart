@@ -645,8 +645,7 @@ class LumitUiState extends ChangeNotifier {
       showPane(split, pane);
       activePane.value = pane;
     }
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
   }
 
   /// How big each layer's content is, for the Viewer's boxes and hit-testing.
@@ -1788,8 +1787,7 @@ class LumitUiState extends ChangeNotifier {
   void addViewerPanel() {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     // Its first view opens on whatever the active view was showing, which is
     // what makes a second Viewer immediately useful.
     views.forPane(made);
@@ -1803,8 +1801,7 @@ class LumitUiState extends ChangeNotifier {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     views.viewportPanes.add(made);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     final view = views.forPane(made).first;
     view.frameOnOpen = true;
     frontView(view.id);
@@ -2152,9 +2149,15 @@ class LumitUiState extends ChangeNotifier {
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
+    workspace.keepPresetDock(moved: true);
     _rememberSetupDock();
     workspace.save();
     rememberSession();
+  }
+
+  void panelsChanged() {
+    workspace.touch();
+    saveLayout();
   }
 
   /// The displays there are, the primary one first, as the runner last said.
@@ -2220,7 +2223,7 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     workspace.setupDocks =
-        rememberSetupDock(workspace.setupDocks, setup, workspace.dock.toJson());
+        rememberSetupDock(workspace.setupDocks, setup, workspace.ownDock);
     workspace.dockSetup = setup;
   }
 
@@ -2249,18 +2252,22 @@ class LumitUiState extends ChangeNotifier {
     final was = workspace.dockSetup;
     if (was == setup) return;
     if (was != null) {
-      workspace.setupDocks = rememberSetupDock(
-          workspace.setupDocks, was, workspace.dock.toJson());
+      workspace.setupDocks =
+          rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
     }
-    final path = _app.project?.path();
-    final remembered = (path == null
-            ? null
-            : workspace.sessionFor(path)?.setupDocks[setup]) ??
-        workspace.setupDocks[setup];
+    final mine = workspace.setupDocks[setup];
+    final remembered =
+        _projectSetupDocks()[setup] ?? (workspace.borrowed ? null : mine);
     workspace.dockSetup = setup;
+    if (workspace.borrowed &&
+        (workspace.dock.windows.isNotEmpty ||
+            _floats(workspace.ownDock) ||
+            _floats(mine))) {
+      _applyDock(mine, workspace.showOwnDock);
+    }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
-      _applyDock(remembered);
+      _applyDock(remembered, workspace.showDock);
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -2411,7 +2418,7 @@ class LumitUiState extends ChangeNotifier {
   void revealEffectCard(LayerReference layer, UuidValue effect) {
     if (!panelVisible(split, Panel.effectControls)) {
       setPanelVisible(split, Panel.effectControls, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(Panel.effectControls);
     setEffectSelection(layer, [effect]);
@@ -2429,7 +2436,7 @@ class LumitUiState extends ChangeNotifier {
   void showNodeIn(Panel panel, LayerReference layer, BridgeNodeRef node) {
     if (!panelVisible(split, panel)) {
       setPanelVisible(split, panel, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(panel);
     if (selectedLayer.value?.internallayerId != layer.internallayerId) {
@@ -6670,6 +6677,9 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
+        preset: workspace.activePreset?.name ?? '',
+        userWorkspace: workspace.activeUserWorkspace,
+        borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
         viewerLooks: Map.of(viewerLooks),
         cutTrackHeights: {
@@ -6689,11 +6699,16 @@ class LumitUiState extends ChangeNotifier {
         folds: folds.toJson());
   }
 
-  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+  Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
-    final before = path == null
-        ? const <String, Map<String, dynamic>>{}
-        : workspace.sessionFor(path)?.setupDocks ?? const {};
+    final session = path == null ? null : workspace.sessionFor(path);
+    return session == null || (session.borrowed && !workspace.borrowed)
+        ? const {}
+        : session.setupDocks;
+  }
+
+  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+    final before = _projectSetupDocks();
     final setup = displaySetup;
     return setup.isEmpty
         ? before
@@ -6706,7 +6721,9 @@ class LumitUiState extends ChangeNotifier {
   String sessionJson() {
     final json = session().toJson()
       ..['dock'] = withoutWindows(workspace.dock)
-      ..remove('setup_docks');
+      ..remove('setup_docks')
+      ..remove('user_workspace')
+      ..remove('borrowed');
     return jsonEncode(json);
   }
 
@@ -6741,13 +6758,13 @@ class LumitUiState extends ChangeNotifier {
   /// anyone their arrangement. Anything else malformed is dropped whole rather
   /// than half-applied: the arrangement is a hint, and the one on screen is a
   /// perfectly good fallback.
-  void _applyDock(Map<String, dynamic>? json) {
+  void _applyDock(
+      Map<String, dynamic>? json, void Function(DockSplit dock) show) {
     if (json == null) return;
     try {
       final parsed = DockNode.fromJson(json);
       if (parsed is! DockSplit) return;
-      workspace.dock = parsed;
-      workspace.tickMatchingPreset();
+      show(parsed);
       workspace.touch();
     } catch (_) {
     }
@@ -6809,7 +6826,10 @@ class LumitUiState extends ChangeNotifier {
       folds.clear();
 
       final path = project?.path();
-      if (path == null) return;
+      if (path == null) {
+        workspace.giveBackDock();
+        return;
+      }
       workspace.rememberProject(path);
 
       // This machine's own record of the project comes first: it is the more
@@ -6817,12 +6837,23 @@ class LumitUiState extends ChangeNotifier {
       // between saves. The one in the file is what a project arriving from
       // somebody else brings with it, so it answers exactly when there
       // is no local record — the first time this project is opened here.
-      final session = workspace.sessionFor(path) ?? _embeddedSession(project!);
+      final here = workspace.sessionFor(path);
+      final session = here ?? _embeddedSession(project!);
+      if (session?.dock == null) workspace.giveBackDock();
       if (session == null) return;
       final forSetup = session.setupDocks[displaySetup];
-      _applyDock(forSetup != null && (_floats(forSetup) || _floats(session.dock))
-          ? forSetup
-          : session.dock);
+      final dock =
+          forSetup != null && (_floats(forSetup) || _floats(session.dock))
+              ? forSetup
+              : session.dock;
+      final same = jsonEncode(dock) == jsonEncode(session.dock);
+      final preset = same ? session.preset : null;
+      _applyDock(
+          dock,
+          here == null || here.borrowed
+              ? (theirs) => workspace.borrowDock(theirs, saved: preset)
+              : (saved) => workspace.openDock(saved,
+                  preset: preset, user: same ? session.userWorkspace : null));
       restoredArrangement = true;
 
       final known = {

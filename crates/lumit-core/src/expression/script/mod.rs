@@ -23,7 +23,9 @@ mod ae_parts;
 mod essential;
 mod interp;
 mod lex;
+mod names;
 pub(crate) mod parse;
+mod path;
 
 use crate::expression::ExpressionContext;
 use interp::{to_number, Interp, Value};
@@ -225,6 +227,20 @@ pub(crate) enum Answer {
     Text(String),
 }
 
+impl Answer {
+    pub(crate) fn words(self) -> String {
+        match self {
+            Answer::Number(n) => interp::number_text(n),
+            Answer::List(list) => list
+                .into_iter()
+                .map(interp::number_text)
+                .collect::<Vec<_>>()
+                .join(","),
+            Answer::Text(text) => text,
+        }
+    }
+}
+
 pub(crate) fn compile(source: &str) -> Result<Program, String> {
     parse::parse(source)
 }
@@ -267,6 +283,19 @@ pub(crate) fn run(
         Value::Num(_) | Value::Bool(_) => Answer::Number(to_number(&value)),
         Value::Undefined | Value::Null => return Err("the expression came to nothing".into()),
         _ => return Err("the expression did not come to a value".into()),
+    })
+}
+
+pub(crate) fn run_path(
+    program: &Program,
+    context: &ExpressionContext,
+) -> Result<crate::mask::BezierPath, String> {
+    let _running = super::budget::Running::begin();
+    let mut interp = Interp::new(program, ae::Ae::new(context, Slot::default(), &[]));
+    let value = interp.run()?;
+    interp.path_of(value).map_err(|abort| match abort {
+        interp::Abort::Error(why) => why,
+        interp::Abort::Throw(_) => "the expression threw".to_owned(),
     })
 }
 

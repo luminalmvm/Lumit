@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use uuid::Uuid;
@@ -5,6 +6,32 @@ use uuid::Uuid;
 use super::{order::GroupOrder, LayerGroup};
 use crate::anim::{Animation, Property};
 use crate::model::{Composition, Layer};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moment {
+    pub time: f64,
+    pub on: Option<On>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct On {
+    layer: Uuid,
+    depth: usize,
+    pub frame: f64,
+    pub tag: f64,
+}
+
+impl Moment {
+    #[must_use]
+    pub const fn plain(time: f64) -> Self {
+        Self { time, on: None }
+    }
+
+    #[must_use]
+    pub fn beside(&self, t: f64) -> f64 {
+        self.on.map_or(self.time, |on| t + (self.time - on.frame))
+    }
+}
 
 #[derive(Default)]
 pub struct GroupClocks<'a> {
@@ -33,6 +60,11 @@ impl<'a> GroupClocks<'a> {
         clocks
     }
 
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.layers.is_empty()
+    }
+
     pub fn groups(&self, layer: Uuid) -> &[&'a LayerGroup] {
         self.layers.get(&layer).map_or(&[], Vec::as_slice)
     }
@@ -49,7 +81,69 @@ impl<'a> GroupClocks<'a> {
     }
 
     pub fn in_span(&self, layer: &Layer, time: f64) -> bool {
-        layer.occupies_time(self.comp_time(layer.id, time))
+        self.in_span_at(layer, &Moment::plain(time))
+    }
+
+    fn taken_off(&self, on: Option<On>) -> &[&'a LayerGroup] {
+        on.and_then(|on| self.groups(on.layer).get(..on.depth))
+            .unwrap_or_default()
+    }
+
+    pub fn comp_time_at(&self, layer: Uuid, at: &Moment) -> f64 {
+        let off = self.taken_off(at.on);
+        self.groups(layer)
+            .iter()
+            .filter(|group| !off.iter().any(|o| o.id == group.id))
+            .filter_map(|group| group.retime.as_ref())
+            .fold(at.time, |time, curve| curve.value_at(time))
+    }
+
+    pub fn local_time_at(&self, layer: &Layer, at: &Moment) -> f64 {
+        crate::time::layer_time(self.comp_time_at(layer.id, at), layer.start_offset.0)
+    }
+
+    pub fn in_span_at(&self, layer: &Layer, at: &Moment) -> bool {
+        let time = self.comp_time_at(layer.id, at);
+        layer.occupies_time(time)
+    }
+
+    pub fn on(&self, layer: Uuid, frame: f64) -> Option<On> {
+        self.outermost(layer, self.groups(layer).len(), frame)
+    }
+
+    pub fn on_shared(&self, a: Uuid, b: Uuid, frame: f64) -> Option<On> {
+        let both = self.groups(a).iter().zip(self.groups(b));
+        let depth = both.take_while(|(a, b)| a.id == b.id).count();
+        self.outermost(a, depth, frame)
+    }
+
+    fn outermost(&self, layer: Uuid, depth: usize, frame: f64) -> Option<On> {
+        let groups = self.groups(layer).get(..depth)?;
+        let id = groups.last()?.id;
+        Some(On {
+            layer,
+            depth,
+            frame: groups
+                .iter()
+                .filter_map(|group| group.retime.as_ref())
+                .fold(frame, |time, curve| curve.value_at(time)),
+            tag: (1.0 + (id.as_u128() & 0xffff) as f64) * f64::from(1 << 20),
+        })
+    }
+
+    #[must_use]
+    pub fn on_clock<'c>(&self, comp: &'c Composition, on: Option<On>) -> Cow<'c, Composition> {
+        let off = self.taken_off(on);
+        if off.is_empty() {
+            return Cow::Borrowed(comp);
+        }
+        let mut comp = comp.clone();
+        for group in &mut comp.groups {
+            if off.iter().any(|o| o.id == group.id) {
+                group.retime = None;
+            }
+        }
+        Cow::Owned(comp)
     }
 }
 

@@ -50,7 +50,7 @@ impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn put_text_held(
         &self,
-        after: lumit_core::model::TextDocument,
+        mut after: lumit_core::model::TextDocument,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
         if lumit_core::captions::titles::is_row(&layer){
@@ -60,6 +60,7 @@ impl LayerReference {
         let lumit_core::model::LayerKind::Text { document: before } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
+        after.extra.clone_from(&before.extra);
         let shift = lumit_text::restyle::shift(before, &after);
         let comp = self.composition()?;
         let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
@@ -95,14 +96,16 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         use lumit_core::model::TransformProp;
         let layer = self.item()?;
-        let lumit_core::model::LayerKind::Text { .. } = layer.kind else {
+        let lumit_core::model::LayerKind::Text { document: before } = layer.kind else {
             return Err(BridgeError::NotText);
         };
         let offset = layer.start_offset.0;
+        let mut after = text_document_of(document, offset)?;
+        after.extra = before.extra;
         let mut ops = vec![lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,
-            document: text_document_of(document, offset)?,
+            document: after,
             graph: None,
         }];
         for (prop, value) in [

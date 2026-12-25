@@ -259,7 +259,10 @@ impl EffectDef for ParticulateDef {
             .context
             .comp
             .and_then(|id| doc.comp(id))
-            .and_then(|comp| sprite_time::planned(cx.inst, comp, cx.context.comp_time, cx.lt))
+            .and_then(|comp| {
+                let t = cx.context.comp_time;
+                sprite_time::planned(cx.inst, comp, &Default::default(), (t, t), cx.lt)
+            })
             .map_or(0.0, |plan| plan.rate);
         push(Particulate::DERIVED_SPRITE_RATE, Value::Float(rate));
     }

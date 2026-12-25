@@ -12,9 +12,9 @@ use hayro::hayro_interpret::pattern::Pattern;
 use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::{
     interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, FillRule, Image,
-    ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask,
+    ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask, StrokeProps,
 };
-use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
+use hayro::kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Vec2};
 
 use super::{bad, load, page, picked, sublayers, AiPart, OBJECTS};
 use crate::MediaError;
@@ -29,8 +29,8 @@ pub struct AiPath {
     /// sRGB and alpha, from 0 to 255. `None` paints nothing.
     pub fill: Option<[u8; 4]>,
     pub stroke: Option<[u8; 4]>,
-    /// In pixels.
-    pub stroke_width: f64,
+    #[serde(default)]
+    pub line: AiLine,
     #[serde(default)]
     pub even_odd: bool,
     #[serde(default)]
@@ -39,6 +39,61 @@ pub struct AiPath {
     pub owner: Option<u32>,
     #[serde(default)]
     pub blend: String,
+}
+
+/// How a stroke is drawn, lengths in pixels.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AiLine {
+    pub width: f64,
+    pub cap: AiCap,
+    pub join: AiJoin,
+    pub mitre_limit: f64,
+    pub dashes: Vec<f64>,
+    pub dash_offset: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AiCap {
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AiJoin {
+    #[default]
+    Mitre,
+    Round,
+    Bevel,
+}
+
+impl AiLine {
+    fn new(stroke: &StrokeProps, scale: f64) -> Self {
+        let dashes: Vec<f64> = (stroke.dash_array.iter())
+            .map(|d| f64::from(*d) * scale)
+            .collect();
+        Self {
+            width: f64::from(stroke.line_width) * scale,
+            cap: match stroke.line_cap {
+                Cap::Butt => AiCap::Butt,
+                Cap::Round => AiCap::Round,
+                Cap::Square => AiCap::Square,
+            },
+            join: match stroke.line_join {
+                Join::Miter => AiJoin::Mitre,
+                Join::Round => AiJoin::Round,
+                Join::Bevel => AiJoin::Bevel,
+            },
+            mitre_limit: f64::from(stroke.miter_limit),
+            dashes: if dashes.iter().sum::<f64>() > 0.0 {
+                dashes
+            } else {
+                Vec::new()
+            },
+            dash_offset: f64::from(stroke.dash_offset) * scale,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -156,21 +211,21 @@ impl<'a> Device<'a> for Kept {
             (_, Some(gradient)) => gradient.stops.first().map_or([128; 4], |s| s.1),
             (Paint::Pattern(_), None) => [128, 128, 128, 255],
         };
-        let width = |w: f32| f64::from(w) * props.transform.determinant().abs().sqrt();
+        let line = |s| AiLine::new(s, props.transform.determinant().abs().sqrt());
         // A path both filled and outlined arrives twice, the fill first, so
         // the outline joins the fill it follows.
         if let DrawMode::Stroke(stroke) = mode {
             let last = self.paths.last_mut().filter(|p| p.stroke.is_none());
             if let (Some(last), true) = (last, self.last.as_ref() == Some(&placed)) {
                 last.stroke = Some(colour);
-                last.stroke_width = width(stroke.line_width);
+                last.line = line(stroke);
                 return;
             }
         }
-        let (fill, stroke, stroke_width) = match mode {
-            DrawMode::Fill(_) => (Some(colour), None, 0.0),
-            DrawMode::Stroke(s) => (None, Some(colour), width(s.line_width)),
-            DrawMode::FillAndStroke(_, s) => (Some(colour), Some(colour), width(s.line_width)),
+        let (fill, stroke, line) = match mode {
+            DrawMode::Fill(_) => (Some(colour), None, AiLine::default()),
+            DrawMode::Stroke(s) => (None, Some(colour), line(s)),
+            DrawMode::FillAndStroke(_, s) => (Some(colour), Some(colour), line(s)),
             DrawMode::Invisible => return,
         };
         let even_odd = matches!(
@@ -183,7 +238,7 @@ impl<'a> Device<'a> for Kept {
             contours,
             fill,
             stroke,
-            stroke_width,
+            line,
             even_odd,
             gradient,
             owner: None,
@@ -357,5 +412,31 @@ mod tests {
             .collect();
         corners.sort_unstable();
         assert_eq!(corners, [(2, 1), (2, 3), (6, 1), (6, 3)]);
+    }
+
+    #[test]
+    fn a_stroke_keeps_its_ends_corners_and_dashes() {
+        let mut file = document(8, 6, &[Layer::solid("Back", [0, 0, 6, 8], [1, 1, 1])]);
+        let find = |file: &[u8], what: &[u8]| {
+            let mut windows = file.windows(what.len());
+            windows.position(|w| w == what).unwrap()
+        };
+        let grey = 1.0 / 255.0;
+        let colour = format!("{grey} {grey} {grey} rg");
+        let at = find(&file, colour.as_bytes());
+        let stroke = format!("{:<1$}", "2 w 1 J 2 j [3 1] 2 d", colour.len());
+        file[at..at + stroke.len()].copy_from_slice(stroke.as_bytes());
+        let fill = at + find(&file[at..], b"\nf\n") + 1;
+        file[fill] = b'S';
+        let paths = paths(file, 0, Some(0), None).unwrap();
+        let line = AiLine {
+            width: 2.0,
+            cap: AiCap::Round,
+            join: AiJoin::Bevel,
+            mitre_limit: paths[0].line.mitre_limit,
+            dashes: vec![3.0, 1.0],
+            dash_offset: 2.0,
+        };
+        assert_eq!(paths[0].line, line);
     }
 }

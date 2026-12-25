@@ -10,27 +10,29 @@ pub(crate) fn moment(layer: &Layer) -> Option<f64> {
 pub(super) fn push_layer_moments(
     shutter: &mut Vec<ShutterSample>,
     layer: &Layer,
-    rebuilt: &[f64],
+    rebuilt: impl Iterator<Item = (f64, f64)>,
     whole: Option<usize>,
     t: f64,
     comp_dt: f64,
     fps: f64,
     src_frames: usize,
 ) {
-    let reference = moment(layer);
-    let source_at = |tau: f64| {
-        let lt = match &layer.puppet {
-            Some(puppet) if reference == Some(tau) => puppet.reference_time.to_f64(),
-            _ => lumit_core::time::layer_time(tau, layer.start_offset.0),
-        };
-        layer.source_time_at(lt)
-    };
-    let wanted = reference.filter(|&tau| {
-        let frame = lumit_core::pixels::frame_pick(source_at(tau), fps, src_frames, false, None).0;
+    let reference = moment(layer)
+        .zip(layer.puppet.as_ref())
+        .map(|(tau, puppet)| {
+            let source = layer.source_time_at(puppet.reference_time.to_f64());
+            (super::moment_offset(tau, t, comp_dt), source)
+        });
+    let wanted = reference.filter(|&(_, source)| {
+        let frame = lumit_core::pixels::frame_pick(source, fps, src_frames, false, None).0;
         whole != Some(frame)
     });
-    let moments: Vec<f64> = rebuilt.iter().copied().chain(wanted).collect();
-    super::moments::push_moments(shutter, &moments, t, comp_dt, fps, src_frames, source_at);
+    let rebuilt = rebuilt.map(|(offset, lt)| {
+        reference
+            .filter(|(at, _)| at.to_bits() == offset.to_bits())
+            .unwrap_or_else(|| (offset, layer.source_time_at(lt)))
+    });
+    super::moments::push_moments(shutter, rebuilt.chain(wanted), fps, src_frames);
 }
 
 pub(super) fn clip_frame(

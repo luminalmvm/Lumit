@@ -218,7 +218,7 @@ impl TextAnimator {
 }
 
 /// What each character of `layer`'s words `line` is asked to do at comp time
-/// `t_comp`. The same as [`super::glyph_xforms`], with every Proximity selector
+/// `t_comp`, which is `own` on the clock of the groups round the layer. The same as [`super::glyph_xforms`], with every Proximity selector
 /// measured against where its target layer is at that moment.
 #[must_use]
 pub fn layer_glyph_xforms(
@@ -227,11 +227,11 @@ pub fn layer_glyph_xforms(
     layer: &crate::model::Layer,
     document: &crate::model::TextDocument,
     line: &str,
-    t_comp: f64,
+    (own, t_comp): (f64, f64),
     spoken: &[SpokenWord],
 ) -> Vec<GlyphXform> {
-    let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
-    let mut near = super::selector::near_of(doc, comp, layer, document, line, t_comp);
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
+    let mut near = super::selector::near_of(doc, comp, layer, document, line, (lt, t_comp));
     if document.animators.iter().flat_map(super::TextAnimator::all_selectors)
         .any(|s| s.mode.whole_caption())
     {
@@ -259,7 +259,7 @@ pub fn layer_glyph_xforms(
             document: doc.clone(),
             comp: Some(comp.id),
             layer: Some(layer.id),
-            comp_time: t_comp,
+            comp_time: own,
             current_depth: 0,
             inputs: None,
         });

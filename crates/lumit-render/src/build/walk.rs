@@ -1,6 +1,8 @@
 //! What a walk through a comp's layers carries down into the comps it
 //! walks into.
 
+use lumit_core::group::retime::On;
+
 /// What a walk carries beyond the frame, handed on to every comp it walks
 /// into.
 #[derive(Clone, Copy)]
@@ -27,6 +29,7 @@ pub(super) struct Walk<'a> {
     pub(super) seen_through: Option<super::raster_scale::Seen>,
     pub(super) magnified: f32,
     pub(super) through: Option<&'a super::motion_blur::Through<'a>>,
+    pub(super) on: Option<On>,
 }
 
 impl Walk<'static> {
@@ -39,6 +42,7 @@ impl Walk<'static> {
         seen_through: None,
         magnified: 1.0,
         through: None,
+        on: None,
     };
 }
 

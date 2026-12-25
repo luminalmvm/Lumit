@@ -119,9 +119,8 @@ pub(super) fn collect_graph_jobs(
                     lumit_core::pixels::frame_pick(t, fps, src_frames, false, None);
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
-                    tau
-                });
+                let read = moments.iter().map(|&tau| (moments::moment_offset(tau, t, comp_dt), tau));
+                moments::push_moments(&mut shutter, read, fps, src_frames);
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,

@@ -10,7 +10,8 @@ read different names.
 
 ## Rhai
 
-A Rhai expression is one expression, not a script of statements.
+A Rhai property takes one expression. On a [Text layer](/use/text/#words-from-an-expression),
+Rhai also takes statements. The last value gives the words.
 
 ### Values
 
@@ -305,6 +306,13 @@ project gives the same numbers on every machine.
 | A number | `toFixed`, `toString` |
 
 `Math.random()` draws from the same numbers as `random()`.
+
+### Shape paths
+
+`createPath(points, inTangents, outTangents, closed)` gives a [Shape layer](/use/shapes/)
+a path. `points` holds two or more `[x, y]` pairs in the layer's pixels. Each tangent is
+the offset of its handle from the point. Give one pair per point, or `[]` for no handles.
+The tangent lists default to `[]` and `closed` to `true`.
 
 ### What a JavaScript expression comes to
 

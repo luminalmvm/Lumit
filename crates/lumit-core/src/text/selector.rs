@@ -890,7 +890,7 @@ pub fn near_of(
     layer: &crate::model::Layer,
     document: &crate::model::TextDocument,
     line: &str,
-    t_comp: f64,
+    (lt, t_comp): (f64, f64),
 ) -> Near {
     let mut ids: Vec<uuid::Uuid> = document
         .animators
@@ -927,7 +927,6 @@ pub fn near_of(
             Some((id, [x as f32, y as f32]))
         })
         .collect();
-    let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
     Near {
         caption: None,
         middles: super::GLYPH_MIDDLES

@@ -20,6 +20,7 @@ import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
+import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'clip_artwork_binding.dart';
 import 'gradient_stops_popover.dart';
@@ -1392,7 +1393,16 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: _isPath
-                ? const SizedBox.shrink()
+                ? widget.item!.pathExpression == null
+                    ? const SizedBox.shrink()
+                    : ContentExpression(
+                        artwork: artwork,
+                        comp: widget.comp,
+                        layer: widget.layer,
+                        item: widget.item,
+                        expression: widget.item!.pathExpression,
+                        onChanged: widget.onChanged,
+                      )
                 : _isColour
                     ? _swatch(context)
                     : SizedBox(width: 72, child: _field()),
@@ -1401,14 +1411,35 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         SizedBox(width: widget.valueColumn.rightInset),
       ],
     );
-    return _isPath
-        ? row
-        : ParamRowMenu(
-            menu: scalarRowMenu(context, keys,
-                control: control == null
-                    ? null
-                    : ControlRow(widget.comp, control)),
-            child: row);
+    if (_isPath) {
+      final item = widget.item!;
+      final expression = item.pathExpression;
+      void edit() => editContentExpression(context, widget.comp, widget.layer,
+          expression, widget.onChanged, item: item, artwork: artwork);
+      return ParamRowMenu(
+        menu: ParamMenu(
+          keys: pathKeys,
+          setExpression: expression == null ? edit : null,
+          editExpression: expression != null ? edit : null,
+          removeExpression: expression == null ? null : () {
+            final frame = artwork?.playhead.value ?? context.read<LumitUiState>().playheadFrame.value;
+            final time = timeOfFrame(widget.comp, frame);
+            if (artwork == null) {
+              widget.layer.setShapePathExpression(id: item.id, time: time);
+            } else {
+              artwork.editToolItem(item.id, (layer, id) =>
+                  layer.setShapePathExpression(id: id, time: time));
+            }
+            widget.onChanged();
+          },
+        ),
+        child: row,
+      );
+    }
+    return ParamRowMenu(
+        menu: scalarRowMenu(context, keys,
+            control: control == null ? null : ControlRow(widget.comp, control)),
+        child: row);
   }
 
   void _editPath(void Function(LayerReference, UuidValue) write) {

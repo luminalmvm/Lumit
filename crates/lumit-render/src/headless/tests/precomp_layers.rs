@@ -251,3 +251,54 @@ fn a_paint_stroke_on_a_precomp_layer_reaches_the_picture() {
         (cr, cg, cb)
     );
 }
+
+#[test]
+fn a_precomp_used_as_a_matte_is_cut_by_its_own_masks() {
+    use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (cw, ch) = (32u32, 16u32);
+    let mut red = |in_effect: bool, source: LayerInputSource| {
+        let (mut doc, comp_id, _) = matrix_base(cw, ch, LinearColour([0.2, 0.0, 0.0, 1.0]));
+        let (child, child_id, _) = matrix_base(cw, ch, LinearColour([1.0; 4]));
+        doc.items.extend(child.items);
+        let mut matte = matrix_layer("Matte", LayerKind::Precomp { comp: child_id }, cw, ch);
+        matte.switches.visible = false;
+        let left = lumit_core::mask::Mask::rectangle(0.0, 0.0, 16.0, 16.0);
+        matte.masks.push(left);
+        let comp = doc.comp_mut(comp_id).unwrap();
+        if in_effect {
+            let mut lift = lumit_core::fx::builtins::instantiate("exposure").unwrap();
+            for p in &mut lift.params {
+                if p.id == "stops" {
+                    p.value = EffectValue::Float(lumit_core::anim::Property::fixed(1.0));
+                } else if p.id == lumit_core::fx::schema::MATTE_PARAM {
+                    p.value = EffectValue::Layer(Some(matte.id));
+                }
+            }
+            comp.layers[0].effects = vec![lift];
+        } else {
+            comp.layers[0].matte = Some(MatteRef {
+                layer: matte.id,
+                channel: MatteChannel::Alpha,
+                inverted: false,
+                source,
+            });
+        }
+        comp.layers.push(matte);
+        let (rgba, w, _) = r
+            .render_rgba(&std::sync::Arc::new(doc), comp_id, 0, 1.0)
+            .expect("render");
+        [8, 24].map(|x| rgba[((8 * w + x) * 4) as usize])
+    };
+    let plain = lumit_core::pixels::srgb_encode(0.2);
+    let [inside, outside] = red(false, LayerInputSource::EffectsAndMasks);
+    assert_eq!((inside, outside), (plain, 0), "a track matte");
+    let [inside, outside] = red(false, LayerInputSource::None);
+    assert_eq!((inside, outside), (plain, plain), "with its masks left out");
+    let [inside, outside] = red(true, LayerInputSource::default());
+    assert!(inside > plain, "an effect's matte lifts inside the mask");
+    assert_eq!(outside, plain, "and nowhere else");
+}

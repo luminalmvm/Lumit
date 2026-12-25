@@ -90,6 +90,7 @@ pub mod routes;
 pub mod script;
 pub mod shader_fault;
 pub mod shape;
+pub mod shape_path;
 pub mod share;
 pub mod shell;
 pub mod solid;

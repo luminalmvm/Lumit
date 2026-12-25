@@ -56,7 +56,7 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
       final panel = title ? Panel.text : Panel.effectControls;
       setPanelVisible(ui.split, panel, true);
       ui.frontPanel(panel);
-      ui.workspace.touch();
+      ui.panelsChanged();
       return;
     }
     final made = comp.cutInsertTemplate(

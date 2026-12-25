@@ -217,11 +217,16 @@ fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, Scri
 
 pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     let store = host.store();
+    let check = a.fields.as_ref().is_some_and(write::writes_expression);
     let added = prepare(host, &store.snapshot(), a)?;
     commit(store, added.ops)?;
     let mut answer = layer_now(store, added.comp, added.id)?;
-    if !added.warnings.is_empty() {
-        answer["warnings"] = json!(added.warnings);
+    let mut warnings = added.warnings;
+    if check {
+        write::expression_warnings(store, added.comp, added.id, &mut warnings);
+    }
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
     }
     Ok(answer)
 }
@@ -276,15 +281,25 @@ pub(super) fn layer_add_many(host: &dyn Host, a: ManyArgs) -> Result<Value, Scri
         if host.stopped() {
             return Err(ScriptError::Stopped);
         }
+        let check = args.fields.as_ref().is_some_and(write::writes_expression);
         let added = prepare(host, &doc, args)?;
         for op in &added.ops {
             lumit_core::ops::apply(&mut doc, op)?;
         }
         ops.extend(added.ops);
-        layers.push(json!({"id":added.id,"warnings":added.warnings}));
+        layers.push((check, added.comp, added.id, added.warnings));
     }
     drop(doc);
     commit(store, ops)?;
+    let layers: Vec<Value> = layers
+        .into_iter()
+        .map(|(check, comp, id, mut warnings)| {
+            if check {
+                write::expression_warnings(store, comp, id, &mut warnings);
+            }
+            json!({"id":id,"warnings":warnings})
+        })
+        .collect();
     Ok(json!({"layers":layers}))
 }
 
@@ -407,7 +422,10 @@ pub(super) fn shape_add(host: &dyn Host, a: ShapeArgs) -> Result<Value, ScriptEr
     named(&mut items)?;
     // Read as a file's contents are, so an item written the old way, with
     // its trim or its copies as fields, still lands as entries.
-    let contents = lumit_core::shape::modifier::read_entries(Value::Array(items))
+    let items = Value::Array(items);
+    let mut warnings = Vec::new();
+    write::faults(&items, &items, &mut vec!["items".into()], &mut warnings);
+    let contents = lumit_core::shape::modifier::read_entries(items)
         .map_err(|e| bad(format!("Items: {e}.")))?;
     for (n, item) in lumit_core::shape::modifier::items(&contents)
         .iter()
@@ -473,6 +491,10 @@ pub(super) fn shape_add(host: &dyn Host, a: ShapeArgs) -> Result<Value, ScriptEr
         }],
     )?;
     let mut answer = layer_now(store, comp.id, id)?;
+    write::expression_warnings(store, comp.id, id, &mut warnings);
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
     answer["origin"] = json!([x0, y0]);
     answer["anchor"] = json!([ax - x0, ay - y0]);
     answer["position"] = json!([ax, ay]);

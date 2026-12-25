@@ -417,30 +417,53 @@ pub fn lowered(entries: &[ShapeEntry]) -> Vec<Lowered<'_>> {
 }
 
 fn lower<'a>(entries: &'a [ShapeEntry], outer: &[&'a ShapeModifier], out: &mut Vec<Lowered<'a>>) {
-    for (i, entry) in entries.iter().enumerate() {
-        let below = || {
-            acting_after(&entries[i + 1..])
-                .into_iter()
-                .filter(|m| !m.hidden)
-                .chain(outer.iter().copied())
-                .collect::<Vec<_>>()
-        };
+    for (i, (entry, mods)) in entries.iter().zip(acting_on(entries, outer)).enumerate() {
         match entry {
             // An item whose eye is off is not drawn, and one combined into
             // it draws on its own.
             ShapeEntry::Item(item) if item.hidden => {}
             ShapeEntry::Item(item) => out.push(Lowered {
                 item,
-                mods: below(),
+                mods,
                 joins: item.combine != 0
                     && i > 0
                     && matches!(&entries[i - 1], ShapeEntry::Item(above) if !above.hidden),
             }),
             ShapeEntry::Group(group) if group.hidden => {}
-            ShapeEntry::Group(group) => lower(&group.entries, &below(), out),
+            ShapeEntry::Group(group) => lower(&group.entries, &mods, out),
             ShapeEntry::Modifier(_) => {}
         }
     }
+}
+
+fn acting_on<'a>(
+    entries: &'a [ShapeEntry],
+    outer: &[&'a ShapeModifier],
+) -> Vec<Vec<&'a ShapeModifier>> {
+    let joined = |i: usize| matches!(entries.get(i), Some(ShapeEntry::Item(x)) if x.combine != 0);
+    let is_item = |i: usize| matches!(entries.get(i), Some(ShapeEntry::Item(_)));
+    let mut every: Vec<&ShapeModifier> = outer.iter().rev().copied().collect();
+    let mut near = every.clone();
+    let mut past_join = near.clone();
+    let mut found = vec![Vec::new(); entries.len()];
+    for (i, entry) in entries.iter().enumerate().rev() {
+        if let ShapeEntry::Modifier(m) = entry {
+            if !m.hidden {
+                near.push(m);
+                if !m.own {
+                    every.push(m);
+                }
+            }
+            continue;
+        }
+        let reach = if joined(i + 1) { &past_join } else { &near };
+        found[i] = reach.iter().rev().copied().collect();
+        past_join.clone_from(&near);
+        if !(joined(i) && i > 0 && is_item(i - 1)) {
+            near.clone_from(&every);
+        }
+    }
+    found
 }
 
 /// The modifiers in `rest`, the entries after a piece of art, that act on

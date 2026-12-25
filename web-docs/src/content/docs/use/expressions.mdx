@@ -55,7 +55,9 @@ keyframes under it, each holding the number it came to. The same menu lists
 
 **Animation ▸ Add expression**, `Alt+Shift+=`, opens the same editor for the property rows
 selected in the Timeline, and puts the expression on every one of them. A mask's **Path**
-row is left out.
+row is left out. Select a drawn shape's [**Path**](/use/shapes/#a-path-from-an-expression)
+on its own to write a JavaScript path. A Text layer's [**Expression**](/use/text/#words-from-an-expression)
+row gives its words.
 
 Transform properties, effect parameters and a layer's Retime take one. An effect's point
 takes one on each half, and is then drawn as two rows. On a row with several axes,
@@ -261,7 +263,9 @@ An entry picked from the list stays in the editor when the selection moves.
 - **An expression that runs too long is stopped.** A Rhai expression has 100,000
   operations a run, and a JavaScript one 2,000,000 steps. The
   [expression reference](/reference/expressions/) lists every limit.
-- **A text layer's expression is Rhai.** See [Text](/use/text/#words-from-an-expression).
+- **Text and paths keep their original values.** A failed expression shows the
+  [typed words](/use/text/#words-from-an-expression) or the
+  [drawn or keyed path](/use/shapes/#a-path-from-an-expression).
 
 - **One property reading another that reads it back** stops after a hundred cycles 
   rather than at the first.

@@ -63,6 +63,34 @@ pub fn render_layer_input(
     )
 }
 
+pub(crate) fn masked(
+    compositor: &lumit_gpu::composite::Compositor,
+    ctx: &GpuContext,
+    picture: &Tex,
+    mask: &Tex,
+) -> Tex {
+    let (w, h) = (picture.width(), picture.height());
+    let layer = lumit_gpu::composite::CompositeLayer {
+        texture: picture,
+        size: (w as f32, h as f32),
+        position: (0.0, 0.0),
+        anchor: (0.0, 0.0),
+        scale: (100.0, 100.0),
+        rotation_deg: 0.0,
+        opacity: 100.0,
+        matte: None,
+        blend: lumit_gpu::composite::Blend::Normal,
+        z: 0.0,
+        rotation_x_deg: 0.0,
+        rotation_y_deg: 0.0,
+        three_d: false,
+        layer_mask: Some(mask),
+        pre: None,
+        premultiplied: true,
+    };
+    compositor.composite_with_camera(ctx, w, h, [0.0; 4], &[layer], None)
+}
+
 /// [`render_layer_input`]'s sibling for a picture read as a map: set down on
 /// the consuming layer's raster `(w, h)` where the Map placement row says,
 /// rather than stretched over it. `size` is the referenced layer's own size

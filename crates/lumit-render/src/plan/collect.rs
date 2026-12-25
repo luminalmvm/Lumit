@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::group::retime::Moment;
 use lumit_core::model::{BlendMode, Layer};
 
 pub(super) fn walk(
@@ -67,19 +68,12 @@ pub(super) fn walk(
     // at, as the layer and the comp time. It is the list the builder renders,
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
-    let clone_moments: Vec<(Uuid, f64)> = comp
+    let clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
         .enumerate()
         .filter(|(idx, l)| drawn(*idx, l))
-        .flat_map(|(_, l)| {
-            let lt = clocks.local_time(l, t);
-            l.effects
-                .iter()
-                .filter(|e| e.enabled)
-                .flat_map(move |e| moments::clone_moments_of(e, doc, comp, t, lt))
-                .chain(lumit_core::model_material::held_moments(l, comp, lt))
-        })
+        .flat_map(|(_, l)| moments::shown_by(l, doc, comp, &clocks, t))
         .collect();
     let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The times each layer is built again at: the ones this comp was handed,
@@ -87,7 +81,7 @@ pub(super) fn walk(
     // adjustment's neighbours. The builder rebuilds the layers below at the
     // same times (`adjustment_flow_below`). Empty everywhere in an ordinary
     // comp.
-    let mut rebuilt = moments.to_vec();
+    let mut rebuilt: Vec<Moment> = moments.iter().copied().map(Moment::plain).collect();
     let mut flat = !spliced
         && moments.is_empty()
         && comp.blending == lumit_core::model::blending::CompBlending::Linear
@@ -101,10 +95,10 @@ pub(super) fn walk(
         let cloned = clone_moments.iter().filter(|(id, _)| *id == l.id);
         // At the frame and at each moment an adjustment above builds this
         // layer again at, as that rebuild draws the layer's own moments too.
-        let own: Vec<f64> = if l.switches.visible && !l.audio_only {
-            std::iter::once(t)
+        let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
+            std::iter::once(Moment::plain(t))
                 .chain(rebuilt.iter().copied())
-                .flat_map(|tau| lumit_core::fx::moments::own_moment_comp_times(comp, l, tau))
+                .flat_map(|at| lumit_core::fx::moments::own_moments_at(comp, &clocks, l, &at, t))
                 .collect()
         } else {
             Vec::new()
@@ -113,16 +107,16 @@ pub(super) fn walk(
             rebuilt
                 .iter()
                 .copied()
-                .chain(cloned.map(|(_, tau)| *tau))
+                .chain(cloned.map(|(_, at)| *at))
                 .chain(own.iter().copied().filter(|_| !l.is_adjustment()))
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    crate::build::follow::moments(comp, l, t)
+                    lumit_core::fx::follow::times(comp, &clocks, l, t, t)
                 } else {
                     Vec::new()
                 })
-                .collect::<Vec<f64>>(),
+                .collect::<Vec<Moment>>(),
         );
         if l.is_adjustment() {
             rebuilt.extend(own);
@@ -145,7 +139,7 @@ pub(super) fn walk(
             rebuilt.extend(
                 rebuild_offsets(l, lt, comp_dt, crosses)
                     .into_iter()
-                    .map(|(o, _)| lumit_core::time::frames_on(t, o, comp_dt)),
+                    .map(|(o, _)| Moment::plain(lumit_core::time::frames_on(t, o, comp_dt))),
             );
         }
     }
@@ -156,14 +150,14 @@ pub(super) fn walk(
     let moment_in_span = |idx: usize, l: &lumit_core::model::Layer| {
         layer_moments
             .get(idx)
-            .is_some_and(|moments| moments.iter().any(|tau| clocks.in_span(l, *tau)))
+            .is_some_and(|moments| moments.iter().any(|at| clocks.in_span_at(l, at)))
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
     let graph_moments = |idx: usize, l: &lumit_core::model::Layer| -> Vec<f64> {
         layer_moments[idx]
             .iter()
-            .map(|tau| clocks.local_time(l, *tau))
+            .map(|at| clocks.local_time_at(l, at))
             .collect()
     };
     // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
@@ -348,27 +342,26 @@ pub(super) fn walk(
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let shutter = shutter_offsets[idx].iter().map(|&off| {
-                    let tau = sample_times[idx] + off * comp_dt;
-                    (off, tau, Some(&Interpolation::Blend))
+                    let at = lt_of(sample_times[idx] + off * comp_dt);
+                    (off, at, Some(&Interpolation::Blend))
                 });
-                let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
-                let mut moments: Vec<_> = shutter
-                    .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
-                    .collect();
-                let shown = placement.unwrap_or_else(|| shown_at(lt));
-                let additional;
-                let seen = if matches!(shown, Shown::Two { .. }) {
-                    let original = &comp.layers[idx];
-                    additional = lumit_core::grade::groups::worn_for_picture(doc, original, shown, lt);
-                    additional.as_ref().unwrap_or(original)
-                } else {
-                    layer
+                let filed = |m: &Moment| {
+                    let at = clocks.local_time_at(layer, m);
+                    (moment_filed(m, t, comp_dt), at, whole)
                 };
+                let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
+                let mut moments: Vec<_> = shutter.chain(rebuilt.map(filed)).collect();
+                let shown = lumit_core::sequence::shown_at(clips, lt);
+                let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
+                let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
                 let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
-                moments.extend(own.map(|(o, _)| (f64::from(o), t + f64::from(o) * comp_dt, whole)));
+                moments.extend(own.map(|(o, _)| {
+                    let at = lt_of(t + f64::from(o) * comp_dt);
+                    (f64::from(o), at, whole)
+                }));
                 let apart = match shown {
                     Shown::Two {
                         outgoing, incoming, ..
@@ -381,7 +374,7 @@ pub(super) fn walk(
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
                     let own = own
                         .flat_map(own_of)
-                        .map(|(o, _)| t + f64::from(o) * comp_dt);
+                        .map(|(o, _)| lt_of(t + f64::from(o) * comp_dt));
                     own.collect::<Vec<f64>>()
                 };
                 let placements = |shown| match shown {
@@ -391,17 +384,15 @@ pub(super) fn walk(
                         outgoing, incoming, ..
                     } => [Some(outgoing), Some(incoming)],
                 };
-                let taus: Vec<f64> = moments.iter().map(|&(_, tau, _)| tau).collect();
-                let at_moments = taus
-                    .iter()
-                    .flat_map(|&tau| placements(shown_at(lt_of(tau))));
+                let times_at: Vec<f64> = moments.iter().map(|&(_, at, _)| at).collect();
+                let at_moments = times_at.iter().flat_map(|&at| placements(shown_at(at)));
                 let mut planned = Vec::new();
                 for clip in placements(shown).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
-                        let times = (t, sample_times[idx], comp_dt);
-                        let taus = [&taus[..], &own_at(clip)].concat();
-                        comp_clips::plan(ctx, comp, layer, clip, times, &taus, jobs, visited);
+                        let times = (t, sample_times[idx], lt);
+                        let at = [&times_at[..], &own_at(clip)].concat();
+                        comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
                     }
                 }
                 let mut live = shown_job(shown, lt, None);
@@ -434,7 +425,7 @@ pub(super) fn walk(
                 // moment is filed as a gap, so the builder draws no footage here.
                 let stand_in = || {
                     let mut moments = moments.iter().filter(|_| in_gap);
-                    moments.find_map(|&(_, tau, pick)| clip_job(lt_of(tau), pick))
+                    moments.find_map(|&(_, at, pick)| clip_job(at, pick))
                 };
                 let Some(mut job) = live.or_else(stand_in) else {
                     continue;
@@ -476,12 +467,11 @@ pub(super) fn walk(
                 }
                 // And the layer at each of those moments: the clip live then,
                 // or nothing in a gap.
-                for &(offset, tau, pick) in &moments {
-                    let at = offset.to_bits();
-                    let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == at);
+                for &(offset, at, pick) in &moments {
+                    let bits = offset.to_bits();
+                    let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == bits);
                     if offset != 0.0 && !job.cuts.iter().any(filed) {
-                        job.cuts
-                            .push(Cut::Moment(offset, clip_job(lt_of(tau), pick)));
+                        job.cuts.push(Cut::Moment(offset, clip_job(at, pick)));
                     }
                 }
                 puppet_reference::clip_frame(&mut job, shown, layer, comp_dt,
@@ -552,14 +542,15 @@ pub(super) fn walk(
                     // held footage.
                     let mut nested_moments = Vec::new();
                     if live {
-                        let nested_at = |tau: f64| {
+                        let nested_at_moment = |at: &Moment| {
                             lumit_core::model::nested_source_time(
                                 layer,
                                 nested,
-                                clocks.local_time(layer, tau),
+                                clocks.local_time_at(layer, at),
                             )
                         };
-                        nested_moments.extend(layer_moments[idx].iter().map(|&tau| nested_at(tau)));
+                        let nested_at = |tau: f64| nested_at_moment(&Moment::plain(tau));
+                        nested_moments.extend(layer_moments[idx].iter().map(nested_at_moment));
                         let shutter = shutter_offsets[idx].iter();
                         nested_moments.extend(shutter.map(|off| nested_at(t + off * comp_dt)));
                         if !collapsed && !layer.is_adjustment() {
@@ -796,11 +787,15 @@ pub(super) fn walk(
                     .collect();
                 // And the clip at each moment a temporal effect above builds
                 // it again at. A Posterize-held clip stays held.
-                let above = (sample_times[idx] == t).then(|| &layer_moments[idx][..]);
+                let above = (sample_times[idx] == t)
+                    .then_some(&layer_moments[idx])
+                    .into_iter()
+                    .flatten()
+                    .map(|m| (moment_filed(m, t, comp_dt), clocks.local_time_at(layer, m)));
                 puppet_reference::push_layer_moments(
                     &mut shutter,
                     layer,
-                    above.unwrap_or_default(),
+                    above,
                     blend.is_none().then_some(source_frame),
                     t,
                     comp_dt,

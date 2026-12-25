@@ -358,3 +358,55 @@ fn a_morph_draws_each_shape_exactly_at_its_number_and_keeps_a_turned_square_squa
     assert!(alpha.iter().zip(&square).all(|(x, y)| x.abs_diff(*y) <= 1));
     assert!(half[(50 * 100 + 50) * 4 + 2] > 0 && half[(50 * 100 + 50) * 4] > 0);
 }
+
+#[test]
+fn every_piece_of_art_keeps_the_modifiers_that_act_on_it() {
+    let art = |combine| {
+        let mut i = item(square(0.0, 0.0, 20.0));
+        i.combine = combine;
+        i
+    };
+    let bend = |own, hidden| {
+        let mut all = with(art(0), vec![twist(1.0, 0.0, 0.0, (0.0, 0.0))]);
+        let mut entry = all.remove(1);
+        if let ShapeEntry::Modifier(m) = &mut entry {
+            (m.own, m.hidden) = (own, hidden);
+        }
+        entry
+    };
+    let group = ShapeEntry::Group(modifier::ShapeGroup {
+        id: uuid::Uuid::nil(),
+        name: String::new(),
+        entries: entries(vec![art(0)]),
+        hidden: false,
+        extra: serde_json::Map::new(),
+    });
+    let kinds = [
+        ShapeEntry::Item(art(0)),
+        ShapeEntry::Item(art(1)),
+        group,
+        bend(false, false),
+        bend(true, false),
+        bend(false, true),
+    ];
+    for n in 0..kinds.len().pow(5) {
+        let list: Vec<ShapeEntry> = (0..5)
+            .map(|p| kinds[n / kinds.len().pow(p) % kinds.len()].clone())
+            .collect();
+        let want: Vec<Vec<*const modifier::ShapeModifier>> = (0..5)
+            .filter(|&i| !matches!(list[i], ShapeEntry::Modifier(_)))
+            .map(|i| {
+                modifier::acting_after(&list[i + 1..])
+                    .into_iter()
+                    .filter(|m| !m.hidden)
+                    .map(std::ptr::from_ref)
+                    .collect()
+            })
+            .collect();
+        let got: Vec<Vec<*const modifier::ShapeModifier>> = modifier::lowered(&list)
+            .iter()
+            .map(|l| l.mods.iter().map(|m| std::ptr::from_ref(*m)).collect())
+            .collect();
+        assert_eq!(got, want, "list {n}");
+    }
+}

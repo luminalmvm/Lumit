@@ -23,6 +23,8 @@ struct Params {
     softness: f32,
     /// @slider(0, 20) @default(1) @unit(px) Smoothing
     smoothing: f32,
+    /// @slider(0, 1) @default(0) Break at
+    break_at: f32,
     /// @default(0, 0, 0, 1) Colour
     colour: vec4<f32>,
     /// @toggle @default(true) Composite on original
@@ -48,23 +50,54 @@ fn ct_split(v: f32) -> vec2<f32> {
     return vec2<f32>(hi, v - hi);
 }
 
+fn ct_tap(uv: vec2<f32>, first: bool) -> vec2<f32> {
+    if (first) {
+        return ct_source(uv);
+    }
+    let q = lumit_read(pass_across, uv);
+    return vec2<f32>(q.r + q.g, q.b + q.a);
+}
+
+fn ct_v(t: vec2<f32>) -> f32 {
+    return select(0.0, t.x / t.y, t.y > 1e-4);
+}
+
+fn ct_jump(rise: f32, prev: f32) -> bool {
+    return p.break_at > 0.0 && abs(rise - prev) > p.break_at && abs(rise) > abs(prev);
+}
+
+fn ct_reach(uv: vec2<f32>, dir: vec2<f32>, reach: i32, first: bool) -> i32 {
+    if (p.break_at <= 0.0) {
+        return reach;
+    }
+    var last = ct_tap(uv, first);
+    var prev = ct_v(last) - ct_v(ct_tap(uv - dir, first));
+    for (var i = 1; i <= reach; i++) {
+        let s = ct_tap(uv + dir * f32(i), first);
+        if (s.y > 1e-4 && last.y > 1e-4) {
+            let rise = ct_v(s) - ct_v(last);
+            if (ct_jump(rise, prev)) {
+                return i - 1;
+            }
+            prev = rise;
+        }
+        last = s;
+    }
+    return reach;
+}
+
 fn ct_blur(uv: vec2<f32>, step: vec2<f32>, first: bool) -> vec4<f32> {
     let sigma = max(p.smoothing, 0.0);
     let gap = max(sigma * 3.0 / 64.0, 1.0);
     let reach = min(i32(ceil(sigma * 3.0 / gap)), 64);
+    let lo = -ct_reach(uv, -step * gap, reach, first);
+    let hi = ct_reach(uv, step * gap, reach, first);
     var sum = vec2<f32>(0.0);
     var total = 0.0;
-    for (var i = -reach; i <= reach; i++) {
+    for (var i = lo; i <= hi; i++) {
         let x = f32(i) * gap;
         let w = select(exp(-0.5 * x * x / max(sigma * sigma, 1e-6)), 1.0, reach == 0);
-        let at = uv + step * x;
-        var s = vec2<f32>(0.0);
-        if (first) {
-            s = ct_source(at);
-        } else {
-            let q = lumit_read(pass_across, at);
-            s = vec2<f32>(q.r + q.g, q.b + q.a);
-        }
+        let s = ct_tap(uv + step * x, first);
         sum += s * w;
         total += w;
     }
@@ -87,6 +120,20 @@ fn ct_level(uv: vec2<f32>) -> vec2<f32> {
         return vec2<f32>(0.0, 0.0);
     }
     return vec2<f32>((q.r + q.g) / a, a);
+}
+
+fn ct_slope(c: f32, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let has_a = a.y > 1e-4;
+    let has_b = b.y > 1e-4;
+    let da = select(0.0, c - a.x, has_a);
+    let db = select(0.0, b.x - c, has_b);
+    if (!(has_a && has_b)) {
+        return da + db;
+    }
+    if (p.break_at > 0.0 && abs(da - db) > p.break_at) {
+        return select(db, da, abs(da) < abs(db));
+    }
+    return 0.5 * (b.x - a.x);
 }
 
 fn ct_cover(d: f32, half: f32, aa: f32) -> f32 {
@@ -132,13 +179,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let r = ct_level(uv + vec2<f32>(px.x, 0.0));
     let u = ct_level(uv - vec2<f32>(0.0, px.y));
     let d = ct_level(uv + vec2<f32>(0.0, px.y));
-    let vl = select(c.x, l.x, l.y > 1e-4);
-    let vr = select(c.x, r.x, r.y > 1e-4);
-    let vu = select(c.x, u.x, u.y > 1e-4);
-    let vd = select(c.x, d.x, d.y > 1e-4);
-    let sx = select(0.5, 1.0, (l.y > 1e-4) != (r.y > 1e-4));
-    let sy = select(0.5, 1.0, (u.y > 1e-4) != (d.y > 1e-4));
-    let grad = vec2<f32>((vr - vl) * sx, (vd - vu) * sy) / interval;
+    let grad = vec2<f32>(ct_slope(c.x, l, r), ct_slope(c.x, u, d)) / interval;
     let slope = length(grad);
     if (slope <= 1e-6) {
         return base;

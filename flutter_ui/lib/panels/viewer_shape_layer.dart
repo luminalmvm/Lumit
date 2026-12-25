@@ -276,7 +276,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     super.dispose();
   }
 
-  /// Backspace takes back the path's last point — what every path tool does,
+  /// Backspace or Delete takes back the path's last point — what every path tool does,
   /// and part of why a half-drawn path is never a trap. Enter ends the path
   /// open, as Escape does ([_escape], on the ladder).
   ///
@@ -308,7 +308,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       _held = key;
       return true;
     }
-    if (undo || key == LogicalKeyboardKey.backspace) {
+    if (undo ||
+        key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
       _held = key;
       setState(() => _draft.vertices.length == _carrying?.had
           ? _clearDraft()

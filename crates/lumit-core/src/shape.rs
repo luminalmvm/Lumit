@@ -189,6 +189,8 @@ pub struct ShapeItem {
     /// own curve, so nothing about the shape moves in the process.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_keys: Vec<crate::mask::PathKeyframe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_expression: Option<String>,
     /// **A boolean combine**: how this item joins the item **before**
     /// it in the layer's list — 0 draws it on its own, 1 unions the two, 2
     /// subtracts this one from that one, 3 keeps only what both cover and 4
@@ -323,6 +325,7 @@ impl ShapeItem {
             gradient_mixing: crate::oklab::CHOSEN_RGB,
             stroke_gradient: None,
             path_keys: Vec::new(),
+            path_expression: None,
             combine: 0,
             taper: None,
             stroke_ends: None,
@@ -575,9 +578,11 @@ pub fn static_json(
     if !std::ptr::eq(original.as_slice(), contents) {
         return None;
     }
-    let moving = modifier::items(contents)
-        .iter()
-        .any(|item| item.path_is_animated() || item.has_keyed_colour(doc.colour_mixing));
+    let moving = modifier::items(contents).iter().any(|item| {
+        item.path_is_animated()
+            || item.path_expression.is_some()
+            || item.has_keyed_colour(doc.colour_mixing)
+    });
     let json = if moving {
         None
     } else {
@@ -617,10 +622,32 @@ pub fn contents_at<'a>(
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> std::borrow::Cow<'a, [ShapeEntry]> {
+    contents_with_origin(contents, t, context).0
+}
+
+pub fn contents_with_origin<'a>(
+    contents: &'a [ShapeEntry],
+    t: f64,
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> (std::borrow::Cow<'a, [ShapeEntry]>, Option<(f64, f64)>) {
     use animation::Visitor;
+    let mut origin = None;
     let mixing = context.document.colour_mixing;
     let mut entries = contents.to_vec();
     modifier::items_mut(&mut entries, &mut |item| {
+            if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
+                if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
+                    let (x, y) = *origin.get_or_insert_with(|| {
+                        contents_bounds(contents, t).map_or((0.0, 0.0), |(x, y, ..)| (x, y))
+                    });
+                    for vertex in &mut path.vertices {
+                        vertex.pos.0 += x;
+                        vertex.pos.1 += y;
+                    }
+                    item.path = path;
+                    item.path_keys.clear();
+                }
+            }
         if item.path_is_animated() {
             item.path = item.path_at(t).into_owned();
             item.path_keys.clear();
@@ -638,9 +665,9 @@ pub fn contents_at<'a>(
     });
     let sample = animation::Sample { time: t, context };
     if sample.visit(&mut entries).is_none() {
-        return contents.into();
+        return (contents.into(), None);
     }
-    entries.into()
+    (entries.into(), origin)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk

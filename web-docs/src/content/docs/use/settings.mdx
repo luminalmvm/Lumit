@@ -45,8 +45,8 @@ The window resizes from its corner and opens where it was left.
   in** appears once that is on, and starts Lumit in the tray when you sign in to the
   computer. **New project template**, a project that every new one starts as a copy of:
   **Choose…** picks it and **Clear** goes back to an empty project. **Panel layout ▸ Reset
-  workspace** puts the preset in use back to how it shipped, or the
-  [Edit arrangement](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
+  workspace** puts the preset in use back to how it shipped, or switches to
+  [Edit](/use/workspaces/#the-shipped-workspaces) under a workspace of your own.
 - **Privacy**: **Share anonymous telemetry**, on as shipped, shares the Lumit version and
   whether it is a nightly build, the operating system and its version, the processor type,
   the system's language, some settings, such as the style and the shortcut preset, and the
@@ -396,11 +396,12 @@ What the Export page opens on.
   size. See [Preview and playback](/use/preview/#footage-at-shown-size).
 - **Caps Lock suspends Viewer updates**: on by default. While `Caps Lock` is on, the Viewer
   keeps its picture, and draws the frame once it is off.
-- **Hardware video decoding**: Windows and Linux only, on by default. The graphics card
+- **Hardware video decoding**: on by default. The graphics card
   decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
   card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
   fails on decodes on the processor. While the card is short of memory, the Viewer decodes
-  footage on the processor, and goes back to the card when there is room. macOS decodes on
+  footage on the processor, and goes back to the card when there is room. macOS uses
+  VideoToolbox for 10-bit 4:2:0 footage, such as iPhone HDR video, and decodes the rest on
   the processor. If importing video freezes the computer, turn it off and open the project
   again.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,

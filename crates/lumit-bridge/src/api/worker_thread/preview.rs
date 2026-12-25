@@ -39,7 +39,7 @@ fn apply_text_preview(
     offset: lumit_core::time::Rational,
 ) -> (f64, f64) {
     if let lumit_core::model::LayerKind::Text { document: existing } = kind {
-        if let Ok(mut written) = crate::api::assets::text_document_of(document, offset) {
+        if let Ok(mut written) = crate::api::assets::document::text_document_of(document, offset) {
             let shift = lumit_text::restyle::shift(existing, &written);
 
             written.captions = existing.captions.clone();

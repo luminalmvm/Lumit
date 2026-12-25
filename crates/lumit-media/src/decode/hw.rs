@@ -184,7 +184,14 @@ fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDev
     fits(*kind).then(|| device.clone())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
+    let kind = ffi::AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
+    fits(kind).then_some(())?;
+    AVHWDeviceContext::create(kind, None, None, 0).ok()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn platform_device(_fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
     None
 }
@@ -305,6 +312,9 @@ fn allowed(device: ffi::AVHWDeviceType, format: ffi::AVPixelFormat) -> bool {
         AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10LE, AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV422P10LE,
         AV_PIX_FMT_YUVJ420P, AV_PIX_FMT_YUVJ422P,
     };
+    if device == ffi::AV_HWDEVICE_TYPE_VIDEOTOOLBOX {
+        return format == AV_PIX_FMT_YUV420P10LE;
+    }
     let four_two_two = [
         AV_PIX_FMT_YUV422P,
         AV_PIX_FMT_YUVJ422P,
@@ -695,12 +705,30 @@ mod tests {
     /// is bit-exact by spec, so the two only differ if the transfer or the
     /// repack is wrong; a byte of slack per channel forgives a driver's
     /// chroma rounding without letting a real defect through. Tried on the
-    /// platform's device and on CUDA, in eight-bit 4:2:0 and ten-bit 4:2:2.
+    /// platform's device and on CUDA, in 4:2:0 at both depths and ten-bit 4:2:2.
     /// Skips where there is no hardware or no ffmpeg CLI, where the
     /// fallback is the software path.
     #[test]
+    fn jumping_back_from_the_second_last_frame_drops_the_leftover_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = fixture_as(dir.path(), "yuv420p10le") else {
+            eprintln!("skipping: no ffmpeg CLI with an HEVC encoder");
+            return;
+        };
+        let index = build_frame_index(&file).unwrap();
+        let (mut one_thread, _) = VideoDecoder::open_reader(&file, index.clone(), None, None, true).unwrap();
+        let mut fresh = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
+        let expected = fresh.frame_rgba(1, None).unwrap();
+        one_thread
+            .frame_rgba(index.frame_count() - 2, None)
+            .unwrap();
+        let back = one_thread.frame_rgba(1, None).unwrap();
+        assert!(back.rgba == expected.rgba);
+    }
+
+    #[test]
     fn hardware_and_software_decode_agree_on_the_pixels() {
-        for pix_fmt in ["yuv420p", "yuv422p10le"] {
+        for pix_fmt in ["yuv420p", "yuv422p10le", "yuv420p10le"] {
             let dir = tempfile::tempdir().unwrap();
             let Some(file) = fixture_as(dir.path(), pix_fmt) else {
                 eprintln!("skipping: no ffmpeg CLI available");

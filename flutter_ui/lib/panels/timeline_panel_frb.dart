@@ -3330,7 +3330,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     setPanelVisible(ui.split, Panel.easing, true);
     activatePanelTab(ui.split, Panel.easing);
     ui.activePane.value = Panel.easing.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   /// What the Easing panel and the popup both press. Published to the shell as

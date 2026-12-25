@@ -23,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
+import '../panels/content_expression.dart';
 import '../panels/dynamic_ease.dart' show defaultDynamicSide;
 import '../panels/expression_editor.dart';
 import '../panels/graph_channels.dart';
@@ -492,10 +493,26 @@ MenuEntry animateTextRow(LumitState app, LumitUiState ui) =>
 /// expression does. The value and the reason under the text are that row's.
 MenuEntry addExpressionRow(
     BuildContext context, LumitState app, LumitUiState ui) {
-  final channels = [
-    for (final channel in selectedChannels(ui))
-      if (!channel.isPath) channel,
-  ];
+  final picked = graphChannels(
+    layers: ui.model.layers,
+    selected: ui.selectedProperties.value,
+    stillPaths: true,
+  );
+  final channels = picked.where((channel) => !channel.isPath).toList();
+  if (picked.length == 1 && picked.single.isShapePath) {
+    final channel = picked.single;
+    final item = channel.shape!;
+    return MenuEntry(
+      l10n.menuAddExpression,
+      channel.entry.info.switches.locked ? null : () {
+        final comp = ui.selectedComp;
+        if (comp == null) return;
+        editContentExpression(context, comp, channel.entry.layer,
+            item.pathExpression, app.notifyDocumentChanged, item: item);
+      },
+      action: 'expression.add',
+    );
+  }
   return MenuEntry(
     l10n.menuAddExpression,
     channels.isEmpty

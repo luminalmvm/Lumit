@@ -2349,6 +2349,7 @@ class BridgeShapeItem {
   /// of them. `value` counts the keys up, so the graph draws the *rate* the
   /// shape is changing at, which is the one curve a path can honestly draw.
   final List<BridgeKeyframe> pathKeys;
+  final String? pathExpression;
 
   /// **Stroke taper**, or `None` for the full width all the way.
   final BridgeShapeTaper? taper;
@@ -2388,6 +2389,7 @@ class BridgeShapeItem {
     required this.fillHidden,
     required this.strokeHidden,
     required this.pathKeys,
+    this.pathExpression,
     this.taper,
     this.strokeEnds,
     this.primitive,
@@ -2423,6 +2425,7 @@ class BridgeShapeItem {
       fillHidden.hashCode ^
       strokeHidden.hashCode ^
       pathKeys.hashCode ^
+      pathExpression.hashCode ^
       taper.hashCode ^
       strokeEnds.hashCode ^
       primitive.hashCode;
@@ -2460,6 +2463,7 @@ class BridgeShapeItem {
           fillHidden == other.fillHidden &&
           strokeHidden == other.strokeHidden &&
           pathKeys == other.pathKeys &&
+          pathExpression == other.pathExpression &&
           taper == other.taper &&
           strokeEnds == other.strokeEnds &&
           primitive == other.primitive;
@@ -3440,10 +3444,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceClearMaskPathKeys(
           that: this, id: id, time: time);
 
-  /// Stop this item's shape animating, keeping the shape it shows at `time` —
-  /// the stopwatch turning off, and what it does everywhere else:
-  /// the shape that stays is the one the playhead is over, so the picture
-  /// does not jump.
   void clearShapePathKeys(
           {required UuidValue id, required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceClearShapePathKeys(
@@ -5472,6 +5472,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetShapeContents(
           that: this, contents: contents, at: at);
 
+  void setShapePathExpression(
+          {required UuidValue id,
+          String? expression,
+          required BridgeRational time}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetShapePathExpression(
+          that: this, id: id, expression: expression, time: time);
+
   /// Re-time and re-ease this item's shape keys in one write — what
   /// the graph editor commits when a handle is dragged, and what a lane drag
   /// of several keys at once needs.
@@ -5727,13 +5734,6 @@ class LayerReference {
         that: this,
       );
 
-  /// Key this item's **shape** at `time`, or take the key already there away —
-  /// the diamond on a shape item's Path row, and the mask's own gesture
-  /// applied to the other thing in the document that holds a path.
-  ///
-  /// A planted key holds the shape the item is *already showing* at that
-  /// moment, so pressing it never moves anything. `time` is composition time;
-  /// the layer's own offset is taken back off inside.
   void toggleShapePathKey(
           {required UuidValue id, required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceToggleShapePathKey(

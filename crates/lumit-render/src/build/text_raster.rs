@@ -169,17 +169,17 @@ type LaidAt<'a> = (
     &'a Composition,
     &'a Layer,
     &'a TextDocument,
-    f64,
+    (f64, f64),
 );
 
 fn set(
-    (doc, comp, layer, document, t_comp): LaidAt<'_>,
+    (doc, comp, layer, document, times): LaidAt<'_>,
     line: &str,
     spoken: &[lumit_core::text::SpokenWord],
     spine: Option<&Spine>,
 ) -> Words {
     let xforms = lumit_core::text::ports::layer_glyph_xforms(
-        doc, comp, layer, document, line, t_comp, spoken,
+        doc, comp, layer, document, line, times, spoken,
     );
     let line = lumit_core::text::offset_text(line, &xforms).unwrap_or_else(|| line.to_owned());
     let block = TextBlock::of(document, &line);
@@ -218,7 +218,7 @@ pub(super) fn text(
             path,
             offset: document.path_offset.value_at(lt) as f32,
         });
-    let at = (doc, comp, layer, document, t_comp);
+    let at = (doc, comp, layer, document, (context.comp_time, t_comp));
     let mut words = vec![set(at, &line, &spoken, spine.as_ref())];
     let (mut fade, mut miss) = (0.0, 0.0);
     if let Some((other, weight)) = document.resolved_blend(context) {
@@ -237,7 +237,7 @@ pub(super) fn text(
     }
     let whole = box_around(&words, spine.as_ref());
     let natural = (f64::from(whole.0), f64::from(whole.1));
-    let sight = region::seen_part((comp, layer), t_comp, context, seen, natural);
+    let sight = region::seen_part((comp, layer), t_comp, context, seen, (natural, (0.0, 0.0)));
     let framed = region::reach((comp, layer), lt, context)
         .and_then(|reach| region::frame(&sight, natural, reach));
     let region = framed.unwrap_or_else(|| whole_region(&mut words, spine.as_ref(), whole, &sight));

@@ -27,12 +27,36 @@ fn at(time: f64) -> Arc<ExpressionContext> {
 
 #[test]
 fn a_number_prints_as_words() {
-    assert_eq!(evaluate_text("1 + 1", Some(at(0.0))).unwrap(), "2");
-    assert_eq!(evaluate_text("time", Some(at(3.0))).unwrap(), "3.0");
     assert_eq!(
-        evaluate_text("\"frame \" + 7", Some(at(0.0))).unwrap(),
+        evaluate_text(Language::Rhai, "1 + 1", Some(at(0.0))).unwrap(),
+        "2"
+    );
+    assert_eq!(
+        evaluate_text(Language::Rhai, "time", Some(at(3.0))).unwrap(),
+        "3.0"
+    );
+    assert_eq!(
+        evaluate_text(Language::Rhai, "\"frame \" + 7", Some(at(0.0))).unwrap(),
         "frame 7"
     );
+    assert_eq!(
+        evaluate_text(Language::Rhai, "let a = 2; a * 21", Some(at(0.0))).unwrap(),
+        "42"
+    );
+    assert_eq!(
+        evaluate_text(
+            Language::JavaScript,
+            "const f = Math.floor(time * 25); 'frame ' + f",
+            Some(at(2.0))
+        )
+        .unwrap(),
+        "frame 50"
+    );
+    assert_eq!(
+        evaluate_text(Language::JavaScript, "time * 2", Some(at(1.5))).unwrap(),
+        "3"
+    );
+    assert!(evaluate_text(Language::JavaScript, "time +* 3", Some(at(0.0))).is_err());
 }
 
 #[test]
@@ -51,7 +75,54 @@ fn the_field_is_optional_on_disk() {
 #[test]
 fn a_pooled_engine_does_not_leak_its_context() {
     assert_eq!(evaluate("time", Some(at(7.0))), 7.0);
-    assert!(evaluate_text("time", None).is_err());
+    assert!(evaluate_text(Language::Rhai, "time", None).is_err());
+}
+
+#[test]
+fn a_wire_follows_another_layer_and_a_bad_expression_keeps_the_path() {
+    use crate::mask::Mask;
+    use crate::shape::{contents_with_origin, modifier::ShapeEntry, ShapeItem};
+
+    let mut item = ShapeItem::filled(
+        "Wire",
+        Mask::rectangle(40.0, 30.0, 10.0, 10.0).path,
+        LinearColour::BLACK,
+    );
+    let saved = item.path.clone();
+    item.path_expression = Some(
+        r#"
+        const b = fromComp(thisComp.layer("Card").toComp([0, 0]));
+        createPath([[0, 0], b], [[0, 0], [-15, 0]], [[15, 0], [0, 0]], false);
+    "#
+        .into(),
+    );
+    let mut wire = driven_layer("Wire", "40.0");
+    wire.transform.position_x = crate::anim::Property::fixed(40.0);
+    let id = wire.id;
+    let (document, comp) = doc_with(vec![wire, driven_layer("Card", "100.0 + time * 10.0")]);
+    let mut entries = vec![ShapeEntry::Item(item)];
+    let read = |entries: &[ShapeEntry], t| {
+        let context = Arc::new(ExpressionContext {
+            document: document.clone(),
+            comp: Some(comp),
+            layer: Some(id),
+            comp_time: t,
+            current_depth: 0,
+            inputs: None,
+        });
+        let (art, origin) = contents_with_origin(entries, t, &context);
+        (crate::shape::modifier::items(&art)[0].path.clone(), origin)
+    };
+    let (path, origin) = read(&entries, 1.0);
+    assert_eq!(origin, Some((40.0, 30.0)));
+    assert!(!path.closed);
+    assert_eq!(path.vertices[1].pos, (110.0, 30.0));
+    assert_eq!(path.vertices[1].tan_in, (-15.0, 0.0));
+    assert_eq!(read(&entries, 2.0).0.vertices[1].pos.0, 120.0);
+    if let ShapeEntry::Item(item) = &mut entries[0] {
+        item.path_expression = Some("createPath([[0, 0], [NaN, 2]])".into());
+    }
+    assert_eq!(read(&entries, 2.0), (saved, None));
 }
 
 fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
@@ -273,7 +344,10 @@ fn an_expression_cannot_build_something_enormous() {
     assert_eq!(evaluate("1 + 2 * 3", None), 7.0);
     assert_eq!(evaluate("if 2 > 1 { 9 } else { 0 }", None), 9.0);
     assert_eq!(evaluate("[1, 2].len()", None), 2.0);
-    assert_eq!(evaluate_text("\"frame \" + 7", None).unwrap(), "frame 7");
+    assert_eq!(
+        evaluate_text(Language::Rhai, "\"frame \" + 7", None).unwrap(),
+        "frame 7"
+    );
 
     assert_eq!(evaluate("blob(50_000_000).len()", None), -1.0);
     assert_eq!(evaluate("[0].pad(5_000_000, 0).len()", None), -1.0);

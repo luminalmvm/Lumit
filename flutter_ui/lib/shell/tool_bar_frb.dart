@@ -1902,7 +1902,8 @@ class _FlyoutMarkPainter extends CustomPainter {
 /// front, the stacked panels open), to tell when it has moved from a preset.
 String _arrangement(DockNode node) => switch (node) {
       DockPane(:final panel) => panel.name,
-      DockTabs(:final children) => '[${children.map(_arrangement).join(',')}]',
+      DockTabs(:final children, :final stacked) =>
+        '${stacked ? 'stack' : ''}[${children.map(_arrangement).join(',')}]',
       DockSplit(:final axis, :final children, :final shares) => () {
           final total = shares.fold<double>(0, (a, b) => a + b);
           return '${axis.name}(${[

@@ -10,14 +10,24 @@ impl Compositor {
         samples: u32,
         cut: Option<wgpu::CompareFunction>,
     ) -> std::sync::Arc<PipelineSet> {
-        let key = (samples, ctx.working(), cut);
+        self.pipelines_in(ctx, samples, ctx.working(), cut)
+    }
+
+    pub(super) fn pipelines_in(
+        &self,
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        cut: Option<wgpu::CompareFunction>,
+    ) -> std::sync::Arc<PipelineSet> {
+        let key = (samples, format, cut);
         let build = || {
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
                 &self.shader,
                 &self.pipeline_layout,
                 samples,
-                ctx.working(),
+                format,
                 cut,
                 "fs_layer",
             ))
@@ -62,7 +72,7 @@ impl Compositor {
             }
         }
         let _ = &*self.pipeline_add_f32;
-        let _ = &*self.pipeline_accum_copy;
+        let _ = &**self.accum_copy(ctx);
         true
     }
 }

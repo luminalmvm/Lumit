@@ -370,7 +370,7 @@ impl LayerReference {
     #[frb(sync)]
     pub fn apply_caption_style(&self, document: BridgeTextDocument) -> Result<(), BridgeError> {
         use crate::captioning::titles_edit::{style, Scope};
-        let text = crate::api::assets::text_document_of(document, self.item()?.start_offset.0)?;
+        let text = crate::api::assets::document::text_document_of(document, self.item()?.start_offset.0)?;
         style(self, Some(text), Scope::All)
     }
 

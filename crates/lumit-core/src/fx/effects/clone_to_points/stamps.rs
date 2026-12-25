@@ -533,22 +533,40 @@ impl CloneToPoints {
         e: &EffectInstance,
         doc: &Document,
         comp: &Composition,
-        t: f64,
+        clocks: &GroupClocks<'_>,
+        (t, frame): (f64, f64),
         lt: f64,
         points: Option<usize>,
     ) -> Vec<Option<Planned>> {
         let stored = Self::stored(e, lt);
         let rows = Self::rows(e);
         let of = stored.pictures(rows.len(), stored.per_clone_in(e, doc, comp), points);
+        let owner = comp
+            .layers
+            .iter()
+            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .map_or(Uuid::nil(), |l| l.id);
         (0..of.len())
             .map(|k| {
                 let picture = stored.picture(of, k);
                 let (row, layer) = *rows.get(picture.layer)?;
                 let start = comp.layers.iter().find(|l| l.id == layer)?.in_point;
+                let time = stored.moment_time(picture.moment, t, start.0.to_f64());
+                let at = if stored.time_offset == TIME_POINT_AGE {
+                    let on = clocks.on(layer, frame);
+                    Moment { time, on }
+                } else {
+                    let on = clocks
+                        .on_shared(owner, layer, frame)
+                        .filter(|_| picture.moment > 0);
+                    let now = clocks.on_shared(owner, layer, t).filter(|_| on.is_some());
+                    let time = now.map_or(time, |now| now.frame + (time - t));
+                    Moment { time, on }
+                };
                 Some(Planned {
                     row,
                     layer,
-                    time: stored.moment_time(picture.moment, t, start.0.to_f64()),
+                    at,
                     clone: picture.clone,
                 })
             })

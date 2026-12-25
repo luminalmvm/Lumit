@@ -945,7 +945,7 @@ fn to_int(n: f64) -> i32 {
 }
 
 /// A number as JavaScript prints it: a whole number has no `.0`.
-pub(super) fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n.is_nan() {
         "NaN".into()
     } else if n.is_infinite() {

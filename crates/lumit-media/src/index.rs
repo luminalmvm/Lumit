@@ -433,6 +433,11 @@ pub mod tests_support {
     pub fn fixture_as(dir: &Path, pix_fmt: &str) -> Option<PathBuf> {
         let bin = ffmpeg_bin()?;
         let out = dir.join("fixture.mp4");
+        let encoder = if pix_fmt == "yuv420p10le" {
+            "libx265"
+        } else {
+            "libx264"
+        };
         let status = Command::new(bin)
             .args([
                 "-v",
@@ -443,7 +448,7 @@ pub mod tests_support {
                 "-i",
                 "testsrc=duration=2:size=320x240:rate=60",
                 "-c:v",
-                "libx264",
+                encoder,
                 "-g",
                 "30",
                 "-pix_fmt",

@@ -38,7 +38,7 @@ pub enum ProjectError {
     Json(#[from] serde_json::Error),
     #[error("not a Lumit project")]
     NotALumitProject,
-    #[error("project needs Lumit {min_reader} or newer (file is schema {schema_version})")]
+    #[error("this file was saved by a newer Lumit. Update Lumit to open it")]
     TooNew {
         schema_version: String,
         min_reader: String,

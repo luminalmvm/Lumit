@@ -12,7 +12,7 @@ import '../l10n/strings.dart';
 import '../icons/icons.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
-import '../state/dock.dart' show Panel, setPanelVisible;
+import '../state/dock.dart' show Panel, panelVisible, setPanelVisible;
 import '../state/ui_state.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -234,7 +234,10 @@ class InsertRows extends StatelessWidget {
     final ui = scope.ui;
     ui.setSelection([entry.layer]);
     ui.setEffectSelection(entry.layer, [effect.id]);
-    setPanelVisible(ui.split, Panel.effectControls, true);
+    if (!panelVisible(ui.split, Panel.effectControls)) {
+      setPanelVisible(ui.split, Panel.effectControls, true);
+      ui.panelsChanged();
+    }
     ui.frontPanel(Panel.effectControls);
   }
 

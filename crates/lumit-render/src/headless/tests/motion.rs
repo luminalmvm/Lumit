@@ -378,3 +378,60 @@ fn accumulation_samples_the_footage_between_frames() {
         );
     }
 }
+
+#[test]
+fn a_retimed_group_slows_the_words_inside_it() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let build = |counts: bool, slow: bool| {
+        let (mut doc, comp_id, _) = matrix_base(64, 32, LinearColour([0.1, 0.1, 0.1, 1.0]));
+        let mut number = lumit_core::text::number::TextNumber::start("0");
+        number.value = ramp(0.0, 90.0, 1);
+        let mut drops = lumit_core::text::TextAnimator::new("Drop");
+        drops.position_y = ramp(0.0, 24.0, 1);
+        let document = lumit_core::model::TextDocument {
+            text: "40".into(),
+            expression: None,
+            keys: None,
+            number: counts.then(|| Box::new(number)),
+            size: 16.0,
+            fill: LinearColour([1.0; 4]),
+            path: None,
+            path_offset: Property::zero(),
+            animators: if counts { Vec::new() } else { vec![drops] },
+            style: Default::default(),
+            paragraph: Default::default(),
+            captions: None,
+            extra: serde_json::Map::new(),
+        };
+        let words = matrix_layer("Words", LayerKind::Text { document }, 64, 32);
+        let comp = doc.comp_mut(comp_id).unwrap();
+        if slow {
+            comp.groups.push(lumit_core::group::LayerGroup {
+                id: Uuid::now_v7(),
+                name: "Slow".into(),
+                label: 0,
+                position: None,
+                pass_through: false,
+                retime: Some(ramp(0.0, 0.5, 1)),
+                members: vec![words.id],
+                effects: Vec::new(),
+            });
+        }
+        comp.layers.insert(0, words);
+        (DocumentStore::new(doc).snapshot(), comp_id)
+    };
+    for counts in [true, false] {
+        let mut frame = |slow: bool, f: u64| {
+            let (doc, comp) = build(counts, slow);
+            r.render_rgba(&doc, comp, f, 1.0).unwrap().0
+        };
+        assert_eq!(frame(true, 20), frame(false, 10), "counts: {counts}");
+        assert_ne!(frame(false, 20), frame(false, 10), "counts: {counts}");
+    }
+}

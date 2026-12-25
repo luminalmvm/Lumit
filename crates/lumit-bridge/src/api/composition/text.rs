@@ -10,7 +10,7 @@ pub(crate) fn at(
     use lumit_core::model::{LayerKind, TransformGroup};
 
     let document =
-        crate::api::assets::text_document_of(document, lumit_core::time::Rational::ZERO)?;
+        crate::api::assets::document::text_document_of(document, lumit_core::time::Rational::ZERO)?;
     let empty = lumit_text::layout(&lumit_text::TextBlock::of(&document, ""), false);
     let start = empty.lines.first();
     let baseline = start.map_or(0.0, |line| f64::from(line.baseline));

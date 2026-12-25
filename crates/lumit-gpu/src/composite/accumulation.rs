@@ -244,7 +244,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rpass.set_pipeline(&self.pipeline_accum_copy);
+            rpass.set_pipeline(&self.accum_copy(ctx));
             rpass.set_bind_group(0, &bind, &[]);
             rpass.draw(0..6, 0..1);
         }
@@ -473,12 +473,21 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rpass.set_pipeline(&self.pipeline_accum_copy);
+            rpass.set_pipeline(&self.accum_copy(ctx));
             rpass.set_bind_group(0, &copy_bind, &[]);
             rpass.draw(0..6, 0..1);
         }
         drop(encoder);
         drop(keep);
         target
+    }
+
+    pub(super) fn accum_copy(&self, ctx: &GpuContext) -> std::sync::Arc<crate::DeferredRenderPipeline> {
+        let format = ctx.working();
+        let mut copies = self.pipeline_accum_copy.lock().unwrap_or_else(|e| e.into_inner());
+        copies.entry(format).or_insert_with(|| std::sync::Arc::new(crate::fullscreen_pipeline(
+            &ctx.device, &self.accum_pipeline_layout, &self.shader, format,
+            "composite-accum-copy", "vs_layer", "fs_copy_f32",
+        ))).clone()
     }
 }

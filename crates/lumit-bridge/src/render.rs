@@ -171,6 +171,15 @@ pub(crate) fn thumbnail(
     if cfg!(target_arch = "wasm32") {
         return None;
     }
+    drawn(doc, comp, frame, scale).ok()
+}
+
+fn drawn(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    scale: f32,
+) -> Result<(Vec<u8>, u32, u32), String> {
     with_ready(|renderer| {
         // The colour choice decides the display transform the picture is read
         // back through, so a thumbnail taken without it would be a different
@@ -178,7 +187,7 @@ pub(crate) fn thumbnail(
         renderer.sync_colour(doc);
         still(renderer, doc, comp, frame, scale)
     })
-    .flatten()
+    .unwrap_or_else(|| Err("no graphics card could be opened".into()))
 }
 
 pub(crate) enum PreviewAlpha {
@@ -210,7 +219,7 @@ pub(crate) fn preset_picture(
         let result = still(renderer, doc, comp, frame, scale);
         renderer.set_transparent_background(false);
         result
-    })??;
+    })?.ok()?;
     for pixel in pixels.chunks_exact_mut(4) {
         let a = pixel[3];
         if a == 255 {
@@ -266,10 +275,15 @@ fn still(
     comp: Uuid,
     frame: u64,
     scale: f32,
-) -> Option<(Vec<u8>, u32, u32)> {
-    renderer
-        .render_preview(doc, comp, frame, quality_for(scale), scale)
-        .ok()
+) -> Result<(Vec<u8>, u32, u32), String> {
+    renderer.watch_faults();
+    let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
+    match renderer.faults() {
+        Some(lumit_gpu::device::Fault::Starved(why) | lumit_gpu::device::Fault::Refused(why)) => {
+            Err(why)
+        }
+        None => made,
+    }
 }
 
 /// The browser build can't wait for a still to come off the card. The first
@@ -281,13 +295,13 @@ fn still(
     comp: Uuid,
     frame: u64,
     scale: f32,
-) -> Option<(Vec<u8>, u32, u32)> {
+) -> Result<(Vec<u8>, u32, u32), String> {
     type Asked = ((Uuid, u64, u32), lumit_gpu::PendingReadback);
     thread_local! {
         static STILLS: std::cell::RefCell<Vec<Asked>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     let key = (comp, frame, scale.to_bits());
-    STILLS.with(|stills| {
+    let landed = STILLS.with(|stills| {
         let mut stills = stills.borrow_mut();
         if let Some(at) = stills.iter().position(|(asked, _)| *asked == key) {
             let (width, height) = stills[at].1.size();
@@ -303,7 +317,8 @@ fn still(
             .ok()?;
         stills.push((key, read));
         None
-    })
+    });
+    landed.ok_or_else(|| "the frame is not back from the card yet".into())
 }
 
 /// Frame `frame` of `comp` at its own size, seen through the config's
@@ -322,7 +337,7 @@ pub(crate) fn viewed_frame(
     with_ready(|renderer| {
         renderer.sync_colour(doc);
         renderer.set_colour_view(view);
-        let made = still(renderer, doc, comp, frame, 1.0);
+        let made = still(renderer, doc, comp, frame, 1.0).ok();
         renderer.set_colour_view(None);
         made
     })
@@ -352,8 +367,11 @@ pub(crate) fn save_frame(
     out: &std::path::Path,
 ) -> Result<(u32, u32), String> {
     use std::io::Write;
-    let (rgba, width, height) =
-        thumbnail(doc, comp, frame, scale).ok_or("The frame could not be rendered.")?;
+    if cfg!(target_arch = "wasm32") {
+        return Err("The frame could not be rendered.".into());
+    }
+    let (rgba, width, height) = drawn(doc, comp, frame, scale)
+        .map_err(|why| format!("The frame could not be drawn: {why}"))?;
     let bytes = png_of(&rgba, width, height)
         .map_err(|e| format!("The frame could not be made into a PNG: {e}."))?;
     // Made new, so a file that appeared since the name was chosen is kept.

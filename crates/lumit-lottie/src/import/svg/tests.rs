@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use lumit_core::mask::MaskMode;
 use lumit_core::model::{LayerKind, ProjectItem};
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::shape::ShapeItem;
@@ -232,4 +233,26 @@ fn an_outline_keeps_its_line_cap_and_join() {
         .collect();
     assert!(ends.contains(&Some((2, 2))), "square and bevel: {ends:?}");
     assert!(ends.contains(&None), "round at both is no choice: {ends:?}");
+}
+
+#[test]
+fn a_picture_is_cut_by_every_clip_path_round_it() {
+    let imported = read(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <clipPath id="two"><rect width="30" height="100"/><rect x="60" width="30" height="100"/></clipPath>
+            <clipPath id="box"><rect x="20" y="30" width="10" height="10"/></clipPath>
+            <g id="photo" clip-path="url(#box)"><g clip-path="url(#two)">
+                <image x="10" y="20" width="40" height="40" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="/>
+            </g></g>
+            <rect id="other" width="10" height="10"/>
+        </svg>"##,
+    );
+    let mut layers = comp(&imported).layers.iter();
+    let picture = layers
+        .find(|l| matches!(l.kind, LayerKind::Footage { .. }))
+        .expect("the picture");
+    let modes: Vec<MaskMode> = picture.masks.iter().map(|m| m.mode).collect();
+    assert_eq!(modes, [MaskMode::Add, MaskMode::Add, MaskMode::Intersect]);
+    let corner = |n: usize| picture.masks[2].path.vertices[n].pos;
+    assert_eq!((corner(0), corner(2)), ((0.25, 0.25), (0.5, 0.5)));
 }

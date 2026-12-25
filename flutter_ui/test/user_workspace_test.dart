@@ -7,6 +7,7 @@
 // which is the round trip that matters: what a user saves today has to still be
 // there after a restart.
 
+import 'dart:convert';
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +100,202 @@ void main() {
 
       final next = _reopened()..applyUserWorkspace('Mine');
       expect(panelVisible(next.dock, Panel.align), isFalse);
+    });
+  });
+
+  test('a rearranged preset survives a restart, and is still the one in use',
+      () {
+    final w = _workspace('preset-restart')
+      ..applyWorkspacePreset(WorkspacePreset.edit);
+    DockTabs side(Workspace w) => groupOf(w.dock, Panel.text.pane())!;
+    side(w)
+      ..solo = true
+      ..setOpen(Panel.align.pane(), true);
+    w.save();
+
+    final stacked = Workspace()..load();
+    expect(side(stacked).solo, isTrue);
+    expect(side(stacked).open, {Panel.align.pane()});
+    expect(stacked.activePreset, WorkspacePreset.edit);
+
+    side(stacked).stacked = false;
+    stacked.save();
+    final tabs = Workspace()..load();
+    expect(side(tabs).stacked, isFalse);
+    expect(tabs.activePreset, WorkspacePreset.edit);
+
+    groupOf(tabs.dock, Panel.project.pane())!
+      ..stacked = true
+      ..solo = true
+      ..setOpen(Panel.notes.pane(), true);
+    tabs.save();
+    final folded = Workspace()..load();
+    expect(groupOf(folded.dock, Panel.project.pane())!.open,
+        {Panel.notes.pane()});
+  });
+
+  test('choosing a preset brings back the user\'s version until it is reset',
+      () {
+    final w = _workspace('preset-kept')
+      ..applyWorkspacePreset(WorkspacePreset.edit);
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    groupOf(w.dock, Panel.text.pane())!.stacked = false;
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(w), isFalse);
+    w.applyWorkspacePreset(WorkspacePreset.effects);
+
+    final next = Workspace()..load();
+    expect(next.activePreset, WorkspacePreset.effects);
+    next.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(next), isFalse);
+
+    final old = next.toJson()
+      ..remove('preset')
+      ..remove('preset_docks');
+    Workspace.storeFile().writeAsStringSync(jsonEncode(old));
+    final updated = Workspace()..load();
+    expect(updated.activePreset, WorkspacePreset.edit);
+    updated.applyWorkspacePreset(WorkspacePreset.colour);
+    updated.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(updated), isFalse);
+
+    updated.saveWorkspaceAs('Mine');
+    updated.resetWorkspaceLayout();
+    expect(stacked(updated), isFalse);
+    updated.resetWorkspaceLayout();
+    expect(stacked(updated), isTrue);
+    updated.applyWorkspacePreset(WorkspacePreset.colour);
+    updated.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(updated), isTrue);
+
+    for (final panel in panelsIn(groupOf(updated.dock, Panel.text.pane())!)) {
+      if (panel != Panel.effectsAndPresets) {
+        setPanelVisible(updated.dock, panel, false);
+      }
+    }
+    final trimmed = updated.toJson()..remove('preset');
+    Workspace.storeFile().writeAsStringSync(jsonEncode(trimmed));
+    expect((Workspace()..load()).activePreset, WorkspacePreset.edit,
+        reason: 'closing panels does not make it another preset');
+  });
+
+  group('a project\'s arrangement never replaces the user\'s own', () {
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    DockSplit without(Panel panel) {
+      final dock = presetLayout(WorkspacePreset.edit);
+      setPanelVisible(dock, panel, false);
+      return dock;
+    }
+
+    void moved(Workspace w) => w
+      ..rememberActiveWorkspaceLayout()
+      ..keepPresetDock(moved: true)
+      ..save();
+    Workspace mine(String name) {
+      final w = _workspace(name)..applyWorkspacePreset(WorkspacePreset.edit);
+      groupOf(w.dock, Panel.text.pane())!.stacked = false;
+      moved(w);
+      return w;
+    }
+
+    test('someone else\'s is borrowed, and the user\'s comes back', () {
+      final w = mine('borrowed-dock');
+      final own = jsonEncode(w.dock.toJson());
+      for (final theirs in [
+        presetLayout(WorkspacePreset.edit),
+        without(Panel.notes),
+      ]) {
+        w.borrowDock(theirs, saved: 'edit');
+        w.touch();
+        moved(w);
+        setPanelVisible(w.dock, Panel.align, false);
+        moved(w);
+        final next = Workspace()..load();
+        expect(jsonEncode(next.dock.toJson()), own,
+            reason: 'a restart is on the user\'s own');
+        w.giveBackDock();
+        expect(jsonEncode(w.dock.toJson()), own);
+        expect(w.activePreset, WorkspacePreset.edit);
+      }
+
+      w.borrowDock(without(Panel.notes), saved: 'edit');
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      expect(jsonEncode(w.dock.toJson()), own,
+          reason: 'choosing the workspace leaves theirs');
+      w.borrowDock(without(Panel.notes));
+      w.applyWorkspacePreset(WorkspacePreset.effects);
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      expect(jsonEncode(w.dock.toJson()), own);
+    });
+
+    test('an older project of the user\'s own leaves the kept one alone', () {
+      final w = mine('older-project-dock');
+      for (final older in [
+        presetLayout(WorkspacePreset.edit),
+        without(Panel.notes),
+      ]) {
+        w.openDock(older, preset: 'edit');
+        w.touch();
+        moved(w);
+        final next = Workspace()..load();
+        for (final now in [next, w]) {
+          now.applyWorkspacePreset(WorkspacePreset.edit);
+          now.applyWorkspacePreset(WorkspacePreset.effects);
+          now.applyWorkspacePreset(WorkspacePreset.edit);
+          expect(stacked(now), isFalse);
+          expect(panelVisible(now.dock, Panel.notes), isTrue);
+        }
+      }
+    });
+
+    test('a named workspace is written only by its own changes', () {
+      final w = _workspace('named-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Mine');
+      w.save();
+      String filed() =>
+          jsonEncode(_reopened().userWorkspaces.single.dock);
+      final before = filed();
+
+      final next = Workspace()..load();
+      expect(next.activeUserWorkspace, 'Mine');
+      expect(next.activePreset, isNull);
+      next.openDock(without(Panel.notes), preset: 'edit');
+      next.touch();
+      moved(next);
+      expect(filed(), before);
+      next.applyUserWorkspace('Mine');
+      next.borrowDock(without(Panel.notes), saved: 'edit');
+      next.touch();
+      moved(next);
+      expect(filed(), before);
+      next.giveBackDock();
+      expect(next.activeUserWorkspace, 'Mine');
+      setPanelVisible(next.dock, Panel.notes, false);
+      moved(next);
+      expect(filed(), isNot(before));
+    });
+
+    test('a workspace renamed under another\'s keeps its own changes', () {
+      final w = _workspace('renamed-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Mine');
+      w.borrowDock(without(Panel.notes), saved: 'edit');
+      w.renameUserWorkspace('Mine', 'Ours');
+      expect((Workspace()..load()).activeUserWorkspace, 'Ours');
+      w.giveBackDock();
+      expect(w.activeUserWorkspace, 'Ours');
+      setPanelVisible(w.dock, Panel.notes, false);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock),
+          jsonEncode(w.dock.toJson()));
+
+      w.borrowDock(without(Panel.align), saved: 'edit');
+      w.deleteUserWorkspace('Ours');
+      w.saveWorkspaceAs('Ours');
+      w.giveBackDock();
+      expect(w.activeUserWorkspace, isNull,
+          reason: 'the new one holds the other layout');
     });
   });
 

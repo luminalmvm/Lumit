@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use lumit_core::group::retime::{GroupClocks, Moment, On};
 use lumit_core::model::{Composition, Document, EffectInstance};
 use uuid::Uuid;
 
@@ -15,7 +16,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: (u32, u32),
+    (clone, on): ((u32, u32), Option<On>),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -27,7 +28,7 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        clone,
+        (clone, on),
         None,
     );
     picture_of(comp, draws, camera, t)
@@ -62,6 +63,7 @@ pub(super) fn picture_of(
             trace_layers: false,
             paint: Vec::new(),
             paint_time: 0.0,
+            mask_cov: None,
         })),
         colour_space: None,
         natural: [comp.width as f32, comp.height as f32],
@@ -72,19 +74,44 @@ pub(super) fn picture_of(
     }
 }
 
-/// Effect `effect`'s layer row `row` as a picture at comp time `at`, made by
-/// walking the comp again at that moment. The third argument is the walk's copy
-/// and whether it is itself a rebuild.
+#[derive(Clone, Copy)]
+pub(super) struct For {
+    pub(super) clone: (u32, u32),
+    pub(super) rebuild: bool,
+    pub(super) on: Option<On>,
+}
+
+impl For {
+    pub(super) fn of(walk: &Walk<'_>) -> Self {
+        Self {
+            clone: walk.clone,
+            rebuild: walk.rebuild,
+            on: walk.on,
+        }
+    }
+
+    pub(super) fn walk(self, at: &Moment) -> Walk<'static> {
+        Walk {
+            clone: self.clone,
+            rebuild: self.rebuild,
+            on: at.on.or(self.on),
+            ..Walk::PLAIN
+        }
+    }
+}
+
+/// Effect `effect`'s layer row `row` as a picture at `at`, made by walking the
+/// comp again at that moment. `frame_t` is the frame's own comp time.
 ///
 /// No keyer: a nested comp built for another moment holds its footage a whole
 /// frame at a time, which is not always the picture its name would claim.
 pub(super) fn picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
-    (at, frame_t): (f64, f64),
+    (at, frame_t): (Moment, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, rebuild): ((u32, u32), bool),
+    by: For,
     (effect, row): (&EffectInstance, &str),
 ) -> Option<DofInputDraw> {
     let mut probe = Probe::Picture {
@@ -94,18 +121,14 @@ pub(super) fn picture_at(
     };
     comp_walk(
         doc,
-        comp,
-        at,
+        &GroupClocks::new(comp).on_clock(comp, at.on),
+        at.time,
         frame_t,
         frame_pixels,
         &mut visited.to_vec(),
         None,
         true,
-        Walk {
-            clone,
-            rebuild,
-            ..Walk::PLAIN
-        },
+        by.walk(&at),
         Some(&mut probe),
     );
     match probe {
@@ -121,36 +144,39 @@ pub(super) fn sprite_pictures(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: ((u32, u32), bool),
+    by: For,
     (owner, e): (Uuid, &EffectInstance),
     list: &mut Vec<LayerInputDraw>,
 ) {
     use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
     use lumit_core::fx::registry::EffectMetadata;
+    let clocks = GroupClocks::new(comp);
     let lt = comp
         .layers
         .iter()
         .find(|l| l.id == owner)
-        .map_or(t, |l| lumit_core::time::layer_time(t, l.start_offset.0));
+        .map_or(t, |l| clocks.local_time(l, t));
     let whole = doc.comp(comp.id).unwrap_or(comp);
-    let Some(plan) = sprite_time::planned(e, whole, t, lt) else {
+    let frame = by.on.map_or(frame_t, |on| on.frame);
+    let Some(plan) = sprite_time::planned(e, whole, &clocks, (t, frame), lt) else {
         return;
     };
+    let (now, on) = (plan.now, plan.on);
     let row = "sprite_layer";
-    let picture = |at: f64| {
+    let picture = |time: f64| {
         picture_at(
             doc,
             comp,
-            (at, frame_t),
+            (Moment { time, on }, frame_t),
             frame_pixels,
             visited,
-            clone,
+            by,
             (e, row),
         )
         .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
     };
     let mut times = plan.times.iter().copied();
-    let first = times.next().filter(|at| at.to_bits() != t.to_bits());
+    let first = times.next().filter(|at| at.to_bits() != now.to_bits());
     let at = <Particulate as EffectMetadata>::SCHEMA
         .layer_inputs()
         .position(|r| r == row);
@@ -198,7 +224,7 @@ pub(super) fn model_pass(
     layer: &lumit_core::model::Layer,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    (visited, clone): (&[Uuid], (u32, u32)),
+    (visited, clone, on): (&[Uuid], (u32, u32), Option<On>),
     read: lumit_core::fx::effects::scene_pass::SceneRead,
 ) -> LayerInputDraw {
     let mut bare = layer.clone();
@@ -215,7 +241,7 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        clone,
+        (clone, on),
         None,
     );
     let mut input = picture_of(comp, draws, camera, t);
@@ -234,13 +260,14 @@ pub(super) fn own_moments_pictures(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, keys): ((u32, u32), Option<&dyn crate::cache::NestedKeyer>),
+    (by, keys): (For, Option<&dyn crate::cache::NestedKeyer>),
     (owner, e): (Uuid, &EffectInstance),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
     };
-    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let clocks = GroupClocks::new(comp);
+    let lt = clocks.local_time(layer, t);
     let Some((upto, moments)) = lumit_core::fx::moments::stack_own_moments(
         owner,
         &layer.effects,
@@ -252,7 +279,13 @@ pub(super) fn own_moments_pictures(
         return LayerInputDraw::Absent;
     };
     let start = layer.start_offset.0.to_f64();
+    let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
+    let within = clocks.on_clock(comp, on);
     let picture = |at: f64| -> LayerInputDraw {
+        let at = Moment {
+            time: at + start,
+            on,
+        };
         let mut probe = Probe::Own {
             owner,
             upto,
@@ -260,19 +293,14 @@ pub(super) fn own_moments_pictures(
         };
         comp_walk(
             doc,
-            comp,
-            at + start,
+            &within,
+            at.time,
             frame_t,
             frame_pixels,
             &mut visited.to_vec(),
             keys,
             true,
-            Walk {
-                clone,
-                rebuild: true,
-                own_moment: true,
-                ..Walk::PLAIN
-            },
+            Walk { own_moment: true, ..For { rebuild: true, ..by }.walk(&at) },
             Some(&mut probe),
         );
         match probe {

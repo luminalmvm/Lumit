@@ -348,7 +348,7 @@ impl Affine {
 /// A vertex's **position** is moved; its **handles** are turned and scaled but
 /// not moved, because a handle is a direction from its vertex rather than a
 /// place — moving it as well would translate the curve twice.
-pub(super) fn transform_path(path: &BezierPath, m: &Affine) -> BezierPath {
+pub fn transform_path(path: &BezierPath, m: &Affine) -> BezierPath {
     let vector = |(x, y): (f64, f64)| {
         let a = m.0;
         (a[0] * x + a[2] * y, a[1] * x + a[3] * y)

@@ -4199,9 +4199,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.followCapsLock();
             ui.workspace.settingsChanged();
           }),
-          // Vulkan Video on Windows and Linux decodes on the graphics
-          // card. macOS does not yet, so it has no tick.
-          if (Platform.isWindows || Platform.isLinux)
+          // D3D11VA on Windows, NVDEC or VA-API on Linux, VideoToolbox on macOS.
+          if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
             _flag(t, 'settings-hardware-decode', l10n.settingsHardwareDecode,
                 value: ui.workspace.performance.hardwareDecode, set: (on) {
               ui.workspace.performance.hardwareDecode = on;

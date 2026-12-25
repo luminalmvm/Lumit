@@ -321,6 +321,15 @@ the morph.
 A **Path** row has no value to plot. In the [graph editor](/panels/graph-editor/) it draws
 its rate of change. Every number on a shape has a curve.
 
+### A path from an expression
+
+Right-click a drawn shape's **Path** row in the Timeline and choose **Add expression**.
+The row takes a JavaScript [`createPath`](/reference/expressions/#shape-paths).
+**Remove expression** brings back the drawn path and its keyframes. A failed expression
+also shows that path. A mark on the row says why.
+
+See [A line between two layers](/tutorials/a-line-between-layers/).
+
 ## Modifiers
 
 A shape layer's contents is an ordered list: shapes, modifiers and groups. A modifier acts

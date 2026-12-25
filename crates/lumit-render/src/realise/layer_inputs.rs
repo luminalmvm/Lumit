@@ -285,6 +285,11 @@ impl Realiser<'_> {
             })
         };
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+        let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
+        let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
+            Some(mask) => crate::fxops::layer_input::masked(self.compositor, &self.ctx, &linear, &mask),
+            None => linear,
+        };
         LayerInput::Texture(set_down(&linear))
     }
 
@@ -318,7 +323,7 @@ impl Realiser<'_> {
                 .as_ref()
                 .is_some_and(crate::draw::ResidentInput::premultiplied);
         let linear = if let Some(n) = &m.nested {
-            self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws)
+            self.painted_input(n)
         } else if let Some(input) = &m.resident {
             self.linear_resident(&input.texture, &m.colour_space, input.coverage.as_deref())
         } else {
@@ -422,6 +427,8 @@ impl Realiser<'_> {
             })
         };
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+        let mask = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref())
+            .map(|cov| self.mask_texture(cov, (1.0, 1.0)));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -447,7 +454,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: None,
+                layer_mask: mask.as_ref(),
                 pre: m.pre,
                 premultiplied: premultiplied || !m.fx.is_empty(),
             }],

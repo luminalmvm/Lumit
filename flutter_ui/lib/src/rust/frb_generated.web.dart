@@ -747,6 +747,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportSpec dco_decode_box_autoadd_bridge_export_spec(dynamic raw);
 
   @protected
+  BridgeExpressionLanguage dco_decode_box_autoadd_bridge_expression_language(
+      dynamic raw);
+
+  @protected
   BridgeExpressionRow dco_decode_box_autoadd_bridge_expression_row(dynamic raw);
 
   @protected
@@ -3823,6 +3827,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeExportSpec? dco_decode_opt_box_autoadd_bridge_export_spec(dynamic raw);
 
   @protected
+  BridgeExpressionLanguage?
+      dco_decode_opt_box_autoadd_bridge_expression_language(dynamic raw);
+
+  @protected
   BridgeExpressionRow? dco_decode_opt_box_autoadd_bridge_expression_row(
       dynamic raw);
 
@@ -4929,6 +4937,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportSpec sse_decode_box_autoadd_bridge_export_spec(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeExpressionLanguage sse_decode_box_autoadd_bridge_expression_language(
       SseDeserializer deserializer);
 
   @protected
@@ -8591,6 +8603,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExpressionLanguage?
+      sse_decode_opt_box_autoadd_bridge_expression_language(
+          SseDeserializer deserializer);
+
+  @protected
   BridgeExpressionRow? sse_decode_opt_box_autoadd_bridge_expression_row(
       SseDeserializer deserializer);
 
@@ -9756,6 +9773,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_export_spec(
       BridgeExportSpec self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_expression_language(
+      BridgeExpressionLanguage self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_expression_row(
@@ -13644,6 +13665,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_export_spec(
       BridgeExportSpec? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_expression_language(
+      BridgeExpressionLanguage? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_expression_row(

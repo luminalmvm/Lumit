@@ -131,7 +131,7 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                     layer,
                     document,
                     &line,
-                    context.comp_time,
+                    (context.comp_time, context.comp_time),
                     &spoken,
                 ),
                 None => lumit_core::text::glyph_xforms(&document.animators, &line, lt, &spoken),

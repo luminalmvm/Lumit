@@ -97,7 +97,7 @@ pub(crate) fn preview(
     let Some(text) = request.take() else {
         return Ok(());
     };
-    let next = crate::api::assets::text_document_of(text, row.start_offset.0)?;
+    let next = crate::api::assets::document::text_document_of(text, row.start_offset.0)?;
     let time = comp
         .frame_rate
         .time_of_frame(frame)

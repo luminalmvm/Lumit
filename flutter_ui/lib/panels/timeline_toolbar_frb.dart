@@ -430,8 +430,7 @@ Future<void> showTimelineMoreMenu(
                     dismiss();
                     newLayerFrb(context, ui, comp, action);
                   },
-                  child: MenuLabel(label,
-                      action: action == 'layer.new.group' ? 'layer.group' : action),
+                  child: MenuLabel(label, action: action),
                 ),
             ],
           ),

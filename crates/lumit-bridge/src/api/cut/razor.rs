@@ -1,6 +1,7 @@
 //! The razor in the Cut workspace. A plain footage layer it falls inside is
 //! made a Sequence layer first, in the same undo step.
 
+
 use super::*;
 use crate::captioning;
 use lumit_core::captions::titles;

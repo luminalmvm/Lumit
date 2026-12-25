@@ -72,7 +72,7 @@ final ValueNotifier<({UuidValue layer, UuidValue? clip})?> copyWordsFocus =
 void focusCopyWords(LumitUiState ui, LayerReference layer, {UuidValue? clip}) {
   if (!panelVisible(ui.split, Panel.effectControls)) {
     setPanelVisible(ui.split, Panel.effectControls, true);
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
   ui.frontPanel(Panel.effectControls);
   final asked = (layer: layer.internallayerId, clip: clip);

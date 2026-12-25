@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::ae_parts::{find_param, transform_name, Parts, Tr};
 use super::interp::{fail, to_number, Interp, Res, Value};
+use super::names::{CONVERSIONS, FUNCTIONS, PROPERTY_METHODS, VALUES};
 use super::parse::Binary;
 use super::Slot;
 use crate::anim::{Animation, Property};
@@ -22,125 +23,6 @@ use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
-
-const VALUES: [&str; 32] = [
-    "time",
-    "value",
-    "thisComp",
-    "thisLayer",
-    "thisProperty",
-    "Math",
-    "undefined",
-    "NaN",
-    "Infinity",
-    "index",
-    "inPoint",
-    "outPoint",
-    "startTime",
-    "width",
-    "height",
-    "name",
-    "hasParent",
-    "parent",
-    "transform",
-    "position",
-    "anchorPoint",
-    "scale",
-    "rotation",
-    "xRotation",
-    "yRotation",
-    "zRotation",
-    "orientation",
-    "opacity",
-    "numKeys",
-    "velocity",
-    "speed",
-    "colorDepth",
-];
-
-const FUNCTIONS: [&str; 54] = [
-    "wiggle",
-    "seedRandom",
-    "random",
-    "gaussRandom",
-    "noise",
-    "linear",
-    "ease",
-    "easeIn",
-    "easeOut",
-    "clamp",
-    "length",
-    "add",
-    "sub",
-    "mul",
-    "div",
-    "normalize",
-    "dot",
-    "cross",
-    "lookAt",
-    "degreesToRadians",
-    "radiansToDegrees",
-    "timeToFrames",
-    "framesToTime",
-    "posterizeTime",
-    "valueAtTime",
-    "velocityAtTime",
-    "speedAtTime",
-    "loopIn",
-    "loopOut",
-    "loopInDuration",
-    "loopOutDuration",
-    "key",
-    "nearestKey",
-    "comp",
-    "effect",
-    "sourceRectAtTime",
-    "toComp",
-    "fromComp",
-    "toWorld",
-    "fromWorld",
-    "toCompVec",
-    "fromCompVec",
-    "toWorldVec",
-    "fromWorldVec",
-    "fromCompToSurface",
-    "rgbToHsl",
-    "hslToRgb",
-    "parseFloat",
-    "parseInt",
-    "isNaN",
-    "isFinite",
-    "Number",
-    "String",
-    "Boolean",
-];
-
-const CONVERSIONS: [&str; 9] = [
-    "toComp",
-    "fromComp",
-    "toWorld",
-    "fromWorld",
-    "toCompVec",
-    "fromCompVec",
-    "toWorldVec",
-    "fromWorldVec",
-    "fromCompToSurface",
-];
-
-const PROPERTY_METHODS: [&str; 12] = [
-    "valueAtTime",
-    "velocityAtTime",
-    "speedAtTime",
-    "key",
-    "nearestKey",
-    "wiggle",
-    "temporalWiggle",
-    "loopIn",
-    "loopOut",
-    "loopInDuration",
-    "loopOutDuration",
-    "smooth",
-];
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)

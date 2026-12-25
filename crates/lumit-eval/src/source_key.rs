@@ -19,6 +19,7 @@ pub(super) fn feed_source(
     // Read from the comp the caller passes rather than carried as a parameter
     // of its own: one fewer thing two call paths can disagree about.
     let comp_fps = owner.frame_rate.fps();
+    let own = lumit_core::group::retime::GroupClocks::new(owner).comp_time(layer.id, comp_time);
     match &layer.kind {
         // The adjustment switch sets the layer's own source aside, so
         // the frame's name must not mention it: a footage layer switched on
@@ -116,7 +117,7 @@ pub(super) fn feed_source(
                 document: doc.clone(),
                 comp: Some(owner.id),
                 layer: Some(layer.id),
-                comp_time,
+                comp_time: own,
                 current_depth: 0,
                 inputs: None,
             });
@@ -203,7 +204,13 @@ pub(super) fn feed_source(
             let words = std::iter::once(line.as_ref()).chain(blend.as_ref().map(|b| b.0.as_ref()));
             for x in words.flat_map(|words| {
                 lumit_core::text::ports::layer_glyph_xforms(
-                    doc, owner, layer, document, words, comp_time, &spoken,
+                    doc,
+                    owner,
+                    layer,
+                    document,
+                    words,
+                    (own, comp_time),
+                    &spoken,
                 )
             }) {
                 h.update(&x.key_bytes());
@@ -286,7 +293,7 @@ pub(super) fn feed_source(
                     h,
                     true,
                     std::slice::from_ref(inputs),
-                    Some((layer, comp_time)),
+                    Some((layer, own)),
                     owner,
                     doc,
                     comp_time,
@@ -437,7 +444,7 @@ pub(super) fn feed_source(
                 document: doc.clone(),
                 comp: Some(owner.id),
                 layer: Some(layer.id),
-                comp_time,
+                comp_time: own,
                 current_depth: 0,
                 inputs: None,
             });
@@ -445,9 +452,14 @@ pub(super) fn feed_source(
             if let Some(json) = lumit_core::shape::static_json(contents, &context) {
                 h.update(&json);
             } else {
-                let contents = lumit_core::shape::contents_at(contents, lt, &context);
+                let (contents, origin) =
+                    lumit_core::shape::contents_with_origin(contents, lt, &context);
                 if let Ok(json) = serde_json::to_vec(&*contents) {
                     h.update(&json);
+                }
+                if let Some((x, y)) = origin {
+                    h.update(&x.to_bits().to_le_bytes());
+                    h.update(&y.to_bits().to_le_bytes());
                 }
             }
         }

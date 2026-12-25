@@ -64,22 +64,30 @@ impl Compositor {
         cut: Option<wgpu::CompareFunction>,
         gas: &Gas,
     ) -> Arc<PipelineSet> {
+        self.gas_set_in(ctx, samples, ctx.working(), cut, gas)
+    }
+
+    pub(super) fn gas_set_in(
+        &self,
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        cut: Option<wgpu::CompareFunction>,
+        gas: &Gas,
+    ) -> Arc<PipelineSet> {
         let build = || {
             Arc::new(Self::build_set(
                 &ctx.device,
                 &self.gas_modules(ctx).0,
                 &self.gas_layout(ctx, &self.layout, gas),
                 samples,
-                ctx.working(),
+                format,
                 cut,
                 "fs_layer_gas",
             ))
         };
         match self.gases.sets.lock() {
-            Ok(mut sets) => Arc::clone(
-                sets.entry((samples, ctx.working(), cut))
-                    .or_insert_with(build),
-            ),
+            Ok(mut sets) => Arc::clone(sets.entry((samples, format, cut)).or_insert_with(build)),
             Err(_) => build(),
         }
     }

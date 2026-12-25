@@ -1,4 +1,52 @@
 use super::*;
+use crate::group::retime::GroupClocks;
+
+#[must_use]
+pub fn placements_on_clocks(
+    comp: &Composition,
+    layer: &Layer,
+    t: f64,
+    context: &Arc<ExpressionContext>,
+    solves: Solves<'_>,
+) -> Vec<(Uuid, Placement)> {
+    if layer.parent.is_none() {
+        return Vec::new();
+    }
+    let clocks = GroupClocks::new(comp);
+    if clocks.is_empty() {
+        return parent_placements(comp, layer, t, &context_reader(context, t), solves);
+    }
+    let chain = layer_parent_chain(comp, layer.id);
+    let ancestors = chain
+        .iter()
+        .rev()
+        .filter_map(|id| comp.layers.iter().find(|l| l.id == *id));
+    ancestors
+        .map(|a| {
+            let (at, own) = own_clock(&clocks, a, t, context);
+            let read = context_reader(&own, at);
+            (a.id, parent_placement(comp, a, at, &read, solves))
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn own_clock(
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+    context: &Arc<ExpressionContext>,
+) -> (f64, Arc<ExpressionContext>) {
+    if clocks.is_empty() {
+        return (t, context.clone());
+    }
+    let at = clocks.comp_time(layer.id, t);
+    let own = ExpressionContext {
+        comp_time: at,
+        ..(**context).clone()
+    };
+    (at, Arc::new(own))
+}
 
 /// `layer`'s placement as a parent: a solved camera is placed by its solve.
 pub(super) fn parent_placement(

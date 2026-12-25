@@ -656,7 +656,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     setPanelVisible(_ui.split, Panel.timeline, true);
     activatePanelTab(_ui.split, Panel.timeline);
     _ui.activePane.value = Panel.timeline.pane();
-    _ui.workspace.touch();
+    _ui.panelsChanged();
     // Once the Timeline is up, which it may not have been.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

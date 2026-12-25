@@ -184,15 +184,14 @@ pub(super) fn feed_layer_clocked(
     if let Some((at, how)) = lumit_core::fx::follow::split(layer) {
         let above = lumit_core::fx::follow::inner(layer, at, how);
         h.update(b"follow/");
-        for (i, tau) in lumit_core::fx::follow::times(comp, layer, t)
+        for (i, m) in lumit_core::fx::follow::times(comp, clocks, layer, t, t)
             .into_iter()
             .enumerate()
         {
-            let llt = clocks.local_time(layer, tau);
+            let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
-            feed_layer_clocked(
-                h, doc, comp, &above, tau, llt, quality, stamper, visited, clocks,
-            )?;
+            let comp = &*clocks.on_clock(comp, m.on);
+            feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
@@ -458,7 +457,7 @@ pub(super) fn feed_layer_clocked(
                     h,
                     src.switches.fx,
                     stack,
-                    Some((src, t)),
+                    Some((src, clocks.comp_time(src.id, t))),
                     comp,
                     doc,
                     t,
