@@ -10,7 +10,7 @@
 //! `tm` is
 //! Lumit's Retime, the same map from the layer's time to the precomp's. A
 //! matte names its layer by `tp`, or is the layer directly above, and the
-//! matte layer itself (`td`) is not drawn, so its eye is turned off.
+//! matte layer itself is not drawn, `td` or no `td`, so its eye is turned off.
 //!
 //! Two kinds measure from a different place. A Lottie shape layer's art is
 //! measured from the layer's own zero, where Lumit measures it from the
@@ -71,7 +71,11 @@ pub(super) fn comp(
 
     let mut built = Vec::with_capacity(layers.len());
     for (n, (v, id)) in layers.iter().zip(&ids).enumerate() {
-        built.push(layer(cx, &place, v, n, *id, &by_ind)?);
+        let masks_below = layers.get(n + 1).is_some_and(|below| {
+            (1.0..=4.0).contains(&num(below.get("tt")).unwrap_or(0.0)) && below.get("tp").is_none()
+        });
+        let matte = v.get("td").map_or(masks_below, |td| on(Some(td)));
+        built.push(layer(cx, &place, v, n, *id, &by_ind, matte)?);
     }
 
     for n in 0..built.len() {
@@ -180,6 +184,7 @@ fn layer(
     n: usize,
     id: Uuid,
     by_ind: &BTreeMap<i64, Uuid>,
+    matte: bool,
 ) -> Result<Built, LottieError> {
     let name = text(v, "nm")
         .filter(|n| !n.trim().is_empty())
@@ -205,7 +210,7 @@ fn layer(
     let (mut above, mut below) = (Vec::new(), Vec::new());
     let mut masks = masks(cx, &path, v)?;
     let effects = extras::effects(cx, &path, v)?;
-    let together = !masks.is_empty() || !effects.is_empty() || on(v.get("td"));
+    let together = !masks.is_empty() || !effects.is_empty() || matte;
     let ref_id = v.get("refId").and_then(super::id_text).unwrap_or_default();
     let kind = match num(v.get("ty")).map(|t| t as i64) {
         Some(0) => {
@@ -301,7 +306,7 @@ fn layer(
     layer.masks = masks;
     layer.effects = effects;
     layer.blend = blend(num(v.get("bm")).unwrap_or(0.0) as i64);
-    layer.switches.visible = !on(v.get("hd")) && !on(v.get("td"));
+    layer.switches.visible = !on(v.get("hd")) && !matte;
     if let Some(parent) = num(v.get("parent")) {
         match by_ind.get(&(parent as i64)).filter(|p| **p != id) {
             Some(p) => layer.parent = Some(*p),
@@ -611,6 +616,7 @@ fn masks(cx: &mut Cx<'_>, path: &ItemPath, v: &Value) -> Result<Vec<Mask>, Lotti
             extra: serde_json::Map::new(),
         });
     }
+    MaskMode::difference_from_nothing(&mut out);
     Ok(out)
 }
 
