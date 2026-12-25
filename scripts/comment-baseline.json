@@ -970,7 +970,7 @@
   "crates/lumit-flow/src/engine.rs": 36,
   "crates/lumit-flow/src/float_synth_tests.rs": 3,
   "crates/lumit-flow/src/gpu.rs": 84,
-  "crates/lumit-flow/src/lib.rs": 270,
+  "crates/lumit-flow/src/lib.rs": 267,
   "crates/lumit-flow/src/luma.wgsl": 21,
   "crates/lumit-flow/src/rows.rs": 17,
   "crates/lumit-flow/src/solver.rs": 108,

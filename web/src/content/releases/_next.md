@@ -98,4 +98,5 @@ section below, and when the release note is written the lines move into it.
 - Changing a setting that alters an audio plugin's delay, such as lookahead, keeps the preview in step with the picture, where the sound drifted until the project was opened again.
 - In a project kept online, an edit too large to share now says it was dropped and keeps your copy, where it vanished without a word.
 - A VST3 effect is found when a project moves between Windows and a Mac or Linux.
+- Slow motion and Motion blur follow dark parts of an EXR clip, where they saw no movement and slow motion only faded between frames.
 - A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.

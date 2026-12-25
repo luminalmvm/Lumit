@@ -24,13 +24,24 @@ pub(crate) fn rows<T: Send>(data: &mut [T], len: usize, each: impl Fn(usize, &mu
         .for_each(|(y, row)| each(y, row));
 }
 
+fn encoded(v: f32) -> f32 {
+    let v = v.max(0.0).min(65504.0);
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 pub(crate) fn to_gray_as<T: Texel>(rgba: &[u8], w: usize, h: usize) -> Gray {
     let mut data = vec![0f32; w * h];
-    let scale = if T::BYTES == 4 { 1.0 / 255.0 } else { 1.0 };
+    let floats = T::BYTES == 16;
+    let scale = if floats { 1.0 } else { 1.0 / 255.0 };
+    let seen = |v: f32| if floats { encoded(v) } else { v };
     rows(&mut data, w, |y, row| {
         for (x, px) in row.iter_mut().enumerate() {
             let i = y * w + x;
-            let (r, g, b) = (T::get(rgba, i, 0), T::get(rgba, i, 1), T::get(rgba, i, 2));
+            let [r, g, b] = [0, 1, 2].map(|c| seen(T::get(rgba, i, c)));
             *px = (0.2126 * r + 0.7152 * g + 0.0722 * b) * scale;
         }
     });

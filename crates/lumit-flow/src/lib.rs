@@ -272,9 +272,8 @@ pub fn to_gray(rgba: &[u8], w: usize, h: usize) -> Gray {
 
 /// [`to_gray`] over whichever width [`Texel`] describes.
 ///
-/// The 0..1 range is kept for the eight-bit case exactly as it was. A float
-/// frame is scene-linear and may run above white, and the HUD guard's own
-/// gradient measure works on differences, so nothing is clamped on the way in.
+/// A float frame is scene-linear, so it is encoded first. What runs above white
+/// is kept.
 pub fn to_gray_as<T: Texel>(rgba: &[u8], w: usize, h: usize) -> Gray {
     rows::to_gray_as::<T>(rgba, w, h)
 }
@@ -774,9 +773,7 @@ pub fn flow_grays(
 /// [`flow_grays`] for scene-linear float frames
 /// (`lumit_media::decode::PixelFormat::LinearF32`).
 ///
-/// Motion is measured on brightness, and brightness is brightness at any
-/// width — this exists so the read finds the samples where they actually are,
-/// not because the measurement wants anything different.
+/// Encoded on the way in, as every other frame already is.
 #[must_use]
 pub fn flow_grays_f32(
     a: &[u8],
