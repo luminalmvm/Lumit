@@ -234,14 +234,8 @@ impl Seeds {
     /// disagreement — the erosion is aimed at motion boundaries, not at the
     /// picture's own edge.
     pub fn erode(&mut self, radius: u32) {
-        if radius == 0 {
-            return;
-        }
         let (w, h) = (self.width as usize, self.height as usize);
         let r = radius as usize;
-        if self.cells.len() != w * h {
-            return;
-        }
         // Separable, which reaches the same answer as reading the square: the
         // square agrees with a seed exactly when every row of it does. So first
         // each pixel keeps its seed only where its own row of the window

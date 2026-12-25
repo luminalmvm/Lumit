@@ -24,7 +24,7 @@ use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
-use crate::time::layer_time;
+use crate::time::{layer_time, on_grid, FrameRate};
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
@@ -1272,7 +1272,7 @@ impl<'a> Interp<'a> {
                 };
                 // A hair over, so a time that is a whole frame in decimal and
                 // a whisker under it in binary still counts as that frame.
-                Value::Num((t * fps + 1e-6).floor())
+                Value::Num((t * FrameRate::typed(fps) + 1e-6).floor())
             }
             "framesToTime" => {
                 let fps = match &second {
@@ -1282,9 +1282,10 @@ impl<'a> Interp<'a> {
                 Value::Num(to_number(&first) / fps)
             }
             "posterizeTime" => {
-                let fps = to_number(&first);
+                let fps = FrameRate::typed(to_number(&first));
                 if fps > 0.0 {
-                    self.ae.time = (self.ae.context.comp_time * fps + 1e-6).floor() / fps;
+                    let held = (self.ae.context.comp_time * fps + 1e-6).floor() / fps;
+                    self.ae.time = on_grid(held);
                 }
                 Value::Num(self.ae.time)
             }

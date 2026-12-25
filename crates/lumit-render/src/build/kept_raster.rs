@@ -241,7 +241,7 @@ pub(crate) struct ShapeArt<'c> {
     lt: f64,
     mix: (bool, u32),
     deep: bool,
-    name: Option<u128>,
+    name: u128,
 }
 
 impl ShapeArt<'_> {
@@ -261,21 +261,20 @@ impl ShapeArt<'_> {
         kept(name, || Arc::new(self.make()))
     }
 
-    pub(crate) fn owned(self) -> Option<ShapeArt<'static>> {
-        let name = self.name?;
-        let ready = held(name);
+    pub(crate) fn owned(self) -> ShapeArt<'static> {
+        let ready = held(self.name);
         let contents = match ready {
             Some(_) => Vec::new(),
             None => self.contents.into_owned(),
         };
-        Some(ShapeArt {
+        ShapeArt {
             contents: Cow::Owned(contents),
             ready,
             ..self
-        })
+        }
     }
 
-    pub(crate) fn name(&self) -> Option<u128> {
+    pub(crate) fn name(&self) -> u128 {
         self.name
     }
 
@@ -285,13 +284,12 @@ impl ShapeArt<'_> {
         u64::from(made) * u64::from(self.size.0) * u64::from(self.size.1) * bytes
     }
 
-    pub(crate) fn keep(&self) -> Option<(u128, Arc<Vec<u8>>)> {
-        let name = self.name?;
+    pub(crate) fn keep(&self) -> (u128, Arc<Vec<u8>>) {
         let rgba = match &self.ready {
             Some(rgba) => Arc::clone(rgba),
-            None => self.kept(name),
+            None => self.kept(self.name),
         };
-        Some((name, rgba))
+        (self.name, rgba)
     }
 }
 
@@ -333,7 +331,7 @@ pub(crate) fn planned_shape(
         inputs: None,
     });
     let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
-    shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned()
+    Some(shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned())
 }
 
 pub(crate) fn shape_art<'c>(
@@ -434,7 +432,7 @@ pub(crate) fn shape_art<'c>(
         }
     }
     let deep = lumit_core::shape::needs_depth(&contents, lt);
-    let name = Some(shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix));
+    let name = shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix);
     Some(ShapeArt {
         contents,
         ready: None,
@@ -460,17 +458,14 @@ pub(super) fn shape(
     seen: &Seen,
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
-    let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
+    let (size, name, natural, origin) = (art.size, art.name, art.natural, art.origin);
     let corner = art.corner;
     let format = depth(art.deep);
-    let rgba = match named {
-        Some(name) => match later_held(name) {
-            Some(alive) => alive,
-            None => art.owned()?.later(name),
-        },
-        None => Arc::new(art.make()).into(),
+    let rgba = match later_held(name) {
+        Some(alive) => alive,
+        None => art.owned().later(name),
     };
-    let raster = ((rgba, size.0, size.1, natural), named);
+    let raster = ((rgba, size.0, size.1, natural), Some(name));
     Some((raster, origin, format, corner))
 }
 

@@ -991,14 +991,12 @@ fn clip_handle(
 
 fn param_double(
     param_suite: &OfxParameterSuiteV1,
-    props_suite: &OfxPropertySuiteV1,
     effect_suite: &OfxImageEffectSuiteV1,
     effect: *mut c_void,
     name: &CStr,
     time: f64,
     fallback: f64,
 ) -> f64 {
-    let _ = props_suite;
     let mut params: OfxParamSetHandle = std::ptr::null_mut();
     // SAFETY: the host's own function, given a valid out-parameter.
     if unsafe { (effect_suite.get_param_set)(effect, &raw mut params) } != Status::Ok.code() {
@@ -1056,8 +1054,7 @@ fn render(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> OfxSta
 /// The crash is a real one: `abort` does not unwind, does not run destructors,
 /// and leaves the process dead the way a bad pointer does. That is the point —
 /// a host that only survives a tidy failure has not been tested.
-fn misbehave(props_suite: &OfxPropertySuiteV1, effect: *mut c_void, time: f64) {
-    let _ = props_suite;
+fn misbehave(effect: *mut c_void, time: f64) {
     if let Some(frame) = flag(CRASH_ON_FRAME_ENV) {
         if (time - frame).abs() < 0.5 {
             std::process::abort();
@@ -1097,7 +1094,7 @@ fn render_body(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> O
         (props_suite.prop_get_double)(in_args, c"OfxPropTime".as_ptr(), 0, &raw mut time);
     }
 
-    misbehave(props_suite, effect, time);
+    misbehave(effect, time);
 
     let output = clip_handle(effect_suite, effect, c"Output");
     let Some(destination) = fetch_image(effect_suite, props_suite, output, time) else {
@@ -1137,15 +1134,7 @@ fn render_body(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> O
     };
 
     let gain = if variant == Variant::Full || variant == Variant::Slim {
-        param_double(
-            param_suite,
-            props_suite,
-            effect_suite,
-            effect,
-            c"gain",
-            time,
-            1.0,
-        )
+        param_double(param_suite, effect_suite, effect, c"gain", time, 1.0)
     } else {
         1.0
     };

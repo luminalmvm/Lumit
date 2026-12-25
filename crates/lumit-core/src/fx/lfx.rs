@@ -498,6 +498,12 @@ impl EffectDef for LfxDef {
         }
     }
 
+    fn reads_layer(&self, p: super::params::Params<'_>) -> bool {
+        let program =
+            installed(self.match_name).and_then(|e| e.built.program.as_ref().ok().copied());
+        p.int(OWN_PICTURE, 0) == 1 || program.is_none_or(|program| program.reads_input(p))
+    }
+
     /// The rows whose `@enabled_if` does not hold, greyed. The second input
     /// gives a picture when its row names a layer, or when this is a backdrop
     /// effect on a layer with a picture, which is then the input.
@@ -639,6 +645,30 @@ mod tests {
             crate::model::EffectValue::Choice(1),
         ));
         assert_eq!(greyed(&inst, true), ["channel"]);
+    }
+
+    #[test]
+    fn reads_input_names_when_the_second_input_is_read() {
+        use crate::fx::params::{ParamId, Params, Value};
+        const SHADER: &str = "struct Params {\n\
+            /// @choice(\"Itself\", \"Layer\") @reads_input(1) Map\n    map: u32,\n\
+            /// @reads_input(0) Shine\n    shine: f32,\n}\n\
+            fn shade(uv: vec2<f32>) -> vec4<f32> { return lumit_sample2(uv) * p.shine; }\n";
+        let mut e = effect(SHADER);
+        e.id = "reads-input".into();
+        e.passes = Vec::new();
+        let def = install(e).expect("it installs");
+        let reads = |map, shine, own| {
+            def.reads_layer(Params::new(&[
+                (ParamId::new("map"), Value::Choice(map)),
+                (ParamId::new("shine"), Value::Float(shine)),
+                (OWN_PICTURE, Value::Int(own)),
+            ]))
+        };
+        assert!(reads(1, 0.5, 0) && reads(0, 0.0, 1));
+        assert!(!reads(0, 0.5, 0) && !reads(1, 0.0, 0) && !reads(1, -1.0, 0));
+        let plain = install(effect(TWO_PASS)).expect("it installs");
+        assert!(plain.reads_layer(Params::new(&[])));
     }
 
     #[test]

@@ -99,9 +99,6 @@ pub struct CustomShaderPipelines {
     /// Whether that fallback is allowed at all. **False by default**, which is
     /// the export and headless answer; the interactive realiser turns it on.
     stale_ok: AtomicBool,
-    /// How many compiles this engine has run, for the tests that assert one
-    /// pipeline per source rather than one per instance.
-    compiles: Mutex<u64>,
     lfx_last: LfxPasses,
     /// Passes before the last, which may hold numbers, so never in 8 bits.
     lfx_mid: LfxPasses,
@@ -130,9 +127,6 @@ impl CustomShaderPipelines {
                 });
             let pipeline =
                 ctx.compute_pipeline("fx-custom-shader", Some(layout), &shader, ENTRY_POINT);
-            if let Ok(mut n) = self.compiles.lock() {
-                *n += 1;
-            }
             Arc::new(pipeline)
         });
         let entry = (Box::from(assembled), result.clone());
@@ -250,14 +244,13 @@ impl CustomShaderPipelines {
             cache: PipelineCache::default(),
             last_good: Mutex::new(Vec::new()),
             stale_ok: AtomicBool::new(false),
-            compiles: Mutex::new(0),
             lfx_last,
             lfx_mid,
             blank,
         }
     }
 
-    /// Forget every compiled shader and count, so an engine handed on
+    /// Forget every compiled shader, so an engine handed on
     /// ([`crate::SharedGpu`]) starts the way a new one would.
     pub(super) fn reset(&self) {
         if let Ok(mut cache) = self.cache.lock() {
@@ -268,9 +261,6 @@ impl CustomShaderPipelines {
         }
         self.stale_ok
             .store(false, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut compiles) = self.compiles.lock() {
-            *compiles = 0;
-        }
         for passes in [&self.lfx_last, &self.lfx_mid] {
             if let Ok(mut cache) = passes.cache.lock() {
                 cache.clear();
@@ -351,10 +341,6 @@ impl FxEngine {
             }
             build()
         })
-    }
-
-    pub fn shader_compiles(&self) -> u64 {
-        self.custom_shader.compiles.lock().map_or(0, |n| *n)
     }
 
     /// The pipeline for one instance's source: the cached one, a freshly
