@@ -306,6 +306,14 @@ mod web {
             }
             channel
         };
+        static UNTHROTTLED: Option<web_sys::Worker> = {
+            let worker = web_sys::Worker::new("tick.js").ok();
+            if let Some(worker) = &worker {
+                let tick = TICK.with(|tick| tick.as_ref().clone());
+                worker.set_onmessage(Some(tick.unchecked_ref()));
+            }
+            worker
+        };
     }
 
     pub(super) fn schedule(after_ms: f64) {
@@ -343,10 +351,27 @@ mod web {
         if let Ok(timer) = set {
             DUE.with(|due| due.set(Some((now + after_ms, Some(timer)))));
         }
+        if after_ms >= 1.0 && hidden(&window) && crate::export::export_running() {
+            UNTHROTTLED.with(|worker| {
+                if let Some(worker) = worker {
+                    let _ = worker.post_message(&after_ms.into());
+                }
+            });
+        }
+    }
+
+    fn hidden(window: &web_sys::Window) -> bool {
+        js_sys::Reflect::get(window, &"document".into())
+            .and_then(|document| js_sys::Reflect::get(&document, &"hidden".into()))
+            .is_ok_and(|hidden| hidden.is_truthy())
     }
 
     fn round() {
-        DUE.with(|due| due.set(None));
+        if let Some((_, Some(timer))) = DUE.with(Cell::take) {
+            if let Some(window) = web_sys::window() {
+                window.clear_timeout_with_handle(timer);
+            }
+        }
         // Taken out while they run, so a turn that starts another worker or
         // wakes this one finds the list free.
         let mut turns = TURNS.with(|turns| std::mem::take(&mut *turns.borrow_mut()));

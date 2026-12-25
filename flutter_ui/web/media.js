@@ -374,6 +374,8 @@ function exportOpen(name, codec, width, height, fpsNum, fpsDen, bitRate,
     sounds: Promise.resolve(),
   };
   exports.set(id, job);
+  const ended = new Promise((resolve) => { job.ended = resolve; });
+  navigator.locks?.request('lumit-export', { mode: 'shared' }, () => ended).catch(() => {});
   if (!job.format) {
     fail(job, `no encoder for ${codec}`);
   } else {
@@ -390,6 +392,7 @@ function exportState(id) {
   if (job.error) return job.error;
   if (job.done) {
     exports.delete(id);
+    job.ended();
     return 'done';
   }
   return job.output && !job.finishing && job.queued < MOST_QUEUED ? 'room' : 'busy';
@@ -469,6 +472,7 @@ function exportCancel(id) {
   const job = exports.get(id);
   if (!job) return;
   exports.delete(id);
+  job.ended();
   job.cancelled = true;
   (async () => {
     await job.output?.cancel();

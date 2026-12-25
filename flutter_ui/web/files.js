@@ -13,23 +13,56 @@ function asked(request) {
   });
 }
 
-const owed = new Set();
+const FIRST_WAIT_MS = 10000;
+const LONGEST_WAIT_MS = 300000;
+const refused = new Map();
+
+const isProjectOrJournal = (path) => path.includes('/journal/')
+  || (path.endsWith('.lum') && !path.includes('/autosaves/'));
+const keptWith = (path) => (isProjectOrJournal(path) ? 'projects' : path);
+
+function put(paths, wait = FIRST_WAIT_MS) {
+  const refuse = () => {
+    const groups = Map.groupBy(paths, keptWith);
+    if (groups.size > 1) {
+      for (const group of groups.values()) put(group);
+      return;
+    }
+    const [group] = groups.keys();
+    const waiting = new Set([...refused.get(group)?.paths ?? [], ...paths]);
+    refused.set(group, { paths: waiting, wait, due: performance.now() + wait });
+  };
+  let work;
+  try {
+    work = base.transaction('files', 'readwrite');
+    work.onabort = refuse;
+    const files = work.objectStore('files');
+    for (const path of paths) {
+      const bytes = wasm_bindgen.lumit_web_file(path);
+      if (bytes) files.put(bytes, path);
+      else files.delete(path);
+    }
+  } catch {
+    if (work) work.abort();
+    else refuse();
+  }
+}
 
 // Copy what changed since the last time into storage.
 function keep() {
-  const fresh = wasm_bindgen.lumit_web_changed();
-  if (!base || !fresh.length) return;
-  const changed = new Set([...owed, ...fresh]);
-  owed.clear();
-  const work = base.transaction('files', 'readwrite');
-  work.onabort = () => {
-    for (const path of changed) owed.add(path);
-  };
-  const files = work.objectStore('files');
+  const changed = wasm_bindgen.lumit_web_changed();
+  if (!base) return;
+  const fresh = [];
   for (const path of changed) {
-    const bytes = wasm_bindgen.lumit_web_file(path);
-    if (bytes) files.put(bytes, path);
-    else files.delete(path);
+    const held = refused.get(keptWith(path));
+    if (held) held.paths.add(path);
+    else fresh.push(path);
+  }
+  if (fresh.length) put(fresh);
+  for (const [group, { paths, wait, due }] of refused) {
+    if (due > performance.now()) continue;
+    refused.delete(group);
+    put([...paths], Math.min(wait * 2, LONGEST_WAIT_MS));
   }
 }
 
@@ -141,6 +174,10 @@ async function forget(projects) {
   }
   // Gone before anyone asks how much is kept.
   await done;
+  for (const [group, held] of refused) {
+    if (unused(group)) refused.delete(group);
+    else held.due = 0;
+  }
   for (const name of await (globalThis.caches?.keys() ?? [])) await caches.delete(name);
 }
 
