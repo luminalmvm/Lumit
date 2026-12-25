@@ -64,14 +64,16 @@ pub(crate) fn map_layer(
     comp: &ItemPath,
     ae: &AeLayer,
     items: &Items,
-    ids: &BTreeMap<u32, Uuid>,
     origins: &mut BTreeMap<Uuid, (f64, f64)>,
 ) -> Option<Layer> {
     let name = ae.name.clone().unwrap_or_else(|| "(unnamed)".to_string());
     // A layer with no stacking index cannot be parented to, cannot be a matte,
     // and cannot be placed. It is the one layer-level skip, and it is a row
     // rather than a failure: the rest of the composition still imports.
-    let Some(id) = ae.index.and_then(|index| ids.get(&index).copied()) else {
+    let Some(id) = ae
+        .index
+        .and_then(|index| conv.layer_ids.get(&index).copied())
+    else {
         conv.report
             .row(comp.layer(&name), Outcome::Skipped, Reason::LayerUnreadable);
         return None;
@@ -235,8 +237,8 @@ pub(crate) fn map_layer(
         out_point,
         start_offset,
         transform,
-        matte: matte(conv, &path, ae, index, ids),
-        parent: parent(conv, &path, ae, ids),
+        matte: matte(conv, &path, ae, index),
+        parent: parent(conv, &path, ae),
         label,
         markers: markers(conv, &ae.markers)
             .into_iter()
@@ -868,13 +870,7 @@ fn standard(ae: &str) -> Option<BlendMode> {
     })
 }
 
-fn matte(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    index: u32,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<MatteRef> {
+fn matte(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, index: u32) -> Option<MatteRef> {
     let matte = ae.matte.as_ref()?;
     let (channel, inverted) = match matte.kind.as_deref() {
         Some("ALPHA") => (MatteChannel::Alpha, false),
@@ -886,7 +882,7 @@ fn matte(
     // The 23.0+ form names the layer; the legacy form means the one above,
     // which in AE's 1-based top-first stack is this index minus one.
     let target = matte.layer_index.unwrap_or(index.saturating_sub(1));
-    let Some(layer) = ids.get(&target).copied() else {
+    let Some(layer) = conv.layer_ids.get(&target).copied() else {
         conv.report.row(
             path.clone(),
             Outcome::Adjusted,
@@ -904,14 +900,9 @@ fn matte(
     })
 }
 
-fn parent(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<Uuid> {
+fn parent(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer) -> Option<Uuid> {
     let index = ae.parent_index?;
-    match ids.get(&index).copied() {
+    match conv.layer_ids.get(&index).copied() {
         Some(id) => Some(id),
         None => {
             conv.report.row(

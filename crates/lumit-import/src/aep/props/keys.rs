@@ -329,12 +329,7 @@ pub(super) fn segment_speed(
     if seconds == 0.0 || from.is_empty() || from.len() != to.len() {
         return Vec::new();
     }
-    if from.len() == 1 {
-        let a = from.first().copied().unwrap_or_default();
-        let b = to.first().copied().unwrap_or_default();
-        return vec![(b - a) / seconds];
-    }
-    if spatial {
+    if spatial && from.len() > 1 {
         return vec![path_length(from, from_handle, to, to_handle) / seconds];
     }
     from.iter()

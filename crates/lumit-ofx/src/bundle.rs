@@ -52,7 +52,6 @@ pub struct PluginRef {
     pub identifier: String,
     pub version: (u32, u32),
     pub api: String,
-    pub api_version: c_int,
     pub installed_at: PathBuf,
     pub load_status: Option<Status>,
     /// The plugin's own struct, inside the loaded library. Valid only while
@@ -201,7 +200,6 @@ impl Bundle {
                     identifier,
                     version: (plugin.plugin_version_major, plugin.plugin_version_minor),
                     api,
-                    api_version: plugin.api_version,
                     installed_at: installed_at(&path).to_path_buf(),
                     load_status: None,
                     raw,
@@ -439,12 +437,4 @@ fn collect_bundles(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
             collect_bundles(&bundle, depth + 1, found);
         }
     }
-}
-
-#[must_use]
-pub fn discover() -> Vec<PathBuf> {
-    search_paths()
-        .iter()
-        .flat_map(|dir| scan_dir(dir))
-        .collect()
 }
