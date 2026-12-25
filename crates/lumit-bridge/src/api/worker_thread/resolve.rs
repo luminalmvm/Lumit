@@ -150,8 +150,7 @@ pub(super) fn frame(
     let view = state.serve_active();
     look_at(state, view);
     let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
-    state.last_shown = Some((
-        view,
+    state.fill_at = Some((
         CompositionReference {
             project: state.project.id,
             id,
