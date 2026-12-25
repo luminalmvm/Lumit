@@ -161,7 +161,7 @@ fn a_small_lottie_lands_where_it_should() {
         {"id": "pre", "nm": "Inner", "layers": [inner]}
     ]);
     let file = json!({
-        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100, "nm": "Main",
+        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60.0003, "w": 200, "h": 100, "nm": "Main",
         "assets": assets, "layers": [matte, pre, picture]
     });
     let source = Path::new("C:/somewhere/logo.json");
@@ -169,6 +169,7 @@ fn a_small_lottie_lands_where_it_should() {
     let comp = main_comp(&imported.items);
     assert_eq!(imported.main, comp.id);
     assert_eq!(imported.layers, 4);
+    assert_eq!(comp.duration.0.to_f64(), 2.0);
     let [matte, pre, picture] = &comp.layers[..] else {
         panic!("three layers, got {}", comp.layers.len());
     };
