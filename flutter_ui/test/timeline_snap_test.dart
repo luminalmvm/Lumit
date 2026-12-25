@@ -286,6 +286,20 @@ void main() {
       expect(move(1.5).caught, isNull);
     });
 
+    test('a drag back to where it began moves nothing, target near or not', () {
+      final latch = TimelineDragSnap();
+      ({int delta, SnapTarget? caught}) move(double frames) => snappedDelta(
+        rawFrames: frames,
+        perFrame: 10,
+        sources: const [40, 80],
+        targets: const [SnapTarget(41, SnapKind.marker)],
+        magnet: true,
+        drag: latch,
+      );
+      expect(move(1.1).delta, 1);
+      expect(move(0), (delta: 0, caught: null));
+    });
+
     // Ten pixels per frame: the default twelve-pixel slop is therefore
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;
@@ -331,6 +345,16 @@ void main() {
             .where((t) => t.kind == SnapKind.keyframe)
             .map((t) => t.frame)
             .toList();
+
+    test('a frame two lanes are keyed on is offered once', () {
+      expect(
+        keyFrames(const [
+          (rowId: 'a', frames: [4.0, 9.0]),
+          (rowId: 'b', frames: [4.0]),
+        ]),
+        [4.0, 9.0],
+      );
+    });
 
     test('a frame the dragged lane shares with another is still offered', () {
       // Leaving the dragged row out may not take away a place another lane
