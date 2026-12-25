@@ -55,6 +55,7 @@ struct Item {
     /// other item.
     version: Vec<lumit_core::ops::Op>,
     group: Option<u32>,
+    relinks: Vec<Uuid>,
 }
 
 /// Where an item is in its life. Progress is not held here: the in-flight
@@ -319,6 +320,10 @@ fn add(
     drain(&mut guard);
     let id = guard.next_id;
     guard.next_id += 1;
+    let relinks = match &source {
+        Source::Document(doc) => crate::relink::under_way(doc.id),
+        Source::Job { .. } => Vec::new(),
+    };
     guard.queue.push(Item {
         id,
         comp_name,
@@ -331,6 +336,7 @@ fn add(
         started: None,
         version,
         group,
+        relinks,
     });
     if start {
         guard.running = true;
@@ -585,6 +591,17 @@ pub(super) fn job_landed(job: Uuid) -> bool {
 }
 
 #[cfg(all(test, feature = "media"))]
+pub(super) fn queue_document_for_test(
+    id: u32,
+) -> Option<std::sync::Arc<lumit_core::model::Document>> {
+    let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    match &guard.queue.iter().find(|item| item.id == id)?.source {
+        Source::Document(doc) => Some(doc.clone()),
+        Source::Job { .. } => None,
+    }
+}
+
+#[cfg(all(test, feature = "media"))]
 pub(super) fn queue_done_for_test(id: u32) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     for item in guard.queue.iter_mut().filter(|item| item.id == id) {
@@ -597,8 +614,8 @@ pub(super) fn queue_done_for_test(id: u32) {
 
 /// Start the next waiting item when the queue is running and nothing is in
 /// flight. An item that cannot start at all is marked failed and the one
-/// behind it is tried, so a bad path cannot stall the whole queue. A held
-/// item, and a remote export whose files are not all here, are passed over.
+/// behind it is tried, so a bad path cannot stall the whole queue. An item held,
+/// short of files or waiting for a relink is passed over.
 ///
 /// The pump is turned by the interface's own polling rather than by a
 /// thread of its own: every caller here already holds the lock, and the
@@ -608,6 +625,7 @@ fn pump(run: &mut Run) {
         let next = run.queue.iter().position(|item| {
             matches!(item.state, ItemState::Waiting)
                 && !item.paused
+                && item.relinks.is_empty()
                 && !matches!(item.source, Source::Job { ready: false, .. })
         });
         let Some(index) = next else {
@@ -638,6 +656,38 @@ fn pump(run: &mut Run) {
         }
     }
     keep_awake(run);
+}
+
+pub(super) fn relinked(relink: Uuid, ops: Option<&crate::relink::Edits<'_>>) {
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    let mut waited = false;
+    let mut last = None;
+    for item in &mut guard.queue {
+        let before = item.relinks.len();
+        item.relinks.retain(|id| *id != relink);
+        if item.relinks.len() == before {
+            continue;
+        }
+        waited = true;
+        let (Source::Document(doc), Some(ops)) = (&mut item.source, ops) else {
+            continue;
+        };
+        let was = doc.clone();
+        match &last {
+            Some((of, new)) if std::sync::Arc::ptr_eq(of, &was) => {
+                *doc = std::sync::Arc::clone(new)
+            }
+            _ => {
+                if let Ok(new) = versioned(&was, &ops(&was)) {
+                    *doc = new.clone();
+                    last = Some((was, new));
+                }
+            }
+        }
+    }
+    if waited {
+        pump(&mut guard);
+    }
 }
 
 fn keep_awake(run: &mut Run) {
@@ -689,6 +739,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
         started: None,
         version: was.version.clone(),
         group: was.group,
+        relinks: was.relinks.clone(),
     };
     guard.queue.insert(at + 1, again);
     Some(new)
