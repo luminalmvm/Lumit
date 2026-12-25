@@ -208,7 +208,7 @@ fn own(captions: &Captions, lt: f64, ix: Option<&Index>) -> Shown {
         return captions.cues.first().map_or_else(Shown::default,|c|compose(0,&c.displayed(&captions.limits),|a,b|Some((a,b))));
     }
     if let Some(ix) = ix {
-        return ix.cues_at(None, lt).next().map_or_else(Shown::default, |i|compose(i,&captions.cues[i].displayed(&captions.limits),|a,b|Some((a,b))));
+        return ix.cues_at(None, lt).min().map_or_else(Shown::default, |i|compose(i,&captions.cues[i].displayed(&captions.limits),|a,b|Some((a,b))));
     }
     let Some((index, cue)) = captions.cues.iter().enumerate().find(|(_, c)| {
         (captions.source.is_none() || c.item.is_none())
@@ -224,7 +224,7 @@ fn active_link<'a>(doc: &Document, captions: &'a Captions, layer: &Layer, t: f64
     let covering = |item: Uuid, s: f64| {
         let s = s + EDGE;
         if let Some(ix) = ix {
-            return ix.cues_at(Some(item), s).next().map(|i|(i,&captions.cues[i]));
+            return ix.cues_at(Some(item), s).min().map(|i|(i,&captions.cues[i]));
         }
         captions
             .cues
@@ -724,7 +724,7 @@ pub fn spans(
             l.start_offset.0.to_f64(),
         )
     });
-    if captions.source.is_none() && times.windows(2).all(|pair|pair[0] <= pair[1]) {
+    if groups.is_empty() && captions.source.is_none() && times.windows(2).all(|pair|pair[0] <= pair[1]) {
         let own = captions.cues.iter().enumerate();
         let mut output=Vec::new();
         for (index,cue) in own {

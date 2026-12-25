@@ -194,6 +194,7 @@ impl Index {
     pub(super) fn cues_at(&self, item: Option<Uuid>, s: f64) -> impl Iterator<Item = usize> + '_ {
         let cues = self.cues.by_item.get(&item).into_iter();
         cues.flat_map(move |cues| cues.meeting((s, s)))
+            .filter(move |cue| cue.start <= s && s < cue.end)
             .map(|cue| cue.index)
     }
 
