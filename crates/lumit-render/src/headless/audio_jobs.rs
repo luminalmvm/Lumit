@@ -728,86 +728,85 @@ impl AudioJobsBuilder {
     ///
     /// Answered through the same per-item probe cache, so asking about every
     /// row of a comp probes each file once.
-    pub fn layer_has_audio(&mut self, doc: &Document, layer: &lumit_core::model::Layer) -> bool {
-        layer.is_bus() || self.kind_has_audio(doc, &layer.kind, &mut Vec::new())
+    pub fn layer_has_audio(
+        &mut self,
+        doc: &Arc<Document>,
+        layer: &lumit_core::model::Layer,
+    ) -> bool {
+        let owner = doc.items.iter().find_map(|item| match item {
+            ProjectItem::Composition(c) if c.layers.iter().any(|l| l.id == layer.id) => Some(c),
+            _ => None,
+        });
+        layer.is_bus() || self.could_sound(doc, owner.map(|c| &**c), layer, &mut Vec::new())
     }
 
-    pub(super) fn kind_has_audio(
+    fn could_sound(
         &mut self,
-        doc: &Document,
-        kind: &LayerKind,
+        doc: &Arc<Document>,
+        owner: Option<&Composition>,
+        layer: &lumit_core::model::Layer,
         visited: &mut Vec<Uuid>,
     ) -> bool {
-        match kind {
-            LayerKind::Footage { item, .. } => match doc.item(*item) {
-                Some(ProjectItem::Footage(f)) => self.item_has_audio(*item, &footage_path(f)),
-                _ => false,
-            },
-            LayerKind::Precomp { comp: nested_id } => {
-                // The same cycle guard the mixing walk carries: a comp that
-                // (transitively) contains itself stops here rather than
-                // recursing forever.
-                if visited.contains(nested_id) {
-                    return false;
-                }
-                let Some(nested) = doc.comp(*nested_id) else {
-                    return false;
-                };
-                visited.push(*nested_id);
-                let mut has = false;
-                for l in &nested.layers {
-                    if self.kind_has_audio(doc, &l.kind, visited) {
-                        has = true;
-                        break;
-                    }
-                }
-                // A node graph has no layers, so what could sound is its Read
-                // boxes (docs/impl/node-graph-comp.md §5.10) - every one of
-                // them, not only the Output's cone, because rewiring the graph
-                // must not make the row's switch appear and vanish.
-                if let Some(graph) = &nested.graph {
-                    for node in &graph.nodes {
-                        let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
-                            continue;
-                        };
-                        let read = doc
-                            .item(*item)
-                            .and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
-                        if read.is_some_and(|l| self.kind_has_audio(doc, &l.kind, visited)) {
-                            has = true;
-                            break;
-                        }
-                    }
-                }
-                visited.pop();
-                has
+        use lumit_core::sequence::ClipSource;
+        use lumit_core::template::placed;
+        let first = layer.in_point.0.to_f64();
+        let local = |at: f64| lumit_core::time::layer_time(at, layer.start_offset.0);
+        let start = layer.start_offset.0.to_f64();
+        let file = |own: &mut Self, item: Uuid| match doc.item(item) {
+            Some(ProjectItem::Footage(f)) => own.item_has_audio(item, &footage_path(f)),
+            _ => false,
+        };
+        match &layer.kind {
+            LayerKind::Footage { item, .. } => file(self, *item),
+            LayerKind::Precomp { comp } => {
+                // A copy of a template sounds as its own values make it.
+                let made =
+                    owner.and_then(|o| placed::for_layer(doc, o, layer, local(first), first, None));
+                self.comp_has_audio(made.as_ref().unwrap_or(doc), *comp, visited)
             }
-            LayerKind::Sequence { clips } => {
-                let mut has = false;
-                for clip in clips {
-                    let sounds = match clip.source {
-                        lumit_core::sequence::ClipSource::Footage(item) => match doc.item(item) {
-                            Some(ProjectItem::Footage(f)) => {
-                                self.item_has_audio(item, &footage_path(f))
-                            }
-                            _ => false,
-                        },
-                        lumit_core::sequence::ClipSource::Comp(comp) => {
-                            self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
-                        }
-                        lumit_core::sequence::ClipSource::Solid(_) => false,
-                    };
-                    if sounds {
-                        has = true;
-                        break;
-                    }
+            LayerKind::Sequence { clips } => clips.iter().any(|clip| match clip.source {
+                ClipSource::Footage(item) => file(self, item),
+                ClipSource::Comp(comp) => {
+                    let at = clip.place_start.to_f64();
+                    let made =
+                        owner.and_then(|o| placed::for_clip(doc, o, layer, clip, at, at + start));
+                    self.comp_has_audio(made.as_ref().unwrap_or(doc), comp, visited)
                 }
-                has
-            }
+                ClipSource::Solid(_) => false,
+            }),
             // Every other kind is silent, and a switch that did nothing would
             // be worse than no switch at all.
             _ => false,
         }
+    }
+
+    fn comp_has_audio(&mut self, doc: &Arc<Document>, id: Uuid, visited: &mut Vec<Uuid>) -> bool {
+        // The same cycle guard the mixing walk carries: a comp that
+        // (transitively) contains itself stops here.
+        if visited.contains(&id) {
+            return false;
+        }
+        let Some(nested) = doc.comp(id) else {
+            return false;
+        };
+        visited.push(id);
+        let mut layers = nested.layers.iter();
+        // A node graph has no layers, so what could sound is its Read
+        // boxes (docs/impl/node-graph-comp.md §5.10) - every one of
+        // them, not only the Output's cone, because rewiring the graph
+        // must not make the row's switch appear and vanish.
+        let mut boxes = nested.graph.iter().flat_map(|graph| &graph.nodes);
+        let has = layers.any(|l| self.could_sound(doc, Some(nested), l, visited))
+            || boxes.any(|node| {
+                let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
+                    return false;
+                };
+                let item = doc.item(*item);
+                let read = item.and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
+                read.is_some_and(|l| self.could_sound(doc, Some(nested), &l, visited))
+            });
+        visited.pop();
+        has
     }
 
     /// What a layer or clip of footage `item` at `path` sounds, given the

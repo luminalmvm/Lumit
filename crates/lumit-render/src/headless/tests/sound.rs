@@ -206,7 +206,7 @@ fn a_sequence_layers_clips_sound_and_a_join_crossfades() {
     seed_has_audio(&doc, shot);
     let c = doc.comp(comp).expect("comp").clone();
     assert!(
-        builder.layer_has_audio(&doc, &c.layers[0]),
+        builder.layer_has_audio(&Arc::new(doc.clone()), &c.layers[0]),
         "a Sequence row whose clips carry sound wears a mute switch"
     );
     let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &c);
@@ -269,7 +269,7 @@ fn a_composition_clip_sounds_over_its_span_through_its_fade_and_gain() {
     seed_has_audio(&doc, song);
     let comp = doc.comp(outer).expect("comp").clone();
     assert!(
-        builder.layer_has_audio(&doc, &comp.layers[0]),
+        builder.layer_has_audio(&Arc::new(doc.clone()), &comp.layers[0]),
         "a row whose composition clip carries sound wears a mute switch"
     );
     let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
@@ -489,4 +489,54 @@ fn a_file_saved_again_with_sound_is_heard() {
     std::fs::write(&path, wav).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!(heard(), 1);
+}
+
+#[test]
+fn a_template_copy_sounds_as_the_clip_put_in_it() {
+    use lumit_core::fx::effects::template as values;
+    use lumit_core::template::{Control, ControlKind, Fit, Picture, Target, Template, Value};
+    let mut doc = Document::new();
+    let silent = push_footage_item(&mut doc, "holder.png");
+    let clip = push_footage_item(&mut doc, "clip.mp4");
+    let inner = push_comp(&mut doc, "Card", 32, 32);
+    push_layer(&mut doc, inner, LayerKind::Footage { item: silent });
+    let slot = doc.comp(inner).expect("comp").layers[0].id;
+    let frame = (32, 32);
+    let control = Control::new(
+        "video".into(),
+        "Video".into(),
+        ControlKind::Footage,
+        Target::Source { layer: slot, frame },
+    );
+    let template = Template {
+        controls: vec![control.clone()],
+        ..Template::default()
+    };
+    let card = doc.comp_mut(inner).expect("comp");
+    card.set_template(Some(&template));
+    let mut inst = values::instance_for(inner, &template);
+    let picture = Picture {
+        item: clip,
+        size: frame,
+        fit: Fit::Fill,
+    };
+    assert!(values::set_value(
+        &mut inst,
+        &control,
+        &Value::Picture(picture)
+    ));
+    let outer = push_comp(&mut doc, "Film", 32, 32);
+    push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+    push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+    doc.comp_mut(outer).expect("comp").layers[0].graph_inputs = Some(inst);
+
+    let mut builder = AudioJobsBuilder::new();
+    seed_has_audio(&doc, clip);
+    let doc = Arc::new(doc);
+    let film = doc.comp(outer).expect("comp");
+    let heard = builder.audio_jobs(&doc, film);
+    assert_eq!(heard.len(), 1, "the clip put in the first copy is heard");
+    let rows = [&film.layers[0], &film.layers[1]];
+    let switches = rows.map(|layer| builder.layer_has_audio(&doc, layer));
+    assert_eq!(switches, [true, false], "only that copy has a mute switch");
 }
