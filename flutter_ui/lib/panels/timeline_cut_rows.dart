@@ -623,7 +623,8 @@ class TimelineProperties {
     return ValueListenableBuilder<TimelineSelection>(
       valueListenable: _panel._rowSelection,
       builder: (_, selection, __) => timelinePropertyRow(
-        owner: owner, row: row, comp: _ui.selectedComp!,
+        owner: owner, row: row,
+        comp: onClock(_ui.selectedComp!, owner.entry.layer),
         onPointerDown: _touchProperty,
         valueColumn: const ValueColumn(renderGroupWidth, 2),
         timingsColumn: const ValueColumn(0, 0), baseIndent: 6,
