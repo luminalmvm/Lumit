@@ -764,6 +764,53 @@ fn an_expression_on_a_sound_effect_follows_the_time() {
 }
 
 #[test]
+fn keys_after_an_effect_that_delays_stay_with_the_sound() {
+    use lumit_audio::rack::RackOpener;
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+
+    let rate = 48_000u32;
+    let key = |num: i64, value: f64| Keyframe {
+        time: lumit_core::time::Rational::new(num, 2).unwrap(),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
+    let mut gain = audio_effect("audio_gain", &[]);
+    for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
+        row.value = lumit_core::model::EffectValue::Float(Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(1, -60.0)]),
+            extra: Default::default(),
+        });
+    }
+    let slow = || audio_effect("audio_declick", &[]);
+    let rack = rack_of(vec![slow(), slow(), gain]);
+    let dry = tone(rate, rate as usize, 0.5);
+    let (baked, latency) =
+        super::bake::chain_bake(&rack, &dry.samples, 0, rate, true).expect("the rack opens");
+    assert!(latency as usize > 2 * AUDIO_BLOCK_FRAMES, "{latency} late");
+
+    let mut stream = super::rack_stream::NodeRack::new(rack, 0)
+        .open(rate, true)
+        .expect("the rack opens");
+    let mut streamed = vec![0.0f32; dry.samples.len()];
+    let block = AUDIO_BLOCK_FRAMES * 2;
+    let blocks = dry
+        .samples
+        .chunks_exact(block)
+        .zip(streamed.chunks_exact_mut(block));
+    for (n, (from, to)) in blocks.enumerate() {
+        stream.process(from, to, (n * AUDIO_BLOCK_FRAMES) as i64);
+    }
+    for (how, wet) in [("baked", baked), ("streamed", streamed)] {
+        let end = wet.iter().rposition(|s| s.abs() > 0.2).unwrap_or(0) / 2;
+        let off = end as i64 - i64::from(latency) - i64::from(rate) / 2;
+        let soon = 0..2 * AUDIO_BLOCK_FRAMES as i64;
+        assert!(soon.contains(&off), "{how}: the key lands {off} frames off");
+    }
+}
+
+#[test]
 fn a_wobble_keeps_its_place_wherever_its_run_starts() {
     use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
 

@@ -80,18 +80,24 @@ pub fn chain_bake_until(
     if opened.is_empty() {
         return None;
     }
-    let latency = opened
+    let mut latency = 0usize;
+    let starts: Vec<i64> = opened
         .iter()
-        .map(|(_, _, processor)| processor.latency() as usize)
-        .sum::<usize>();
+        .map(|(_, _, processor)| {
+            let at = start_frame - latency as i64;
+            latency += processor.latency() as usize;
+            at
+        })
+        .collect();
     // The tail belongs in the block count too: `run_chain` runs the extra
     // frames, and a row automated past the input's end still wants a value for
     // every one of them.
     let heard = (frames + latency).div_ceil(AUDIO_BLOCK_FRAMES);
     let tail = opened
         .iter()
-        .map(|(instance, def, processor)| {
-            let values = bake_values(chain, instance, *def, start_frame, heard, rate);
+        .zip(&starts)
+        .map(|((instance, def, processor), at)| {
+            let values = bake_values(chain, instance, *def, *at, heard, rate);
             lumit_core::fx::audio_chain::longest_tail(processor.as_ref(), &values) as usize
         })
         .sum::<usize>();
@@ -99,9 +105,10 @@ pub fn chain_bake_until(
     let ids: Vec<Uuid> = opened.iter().map(|(instance, _, _)| instance.id).collect();
     let links: Vec<lumit_core::fx::audio_chain::ChainLink> = opened
         .into_iter()
+        .zip(&starts)
         .map(
-            |(instance, def, processor)| lumit_core::fx::audio_chain::ChainLink {
-                values: bake_values(chain, instance, def, start_frame, blocks, rate),
+            |((instance, def, processor), at)| lumit_core::fx::audio_chain::ChainLink {
+                values: bake_values(chain, instance, def, *at, blocks, rate),
                 processor,
             },
         )
@@ -136,17 +143,18 @@ pub(super) fn open_links(
     offline: bool,
 ) -> Vec<Opened<'_>> {
     let mut opened = Vec::new();
+    let mut at = start_frame;
     for instance in chain.effects.iter().filter(|e| e.enabled) {
         let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
         else {
             continue;
         };
-        let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
-            rows.at(chain, instance.id, start_frame, rate)
-        });
+        let first = rows_of(instance, def)
+            .map_or_else(Vec::new, |rows| rows.at(chain, instance.id, at, rate));
         if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
-            place(chain, processor.as_ref(), start_frame, rate);
-            wind(chain, processor.as_ref(), start_frame, rate);
+            place(chain, processor.as_ref(), at, rate);
+            wind(chain, processor.as_ref(), at, rate);
+            at -= i64::from(processor.latency());
             if crate::gpufx::ofx::error_of(instance.id).as_deref() == Some(NOT_OPENED) {
                 crate::gpufx::ofx::note(instance.id, None);
             }
