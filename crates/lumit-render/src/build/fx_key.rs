@@ -98,7 +98,7 @@ pub(crate) fn still_input_key(
         layer,
         pixels_by_layer
             .get(&layer.id)
-            .map(|p| (averaged(layer, own, p.source_key), p.format)),
+            .map(|p| (averaged(layer, own, p), p.format)),
         &names,
         lt,
         tex_w,
@@ -106,7 +106,8 @@ pub(crate) fn still_input_key(
     )
 }
 
-fn averaged(layer: &lumit_core::model::Layer, lt: f64, key: u128) -> u128 {
+fn averaged(layer: &lumit_core::model::Layer, lt: f64, pixels: &CompLayerPixels) -> u128 {
+    let key = pixels.source_key;
     let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let (effects, on) = (&layer.effects, layer.switches.fx);
     match lumit_core::fx::temporal::stack_accumulation_mb(effects, on, lt) {
@@ -117,7 +118,12 @@ fn averaged(layer: &lumit_core::model::Layer, lt: f64, key: u128) -> u128 {
                 p.shutter_phase,
                 p.mix,
             ];
-            crate::cache::folded(b"averaged/", key, &rows.map(f64::to_le_bytes).concat())
+            let mut over = rows.map(f64::to_le_bytes).concat();
+            for (offset, moment) in &pixels.shutter {
+                over.extend(offset.to_le_bytes());
+                over.extend(moment.as_ref().map_or(0, |m| m.source_key).to_le_bytes());
+            }
+            crate::cache::folded(b"averaged/", key, &over)
         }
         _ => key,
     }
@@ -158,7 +164,7 @@ pub(super) fn draw_key(
         DrawSource::Pixels { tex_w, tex_h, .. } => (
             pixels.get(&layer.id).map(|p| match sampled {
                 true => (p.source_key, p.format),
-                false => (averaged(layer, lt, p.source_key), p.format),
+                false => (averaged(layer, lt, p), p.format),
             }),
             *tex_w,
             *tex_h,

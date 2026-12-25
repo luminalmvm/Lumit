@@ -295,7 +295,7 @@ fn averaged(values: &[f64], reach: usize, closed: bool) -> Vec<f64> {
 const JOIN_STEPS_PER_QUARTER: f64 = 4.0;
 
 /// `points` pushed `amount` layer pixels **out** of itself, corners rounded —
-/// After Effects' Offset Paths, with the one join this crate draws.
+/// After Effects' Offset Paths.
 ///
 /// "Out" is decided by the ring's own winding for a closed path, so a positive
 /// amount always grows the shape whichever way round its points were written.

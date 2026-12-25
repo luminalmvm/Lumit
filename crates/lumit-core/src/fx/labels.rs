@@ -2,16 +2,6 @@
 //! walk of the catalogue — so the translation gate reads the engine's own list
 //! instead of scraping source text.
 //!
-//! # In plain terms
-//!
-//! Effect names, parameter names, dropdown options, group headings and the
-//! Add-effect menu's categories are written in Rust and cross the bridge as
-//! plain English. The frontend looks each one up in its translation table by
-//! that English text, and a test fails when the engine can send a word the
-//! table has no entry for. That test used to *scrape the source code* for
-//! quoted strings — which went blind the day the derive macro started
-//! generating labels that never appear as literals anywhere. The engine is the
-//! only thing that sees the generated labels, so the engine writes the list:
 //! [`user_facing_labels`] walks the catalogue, a fixture file in this crate
 //! carries the result, one Rust test keeps the fixture honest, and the Dart
 //! gate reads the fixture.
@@ -20,8 +10,6 @@ use std::collections::BTreeSet;
 
 use super::schema::{FxCategory, ParamKind};
 
-/// Every label the effects schema can put on screen: effect names, parameter
-/// labels, Choice options, non-empty group headings, category headings.
 /// Sorted and deduplicated, which is what makes the fixture diff stable.
 #[must_use]
 pub fn user_facing_labels() -> BTreeSet<String> {
@@ -68,11 +56,6 @@ pub fn user_facing_labels() -> BTreeSet<String> {
     for category in FxCategory::ALL {
         out.insert(category.label().to_owned());
     }
-    // The graph canvas's own words: the two derived nodes, the ports
-    // no schema declares, and every declared data port — a driver's outputs, a
-    // driver's wire-only inputs, and a picture operation's data outputs
-    // such as Particulate's Points. The bridge draws a socket from each, so
-    // each is a word the engine can send.
     out.insert(crate::graph::SOURCE_LABEL.to_owned());
     out.insert(crate::graph::OUT_LABEL.to_owned());
     for port in crate::graph::DERIVED_PORTS {
@@ -93,9 +76,6 @@ pub fn user_facing_labels() -> BTreeSet<String> {
             out.insert(port.label.to_owned());
         }
     }
-    // The blend modes cross the same seam: `list_blend_modes` sends each
-    // mode's display name for the Timeline's dropdown, and a name with no
-    // table entry ships in English inside a translated application.
     for mode in crate::model::BlendMode::ALL {
         out.insert(mode.name().to_owned());
     }
@@ -129,11 +109,10 @@ mod tests {
         s
     }
 
-    /// The fixture is the catalogue's own list. A schema change that adds or
-    /// renames a label fails here until the fixture is regenerated — and the
-    /// Dart gate (`flutter_ui/test/l10n/engine_labels_test.dart`) then fails
-    /// until the translation table has the new word. Two tests, one chain,
-    /// no source scraping anywhere.
+    /// A schema change that adds or renames a label fails here until the fixture
+    /// is regenerated — and the Dart gate
+    /// (`flutter_ui/test/l10n/engine_labels_test.dart`) then fails until the
+    /// translation table has the new word.
     #[test]
     fn the_fx_label_fixture_matches_the_catalogue() {
         let want = rendered();

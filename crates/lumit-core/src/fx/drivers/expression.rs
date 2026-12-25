@@ -60,13 +60,6 @@ use lumit_fx_macros::Effect;
 
 pub const EXTRA_KEY: &str = "expression";
 
-/// Expression's controls.
-///
-/// Three rows, and each is a button rather than a value: the text the box runs
-/// is not a parameter (see the module doc), so there is nothing here to
-/// keyframe. The first is the Custom shader's `edit` row again, the place the
-/// panel puts a way into the text. The other two add and remove an input, and
-/// the inputs themselves are rows the instance derives ([`input_count`]).
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "expression",
@@ -281,8 +274,6 @@ impl EffectDef for ExpressionDef {
                 (row.id, f64::from(value))
             })
             .collect();
-        // A refusal is `Err`, and it pushes nothing: the sentence is the
-        // editor's to show, and the parameter's keyframes are the calm degrade.
         let language = language_of(cx.inst);
         let Ok(result) = evaluate_value_in(language, source, Some(cx.context.clone()), &inputs)
         else {

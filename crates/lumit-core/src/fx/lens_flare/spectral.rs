@@ -228,8 +228,3 @@ pub fn refl_lookup(table: &[f32], surf: usize, reverse: bool, lambda_idx: u32, c
 pub fn screen_transform(w: u32, sensor_w_mm: f32) -> f32 {
     w as f32 / sensor_w_mm
 }
-
-// ---------------------------------------------------------------------------
-// CPU reference renderer (the §1.6 staged oracle's frame side; not a
-// production path — the CPU degradation rung renders the effect as identity).
-// ---------------------------------------------------------------------------

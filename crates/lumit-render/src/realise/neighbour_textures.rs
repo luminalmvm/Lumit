@@ -28,6 +28,7 @@ use crate::draw::{CompLayerDraw, DrawSource};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 const KEPT_SHARE: u64 = 4;
+const FIELDS_SHARE: u64 = 8;
 
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
@@ -91,7 +92,9 @@ impl super::Realiser<'_> {
                 1,
                 1,
             )),
-            FlowWant::Measured | FlowWant::Full => self.measure_flow(now, then, turned),
+            FlowWant::Measured | FlowWant::Full => {
+                self.measure_flow(now, then, if turned { -1.0 } else { 1.0 })
+            }
         }
     }
 
@@ -165,17 +168,21 @@ impl super::Realiser<'_> {
         })
     }
 
+    pub(super) fn kept_name(&self, picture: &wgpu::Texture) -> Option<u128> {
+        let held = self.flow?.try_borrow().ok()?;
+        let mut kept = held.neighbours.kept.iter();
+        kept.find(|k| k.picture == *picture).map(|k| k.id)
+    }
+
     pub(super) fn rebuilt_neighbour(
         &self,
         l: &CompLayerDraw,
         offset: i32,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         background: [f64; 4],
     ) -> Option<wgpu::Texture> {
         let (_, draws, camera, _) = l.flow_below.iter().find(|n| n.0 == offset)?;
-        let then = self.realise(*camera, width, height, background, draws);
-        self.ctx.flush_paced();
-        Some(then)
+        Some(self.realise_moment(*camera, size, background, draws))
     }
 
     pub(super) fn decoded_neighbour(
@@ -207,6 +214,7 @@ impl super::Realiser<'_> {
                 return;
             }
         }
+        crate::gpufx_timewarp::let_go(self.fx);
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
         lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
@@ -214,6 +222,7 @@ impl super::Realiser<'_> {
 }
 
 struct Kept {
+    id: u128,
     /// The decoded frame. Held weakly, so keeping a picture never keeps a
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
@@ -243,8 +252,8 @@ impl Kept {
 struct KeptField {
     between: [wgpu::Texture; 2],
     field: wgpu::Texture,
-    _held: lumit_budget::Reservation,
-    used: u64,
+    held: lumit_budget::Reservation,
+    last: u64,
 }
 
 type Read = (
@@ -323,7 +332,7 @@ impl NeighbourTextures {
         self.frame += 1;
         let frame = self.frame;
         self.kept.retain(|k| k.used + 2 >= frame && k.held());
-        self.fields.retain(|f| f.used + 1 >= frame);
+        self.fields.retain(|f| f.last >= frame);
     }
 
     pub(super) fn field(
@@ -333,7 +342,7 @@ impl NeighbourTextures {
     ) -> Option<wgpu::Texture> {
         let mut fields = self.fields.iter_mut();
         let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
-        f.used = self.frame;
+        f.last = f.last.max(self.frame);
         Some(f.field.clone())
     }
 
@@ -344,16 +353,30 @@ impl NeighbourTextures {
         field: &wgpu::Texture,
     ) {
         let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
-        if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
+        if between.iter().all(kept) {
+            self.keep_rebuilt(ctx, between, field, 1);
+        }
+    }
+
+    pub(super) fn keep_rebuilt(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        between: [&wgpu::Texture; 2],
+        field: &wgpu::Texture,
+        frames: u64,
+    ) {
+        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / FIELDS_SHARE;
+        let kept: u64 = self.fields.iter().map(|f| f.held.bytes()).sum();
+        if ctx.vram_pressure().should_trim() || kept + bytes > most {
             return;
         }
-        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
         if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
             self.fields.push(KeptField {
                 between: between.map(Clone::clone),
                 field: field.clone(),
-                _held: held,
-                used: self.frame,
+                held,
+                last: self.frame + frames,
             });
         }
     }
@@ -423,6 +446,7 @@ impl NeighbourTextures {
         }
         if let Some(held) = held {
             self.kept.push(Kept {
+                id: uuid::Uuid::now_v7().as_u128(),
                 pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
                 name,
                 raster,

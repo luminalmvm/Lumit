@@ -72,10 +72,8 @@ pub const BAKE_GROUPS: &[ParamGroup] = &[ParamGroup {
     groups = BAKE_GROUPS,
 )]
 pub struct BakePoints {
-    /// Which stream is handed on. Auto is the bake while it still matches
-    /// what is above this effect, and the live stream otherwise. Read is the
-    /// bake whatever has changed since, and nothing where there is none.
-    /// Bypass is always the live stream.
+    /// Read is the bake whatever has changed since, and nothing where there is
+    /// none.
     #[choice(label = "Mode", options = ["Auto", "Read", "Bypass"], default = 0)]
     pub mode: u32,
 

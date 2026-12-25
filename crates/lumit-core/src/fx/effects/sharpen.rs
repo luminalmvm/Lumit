@@ -7,8 +7,6 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// The Unsharp mask's controls.
-///
 /// Labelled "Unsharp mask" since the plain 3×3 Sharpen was split out beside
 /// it; the `match_name` stays "sharpen" so saved projects are unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -20,8 +18,6 @@ use lumit_fx_macros::Effect;
     cost = Cheap,
     roi = PaddedPx(150.0),
     premultiplied = false,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Amount per pixel: white adds the full Amount of detail \
@@ -76,10 +72,7 @@ pub struct Sharpen {
 impl Sharpen {
     /// The detail fraction, the internal gaussian's half-width in raster
     /// pixels, the threshold, the luma switch and the mix (docs/impl/
-    /// effect-registry.md §2.4). `radius` arrives already converted from %
-    /// diagonal by the resolve step, so this only floors it. Both render paths
-    /// read this one method, so the CPU reference and the WGSL kernel cannot
-    /// drift apart.
+    /// effect-registry.md §2.4).
     pub fn packed(self) -> (f32, f32, f32, bool, f32) {
         (
             (self.amount / 100.0).clamp(0.0, 3.0),
