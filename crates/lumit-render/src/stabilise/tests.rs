@@ -207,3 +207,27 @@ fn a_truncated_or_empty_sidecar_is_read_as_none() {
     };
     assert_eq!(build(&empty, 1, &rows).frames, 0);
 }
+
+#[test]
+fn an_export_waits_for_an_analysis_that_is_out_of_date() {
+    let (job, _) = job(12);
+    let effect = job.effect;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (found, _) = analyse(job, &cancel, &|_| {}).unwrap();
+    let (old, new) = ([1u8; 32], [2u8; 32]);
+    report(effect, Progress::Queued);
+    assert!(pending(&[(effect, new)]), "nothing is filed yet");
+    analysis::publish(effect, old, Uuid::nil(), found.clone());
+    assert!(pending(&[(effect, new)]), "what is filed is out of date");
+    analysis::publish(effect, new, Uuid::nil(), found);
+    assert!(!pending(&[(effect, new)]));
+    analysis::publish(
+        effect,
+        old,
+        Uuid::nil(),
+        analysis::filed(effect).unwrap().analysis.as_ref().clone(),
+    );
+    report(effect, Progress::Failed(AnalysisError::Unreadable));
+    assert!(!pending(&[(effect, new)]), "a failed one is not waited for");
+    analysis::retain(|id| *id != effect);
+}

@@ -496,26 +496,14 @@ fn drawn(doc: &Document, comp: Option<Uuid>) -> Vec<(Uuid, Uuid)> {
     out
 }
 
-fn pending(doc: &Document, of: &[(Uuid, Uuid)]) -> usize {
-    of.iter()
-        .filter(|(comp, layer)| {
-            let Some(l) = doc
-                .comp(*comp)
-                .and_then(|c| c.layers.iter().find(|l| l.id == *layer))
-            else {
-                return false;
-            };
-            let Some(fx) = forward(l) else {
-                return false;
-            };
-            let running = matches!(
-                progress(fx.id),
-                Some(Progress::Queued | Progress::Tracking { .. } | Progress::Solving)
-            );
-            let source = lumit_core::fx::effects::stabilise::source_of(l);
-            running && analysis::filed(fx.id).is_none_or(|f| Some(f.source) != source)
-        })
-        .count()
+fn pending(of: &[(Uuid, Key)]) -> bool {
+    of.iter().any(|(effect, key)| {
+        let running = matches!(
+            progress(*effect),
+            Some(Progress::Queued | Progress::Tracking { .. } | Progress::Solving)
+        );
+        running && analysis::filed(*effect).is_none_or(|f| f.key != *key)
+    })
 }
 
 pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
@@ -527,14 +515,15 @@ pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
 /// any that are missing, then waits. `false` when `stop` said to give up.
 pub fn wait_for(doc: &Arc<Document>, comp: Option<Uuid>, stop: &dyn Fn() -> bool) -> bool {
     let of = drawn(doc, comp);
+    let mut asked = Vec::new();
     for job in open_jobs(doc, Some(&of)) {
-        let source = job.source;
-        if analysis::filed(job.effect).is_none_or(|f| f.source != source) {
+        asked.push((job.effect, job.key));
+        if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
             ask(job);
         }
     }
     loop {
-        if pending(doc, &of) == 0 {
+        if !pending(&asked) {
             return true;
         }
         if stop() {
