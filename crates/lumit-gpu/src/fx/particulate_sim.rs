@@ -6,14 +6,14 @@
 //! there first. Drawing reads them through the closed forms' stream, so every
 //! draw mode and the 3D scene take them as they come.
 
-use crate::own_shader::OwnShaders as _;
-use crate::pipeline_cache::DevicePipelines as _;
 use wgpu::util::DeviceExt;
 
 use super::particulate::{ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK};
 use super::particulate_params::ParticulateParams;
 use super::FxEngine;
 use crate::GpuContext;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 
 const HEAD_BYTES: u64 = 16;
 pub const PART_BYTES: u64 = 48;
@@ -212,6 +212,7 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 pub(super) struct SimPipelines {
     main: wgpu::BindGroupLayout,
     step: wgpu::BindGroupLayout,
+    steer: wgpu::BindGroupLayout,
     out_layout: wgpu::BindGroupLayout,
     mover: wgpu::ComputePipeline,
     scan: wgpu::ComputePipeline,
@@ -230,23 +231,21 @@ pub(super) struct SimPipelines {
 
 impl SimPipelines {
     pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .own_shader(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-particulate-sim"),
-                source: wgpu::ShaderSource::Wgsl(
-                    [
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_particulate.wgsl"),
-                        include_str!("../fx_sim_flock.wgsl"),
-                        include_str!("../fx_sim_hits.wgsl"),
-                        include_str!("../fx_particulate_sim.wgsl"),
-                    ]
-                    .concat()
-                    .into(),
-                ),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-particulate-sim"),
+            source: wgpu::ShaderSource::Wgsl(
+                [
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_particulate.wgsl"),
+                    include_str!("../fx_sim_flock.wgsl"),
+                    include_str!("../fx_sim_hits.wgsl"),
+                    include_str!("../fx_particulate_sim.wgsl"),
+                ]
+                .concat()
+                .into(),
+            ),
+        });
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -296,6 +295,19 @@ impl SimPipelines {
                 buffer(7, storage(false)),
             ],
         );
+        let steer = layout(
+            "fx-particulate-sim-steer",
+            &[
+                buffer(0, B::Uniform),
+                buffer(1, storage(false)),
+                buffer(2, storage(false)),
+                buffer(3, storage(false)),
+                buffer(4, storage(true)),
+                buffer(5, storage(true)),
+                buffer(6, storage(true)),
+                buffer(8, storage(true)),
+            ],
+        );
         let out_layout = layout(
             "fx-particulate-sim-out",
             &[buffer(10, storage(true)), buffer(11, B::Uniform)],
@@ -306,6 +318,13 @@ impl SimPipelines {
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-sim"),
                 bind_group_layouts: &[&main, empty, empty, &step],
+                push_constant_ranges: &[],
+            });
+        let steer_pl = ctx
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-particulate-sim-steer"),
+                bind_group_layouts: &[&main, empty, empty, &steer],
                 push_constant_ranges: &[],
             });
         let out_pl = ctx
@@ -328,8 +347,8 @@ impl SimPipelines {
                 })
             })
         };
+        let mover = compute("sim_move", &steer_pl);
         let started = [
-            "sim_move",
             "sim_scan",
             "sim_sums",
             "sim_place",
@@ -363,12 +382,13 @@ impl SimPipelines {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let [mover, scan, sums, place, birth, flock_add] = started.map(|c| c.wait());
+        let [scan, sums, place, birth, flock_add] = started.map(|c| c.wait());
         Self {
             main,
             step,
+            steer,
             out_layout,
-            mover,
+            mover: mover.wait(),
             scan,
             sums,
             place,
@@ -620,6 +640,20 @@ impl FxEngine {
                     entry(7, cells.unwrap_or(&set.no_cells)),
                 ],
             });
+            let steering = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-particulate-sim-steer"),
+                layout: &set.steer,
+                entries: &[
+                    entry(0, &uniform),
+                    entry(1, &work.state),
+                    entry(2, &work.moved),
+                    entry(3, &work.counts),
+                    entry(4, colliders.as_ref().unwrap_or(&set.nothing)),
+                    entry(5, edges.as_ref().unwrap_or(&set.nothing)),
+                    entry(6, frame.distances.unwrap_or(&set.nothing)),
+                    entry(8, cells.unwrap_or(&set.no_cells)),
+                ],
+            });
             if let Some(cells) = cells {
                 enc.clear_buffer(cells, 0, None);
             }
@@ -635,8 +669,10 @@ impl FxEngine {
                 cp.set_pipeline(&set.flock_add);
                 cp.dispatch_workgroups(per_particle, 1, 1);
             }
+            cp.set_bind_group(3, &steering, &[]);
             cp.set_pipeline(&set.mover);
             cp.dispatch_workgroups(per_particle, 1, 1);
+            cp.set_bind_group(3, &group, &[]);
             cp.set_pipeline(&set.scan);
             cp.dispatch_workgroups(blocks, 1, 1);
             cp.set_pipeline(&set.sums);
