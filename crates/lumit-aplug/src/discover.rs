@@ -516,6 +516,7 @@ fn ask(
                         continue;
                     }
                     offer(binary, &report, &switched_off, &mut outcome);
+                    entry.disabled = report.deferred.iter().map(|e| e.id.clone()).collect();
                     entry.report = report;
                 }
                 Some(Err(error)) => {
