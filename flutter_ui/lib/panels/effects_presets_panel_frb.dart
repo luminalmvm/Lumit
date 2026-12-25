@@ -429,10 +429,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final project = layers.length > 1 ? app.project : null;
     project?.beginUndoGroup();
     try {
-      for (final layer in layers) {
-        await data.landOn(layer,
-            clip: clip?.clip, atFrame: ui.playheadFrame.value);
-      }
+      await data.landOnEach(layers,
+          clip: clip?.clip, atFrame: ui.playheadFrame.value);
     } finally {
       project?.endUndoGroup();
     }

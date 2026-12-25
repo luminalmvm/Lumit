@@ -2716,11 +2716,8 @@ bool _dirty(ProjectReference? project) {
 void addEffectToLayers(LumitState app, LumitUiState ui,
     Iterable<LayerReference> layers, String name,
     {bool onPickedClip = true}) {
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: onPickedClip);
-    }
-  });
+  asOneUndoStep(app.project,
+      () => ui.addEffects([...layers], name, onPickedClip: onPickedClip));
   app.notifyDocumentChanged();
 }
 

@@ -181,6 +181,7 @@ struct Journal {
     /// its first edit.
     group_name: Option<Cow<'static, str>>,
     unrecorded: u64,
+    spares: spare::Spares,
     shared: Option<Shared>,
 }
 
@@ -395,14 +396,6 @@ impl DocumentStore {
         self.current.store(Arc::new(doc));
     }
 
-    fn push_step(journal: &mut Journal, entry: JournalEntry) {
-        journal.undo.push(entry);
-        if journal.undo.len() > MAX_UNDO_DEPTH {
-            let overflow = journal.undo.len() - MAX_UNDO_DEPTH;
-            journal.undo.drain(..overflow);
-        }
-    }
-
     /// Begin an **undo group**: every [`Self::commit`] until the matching
     /// [`Self::end_undo_group`] becomes one step in the history.
     ///
@@ -464,7 +457,7 @@ impl DocumentStore {
     fn fold_group(journal: &mut Journal) {
         journal.group_redo = None;
         let named = journal.group_name.take();
-        let Some(held) = journal.group.take() else {
+        let Some(held) = journal.take_group() else {
             return;
         };
         let mut held = held;
@@ -493,7 +486,7 @@ impl DocumentStore {
         if let Some(name) = named {
             entry.name = name;
         }
-        Self::push_step(journal, entry);
+        journal.push_step(entry);
     }
 
     /// Close the open group by taking back everything committed inside it,
@@ -514,7 +507,7 @@ impl DocumentStore {
     pub fn abandon_undo_group(&self) -> Result<(), OpError> {
         let mut journal = self.journal.lock();
         journal.depth = 0;
-        let Some(held) = journal.group.take() else {
+        let Some(held) = journal.take_group() else {
             return Ok(());
         };
         let shared = journal.shared.is_some();
@@ -522,23 +515,23 @@ impl DocumentStore {
         let mut moved: Vec<(Op, Op)> = Vec::new();
         let mut failed = None;
         for entry in held.iter().rev() {
-            let mut next = doc.clone();
-            let undone = if shared {
-                land(&mut next, &entry.inverse, Some(&entry.op))
-            } else {
-                apply(&mut next, &entry.inverse).map(|op| (entry.inverse.clone(), op))
-            };
-            match undone {
-                Err(_) if shared => {}
-                Err(e) => {
-                    failed = Some(e);
-                    break;
+            if !shared {
+                match apply(&mut doc, &entry.inverse) {
+                    Ok(op) => moved.push((entry.inverse.clone(), op)),
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
                 }
-                Ok(_) if journal.overwrites_others(&doc, &next, entry.at) => {}
-                Ok(step) => {
+                continue;
+            }
+            let mut next = doc.clone();
+            match land(&mut next, &entry.inverse, Some(&entry.op)) {
+                Ok(step) if !journal.overwrites_others(&doc, &next, entry.at) => {
                     moved.push(step);
                     doc = next;
                 }
+                _ => {}
             }
         }
         if let Some(e) = failed {
@@ -584,11 +577,12 @@ impl DocumentStore {
         }
         let op = crate::finite::finite(op)?;
         let mut journal = self.journal.lock();
-        let mut doc = Document::clone(&self.snapshot());
+        let mut arc = journal.spares.take(self.snapshot());
+        let doc = Arc::make_mut(&mut arc);
         let (op, inverse) = match was {
-            Some(_) => land(&mut doc, &op, was)?,
+            Some(_) => land(doc, &op, was)?,
             None => {
-                let inverse = apply(&mut doc, &op)?;
+                let inverse = apply(doc, &op)?;
                 (op, inverse)
             }
         };
@@ -612,14 +606,16 @@ impl DocumentStore {
         } else {
             match journal.group {
                 Some(ref mut held) => held.push(entry),
-                None => Self::push_step(&mut journal, entry),
+                None => journal.push_step(entry),
             }
             if journal.group.is_some() && journal.group_redo.is_none() {
                 journal.group_redo = Some(std::mem::take(&mut journal.redo));
             }
             journal.redo.clear();
         }
-        let arc = Arc::new(doc);
+        if was.is_none() && journal.group.is_some() {
+            journal.spares.keep(&arc, &observed);
+        }
         self.current.store(arc.clone());
         self.bump_revision();
         drop(journal);
@@ -1070,6 +1066,7 @@ impl DocumentStore {
 
 mod history;
 mod journal;
+mod spare;
 mod stage;
 
 #[cfg(test)]
@@ -1084,6 +1081,7 @@ mod tests {
     mod change_observer;
     mod reshape;
     mod shared_project;
+    mod spare_documents;
     mod staged_edits;
 
     /// **The arrangement is carried, not edited**. Moving a panel is not
