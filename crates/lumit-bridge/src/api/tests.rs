@@ -3457,6 +3457,23 @@ fn expanding_a_repeater_makes_its_copies_real() {
     project.undo().expect("undone");
     assert_eq!(shape.get_shape_contents().expect("contents").len(), 2);
 
+    let path = "createPath([[0, 0], [10, 0], [10, 10], [0, 10]])";
+    shape
+        .set_shape_path_expression(items[2].id, Some(path.into()), at)
+        .expect("written");
+    shape
+        .expand_shape_copies(Some(repeater), at, false)
+        .expect("expanded");
+    let contents = shape.get_shape_contents().expect("contents");
+    assert_eq!(shape_items(&contents)[0].vertices[0].x, 40.0);
+    assert_eq!(
+        box_of(&shape),
+        before,
+        "copies of a written path spread out"
+    );
+    project.undo().expect("undone");
+    project.undo().expect("undone");
+
     let layers_before = comp.get_layers().expect("layers").len();
     shape
         .expand_shape_copies(Some(repeater), at, true)

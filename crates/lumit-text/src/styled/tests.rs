@@ -573,6 +573,22 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 }
 
 #[test]
+fn a_still_letter_that_draws_past_its_room_is_not_cut_off() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        tracking: -1000.0,
+        ..kerned()
+    };
+    let b = block("WI", &style, &paragraph);
+    let drawn = |grow| ink(&rasterise_zoomed(&b, &[], 1.0, None, grow));
+    let reach = crate::animated::overhang(&b, &[]);
+    assert!(drawn([0; 4]) < drawn([400; 4]), "it needs the room");
+    assert_eq!(drawn(reach), drawn([400; 4]), "{reach:?}");
+    let tabbed = layout(&block("a\tb", &style, &paragraph), false);
+    assert_eq!(tabbed, layout(&block("a b", &style, &paragraph), false));
+}
+
+#[test]
 fn spaced_and_blurred_letters_are_not_cut_off() {
     let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
         true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),

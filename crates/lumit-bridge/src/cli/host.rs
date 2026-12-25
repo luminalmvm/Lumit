@@ -398,7 +398,7 @@ impl Headless {
         }
     }
 
-    fn export_path(&self, name: &str) -> PathBuf {
+    fn export_path(&self, name: &str, extension: &str) -> PathBuf {
         let dir = self
             .path
             .borrow()
@@ -417,10 +417,10 @@ impl Headless {
             .collect();
         let safe = safe.trim().trim_end_matches('.');
         let safe = if safe.is_empty() { "Export" } else { safe };
-        let mut path = dir.join(format!("{safe}.mp4"));
+        let mut path = dir.join(format!("{safe}.{extension}"));
         let mut n = 2;
         while path.exists() {
-            path = dir.join(format!("{safe} {n}.mp4"));
+            path = dir.join(format!("{safe} {n}.{extension}"));
             n += 1;
         }
         path
@@ -674,9 +674,9 @@ impl Host for Headless {
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
         let mut path = match out {
             Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
-            None => self.export_path(&name),
+            None => self.export_path(&name, spec.format.extension()),
         };
-        if out.is_none() || path.extension().is_none() {
+        if path.extension().is_none() {
             path.set_extension(spec.format.extension());
         }
         let settings = crate::export::from_export_spec(&spec)

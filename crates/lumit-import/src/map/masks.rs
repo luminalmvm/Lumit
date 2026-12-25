@@ -10,10 +10,12 @@ use super::Conv;
 
 /// Every mask on the layer, in AE's own order.
 pub(super) fn masks(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Vec<Mask> {
-    group(props, "ADBE Mask Parade")
+    let mut masks: Vec<Mask> = group(props, "ADBE Mask Parade")
         .iter()
         .filter_map(|node| mask(conv, path, node))
-        .collect()
+        .collect();
+    MaskMode::difference_from_nothing(&mut masks);
+    masks
 }
 
 fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {

@@ -52,6 +52,8 @@ void main() {
           reason: 'matching ignores case both ways');
       expect(paletteScore('reset', 'Effect presets'), isNull,
           reason: 'a match starts a word');
+      expect(paletteScore('合成设置', '新建合成设置'), isNotNull,
+          reason: 'Chinese has no spaces to start a word at');
       expect(paletteScore('precompose', 'Pre-compose…'), isNotNull,
           reason: 'hyphens are left out of the comparison');
     });
