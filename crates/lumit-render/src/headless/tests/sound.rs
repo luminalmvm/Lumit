@@ -116,6 +116,7 @@ fn a_level_wired_into_an_audio_effect_is_heard() {
         effects: vec![gain],
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
         doc: Arc::new(doc.clone()),
     };

@@ -202,6 +202,7 @@ impl AudioProcessor for PhaserAudio {
         let stages = row(values, AudioPhaser::STAGES, 4.0).round() as i64;
         let count = stages.clamp(1, MAX_STAGES as i64) as usize;
         let speed = row(values, AudioPhaser::RATE, 0.5);
+        state.phase.settle(speed, self.rate);
         let offset = row(values, AudioPhaser::STEREO_PHASE, 0.0);
         let left_lfo = Lfo::new(Shape::Sine, speed, 0.0);
         let right_lfo = Lfo::new(Shape::Sine, speed, offset);
@@ -242,6 +243,12 @@ impl AudioProcessor for PhaserAudio {
             state.phase.advance(speed, self.rate);
         }
         true
+    }
+
+    fn wind(&self, frame: i64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.phase.wind(frame);
+        }
     }
 }
 

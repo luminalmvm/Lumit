@@ -162,3 +162,213 @@ fn accumulation_on_a_footage_clip_is_a_layers_and_follows_its_mix() {
         );
     }
 }
+
+fn with(name: &str, set: &[(&str, f64)]) -> EffectInstance {
+    let mut e = lumit_core::fx::builtins::instantiate(name).expect("effect");
+    for p in &mut e.params {
+        if let Some((_, value)) = set.iter().find(|(id, _)| *id == p.id) {
+            p.value = EffectValue::Float(Property::fixed(*value));
+        }
+    }
+    e
+}
+
+#[test]
+fn a_held_layer_shows_the_frames_its_time_effects_read_and_is_never_empty() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_fixture_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320u32, 240u32);
+    let (mut doc, comp_id, _) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let inner = push_comp(&mut doc, "Inner", w, h);
+    let deep = push_comp(&mut doc, "Deep", w, h);
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let mut footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+    footage.retime = Some(eight_times());
+    let nested = |comp| matrix_layer("Nested", LayerKind::Precomp { comp }, w, h);
+    doc.comp_mut(inner).unwrap().layers = vec![footage.clone()];
+    doc.comp_mut(deep).unwrap().layers = vec![nested(inner)];
+    let mut clip = Clip::new(
+        ClipSource::Footage(item),
+        seconds(0),
+        seconds(1),
+        seconds(0),
+        seconds(1),
+    );
+    clip.retime = Some(eight_times());
+    let row = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+    let mut draw = |layers: Vec<lumit_core::model::Layer>, frame: u64| -> Vec<u8> {
+        let mut doc = doc.clone();
+        doc.comp_mut(comp_id).unwrap().layers = layers;
+        r.render_rgba(&std::sync::Arc::new(doc), comp_id, frame, 1.0)
+            .expect("render")
+            .0
+    };
+    let hold = || with("posterize_time", &[("rate", 6.0)]);
+    let echo = || with("echo", &[("echoes", 4.0), ("decay", 0.7)]);
+    let layers = [
+        ("footage", footage),
+        ("a clip", row),
+        ("a Precomp", nested(inner)),
+        ("a Precomp in a Precomp", nested(deep)),
+    ];
+    for (name, layer) in layers {
+        let mut shown = |effects: Vec<EffectInstance>, frame| {
+            let mut layer = layer.clone();
+            layer.effects = effects;
+            draw(vec![layer], frame)
+        };
+        let plain = shown(vec![with("blur", &[("radius", 0.0)])], 5);
+        let (held, trail) = (shown(vec![hold()], 7), shown(vec![echo()], 5));
+        let few = plain.len() / 400;
+        assert!(far(&held, &plain) < few, "{name} holds its frame");
+        assert!(far(&trail, &plain) > few, "{name} leaves a trail");
+        for frame in [5, 7] {
+            let got = shown(vec![echo(), hold()], frame);
+            let off = far(&got, &trail);
+            assert!(off < few, "{name} at {frame} keeps its trail: {off}");
+        }
+        let mut above = matrix_layer("Above", LayerKind::Adjustment, w, h);
+        above.effects.push(hold());
+        for frame in [5, 7] {
+            shown_first(&mut draw, &layer);
+            let got = draw(vec![above.clone(), layer.clone()], frame);
+            let off = far(&got, &plain);
+            assert!(off < few, "{name} at {frame} is there under a hold: {off}");
+        }
+    }
+}
+
+fn shown_first(
+    draw: &mut impl FnMut(Vec<lumit_core::model::Layer>, u64) -> Vec<u8>,
+    layer: &lumit_core::model::Layer,
+) {
+    let mut layer = layer.clone();
+    layer.effects = vec![with("blur", &[("radius", 0.0)])];
+    draw(vec![layer], 5);
+}
+
+fn slowed(
+    retime: Property,
+    members: &[&lumit_core::model::Layer],
+) -> lumit_core::group::LayerGroup {
+    lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slow".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(retime),
+        members: members.iter().map(|l| l.id).collect(),
+        effects: Vec::new(),
+    }
+}
+
+#[test]
+fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_fixture_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320u32, 240u32);
+    let (mut doc, comp_id, _) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let inner = push_comp(&mut doc, "Inner", w, h);
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+    doc.comp_mut(inner).unwrap().layers = vec![footage.clone()];
+    let clip = |source| {
+        let row = Clip::new(source, seconds(0), seconds(1), seconds(0), seconds(1));
+        matrix_layer("Row", LayerKind::Sequence { clips: vec![row] }, w, h)
+    };
+    let mut masked = footage.clone();
+    let mut mask = lumit_core::mask::Mask::rectangle(120.0, 80.0, 60.0, 60.0);
+    mask.expansion = ramp(0.0, 200.0, 1);
+    masked.masks = vec![mask];
+    let layers = [
+        ("footage", footage),
+        ("masked footage", masked),
+        (
+            "a Precomp",
+            matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h),
+        ),
+        ("a clip of footage", clip(ClipSource::Footage(item))),
+        ("a clip of a composition", clip(ClipSource::Comp(inner))),
+    ];
+    for (name, layer) in layers {
+        let mut shown = |effects: Vec<EffectInstance>, slow: bool, frame: u64| {
+            let mut doc = doc.clone();
+            let mut layer = layer.clone();
+            layer.effects = effects;
+            let comp = doc.comp_mut(comp_id).unwrap();
+            if slow {
+                comp.groups.push(slowed(ramp(0.0, 0.5, 1), &[&layer]));
+            }
+            comp.layers = vec![layer];
+            r.render_rgba(&std::sync::Arc::new(doc), comp_id, frame, 1.0)
+                .expect("render")
+                .0
+        };
+        let mosh = || vec![with("datamosh", &[])];
+        let (plain, moshed) = (shown(Vec::new(), false, 10), shown(mosh(), false, 10));
+        let few = plain.len() / 400;
+        assert!(far(&moshed, &plain) > few, "{name} is moshed");
+        let off = far(&shown(mosh(), true, 20), &moshed);
+        assert!(off < few, "{name} moshes as it does at full speed: {off}");
+    }
+}
+
+#[test]
+fn a_row_of_compositions_read_as_a_matte_keeps_to_its_slowed_group() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (32u32, 32u32);
+    let (mut doc, comp_id, white) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let full = push_comp(&mut doc, "Full", w, h);
+    let empty = push_comp(&mut doc, "Empty", w, h);
+    let solid = || matrix_layer("Solid", LayerKind::Solid { def: white }, w, h);
+    doc.comp_mut(full).unwrap().layers = vec![solid()];
+    doc.comp_mut(empty).unwrap().layers = Vec::new();
+    let half = Rational::new(1, 2).unwrap();
+    let clips = [(empty, 0), (full, 1)].map(|(comp, at)| {
+        let start = Rational::new(at, 2).unwrap();
+        Clip::new(ClipSource::Comp(comp), seconds(0), half, start, half)
+    });
+    let kind = LayerKind::Sequence {
+        clips: clips.into(),
+    };
+    let mut row = matrix_layer("Row", kind, w, h);
+    row.switches.visible = false;
+    let mut shown = solid();
+    shown.matte = Some(lumit_core::model::MatteRef {
+        layer: row.id,
+        channel: lumit_core::model::MatteChannel::Alpha,
+        inverted: false,
+        source: Default::default(),
+    });
+    let mut lit = |slow: bool, frame: u64| {
+        let mut doc = doc.clone();
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.background = LinearColour::BLACK;
+        if slow {
+            comp.groups.push(slowed(ramp(0.0, 1.0, 2), &[&shown, &row]));
+        }
+        comp.layers = vec![shown.clone(), row.clone()];
+        let doc = std::sync::Arc::new(doc);
+        let (rgba, ..) = r.render_rgba(&doc, comp_id, frame, 1.0).expect("render");
+        rgba.chunks_exact(4).filter(|p| p[0] > 200).count()
+    };
+    let all = (w * h) as usize;
+    assert_eq!((lit(false, 10), lit(false, 25)), (0, all));
+    assert_eq!((lit(true, 20), lit(true, 50)), (0, all));
+}
