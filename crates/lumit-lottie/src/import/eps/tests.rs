@@ -184,7 +184,8 @@ fn what_cannot_be_drawn_is_named_and_the_rest_still_comes() {
          00FF00FF>
          grestore
          3 4 wobble pop pop
-         1 0 0 setrgbcolor 0 0 10 10 rectfill",
+         1 0 0 setrgbcolor
+         42 /FontType resourcestatus { pop pop 0 0 10 10 rectfill } if",
     );
     assert_eq!(told(&imported), ["-Picture", "-Text", "-wobble"]);
     assert_eq!(drawn(&imported).len(), 1);

@@ -169,8 +169,8 @@ fn aim(
 
 fn keeps_circles(m: &Affine) -> bool {
     let [a, b, c, d, ..] = m.0;
-    (a - d).abs() <= 1e-4 * (a.abs() + d.abs())
-        && (b + c).abs() <= 1e-4 * (b.abs() + c.abs()).max(1.0)
+    let near = |x: f64, y: f64| (x - y).abs() <= 1e-4 * (x.abs() + y.abs()).max(1.0);
+    (near(a, d) && near(b, -c)) || (near(a, -d) && near(b, c))
 }
 
 pub(super) fn paint_fill(
@@ -214,6 +214,9 @@ pub(super) fn paint_stroke(
     item: &mut ShapeItem,
 ) -> bool {
     let scale = m.scale().abs();
+    if !keeps_circles(m) {
+        cx.approximated(place, "Stroke width");
+    }
     match aim(cx, place, s.paint(), m) {
         None => return false,
         Some(Ok(c)) => item.stroke = Some(colour::still(linear(c))),

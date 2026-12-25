@@ -551,8 +551,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final y = shapeScalarOf(item, point.y);
         final to = _held?.key == key ? _to : null;
         final p = (to ??
-                Offset(rampValueAt(x, comp, frame),
-                    rampValueAt(y, comp, frame))) -
+                Offset(rampValueAt(x, entry.layer, comp, frame),
+                    rampValueAt(y, entry.layer, comp, frame))) -
             box.artOrigin;
         if (!box.map.inFront(p.dx, p.dy)) continue;
         out.add(_Mark(

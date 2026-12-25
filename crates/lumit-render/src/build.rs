@@ -58,7 +58,7 @@ pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
-mod room;
+pub(crate) mod room;
 mod samples;
 pub(crate) mod shading;
 mod text_raster;
@@ -1481,21 +1481,13 @@ fn comp_walk(
                         .map_or([0, 0], |(texels, _)| texels);
                     let scale = room.map_or(1.0, |(_, scale)| scale.max(1e-6));
                     let inset = [grow[0] as f32 / scale, grow[1] as f32 / scale];
-                    let moved = |p: lumit_core::fx::points::Projection| {
-                        let [mut x, mut y, w] = p.m;
-                        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                            *x += inset[0] * w;
-                            *y += inset[1] * w;
-                        }
-                        lumit_core::fx::points::Projection { m: [x, y, w] }
-                    };
                     let projection = if grow == [0, 0] {
                         projection
                     } else {
                         for stream in &mut wired.streams {
-                            stream.projection = moved(stream.projection);
+                            stream.projection = stream.projection.moved_by(inset);
                         }
-                        Some(moved(projection.unwrap_or_default()))
+                        Some(projection.unwrap_or_default().moved_by(inset))
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
@@ -1566,9 +1558,7 @@ fn comp_walk(
                     // **A Particulate with Trails on** draws every frame from the
                     // in point on the card, each from the driver walk at its own
                     // time, so there is nothing to scan here.
-                    if let Some(layer) =
-                        owner.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
-                    {
+                    if lumit_core::fx::points::stepped::carried(comp, e) {
                         return lumit_core::fx::points::schedule::PointsSchedule {
                             schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
@@ -1582,14 +1572,23 @@ fn comp_walk(
                             label,
                             grow,
                             stepped: None,
-                            trails: Some(crate::trails::carriage(
-                                &context.document,
-                                comp,
-                                layer,
-                                e,
-                                clone_number,
-                                inset,
-                            )),
+                            trails: match owner {
+                                Some(layer) => Some(crate::trails::carriage(
+                                    &context.document,
+                                    comp,
+                                    layer,
+                                    e,
+                                    clone_number,
+                                    inset,
+                                )),
+                                None => crate::sim::stand_in::carriage(
+                                    doc,
+                                    comp,
+                                    (effects, &Default::default()),
+                                    e,
+                                    clone_number,
+                                ),
+                            },
                             clone_shapes: None,
                             boolean_shape: None,
                         };
