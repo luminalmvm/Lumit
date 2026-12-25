@@ -59,7 +59,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
 
   Future<void> _dropItems(
       CompositionReference comp, List<ItemReference> items, Offset global,
-      CutLanding landing) async {
+      CutLanding landing, {_FootagePlan? place}) async {
     final ui = _ui;
     if (ui == null) return;
     final footage = [
@@ -69,7 +69,8 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     if (widget.audio || !items.any((item) =>
         item is ItemReference_Composition || item is ItemReference_Solid)) {
       if (footage.isNotEmpty) {
-        await _dropFootage(comp, footage, _planFootage(ui, landing, global));
+        await _dropFootage(
+            comp, footage, place ?? _planFootage(ui, landing, global));
       }
       return;
     }

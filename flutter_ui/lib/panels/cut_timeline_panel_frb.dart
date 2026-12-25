@@ -66,6 +66,7 @@ import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
     enableClipRetime, freezeAtPlayhead, setRetime,
     RetimeClip, retimeClips, setClipsSpeed;
 import 'clip_curve_clock.dart' show ClipCurve;
+import '../shell/lottie_import_frb.dart' show asOneImport, importLottieFrb;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
 import '../shell/stretch_dialog_frb.dart';
@@ -75,6 +76,7 @@ import '../state/effect_target.dart' show ClipEffects;
 import '../state/copies.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/file_dialogs.dart' show itemsIn;
 import 'media_placement.dart';
 import 'preset_actions.dart';
 import 'preset_library.dart' show PresetKind;
@@ -3980,20 +3982,33 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final ui = _ui;
     if (project == null || ui == null) return;
     final place = _planFootage(ui, landing, global);
-    Iterable<FootageReference> footage() => [
-          for (final item in project.getItems())
-            if (item case ItemReference_Footage(:final field0)) field0,
-        ];
-    final known = {for (final f in footage()) f.internalid};
-    final imported = await importDroppedPaths(
-        state, paths.where((path) => !isScriptFile(path)).toList());
-    if (!imported || !mounted || state.project != project || ui.selectedComp != comp) return;
+    UuidValue? idOf(ItemReference item) => switch (item) {
+          ItemReference_Footage(:final field0) => field0.internalid,
+          ItemReference_Composition(:final field0) => field0.internalid,
+          _ => null,
+        };
+    final known = itemsIn(project.getItems()).map(idOf).toSet();
+    await asOneImport(state, () async {
+      final rest = await importLottieFrb(context, state,
+          paths.where((path) => !isScriptFile(path)).toList(),
+          front: false);
+      return rest.isNotEmpty &&
+          state.project == project &&
+          await importDroppedPaths(state, rest);
+    });
+    if (!mounted || state.project != project || ui.selectedComp != comp) return;
+    final parts = {
+      for (final item in itemsIn(project.getItems()))
+        if (item is ItemReference_Composition && !known.contains(idOf(item)))
+          '${item.name()} layers',
+    };
     final fresh = [
-      for (final f in footage())
-        if (!known.contains(f.internalid)) f,
+      for (final item in itemsIn(project.getItems(), except: parts))
+        if (idOf(item) case final id? when !known.contains(id) && !item.isUsed())
+          item,
     ];
     if (fresh.isNotEmpty) {
-      await _dropFootage(comp, fresh, place);
+      await _dropItems(comp, fresh, global, landing, place: place);
     }
   }
 
