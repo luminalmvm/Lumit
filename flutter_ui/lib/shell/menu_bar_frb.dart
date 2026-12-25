@@ -3682,8 +3682,10 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   if (project == null) return;
   try {
     final done = await app.withBusyCard(l10n.unpackingProject,
-        (progress) => project.unpack(onProgress: progress),
-        cancel: project.cancelPacking);
+        (progress) async {
+      await app.settleRelinks();
+      return project.unpack(onProgress: progress);
+    }, cancel: project.cancelPacking);
     if (done.cancelled) {
       app.postNotice(l10n.unpackCancelled);
     } else if (done.kept > 0) {
@@ -3727,10 +3729,6 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
-  if (app.relinking) {
-    await app.settleRelinks();
-    if (app.project != project) return;
-  }
   app.sendHeldTyping();
 
   var target = '';
@@ -3746,6 +3744,7 @@ Future<void> saveProjectFrb(
     if (picked == null) return;
     target = picked;
   }
+  if (app.relinking && !await app.settleRelinks()) return;
   // How the interface is arranged goes into the file, so a project handed to
   // someone else opens the way it was left. Written here rather than as it
   // changes, because this is the moment it is asked for: recording a panel
@@ -3832,7 +3831,7 @@ MenuEntry updateMenuEntry(
               context,
               updates: updates,
               notice: app.postNotice,
-              projectIsDirty: () => app.project?.isDirty() ?? false,
+              projectIsDirty: () => app.holdsUnsaved,
               saveProject: () => saveProjectFrb(app, ui,
                   picker: savePicker, leaving: true),
             ),

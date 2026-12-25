@@ -2488,7 +2488,7 @@ pub(crate) fn rational_of(r: lumit_core::time::Rational) -> BridgeRational {
 /// normalised: it means the caller built a time wrongly, and quietly fixing it
 /// would put a span somewhere nobody asked for.
 #[frb(ignore)]
-fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
+pub(crate) fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 

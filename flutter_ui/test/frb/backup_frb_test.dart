@@ -301,4 +301,30 @@ void main() {
         ByteData.sublistView(Uint8List.fromList(packed))
             .getUint32(packed.length - 8, Endian.little));
   });
+
+  test('Put back waits for a relink before it writes over the file', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final app = LumitState()..newProject();
+    final ui = _FetchingUi(app);
+    settleProgressOf(ui);
+    addTearDown(ui.dispose);
+    addTearDown(() => app.project?.close());
+    await saveProjectFrb(app, ui, forcePicker: true, picker: () async => path);
+    final backup = ui.backup as _Fetching;
+
+    final slow = SlowFootage();
+    final relinking = app.relink(slow, 'N:/shot.mov');
+    expect(app.holdsUnsaved, isTrue);
+    final done = putBackVersion(app, ui,
+        BackupVersion(n: 1, hash: '', size: 1, created: DateTime.now()));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(backup.asked.isCompleted, isFalse);
+
+    slow.done.complete();
+    await relinking;
+    await backup.asked.future;
+    backup.answer.complete();
+    await done;
+  }, skip: !engineAvailable);
 }
