@@ -190,7 +190,7 @@ impl EffectDef for BeatTriggerDef {
         let last = events.last().copied();
         // An event belongs to the one frame whose span it falls in.
         let frame = if fps > 0.0 { 1.0 / fps } else { 0.0 };
-        let pulse = last.is_some_and(|e| lt - e < frame || e == lt);
+        let pulse = last.is_some_and(|e| lt - e < frame * (1.0 - 1e-6) || e == lt);
         let envelope = last.map_or(0.0, |e| {
             crate::fx::markers::decayed_hit(lt - e, f64::from(p.decay.max(0.0)))
         });

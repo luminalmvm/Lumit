@@ -99,12 +99,12 @@ pub fn flash_beat_envelope(
     let mut env = 0.0;
     for tt in flash_trigger_times(markers, nth, phase_frames) {
         let elapsed = (lt - tt) * markers.fps;
-        if elapsed < 0.0 {
+        if elapsed < -1e-6 {
             break; // ascending: every later trigger is in the future too
         }
-        env = if elapsed < duration_frames {
+        env = if elapsed < duration_frames - 1e-6 {
             if fade {
-                1.0 - elapsed / duration_frames
+                1.0 - elapsed.max(0.0) / duration_frames
             } else {
                 1.0
             }
@@ -182,7 +182,7 @@ pub fn marker_window(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> Op
         after: None,
     };
     for tt in flash_trigger_times(markers, nth, phase) {
-        if tt <= lt {
+        if (lt - tt) * markers.fps >= -1e-6 {
             w.before = Some(tt);
         } else {
             w.after = Some(tt);

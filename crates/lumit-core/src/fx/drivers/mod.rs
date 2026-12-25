@@ -2925,6 +2925,7 @@ mod tests {
             [1.0, 2.0, 1.0]
         );
         assert_eq!([read("pulse", 2.5), read("since", 2.5)], [0.0, 0.5]);
+        assert_eq!(read("pulse", 121.0 / 60.0), 0.0);
         assert!((read("envelope", 2.5) - (-1.0f32).exp()).abs() < 1e-6);
         assert_eq!([read("count", 0.5), read("envelope", 0.5)], [0.0, 0.0]);
 

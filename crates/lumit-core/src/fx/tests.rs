@@ -2547,6 +2547,24 @@ fn beat_ctx(beats: &[f64], fps: f64) -> MarkerContext {
 }
 
 #[test]
+fn a_flash_lasts_its_frames_and_no_more() {
+    for fps in [24.0, 25.0, 30.0] {
+        for beat in 0..200 {
+            let ctx = beat_ctx(&[f64::from(beat) / fps], fps);
+            let lit = |phase: i32| {
+                let at = |f: &i32| f64::from(*f) / fps;
+                let on = |f: &i32| {
+                    flash_beat_envelope(&ctx, at(f), 2.0, false, 1, f64::from(phase)) > 0.0
+                };
+                (beat..beat + 8).filter(on).collect::<Vec<_>>()
+            };
+            assert_eq!(lit(0), [beat, beat + 1], "{fps}");
+            assert_eq!(lit(2), [beat + 2, beat + 3], "{fps}");
+        }
+    }
+}
+
+#[test]
 fn flash_mode_resolves_manual_trigger_strobe_and_legacy() {
     let ctx = beat_ctx(&[1.0, 2.0, 3.0], 4.0);
     let mut e = instantiate("flash").unwrap();
