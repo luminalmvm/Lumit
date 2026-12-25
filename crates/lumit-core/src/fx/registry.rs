@@ -957,12 +957,9 @@ impl Catalogue {
             .get(match_name)
             .copied()
             .or_else(|| {
-                self.extra
-                    .read()
-                    .ok()?
-                    .iter()
-                    .copied()
-                    .find(|d| d.schema().match_name == match_name)
+                let extra = self.extra.read().ok()?;
+                let named = |name: &str| extra.iter().copied().find(|d| d.schema().match_name == name);
+                named(match_name).or_else(|| named(&super::catalogue::other_vst3_name(match_name)?))
             })
     }
 
