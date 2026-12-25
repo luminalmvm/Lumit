@@ -51,7 +51,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/track.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -437,7 +436,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 
   void _press(BuildContext context, LumitUiState ui, LayerReference layer,
       BridgeEffectInstanceInfo fx, UuidValue effect, String param,
-      {List<BridgeEffectInstance> Function()? read}) {
+      {List<BridgeEffectInstance> Function()? read, UuidValue? clip}) {
     final home = InstanceHome.layer(layer, read: read);
     // The Custom shader's two buttons are the frontend's own. Every other
     // Action row goes back to the engine as an event, which is what the
@@ -473,14 +472,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       return;
     }
     if (fx.name == 'mesh_warp' && param == 'reset_mesh') {
-      _effects.writeAll(layer, effect, restingMesh(fx));
+      _effects.writeAll(layer, effect, restingMesh(fx), clip: clip);
       ui.model.refresh();
       return;
     }
     // The Node graph's Open graph row is the frontend's own the same
     // way: fronting a comp is not an event the engine could answer.
     if (fx.name == 'node_graph' && param == 'open') {
-      _openGraphOn(layer, fx);
+      _openGraphOn(layer, fx, clip: clip);
       return;
     }
     pressEffectAction(
@@ -1576,21 +1575,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       themedGraphs: ui.workspace.themedEffectGraphs,
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
-      onAction: (effect, param) {
-        if (fx.name == 'node_graph' && param == 'open') {
-          _openGraphOn(layer, fx, clip: clip);
-          return;
-        }
-        try {
-          fireEffectAction(
-              layer: layer,
-              effect: effect,
-              param: param,
-              frame: ui.playheadFrame.value);
-        } catch (_) {
-        }
-        setState(() => _actionPressed += 1);
-      },
+      onAction: (effect, param) => _press(
+          context, ui, layer, fx, effect, param,
+          clip: clip,
+          read: () => layer.getClipEffects(clip: clip, onCompClock: true)),
     );
   }
 
@@ -2547,68 +2535,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         themedGraphs: ui.workspace.themedEffectGraphs,
         curvePlotSize: ui.workspace.curvePlotSize,
         onCurvePlotSize: ui.workspace.setCurvePlotSize,
-        onAction: (effect, param) {
-          // The Custom shader's two buttons are the frontend's own. Every other
-          // Action row goes back to the engine as an event, which is what the
-          // kind is.
-          if (fx.name == 'custom_shader' &&
-              pressShaderButton(
-                context: context,
-                home: InstanceHome.layer(layer),
-                effect: effect,
-                param: param,
-                onApplied: ui.model.refresh,
-              )) {
-            return;
-          }
-          if (pressLensButton(
-            context: context,
-            home: InstanceHome.layer(layer),
-            effect: effect,
-            param: param,
-            onApplied: ui.model.refresh,
-          )) {
-            return;
-          }
-          if (pressFlareButton(
-            context: context,
-            home: InstanceHome.layer(layer),
-            effect: effect,
-            param: param,
-            onApplied: ui.model.refresh,
-            comp: ui.selectedComp,
-            frame: ui.playheadFrame.value,
-          )) {
-            return;
-          }
-          if (fx.name == 'mesh_warp' && param == 'reset_mesh') {
-            _effects.writeAll(layer, effect, {
-              for (final p in fx.derivedParams)
-                if (p.kind case BridgeParamKind_Float(:final default_))
-                  p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
-            });
-            ui.model.refresh();
-            return;
-          }
-          // The Node graph's Open graph row is the frontend's own the same
-          // way: fronting a comp is not an event the engine could answer.
-          if (fx.name == 'node_graph' && param == 'open') {
-            _openGraphOn(layer, fx);
-            return;
-          }
-          try {
-            fireEffectAction(
-                layer: layer,
-                effect: effect,
-                param: param,
-                frame: ui.playheadFrame.value);
-          } catch (_) {
-            // Refused — another analysis is already running, or the media
-            // cannot be read. The effect's own status line says which; a thrown
-            // error here would be a dialogue over a button press.
-          }
-          setState(() => _actionPressed += 1);
-        },
+        onAction: (effect, param) =>
+            _press(context, ui, layer, fx, effect, param),
       ),
     );
   }
