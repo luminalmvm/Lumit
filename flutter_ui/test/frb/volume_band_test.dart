@@ -63,8 +63,10 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Cut');
     p.uiState.setSelectedComp(comp);
-    comp.addFootageLayer(
-        footage: p.state.project!.importFootage(path: _toneWavFile()));
+    final path = _toneWavFile();
+    final music = p.state.project!.importFootage(path: '$path.offline.mov');
+    comp.addFootageLayer(footage: music);
+    music.relink(path: path);
     final layer = comp.getLayers().first;
     layer.setSpan(
         span: const BridgeSpan(
