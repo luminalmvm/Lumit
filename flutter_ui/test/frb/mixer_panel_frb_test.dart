@@ -147,7 +147,7 @@ void main() {
       await settleFrb(tester, minRounds: 8);
       expect(strip, findsNothing);
 
-      item.relink(path: silentWavFile());
+      await tester.runAsync(() => item.relink(path: silentWavFile()));
       p.ui.model.refresh();
       await settleFrb(tester, until: () => strip.evaluate().isNotEmpty);
       expect(strip, findsOneWidget);

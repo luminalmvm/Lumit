@@ -108,3 +108,4 @@ section below, and when the release note is written the lines move into it.
 - Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
+- Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.

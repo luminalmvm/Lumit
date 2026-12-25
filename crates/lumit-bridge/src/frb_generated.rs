@@ -17729,15 +17729,16 @@ fn wire__crate__api__footage__footage_reference_proxy_path_impl(
     )
 }
 fn wire__crate__api__footage__footage_reference_relink_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "footage_reference_relink",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -17752,10 +17753,13 @@ fn wire__crate__api__footage__footage_reference_relink_impl(
             let api_that = <crate::api::footage::FootageReference>::sse_decode(&mut deserializer);
             let api_path = <String>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::footage::FootageReference::relink(&api_that, api_path)?;
-                Ok(output_ok)
-            })())
+            move |context| {
+                transform_result_sse::<_, BridgeError>((move || {
+                    let output_ok =
+                        crate::api::footage::FootageReference::relink(&api_that, api_path)?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -33436,15 +33440,16 @@ fn wire__crate__api__project__project_reference_notes_impl(
     )
 }
 fn wire__crate__api__project__project_reference_online_footage_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "project_reference_online_footage",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -33458,10 +33463,13 @@ fn wire__crate__api__project__project_reference_online_footage_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <crate::api::project::ProjectReference>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::project::ProjectReference::online_footage(&api_that)?;
-                Ok(output_ok)
-            })())
+            move |context| {
+                transform_result_sse::<_, BridgeError>((move || {
+                    let output_ok =
+                        crate::api::project::ProjectReference::online_footage(&api_that)?;
+                    Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -56407,6 +56415,12 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
+        481 => wire__crate__api__footage__footage_reference_relink_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         499 => wire__crate__api__footage__footage_reference_source_transcript_impl(
             port,
             ptr,
@@ -56646,6 +56660,12 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         934 => wire__crate__api__project__project_reference_import_svg_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        949 => wire__crate__api__project__project_reference_online_footage_impl(
             port,
             ptr,
             rust_vec_len,
@@ -57216,7 +57236,6 @@ fn pde_ffi_dispatcher_sync_impl(
 478 => wire__crate__api__footage__footage_reference_preview_audio_impl(ptr, rust_vec_len, data_len),
 479 => wire__crate__api__footage__footage_reference_preview_audio_from_impl(ptr, rust_vec_len, data_len),
 480 => wire__crate__api__footage__footage_reference_proxy_path_impl(ptr, rust_vec_len, data_len),
-481 => wire__crate__api__footage__footage_reference_relink_impl(ptr, rust_vec_len, data_len),
 482 => wire__crate__api__footage__footage_reference_reload_impl(ptr, rust_vec_len, data_len),
 483 => wire__crate__api__footage__footage_reference_remove_marker_impl(ptr, rust_vec_len, data_len),
 484 => wire__crate__api__footage__footage_reference_remove_transcript_impl(ptr, rust_vec_len, data_len),
@@ -57626,7 +57645,6 @@ fn pde_ffi_dispatcher_sync_impl(
 946 => wire__crate__api__project__project_reference_next_node_graph_name_impl(ptr, rust_vec_len, data_len),
 947 => wire__crate__api__project__project_reference_note_clean_exit_impl(ptr, rust_vec_len, data_len),
 948 => wire__crate__api__project__project_reference_notes_impl(ptr, rust_vec_len, data_len),
-949 => wire__crate__api__project__project_reference_online_footage_impl(ptr, rust_vec_len, data_len),
 952 => wire__crate__api__project__project_reference_pack_state_impl(ptr, rust_vec_len, data_len),
 953 => wire__crate__api__project__project_reference_path_impl(ptr, rust_vec_len, data_len),
 955 => wire__crate__api__project__project_reference_project_swatches_impl(ptr, rust_vec_len, data_len),

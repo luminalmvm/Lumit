@@ -2165,7 +2165,7 @@ abstract class BridgeLibApi extends BaseApi {
   String crateApiFootageFootageReferenceProxyPath(
       {required FootageReference that});
 
-  void crateApiFootageFootageReferenceRelink(
+  Future<void> crateApiFootageFootageReferenceRelink(
       {required FootageReference that, required String path});
 
   void crateApiFootageFootageReferenceReload({required FootageReference that});
@@ -3877,8 +3877,9 @@ abstract class BridgeLibApi extends BaseApi {
 
   String crateApiProjectProjectReferenceNotes({required ProjectReference that});
 
-  List<BridgeOnlineFootage> crateApiProjectProjectReferenceOnlineFootage(
-      {required ProjectReference that});
+  Future<List<BridgeOnlineFootage>>
+      crateApiProjectProjectReferenceOnlineFootage(
+          {required ProjectReference that});
 
   Future<bool> crateApiProjectProjectReferenceOnlineOpen(
       {required ProjectReference that,
@@ -18968,14 +18969,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  void crateApiFootageFootageReferenceRelink(
+  Future<void> crateApiFootageFootageReferenceRelink(
       {required FootageReference that, required String path}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_footage_reference(that, serializer);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 481)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 481, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -31998,13 +32000,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  List<BridgeOnlineFootage> crateApiProjectProjectReferenceOnlineFootage(
-      {required ProjectReference that}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<List<BridgeOnlineFootage>>
+      crateApiProjectProjectReferenceOnlineFootage(
+          {required ProjectReference that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_project_reference(that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 949)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 949, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_bridge_online_footage,
