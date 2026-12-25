@@ -29,6 +29,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
+import '../state/group_clock.dart' show FloorNear, ownFrameOf;
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -64,7 +65,8 @@ Future<void> showCutPanCrop(
     onChanged();
   }
   final size = await _pictureSize(project, comp, clip);
-  final still = await _still(layer, comp, clip, frame);
+  final still = await _still(
+      layer, comp, clip, ownFrameOf(layer, frame).floorNear);
   if (!context.mounted) {
     still?.dispose();
     return;
@@ -627,8 +629,8 @@ class _PanCropState extends State<_PanCrop> {
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(l10n.cutPanCropTitle, style: t.bodyPrimary),
           ),
-          IgnorePointer(
-            ignoring: !_live,
+          Inert(
+            inert: !_live,
             child: Opacity(
               opacity: _live ? 1 : 0.5,
               child: Column(

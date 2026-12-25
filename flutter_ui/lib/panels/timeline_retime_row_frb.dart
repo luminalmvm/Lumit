@@ -218,6 +218,7 @@ class _RetimeRowState extends State<RetimeRow> {
                           onLive: (v) => _live(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
                           onStart: () => _plant(scalar, frame),
+                          onEnd: _dropDrag,
                           value: value,
                           // The same open range a transform axis gets: a
                           // source time before zero or past the end simply

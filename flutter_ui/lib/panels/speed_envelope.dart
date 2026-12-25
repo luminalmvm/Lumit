@@ -1154,6 +1154,11 @@ class _SpeedEnvelopePainter extends CustomPainter {
     this.bare = false,
   }) : super(repaint: scroll);
 
+  double get edge {
+    final s = scroll;
+    return s != null && s.hasClients ? s.offset : viewportLeft;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final s = scroll;
@@ -1189,7 +1194,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
       )..layout();
       // At the window's edge, not the content's: a label at canvas x 0 is at
       // the start of time and scrolls away the moment the lane moves.
-      painter.paint(canvas, Offset(viewportLeft + 2, at - painter.height));
+      painter.paint(canvas, Offset(edge + 2, at - painter.height));
     }
 
     if (!bare) _paintGuides(canvas, size, lanes);
@@ -1294,7 +1299,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       painter.paint(
-          canvas, Offset(viewportLeft + column + 10, at - painter.height));
+          canvas, Offset(edge + column + 10, at - painter.height));
     }
   }
 

@@ -471,7 +471,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
-    _workPreview.dispose();
     for (final image in _thumbs.values) {
       image?.dispose();
     }
@@ -3261,7 +3260,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ? opacity.field0
         : comp == null
             ? 100.0
-            : sampledScalar(opacity, timeOfFrame(comp, frame));
+            : sampledScalar(opacity, timeOfFrame(onClock(comp, layer), frame),
+                on: layer);
     return showMenuAt<void>(
       context: context,
       position: global,
@@ -3307,7 +3307,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   prop: BridgeTransformProp.opacity,
                   value: opacity is BridgeScalar_Expression
                       ? const BridgeScalar.static_(100)
-                      : scalarWithValueAt(opacity, 100, comp, frame));
+                      : scalarWithValueAt(
+                          opacity, 100, onClock(comp, layer), frame));
             } catch (_) {
               // A locked layer refuses, and quietly.
             }
@@ -4025,6 +4026,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       compMarkers: markersOf(comp),
       keyRows: const [],
       playheadFrame: ui.playheadFrame.value,
+      playhead: ui.playheadFrame,
       work: work,
       fps: fps,
       grid: beatGridOf(comp),

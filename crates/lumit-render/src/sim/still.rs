@@ -1,4 +1,5 @@
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::points::stepped::sim::{fills_room, follows_camera};
 use lumit_core::graph::{InputRef, NodeRef};
 use lumit_core::model::{EffectParam, EffectValue, LayerKind, TextDocument};
 
@@ -36,7 +37,10 @@ impl Still {
             && src.inst.params.iter().all(unkeyed);
         Self {
             rows,
-            settings: rows && !forced(src),
+            settings: rows
+                && !forced(src)
+                && !follows_camera(src.layer, src.inst)
+                && !fills_room(src.layer, src.inst),
             lasting: rows && lasting,
         }
     }

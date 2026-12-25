@@ -2219,6 +2219,13 @@ class _TimelineRulerState extends State<TimelineRuler> {
     _escape.dispose();
     // A ruler closed with a marker in hand must not leave its line stranded.
     if (_dragMarker != null || _dragSpan != null) markerDragPreview.value = null;
+    if (_dragFrame != null || _dragMarker != null || _dragSpan != null) {
+      final (work, marker) = (widget.onWorkPreview, widget.onMarkerPreview);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        work?.call(null);
+        marker?.call(null);
+      });
+    }
     super.dispose();
   }
 

@@ -252,6 +252,44 @@ void main() {
       });
     }
 
+    testWidgets('Tab leaves the time where it was', (tester) async {
+      went = null;
+      await tester.pumpWidget(WidgetsApp(
+        color: const Color(0xFF000000),
+        builder: (_, __) => host(Row(children: [
+          playheadClock(
+            key: const ValueKey('clock'),
+            frame: 312,
+            startFrame: 0,
+            lastFrame: 1499,
+            fpsNum: 25,
+            fpsDen: 1,
+            inFrames: false,
+            style: LumitTheme.dark().mono,
+            onCommit: (f) => went = f,
+            tooltip: '',
+          ),
+          const Focus(child: SizedBox(width: 20, height: 20)),
+        ])),
+      ));
+      await tester.tap(find.byKey(const ValueKey('clock')));
+      await tester.pump();
+      field = tester.state(find.byType(EditableText));
+      type(tester, '20');
+      tester.binding
+          .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(field.mounted, isTrue, reason: 'another app was in front');
+      expect(text(), '00:00:00:20');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.text('00:00:12:12'), findsOneWidget);
+      expect(went, isNull);
+    });
+
     testWidgets('in frames it types as a number', (tester) async {
       await open(tester, inFrames: true);
       expect(text(), '312');

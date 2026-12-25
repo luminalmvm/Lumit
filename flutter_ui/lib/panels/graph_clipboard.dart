@@ -177,9 +177,12 @@ bool copySelectedKeys({
       done.add(clip);
       groups.add(LumitClipGroup(
         property: [
-          l10n.workspaceEffects,
-          effectLabelOf(clip.source.effect?.name ?? ''),
-          clip.source.param?.label ?? '',
+          if (clip.source.effect case final effect?) ...[
+            l10n.workspaceEffects,
+            effectLabelOf(effect.name),
+            clip.source.param?.label ?? '',
+          ] else
+            clip.source.label,
         ],
         columns: [l10n.clipboardValueColumn],
         rows: [

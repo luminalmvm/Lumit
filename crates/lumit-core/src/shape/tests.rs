@@ -264,7 +264,7 @@ fn paint_from_an_older_file_loads_unchanged_and_a_keyed_fill_moves() {
 fn the_dashes_are_cut_by_length_and_the_offset_slides_them() {
     let line: Vec<(f64, f64)> = vec![(0.0, 0.0), (100.0, 0.0)];
     let cut = |offset: f64| -> Vec<Vec<(f64, f64)>> {
-        dashed(&line, &[], &[10.0, 10.0], offset)
+        dashed(&line, &[], &[10.0, 10.0], offset, true)
             .into_iter()
             .map(|d| d.0)
             .collect()
@@ -279,12 +279,14 @@ fn the_dashes_are_cut_by_length_and_the_offset_slides_them() {
     assert_eq!(slid[1], vec![(15.0, 0.0), (25.0, 0.0)]);
 
     assert_eq!(cut(20.0), pieces);
+    let dots = |capped| dashed(&line, &[], &[0.0, 20.0], 0.0, capped).len();
+    assert_eq!((dots(true), dots(false)), (5, 0));
 }
 
 #[test]
 fn a_pattern_too_fine_to_see_is_drawn_solid_rather_than_cut_to_pieces() {
     let line: Vec<(f64, f64)> = vec![(0.0, 0.0), (1_000_000.0, 0.0)];
-    let pieces = dashed(&line, &[], &[1.0, 1.0], 0.0);
+    let pieces = dashed(&line, &[], &[1.0, 1.0], 0.0, true);
     assert_eq!(pieces.len(), 1, "one solid piece, not half a million");
     assert_eq!(pieces[0].0, line);
 }

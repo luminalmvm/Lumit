@@ -377,7 +377,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     final listed =
         _page == _Page.comments ? _listed(version) : const <Object>[];
     final links = _reviews.links;
-    final onLinks = _at == null;
+    final onLinks = !listed.any((item) => _first(item).id == _at);
     if (key == LogicalKeyboardKey.arrowRight && onLinks) {
       if (listed.isNotEmpty) _onComment(_first(listed.first).id);
       return KeyEventResult.handled;
