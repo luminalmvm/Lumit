@@ -875,10 +875,11 @@ pub fn progress(instance: Uuid) -> Option<Progress> {
     jobs().lock().ok()?.progress.get(&instance).cloned()
 }
 
-pub fn publish(instance: Uuid, run: PlaneRun) {
+pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
+    let run = run.into();
     steady::hold(instance, &run);
     if let Ok(mut held) = runs().write() {
-        held.insert(instance, Arc::new(run));
+        held.insert(instance, run);
     }
 }
 
@@ -905,7 +906,7 @@ pub fn forget(ids: &[Uuid]) {
 }
 
 /// Every id a document's planes are stored under: its planes-tier effect
-/// instances, on a layer or in a node graph, enabled or not.
+/// instances, on a layer, on a clip or in a node graph, enabled or not.
 #[must_use]
 pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     let mut ids = Vec::new();
@@ -924,7 +925,10 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         ids.extend(
             comp.layers
                 .iter()
-                .flat_map(|layer| &layer.effects)
+                .flat_map(|layer| {
+                    let worn = sources::shown_by(layer).into_iter();
+                    layer.effects.iter().chain(worn.flat_map(|(_, fx)| fx))
+                })
                 .chain(boxes)
                 .filter(|e| lumit_core::planes::task_of(e).is_some())
                 .map(|e| e.id),
@@ -1068,7 +1072,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     let found = dir
         .as_deref()
         .and_then(|d| Some((d, filed::filed(d, &job)?)));
-    if let Some(hit) = found.and_then(|(d, key)| read_sidecar(d, key)) {
+    if let Some(hit) = found.and_then(|(d, key)| shared::read(d, key)) {
         // A whole run answers anybody, and a partial one answers a warm pass.
         // An **Analyse** over a partial run falls through instead, which is the
         // resume a cancelled run is owed.
@@ -1090,7 +1094,9 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         // of what makes a plane what it is, so they are offered to the run that
         // carries on from them. What may actually be kept is [`analyse`]'s to
         // say. A comp's are not offered, for the reason above.
-        resume = (!rendered && key == found.map(|(_, key)| key)).then_some(hit);
+        resume = found
+            .filter(|(_, named)| !rendered && key == Some(*named))
+            .and_then(|(d, key)| shared::own(d, key, hit));
     }
     if !job.analyse {
         // A warm pass found nothing. That is not a failure and must not look
@@ -1107,6 +1113,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         report(instance, step);
     }) {
         Ok((run, ended)) => {
+            let run = Arc::new(run);
             // Written before the store is filled, so a run the interface can
             // see is a run the next time the project is opened will find. A
             // **cancelled** run is cached like any other: its frames are
@@ -1114,6 +1121,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
             // same minutes to reach the same place.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, &run);
+                shared::written(dir, key, &run);
             }
             publish(instance, run);
             finish(
@@ -1385,7 +1393,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
 ///
 /// **Not [`request`], deliberately** - `request` owns the one-at-a-time slot, so
 /// warming the second effect of a project would answer `Busy` and simply not
-/// happen. A warm pass is a file read per instance and opens no model at all.
+/// happen. A warm pass is a file read per shot and opens no model at all.
 pub fn warm(jobs: Vec<PlaneJob>) {
     if jobs.is_empty() {
         return;
@@ -1406,6 +1414,7 @@ pub mod blend;
 pub(crate) mod filed;
 mod folder;
 mod lazy;
+mod shared;
 pub mod steady;
 
 #[cfg(test)]

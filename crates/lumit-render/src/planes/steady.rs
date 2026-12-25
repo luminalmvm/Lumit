@@ -24,7 +24,11 @@ fn fits() -> &'static RwLock<Fits> {
 }
 
 pub(super) fn hold(instance: Uuid, run: &PlaneRun) {
-    let fit = fit(&run.records);
+    let known = fits().read().ok().and_then(|held| {
+        let same = held.values().find(|(content, _)| *content == run.content);
+        same.map(|(_, fit)| fit.clone())
+    });
+    let fit = known.unwrap_or_else(|| fit(&run.records));
     if let Ok(mut held) = fits().write() {
         held.insert(instance, (run.content, fit));
     }

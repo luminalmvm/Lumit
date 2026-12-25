@@ -510,6 +510,68 @@ fn an_analysis_filed_under_the_other_provider_is_found() {
     assert_eq!(found, Some(3));
 }
 
+#[test]
+fn copies_of_an_effect_hold_one_analysis_between_them() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let key = PlaneKey::new(&fingerprint(), settings());
+    let file = |frames| {
+        let mut model = Written { reads: 0 };
+        let (made, _) = analyse(job(frames), None, &mut model, &never(), &|_| {}).expect("a run");
+        write_sidecar(dir.path(), key, &made);
+    };
+    let ids = [301, 302, 303, 304].map(Uuid::from_u128);
+    let read = |instance, analyse| {
+        let copy = PlaneJob {
+            instance,
+            analyse,
+            ..job(4)
+        };
+        run(copy, &never());
+        analysed(instance).expect("a run")
+    };
+
+    file(4);
+    let (first, second) = (read(ids[0], false), read(ids[1], true));
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(steady::of(ids[0], 2), steady::of(ids[1], 2));
+
+    file(6);
+    let (third, fourth) = (read(ids[2], false), read(ids[3], false));
+    assert!(Arc::ptr_eq(&third, &fourth));
+    assert_eq!((first.last_frame, third.last_frame), (3, 5));
+    assert_eq!(content(ids[0]), Some(first.content));
+
+    forget(&ids);
+    set_test_cache_dir(None);
+}
+
+#[test]
+fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::time::Rational;
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let (doc, mut comp, item) = project(0, true);
+    let layer = &mut comp.layers[0];
+    let (from, to) = (Rational::ZERO, Rational::new(4, 1).expect("a duration"));
+    let plays = ClipSource::Footage(item);
+    let mut clip = lumit_core::sequence::Clip::new(plays, from, to, from, to);
+    clip.effects = std::mem::take(&mut layer.effects);
+    let instance = clip.effects[0].id;
+    layer.kind = LayerKind::Sequence { clips: vec![clip] };
+    let mut doc = Document::clone(&doc);
+    doc.items.pop();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+
+    let (run, _) =
+        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    publish(instance, run);
+    forget(&owned_ids(&doc));
+    assert!(analysed(instance).is_none());
+}
+
 fn project(
     model: u32,
     with_depth: bool,
