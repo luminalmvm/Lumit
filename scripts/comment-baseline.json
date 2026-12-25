@@ -1685,7 +1685,7 @@
   "crates/lumit-render/tests/all/node_graph_end_to_end/pixel.rs": 1,
   "crates/lumit-render/tests/all/node_prefix_preview.rs": 40,
   "crates/lumit-render/tests/all/ocio_degrade.rs": 23,
-  "crates/lumit-render/tests/all/ocio_parity.rs": 93,
+  "crates/lumit-render/tests/all/ocio_parity.rs": 91,
   "crates/lumit-render/tests/all/particulate_end_to_end.rs": 70,
   "crates/lumit-render/tests/all/planes_end_to_end.rs": 43,
   "crates/lumit-render/tests/all/precomp_alpha.rs": 5,
