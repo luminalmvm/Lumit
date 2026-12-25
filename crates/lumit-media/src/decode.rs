@@ -302,10 +302,8 @@ impl VideoDecoder {
         let mut index = index;
         index.interpret = src.interpret;
         let input = crate::known::open(&src)?;
-        let (stream_index, par, codec) = input
-            .streams()
-            .iter()
-            .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
+        let (stream_index, par, codec) = crate::undated::picture(&input)
+            .and_then(|at| input.streams().get(at))
             .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
         let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;

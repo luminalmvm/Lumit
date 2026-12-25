@@ -65,10 +65,10 @@ impl FrameIndex {
     }
 
     pub fn cache_path(dir: &Path, fp: &Fingerprint) -> PathBuf {
-        // The number is the table's meaning, not its layout: 3 is the first
-        // that gives a frame its place where the file leaves its time out. An
-        // older sidecar is simply never read again.
-        dir.join(format!("{}.3.kidx", fp.cache_key()))
+        // The number is the table's meaning, not its layout: 4 is the first
+        // that measures a rate the file leaves out. An older sidecar is simply
+        // never read again.
+        dir.join(format!("{}.4.kidx", fp.cache_key()))
     }
 
     pub fn save_to(&self, dir: &Path) -> Result<PathBuf, MediaError> {
@@ -199,10 +199,8 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
 fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, MediaError> {
     let mut input = crate::known::open(src)?;
 
-    let (stream_index, timebase, rate) = input
-        .streams()
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
+    let (stream_index, timebase, rate) = crate::undated::picture(&input)
+        .and_then(|at| input.streams().get(at))
         .map(|s| (s.index, s.time_base, crate::undated::rate(&input, s)))
         .ok_or(MediaError::NoStreams)?;
 
@@ -275,8 +273,13 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
-    let (entries, vfr, median_delta) =
-        evenly(entries, (timebase.num, timebase.den), (rate.num, rate.den));
+    let clock = (timebase.num, timebase.den);
+    let mut rate = (rate.num, rate.den);
+    if rate.0 <= 0 || rate.1 <= 0 {
+        let shown: Vec<i64> = entries.iter().map(|e| e.pts).collect();
+        rate = crate::undated::rate_of(&shown, clock).unwrap_or(rate);
+    }
+    let (entries, vfr, median_delta) = evenly(entries, clock, rate);
 
     Ok(FrameIndex {
         timebase_num: timebase.num,

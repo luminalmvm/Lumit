@@ -1095,10 +1095,8 @@ fn open_video(
         }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
-        stream.set_time_base(AVRational {
-            num: video.fps_den,
-            den: video.fps_num,
-        });
+        stream.set_time_base(ctx.time_base);
+        stream.set_avg_frame_rate(ctx.framerate);
     }
 
     let width = i32::try_from(video.width)
