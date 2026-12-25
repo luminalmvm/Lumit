@@ -1,9 +1,11 @@
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
+import 'package:lumit_flutter/state/project_changes.dart' show zipEntry;
 
 import 'frb_test_support.dart';
 
@@ -24,7 +26,8 @@ void main() {
       await saveProjectFrb(p.state, p.uiState, picker: () async => path)
           .timeout(const Duration(seconds: 20));
     });
-    expect(File(path).readAsStringSync(), contains('back.wav'));
+    final saved = zipEntry(File(path).readAsBytesSync(), 'project.json')!;
+    expect(utf8.decode(saved), contains('back.wav'));
     project.abandonUndoGroup();
     expect(footage.filePath(), endsWith('back.wav'));
   }, skip: !engineAvailable);
@@ -50,14 +53,14 @@ void main() {
     project.newComposition(name: 'Scene');
     final footage = project.importFootage(path: 'C:/clips/shot.mov');
     final steps = project.appliedSteps();
-    final relinking = p.state.relink(footage, silentWavFile());
+    unawaited(p.state.relink(footage, silentWavFile()));
     p.state.undo();
     p.state.undo();
     expect(project.appliedSteps(), steps);
-    await tester.runAsync(() => relinking);
-    await settleFrb(tester, until: () => project.appliedSteps() == steps);
-    expect(footage.filePath(), endsWith('shot.mov'));
+    await settleFrb(tester, until: () => project.history().canRedo);
     expect(project.history().canRedo, isTrue);
+    expect(project.appliedSteps(), steps);
+    expect(footage.filePath(), endsWith('shot.mov'));
     expect(p.state.comps(), hasLength(1));
   }, skip: !engineAvailable);
 
