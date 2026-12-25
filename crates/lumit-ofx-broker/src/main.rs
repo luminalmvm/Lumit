@@ -29,7 +29,7 @@ use interprocess::local_socket::RecvHalf;
 use interprocess::local_socket::SendHalf;
 use lumit_eval::epoch::Epoch;
 use lumit_ofx::bundle::Bundle;
-use lumit_ofx::describe::{describe, Context, PluginDescriptor};
+use lumit_ofx::describe::{describe_variants, Context, PluginDescriptor};
 use lumit_ofx::gpu::{GpuRender, GPU_FAILURES_ALLOWED};
 use lumit_ofx::image::{Frame16, RectI};
 use lumit_ofx::instance::{time_key, Instance, ParamSnapshot};
@@ -244,10 +244,22 @@ impl Session {
                 params,
             } => self.create(instance, plugin, context, params),
             HostMessage::ParamSnapshot { instance, params } => {
-                if let Some(live) = self.instances.get(&instance) {
-                    let _ = live.instance.set_params(params);
+                let Some(live) = self.instances.get(&instance) else {
+                    return self.failed("parameters", "no such instance");
+                };
+                if live.instance.set_params(params).is_err() {
+                    return self.failed("parameters", "the plugin rejected its values");
                 }
                 self.reply(&BrokerMessage::Done)
+            }
+            HostMessage::FramesNeeded { instance, time } => {
+                let offsets = self.instances.get(&instance).and_then(|live| {
+                    let plugin = self.bundle.plugins().get(live.plugin)?;
+                    lumit_ofx::render::needed_offsets(plugin, &live.instance, time)
+                        .ok()
+                        .flatten()
+                });
+                self.reply(&BrokerMessage::FramesNeeded { offsets })
             }
             HostMessage::Press {
                 instance,
@@ -288,15 +300,78 @@ impl Session {
                     Err(status) => self.failed("settle", &format!("{status:?}")),
                 }
             }
+            HostMessage::RenderShared {
+                instance,
+                time,
+                params,
+                width,
+                height,
+                handle,
+                allocation,
+                stride,
+                uuid,
+                offsets,
+            } => {
+                #[cfg(windows)]
+                let plane = (|| {
+                    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+                    if handle == 0 || handle == u64::MAX {
+                        return None;
+                    }
+                    let handle = unsafe { OwnedHandle::from_raw_handle(handle as _) };
+                    let live = self.instances.get(&instance)?;
+                    let plugin = self.bundle.plugins().get(live.plugin)?;
+                    let ring = self.ring.as_ref();
+                    let epoch = Epoch::new();
+                    let _cancel = ring.and_then(Ring::cancel_word).map(HostCancelScope::new);
+                    live.instance.set_params(params).ok()?;
+                    lumit_ofx::render::shared::draw(
+                        plugin,
+                        &live.instance,
+                        time,
+                        &epoch.token(),
+                        live.gpu?,
+                        handle,
+                        (width, height),
+                        allocation,
+                        stride,
+                        uuid,
+                        &offsets,
+                    )
+                })();
+                #[cfg(not(windows))]
+                let plane = {
+                    let _ = (
+                        instance, time, params, width, height, handle, allocation, stride, uuid,
+                        offsets,
+                    );
+                    None
+                };
+                if self.ring.as_ref().is_some_and(Ring::cancel_raised) {
+                    return self.reply(&BrokerMessage::Cancelled);
+                }
+                self.reply(&BrokerMessage::SharedResult { plane })
+            }
             HostMessage::Render {
                 instance,
+                params,
                 time,
                 bounds,
                 order,
                 inputs,
                 output,
             } => {
-                let request = self.request(time, bounds, order, &inputs);
+                if let Some(params) = params {
+                    let Some(live) = self.instances.get(&instance) else {
+                        return self.failed("render", "no such instance");
+                    };
+                    if live.instance.set_params(params).is_err() {
+                        return self.failed("render", "the plugin rejected its values");
+                    }
+                }
+                let Some(request) = self.request(time, bounds, order, &inputs) else {
+                    return self.failed("render", "invalid input frame");
+                };
                 self.render(instance, request, output)
             }
             HostMessage::Destroy { instance } => {
@@ -322,9 +397,11 @@ impl Session {
             if !plugin.is_supported_image_effect() {
                 continue;
             }
-            match describe(plugin) {
-                Ok(descriptor) => self.described.push((index, descriptor)),
-                Err(reason) => refused.push(format!("{}: {reason}", plugin.identifier)),
+            for result in describe_variants(plugin) {
+                match result {
+                    Ok(descriptor) => self.described.push((index, descriptor)),
+                    Err(reason) => refused.push(format!("{}: {reason}", plugin.identifier)),
+                }
             }
         }
         let plugins = self
@@ -371,31 +448,31 @@ impl Session {
         bounds: RectI,
         order: lumit_ofx::image::RowOrder,
         inputs: &[lumit_ofx::ipc::proto::FrameRef],
-    ) -> RenderRequest {
+    ) -> Option<RenderRequest> {
         let mut frames = BTreeMap::new();
         let mut neighbours = Vec::new();
-        if let Some(ring) = self.ring.as_ref() {
-            for input in inputs {
-                let Ok((_, frame)) = ring.read_frame(input.slot) else {
-                    continue;
-                };
-                if time_key(input.time) == time_key(time) {
-                    frames.insert(input.clip.clone(), frame);
-                } else {
-                    // The Source clip at another time, filed by its offset
-                    // from the frame being rendered.
-                    neighbours.push(((input.time - time).round() as i32, frame));
-                }
+        let ring = self.ring.as_ref()?;
+        for input in inputs {
+            let (header, frame) = ring.read_frame(input.slot).ok()?;
+            if header.bounds != bounds {
+                return None;
+            }
+            if time_key(input.time) == time_key(time) {
+                frames.insert(input.clip.clone(), frame);
+            } else {
+                // The Source clip at another time, filed by its offset
+                // from the frame being rendered.
+                neighbours.push(((input.time - time).round() as i32, frame));
             }
         }
-        RenderRequest {
+        Some(RenderRequest {
             time,
             bounds,
             order,
             inputs: frames,
             neighbours,
             gpu: None,
-        }
+        })
     }
 
     fn render(

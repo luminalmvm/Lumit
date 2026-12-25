@@ -402,6 +402,7 @@ pub(crate) struct DeviceImages {
     render: GpuRender,
     buffers: Vec<usize>,
     output: Option<usize>,
+    complete: std::cell::Cell<bool>,
 }
 
 /// A GPU fault as the render's error, which the broker answers with a CPU
@@ -427,6 +428,7 @@ impl DeviceImages {
             render,
             buffers: Vec::new(),
             output: None,
+            complete: std::cell::Cell::new(false),
         };
         let mut uploaded = Ok(());
         for (name, image) in &mut images {
@@ -452,6 +454,10 @@ impl DeviceImages {
         if image.order() != RowOrder::BottomUp {
             return Err("a top-down image cannot go to the card".to_owned());
         }
+        if let Some(at) = image.external {
+            image.set_device(Some(at));
+            return Ok(at);
+        }
         let at = self.device.alloc(image.bytes().len())?;
         self.buffers.push(at);
         self.device.upload(at, image.bytes())?;
@@ -463,6 +469,7 @@ impl DeviceImages {
         self.device.finish().map_err(gpu_error)?;
         let (mut images, mut images_at) = take_all_images(handle)?;
         let read = match (self.output, images.get_mut(OUTPUT_CLIP)) {
+            (Some(_), Some(output)) if output.external.is_some() => Ok(()),
             (Some(at), Some(output)) => self.device.download(at, output.bytes_mut()),
             _ => Err("the output never went to the card".to_owned()),
         };
@@ -470,6 +477,7 @@ impl DeviceImages {
             image.set_device(None);
         }
         set_images(handle, images, images_at)?;
+        self.complete.set(read.is_ok());
         read.map_err(gpu_error)
     }
 }
@@ -477,7 +485,9 @@ impl DeviceImages {
 impl Drop for DeviceImages {
     fn drop(&mut self) {
         // A failed render may still have work queued on these buffers.
-        let _ = self.device.finish();
+        if !self.complete.get() {
+            let _ = self.device.finish();
+        }
         for at in self.buffers.drain(..) {
             self.device.free(at);
         }

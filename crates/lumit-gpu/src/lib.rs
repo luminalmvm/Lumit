@@ -2488,31 +2488,13 @@ impl ColourEngine {
         // through one too — otherwise the hardware would decode footage code
         // values as sRGB before the input transform ever saw them.
         let plain = ocio.map(|_| unencoded(format)).filter(|f| *f != format);
-        let view_formats = plain;
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let (view_formats, extra_usage) =
-            if format.is_srgb() && extra_usage.contains(wgpu::TextureUsages::COPY_SRC) {
-                // Skia samples the display codes through an UNORM view. Its Vulkan
-                // backend requires both transfer usages on a borrowed image.
-                (
-                    Some(unencoded(format)),
-                    extra_usage | wgpu::TextureUsages::COPY_DST,
-                )
-            } else {
-                (view_formats, extra_usage)
-            };
-        let dst = ctx.make_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
+        let dst = ctx.colour_target(
+            label,
             size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | extra_usage,
-            view_formats: view_formats.as_slice(),
-        });
+            wgpu::TextureUsages::RENDER_ATTACHMENT | extra_usage,
+            plain,
+        );
         // Queue writes are ordered against submissions, so writing here lands
         // before this pass's own submit — and before any other pass batched
         // into it, every one of which carries this same non-neutral view.
@@ -2991,33 +2973,7 @@ impl ColourEngine {
         if want == 0 || bytes.len() != want {
             return None;
         }
-        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
-            label: Some("frame-display8-upload"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: Self::display8_format(bgra),
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: if cfg!(all(
-                feature = "desktop-vulkan",
-                any(windows, target_os = "linux")
-            )) {
-                if bgra {
-                    &[wgpu::TextureFormat::Bgra8Unorm]
-                } else {
-                    &[wgpu::TextureFormat::Rgba8Unorm]
-                }
-            } else {
-                &[]
-            },
-        });
+        let texture = ctx.display8_texture(width, height, bgra)?;
         self.write_display8(ctx, &texture, bytes, width, height)
             .then_some(texture)
     }

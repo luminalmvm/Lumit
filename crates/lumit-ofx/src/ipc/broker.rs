@@ -313,22 +313,21 @@ impl Broker {
         for (key, value) in &self.config.env {
             command.env(key, value);
         }
-        let mut child = command.spawn().map_err(BrokerError::Spawn)?;
+        let mut child = super::spawn::BrokerProcess::launch(&mut command)?;
 
         // Hand the credential over and close the pipe. Closing matters: the
         // child reads exactly one line and would otherwise wait for an end that
         // never comes if this process died between the two.
-        match child.stdin.take() {
+        match child.process.stdin.take() {
             Some(stdin) => secret.hand_over(stdin).map_err(BrokerError::Peer)?,
             None => {
-                let _ = child.kill();
                 return Err(BrokerError::Peer(lumit_peer::PeerError::Handover(
                     "the broker was spawned without a standard input".into(),
                 )));
             }
         }
 
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(16);
         std::thread::spawn(move || read_loop(listener, &tx));
 
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
@@ -524,8 +523,7 @@ impl Broker {
         }
     }
 
-    /// Replace an instance's values. The host owns them, so this is a note to
-    /// the broker rather than a request.
+    /// Replace an instance's values.
     ///
     /// # Errors
     ///
@@ -536,18 +534,33 @@ impl Broker {
         params: ParamSnapshot,
     ) -> Result<(), BrokerError> {
         self.wake()?;
-        let record = self
-            .instances
-            .get_mut(&instance)
-            .ok_or(BrokerError::NoSuchInstance)?;
-        record.params = params.clone();
+        if !self.instances.contains_key(&instance) {
+            return Err(BrokerError::NoSuchInstance);
+        }
         let control = self.config.quirks.control_timeout;
-        let _ = self.action(
-            &HostMessage::ParamSnapshot { instance, params },
-            control,
-            None,
-        );
-        Ok(())
+        let message = HostMessage::ParamSnapshot {
+            instance,
+            params: params.clone(),
+        };
+        match self.action(&message, control, None) {
+            Ok(BrokerMessage::Done) => {
+                self.instances
+                    .get_mut(&instance)
+                    .ok_or(BrokerError::NoSuchInstance)?
+                    .params = params;
+                Ok(())
+            }
+            Ok(_) => Err(BrokerError::Unexpected("no parameter acknowledgement")),
+            Err(fault) => Err(self.fault_error(&fault)),
+        }
+    }
+
+    pub(crate) fn frames_needed(&mut self, instance: InstanceId, time: f64) -> Option<Vec<i32>> {
+        let message = HostMessage::FramesNeeded { instance, time };
+        match self.action(&message, self.config.quirks.control_timeout, None) {
+            Ok(BrokerMessage::FramesNeeded { offsets }) => offsets,
+            _ => None,
+        }
     }
 
     /// Press one of an instance's buttons and wait for the plugin to come back
@@ -590,7 +603,7 @@ impl Broker {
                 slot,
             },
         };
-        allow_foreground(self.link.as_ref().map(|link| link.child.id()));
+        allow_foreground(self.link.as_ref().map(|link| link.child.process.id()));
         let answer = self.action(&message, PRESS_TIMEOUT, None);
         self.settled(instance, answer)
     }
@@ -654,6 +667,16 @@ impl Broker {
         request: &RenderRequest,
         source: &FrameSource<'_>,
     ) -> Result<BrokerRender, BrokerError> {
+        self.render_frame(instance, request, source, None)
+    }
+
+    pub(crate) fn render_frame(
+        &mut self,
+        instance: InstanceId,
+        request: &RenderRequest,
+        source: &FrameSource<'_>,
+        params: Option<&ParamSnapshot>,
+    ) -> Result<BrokerRender, BrokerError> {
         self.wake()?;
         let identity = request
             .inputs
@@ -670,6 +693,9 @@ impl Broker {
 
         // Every input, plus one for the answer. The slots are taken before the
         // message goes out, because the message names them.
+        if request.inputs.len() > self.ring.slots() as usize {
+            return Err(ShmError::NoSuchSlot(self.ring.slots()).into());
+        }
         let mut inputs = Vec::with_capacity(request.inputs.len() + request.neighbours.len());
         for (clip, frame) in &request.inputs {
             let slot = self.take_slot();
@@ -701,7 +727,15 @@ impl Broker {
         // Lowered for this frame; raised by `exchange` if it stops being wanted.
         self.ring.clear_cancel();
 
+        if let Some(params) = params {
+            self.instances
+                .get_mut(&instance)
+                .ok_or(BrokerError::NoSuchInstance)?
+                .params
+                .clone_from(params);
+        }
         let message = HostMessage::Render {
+            params: params.cloned(),
             instance,
             time: request.time,
             bounds: request.bounds,
@@ -723,7 +757,13 @@ impl Broker {
             }) => {
                 self.warm.insert(instance);
                 self.note_path(instance, path);
-                let (_, frame) = self.ring.read_frame(slot)?;
+                if slot != output {
+                    return Err(ShmError::Corrupt.into());
+                }
+                let (header, frame) = self.ring.read_frame(slot)?;
+                if header.bounds != request.bounds || !header.premultiplied {
+                    return Err(ShmError::Corrupt.into());
+                }
                 Ok(BrokerRender {
                     frame,
                     errored: false,
@@ -809,21 +849,18 @@ impl Broker {
     /// the broker is handed the new one the way it was handed the first. Only
     /// ever called between renders, when neither side is reading a slot.
     fn fit(&mut self, width: usize, height: usize) -> Result<(), BrokerError> {
+        self.next_slot = 0;
         if slot_bytes_for(width, height) <= self.ring.spec().slot_bytes {
             return Ok(());
         }
         self.ring = Ring::create(&ring_path(&fresh_identifier()?), width, height)?;
         self.ring_frame = (width, height);
-        self.next_slot = 0;
         let spec = self.ring.spec().clone();
         self.send(&HostMessage::Open { ring: spec })?;
         self.ring_is_shared();
         Ok(())
     }
 
-    /// The next slot, round-robin. A slot is not reused until every other slot
-    /// has been, which is what keeps the one being written away from the one
-    /// being read.
     fn take_slot(&mut self) -> Slot {
         let slot = self.next_slot;
         self.next_slot = (self.next_slot + 1) % self.ring.slots().max(1);
@@ -930,8 +967,6 @@ impl Broker {
     pub(crate) fn kill(&mut self) {
         if let Some(mut link) = self.link.take() {
             let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
-            let _ = link.child.kill();
-            let _ = link.child.wait();
         }
     }
 }
@@ -954,3 +989,5 @@ fn errored(frame: Frame16, why: &str) -> BrokerRender {
 }
 
 mod exchange;
+
+mod shared;

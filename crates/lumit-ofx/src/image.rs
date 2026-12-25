@@ -105,7 +105,7 @@ pub enum RowOrder {
 pub struct Frame16 {
     width: usize,
     height: usize,
-    pixels: Vec<f16>,
+    pixels: std::sync::Arc<Vec<f16>>,
 }
 
 impl Frame16 {
@@ -120,7 +120,7 @@ impl Frame16 {
         Ok(Self {
             width,
             height,
-            pixels: vec![f16::ZERO; count],
+            pixels: vec![f16::ZERO; count].into(),
         })
     }
 
@@ -136,8 +136,12 @@ impl Frame16 {
         Ok(Self {
             width,
             height,
-            pixels,
+            pixels: pixels.into(),
         })
+    }
+
+    pub fn into_pixels(self) -> Vec<f16> {
+        std::sync::Arc::unwrap_or_clone(self.pixels)
     }
 
     pub fn from_f32(width: usize, height: usize, pixels: &[f32]) -> Result<Self, Status> {
@@ -205,6 +209,7 @@ pub struct Image {
     /// The same picture's address on the graphics card, for the begin, render
     /// and end of a GPU render ([`crate::gpu`]). The plugin is given this as
     /// the data pointer while it is set.
+    pub(crate) external: Option<usize>,
     device: Option<usize>,
 }
 
@@ -230,6 +235,7 @@ impl Image {
             order,
             stride,
             block: Block::zeroed(bytes)?,
+            external: None,
             device: None,
         })
     }
@@ -393,7 +399,19 @@ impl Image {
         unsafe { std::slice::from_raw_parts_mut(self.block.as_mut_ptr().cast::<f32>(), len) }
     }
 
+    #[cfg(windows)]
+    pub(crate) fn external(bounds: RectI, address: usize) -> Result<Self, Status> {
+        let mut image = Self::black(RectI::sized(1, 1), RowOrder::BottomUp)?;
+        image.bounds = bounds;
+        image.stride = bounds.width().checked_mul(16).ok_or(Status::ErrMemory)?;
+        image.external = Some(address);
+        Ok(image)
+    }
+
     fn floats_len(&self) -> usize {
+        if self.external.is_some() {
+            return 0;
+        }
         self.bounds.width() * self.bounds.height() * CHANNELS
     }
 }

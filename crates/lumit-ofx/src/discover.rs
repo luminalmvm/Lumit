@@ -229,11 +229,36 @@ struct Gated {
 impl PluginHost for Gated {
     fn render(
         &self,
+        instance: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        source: Frame16,
+        neighbours: &[(i32, Frame16)],
+    ) -> Rendering {
+        self.render_inputs(instance, time, params, source, neighbours, None)
+    }
+
+    fn render_shared(
+        &self,
+        id: Uuid,
+        time: f64,
+        params: &ParamSnapshot,
+        planes: &lumit_core::fx::registry::working::Shared,
+    ) -> Result<Option<usize>, String> {
+        if is_disabled(&self.identifier) {
+            return Err(DISABLED_REASON.to_owned());
+        }
+        self.inner.render_shared(id, time, params, planes)
+    }
+
+    fn render_inputs(
+        &self,
         inst: Uuid,
         time: f64,
         params: &ParamSnapshot,
         source: Frame16,
         neighbours: &[(i32, Frame16)],
+        target: Option<Frame16>,
     ) -> Rendering {
         if is_disabled(&self.identifier) {
             return Rendering {
@@ -241,7 +266,8 @@ impl PluginHost for Gated {
                 error: Some(DISABLED_REASON.to_owned()),
             };
         }
-        self.inner.render(inst, time, params, source, neighbours)
+        self.inner
+            .render_inputs(inst, time, params, source, neighbours, target)
     }
 
     fn frames_needed(&self, inst: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -660,7 +686,7 @@ fn offer(
         ));
         return;
     }
-    let match_name = format!("ofx:{identifier}");
+    let match_name = descriptor.match_name();
     if known(&match_name) {
         return;
     }

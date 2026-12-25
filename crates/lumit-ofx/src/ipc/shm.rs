@@ -31,7 +31,7 @@
 //! plugin that polls rather than waiting the frame out.
 //!
 //! **Row bytes here describe the ring, not the plugin.** The block is tightly
-//! packed, top-down, four floats per pixel. The flip to OFX's bottom-up
+//! packed, top-down, four half floats per pixel. The flip to OFX's bottom-up
 //! convention happens at the plugin boundary, inside the broker, where
 //! [`crate::image::Image`] already knows how (docs/impl/ofx-host.md §2).
 
@@ -56,12 +56,6 @@ const HEADER_MAGIC: u32 = 0x4c4f_4658;
 /// How much memory one bundle's ring may take. A budget, chosen rather than
 /// measured, and the file really is this big on disk — so it is deliberately
 /// not enormous.
-///
-/// At 1080p it buys fifteen slots, which covers a retimer's `t ± 5` with room
-/// over. **Ceiling:** at 4K a frame is 132 MB, so this buys three — the floor —
-/// and a `t ± 5` prefetch at that size will not fit and is refused (the plugin
-/// gets the frame it was handed, which is a legal OFX answer). Lifting that is a
-/// preference and a bigger number here, not a change of design.
 pub const RING_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 
 pub const RING_MIN_SLOTS: u32 = 3;
@@ -111,7 +105,7 @@ impl FrameHeader {
             }
         };
         put(0, &HEADER_MAGIC.to_le_bytes());
-        put(4, &1_u32.to_le_bytes());
+        put(4, &2_u32.to_le_bytes());
         put(8, &self.bounds.x1.to_le_bytes());
         put(12, &self.bounds.y1.to_le_bytes());
         put(16, &self.bounds.x2.to_le_bytes());
@@ -135,7 +129,7 @@ impl FrameHeader {
         #[allow(clippy::cast_possible_wrap)]
         let i32_at = |offset: usize| -> Option<i32> { u32_at(offset).map(|value| value as i32) };
 
-        if u32_at(0) != Some(HEADER_MAGIC) || u32_at(4) != Some(1) {
+        if u32_at(0) != Some(HEADER_MAGIC) || u32_at(4) != Some(2) {
             return Err(ShmError::Empty);
         }
         let (Some(x1), Some(y1), Some(x2), Some(y2)) =
@@ -177,14 +171,12 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
     hash
 }
 
-const BLOCK: usize = 1024;
-
 #[must_use]
 pub fn slot_bytes_for(width: usize, height: usize) -> u64 {
     let pixels = (width as u64).saturating_mul(height as u64);
     let payload = pixels
         .saturating_mul(CHANNELS as u64)
-        .saturating_mul(size_of::<f32>() as u64);
+        .saturating_mul(size_of::<f16>() as u64);
     payload.saturating_add(HEADER_BYTES as u64)
 }
 
@@ -389,8 +381,11 @@ impl Ring {
         premultiplied: bool,
     ) -> Result<FrameHeader, ShmError> {
         let (start, end) = self.range(slot)?;
+        if bounds.width() != frame.width() || bounds.height() != frame.height() {
+            return Err(ShmError::Corrupt);
+        }
         let pixels = frame.pixels();
-        let payload_bytes = (pixels.len() as u64).saturating_mul(size_of::<f32>() as u64);
+        let payload_bytes = (pixels.len() as u64).saturating_mul(size_of::<f16>() as u64);
         let needed = payload_bytes.saturating_add(HEADER_BYTES as u64);
         if needed > self.spec.slot_bytes {
             return Err(ShmError::TooBig {
@@ -406,17 +401,7 @@ impl Ring {
                 .map
                 .get_mut(body_start..body_end)
                 .ok_or(ShmError::NoSuchSlot(slot))?;
-            let mut floats = [0.0_f32; BLOCK];
-            for (values, cells) in pixels
-                .chunks(BLOCK)
-                .zip(body.chunks_mut(BLOCK * size_of::<f32>()))
-            {
-                let floats = &mut floats[..values.len()];
-                values.convert_to_f32_slice(floats);
-                for (cell, value) in cells.chunks_exact_mut(size_of::<f32>()).zip(floats) {
-                    cell.copy_from_slice(&value.to_le_bytes());
-                }
-            }
+            body.copy_from_slice(bytemuck::cast_slice(pixels.reinterpret_cast()));
         }
 
         let hash = self
@@ -428,7 +413,7 @@ impl Ring {
             frame
                 .width()
                 .saturating_mul(CHANNELS)
-                .saturating_mul(size_of::<f32>()),
+                .saturating_mul(size_of::<f16>()),
         )
         .unwrap_or(0);
         let header = FrameHeader {
@@ -445,8 +430,7 @@ impl Ring {
         Ok(header)
     }
 
-    /// Read a slot back: the header, and the frame narrowed to the working
-    /// depth.
+    /// Read a slot back: the header and the frame.
     ///
     /// # Errors
     ///
@@ -460,32 +444,31 @@ impl Ring {
             .ok_or(ShmError::NoSuchSlot(slot))?;
         let header = FrameHeader::from_bytes(head)?;
 
-        let body_start = start.saturating_add(HEADER_BYTES);
+        let width = header.bounds.width();
+        let height = header.bounds.height();
+        let stride = width
+            .checked_mul(CHANNELS * size_of::<f16>())
+            .ok_or(ShmError::Corrupt)?;
+        let length = stride.checked_mul(height).ok_or(ShmError::Corrupt)?;
+        if header.payload_bytes != length as u64 || usize::try_from(header.row_bytes) != Ok(stride)
+        {
+            return Err(ShmError::Corrupt);
+        }
+        let body_start = start.checked_add(HEADER_BYTES).ok_or(ShmError::Corrupt)?;
         let body_end = body_start
-            .saturating_add(header.payload_bytes as usize)
-            .min(end);
+            .checked_add(length)
+            .filter(|n| *n <= end)
+            .ok_or(ShmError::Corrupt)?;
         let body = self
             .map
             .get(body_start..body_end)
-            .ok_or(ShmError::NoSuchSlot(slot))?;
-        if hash_bytes(body) != header.hash {
+            .ok_or(ShmError::Corrupt)?;
+        let mut pixels = vec![f16::ZERO; length / size_of::<f16>()];
+        let bytes = bytemuck::cast_slice_mut(pixels.reinterpret_cast_mut());
+        bytes.copy_from_slice(body);
+        if hash_bytes(bytes) != header.hash {
             return Err(ShmError::Corrupt);
         }
-
-        let mut pixels = vec![f16::ZERO; body.len() / size_of::<f32>()];
-        let mut floats = [0.0_f32; BLOCK];
-        for (cells, values) in body
-            .chunks(BLOCK * size_of::<f32>())
-            .zip(pixels.chunks_mut(BLOCK))
-        {
-            let floats = &mut floats[..values.len()];
-            for (value, cell) in floats.iter_mut().zip(cells.chunks_exact(size_of::<f32>())) {
-                *value = f32::from_le_bytes(cell.try_into().unwrap_or_default());
-            }
-            values.convert_from_f32_slice(floats);
-        }
-        let width = header.bounds.width();
-        let height = header.bounds.height();
         let frame = Frame16::from_pixels(width, height, pixels).map_err(|_| ShmError::Corrupt)?;
         Ok((header, frame))
     }

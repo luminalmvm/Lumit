@@ -1,34 +1,5 @@
-//! The GPU half of an effect whose maths is somebody else's.
-//!
-//! **In plain terms.** Every built-in effect in this table names a WGSL kernel.
-//! A plugin has no kernel Lumit could name — its maths is compiled into a
-//! library, and the only way to get a picture out of it is to hand it one. So
-//! this pass is the round trip: read the picture off the card as plain floats,
-//! give it to the definition, put what comes back onto the card again.
-//!
-//! That is a real cost — two transfers per plugin op per frame — and it is why a
-//! plugin's declared cost is [`CostClass::Heavy`](lumit_core::fx::schema::CostClass) and
-//! why the degradation ladder gives one up before it gives up a built-in. A
-//! plugin that renders on the card does so in its broker, from these same
-//! floats (`lumit_ofx::gpu`), so the round trip stays either way.
-//!
-//! **Nothing here knows what an OFX plugin is.** The pass talks to an
-//! [`EffectDef`] and nothing else, which is what keeps `lumit-render` free of a
-//! dependency on the plugin host (docs/05: engine crates do not depend on the
-//! host of anything). `lumit-ofx` builds the definition; the composition root
-//! registers it here and in the catalogue; this draws it.
-//!
-//! **Its one side table is the layer's neighbours**: `aux()` is
-//! [`AuxKind::Neighbours`], the decoded frames either side that Echo reads as
-//! textures, read back here for a plugin that reads them on the CPU. A motion
-//! blur asks its input for `t - 1` and `t + 1`, and a host that answers both
-//! with the frame in hand shows it a scene with no motion. It consumes no
-//! matte of its own, so the generic dissolve beside the dispatch spends it
-//! exactly as it does for any other effect on
-//! [`MatteRole::Strength`](lumit_core::fx::schema::MatteRole). A plugin's rows
-//! are its own; a Matte the plugin never heard of would be a control nothing
-//! consumes.
-
+use half::slice::HalfFloatSliceExt;
+use lumit_gpu::fx::common::{read_working_frames, upload_linear_f16};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -87,7 +58,7 @@ pub fn clear_errored(instance: Uuid) {
 ///
 /// This is the pass below, minus the transfers: the picture and its neighbours
 /// go to the definition as plain floats and the badge comes back. It is a
-/// function rather than three lines inside [`CpuPass::run`] because the
+/// function rather than three lines inside [`PluginPass::run`] because the
 /// failure path (a plugin that died, hung or was switched off) has to be
 /// provable without a graphics card, and the seam that turns "the plugin
 /// failed" into "the layer wears a badge" is exactly these two calls in this
@@ -131,15 +102,19 @@ pub fn note(instance: Uuid, error: Option<String>) {
     }
 }
 
-struct CpuPass(&'static dyn EffectDef);
+struct PluginPass(&'static dyn EffectDef);
 
-impl GpuEffect for CpuPass {
+impl GpuEffect for PluginPass {
     fn match_name(&self) -> &'static str {
         self.0.schema().match_name
     }
 
     fn aux(&self) -> AuxKind {
-        AuxKind::Neighbours
+        if self.0.schema().traits.temporal.iter().any(|&v| v != 0) {
+            AuxKind::Neighbours
+        } else {
+            AuxKind::None
+        }
     }
 
     fn run(
@@ -153,36 +128,45 @@ impl GpuEffect for CpuPass {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (instance, lt) = aux.op();
-        // A read-back that fails is a passthrough, never a fault
-        // (14-ENGINEERING-RULES §4): the picture the chain is carrying is
-        // already the right answer for "this op did nothing".
-        let Ok(mut rgba) = lumit_gpu::fx::common::readback_linear_f32(ctx, tex, w, h) else {
-            note(
+        #[cfg(all(windows, feature = "desktop-vulkan"))]
+        if let Some(output) = shared(
+            ctx,
+            self.0,
+            tex,
+            None,
+            aux.neighbours(),
+            (w, h),
+            instance,
+            lumit_core::fx::registry::working::Operation::Filter {
                 instance,
-                Some("the frame could not be read back".to_owned()),
-            );
-            return tex.clone();
+                local: lt,
+                params: p,
+            },
+        ) {
+            return output;
+        }
+        let render = || {
+            let (mut textures, offsets): (Vec<_>, Vec<_>) = aux
+                .neighbours()
+                .iter()
+                .filter(|(_, t)| t.width() == w && t.height() == h)
+                .map(|(i, t)| (t, *i))
+                .unzip();
+            textures.push(tex);
+            let mut frames =
+                read_working_frames(ctx, &textures, w, h).map_err(|e| e.to_string())?;
+            let pixels = frames.pop().ok_or("missing source")?;
+            self.0
+                .apply_working(lumit_core::fx::registry::working::Frame {
+                    instance,
+                    local: lt,
+                    size: (w, h),
+                    params: p,
+                    pixels,
+                    neighbours: offsets.into_iter().zip(frames).collect(),
+                })
         };
-        // The neighbours come off the card the same way, those at the
-        // picture's own size: one at another size is one the plugin could not
-        // compare with the frame in hand, and it is left out rather than
-        // padded, so the plugin gets the frame in hand for that time.
-        let neighbours: Vec<(i32, Vec<f32>)> = aux
-            .neighbours()
-            .iter()
-            .filter(|(_, neighbour)| neighbour.width() == w && neighbour.height() == h)
-            .filter_map(|(offset, neighbour)| {
-                let pixels =
-                    lumit_gpu::fx::common::readback_linear_f32(ctx, neighbour, w, h).ok()?;
-                Some((*offset, pixels))
-            })
-            .collect();
-        let borrowed: Vec<(i32, &[f32])> = neighbours
-            .iter()
-            .map(|(offset, pixels)| (*offset, pixels.as_slice()))
-            .collect();
-        apply_and_note(self.0, instance, lt, &mut rgba, w, h, p, &borrowed);
-        lumit_gpu::fx::common::upload_linear_f32(ctx, &rgba, w, h)
+        finish(ctx, tex, instance, (w, h), render())
     }
 }
 
@@ -207,6 +191,122 @@ pub fn register(def: &'static dyn EffectDef) -> bool {
     {
         return false;
     }
-    super::register_gpu_effect(Box::leak(Box::new(CpuPass(def))))
+    super::register_gpu_effect(Box::leak(Box::new(PluginPass(def))))
         && lumit_core::fx::catalogue::BUILTIN_DEFS.register(def)
+}
+
+pub(crate) fn transition(
+    ctx: &GpuContext,
+    pair: &crate::draw::TransitionDraw,
+    from: Tex,
+    to: Tex,
+) -> Tex {
+    use lumit_core::sequence::transition::edge;
+    let (w, h) = pair.size;
+    let Some(plugin) = edge::plugin(&pair.effect.effect.match_name) else {
+        return from;
+    };
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    if let Some(def) = lumit_core::fx::builtins::def(&pair.effect.effect.match_name) {
+        if let Some(output) = shared(
+            ctx,
+            def,
+            &from,
+            Some(&to),
+            &[],
+            pair.size,
+            pair.effect.id,
+            lumit_core::fx::registry::working::Operation::Transition {
+                effect: &pair.effect,
+                local: pair.local,
+                frame: pair.frame,
+                progress: pair.progress,
+            },
+        ) {
+            return output;
+        }
+    }
+    let render = || {
+        let mut planes = read_working_frames(ctx, &[&from, &to], w, h)
+            .map_err(|e| e.to_string())?
+            .into_iter();
+        plugin.render_pair(edge::Pair {
+            effect: &pair.effect,
+            local: pair.local,
+            frame: pair.frame,
+            progress: pair.progress,
+            size: pair.size,
+            from: planes.next().ok_or("missing first input")?,
+            to: planes.next().ok_or("missing second input")?,
+        })
+    };
+    finish(ctx, &from, pair.effect.id, pair.size, render())
+}
+
+fn finish(
+    ctx: &GpuContext,
+    source: &Tex,
+    instance: Uuid,
+    (w, h): (u32, u32),
+    result: Result<Vec<half::f16>, String>,
+) -> Tex {
+    match result {
+        Ok(pixels) if pixels.len() == (w as usize) * (h as usize) * 4 => {
+            note(instance, None);
+            return upload_linear_f16(ctx, pixels.reinterpret_cast(), w, h);
+        }
+        Ok(_) => note(instance, Some("unexpected plugin output size".to_owned())),
+        Err(why) if why == lumit_core::fx::registry::STOPPED => crate::cancel::cut_short(),
+        Err(why) => note(instance, Some(why)),
+    }
+    source.clone()
+}
+
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+fn shared(
+    ctx: &GpuContext,
+    def: &dyn EffectDef,
+    source: &Tex,
+    target: Option<&Tex>,
+    neighbours: &[(i32, Tex)],
+    size: (u32, u32),
+    instance: Uuid,
+    job: lumit_core::fx::registry::working::Operation<'_>,
+) -> Option<Tex> {
+    let pass = def.device_pass()?;
+    let mut inputs = vec![source];
+    inputs.extend(target);
+    let mut offsets = Vec::with_capacity(neighbours.len());
+    for (offset, tex) in neighbours {
+        offsets.push(*offset);
+        inputs.push(tex);
+    }
+    let result = lumit_gpu::fx::common::shared::exchange(
+        ctx,
+        &inputs,
+        size,
+        |handle, allocation, stride, uuid| {
+            pass.render_shared(
+                job,
+                &lumit_core::fx::registry::working::Shared {
+                    handle,
+                    allocation,
+                    stride,
+                    size,
+                    uuid,
+                    offsets,
+                },
+            )
+        },
+    );
+    match result {
+        Ok(None) => return None,
+        Ok(Some(output)) => {
+            note(instance, None);
+            return Some(output);
+        }
+        Err(why) if why == lumit_core::fx::registry::STOPPED => crate::cancel::cut_short(),
+        Err(why) => note(instance, Some(why)),
+    }
+    Some(source.clone())
 }

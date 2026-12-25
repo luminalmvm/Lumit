@@ -35,7 +35,7 @@ pub(crate) fn no_console(command: &mut Command) {
 }
 
 pub(crate) struct Link {
-    pub(crate) child: Child,
+    pub(crate) child: BrokerProcess,
     pub(crate) sender: SendHalf,
     pub(crate) incoming: Receiver<Incoming>,
 }
@@ -96,7 +96,7 @@ pub(crate) fn allow_foreground(_broker: Option<u32>) {}
 ///
 /// It holds no lock and takes none, which is what lets the host wait on a
 /// deadline rather than on the plugin (docs/14 §1).
-pub(crate) fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
+pub(crate) fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>) {
     let Ok(stream) = pipe::accept(&listener) else {
         let _ = tx.send(Incoming::Gone);
         return;
@@ -133,4 +133,66 @@ mod describe_deadline_tests {
         assert!(quirks.control_timeout < DESCRIBE_TIMEOUT);
         assert_eq!(describe_deadline(&quirks), DESCRIBE_TIMEOUT);
     }
+}
+
+pub(crate) struct BrokerProcess {
+    pub(crate) process: Child,
+    #[cfg(windows)]
+    _job: std::os::windows::io::OwnedHandle,
+}
+
+impl BrokerProcess {
+    pub(crate) fn launch(command: &mut Command) -> Result<Self, BrokerError> {
+        #[cfg(windows)]
+        let job = job_for_bundle().map_err(BrokerError::Spawn)?;
+        let child = Self {
+            process: command.spawn().map_err(BrokerError::Spawn)?,
+            #[cfg(windows)]
+            _job: job,
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+            if unsafe {
+                AssignProcessToJobObject(child._job.as_raw_handle(), child.process.as_raw_handle())
+            } == 0
+            {
+                return Err(BrokerError::Spawn(std::io::Error::last_os_error()));
+            }
+        }
+        Ok(child)
+    }
+}
+
+impl Drop for BrokerProcess {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[cfg(windows)]
+fn job_for_bundle() -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::*;
+    let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if handle.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let job = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if unsafe {
+        SetInformationJobObject(
+            handle,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(job)
 }

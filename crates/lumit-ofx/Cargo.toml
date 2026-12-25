@@ -23,6 +23,7 @@ lumit-peer = { path = "../lumit-peer" }
 # Lumit's working frames are half floats; the boundary widens them to fp32,
 # which is the only depth this host advertises (docs/12 §2.1).
 half = "2"
+bytemuck = "1"
 # The multi-thread suite's mutexes are these, and so is the render
 # serialisation an unsafe plugin needs.
 parking_lot = "0.12"
@@ -55,6 +56,9 @@ memmap2 = "0.9"
 # A plugin's Metal render on macOS (`gpu::metal`), pinned with lumit-gpu's.
 [target.'cfg(target_os = "macos")'.dependencies]
 metal = "0.31"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [build-dependencies]
 # The four parameter-suite entry points that are C-variadic in the header are
