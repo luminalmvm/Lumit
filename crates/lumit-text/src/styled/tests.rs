@@ -576,11 +576,10 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 fn a_still_letter_that_draws_past_its_room_is_not_cut_off() {
     let paragraph = ParagraphStyle::default();
     let style = TextStyle {
-        stroke_on: true,
-        stroke_width: 80.0,
+        tracking: -1000.0,
         ..kerned()
     };
-    let b = block("<", &style, &paragraph);
+    let b = block("WI", &style, &paragraph);
     let drawn = |grow| ink(&rasterise_zoomed(&b, &[], 1.0, None, grow));
     let reach = crate::animated::overhang(&b, &[]);
     assert!(drawn([0; 4]) < drawn([400; 4]), "it needs the room");

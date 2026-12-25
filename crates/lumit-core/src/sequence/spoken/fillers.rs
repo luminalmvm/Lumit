@@ -47,7 +47,7 @@ pub(super) fn base(language: &str) -> String {
 /// The sounds a speaker of `language` fills with, folded.
 pub(super) fn hesitations(language: &str) -> &'static [&'static str] {
     match language {
-        "en" => &[
+        "" | "en" => &[
             "um", "uh", "uhm", "umm", "uhh", "er", "erm", "ah", "eh", "hmm", "hm", "mm", "mhm",
         ],
         "de" => &["äh", "ähm", "öh", "hm", "hmm", "ähh"],
