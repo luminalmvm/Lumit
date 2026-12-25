@@ -135,6 +135,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// Where the dragged pin is now, in layer pixels — what the overlay draws
   /// while the pointer is down. The document still holds where it was.
   Offset? _dragTo;
+  Offset _grip = Offset.zero;
 
   double? _dragRotation;
   double? _dragScale;
@@ -482,9 +483,12 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final from = _downAt ?? details.localPosition;
     final pin = _pinNear(box, from);
     if (pin == null) return;
+    final at = puppetPinAt(
+        pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
     setState(() {
       _dragging = pin.id;
       _held = pin;
+      _grip = box.map.toScreen(at.dx, at.dy) - from;
     });
   }
 
@@ -536,7 +540,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
           turn - 360 * (turn / 360).roundToDouble());
       return;
     }
-    setState(() => _dragTo = box.map.layerOf(details.localPosition));
+    setState(() => _dragTo = box.map.layerOf(details.localPosition + _grip));
   }
 
   void _onPanEnd() {

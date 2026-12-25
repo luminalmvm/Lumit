@@ -1039,6 +1039,62 @@ fn attributes_left_behind_keep_their_clock_their_styles_and_the_whole_picture() 
     assert_eq!(inner.layers[0].start_offset, CompTime(rat(1, 1)));
 }
 
+#[test]
+fn a_shape_left_its_attributes_fits_in_the_new_composition_at_its_biggest() {
+    use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let strip = |w: f64| BezierPath {
+        vertices: [(0.0, 0.0), (w, 0.0), (w, 40.0), (0.0, 40.0)]
+            .map(|pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .to_vec(),
+        closed: true,
+    };
+    let grown = |n, w| PathKeyframe {
+        time: rat(n, 1),
+        path: strip(w),
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut item = lumit_core::shape::ShapeItem::filled(
+        "Strip",
+        strip(100.0),
+        lumit_core::model::LinearColour::BLACK,
+    );
+    item.path_keys = vec![grown(0, 100.0), grown(2, 5000.0)];
+    let mut a = spanned("a", 0, 4);
+    a.kind = LayerKind::Shape {
+        contents: vec![lumit_core::shape::modifier::ShapeEntry::Item(item)],
+    };
+    doc.comp_mut(c).unwrap().layers = vec![a.clone()];
+    let own = (comp(&doc, c).width, comp(&doc, c).height);
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[a.id],
+            name: "Packed".into(),
+            leave_attributes: true,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+    let LayerKind::Precomp { comp: inner } = comp(&doc, c).layers[0].kind else {
+        panic!("a Precomp layer");
+    };
+    let inner = comp(&doc, inner);
+    assert_eq!((inner.width, inner.height), (5000, own.1));
+}
+
 fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
     let c = add_comp(doc, CompSettings::default());
     doc.comp_mut(c).unwrap().layers = vec![named("a"), named("b"), named("c")];
