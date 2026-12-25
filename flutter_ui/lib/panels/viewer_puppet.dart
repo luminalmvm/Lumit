@@ -46,7 +46,7 @@ import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import 'graph_maths.dart' show evaluateScalar;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show puppetPinCopy;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -154,18 +154,26 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     HardwareKeyboard.instance.addHandler(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
     widget.uiState.tools.addListener(_onToolsChanged);
+    widget.uiState.playing.addListener(_syncPreview);
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
   @override
   void didUpdateWidget(ViewerPuppetLayer old) {
     super.didUpdateWidget(old);
+    if (old.uiState != widget.uiState) {
+      old.uiState.tools.removeListener(_onToolsChanged);
+      old.uiState.playing.removeListener(_syncPreview);
+      widget.uiState.tools.addListener(_onToolsChanged);
+      widget.uiState.playing.addListener(_syncPreview);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
   @override
   void dispose() {
     widget.uiState.tools.removeListener(_onToolsChanged);
+    widget.uiState.playing.removeListener(_syncPreview);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
@@ -190,11 +198,11 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _syncPreview() {
     if (!mounted) return;
     final tools = widget.uiState.tools;
-    final box = widget.active ? _target : null;
+    final box = widget.active && !widget.uiState.playing.value ? _target : null;
     final next = box == null
         ? (layer: null, density: 0.0, expansion: 0.0)
         : (
-            layer: box.id,
+            layer: box.clipId ?? box.id,
             density: tools.puppetDensity,
             expansion: tools.puppetExpansion,
           );
@@ -204,7 +212,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       if (box == null) {
         disarmPuppetPreview();
       } else {
-        box.layer.armPuppetPreview(
+        box.toolOwner.armPuppetPreview(
           density: tools.puppetDensity,
           expansion: tools.puppetExpansion,
         );
@@ -258,7 +266,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   bool _edit(LayerBox box, void Function(LayerReference) write) {
     final target = _target;
-    if (target?.layer != box.layer || target?.placement?.target != box.placement?.target) {
+    if (target?.toolOwner != box.toolOwner || target?.placement?.target != box.placement?.target) {
       return false;
     }
     final changed = box.edit(widget.uiState, write);
@@ -360,6 +368,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                   child: ListenableBuilder(
                     listenable: Listenable.merge([
                       widget.uiState.frameArrived, widget.uiState.playheadFrame,
+                      widget.uiState.playing,
                     ]),
                     builder: (context, _) {
                       // Held against the layer, the frame the engine last
@@ -367,7 +376,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                       // things that can move the mesh — so this costs a
                       // comparison on a hover and a call on none of them.
                       _ghosts.refresh(
-                        layer: box?.layer,
+                        layer: widget.uiState.playing.value && box?.puppet == null
+                            ? null
+                            : box?.toolOwner,
                         generation: widget.uiState.frameArrived.value,
                         revision: widget.uiState.model.heldRevision,
                       );
@@ -425,7 +436,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
       if (box.placement == null) {
-        switch (box.layer.addPuppetPinAt(
+        switch (box.toolOwner.addPuppetPinAt(
           frame: widget.uiState.playheadFrame.value,
           kind: kind,
           name: '${puppetKindLabel(kind)} $number',
@@ -441,7 +452,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         }
         return;
       }
-      final puppet = box.layer.puppetWithPinAt(
+      final puppet = box.toolOwner.puppetWithPinAt(
         frame: box.frameIn(widget.uiState.playheadFrame.value),
         kind: kind,
         name: '${puppetKindLabel(kind)} $number',
@@ -584,11 +595,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (was == null) return;
     final frame = box.frameIn(widget.uiState.playheadFrame.value);
     final comp = box.compositionIn(widget.comp);
-    // Through `scalarWithValueAt`, so a pin with its stopwatch on lands a
-    // keyframe exactly where a mask's opacity would, and a still one just takes
-    // the new number (docs/07 §4.3).
     BridgeScalar at(BridgeScalar s, double v) =>
-        scalarWithValueAt(s, v, comp, frame);
+        viewerValue(widget.uiState, box.animationOwner, s, v, comp, frame);
     final next = puppetPinCopy(
       was,
       x: to == null ? null : at(was.x, to.dx),

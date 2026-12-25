@@ -35,7 +35,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_layer_map.dart';
@@ -65,7 +65,9 @@ Offset snapAnchor(Offset candidate, LayerBox box) {
   final onScreen = box.map.toScreen(candidate.dx, candidate.dy);
   Offset? best;
   var bestDistance = anchorSnapDistance;
-  for (final point in anchorKeyPoints(box.bounds)) {
+  final rect = box.frameRect;
+  for (final offset in anchorKeyPoints(rect.size)) {
+    final point = rect.topLeft + offset;
     final d = (box.map.toScreen(point.dx, point.dy) - onScreen).distance;
     if (d <= bestDistance) {
       bestDistance = d;
@@ -152,12 +154,12 @@ bool panBehindHitsKeys(LayerBox box) {
 /// The one op a pan-behind writes: the anchor and Position, with Position z
 /// on a 3D layer that is turned in depth. A keyed value takes a key at
 /// [frame].
-BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
+BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
   var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
-      scalarWithValueAt(was, v, comp, frame);
+      viewerValue(ui, box.animationOwner, was, v, comp, frame);
   final props = [
     BridgeTransformProp.anchorX,
     BridgeTransformProp.anchorY,
@@ -172,7 +174,7 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
   ];
-  box.layer.setTransforms(clip: box.clipId, props: props, values: values);
+  box.writeTransform(box.layer, props: props, values: values);
   for (var i = 0; i < props.length; i++) {
     tf = writeScalar(tf, props[i], values[i]);
   }
@@ -332,7 +334,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       final comp = box.compositionIn(widget.comp);
       final frame = box.frameIn(widget.uiState.playheadFrame.value);
       box.edit(widget.uiState, (layer) =>
-          setPannedBehind(box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
+          setPannedBehind(widget.uiState, box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       widget.onChanged();
     } catch (_) {
     }

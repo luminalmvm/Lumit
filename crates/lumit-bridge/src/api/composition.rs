@@ -10,7 +10,7 @@ use crate::api::{
     effect::BridgeEffectInstance,
     footage::FootageReference,
     layer::LayerReference,
-    state::{BridgeRenderedFrame, LumitBridgeState, PROJECTS},
+    state::{BridgeRenderedFrame, LumitBridgeState},
     worker_thread::{
         preview::RenderCompRequestWithPreview,
         RenderCompRequest, RenderScopeRequest, SamplePixelsRequest, WorkerRequest,
@@ -403,6 +403,14 @@ pub struct CompositionReference {
     pub id: Uuid,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum BridgeShuttleAudio {
+    #[default]
+    Speech,
+    Spectral,
+    VariSpeed,
+}
+
 /// How playback should behave when the machine cannot render at the
 /// composition's own rate — the choice the Viewer offers, and shows.
 ///
@@ -485,11 +493,7 @@ impl CompositionReference {
 
     #[frb(ignore)]
     pub(crate) fn project(&self) -> Result<Arc<std::sync::RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects.get(&self.project);
-
-        let p = project.ok_or(BridgeError::InvalidProject)?;
-        Ok(p.clone())
+        crate::api::state::lookup::project(self.project)
     }
 
     /// The comp's pixel dimensions. The Viewer needs these to work out what
@@ -663,7 +667,11 @@ impl CompositionReference {
     /// its own timing — the comp shows more (or fewer) frames per second and
     /// nothing plays faster.
     #[frb(sync)]
-    pub fn set_settings(&self, settings: BridgeCompSettings) -> Result<(), BridgeError> {
+    pub fn set_settings(
+        &self,
+        settings: BridgeCompSettings,
+        scale_contents: Option<bool>,
+    ) -> Result<(), BridgeError> {
         let settings = settings.to_engine().ok_or(BridgeError::InvalidFrameRate)?;
         let project = self.project()?;
         let store = project
@@ -673,7 +681,11 @@ impl CompositionReference {
             .clone();
         let doc = store.snapshot();
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let ops = lumit_core::edits::comp_settings_ops(comp, settings);
+        let ops = lumit_core::edits::comp_settings_with_resize(
+            comp,
+            settings,
+            scale_contents.unwrap_or(false),
+        );
         if !store
             .commit_if_current(&doc, lumit_core::ops::Op::Batch { ops })
             .map_err(BridgeError::OpError)?

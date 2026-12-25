@@ -17,6 +17,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 import 'timeline_update.dart';
+import 'clip_key_times.dart';
 import 'timecode.dart' show timecodeOfRateSigned;
 import 'timeline_media.dart';
 import 'comp_time.dart' show rememberRuler;
@@ -374,6 +375,13 @@ class CompModel extends ChangeNotifier {
       _workArea = update.workArea;
       _isTemplate = update.isTemplate;
       _revision = update.revision;
+      for (final entry in update.model.layers) {
+        for (final clip in (entry.cutInfo ?? entry.info).clips) {
+          if (clip.sourceMap?.pendingKeys != null) {
+            scheduleMicrotask(() => _projectStripKeys(comp, clip));
+          }
+        }
+      }
       media.readRates(update);
       media.read(comp, next.layers, notifyListeners,
           sourcesChanged: sourcesChanged);
@@ -391,6 +399,16 @@ class CompModel extends ChangeNotifier {
     }
   }
 
+
+  int stripRevision = 0;
+
+  Future<void> _projectStripKeys(CompositionReference comp, BridgeClip clip) async {
+    bool live() => _comp == comp && identical(placement(clip.id.toString())?.clip, clip);
+    if (await clip.resolveStripKeys(live) && live()) {
+      stripRevision++;
+      notifyListeners();
+    }
+  }
 
   int stackStamp = 0;
 

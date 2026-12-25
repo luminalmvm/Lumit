@@ -725,6 +725,14 @@ pub fn new_comp_ops(
 /// with it. Without this every layer stays where it was against the top-left
 /// corner and a narrower comp shows them pushed to one side.
 pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSettings) -> Vec<Op> {
+    comp_settings_with_resize(comp, settings, false)
+}
+
+pub fn comp_settings_with_resize(
+    comp: &lumit_core::model::Composition,
+    settings: CompSettings,
+    scale_contents: bool,
+) -> Vec<Op> {
     let motion_blur = lumit_core::model::MotionBlur {
         // The dialog does not ask whether the master switch is on, or what
         // the shutter's phase is; both are left exactly as they stand.
@@ -740,20 +748,24 @@ pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSe
     let mut ops = vec![Op::SetCompSettings {
         comp: comp.id,
         name: settings.name,
-        width: comp.width,
-        height: comp.height,
+        width: if scale_contents { width } else { comp.width },
+        height: if scale_contents { height } else { comp.height },
         frame_rate: settings.frame_rate,
         duration: settings.duration,
         background: LinearColour(settings.background),
     }];
     if (width, height) != (comp.width, comp.height) {
-        ops.push(Op::CropCompToRegion {
-            comp: comp.id,
-            x: (f64::from(comp.width) - f64::from(width)) / 2.0,
-            y: (f64::from(comp.height) - f64::from(height)) / 2.0,
-            width,
-            height,
-        });
+        if scale_contents {
+            comp_settings::FrameChange::fit(comp, width, height).apply(comp, &mut ops);
+        } else {
+            ops.push(Op::CropCompToRegion {
+                comp: comp.id,
+                x: (f64::from(comp.width) - f64::from(width)) / 2.0,
+                y: (f64::from(comp.height) - f64::from(height)) / 2.0,
+                width,
+                height,
+            });
+        }
     }
     if motion_blur != comp.motion_blur {
         ops.push(Op::SetCompMotionBlur {
@@ -819,7 +831,7 @@ pub fn transform_ops_with_keys(
     use lumit_core::expression::script::SLOT_KEY;
 
     let next = layer.prop(prop).map(|held| {
-        let was_expression = matches!(held.animation, lumit_core::anim::Animation::Expression(_));
+        let was_expression = matches!(held.animation.base(), lumit_core::anim::Animation::Expression(_));
         let mut next = held.clone();
         next.set_animation(animation.clone());
         if let Some(language) = language {
@@ -872,7 +884,7 @@ pub fn transform_ops_with_keys(
     ops
 }
 
-mod comp_settings;
+pub(crate) mod comp_settings;
 mod link_copies;
 
 #[cfg(test)]

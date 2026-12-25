@@ -15,9 +15,13 @@ Crop is a [Utility](/effects/#utility) effect.
 
 ## What it does
 
-Takes the picture away past four edges, each set from its own side of the frame. The crop
-half of Vegas's Pan/Crop. A clip's **Pan/Crop** button in the [NLE timeline](/use/cutting/)
-puts a Crop and a [Transform](/effects/utility/transform/) on the clip.
+Open **Crop** inside **Transform** to cut away the four edges before placing the
+picture. You can also add a separate Crop effect anywhere in the effect stack.
+
+With Select active, open the Crop section or select the Crop effect. In the
+Viewer, drag a square handle to move an edge or a corner. Drag the round handle
+inward to increase the radius. Scaling and rotating the picture carries the
+crop with it.
 
 ## Parameters
 
@@ -30,6 +34,11 @@ puts a Crop and a [Transform](/effects/utility/transform/) on the clip.
 | **Right** | Slider | 0 to 100 | 0 | Per cent |
 | **Bottom** | Slider | 0 to 100 | 0 | Per cent |
 | **Feather** | Slider | 0 to 500; higher | 0 | Pixels at composition size |
+| **Radius** | Slider | 0 to 500; higher | 0 | Pixels at composition size |
+| **Top left** | Checkbox | On or off | On | - |
+| **Top right** | Checkbox | On or off | On | - |
+| **Bottom left** | Checkbox | On or off | On | - |
+| **Bottom right** | Checkbox | On or off | On | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -38,6 +47,7 @@ puts a Crop and a [Transform](/effects/utility/transform/) on the clip.
 
 In the Effect Controls panel:
 
+- **Round corners** groups **Radius**, **Top left**, **Top right**, **Bottom left**, **Bottom right**.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -46,7 +56,9 @@ In the Effect Controls panel:
 
 - **Left**, **Top**, **Right** and **Bottom**: how much of the frame goes from that side, in
   per cent.
-- **Feather**: how soft the edges are.
+- **Feather** softens the edges.
+- Under **Round corners**, set **Radius** in pixels and choose which corners
+  to round. The radius fits within half the shorter remaining side.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

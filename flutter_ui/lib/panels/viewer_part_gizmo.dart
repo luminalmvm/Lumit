@@ -20,7 +20,7 @@ import '../state/comp_time.dart';
 import '../state/tools.dart';
 import '../state/ui_state.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'model_fold_rows.dart' show modelRowsById;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_gizmo_3d.dart';
@@ -265,7 +265,7 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
       final scalar = _scalar(id);
       if (scalar == null || v == start) continue;
       values[id] = BridgeEffectValue.float(
-          scalarWithValueAt(scalar, v, widget.comp, frame));
+          viewerValue(widget.uiState, box.animationOwner, scalar, v, widget.comp, frame));
     }
     final part = UuidValue.fromString(picked.part);
     if (!live) {

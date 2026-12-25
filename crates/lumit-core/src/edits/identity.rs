@@ -259,6 +259,7 @@ pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {
         && clip.graph.is_none()
         && clip.inputs.is_none()
         && clip.transition.is_none()
+        && clip.edges.iter().all(Option::is_none)
         && clip.grade_versions.is_none()
         && !matches!(clip.source, crate::sequence::ClipSource::Comp(_))
     {

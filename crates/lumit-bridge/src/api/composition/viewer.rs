@@ -33,9 +33,9 @@ impl CompositionReference {
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
             let local = time.0.checked_sub(layer.start_offset.0).unwrap_or(time.0);
-            let mut push = |id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
+            let mut push = |owner: Uuid, id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
                 out.push(BridgeAnimatedMaskPath {
-                    layer: layer.id,
+                    layer: owner,
                     mask: id,
                     vertices: path
                         .vertices
@@ -54,7 +54,25 @@ impl CompositionReference {
             };
             for mask in &layer.masks {
                 if !mask.path_keys.is_empty() {
-                    push(mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
+                    push(layer.id, mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
+                }
+            }
+            if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+                use lumit_core::sequence::{shown_at, Shown};
+                let mut visit = |clip: &lumit_core::sequence::Clip| {
+                    let at = local.checked_sub(clip.place_start).map_err(|_| BridgeError::InvalidTime)?;
+                    for mask in clip.masks.iter().filter(|m| !m.path_keys.is_empty()) {
+                        push(clip.id, mask.id, &mask.path_at(at.to_f64()), (0.0, 0.0));
+                    }
+                    Ok::<_, BridgeError>(())
+                };
+                match shown_at(clips, local.to_f64()) {
+                    Shown::One { clip, .. } => visit(clip)?,
+                    Shown::Two { outgoing, incoming, .. } => {
+                        visit(outgoing)?;
+                        visit(incoming)?;
+                    }
+                    Shown::Nothing => {}
                 }
             }
             if let lumit_core::model::LayerKind::Shape { contents } = &layer.kind {
@@ -64,7 +82,7 @@ impl CompositionReference {
                         let shift = *shift.get_or_insert_with(|| {
                             lumit_core::model::art_shift(layer, local.to_f64())
                         });
-                        push(item.id, &item.path_at(local.to_f64()), shift);
+                        push(layer.id, item.id, &item.path_at(local.to_f64()), shift);
                     }
                 }
             }
@@ -171,8 +189,7 @@ impl CompositionReference {
     /// so a ping-pong turns at the end minus one.
     ///
     /// `speed` is how many times the comp's rate the leg runs at, 1 for
-    /// ordinary playback and 2, 4 or 8 for the J and L shuttle. A faster leg
-    /// keeps time by skipping frames, either way, heard through the jog.
+    /// ordinary playback.
     ///
     /// `slow` is how many times slower than the comp's rate the leg plays,
     /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
@@ -191,15 +208,12 @@ impl CompositionReference {
         view: u32,
         reverse: bool,
         speed: u32,
+        shuttle_audio: Option<BridgeShuttleAudio>,
         slow: u32,
         until: Option<u64>,
     ) -> Result<(), BridgeError> {
-        // The mix plays forwards at the comp's rate only. A reversed or fast
-        // leg is heard through the jog instead, its pitch following, and the
-        // wall clock is master (the worker's `shuttle`).
+        let shuttle_audio = shuttle_audio.unwrap_or_default();
         let audio = if reverse || speed != 1 {
-            // The forward leg's mix is still running: stop it, and give the
-            // worker no mix to start.
             crate::api::audio::audio_pause();
             None
         } else {
@@ -232,6 +246,7 @@ impl CompositionReference {
                 scale,
                 reverse,
                 speed,
+                shuttle_audio,
                 slow,
                 until,
                 audio,

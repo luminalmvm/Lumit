@@ -138,14 +138,14 @@ Future<bool> showCompSettingsFrb({
   final wasDisplay = comp.blendsInDisplay();
   BridgeRational? start;
   void write(
-      BridgeCompSettings settings, bool? likeAfterEffects, bool? display) {
+      BridgeCompSettings settings, bool? likeAfterEffects, bool? display, bool scaleContents) {
     if (likeAfterEffects != was) {
       comp.setLightingLikeAfterEffects(on_: likeAfterEffects ?? false);
     }
     if (display != wasDisplay) {
       comp.setBlendsInDisplay(on_: display ?? false);
     }
-    comp.setSettings(settings: settings);
+    comp.setSettings(settings: settings, scaleContents: scaleContents);
   }
 
   final automaticDuration = comp.durationInfo().$1;
@@ -163,7 +163,7 @@ Future<bool> showCompSettingsFrb({
       project: project,
       automatic: automaticDuration,
       onLive: write,
-      onConfirm: (settings, likeAfterEffects, display, _, automatic) {
+      onConfirm: (settings, likeAfterEffects, display, _, automatic, scaleContents) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
         // the playhead is read *before* the rate is written and the nearest
@@ -182,7 +182,7 @@ Future<bool> showCompSettingsFrb({
           if (automaticDuration != automatic) {
             comp.setAutomaticDuration(automatic: automatic);
           }
-          write(settings, likeAfterEffects, display);
+          write(settings, likeAfterEffects, display, scaleContents);
           if (start case final s?) comp.setStartTimecode(start: s);
         });
         if (at != null) {
@@ -321,7 +321,7 @@ Future<CompositionReference?> showNewCompositionFrb({
       onStart: (s) => start = s,
       lightsLikeAfterEffects: nodeGraph ? null : false,
       blendsInDisplay: nodeGraph ? null : false,
-      onConfirm: (settings, likeAfterEffects, display, withTracks, automatic) {
+      onConfirm: (settings, likeAfterEffects, display, withTracks, automatic, _) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
           comp = withTracks
@@ -407,7 +407,7 @@ class _CompSettingsBody extends StatefulWidget {
   final BridgeCompSettings initial;
   final bool? startInCut;
   final bool? automatic;
-  final void Function(BridgeCompSettings, bool?, bool?, bool, bool) onConfirm;
+  final void Function(BridgeCompSettings, bool?, bool?, bool, bool, bool) onConfirm;
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
@@ -422,7 +422,7 @@ class _CompSettingsBody extends StatefulWidget {
   final bool? blendsInDisplay;
 
   final ProjectReference? project;
-  final void Function(BridgeCompSettings, bool?, bool?)? onLive;
+  final void Function(BridgeCompSettings, bool?, bool?, bool)? onLive;
 
   const _CompSettingsBody({
     required this.title,
@@ -449,6 +449,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late final TextEditingController _fps;
   late final TextEditingController _duration;
   late final TextEditingController _start;
+  bool _scaleContents = true;
   late int _width;
   late int _height;
   late List<double> _background;
@@ -499,7 +500,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     if (live == null) return;
     final settings = _settings();
     _staged.tick(
-        widget.project, () => live(settings, _likeAfterEffects, _display));
+        widget.project, () => live(settings, _likeAfterEffects, _display, _scaleContents));
   }
 
   @override
@@ -578,7 +579,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               widget.initialStart ??
               const BridgeRational(num: 0, den: 1));
     }
-    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false, _automatic);
+    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false, _automatic, _scaleContents);
   }
 
   void _setSize({int? width, int? height}) {
@@ -646,6 +647,16 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         ),
         dialogSection(t, l10n.compGroupFrame, [
           _row(t, l10n.size, _sizeRow(t)),
+          if (widget.onLive != null &&
+              (_width != widget.initial.width || _height != widget.initial.height))
+            _row(t, '', Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: HouseCheckbox(
+                value: _scaleContents,
+                label: l10n.compScaleContents,
+                onChanged: (v) => setState(() => _scaleContents = v),
+              ),
+            )),
           _row(t, l10n.frameRate, _rateRow(t)),
           if (widget.initialStart != null)
             _row(t, l10n.compStartTimecode, _startRow(t)),

@@ -194,6 +194,7 @@ pub fn reset_level(
 ) -> Result<Option<Op>, OpError> {
     let old = if pan { &row.pan } else { &row.volume_db };
     let animation = match &old.animation {
+        Animation::Layered(_) => old.animation.with_base(Animation::Static(0.0)),
         Animation::Static(v) if *v == 0.0 => return Ok(None),
         Animation::Static(_) => Animation::Static(0.0),
         Animation::Keyframed(keys) => {

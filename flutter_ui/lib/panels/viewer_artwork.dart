@@ -7,8 +7,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import '../state/animated_mask_paths.dart';
 import 'artwork_edit_target.dart';
 import 'artwork_target.dart';
-import 'clip_curve_clock.dart' show addCurveTime;
-import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
+import '../src/rust/api/layer/clip_transform.dart';
+import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_layer_map.dart';
 
@@ -16,7 +16,6 @@ typedef ViewerArtworkBox = ({ViewerArtwork scope, LayerBox box});
 
 class ViewerArtwork {
   final ArtworkEditTarget editTarget;
-  final BridgeEffectInstanceInfo? clipTransform;
   final ViewerLayerMap? Function() shownPlacement;
   final double fps;
   final BridgeCompSize sourceSize;
@@ -25,7 +24,6 @@ class ViewerArtwork {
 
   const ViewerArtwork({
     required this.editTarget,
-    required this.clipTransform,
     required this.shownPlacement,
     required this.fps,
     required this.sourceSize,
@@ -58,7 +56,7 @@ class ViewerArtwork {
       return null;
     }
     final clipMap = shownPlacement();
-    if (clipTransform != null && clipMap == null) return null;
+    if (clip.placementTransform != null && clipMap == null) return null;
     final map = content.map;
     Offset toComp(double x, double y) {
       final parent = map.parent;
@@ -94,52 +92,30 @@ class ViewerArtwork {
   }
 }
 
-ViewerLayerMap? clipPlacementMap(
-    BridgeEffectInstanceInfo effect, double Function() time) {
-  if (effect.name != 'transform') return null;
-  final values = {
-    for (final p in effect.values)
-      if (p.value
-          case BridgeEffectValue_Float(:final field0)
-              when field0 is! BridgeScalar_Expression)
-        p.id: field0 is BridgeScalar_Static
-            ? field0.field0
-            : evaluateScalar(field0, time()),
-  };
-  if (effect.values.any(
-      (p) => (p.id == 'skew' || p.id == 'mix') && !values.containsKey(p.id))) {
-    return null;
-  }
-  const names = [
-    'anchor_x',
-    'anchor_y',
-    'position_x',
-    'position_y',
-    'scale_x',
-    'scale_y',
-    'rotation'
-  ];
-  if (!names.every(values.containsKey) ||
-      (values['skew'] ?? 0) != 0 ||
-      (values['mix'] ?? 100) != 100) {
-    return null;
-  }
-  return ViewerLayerMap.of(
-      positionX: values['position_x']!,
-      positionY: values['position_y']!,
-      anchorX: values['anchor_x']!,
-      anchorY: values['anchor_y']!,
-      scaleXPercent: values['scale_x']!,
-      scaleYPercent: values['scale_y']!,
-      rotationDegrees: values['rotation']!,
-      origin: Offset.zero,
-      viewScale: 1);
+ViewerLayerMap clipPlacementMap(BridgePlacementTransform picture, BridgeTransform transform,
+    BridgeRational time, {ViewerLayerMap? row}) {
+  return placedTransformMap(transform, time, row: row, sizing: picture.factors);
 }
 
-BridgeEffectInstanceInfo? _transformOf(BridgeClip clip) {
-  final id = clip.transformEffect;
-  if (id == null) return null;
-  return clip.effects.where((fx) => fx.enabled && fx.id == id).firstOrNull;
+ViewerLayerMap placedTransformMap(BridgeTransform transform, BridgeRational time,
+    {ViewerLayerMap? row, (double, double) sizing = (1, 1)}) {
+  double at(BridgeScalar value) => value is BridgeScalar_Static
+      ? value.field0 : sampledScalar(value, time);
+  ParentPlacement? parent;
+  if (row != null) {
+    Offset project(double x, double y) => (row.toScreen(x,y) - row.origin) / row.viewScale;
+    final o = project(0,0);
+    final x = project(1,0) - o;
+    final y = project(0,1) - o;
+    parent = (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: o.dx, f: o.dy);
+  }
+  return ViewerLayerMap.of(
+      positionX: at(transform.positionX), positionY: at(transform.positionY),
+      anchorX: at(transform.anchorX), anchorY: at(transform.anchorY),
+      scaleXPercent: at(transform.scaleX) * sizing.$1,
+      scaleYPercent: at(transform.scaleY) * sizing.$2,
+      rotationDegrees: at(transform.rotation),
+      origin: row?.origin ?? Offset.zero, viewScale: row?.viewScale ?? 1, parent: parent);
 }
 
 class ViewerArtworkReader extends StatefulWidget {
@@ -168,8 +144,22 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
   final _animatedMaskPaths = AnimatedMaskPaths();
   (ViewerClipTarget?, int?, CompositionReference)? _readKey;
 
+  ViewerClipTarget? _subject(LumitUiState ui) {
+    final clip = selectedViewerClip(ui);
+    if (clip != null) return clip;
+    final id = ui.selectedLayerIds.singleOrNull;
+    if (id == null) return null;
+    final captions = ui.captionTracks.track(id.toString());
+    final at = captions?.at(ui.playheadFrame.value.toDouble());
+    final active = at == null ? null : captions?.cues[at].clip;
+    final row = ui.selectedLayer.value;
+    return active == null || row == null || row.internallayerId != id
+        ? null
+        : (layer: row, clip: active);
+  }
+
   List<Listenable> _signals(LumitUiState ui) =>
-      [ui.model, ui.workspace, ui.cutClip, ui.cutClips, ui.timelineClipIds,
+      [ui.model, ui.workspace, ui.selectedLayers, ui.captionTracks, ui.cutClip, ui.cutClips, ui.timelineClipIds,
         ui.playheadFrame];
 
   @override
@@ -217,7 +207,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
       _queued = false;
       if (!mounted) return;
       final ui = widget.ui;
-      final target = selectedViewerClip(ui);
+      final target = _subject(ui);
       final key = (target, ui.model.heldRevision, widget.comp);
       var next = _held;
       if (_readKey != key) {
@@ -238,11 +228,8 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
           if (frame >= artwork.clip.startFrame && frame < artwork.clip.endFrame) {
             shown = artwork.sourceFrame(frame);
             onScreen = true;
-            if (artwork.clipTransform case final transform?) {
-              late final seconds = rationalSeconds(addCurveTime(
-                  artwork.host.timeOfFrame(frame: frame), artwork.programmeStart,
-                  subtract: true));
-              placement = clipPlacementMap(transform, () => seconds);
+            if (artwork.clip.placementTransform case final picture?) {
+              placement = clipPlacementMap(picture, picture.transform, timeOfFrame(artwork.host, frame));
             }
           }
         } catch (_) {}
@@ -262,8 +249,6 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
   ViewerArtwork? _read(ViewerClipTarget target) {
     final placement = widget.ui.artworkTargets.read(widget.comp, widget.ui.model, target);
     if (placement == null || placement.owner.info.switches.locked) return null;
-    final clip = placement.clip;
-    final transform = _transformOf(clip);
     final info = placement.info;
     if (info.switches.threeD ||
         !info.switches.visible ||
@@ -277,14 +262,13 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
         sourceSize: BridgeCompSize(width: settings.width, height: settings.height),
         shownFrame: () => _shownFrame,
         animatedMaskPaths: _animatedMaskPaths,
-        clipTransform: transform,
         shownPlacement: () => _shownPlacement);
   }
 
   @override
   Widget build(BuildContext context) => widget.builder(
       context,
-      _held?.target == selectedViewerClip(widget.ui)
+      _held?.target == _subject(widget.ui)
           ? _held
           : null);
 }

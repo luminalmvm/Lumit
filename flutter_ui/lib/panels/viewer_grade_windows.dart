@@ -29,7 +29,7 @@ import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_grade.dart';
 import 'viewer_layer_map.dart';
@@ -292,7 +292,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       BridgeEffectInstanceInfo node, String id, double v) {
     final was = node.values.where((p) => p.id == id).firstOrNull?.value;
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, widget.comp, _ui.playheadFrame.value)
+        ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
+            widget.comp, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 

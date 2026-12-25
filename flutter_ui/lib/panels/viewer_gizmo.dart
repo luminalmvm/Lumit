@@ -25,6 +25,8 @@
 // sampled, a dot per frame, a box per key — and dragging a key's box moves
 // that key.
 
+import '../state/effect_target.dart';
+import '../shell/model_settings_dialog.dart' show modelLightNames;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
@@ -56,7 +58,6 @@ import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
 import '../shell/menu_layer_frb.dart' show transformRows;
 import '../shell/theme_name_dialog.dart' show askThemeName;
-import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_snap.dart' show snapSuspended;
 import 'transform_rows_frb.dart' show writeScalar;
@@ -72,7 +73,7 @@ import '../widgets/marquee.dart';
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
 import 'viewer_type.dart' show viewerTypeEditRequest;
 import 'graph_maths.dart' show maxInfluence, minTangentReach, rationalSeconds;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart';
 import '../state/property_changes.dart';
 import '../state/comp_time.dart' show timeOfFrame;
@@ -165,12 +166,53 @@ class LayerBox {
   final ViewerLayerMap map;
   final ViewerArtwork? placement;
   final UuidValue? clipId;
+  final (double, double) sizing;
+  final UuidValue? transformEffect;
+
+  static const channels = {
+    BridgeTransformProp.anchorX: 'anchor_x',
+    BridgeTransformProp.anchorY: 'anchor_y',
+    BridgeTransformProp.positionX: 'position_x',
+    BridgeTransformProp.positionY: 'position_y',
+    BridgeTransformProp.scaleX: 'scale_x',
+    BridgeTransformProp.scaleY: 'scale_y',
+    BridgeTransformProp.rotation: 'rotation',
+  };
+
+  void writeTransform(LayerReference writer, {
+    required List<BridgeTransformProp> props,
+    required List<BridgeScalar> values,
+  }) {
+    final effect = transformEffect;
+    if (effect == null) {
+      writer.setTransforms(clip: clipId, props: props, values: values);
+      return;
+    }
+    final EffectTarget target = (layer: writer.forGraph(null), clip: clipId);
+    final stack = target.instances();
+    final selected = stack.where((fx) => fx.id() == effect).singleOrNull;
+    if (selected == null) return;
+    for (final (i, prop) in props.indexed) {
+      final id = channels[prop];
+      if (id == null) return;
+      selected.setValue(id: id, value: BridgeEffectValue.float(values[i]));
+    }
+    target.layer.setEffects(effects: stack, lightNames: modelLightNames());
+  }
 
   bool get isClip => placement != null || clipId != null;
-  BridgeTransform get currentTransform => clipId == null ? layer.getTransform() : transform!;
+  BridgeTransform get currentTransform => clipId == null && transformEffect == null ? layer.getTransform() : transform!;
 
   /// The content's size in layer pixels (see state/layer_bounds.dart).
   final Size bounds;
+  final Rect? frameBounds;
+
+  Rect get frameRect => frameBounds ?? Offset.zero & bounds;
+
+  Offset framePoint(double x, double y) {
+    final rect = frameRect;
+    return Offset(rect.left + x * rect.width, rect.top + y * rect.height);
+  }
 
   /// Whether the layer's position is a single point rather than a curve. False
   /// means the box is drawn and nothing on it can be dragged: a keyframed
@@ -257,11 +299,14 @@ class LayerBox {
     required this.id,
     required this.map,
     required this.bounds,
+    this.frameBounds,
+    this.transformEffect,
     required this.draggable,
     required this.scalable,
     required this.rotationDegrees,
     this.placement,
     this.clipId,
+    this.sizing = (1, 1),
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
@@ -283,12 +328,24 @@ class LayerBox {
 
   String pointKey(UuidValue path, int index, {bool shape = false}) {
     final address = placement?.editTarget.address;
-    final owner = address?.placement.clip ?? id;
+    final owner = address?.placement.clip ?? clipId ?? id;
     final member = address?.members.stable(path) ?? path;
     return shape
         ? shapePointKey(owner, member, index)
         : maskPointKey(owner, member, index);
   }
+
+  LayerReference get toolOwner => clipId == null ? layer : layer.forGraph(clipId);
+  String get transformProperty {
+    if (transformEffect case final id?) return effectPath(propertyRoot, id.toString());
+    final path = clipId == null ? transformPath(id.toString()) : effectPath(propertyRoot, clipId.toString());
+    return placement?.editTarget.propertyPath(path) ?? path;
+  }
+  String get animationOwner => transformEffect != null
+      ? transformProperty
+      : placement?.editTarget.propertyRoot ?? propertyRoot;
+
+  String get propertyRoot => clipId == null ? '$id' : clipFoldPrefix(clipId!);
 
   UuidValue member(LayerReference writer, UuidValue id) =>
       placement?.editTarget.member(writer, id) ?? id;
@@ -303,7 +360,7 @@ class LayerBox {
   bool edit(LumitUiState ui, void Function(LayerReference) write) {
     final artwork = placement;
     if (artwork == null) {
-      write(layer);
+      write(toolOwner);
       return true;
     }
     if (ui.selectedComp != artwork.host || ui.cutClip.value != artwork.target) {
@@ -316,7 +373,7 @@ class LayerBox {
       void Function(LayerReference, UuidValue) write) {
     final artwork = placement;
     if (artwork == null) {
-      write(layer, id);
+      write(toolOwner, id);
       return true;
     }
     if (ui.selectedComp != artwork.host || ui.cutClip.value != artwork.target) {
@@ -342,6 +399,7 @@ class LayerBox {
   LayerBox copyWith(
           {LayerReference? layer,
           ViewerArtwork? placement,
+          Rect? frameBounds,
           ViewerLayerMap? map,
           double? rotationDegrees,
           BridgeMotionPath? motionPath}) =>
@@ -349,9 +407,12 @@ class LayerBox {
         layer: layer ?? this.layer,
         placement: placement ?? this.placement,
         clipId: clipId,
+        sizing: sizing,
         id: id,
         map: map ?? this.map,
         bounds: bounds,
+        frameBounds: frameBounds ?? this.frameBounds,
+        transformEffect: transformEffect,
         draggable: draggable,
         scalable: scalable,
         rotationDegrees: rotationDegrees ?? this.rotationDegrees,
@@ -401,11 +462,12 @@ class LayerBox {
         at + const Offset(-gizmoMarkerReach, 0),
       ];
     }
+    final r = frameRect;
     return [
-      map.toScreen(0, 0),
-      map.toScreen(bounds.width, 0),
-      map.toScreen(bounds.width, bounds.height),
-      map.toScreen(0, bounds.height),
+      map.toScreen(r.left, r.top),
+      map.toScreen(r.right, r.top),
+      map.toScreen(r.right, r.bottom),
+      map.toScreen(r.left, r.bottom),
     ];
   }
 
@@ -415,21 +477,24 @@ class LayerBox {
       ? _hull.isNotEmpty
       : marker
           ? map.inFront(map.ax, map.ay)
-          : map.inFront(0, 0) &&
-              map.inFront(bounds.width, 0) &&
-              map.inFront(bounds.width, bounds.height) &&
-              map.inFront(0, bounds.height);
+          : !frameRect.isEmpty &&
+              map.inFront(frameRect.left, frameRect.top) &&
+              map.inFront(frameRect.right, frameRect.top) &&
+              map.inFront(frameRect.right, frameRect.bottom) &&
+              map.inFront(frameRect.left, frameRect.bottom);
 
   /// The outline drawn round the layer: [corners], less any part behind the
   /// eye, which a camera cannot see and has no screen point for.
   List<Offset> get outline {
     if (cube != null || marker) return wholeInFront ? corners : const [];
+    final r = frameRect;
+    if (r.isEmpty) return const [];
     if (!map.projected) return corners;
     final quad = [
-      (0.0, 0.0),
-      (bounds.width, 0.0),
-      (bounds.width, bounds.height),
-      (0.0, bounds.height),
+      (r.left, r.top),
+      (r.right, r.top),
+      (r.right, r.bottom),
+      (r.left, r.bottom),
     ];
     // Cut on the layer itself, a hair in front of the eye.
     final kept = <(double, double)>[];
@@ -510,10 +575,9 @@ class LayerBox {
     }
     if (map.depthAt(point) == null) return false;
     final p = map.layerOf(point);
-    return p.dx >= 0 &&
-        p.dy >= 0 &&
-        p.dx <= bounds.width &&
-        p.dy <= bounds.height;
+    final r = frameRect;
+    return !r.isEmpty && p.dx >= r.left && p.dy >= r.top &&
+        p.dx <= r.right && p.dy <= r.bottom;
   }
 
   bool overlapsRect(Rect rect) {
@@ -544,7 +608,8 @@ class LayerBox {
   Offset handleAt(GizmoHandle handle) {
     if (handle == GizmoHandle.anchor) return anchorScreen;
     final (ux, uy) = handle.unit;
-    final point = map.toScreen(ux * bounds.width, uy * bounds.height);
+    final local = framePoint(ux, uy);
+    final point = map.toScreen(local.dx, local.dy);
     if (handle != GizmoHandle.rotate) return point;
     // The knob stands off the top edge along the box's own "up", so it turns
     // with the layer exactly as After Effects' does.
@@ -560,9 +625,10 @@ class LayerBox {
     final (ux, uy) = handle.unit;
     bool clear(double x, double y) =>
         (map.toScreen(x, y) - anchorScreen).distance >= gizmoHandleSize / 2;
+    final local = framePoint(ux, uy);
     return (
-      ux != 0.5 && clear(ux * bounds.width, map.ay),
-      uy != 0.5 && clear(map.ax, uy * bounds.height),
+      ux != 0.5 && clear(local.dx, map.ay),
+      uy != 0.5 && clear(map.ax, local.dy),
     );
   }
 
@@ -570,8 +636,9 @@ class LayerBox {
   /// midpoint minus the bottom edge's, normalised. Falls back to straight up
   /// for a degenerate (zero-height) box.
   Offset get _up {
-    final top = map.toScreen(bounds.width / 2, 0);
-    final bottom = map.toScreen(bounds.width / 2, bounds.height);
+    final r = frameRect;
+    final top = map.toScreen(r.center.dx, r.top);
+    final bottom = map.toScreen(r.center.dx, r.bottom);
     final d = top - bottom;
     final len = d.distance;
     return len < 1e-6 ? const Offset(0, -1) : d / len;
@@ -776,7 +843,7 @@ Set<String> pathPointsInRect(List<LayerBox> boxes, Rect rect,
 /// The mask or shape item whose **Path** row is picked, if one is — the shape
 /// the author is editing, so it is the one whose points are offered even when
 /// the layer itself was never clicked, and its layer's box steps aside.
-(UuidValue, UuidValue)? pathBeingEdited(Iterable<String> selectedProperties) {
+(UuidValue, UuidValue)? pathBeingEdited(Iterable<String> selectedProperties, {Iterable<LayerBox> boxes = const []}) {
   for (final path in selectedProperties) {
     final parts = path.split('/');
     // <layer>/masks/<mask>/path or <layer>/contents/<item>/path
@@ -787,8 +854,12 @@ Set<String> pathPointsInRect(List<LayerBox> boxes, Rect rect,
             parts[1] == 'contents' &&
             parts[3] == ShapeValue.path.name)) {
       try {
+        final owner = parts[0].startsWith('c:')
+            ? boxes.where((b) => b.propertyRoot == parts[0]).firstOrNull?.id
+            : UuidValue.fromString(parts[0]);
+        if (owner == null) continue;
         return (
-          UuidValue.fromString(parts[0]),
+          owner,
           UuidValue.fromString(parts[2])
         );
       } catch (_) {
@@ -1966,8 +2037,9 @@ List<LayerBox> layersOverlappingRect(List<LayerBox> boxes, Rect rect) => [
   final map = box.map;
   final (alongX, alongY) = box.scalesAlong(handle);
   // A zero offset is how the map is told to leave an axis alone.
-  final dx = alongX ? ux * box.bounds.width - map.ax : 0.0;
-  final dy = alongY ? uy * box.bounds.height - map.ay : 0.0;
+  final local = box.framePoint(ux, uy);
+  final dx = alongX ? local.dx - map.ax : 0.0;
+  final dy = alongY ? local.dy - map.ay : 0.0;
   final (sx, sy) = map.scaleForHandle(
     dxFromAnchor: dx,
     dyFromAnchor: dy,
@@ -2273,6 +2345,8 @@ class ViewerGizmoLayer extends StatefulWidget {
   State<ViewerGizmoLayer> createState() => _ViewerGizmoLayerState();
 }
 
+enum _ViewerFocus { idle, transform, path, tool }
+
 class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   CompositionReference _compositionOf(LayerBox box) =>
       box.compositionIn(widget.comp);
@@ -2349,7 +2423,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _echoWrite(LayerBox box, List<BridgeTransformProp> props,
       List<BridgeScalar> values) {
     final tf = box.transform;
-    if (!_staging || tf == null) return;
+    if (!_staging || tf == null || box.transformEffect != null) return;
     var next = _echo[box.id] ?? tf;
     for (var i = 0; i < props.length; i++) {
       next = writeScalar(next, props[i], values[i]);
@@ -2428,10 +2502,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return [
       for (final box in acting == null ? _selected : [acting, ..._carried])
         if (props.isEmpty)
-          '${box.id}'
+          box.propertyRoot
         else
           for (final prop in props)
-            '${transformPath('${box.id}')}/${prop.name}',
+            '${box.transformProperty}/${prop.name}',
     ];
   }
 
@@ -2496,15 +2570,57 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   bool get _penOnPath =>
       widget.tool == ToolMode.pen && _pathBeingEdited != null;
 
-  /// The selected layers that show their box: all but the one whose Path row
-  /// is picked.
-  List<LayerBox> get _boxedSelection {
-    final editing = _pathBeingEdited?.$1;
-    return [
-      for (final box in _selected)
-        if (box.id != editing) box
-    ];
+  _ViewerFocus _focus(LayerBox box) {
+    if (box.transformEffect != null) return _ViewerFocus.transform;
+    final ui = widget.uiState;
+    switch (widget.tool.group) {
+      case ToolGroup.rotate || ToolGroup.anchor:
+        return _ViewerFocus.transform;
+      case ToolGroup.shape || ToolGroup.pen:
+        return _ViewerFocus.path;
+      case ToolGroup.puppet || ToolGroup.paint || ToolGroup.roto:
+        return _ViewerFocus.tool;
+      default:
+        break;
+    }
+    final target = ui.selectedEffectTarget;
+    final clip = box.placement?.target.clip ?? box.clipId;
+    if (target != null && ui.selectedEffects.value.isNotEmpty &&
+        target.layer == (box.placement?.target.layer ?? box.layer) && target.clip == clip) {
+      return _ViewerFocus.tool;
+    }
+    final art = box.placement?.editTarget;
+    final root = art?.propertyRoot ?? box.propertyRoot;
+    for (final path in ui.selectedProperties.value.reversed) {
+      if (!path.startsWith('$root/')) continue;
+      final local = art?.layerPath(path) ?? path;
+      final part = local.substring(local.indexOf('/') + 1);
+      if (part == 'transform' || part.startsWith('transform/') ||
+          (clip != null && (part == 'effects/$clip' || part.startsWith('effects/$clip/')))) {
+        return _ViewerFocus.transform;
+      }
+      if (part.startsWith('effects/')) return _ViewerFocus.tool;
+      if (part == 'masks' || part.startsWith('masks/') || part.startsWith('contents/')) {
+        return _ViewerFocus.path;
+      }
+    }
+    if (box.masks.isNotEmpty || box.shapeContents.isNotEmpty) return _ViewerFocus.path;
+    return _ViewerFocus.idle;
   }
+
+  void _focusTransform(LayerBox box) {
+    widget.uiState.focusPictureProperty(box.transformProperty);
+  }
+
+  bool _canMove(LayerBox box) => switch (_focus(box)) {
+    _ViewerFocus.idle || _ViewerFocus.transform => true,
+    _ => false,
+  };
+
+  List<LayerBox> get _boxedSelection => [
+    for (final box in _selected)
+      if (_focus(box) == _ViewerFocus.transform) box
+  ];
 
   /// Whether this is the view the keys and the double-click belong to. Every
   /// view on screen hears a key, and only one of them may answer it.
@@ -2562,7 +2678,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final by = step * (keys.isShiftPressed ? 10.0 : 1.0);
     final moves = [
       for (final box in _selected)
-        if (box.draggable)
+        if (box.draggable && _canMove(box))
           if (nudgeStep(box, by) case final step?)
             (
               box,
@@ -2611,22 +2727,27 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// without having to click the layer first.
   List<LayerBox> get _editablePointBoxes {
     final owner = _pathBeingEdited?.$1;
-    final editable = _selected;
+    final editable = _selected.where(_pathsVisible);
     if (owner == null) return editable.toList();
     final out = [...editable];
     if (!out.any((b) => b.id == owner)) {
       for (final box in widget.boxes) {
-        if (box.id == owner) out.add(box);
+        if (box.id == owner && _pathsVisible(box)) out.add(box);
       }
     }
     return out;
+  }
+
+  bool _pathsVisible(LayerBox box) {
+    final focus = _focus(box);
+    return focus == _ViewerFocus.path;
   }
 
   (UuidValue, UuidValue)? get _pathBeingEdited {
     final paths = widget.uiState.selectedProperties.value;
     final artwork = widget.boxes
         .where((box) => box.placement != null).firstOrNull?.placement;
-    return pathBeingEdited(artwork?.editTarget.toLayerPaths(paths) ?? paths);
+    return pathBeingEdited(artwork?.editTarget.toLayerPaths(paths) ?? paths, boxes: widget.boxes);
   }
 
   @override
@@ -2634,16 +2755,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final t = ThemeScope.of(context).theme;
     // The layer whose Path row is picked shows its path, not its box, until
     // another row is picked.
-    final editing = _pathBeingEdited?.$1;
-    final selected = [
-      for (final box in _selected)
-        if (box.id != editing) _live(box)
-    ];
+    final selected = [for (final box in _boxedSelection) _live(box)];
     final outlined = [for (final box in _outlined) _live(box)];
-    final boxed = [
-      for (final box in outlined)
-        if (box.id != editing) box
-    ];
+    final boxed = [for (final box in outlined) if (_focus(box) == _ViewerFocus.transform) box];
     final frame = _pointsFrame;
     if (frame == null && _turnBox != null) _turnBox = null;
     final boxMap = _boxMap();
@@ -2673,7 +2787,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             ? _hoverBox()
             : null,
         handlesFor: widget.showControls && _selectionTool ? handled : const [],
-        maskedBoxes: widget.showControls ? outlined : const [],
+        maskedBoxes: widget.showControls ? outlined.where(_pathsVisible).toList() : const [],
         selectedPoints: _points,
         pointNudge: _drag == _GizmoDrag.points ? dragged.delta : Offset.zero,
         pointFrom: _origin,
@@ -2815,7 +2929,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   LayerBox? _hoverBox() {
     for (final box in widget.boxes) {
-      if (box.id == _hover && box.id != _pathBeingEdited?.$1) return box;
+      if (box.id == _hover && _focus(box) == _ViewerFocus.transform) return box;
     }
     return null;
   }
@@ -2840,7 +2954,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// The whole selection's box on screen, or null when nothing draggable is
   /// selected. Corners rather than sides, because a turned layer's box is a
   /// turned quad and what lines up with a guide is its extent.
-  Rect? _selectionRect() => _rectOf(_selected.where((box) => box.draggable));
+  Rect? _selectionRect() => _rectOf(_boxedSelection.where((box) => box.draggable));
 
   Rect? _rectOf(Iterable<LayerBox> boxes) {
     var left = double.infinity;
@@ -3033,6 +3147,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return;
     }
     if (hit.isClip) {
+      if (!shift && _focus(hit) == _ViewerFocus.idle) _focusTransform(hit);
       if (_taps.tap(at: details.localPosition, slop: kDoubleTapSlop)) {
         _open(hit, details.localPosition);
       }
@@ -3042,6 +3157,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       widget.uiState.toggleSelected(hit.layer);
     } else {
       widget.uiState.setSelection([hit.layer]);
+      if (_focus(hit) == _ViewerFocus.idle) _focusTransform(hit);
       widget.uiState.revealRowRequest.value =
           (layer: hit.id, open: const [], row: null);
       if (_taps.tap(at: details.localPosition, slop: kDoubleTapSlop)) {
@@ -3090,9 +3206,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
     }
     if (kind == BridgeLayerKind.text || hit.placement?.isText == true) {
-      // A caption layer shows its captions, not its own words: the one under
-      // the playhead opens for typing in the Captions panel.
-      if (typeCaptionAtPlayhead(ui, hit.layer)) return;
       // The Type layer of this view takes the request as the tool arms. If
       // nothing took it by the end of the frame it is dropped, so it cannot
       // open an edit the next time the tool is picked up.
@@ -3122,7 +3235,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final at = details.localPosition;
     if (widget.showControls && _pathMenu(details)) return;
     if (widget.showMotionPaths) {
-      if (motionKeyAt(_selected, at) case final key?) {
+      if (motionKeyAt(_boxedSelection, at) case final key?) {
         _motionKeyMenu(key.box, key.index, details.globalPosition);
         return;
       }
@@ -3472,8 +3585,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
     try {
       final tf = box.currentTransform;
-      _editLayer(box, (layer) => layer.setTransforms(
-              clip: box.clipId,
+      _editLayer(box, (layer) => box.writeTransform(layer,
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
@@ -3824,9 +3936,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         try {
           final comp = _compositionOf(box);
           final frame = _frameOf(box);
-          _editLayer(box, (layer) => setPannedBehind(
+          _editLayer(box, (layer) => setPannedBehind(widget.uiState,
               box.copyWith(layer: layer),
-              Offset(at.dx * box.bounds.width, at.dy * box.bounds.height),
+              box.framePoint(at.dx, at.dy),
               comp: comp, frame: frame));
         } catch (_) {
         }
@@ -3855,13 +3967,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // reads as the undo being broken rather than as two honest edits.
           try {
             BridgeScalar keyed(BridgeScalar? was, double v) =>
-                scalarWithValueAt(was ?? BridgeScalar.static_(v), v,
+                viewerValue(widget.uiState, box.animationOwner, was ?? BridgeScalar.static_(v), v,
                     _compositionOf(box), _frameOf(box));
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
-            _editLayer(box, (layer) => layer.setTransforms(
-              clip: box.clipId,
+            _editLayer(box, (layer) => box.writeTransform(layer,
               props: [
                 BridgeTransformProp.positionX,
                 BridgeTransformProp.positionY,
@@ -4105,7 +4216,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       for (final box in widget.boxes)
         if (box.isClip) box.id,
     });
-    if (hit == null || hit.id == _pathBeingEdited?.$1) {
+    if (hit == null || !_canMove(hit)) {
       // The layer whose path is being edited sweeps its points rather than
       // moving.
       _beginMarquee();
@@ -4119,6 +4230,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!hit.isClip && !widget.uiState.selectedLayerIds.contains(hit.id)) {
       widget.uiState.setSelection([hit.layer]);
     }
+    if (_focus(hit) == _ViewerFocus.idle) _focusTransform(hit);
     // A keyed position has no one value for the drag to add to: the press
     // has picked the layer, and its keys are dragged on the path instead.
     if (!hit.draggable) {
@@ -4257,7 +4369,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _commitMove() {
     if (_delta == Offset.zero) return;
     final moves = <(LayerBox, double, double, double?)>[];
-    for (final box in _selected) {
+    for (final box in _boxedSelection) {
       if (!box.draggable || _riders.contains(box.id)) continue;
       final (x, y, z) = _movedPosition(box);
       moves.add((box, x, y, z));
@@ -4410,7 +4522,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final scalar = scalarOf(box.transform!, props[i]);
             if (scalar == null || (now[i] - was[i]).abs() < 1e-9) continue;
             write.add(props[i]);
-            values.add(scalarWithValueAt(scalar, now[i], widget.comp, frame));
+            values.add(viewerValue(widget.uiState, box.animationOwner, scalar, now[i], widget.comp, frame));
           }
           if (write.isEmpty) continue;
           try {
@@ -4501,7 +4613,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (scales.isEmpty || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
     BridgeScalar keyed(LayerBox box, BridgeScalar? was, double v) =>
-        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, _compositionOf(box),_frameOf(box));
+        viewerValue(widget.uiState, box.animationOwner, was ?? BridgeScalar.static_(v), v, _compositionOf(box),_frameOf(box));
     const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
     asOneUndoStep(
       scales.length > 1
@@ -4510,10 +4622,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       () {
         for (final (box, sx, sy) in scales) {
           final values = [
-            keyed(box,box.transform?.scaleX, sx),
-            keyed(box,box.transform?.scaleY, sy),
+            keyed(box,box.transform?.scaleX, sx / box.sizing.$1),
+            keyed(box,box.transform?.scaleY, sy / box.sizing.$2),
           ];
-          _editLayer(box,(layer)=>layer.setTransforms(clip: box.clipId, props: props, values: values));
+          _editLayer(box,(layer)=>box.writeTransform(layer, props: props, values: values));
           _echoWrite(box, props, values);
         }
       },
@@ -4556,10 +4668,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final box = _acting;
     final rotation = _rotationNow();
     if (box == null || rotation == null || _delta == Offset.zero) return;
-    _editLayer(box, (layer) => layer.setTransforms(
-        clip: box.clipId,
+    _editLayer(box, (layer) => box.writeTransform(layer,
         props: const [BridgeTransformProp.rotation],
-        values: [scalarWithValueAt(
+        values: [viewerValue(widget.uiState, box.animationOwner,
             box.transform?.rotation ?? BridgeScalar.static_(rotation),
             rotation,
             _compositionOf(box),
@@ -4589,7 +4700,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       final comp = _compositionOf(box);
       final frame = _frameOf(box);
       _editLayer(box, (layer) =>
-          setPannedBehind(box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
+          setPannedBehind(widget.uiState, box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       _changed();
     } catch (_) {
     }
@@ -4633,8 +4744,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           PropertyChanges.refuse();
         }
         final writer = change == null
-            ? box.layer
-            : target?.bind(change) ?? change.bind(box.layer);
+            ? box.toolOwner
+            : target?.bind(change) ?? change.bind(box.toolOwner);
         final at = timeOfFrame(_compositionOf(box), _frameOf(box));
         for (final mask in masks) {
           final id = box.member(writer, mask.id);
@@ -4644,7 +4755,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           }
           writer.setMask(mask: maskWith(mask, id: id), at: at);
           if (mask.pathKeys.isNotEmpty) {
-            final key = '${box.id}/masks/${mask.id}/${MaskValue.path.name}';
+            final key = '${box.propertyRoot}/masks/${mask.id}/${MaskValue.path.name}';
             select ??= target?.propertyPath(key) ?? key;
           }
         }
@@ -4886,8 +4997,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final (key, change) = edit;
     try {
       final tf = change(box.currentTransform);
-      _editLayer(box, (layer) => layer.setTransforms(
-              clip: box.clipId,
+      _editLayer(box, (layer) => box.writeTransform(layer,
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,

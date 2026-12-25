@@ -19,7 +19,9 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
 import '../state/comp_time.dart';
+import '../state/layer_bounds.dart' show captionGeometry;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'picture_crop.dart';
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
 import 'viewer_stage.dart' show parentMatrix;
@@ -98,16 +100,21 @@ void _fit(
           ),
   );
   final size = comp.getSize();
-  final bounds = ui.layerBounds.boundsOf(entry,
+  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
+      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
+  final bounds = caption?.raster ?? ui.layerBounds.boundsOf(entry,
       compSize: size,
       revision: revision,
       t: frame / ui.model.heldFps,
       frame: frame);
+  final r = transformCropRect(entry, bounds, () => at, revision) ?? caption?.paragraph ??
+      Offset.zero & bounds;
+  if (r.isEmpty) return;
   final corners = [
-    map.toScreen(0, 0),
-    map.toScreen(bounds.width, 0),
-    map.toScreen(bounds.width, bounds.height),
-    map.toScreen(0, bounds.height),
+    map.toScreen(r.left, r.top),
+    map.toScreen(r.right, r.top),
+    map.toScreen(r.right, r.bottom),
+    map.toScreen(r.left, r.bottom),
   ];
   final xs = corners.map((c) => c.dx);
   final ys = corners.map((c) => c.dy);

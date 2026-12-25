@@ -8,19 +8,19 @@ impl Visitor for Clock {
     fn property(self, p: &mut Property) -> Option<()> {
         Clock::property(self, p)
     }
-    fn paths(self, keys: &mut [crate::mask::PathKeyframe]) -> Option<()> {
-        Clock::paths(self, keys)
-    }
-}
-
-impl Clock {
-    pub(super) fn paths(self, keys: &mut [crate::mask::PathKeyframe]) -> Option<()> {
+    fn path_keys(
+        self,
+        _: &mut crate::mask::BezierPath,
+        keys: &mut Vec<crate::mask::PathKeyframe>,
+    ) -> Option<()> {
         for key in keys {
             key.time = self.map(key.time)?;
         }
         Some(())
     }
+}
 
+impl Clock {
     pub(super) fn text(self, document: &mut TextDocument) -> Option<()> {
         if document.expression.is_some() {
             return None;

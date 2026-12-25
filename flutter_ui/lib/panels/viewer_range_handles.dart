@@ -19,7 +19,7 @@ import '../state/staged_edit.dart';
 import '../state/layer_bounds.dart'
     show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'text_animator_rows_frb.dart';
 import 'viewer_artwork.dart' show ViewerArtworkBox;
 import 'viewer_gizmo.dart' show LayerBox;
@@ -205,7 +205,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
         value: value,
         to: scalar is BridgeScalar_Static
             ? BridgeScalar.static_(v)
-            : scalarWithValueAt(scalar, v, comp, contentFrame),
+            : viewerValue(widget.uiState, box.animationOwner, scalar, v, comp, contentFrame),
         selector: bar.selector,
       ));
 

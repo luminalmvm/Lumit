@@ -5,6 +5,10 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
+import '../src/rust/api/layer/clip_transform.dart';
+import '../l10n/strings.dart';
+import '../widgets/controls.dart';
+import 'fx_section.dart';
 import '../state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage;
 import 'layer_fold_frb.dart' show ClipSourceField, PlacementTransform;
 import 'clip_artwork_binding.dart';
@@ -139,6 +143,9 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
             open: _transformOpen,
             onToggle: () => setState(() => _transformOpen = !_transformOpen),
           ),
+          if (content.masks.isNotEmpty || content.paint.isNotEmpty || content.puppet != null)
+            LayerPropertySections(entry: widget.row, comp: widget.comp, toolsFor: widget.clip,
+                onChanged: changed, effectFilter: widget.effectFilter),
           if (widget.clip.solid case final definition?)
             SolidSourceSection(
               solid: SolidReference(internalproject: widget.comp.internalproject,
@@ -160,4 +167,31 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
           artwork: artwork, onChanged: changed, effectFilter: widget.effectFilter),
     );
   }
+}
+
+Widget clipSizingRow(BuildContext context, LayerReference layer, BridgeClip clip, VoidCallback changed) {
+  final theme = ThemeScope.of(context).theme;
+  final sizing = clip.placementTransform!.sizing;
+  return fxTwoColumnRow(
+    context: context,
+    name: Text(theme.propertyCase(l10n.clipPictureSizing), style: theme.body, overflow: TextOverflow.ellipsis),
+    control: SizedBox(
+      width: 118,
+      child: BareDropdown<BridgePictureSizing>(
+        value: sizing,
+        options: BridgePictureSizing.values,
+        label: (value) => switch (value) {
+          BridgePictureSizing.fit => l10n.clipSizeFit,
+          BridgePictureSizing.fill => l10n.clipSizeFill,
+          BridgePictureSizing.original => l10n.clipSizeOriginal,
+          BridgePictureSizing.stretch => l10n.clipSizeStretch,
+        },
+        onChanged: (value) {
+          if (value == sizing) return;
+          layer.setClipSizing(clip: clip.id, sizing: value);
+          changed();
+        },
+      ),
+    ),
+  );
 }

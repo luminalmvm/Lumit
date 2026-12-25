@@ -235,7 +235,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
       final box = _target;
       if (box == null) return false;
       try {
-        if (box.placement != null && box.layer.getPaint().isEmpty) return false;
+        if (box.placement != null && box.toolOwner.getPaint().isEmpty) return false;
         box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
         widget.onChanged();
         return true;
@@ -406,7 +406,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     try {
       // Numbered by what the layer already carries, so the Timeline reads
       // "Brush 1, Brush 2" rather than a column of identical names.
-      final number = box.layer.getPaint().length + 1;
+      final number = box.toolOwner.getPaint().length + 1;
       box.edit(widget.uiState, (layer) => layer.addStroke(
         stroke: BridgeStroke(
           id: UuidValue.fromString(const Uuid().v4()),

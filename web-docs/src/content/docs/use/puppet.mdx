@@ -10,6 +10,10 @@ import Shot from "../../../components/Shot.astro";
 **Puppet** lays a mesh over the opaque part of a layer and bends the picture between
 **pins**. It bends the layer after its paint and masks, and before its effects.
 
+For footage or a solid, select the clip before placing the first pin. Expand
+**Puppet** under that clip to edit its pins. The other clips on the layer keep
+their own pins.
+
 In Cut, select a title or shape clip and use the same tools in the Viewer. Pin
 edits follow the clip's source time. Editing one half of a split title or shape
 keeps the other half's pins as they were.
@@ -44,6 +48,11 @@ across it and a bend pin a short arm.
 - `Delete` removes the pin under the pointer.
 - `Escape` abandons a drag.
 - **Right-click** a pin for **Rename…**, **Delete all pins** and **Delete pin**.
+
+Removing the last pin or choosing **Delete all pins** removes Puppet from
+that clip or layer. Undo restores the pins and their animation. If the pin tool
+is still active, the empty mesh appears while paused so you can place a new
+first pin. That pin sets a new reference frame.
 
 The wireframe, the pin and the picture follow a drag. A drag on a pin whose stopwatch is
 on sets a keyframe at the playhead.

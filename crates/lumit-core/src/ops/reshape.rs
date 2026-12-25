@@ -1,6 +1,6 @@
 use super::{Op, OpError};
-use crate::anim::Animation;
-use crate::model::{Document, Layer, TransformProp};
+use crate::edits::comp_settings::through_lock;
+use crate::model::Document;
 use crate::time::{CompTime, Duration};
 use uuid::Uuid;
 
@@ -117,89 +117,11 @@ pub(super) fn crop_comp_to_region(
         duration: c.duration,
         background: c.background,
     }];
-    let parents: std::collections::HashSet<_> = c.layers.iter().filter_map(|l| l.parent).collect();
-    let original =
-        crate::edits::centred_transform(f64::from(c.width), f64::from(c.height), c.width, c.height);
-    for l in &c.layers {
-        if l.parent.is_some() {
-            continue;
-        }
-        if matches!(&l.kind, crate::model::LayerKind::Sequence { clips } if clips.is_empty())
-            && l.transform == original
-            && !parents.contains(&l.id)
-        {
-            let moves = [
-                (TransformProp::AnchorX, width),
-                (TransformProp::AnchorY, height),
-                (TransformProp::PositionX, width),
-                (TransformProp::PositionY, height),
-            ]
-            .into_iter()
-            .map(|(prop, n)| Op::SetTransformProperty {
-                comp,
-                layer: l.id,
-                prop,
-                animation: Animation::Static(f64::from(n) * 0.5),
-            })
-            .collect();
-            ops.extend(through_lock(comp, l, moves));
-            continue;
-        }
-        let moves: Vec<Op> = [
-            (TransformProp::PositionX, &l.transform.position_x, x),
-            (TransformProp::PositionY, &l.transform.position_y, y),
-        ]
-        .into_iter()
-        .filter_map(|(prop, property, delta)| {
-            shifted(&property.animation, -delta).map(|animation| Op::SetTransformProperty {
-                comp,
-                layer: l.id,
-                prop,
-                animation,
-            })
-        })
-        .collect();
-        if !moves.is_empty() {
-            ops.extend(through_lock(comp, l, moves));
-        }
+    crate::edits::comp_settings::FrameChange {
+        canvas: (width, height),
+        offset: (-x, -y),
+        gain: 1.0,
     }
+    .apply(c, &mut ops);
     Ok(Op::Batch { ops })
-}
-
-/// `ops` for one layer, with the lock lifted around them when the layer has one.
-///
-/// **A comp-level reshape moves the whole world, and a locked layer rides with
-/// it** — which is what After Effects does, and the only behaviour that keeps
-/// the picture together: a locked layer left where it was would sit at the
-/// wrong time, or in the wrong place, beside everything that moved. Without
-/// this the whole command would refuse, because the lock guard reads
-/// each member of the batch on its own way through [`apply`] and a span or a
-/// position is exactly what a lock protects.
-///
-/// The lock comes off and goes back on **inside the same batch**, so it is one
-/// undo step and the journal holds no unlocked moment anyone can stop at — and
-/// the batch's own reversal puts the switch back the same way.
-fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
-    if !layer.switches.locked {
-        return ops;
-    }
-    let switch = |locked| Op::SetLayerLocked {
-        comp,
-        layer: layer.id,
-        locked,
-    };
-    let mut out = Vec::with_capacity(ops.len() + 2);
-    out.push(switch(false));
-    out.extend(ops);
-    out.push(switch(true));
-    out
-}
-
-/// `animation` with every value moved by `delta`, or `None` when there is
-/// nothing to move — an expression, or a shift of nought.
-fn shifted(animation: &Animation, delta: f64) -> Option<Animation> {
-    if delta == 0.0 {
-        return None;
-    }
-    crate::anim::remapped(animation, 1.0, delta)
 }

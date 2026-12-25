@@ -386,6 +386,7 @@ impl Realiser<'_> {
         let mut model_depth = None;
         let mut prepared = None;
         let tex = match &l.source {
+            DrawSource::Transition(pair) => self.transition_pair(pair),
             DrawSource::Resident {
                 texture,
                 colour_space,

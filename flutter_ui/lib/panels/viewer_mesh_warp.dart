@@ -26,7 +26,7 @@ import 'package:lumit_flutter/state/tools.dart';
 
 import 'effect_param_row_frb.dart' show EffectStackEditor, scalarValueAt;
 import 'graph_maths.dart' show keyframeAmong;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
@@ -306,7 +306,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
           // is being keyed.
           if (drag == null && !m.animate) continue;
           values[id] = BridgeEffectValue.float(
-              _scalar(m.held[i][a], drag ?? now[a], frame, m.animate));
+              _scalar(m, m.held[i][a], drag ?? now[a], frame, m.animate));
         }
       }
       _editor.writeAll(m.box.layer, m.fx.id, values);
@@ -320,9 +320,9 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
 
   /// The value `v` at `frame`: keyed when the row already is or the mesh is
   /// being keyed, still otherwise.
-  BridgeScalar _scalar(BridgeScalar? was, double v, int frame, bool key) {
-    if (was is BridgeScalar_Keyframed) {
-      return scalarWithValueAt(was, v, widget.comp, frame);
+  BridgeScalar _scalar(_Mesh m, BridgeScalar? was, double v, int frame, bool key) {
+    if (was is BridgeScalar_Keyframed || was is BridgeScalar_Layered) {
+      return viewerValue(_ui, m.box.animationOwner, was!, v, widget.comp, frame);
     }
     if (!key) return BridgeScalar.static_(v);
     return BridgeScalar.keyframed([

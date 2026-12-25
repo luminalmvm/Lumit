@@ -15,6 +15,8 @@
 // rest of the picture behaves as before. A point an expression works out is
 // drawn in the number colour, and neither it nor a wired one moves.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -32,7 +34,9 @@ import '../state/effect_target.dart';
 import '../state/grade_target.dart' show correctionName;
 import '../widgets/controls.dart' show MenuDivider, ThemeScope;
 import 'clip_curve_clock.dart';
-import 'clip_picture.dart';
+import 'picture_crop.dart';
+import 'viewer_artwork.dart' show clipPlacementMap, placedTransformMap;
+import 'transform_rows_frb.dart' show writeScalar;
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
@@ -40,7 +44,7 @@ import 'effect_param_row_frb.dart'
         cachedListParameters,
         scalarValueAt;
 import 'graph_panel.dart' show drivenParamsOf;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show effectPath;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_anchor.dart' show constrainToAxis;
@@ -49,6 +53,75 @@ import 'viewer_layer_map.dart' show ViewerLayerMap;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_noise_sample.dart' show denoiseMatchName, sampleX;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
+
+part 'viewer_crop.dart';
+
+LayerBox? viewerTransformEffect(
+    LumitUiState ui, CompositionReference comp, List<LayerBox> boxes) {
+  final picked = ui.selectedEffects.value;
+  final properties = ui.selectedProperties.value;
+  if (picked.isEmpty && properties.isEmpty) return null;
+  final owner = ui.selectedEffectTarget;
+  final frame = ui.playheadFrame.value;
+  final staged = EffectStackEditor.staging.value;
+  for (final box in boxes) {
+    final row = box.placement?.target.layer ?? box.layer;
+    final clip = box.placement?.target.clip ?? box.clipId;
+    final EffectTarget target = (layer: row, clip: clip);
+    if (picked.isNotEmpty && target != owner) continue;
+    if (picked.isEmpty && !properties.any((p) => p.startsWith('${target.path}/effects/'))) continue;
+    final entry = ui.model.byId(row.internallayerId, placement: clip != null);
+    if (entry == null || entry.info.switches.locked) continue;
+    final placement = clip == null ? null : ui.model.placement(clip.toString());
+    if (clip != null && placement == null) continue;
+    final effects = placement == null ? entry.info.effects : placement.clip.effects;
+    bool chosen(BridgeEffectInstanceInfo fx) {
+      if (fx.name != 'transform' || fx.id == clip) return false;
+      if (picked.isNotEmpty) return picked.contains(fx.id);
+      final path = effectPath(target.path, '${fx.id}');
+      return properties.any((p) => p == path || p.startsWith('$path/'));
+    }
+    final index = effects.indexWhere(chosen);
+    if (index < 0 || box.map.projected) continue;
+    final time = timeOfFrame(comp, frame);
+    var parent = box.map;
+    var bounds = box.bounds;
+    if (box.placement case final artwork?) {
+      final host = boxes.where((b) => b.layer == row && !b.isClip).firstOrNull;
+      if (host == null) continue;
+      final picture = artwork.clip.placementTransform;
+      parent = picture == null ? host.map :
+          clipPlacementMap(picture, picture.transform, time, row: host.map);
+      bounds = Size(artwork.sourceSize.width.toDouble(), artwork.sourceSize.height.toDouble());
+    }
+    for (var i = effects.length - 1; i >= index; i--) {
+      final raw = effects[i];
+      if (raw.name != 'transform' || !raw.enabled || raw.id == clip) continue;
+      final fx = placement == null ? raw : clipEffectOnProgrammeClock(raw, placement);
+      var tf = entry.info.transform;
+      for (final channel in LayerBox.channels.entries) {
+        final param = channel.value;
+        final v = staged[(fx.id, param)] ??
+            fx.values.where((v) => v.id == param).firstOrNull?.value;
+        if (v is! BridgeEffectValue_Float || v.field0 is BridgeScalar_Expression) return null;
+        tf = writeScalar(tf, channel.key, v.field0);
+      }
+      final map = placedTransformMap(tf, time, row: parent);
+      if (i == index) {
+        return LayerBox(
+          layer: row, id: row.internallayerId, clipId: clip, transformEffect: fx.id,
+          map: map, transform: tf, bounds: bounds,
+          frameBounds: box.placement == null ? box.frameBounds : null,
+          draggable: true, scalable: true,
+          rotationDegrees: scalarValueAt(tf.rotation, comp, frame) ?? 0,
+        );
+      }
+      parent = map;
+    }
+  }
+  return null;
+}
+
 
 /// A point's row changed in Effect controls or the Timeline picks its effect,
 /// as After Effects does, so the point is on the picture to drag. A pick that
@@ -59,7 +132,7 @@ void pickForPoint(LumitUiState ui, LayerReference layer,
       ui.selectedEffects.value.contains(fx.id)) {
     return;
   }
-  if (cachedListPairs(fx.name).any((p) => p.x == param || p.y == param)) {
+  if (fx.name == 'crop' || cachedListPairs(fx.name).any((p) => p.x == param || p.y == param)) {
     ui.setEffectSelection(layer, [fx.id], clip: clip);
   }
 }
@@ -133,8 +206,6 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   Offset _down = Offset.zero;
   Offset _from = Offset.zero;
   Offset? _to;
-  (CompositionReference, UuidValue, int?)? _sizeKey;
-  Size? _clipSize;
 
   @override
   void dispose() {
@@ -159,8 +230,9 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             _ui.liveTransforms,
           ]),
           builder: (context, _) {
-            final marks = _marks();
-            if (marks.isEmpty) return const SizedBox.shrink();
+            final crops = <Widget>[];
+            final marks = _marks(crops);
+            if (marks.isEmpty) return crops.isEmpty ? const SizedBox.shrink() : Stack(children: crops);
             final lit = [
               for (final m in marks)
                 if (m.key == _held?.key || (m.key == _hover && !_hoverDriven))
@@ -168,6 +240,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             ];
             return Stack(
               children: [
+                ...crops,
                 Positioned.fill(
                   child: IgnorePointer(
                     child: CustomPaint(
@@ -221,8 +294,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final frame = _ui.playheadFrame.value;
     void place(Offset to) {
       _editor.writeAll(m.layer, m.effect, {
-        m.x: _value(m.xWas, to.dx, frame),
-        m.y: _value(m.yWas, to.dy, frame),
+        m.x: _value(m, m.xWas, to.dx, frame),
+        m.y: _value(m, m.yWas, to.dy, frame),
       }, clip: m.clip);
       widget.onChanged();
     }
@@ -304,17 +377,17 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     _to = to;
     final frame = _ui.playheadFrame.value;
     for (final (id, was, v) in [(m.x, m.xWas, to.dx), (m.y, m.yWas, to.dy)]) {
-      _editor.live(widget.comp, m.layer, m.effect, id, _value(was, v, frame),
+      _editor.live(widget.comp, m.layer, m.effect, id, _value(m, was, v, frame),
           frame: frame, scale: _ui.viewerScale, clip: m.clip);
     }
   }
 
   /// A keyed half takes a key at the playhead and a still one stays still,
   /// the rule a typed value and a pick both follow.
-  BridgeEffectValue _value(BridgeScalar? was, double v, int frame) =>
+  BridgeEffectValue _value(_Mark m, BridgeScalar? was, double v, int frame) =>
       BridgeEffectValue.float(was == null
           ? BridgeScalar.static_(v)
-          : scalarWithValueAt(was, v, widget.comp, frame));
+          : viewerValue(_ui, effectPath(m.target.path, '${m.effect}'), was, v, widget.comp, frame));
 
   void _end() {
     final m = _held, to = _to;
@@ -322,8 +395,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       final frame = _ui.playheadFrame.value;
       // Both halves as one op, so the drag is one undo step.
       _editor.writeAll(m.layer, m.effect, {
-        m.x: _value(m.xWas, to.dx, frame),
-        m.y: _value(m.yWas, to.dy, frame),
+        m.x: _value(m, m.xWas, to.dx, frame),
+        m.y: _value(m, m.yWas, to.dy, frame),
       }, clip: m.clip);
       widget.onChanged();
     }
@@ -342,27 +415,9 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     });
   }
 
-  Size? _rasterOf(BridgeClip clip) {
-    final ref = widget.comp;
-    final key = (ref, clip.source, _ui.model.heldRevision);
-    if (_sizeKey == key) return _clipSize;
-    if (_sizeKey?.$1 != ref || _sizeKey?.$2 != clip.source) _clipSize = null;
-    _sizeKey = key;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted || _sizeKey != key) return;
-      try {
-        final size = await clipPictureSize(ref, clipPictureSource(ref, clip));
-        if (mounted && _sizeKey == key && size != _clipSize) {
-          setState(() => _clipSize = size);
-        }
-      } catch (_) {}
-    });
-    return _clipSize;
-  }
-
-  List<_Mark> _marks() {
+  List<_Mark> _marks(List<Widget> crops) {
     final picked = _ui.selectedEffects.value;
-    final rows = _ui.selectedProperties.value;
+    final rows = picked.isEmpty ? _ui.selectedProperties.value : const <String>[];
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectTarget;
     final staged = EffectStackEditor.staging.value;
@@ -370,15 +425,66 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Mark>[];
     void append(BridgeLayerEntry entry, EffectTarget target,
-        List<BridgeEffectInstanceInfo> effects, {Size? raster}) {
+        List<BridgeEffectInstanceInfo> effects, {BridgeClip? clip}) {
       final box = boxes[entry.layer.internallayerId];
       if (box == null) return;
-      final size = raster ?? box.bounds;
+      final picture = clip?.placementTransform;
+      final size = picture == null ? box.bounds : Size(picture.width, picture.height);
+      final map = picture == null || box.map.projected ? box.map :
+          clipPlacementMap(picture, _ui.liveTransforms.value[clip!.id] ?? picture.transform,
+              timeOfFrame(widget.comp, frame), row: box.map);
       if (size.isEmpty) return;
-      for (final fx in effects) {
+      final cropSelected = rows.contains(target.cropPath);
+      final stack = cropSelected && !effects.any((fx) => fx.transformCrop)
+          ? [target.emptyCrop] : effects;
+      for (final fx in stack) {
         final path = effectPath(target.path, '${fx.id}');
         final whole = (target == owner && picked.contains(fx.id)) ||
-            rows.contains(path);
+            rows.contains(path) || (cropSelected && fx.transformCrop);
+        if (!whole && !rows.any((row) => row.startsWith('$path/'))) continue;
+        BridgeScalar? scalar(BridgeEffectValue? v) => switch (v) {
+              BridgeEffectValue_Float(:final field0) => field0,
+              _ => null,
+            };
+        BridgeScalar? held(String id) =>
+            scalar(fx.values.where((v) => v.id == id).firstOrNull?.value);
+        // What a drag has staged first, so the mark follows the picture.
+        double? at(String id) {
+          final s = scalar(staged[(fx.id, id)]) ?? held(id);
+          return s is BridgeScalar_Expression
+              ? sampledExpression(s, timeOfFrame(widget.comp, frame),
+                  entry.layer, _ui.model.heldRevision,
+                  row: BridgeExpressionRow.effect(effect: fx.id, param: id))
+              : scalarValueAt(s, widget.comp, frame);
+        }
+        if (fx.name == 'crop') {
+          if (fx.enabled && widget.tool.group == ToolGroup.select) {
+            bool enabled(String id) {
+              final value = staged[(fx.id, id)] ??
+                  fx.values.where((v) => v.id == id).firstOrNull?.value;
+              return value is! BridgeEffectValue_Bool || value.field0;
+            }
+            crops.add(_CropGuide(
+              key: ValueKey((target, fx.id)),
+              owner: widget,
+              target: target,
+              effect: fx.id,
+              creating: fx.transformCrop && fx.values.isEmpty,
+              size: size,
+              map: map,
+              locked: entry.info.switches.locked,
+              held: {for (final id in _cropRows) id: held(id)},
+              values: {for (final id in _cropRows) id: at(id) ?? 0},
+              corners: [for (final id in const ['top_left','top_right','bottom_left','bottom_right']) enabled(id)],
+            ));
+          }
+          continue;
+        }
+        if (fx.name == 'transform' && !map.projected && fx.enabled &&
+            !entry.info.switches.locked && !fx.values.any((v) =>
+                scalar(v.value) is BridgeScalar_Expression)) {
+          continue;
+        }
         final params = cachedListParameters(fx.name);
         for (final pair in cachedListPairs(fx.name)) {
           // Denoise's sample is a square, drawn by its own layer.
@@ -386,8 +492,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           // A Correction's windows have handles of their own.
           if (fx.name == correctionName && pair.x.startsWith('win')) continue;
           if (!whole &&
-              !rows.contains('$path/${pair.x}') &&
-              !rows.contains('$path/${pair.y}')) {
+              !rows.any((p) => p.split('/lane/').first == '$path/${pair.x}' ||
+                  p.split('/lane/').first == '$path/${pair.y}')) {
             continue;
           }
           // px is the layer's own pixels, per cent is of its own frame, and
@@ -399,27 +505,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             _ => Size.zero,
           };
           if (span.isEmpty) continue;
-          BridgeScalar? scalar(BridgeEffectValue? v) => switch (v) {
-                BridgeEffectValue_Float(:final field0) => field0,
-                _ => null,
-              };
-          BridgeScalar? held(String id) =>
-              scalar(fx.values.where((v) => v.id == id).firstOrNull?.value);
-          // What a drag has staged first, so the mark follows the picture.
-          double? at(String id) {
-            final s = scalar(staged[(fx.id, id)]) ?? held(id);
-            return s is BridgeScalar_Expression
-                ? sampledExpression(s, timeOfFrame(widget.comp, frame),
-                    entry.layer, _ui.model.heldRevision,
-                    row: BridgeExpressionRow.effect(effect: fx.id, param: id))
-                : scalarValueAt(s, widget.comp, frame);
-          }
-
           final x = at(pair.x), y = at(pair.y);
           if (x == null || y == null) continue;
           final lx = x / span.width * size.width;
           final ly = y / span.height * size.height;
-          if (!box.map.inFront(lx, ly)) continue;
+          if (!map.inFront(lx, ly)) continue;
           out.add(_Mark(
             target,
             fx.id,
@@ -430,8 +520,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             held(pair.y),
             span,
             size,
-            box.map,
-            box.map.toScreen(lx, ly),
+            map,
+            map.toScreen(lx, ly),
             entry.info.switches.locked || held(pair.x) is BridgeScalar_Expression ||
                 held(pair.y) is BridgeScalar_Expression,
           ));
@@ -440,22 +530,18 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     }
     for (final entry in _ui.model.heldLayers) {
       final EffectTarget target = (layer: entry.layer, clip: null);
-      if (target == owner || rows.any((p) => p.startsWith('${target.path}/effects/'))) {
+      if (target == owner || rows.any((p) => p == target.cropPath || p.startsWith('${target.path}/effects/'))) {
         append(entry, target, entry.info.effects);
       }
     }
     final EffectTarget? target = owner?.clip == null ? _ui.cutClip.value : owner;
     if (target != null && target.clip != null &&
-        (target == owner || rows.any((p) => p.startsWith('${target.path}/effects/')))) {
+        (target == owner || rows.any((p) => p == target.cropPath || p.startsWith('${target.path}/effects/')))) {
       final entry = _ui.model.byId(target.layer.internallayerId, placement: true);
       final clip = entry?.info.clips.where((c) => c.id == target.clip).firstOrNull;
-      if (entry != null && clip != null && frame >= clip.startFrame && frame < clip.endFrame &&
-          clip.effects.isNotEmpty) {
-        if (_rasterOf(clip) case final raster?) {
-          append(entry, target, _clipRead.read((entry: entry, clip: clip))
-              .where((fx) => clip.isAppliedEffect(fx.id)).toList(),
-              raster: raster);
-        }
+      if (entry != null && clip != null && frame >= clip.startFrame && frame < clip.endFrame) {
+        append(entry, target, _clipRead.read((entry: entry, clip: clip))
+            .where((fx) => clip.isAppliedEffect(fx.id)).toList(), clip: clip);
       }
     }
     return out;

@@ -98,26 +98,15 @@ impl LayerReference {
 
     #[frb(ignore)]
     pub(crate) fn source_length(&self, layer: &Layer) -> Option<Duration> {
-        let proj = self.project().ok()?;
-        let proj = proj.read().ok()?;
-        let doc = proj.store.snapshot();
-        match layer.kind {
-            lumit_core::model::LayerKind::Precomp { comp } => match doc.item(comp) {
-                Some(lumit_core::model::ProjectItem::Composition(inner)) => Some(inner.duration),
-                _ => None,
-            },
-            #[cfg(feature = "media")]
-            lumit_core::model::LayerKind::Footage { item, .. } => {
-                let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(item) else {
-                    return None;
-                };
-                let src = crate::api::footage::FootageReference::resolve_source(&proj, footage)?;
-                drop(proj);
-                let info = crate::probe::ensure_probed(&src)?;
-                crate::probe::duration(&info).map(Duration)
-            }
-            _ => None,
-        }
+        use lumit_core::sequence::ClipSource;
+        let source = match layer.kind {
+            LayerKind::Precomp { comp } => ClipSource::Comp(comp),
+            LayerKind::Footage { item } => ClipSource::Footage(item),
+            _ => return None,
+        };
+        let project = self.project().ok()?;
+        crate::editorial_placement::sources::edit_span(&project, None, source)
+            .ok()?.duration().map(Duration)
     }
 
     #[frb(sync)]
@@ -228,12 +217,11 @@ impl LayerReference {
         let start_offset = slid(layer.start_offset.0)?;
         let out_point = CompTime(start_offset.0.checked_add(stretched).map_err(bad)?);
 
-        let map = Self::editable_map(layer)?;
-        let Animation::Keyframed(keys) = &map.animation else {
-            return Err(BridgeError::NotRetimed);
+        let map = match &layer.retime {
+            Some(p) if matches!(p.animation, Animation::Layered(_)) => p.clone(),
+            _ => Self::editable_map(layer)?,
         };
-        let scaled =
-            lumit_core::retime::stretch_keys(keys, in_local, k).ok_or(BridgeError::InvalidTime)?;
+        let scaled = map.animation.stretched(in_local, k).ok_or(BridgeError::InvalidTime)?;
 
         Ok(Op::Batch {
             ops: vec![
@@ -248,7 +236,7 @@ impl LayerReference {
                     comp: self.comp_id,
                     layer: self.layer_id,
                     retime: Some(Property {
-                        animation: Animation::Keyframed(scaled),
+                        animation: scaled,
                         extra: map.extra.clone(),
                     }),
                 },

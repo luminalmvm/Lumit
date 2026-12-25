@@ -653,7 +653,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     // Following a clip its time is the program's: no strip, no bar.
     final strip = following != null
         ? null
-        : SourceStrip(
+        : SourceTimeline(
+            key: ValueKey((view.id,view.sourceKey)),
+            facts: _facts(info, frames),
             view: view,
             frames: frames,
             detached: round,

@@ -9,7 +9,6 @@ import '../state/tools.dart';
 import '../widgets/controls.dart';
 import 'artwork_target.dart';
 import 'cut_insert.dart' show openTypeEdit;
-import 'cut_pan_crop.dart';
 
 class ViewerClipTools extends StatelessWidget {
   final CompositionReference comp;
@@ -31,14 +30,10 @@ class ViewerClipTools extends StatelessWidget {
         builder: (context, _) {
           if (!viewerEditsClips(ui)) return const SizedBox.shrink();
           final group = ui.tools.tool.group;
-          final transform =
-              group == ToolGroup.rotate || group == ToolGroup.anchor;
-          if (nativeTransform &&
-              (transform || group == ToolGroup.paint || group == ToolGroup.puppet)) {
+          if (nativeTransform && (group == ToolGroup.paint || group == ToolGroup.puppet)) {
             return const SizedBox.shrink();
           }
-          if (!transform &&
-              !const {
+          if (!const {
                 ToolGroup.shape,
                 ToolGroup.pen,
                 ToolGroup.type,
@@ -61,26 +56,14 @@ class ViewerClipTools extends StatelessWidget {
               clip.angle != null ||
               row?.info.switches.locked == true ||
               (group == ToolGroup.roto && !clip.sourceIsComp) ||
-              (!transform && clip.solid != null) ||
+              clip.solid != null ||
               (group == ToolGroup.type && !clip.sourceIsComp)) {
             return const SizedBox.shrink();
           }
           return HouseButton(
             small: true,
-            onPressed: () {
-              if (transform) {
-                showCutPanCrop(context,
-                    comp: comp,
-                    layer: target.layer,
-                    clip: clip,
-                    onChanged: onChanged);
-              } else {
-                _open(context, target, clip, group);
-              }
-            },
-            child: Text(transform
-                ? l10n.cutPanCropTitle
-                : clip.sourceIsComp
+            onPressed: () => _open(context, target, clip, group),
+            child: Text(clip.sourceIsComp
                     ? l10n.cutEditClipContents
                     : l10n.cutNewCompositionFromClip),
           );

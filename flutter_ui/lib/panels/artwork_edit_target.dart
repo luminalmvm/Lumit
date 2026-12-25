@@ -107,7 +107,13 @@ class ArtworkEditTarget {
     }
   }
 
-  BridgeScalar onProgrammeClock(BridgeScalar scalar) => clock.project(scalar);
+  BridgeScalar onProgrammeClock(BridgeScalar scalar, {CurvePlacement? placement}) {
+    if (placement == null || identical(placement.clip, clip) &&
+        placement.entry.info.span.startOffset == owner.info.span.startOffset) {
+      return clock.project(scalar);
+    }
+    return clock.project(scalar, placement: placement);
+  }
 
   BridgeScalar onSourceClock(BridgeScalar scalar, BridgeScalar original) =>
       clock.restore(scalar, original);
@@ -174,6 +180,13 @@ class ArtworkEditTargets {
           CompositionReference? host, CompModel model, ClipSelection pick) =>
       _revision == (host, model.heldRevision) ? _targets[pick] : null;
 
+  ArtworkEditTarget? heldClip(CompositionReference? host, CompModel model, String clipId) {
+    if (_revision != (host, model.heldRevision)) return null;
+    final placement = model.placement(clipId);
+    if (placement == null) return null;
+    return _targets[(layer:placement.entry.layer,clip:placement.clip.id)];
+  }
+
   bool hasRead(
           CompositionReference? host, CompModel model, ClipSelection pick) =>
       _revision == (host, model.heldRevision) && _targets.containsKey(pick);
@@ -211,7 +224,7 @@ class ArtworkEditTargets {
     final source = CompositionReference(
         internalproject: layer.internalprojectId,
         internalid: layer.internalcompId);
-    final start = addCurveTime(row.info.span.startOffset, clip.placeStart);
+    final start = clipProgrammeStart(row, clip);
     final clock = ArtworkClock(clip, start, content);
     if (clock.searching) {
       bool live() => model.holds(host, read.revision) &&

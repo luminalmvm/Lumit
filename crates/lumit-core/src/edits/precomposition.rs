@@ -312,9 +312,6 @@ pub(super) fn build(
             }
         }
 
-        ops.extend(lumit_core::captions::repointed(
-            comp.id, layer, &ids, layer_id,
-        ));
     }
     Ok((ops, layer_id))
 }

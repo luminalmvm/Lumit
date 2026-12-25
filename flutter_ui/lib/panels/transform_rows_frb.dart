@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // A layer's Transform properties as editable rows — the one implementation of
 // them, used by both panels that show them.
 //
@@ -27,6 +29,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
+import 'picture_crop.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -875,11 +878,16 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // the playhead, so it must follow a scrub rather than hold the frame the
     // panel last drew at.
     final playhead = _playhead;
-    return ValueListenableBuilder<int>(
+    final child=ValueListenableBuilder<int>(
       valueListenable: playhead,
       builder: (context, frame, _) =>
           _row(_staged ?? widget.transform, widget.group, frame),
     );
+    if (!widget.twoColumn || widget.valueColumn != null) return child;
+    return effectAnimationRows(context,child,_graphPath(widget.group),widget.comp,[
+      for(final axis in widget.group.isLinked ? widget.group.axes.take(1) : widget.group.axes)
+        widget.artwork?.placement.onProgrammeClock(read(widget.transform,axis.prop)) ?? read(widget.transform,axis.prop)
+    ],widget.onSeek,widget.onChanged);
   }
 
   Widget _row(BridgeTransform transform, TransformGroup group, int frame) {
@@ -939,6 +947,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       behavior: HitTestBehavior.opaque,
       onTap: widget.onLabelTap,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           propertyLabel(t, widget.nameGroup, Text(
               t.propertyCase(group.label),
@@ -1088,7 +1097,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   Widget _cell(BridgeTransform transform, TransformAxis axis, int frame,
       {bool fixed = true, required TransformGroup group}) {
     if (group.colour) return _swatch(transform, group, frame);
-    final scalar = read(transform, axis.prop);
+    final scalar = read(transform, axis.prop).baseCurve;
     final partners = [
       if (group.isLinked)
         for (final other in group.axes)
@@ -1675,7 +1684,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                   row: _expressionRow(prop));
               if (keys != null) _commitExpression(prop, keys);
             },
-      graphPath: expression.isEmpty && widget.artwork?.canSeek != false
+      graphPath: widget.artwork?.canSeek != false
           ? _graphPath(group)
           : null,
       // No socket on a transform, so Wiggle is written as an expression on
@@ -1921,12 +1930,13 @@ Map<BridgeTransformProp, BridgeScalar>? _copiedTransform;
 double? placementDefault(BridgeClip? clip, BridgeTransformProp prop) {
   final content = clip?.placementTransform;
   if (content == null) return null;
+  late final centre = pictureCentre(clip!.effects, Size(content.width, content.height));
   return switch (prop) {
-    BridgeTransformProp.anchorX => content.width / 2,
-    BridgeTransformProp.anchorY => content.height / 2,
+    BridgeTransformProp.anchorX => centre.dx,
+    BridgeTransformProp.anchorY => centre.dy,
     BridgeTransformProp.positionX => content.centre.$1,
     BridgeTransformProp.positionY => content.centre.$2,
-    BridgeTransformProp.scaleX || BridgeTransformProp.scaleY => content.fit,
+    BridgeTransformProp.scaleX || BridgeTransformProp.scaleY => 100,
     BridgeTransformProp.rotation => 0,
     BridgeTransformProp.opacity => 100,
     _ => null,

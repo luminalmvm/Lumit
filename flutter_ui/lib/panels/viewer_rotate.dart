@@ -45,7 +45,7 @@ import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart';
@@ -99,15 +99,16 @@ const double rotateCursorRadius = 9;
 }) {
   const up = (angle: -math.pi / 2, sweep: rotateCursorEdgeSweep);
   if (box == null) return up;
-  final w = box.bounds.width;
-  final h = box.bounds.height;
+  final rect = box.frameRect;
+  final w = rect.width;
+  final h = rect.height;
   if (w <= 0 || h <= 0) return up;
 
   // Where the pointer is over the box, in halves-of-the-box from its middle:
   // (0, 0) dead centre, (1, 1) the bottom-right corner. Normalising by the
   // box's own size is what makes "corner" mean the corner rather than 45° on
   // screen, which on a wide layer is nowhere near one.
-  final p = box.map.layerOf(pointer);
+  final p = box.map.layerOf(pointer) - rect.topLeft;
   final a = (p.dx / w - 0.5) * 2;
   final b = (p.dy / h - 0.5) * 2;
   if (a.abs() < 1e-9 && b.abs() < 1e-9) return up;
@@ -119,10 +120,10 @@ const double rotateCursorRadius = 9;
 
   // Back out to a screen direction through the box's own map, so the settled
   // direction is drawn where that part of the layer actually is.
-  final centre = box.map.toScreen(w / 2, h / 2);
+  final centre = box.map.toScreen(rect.center.dx, rect.center.dy);
   final outward = box.map.toScreen(
-    w / 2 * (1 + math.cos(settled)),
-    h / 2 * (1 + math.sin(settled)),
+    rect.center.dx + w / 2 * math.cos(settled),
+    rect.center.dy + h / 2 * math.sin(settled),
   );
   final radial = outward - centre;
   if (radial.distance < 1e-6) return (angle: up.angle, sweep: sweep);
@@ -438,12 +439,11 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       () {
         for (final (box, degrees) in turned) {
           try {
-            final value = scalarWithValueAt(
+            final value = viewerValue(widget.uiState, box.animationOwner,
                 box.transform?.rotation ?? BridgeScalar.static_(degrees),
                 degrees, box.compositionIn(widget.comp), box.frameIn(frame));
             box.edit(widget.uiState,
-                (layer) => layer.setTransforms(
-              clip: box.clipId,
+                (layer) => box.writeTransform(layer,
               props: const [BridgeTransformProp.rotation],
               values: [value],
             ));
@@ -648,7 +648,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             final scalar = scalarOf(tf, prop);
             if (scalar == null) continue;
             props.add(prop);
-            values.add(scalarWithValueAt(scalar, now, widget.comp, frame));
+            values.add(viewerValue(widget.uiState, box.animationOwner, scalar, now, widget.comp, frame));
           }
           if (props.isEmpty) continue;
           try {

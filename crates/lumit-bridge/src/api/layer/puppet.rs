@@ -12,7 +12,7 @@ impl LayerReference {
         at: [f64; 2],
         rest: [f64; 2],
     ) -> Result<(lumit_core::puppet::PuppetBlock, Rational, Uuid), BridgeError> {
-        let layer = self.item()?;
+        let layer = self.graph_subject()?;
         let offset = layer.start_offset.0;
         let local = self
             .composition()?

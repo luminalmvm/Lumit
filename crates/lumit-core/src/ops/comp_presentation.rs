@@ -112,6 +112,7 @@ pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             background,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let old_size = (f64::from(c.width), f64::from(c.height));
             let inverse = Op::SetCompSettings {
                 comp: *comp,
                 name: std::mem::replace(&mut c.name, name.clone()),
@@ -121,6 +122,12 @@ pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 duration: std::mem::replace(&mut c.duration, *duration),
                 background: std::mem::replace(&mut c.background, *background),
             };
+            crate::sequence::geometry::resize_source(
+                doc,
+                crate::sequence::ClipSource::Comp(*comp),
+                old_size,
+                (f64::from(*width), f64::from(*height)),
+            );
             Ok(inverse)
         }
         Op::SetAutomaticDuration { comp, fixed } => {

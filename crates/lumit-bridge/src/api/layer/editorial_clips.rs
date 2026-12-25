@@ -137,7 +137,7 @@ pub(super) fn bridge_clip<'a>(
         comp.frame_rate
             .frame_at(CompTime(layer.start_offset.0.checked_add(t).unwrap_or(t)))
     };
-    let reach = clip.source_reach(source.duration);
+    let reach = clip.source_reach(source.span);
     let exact = |t: lumit_core::time::Rational| {
         (layer.start_offset.0.to_f64() + t.to_f64()) * f64::from(comp.frame_rate.num())
             / f64::from(comp.frame_rate.den())
@@ -147,10 +147,17 @@ pub(super) fn bridge_clip<'a>(
             .map(|i| i.name().to_string())
             .unwrap_or_default()
     };
+    let stack = clip.control_stack();
+    let (keys, pending) = clip.strip_keys(doc, &stack);
+    let times = |keys: Vec<lumit_core::time::Rational>| {
+        (!keys.is_empty()).then(|| keys.into_iter().map(rational_of).collect())
+    };
     BridgeClip {
         id: clip.id,
+        key_times: times(keys),
         component_link: clip.component_link(),
         source_map: clip.retime.as_ref().map(|map| BridgeSourceMap {
+            pending_keys: times(pending),
             clock: ClipClock {
                 clip: clip.clone(),
                 rate: comp.frame_rate,
@@ -172,8 +179,7 @@ pub(super) fn bridge_clip<'a>(
         fade_in: clip.fade_in.into(),
         fade_out: clip.fade_out.into(),
         controls_loaded: controls || (layer.audio_only && clip.effects.is_empty()),
-        effects: clip
-            .effects
+        effects: stack
             .iter()
             .map(|e| {
                 let full = controls || clip_transform::is_intrinsic(e);
@@ -192,7 +198,8 @@ pub(super) fn bridge_clip<'a>(
             .collect(),
         fx: clip.fx,
         gain_db: clip.gain_db,
-        source_name: source.name.to_owned(),
+        source_name: doc.comp(clip.source.id()).and_then(lumit_core::captions::titles::source)
+            .map_or_else(||source.name.to_owned(),|(_,text)|text.text.replace('\n'," ")) ,
         every_frame_speed: source.every_frame_speed(comp.frame_rate),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
@@ -202,6 +209,8 @@ pub(super) fn bridge_clip<'a>(
                 .map(name)
                 .collect(),
         },
+        transition_in: clip.edges[0].as_ref().map(|e|e.effect.match_name.clone()),
+        transition_out: clip.edges[1].as_ref().map(|e|e.effect.match_name.clone()),
         transition: clip
             .transition
             .as_ref()
@@ -219,11 +228,7 @@ pub(super) fn bridge_clip<'a>(
         },
         placement_transform: clip_transform::placement(doc, comp, layer, clip, source, controls),
         source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
-        transform_effect: clip
-            .effects
-            .iter()
-            .find(|e| clip_transform::is_intrinsic(e))
-            .map(|e| e.id),
+        transform_effect: clip.placement.as_ref().map(|_|clip.id),
         source: clip.adjustment_coverage.unwrap_or_else(|| clip.source.id()),
         blend: clip.blend.map(|blend| {
             lumit_core::model::BlendMode::ALL
@@ -235,7 +240,7 @@ pub(super) fn bridge_clip<'a>(
         artwork_label: match clip.source {
             lumit_core::sequence::ClipSource::Comp(source) if clip.angle.is_none() => doc
                 .comp(source)
-                .and_then(crate::api::cut::place::graphics::native::artwork_content)
+                .and_then(lumit_core::sequence::ownership::artwork_layer)
                 .map(|content| content.label),
             lumit_core::sequence::ClipSource::Solid(def) => {
                 Some(lumit_core::model::LayerKind::Solid { def }.default_label())
@@ -243,7 +248,7 @@ pub(super) fn bridge_clip<'a>(
             lumit_core::sequence::ClipSource::Adjustment => Some(
                 clip.adjustment_coverage
                     .and_then(|source| doc.comp(source))
-                    .and_then(crate::api::cut::place::graphics::native::artwork_content)
+                    .and_then(lumit_core::sequence::ownership::artwork_layer)
                     .map_or_else(
                         || lumit_core::model::LayerKind::Adjustment.default_label(),
                         |coverage| coverage.label,
@@ -408,3 +413,63 @@ impl LayerReference {
         Ok(instance)
     }
 }
+
+impl From<lumit_core::sequence::FadeShape> for BridgeClipFadeShape {
+    fn from(shape: lumit_core::sequence::FadeShape) -> Self {
+        use lumit_core::sequence::FadeShape as S;
+        match shape {
+            S::Linear => BridgeClipFadeShape::Linear,
+            S::Fast => BridgeClipFadeShape::Fast,
+            S::Slow => BridgeClipFadeShape::Slow,
+            S::Smooth => BridgeClipFadeShape::Smooth,
+            S::Sharp => BridgeClipFadeShape::Sharp,
+            S::Custom { x1, y1, x2, y2 } => BridgeClipFadeShape::Custom { x1, y1, x2, y2 },
+        }
+    }
+}
+
+impl From<BridgeClipFadeShape> for lumit_core::sequence::FadeShape {
+    fn from(shape: BridgeClipFadeShape) -> Self {
+        use lumit_core::sequence::FadeShape as S;
+        match shape {
+            BridgeClipFadeShape::Linear => S::Linear,
+            BridgeClipFadeShape::Fast => S::Fast,
+            BridgeClipFadeShape::Slow => S::Slow,
+            BridgeClipFadeShape::Smooth => S::Smooth,
+            BridgeClipFadeShape::Sharp => S::Sharp,
+            // Through the constructor, so a handle dragged past its bound
+            // arrives inside the box rather than as a curve the engine would
+            // have to guard against later.
+            BridgeClipFadeShape::Custom { x1, y1, x2, y2 } => S::custom(x1, y1, x2, y2),
+        }
+    }
+}
+
+impl From<lumit_core::sequence::Fade> for BridgeClipFade {
+    fn from(fade: lumit_core::sequence::Fade) -> Self {
+        BridgeClipFade {
+            seconds: fade.seconds.to_f64(),
+            shape: fade.shape.into(),
+        }
+    }
+}
+
+impl TryFrom<BridgeClipFade> for lumit_core::sequence::Fade {
+    type Error = BridgeError;
+
+    fn try_from(fade: BridgeClipFade) -> Result<Self, BridgeError> {
+        // On the millisecond grid, which is finer than any fade a person drags
+        // and exact enough that the handle lands where the readout says. A
+        // negative or unrepresentable length is refused rather than clamped:
+        // it can only come from a caller bug.
+        if !(fade.seconds.is_finite() && fade.seconds >= 0.0) {
+            return Err(BridgeError::InvalidTime);
+        }
+        Ok(lumit_core::sequence::Fade {
+            seconds: lumit_core::time::Rational::from_f64_on_grid(fade.seconds, 1000)
+                .map_err(|_| BridgeError::InvalidTime)?,
+            shape: fade.shape.into(),
+        })
+    }
+}
+

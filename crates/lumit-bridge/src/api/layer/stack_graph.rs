@@ -45,7 +45,10 @@ impl LayerReference {
                 .checked_add(clip.place_start)
                 .map_err(|_| BridgeError::InvalidTime)?;
             layer.graph = clip.graph.as_deref().cloned().unwrap_or_default();
-            layer.effects = clip.effects.clone();
+            layer.effects = clip.control_stack().into_owned();
+            layer.masks = clip.masks.clone();
+            layer.paint = clip.paint.clone();
+            layer.puppet = clip.puppet.as_deref().cloned();
         }
         Ok(layer)
     }
@@ -274,5 +277,50 @@ impl LayerReference {
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;
         Ok(())
+    }
+}
+
+impl LayerReference {
+    #[frb(ignore)]
+    pub(super) fn edit_clip_tools(
+        &self,
+        id: uuid::Uuid,
+        edit: impl FnOnce(&mut lumit_core::sequence::Clip),
+    ) -> Result<(), BridgeError> {
+        let doc = self.document()?;
+        let mut next = self.clip_in(&doc, id)?.into_owned();
+        edit(&mut next);
+        self.commit_picture(&doc, next)
+    }
+
+    #[frb(ignore)]
+    pub(super) fn commit_picture(
+        &self,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
+        next: lumit_core::sequence::Clip,
+    ) -> Result<(), BridgeError> {
+        let id = next.id;
+        let row = doc
+            .comp(self.comp_id)
+            .and_then(|c| c.layers.iter().find(|l| l.id == self.layer_id))
+            .ok_or(BridgeError::InvalidLayer)?;
+        let op = if let lumit_core::model::LayerKind::Sequence { clips } = &row.kind {
+            let i = clips
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or(BridgeError::InvalidLayer)?;
+            let edit = lumit_core::ops::sequence::Splice::one(clips, i, next)
+                .ok_or(BridgeError::InvalidLayer)?;
+            lumit_core::ops::Op::SpliceSequence {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                edit,
+            }
+        } else {
+            lumit_core::ops::Op::Batch {
+                ops: self.clip_ops(vec![next], row.start_offset)?,
+            }
+        };
+        self.commit_stack(doc, op)
     }
 }

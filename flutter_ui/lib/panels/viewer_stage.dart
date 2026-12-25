@@ -25,7 +25,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart'
     show sampledExpression, sampledOrientation, sampledScalar, timeOfFrame;
 import '../state/layer_bounds.dart'
-    show shapeContentsBounds, shapeContentsRect, textLayerBounds;
+    show captionGeometry, shapeContentsBounds, shapeContentsRect, textLayerBounds;
 import '../shell/settings_window_frb.dart'
     show SettingsPage, showSettingsWindowFrb;
 import '../shell/tool_bar_frb.dart';
@@ -39,6 +39,7 @@ import 'viewer_picture.dart'
     if (dart.library.js_interop) 'viewer_picture_web.dart';
 import '../widgets/controls.dart';
 import 'artwork_target.dart';
+import 'picture_crop.dart';
 import 'viewer_artwork.dart';
 import 'viewer_clip_tools.dart';
 import 'layer_fold_frb.dart' show shapeItemWith;
@@ -50,6 +51,7 @@ import 'viewer_grade.dart';
 import 'viewer_grade_grid.dart';
 import 'viewer_grade_windows.dart';
 import 'viewer_effect_points.dart';
+import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'viewer_mesh_warp.dart';
 import 'viewer_noise_sample.dart';
 import 'viewer_follow.dart';
@@ -68,7 +70,6 @@ import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
 import 'viewer_overlays.dart';
 import 'viewer_paint.dart';
-import 'viewer_playback_fps.dart';
 import 'viewer_prefix_chip.dart';
 import 'viewer_puppet.dart';
 import 'viewer_range_handles.dart';
@@ -284,7 +285,8 @@ class ViewerStage extends StatelessWidget {
 
   LayerBox? _pictureBox(ViewerClipTarget pick, List<LayerBox> boxes, int frame) {
     final row = boxes.where((b) => b.layer == pick.layer).firstOrNull;
-    final clip = uiState.model.placement(pick.clip.toString())?.clip;
+    final placement = uiState.model.placement(pick.clip.toString());
+    final clip = placement?.clip;
     final content = clip?.placementTransform;
     if (row == null || row.map.projected || content == null || clip == null ||
         frame < clip.startFrame || frame >= clip.endFrame) {
@@ -294,22 +296,23 @@ class ViewerStage extends StatelessWidget {
     final time = timeOfFrame(comp, frame);
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0 : sampledScalar(s, time);
-    final m = row.map;
-    Offset project(double x, double y) => (m.toScreen(x,y) - m.origin) / m.viewScale;
-    final o = project(0,0);
-    final x = project(1,0) - o;
-    final y = project(0,1) - o;
     final rotation = at(tf.rotation);
+    final source = Size(content.width, content.height);
     return LayerBox(
       layer: row.layer, id: row.id, clipId: clip.id,
-      map: ViewerLayerMap.of(
-        positionX: at(tf.positionX), positionY: at(tf.positionY),
-        anchorX: at(tf.anchorX), anchorY: at(tf.anchorY),
-        scaleXPercent: at(tf.scaleX), scaleYPercent: at(tf.scaleY),
-        rotationDegrees: rotation, origin: m.origin, viewScale: m.viewScale,
-        parent: (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: o.dx, f: o.dy),
-      ),
-      bounds: Size(content.width, content.height),
+      map: clipPlacementMap(content, tf, time, row: row.map),
+      sizing: content.factors,
+      bounds: source,
+      frameBounds: transformCropRect(placement!.entry, source, () => time,
+          uiState.model.heldRevision, clip: clip),
+      puppet: content.puppet,
+      masks: [
+        for (final mask in content.masks)
+          switch (uiState.animatedMaskPaths.pathOf(clip.id, mask.id)) {
+            final live? => maskWithVertices(mask, live),
+            _ => mask,
+          }
+      ],
       draggable: tf.positionX is! BridgeScalar_Expression && tf.positionY is! BridgeScalar_Expression,
       scalable: tf.scaleX is! BridgeScalar_Expression && tf.scaleY is! BridgeScalar_Expression &&
           tf.rotation is! BridgeScalar_Expression,
@@ -365,11 +368,14 @@ class ViewerStage extends StatelessWidget {
     final entries = artwork == null
         ? model.heldLayers
         : [BridgeLayerEntry(layer: artwork.layer, info: artwork.info)];
+    final picked = artwork == null ? selectedViewerClip(uiState) : null;
+    final clipMasks = picked == null ? null :
+        model.placement(picked.clip.toString())?.clip.placementTransform?.masks;
     animatedMaskPaths.refresh(
       comp: comp,
       frame: frame,
       revision: revision,
-      anyAnimated: entries.any((entry) =>
+      anyAnimated: (clipMasks?.any((mask) => mask.pathKeys.isNotEmpty) ?? false) || entries.any((entry) =>
           outlined.contains(entry.layer.internallayerId.toString()) &&
           (entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty) ||
               entry.info.shapeContents.items.any(shapeMoves))),
@@ -479,24 +485,25 @@ class ViewerStage extends StatelessWidget {
               frame: frame,
               revision: revision,
               generation: uiState.solveLanded.value));
-      // A caption raised off the layer's place is drawn moved, so its box and
-      // its click follow it there.
-      final raised = entry.info.kind == BridgeLayerKind.text
-          ? uiState.captionTracks.offsetAt(
-              entry.layer.internallayerId.toString(),
-              frame)
-          : null;
       final live = uiState.liveText.value[entry.layer.internallayerId];
       final id = entry.layer.internallayerId;
-      final stored = entry.info.kind == BridgeLayerKind.text && live == null
+      final timed = entry.info.kind == BridgeLayerKind.text &&
+          uiState.captionTracks.owns(entry.layer.internalcompId.toString());
+      final words = entry.info.textSource?.text ?? '';
+      final caption = !timed ? null :
+          captionGeometry(live ?? entry.info.textSource, live?.text ?? words);
+      final original = live == null || caption?.paragraph == null ? null :
+          captionGeometry(entry.info.textSource, words)?.paragraph;
+      final shift = original == null ? Offset.zero :
+          caption!.paragraph!.center - original.center;
+      final stored = entry.info.kind == BridgeLayerKind.text && live == null && caption == null
           ? uiState.layerBounds.boundsOf(entry,
               compSize: boundsSize,
               revision: revision,
               t: playheadSeconds,
               frame: frame)
           : null;
-      final moved = raised ??
-          (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id));
+      final moved = (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id)) - shift;
       final map = moved == Offset.zero
           ? placed
           : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
@@ -517,16 +524,12 @@ class ViewerStage extends StatelessWidget {
             _ => e,
           }
       ];
-      out.add(LayerBox(
-        layer: entry.layer,
-        id: id,
-        map: map,
         // A line being typed measures what is being typed: the
         // document holds the old one until the edit ends, so a box measured
         // from it would not grow with the words.
         // A shape layer whose shape moves is measured where the picture has
         // it, from the same art its points are drawn from.
-        bounds: live != null
+      final source = caption?.raster ?? (live != null
             ? textLayerBounds(live)
             : (entry.info.shapeContents.items.any(shapeMoves)
                     ? shapeContentsBounds(art, t: playheadSeconds)
@@ -536,7 +539,13 @@ class ViewerStage extends StatelessWidget {
                     compSize: boundsSize,
                     revision: revision,
                     t: playheadSeconds,
-                    frame: frame),
+                    frame: frame));
+      out.add(LayerBox(
+        layer: entry.layer,
+        id: id,
+        map: map,
+        bounds: source,
+        frameBounds: transformCropRect(entry, source, () => at, revision) ?? caption?.paragraph,
         // A keyed position is dragged by its body from wherever it is
         // grabbed, as in After Effects, and takes a key at the playhead; its
         // keys can still be dragged on the motion path. Only an expression
@@ -843,7 +852,7 @@ class ViewerStage extends StatelessWidget {
                       // Thousands of squares that rarely change: kept as one
                       // picture instead of being drawn square by square.
                       isComplex: true,
-                      painter: _CheckerPainter(t, pictureRect ?? fitted),
+                      painter: TransparencyGridPainter(t, pictureRect ?? fitted),
                     ),
                   ),
                 ),
@@ -1015,7 +1024,7 @@ class ViewerStage extends StatelessWidget {
             Positioned.fill(
               child: ViewerArtworkReader(
                 comp: comp, ui: uiState, size: compSize,
-                builder: (context, artwork) => ListenableBuilder(
+                builder: (context, visibleArtwork) => ListenableBuilder(
                 // Four things move the boxes without the panel being rebuilt:
                 // the selection (a Timeline click), a probe landing with a
                 // clip's real size, an edit changing a transform, and a turn
@@ -1029,7 +1038,11 @@ class ViewerStage extends StatelessWidget {
                   // masks below are asked for at the frame on screen. Without
                   // it the outline would appear and draw the stored shape.
                   uiState.selectedProperties,
+                  uiState.pickedEffects,
+                  uiState.selectedEffects,
+                  EffectStackEditor.staging,
                   uiState.layerBounds,
+                  uiState.captionTracks,
                   uiState.model,
                   uiState.liveRotations,
                   uiState.liveText,
@@ -1043,23 +1056,43 @@ class ViewerStage extends StatelessWidget {
                 ]),
                 builder: (context, _) {
                   final picked = selectedViewerClip(uiState);
+                  final artwork = picked == null ? null : visibleArtwork;
                   final clipRows = picked != null || viewerEditsClips(uiState) || artwork != null
                       ? selectedClipRows(uiState)
                       : const <UuidValue>{};
                   final allBoxes = _boxes();
                   final boxes = allBoxes.where((box) =>
                       !clipRows.contains(box.id)).toList(growable: false);
-                  final parent = artwork == null ? null : allBoxes
-                      .where((box) => box.id == artwork.target.layer.internallayerId)
+                  final parent = visibleArtwork == null ? null : allBoxes
+                      .where((box) => box.id == visibleArtwork.target.layer.internallayerId)
                       .firstOrNull;
                   final frame = uiState.playheadFrame.value;
-                  final box = artwork == null || parent == null ||
-                          frame < artwork.clip.startFrame || frame >= artwork.clip.endFrame
+                  final placed = visibleArtwork == null || parent == null ||
+                          frame < visibleArtwork.clip.startFrame || frame >= visibleArtwork.clip.endFrame
                       ? null
-                      : artwork.placeBox(parent, _boxes(artwork: artwork).singleOrNull, frame);
+                      : visibleArtwork.placeBox(parent, _boxes(artwork: visibleArtwork).singleOrNull, frame);
+                  final box = artwork == null ? null : placed;
+                  if (picked == null && placed != null && parent != null && parent.frameBounds == null) {
+                    final index = boxes.indexOf(parent);
+                    if (index >= 0) {
+                      final points = placed.corners.map(parent.map.layerOf);
+                      final bounds = points.map((p) => Rect.fromPoints(p, p)).reduce((a,b) => a.expandToInclude(b));
+                      boxes[index] = parent.copyWith(frameBounds: bounds);
+                    }
+                  }
                   final picture = artwork == null && picked != null
                       ? _pictureBox(picked, allBoxes, frame) : null;
                   final editingBoxes = [if (box != null) box, if (picture != null) picture, ...boxes];
+                  final transform = viewerTransformEffect(uiState, comp, [
+                    if (box != null) box,
+                    if (picture != null) picture,
+                    ...allBoxes,
+                  ]);
+                  final transforms = transform == null ? editingBoxes : [
+                    transform,
+                    for (final other in editingBoxes)
+                      if (!other.isClip && other.id != transform.id) other,
+                  ];
                   final subject = artwork == null || box == null ? null : (scope: artwork, box: box);
                   final state = Provider.of<LumitState>(context, listen: false);
                   return Stack(
@@ -1071,7 +1104,7 @@ class ViewerStage extends StatelessWidget {
                       ViewerGizmoLayer(
                         comp: comp,
                         uiState: uiState,
-                        boxes: editingBoxes,
+                        boxes: transforms,
                         cameras: _cameraBoxes(),
                         showControls: wireframes,
                         tool: uiState.tools.tool,
@@ -1096,12 +1129,12 @@ class ViewerStage extends StatelessWidget {
                             (uiState.tools.tool == ToolMode.pen &&
                                 pathBeingEdited(subject?.scope.editTarget.toLayerPaths(
                                         uiState.selectedProperties.value) ??
-                                    uiState.selectedProperties.value) ==
+                                    uiState.selectedProperties.value, boxes: editingBoxes) ==
                                     null),
                         tool: uiState.tools.tool,
                         state: state,
                         uiState: uiState,
-                        boxes: boxes,
+                        boxes: editingBoxes,
                         artwork: subject,
                         clipSelected: clipRows.isNotEmpty,
                         comp: comp,
@@ -1241,7 +1274,7 @@ class ViewerStage extends StatelessWidget {
                         active: uiState.tools.tool.group == ToolGroup.anchor,
                         comp: comp,
                         uiState: uiState,
-                        boxes: editingBoxes,
+                        boxes: transforms,
                         mark: t.textPrimary,
                         outline: t.surface0,
                         accent: t.accent,
@@ -1251,7 +1284,7 @@ class ViewerStage extends StatelessWidget {
                         active: uiState.tools.tool.group == ToolGroup.rotate,
                         comp: comp,
                         uiState: uiState,
-                        boxes: [...editingBoxes, ..._cameraBoxes()],
+                        boxes: [...transforms, ..._cameraBoxes()],
                         mark: t.textPrimary,
                         outline: t.surface0,
                         onChanged: onChanged,
@@ -1589,12 +1622,6 @@ class ViewerStage extends StatelessWidget {
             // anything this panel knows.
             ViewerPrefixChip(
                 uiState: uiState, top: overlays.rulers ? viewerRulerBand : 0),
-            if (showPicture)
-              ViewerPlaybackFps(
-                ui: uiState,
-                viewId: viewId,
-                top: viewerTagTop + 26 + (overlays.rulers ? viewerRulerBand : 0),
-              ),
             if (comp.internalid == uiState.selectedComp?.internalid)
               ViewerFollow(uiState: uiState),
           ],
@@ -1948,6 +1975,10 @@ BridgeLayerEntry? layerAtCompPoint(
     if (frame < info.inFrame || frame >= info.outFrame) continue;
     final id = entry.layer.internallayerId;
     entries[id] = entry;
+    final caption = uiState.captionTracks.owns(entry.layer.internalcompId.toString())
+        ? captionGeometry(info.textSource, info.textSource?.text ?? '') : null;
+    final source = caption?.raster ?? uiState.layerBounds.boundsOf(entry,
+        compSize: size, revision: revision, t: seconds);
     boxes.add(LayerBox(
       layer: entry.layer,
       id: id,
@@ -1968,8 +1999,8 @@ BridgeLayerEntry? layerAtCompPoint(
               return null;
             }
           }),
-      bounds: uiState.layerBounds.boundsOf(entry,
-          compSize: size, revision: revision, t: seconds),
+      bounds: source,
+      frameBounds: transformCropRect(entry, source, () => time, revision) ?? caption?.paragraph,
       draggable: false,
       scalable: false,
       rotationDegrees: read(info.transform.rotation, entry.layer,
@@ -2687,10 +2718,10 @@ class _PointersPainter extends CustomPainter {
 /// and no more, and only the part of it that is on screen is ever painted. The
 /// squares stay pinned to the picture's own top-left, so panning slides the
 /// board with the picture instead of the picture swimming over a fixed grid.
-class _CheckerPainter extends CustomPainter {
+class TransparencyGridPainter extends CustomPainter {
   final LumitTheme theme;
   final Rect picture;
-  const _CheckerPainter(this.theme, this.picture);
+  const TransparencyGridPainter(this.theme, this.picture);
 
   static const double _square = 8;
 
@@ -2722,7 +2753,7 @@ class _CheckerPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CheckerPainter old) =>
+  bool shouldRepaint(TransparencyGridPainter old) =>
       old.theme != theme || old.picture != picture;
 }
 

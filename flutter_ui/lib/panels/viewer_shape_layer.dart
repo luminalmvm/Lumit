@@ -352,7 +352,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   LayerBox? get _target {
     if (widget.artwork case final artwork?) return artwork.box;
-    if (widget.clipSelected) return null;
+    if (widget.clipSelected) return widget.boxes.where((b) => b.clipId != null).firstOrNull;
     final target = primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
     return target != null && (!viewerEditsClips(widget.uiState) ||
         HardwareKeyboard.instance.isAltPressed ||
@@ -397,7 +397,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active || widget.clipSelected && widget.artwork == null) {
+    if (!widget.active || widget.clipSelected && _target == null) {
       return const SizedBox.shrink();
     }
     final t = ThemeScope.of(context).theme;
@@ -589,7 +589,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (box == null) return false;
     final paths = widget.uiState.selectedProperties.value;
     final only = pathBeingEdited(
-        box.placement?.editTarget.toLayerPaths(paths) ?? paths);
+        box.placement?.editTarget.toLayerPaths(paths) ?? paths, boxes: [box]);
     final hit = pathPointAt([box], at, only: only);
     if (hit == null) return false;
     final path = pathsOf(box).firstWhere((p) => p.id == hit.pathId);
@@ -690,13 +690,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       return;
     }
     try {
-      _editLayer(box, (layer) => layer.addMask(
-        mask: shapeMask(
-          vertices: path,
-          name: maskName(tool, box.masks.length),
-          closed: closed,
-        ),
-      ));
+      final mask = shapeMask(
+        vertices: path,
+        name: maskName(tool, box.masks.length),
+        closed: closed,
+      );
+      if (box.edit(widget.uiState, (layer) => layer.addMask(mask: mask))) {
+        widget.onChanged();
+        final key = '${box.propertyRoot}/masks/${mask.id}';
+        widget.uiState.focusPictureProperty(box.placement?.editTarget.propertyPath(key) ?? key);
+      }
     } catch (_) {
       // The layer went away, or the engine refused the path. Nothing on
       // screen: the same calm refusal every other tool gives.

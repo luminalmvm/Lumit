@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 import '../src/rust/api/layer/editorial_clips.dart' show BridgeSourceVisit;
 import '../state/property_changes.dart' show PropertyChanges;
 import '../src/rust/api/composition.dart';
@@ -39,8 +40,8 @@ BridgeSideInterp _scale(BridgeSideInterp side, double rate) => switch (side) {
       _ => side,
     };
 
-BridgeKeyframe _map(BridgeKeyframe k, _Visit v) => BridgeKeyframe(
-      time: v.time,
+BridgeKeyframe _map(BridgeKeyframe k, _Visit v, BridgeRational origin) => BridgeKeyframe(
+      time: addCurveTime(origin, v.time),
       value: k.value,
       interpIn: _scale(v.before < 0 ? k.interpOut : k.interpIn, v.before),
       interpOut: v.hold
@@ -118,14 +119,14 @@ class ArtworkClock {
       final list = _visits[v.source] ??= [];
       final hold = v.last != v.first;
       list.add((
-        time: addCurveTime(start, v.first),
+        time: v.first,
         before: v.speedIn,
         after: hold ? 0.0 : v.speedOut,
         hold: hold
       ));
       if (hold && !v.endExclusive) {
         list.add((
-          time: addCurveTime(start, v.last),
+          time: v.last,
           before: 0.0,
           after: v.speedOut,
           hold: false
@@ -152,19 +153,35 @@ class ArtworkClock {
     return clip.sourceMap!.clock.sourceSamples(local: [local]).single.source;
   }
 
-  BridgeScalar project(BridgeScalar scalar) {
-    if (!clip.retimed) return shiftCurveClock(scalar, _offset);
+  BridgeScalar project(BridgeScalar scalar, {CurvePlacement? placement}) {
+    final origin = placement == null
+        ? start : clipProgrammeStart(placement.entry, placement.clip);
+    if (!clip.retimed) {
+      final offset = placement == null
+          ? _offset : addCurveTime(origin, placement.clip.sourceIn, subtract: true);
+      return shiftCurveClock(scalar, offset);
+    }
+    if (scalar is BridgeScalar_Layered) {
+      return scalar.mapStack((v) => project(v, placement: placement));
+    }
     final keys = _keys(scalar);
     if (keys == null) return scalar;
     return _replace(
         scalar,
         keysInTimeOrder([
-          for (final (visit, key) in _visible(keys).values) _map(key, visit),
+          for (final (visit, key) in _visible(keys).values) _map(key, visit, origin),
         ]));
   }
 
   BridgeScalar restore(BridgeScalar scalar, BridgeScalar old) {
     if (!clip.retimed) return shiftCurveClock(scalar, _offset, subtract: true);
+    if (scalar is BridgeScalar_Layered) {
+      return BridgeScalar.layered(restore(scalar.field0,old.baseCurve),[
+        for(final l in scalar.lanes)
+          l.change(value:restore(l.value,old.lane(l.id.toString())?.value ?? l.value),
+            weight:restore(l.weight,old.lane(l.id.toString())?.weight ?? l.weight))
+      ]);
+    }
     final edited = _keys(scalar);
     if (edited == null && scalar is! BridgeScalar_Static) return scalar;
     final restored = restoredKeys(edited ?? const [], _keys(old) ?? const []);
@@ -181,8 +198,8 @@ class ArtworkClock {
     final changes =
         <(_Visit, BridgeKeyframe, BridgeKeyframe, BridgeKeyframe)>[];
     for (final (visit, key) in _visible(original).values) {
-      final next = incoming.remove(visit.time);
-      final was = _map(key, visit);
+      final was = _map(key, visit, start);
+      final next = incoming.remove(was.time);
       if (next != null &&
           next.value == was.value &&
           next.interpIn == was.interpIn &&

@@ -32,3 +32,49 @@ pub(super) fn push_layer_moments(
     let moments: Vec<f64> = rebuilt.iter().copied().chain(wanted).collect();
     super::moments::push_moments(shutter, &moments, t, comp_dt, fps, src_frames, source_at);
 }
+
+pub(super) fn clip_frame(
+    job: &mut crate::decode::CompJob,
+    shown: lumit_core::sequence::Shown<'_>,
+    layer: &Layer,
+    dt: f64,
+    frame: impl Fn(&lumit_core::sequence::Clip, f64) -> Option<crate::decode::CompJob>,
+) {
+    use crate::decode::Cut;
+    use lumit_core::sequence::Shown;
+    let mut add = |clip: &lumit_core::sequence::Clip| {
+        let Some(block) = clip.puppet.as_ref() else {
+            return;
+        };
+        let local = clip.place_start.to_f64() + block.reference_time.to_f64();
+        let delta =
+            super::moments::moment_offset(layer.start_offset.0.to_f64() + local, job.at, dt);
+        if delta == 0.0
+            || job
+                .cuts
+                .iter()
+                .any(|c| matches!(c, Cut::Moment(at, _) if *at == delta))
+        {
+            return;
+        }
+        let Some(reference) = frame(clip, local) else {
+            return;
+        };
+        if reference.item != job.item
+            || reference.source_frame != job.source_frame
+            || job.blend.is_some()
+        {
+            job.cuts.push(Cut::Moment(delta, Some(reference)));
+        }
+    };
+    match shown {
+        Shown::Nothing => {}
+        Shown::One { clip, .. } => add(clip),
+        Shown::Two {
+            outgoing, incoming, ..
+        } => {
+            add(outgoing);
+            add(incoming);
+        }
+    }
+}
