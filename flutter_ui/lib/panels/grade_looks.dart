@@ -84,8 +84,7 @@ class _LookPickerState extends State<LookPicker> {
                   widget.onSave?.call();
                 },
                 child: MenuLabel(l10n.gradeSaveLook,
-                    enabled: widget.onSave != null,
-                    ticked: _looks.isEmpty ? null : false),
+                    enabled: widget.onSave != null),
               ),
             ],
           ),

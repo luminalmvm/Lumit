@@ -5,6 +5,7 @@ import '../../theme/theme.dart' show ShapeTokens;
 import '../drag_escape.dart';
 import 'base.dart';
 import 'motion.dart';
+import 'value_arithmetic.dart';
 
 /// A thin themed slider. `commitOnRelease` reproduces the UI-scale rule: the
 /// dragged value shows live but `onChanged` fires on release.
@@ -175,7 +176,7 @@ class _HouseSliderState extends State<HouseSlider>
         if (widget.showValue) ...[
           const SizedBox(width: 8),
           Text(
-            '${_shown.toStringAsFixed(widget.decimals)}${widget.suffix ?? ''}',
+            '${fixedText(_shown, widget.decimals)}${widget.suffix ?? ''}',
             textDirection: TextDirection.ltr,
             style: t.bodyPrimary,
           ),

@@ -109,7 +109,7 @@ class _StreamTicksState extends State<_StreamTicks> {
               key: ValueKey<String>('audio-stream-${stream.place}'),
               onPressed: () => _toggle(stream.place),
               child: Row(children: [
-                menuTick(_chosen.contains(stream.place)),
+                MenuTick(_chosen.contains(stream.place)),
                 Expanded(
                   child: Text(audioStreamLabel(stream),
                       overflow: TextOverflow.ellipsis),

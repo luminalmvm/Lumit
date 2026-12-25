@@ -36,6 +36,7 @@ import '../state/grade_target.dart';
 import '../state/keymap.dart' show wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'grade_actions.dart';
 import 'grade_clipboard.dart';
 import 'effect_param_row_frb.dart' show effectLabelOf;
@@ -88,6 +89,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
   String? _viewOf;
 
   UuidValue? _dragging;
+  final DragEscape _escape = DragEscape();
   Offset _dragAt = Offset.zero;
 
   UuidValue? _renaming;
@@ -407,6 +409,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   void _wireEnd(_Layout l, List<BridgeEffectInstanceInfo> nodes,
       Set<UuidValue> mattes) {
+    _escape.end();
     final w = _wiring;
     setState(() => _wiring = null);
     if (w == null) return;
@@ -426,8 +429,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
             () => _invertKey(to),
             ticked: _inverted(to)),
         _row('grade-nodes-key-remove', l10n.gradeKeyRemove, close,
-            () => _rewire(null, null, drop: to.id, name: 'Remove key wire'),
-            ticked: false),
+            () => _rewire(null, null, drop: to.id, name: 'Remove key wire')),
       ];
 
   static int _choice(BridgeEffectInstanceInfo e, String id) {
@@ -725,11 +727,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
               close,
               () => _add(kind, after),
               enabled: group || canAddGradeNode(ui, kind),
-              ticked: false,
               action: 'grade.node.${kind.name}'),
       _row('grade-nodes-add-warper', l10n.gradeAddWarper, close,
           () => addGradeEffectNode(app, ui, colourWarperName, after: after),
-          enabled: canAddGradeEffect(ui), ticked: false),
+          enabled: canAddGradeEffect(ui)),
       if (!group)
         if (_sharedAddRow(close, after) case final row?) row,
     ];
@@ -755,7 +756,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
               for (final n in shared)
                 _row('grade-nodes-add-shared-${n.id}', n.name, dismiss,
                     () => _addShared(n.id, after),
-                    enabled: !uses(n), ticked: false),
+                    enabled: !uses(n)),
             ],
           ),
         ),
@@ -840,52 +841,43 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
             () => _bypass(e),
             ticked: !e.enabled),
         _row('grade-nodes-reset', l10n.gradeResetNode, close,
-            () => shared == null ? _reset(e.id) : _resetShared(shared),
-            ticked: false),
+            () => shared == null ? _reset(e.id) : _resetShared(shared)),
         _row('grade-nodes-rename', l10n.renameEllipsis, close,
-            () => setState(() => _renaming = e.id),
-            ticked: false),
+            () => setState(() => _renaming = e.id)),
         _row('grade-nodes-delete', l10n.gradeDeleteNode, close,
-            () => _delete(e.id),
-            ticked: false),
+            () => _delete(e.id)),
       ],
       [
         if (own && shared == null && gradeEffectNames.contains(e.name))
           _row('grade-nodes-share', l10n.gradeShareNode, close,
-              () => _share(e.id),
-              ticked: false),
+              () => _share(e.id)),
         if (shared != null)
           _row('grade-nodes-unshare', l10n.gradeUnshareNode, close,
-              () => _unshare(e, shared),
-              ticked: false),
+              () => _unshare(e, shared)),
       ],
       [
         if (own)
           _row('grade-nodes-cdl-import', l10n.gradeImportCdl, close,
-              () => importCdlFile(context, app, ui, after: e.id),
-              ticked: false),
+              () => importCdlFile(context, app, ui, after: e.id)),
         if (cdlNode != null && cdlExportable(cdlName))
           _row('grade-nodes-cdl-export', l10n.gradeExportCdl, close,
               () => exportCdlFile(app, ui, cdlNode,
-                  name: shared?.name ?? e.customName),
-              ticked: false),
+                  name: shared?.name ?? e.customName)),
       ],
       [
         if (own)
-          _row('grade-nodes-copy', l10n.gradeCopyNode, close, () => _copy(e.id),
-              ticked: false),
+          _row('grade-nodes-copy', l10n.gradeCopyNode, close, () => _copy(e.id)),
         if (own)
           _row('grade-nodes-paste', l10n.gradePasteNode, close,
               () => _paste(e.id),
-              enabled: _canPaste, ticked: false),
+              enabled: _canPaste),
         if (own && shot != null)
           _row('grade-nodes-look', l10n.gradeSaveLook, close,
               () => saveShotLook(context, app, ui, shot),
-              enabled: hasGrade(ui), ticked: false),
+              enabled: hasGrade(ui)),
         if (own)
           _row('grade-nodes-reveal', l10n.gradeRevealInEffectControls, close,
-              () => _reveal(e.id),
-              ticked: false),
+              () => _reveal(e.id)),
       ],
     ]);
   }
@@ -899,13 +891,12 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         if (own)
           _row('grade-nodes-paste-end', l10n.gradePasteNode, close,
               () => _paste(null),
-              enabled: _canPaste, ticked: false),
+              enabled: _canPaste),
       ],
       [
         if (own && hasGrade(ui))
           _row('grade-nodes-reset-grade', l10n.gradeResetAll, close,
-              () => resetGrade(app, ui),
-              ticked: false),
+              () => resetGrade(app, ui)),
         if (own && hasGrade(ui))
           _row('grade-nodes-bypass-grade', l10n.gradeBypassAll, close,
               () => bypassGrade(app, ui),
@@ -979,6 +970,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _playhead.removeListener(_playheadMoved);
     _settle?.cancel();
     _dropPictures();
@@ -1310,8 +1302,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           supportedDevices: dragDevices,
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
-          onPanStart: (d) =>
-              setState(() => _wiring = start(corner + d.localPosition)),
+          onPanStart: (d) {
+            _escape.begin(() => setState(() => _wiring = null));
+            setState(() => _wiring = start(corner + d.localPosition));
+          },
           onPanUpdate: (d) {
             final w = _wiring;
             if (w == null) return;
@@ -1319,7 +1313,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
                 (from: w.from, was: w.was, at: corner + d.localPosition));
           },
           onPanEnd: (_) => _wireEnd(l, nodes, mattes),
-          onPanCancel: () => setState(() => _wiring = null),
+          onPanCancel: _escape.revert,
         ),
       ),
     );
@@ -1372,8 +1366,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           _select(e.id);
           if (_double.tap()) setState(() => _renaming = e.id);
         },
+        dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) {
           start = d.localPosition;
+          _escape.begin(() => setState(() => _dragging = null));
           _select(e.id);
           setState(() {
             _dragging = e.id;
@@ -1382,6 +1378,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         },
         onPanUpdate: (d) => setState(() => _dragAt += d.delta / _zoomShown),
         onPanEnd: (_) {
+          _escape.end();
           final moved = _dragging;
           final to = moved == null ? null : _dropIndex(l, _dragAt, moved);
           setState(() => _dragging = null);
@@ -1394,7 +1391,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           ];
           _move(moved, to < others.length ? others[to] : null);
         },
-        onPanCancel: () => setState(() => _dragging = null),
+        onPanCancel: _escape.revert,
         child: Opacity(
           opacity: _dragging == e.id ? 0.3 : 1,
           child: _face(t, tile, current),

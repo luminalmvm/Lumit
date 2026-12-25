@@ -1224,8 +1224,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     if (scalar is! BridgeScalar_Keyframed) return false;
     final props = <BridgeTransformProp>[];
     final values = <BridgeScalar>[];
-    if (!scalar.field0
-        .any((k) => widget.comp.frameAtTime(time: k.time) == frame)) {
+    if (keysOnFrame(widget.comp, scalar.field0, frame).isEmpty) {
       props.add(prop);
       values.add(scalarWithValueAt(scalar, value, widget.comp, frame));
     }
@@ -1261,9 +1260,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     for (final mate in mates) {
       final s = read(widget.transform, mate);
       if (s is! BridgeScalar_Keyframed) continue;
-      if (s.field0.any((k) => widget.comp.frameAtTime(time: k.time) == frame)) {
-        continue;
-      }
+      if (keysOnFrame(widget.comp, s.field0, frame).isNotEmpty) continue;
       props.add(mate);
       final shown = _shownAt(mate, time);
       values.add(BridgeScalar.keyframed([

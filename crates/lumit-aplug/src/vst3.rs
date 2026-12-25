@@ -56,7 +56,6 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
@@ -393,7 +392,7 @@ impl Vst3Instance {
             None => component.cast::<IEditController>(),
         };
 
-        let handler = ComWrapper::new(Handler::default());
+        let handler = ComWrapper::new(Handler);
         if let Some(controller) = controller.as_ref() {
             if let Some(pointer) = handler.to_com_ptr::<IComponentHandler>() {
                 // SAFETY: the controller's own function, with a handler that
@@ -422,14 +421,6 @@ impl Vst3Instance {
     #[must_use]
     pub fn module(&self) -> &Arc<Vst3Module> {
         &self.module
-    }
-
-    /// Whether the plugin has asked to be brought up again — VST3's way of
-    /// saying "my latency changed", the same signal CLAP sends with
-    /// `request_restart` (docs/impl/audio-plugins.md §4).
-    #[must_use]
-    pub fn wants_restart(&self) -> bool {
-        self.handler.restart.load(Ordering::Relaxed)
     }
 
     #[must_use]
@@ -904,15 +895,11 @@ impl IHostApplicationTrait for HostContext {
 
 /// What a plugin can ask of the host from inside a callback.
 ///
-/// One flag, atomic, for the same reason CLAP's three are: a plugin may set it
-/// from the processing thread, and a host that took a lock there would deadlock
-/// against its own loop (docs/14 §7). The gestures — begin, perform, end — are
+/// Nothing is kept: a changed latency is read off the plugin after each block.
+/// The gestures — begin, perform, end — are
 /// accepted and dropped: v1 has nowhere to put a value the plugin changed,
 /// because the plugin's own window is the follow-on package (§6).
-#[derive(Default)]
-struct Handler {
-    restart: AtomicBool,
-}
+struct Handler;
 
 impl Class for Handler {
     type Interfaces = (IComponentHandler,);
@@ -932,7 +919,6 @@ impl IComponentHandlerTrait for Handler {
     }
 
     unsafe fn restartComponent(&self, _flags: i32) -> tresult {
-        self.restart.store(true, Ordering::Relaxed);
         kResultOk
     }
 }

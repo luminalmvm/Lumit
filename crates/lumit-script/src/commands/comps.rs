@@ -238,7 +238,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
                 _ => None,
             })
     };
-    let (ops, id) = edits::precompose_ops(
+    let (mut ops, id) = edits::precompose_ops(
         &doc,
         comp,
         edits::Precompose {
@@ -252,6 +252,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
             source_size: &|layer| host.source_size(comp.id, layer),
         },
     )?;
+    host.follow_copies(&doc, comp, &mut ops);
     commit(store, ops)?;
     let doc = store.snapshot();
     let comp = doc
@@ -370,6 +371,7 @@ fn replace_frame(
     scale: f32,
     out: &Path,
 ) -> Result<(u32, u32), ScriptError> {
+    host.may_write_over(comp, out)?;
     let temporary = out.with_file_name(format!(".{}.png", uuid::Uuid::now_v7()));
     let written = host
         .render_frame(comp, frame, scale, &temporary)

@@ -299,7 +299,7 @@ pub(super) fn walk(
         let lt = clocks.local_time(l, t);
         let seen = seen_at(doc, l, lt);
         for e in seen.effects.iter().filter(|e| e.enabled) {
-            hosts.on_layer(ctx, (idx, l), e, lt, jobs, visited);
+            hosts.on_layer(ctx, (idx, &*seen), e, lt, jobs, visited);
         }
     }
     // **And the same effect on a live group's header** (docs/impl/

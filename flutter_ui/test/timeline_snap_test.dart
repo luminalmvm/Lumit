@@ -208,6 +208,18 @@ void main() {
       expect(r.caught, const SnapTarget(12.5, SnapKind.marker));
     });
 
+    test('a drag back to where it began moves nothing, target near or not', () {
+      ({int delta, SnapTarget? caught}) after(double frames) => snappedDelta(
+            rawFrames: frames,
+            perFrame: perFrame,
+            sources: const [40, 80],
+            targets: const [SnapTarget(41, SnapKind.marker)],
+            magnet: true,
+          );
+      expect(after(0), (delta: 0, caught: null));
+      expect(after(0.2).delta, 1);
+    });
+
     test('the nearest target wins when several are in reach', () {
       final r = snapFrame(
         frame: 12.4,

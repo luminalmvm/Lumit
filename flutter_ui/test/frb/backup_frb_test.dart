@@ -54,6 +54,31 @@ class _FetchingUi extends LumitUiState {
   late final BackupState backup = _Fetching(app, account, profiles);
 }
 
+class _Served extends AccountState {
+  final sent = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> call(String method, String path,
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      Map<String, String>? headers}) async {
+    if (method == 'DELETE') return const {};
+    if (body case {'hash': final String hash, 'size': final int size}) {
+      sent.add(hash);
+      return {
+        'version': {
+          'n': sent.length,
+          'hash': hash,
+          'size': size,
+          'thumb': true,
+        },
+      };
+    }
+    throw const CloudError('not_found', 404);
+  }
+}
+
 void main() {
   setUpAll(initEngineForTests);
 
@@ -187,6 +212,48 @@ void main() {
       expect(app.project, same(project));
       expect(Directory(File(path).parent.path).listSync(), hasLength(1));
     }
+  }, skip: !engineAvailable);
+
+  test('an autosave is sent once, and again after new work or a delete',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final p = freshProject();
+    final project = p.state.project!;
+    final account = _Served()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    addTearDown(account.dispose);
+    final backup = BackupState(p.state, account, p.uiState.profiles,
+        looking: () => (null, 0));
+    addTearDown(backup.dispose);
+
+    backup.stamp('{}', path);
+    await project.save(path: path);
+    backup.saved(path);
+    while (backup.status != BackupStatus.backedUp) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+
+    final saved = DateTime.now();
+    void work(int n) {
+      project.newComposition(name: 'Since $n');
+      File(project.autosave(projectPath: path, keep: 3))
+          .setLastModifiedSync(saved.add(Duration(minutes: n)));
+    }
+
+    work(1);
+    expect(await backup.checkpoint(), isTrue);
+    expect(await backup.checkpoint(), isFalse);
+    work(2);
+    expect(await backup.checkpoint(), isTrue);
+    expect(await backup.checkpoint(), isFalse);
+    await backup.deleteVersion(
+        backup.id!,
+        BackupVersion(
+            n: 3, hash: account.sent.last, size: 1, created: saved));
+    expect(await backup.checkpoint(), isTrue);
+    expect(account.sent, hasLength(4));
   }, skip: !engineAvailable);
 
   test('a version opened again goes beside the copy already there', () {
