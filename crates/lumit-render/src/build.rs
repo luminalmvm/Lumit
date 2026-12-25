@@ -2133,9 +2133,11 @@ fn comp_walk(
             input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&run, src_frame);
             input.planes = planes_for(&run, src_frame, plane_blend(pixels_by_layer, src.id));
-            // Its birth schedules, so a Particulate above a Time loop or a
-            // Timewarp draws its particles at the other moment too.
+            let (hosts, frame_slt) = ((Some(src), Some(src)), clocks.local_time(src, frame_t));
+            let feed = &layer_slot_plain;
             input.points_schedules = points_schedules_for(Some(src), &run, slt, slt, None);
+            input.mask_paths = mask_paths_for(&run, Some(src), slt);
+            input.graph_fx = graph_fx_with(hosts, &run, slt, frame_slt, None, feed);
         }
         Some(input)
     };
