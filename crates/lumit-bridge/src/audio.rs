@@ -98,14 +98,19 @@ enum Cmd {
     /// Seek and play, the sound there made ready first so it is heard from
     /// its first frame ([`lumit_audio::AudioEngine::start_at`]).
     Start(f64),
-    /// Sound `len` seconds from `at` once, with the transport stopped.
     Scrub {
-        at: f64,
-        len: f64,
+        frame: u64,
+        rate: lumit_core::time::FrameRate,
+        dragging: bool,
     },
-    /// Play toward this many seconds at the speed of the drag.
-    Jog(f64),
-    JogEnd,
+    EndScrub,
+    Shuttle {
+        at: f64,
+        percent: i32,
+        mode: lumit_audio::shuttle::Mode,
+        requested: web_time::Instant,
+    },
+    StopShuttle,
     Unload,
 }
 
@@ -166,6 +171,7 @@ struct AudioState {
     /// file was still decoding when a comp started playing is dropped rather
     /// than stamped over the comp's mix.
     wanted_preview: Option<Uuid>,
+    skim: Option<(Uuid, lumit_media::audio::SoundSource, u64)>,
     /// What the preview in the engine reads, where one is: the file and the
     /// streams of it. A press that asks for other streams of the same file
     /// is another preview, not a seek in this one.
@@ -197,15 +203,7 @@ struct AudioState {
     /// `loaded_comp`; a node's meter slot is its place in the plan.
     loaded_plan: Option<Loaded>,
     live: automation::Live,
-    /// The document the last [`scrub`] asked for a mix of. A scrub arrives
-    /// once per frame the playhead crosses, and only the first one after an
-    /// edit has anything new to prepare. Weak, so remembering it does not
-    /// keep a document alive that nothing else is holding.
-    scrub_doc: std::sync::Weak<lumit_core::model::Document>,
-    /// The burst a [`scrub`] asked for while the mix for it was still being
-    /// prepared: where, and how long. Sounded once that mix lands, so a scrub
-    /// straight after an edit is never the mix from before it.
-    scrub_held: Option<(f64, f64)>,
+    scrub_held: Option<scrub::Pending>,
     start_held: Option<f64>,
     loaded_extra: u64,
     loaded_rough: bool,
@@ -229,6 +227,7 @@ impl AudioState {
             pending_start: None,
             worker_busy: false,
             wanted_preview: None,
+            skim: None,
             loaded_preview: None,
             prime_at: None,
             pending_prepare: None,
@@ -242,7 +241,6 @@ impl AudioState {
             device_changes: 0,
             loaded_plan: None,
             live: automation::Live::default(),
-            scrub_doc: std::sync::Weak::new(),
             scrub_held: None,
             start_held: None,
             loaded_extra: 0,
@@ -477,6 +475,7 @@ fn forget(st: &mut AudioState) {
     automation::end_pass(st);
     automation::clear(st);
     st.loaded_comp = None;
+    st.loaded_preview = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
     st.silent_mix = None;
@@ -649,6 +648,7 @@ pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, doc: Arc<Do
 /// speed, with its pitch kept: the Viewer's playback speed.
 pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
     let mut st = lock();
+    st.scrub_held = None;
     st.playing = true;
     st.slow = slow;
     send(&st, Cmd::Slow(slow));
@@ -683,6 +683,7 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
 /// The automation pass being written ends here.
 pub(crate) fn pause() {
     let mut st = lock();
+    st.scrub_held = None;
     st.playing = false;
     st.start_held = None;
     automation::end_pass(&mut st);
@@ -761,6 +762,7 @@ pub(crate) fn seek_for_picture(secs: f64) {
 
 pub(crate) fn stop() {
     let mut st = lock();
+    st.scrub_held = None;
     st.playing = false;
     st.start_held = None;
     automation::end_pass(&mut st);

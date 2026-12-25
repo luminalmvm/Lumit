@@ -52,7 +52,7 @@ impl AudioEngine {
         Ok(Self {
             output: std::cell::RefCell::new(Output {
                 plans: held::Plans::new(rate, &shared),
-                scrub: Scrub::default(),
+                scrub: Scrub::new(rate),
                 edge: Edge::default(),
                 stretch: slow::Stretch::new(rate),
                 work: block::MixWork::new(rate).owning_live(),

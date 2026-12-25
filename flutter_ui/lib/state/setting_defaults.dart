@@ -89,6 +89,8 @@ final Map<String, Object?> shippedSettings = () {
     'settings-audio-offset': w.audioOffsetMs,
     'settings-touch-return': w.touchReturnMs,
     'settings-scrub-on-drag': w.scrubOnDrag,
+    'settings-shuttle-step': w.shuttleStep,
+    'settings-shuttle-audio': w.shuttleAudio,
     'settings-normalise-target': w.normaliseTargetDb,
     'settings-autosave-minutes': w.autosaveMinutes,
     'settings-autosave-keep': w.autosaveKeep,

@@ -1,48 +1,56 @@
-//! The J and L shuttle heard. A leg played backwards, or faster than the
-//! comp's rate, runs no mix of its own, so its moving playhead is handed to
-//! the jog, which plays toward it at the leg's speed with the pitch
-//! following. Runs on the worker thread, once a turn.
+use super::{BridgeShuttleAudio, Playback};
 
-use super::Playback;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[derive(Default)]
+pub(super) struct Sound {
+    mode: BridgeShuttleAudio,
+    last: Option<web_time::Instant>,
+}
 
-/// The fastest leg the jog keeps up with. A faster one stays silent rather
-/// than falling further behind its picture the longer it runs.
-const FASTEST: u64 = 4;
+impl Sound {
+    pub(super) fn new(mode: BridgeShuttleAudio) -> Self {
+        Self { mode, last: None }
+    }
+}
 
-/// The frame last handed to the jog, as bits, so a turn that has not moved
-/// the playhead far sends nothing.
-static SENT: AtomicU64 = AtomicU64::new(u64::MAX);
+impl Drop for Sound {
+    fn drop(&mut self) {
+        #[cfg(feature = "media")]
+        if self.last.is_some() {
+            crate::audio::scrub::stop_shuttle();
+        }
+    }
+}
 
-/// How far, in frames, the playhead moves before the jog is told again.
-const STEP_FRAMES: f64 = 0.1;
-
-/// Tell the jog where a silent leg's clock has got to.
-pub(super) fn follow(playback: &Playback) {
-    if !playback.pre_rolled || !playback.silent() || playback.speed > FASTEST {
+pub(super) fn follow(playback: &mut Playback) {
+    if !playback.pre_rolled || !playback.shuttling() {
         return;
     }
-    // The leg's clock, as [`Playback::clock_frame`] reads it, between frames.
-    let passed = playback.started.elapsed().as_secs_f64() * playback.fps * playback.speed as f64;
-    let from = playback.from as f64;
-    let frame = if playback.reverse {
-        (from - passed).max(playback.first as f64)
-    } else {
-        (from + passed).min(playback.last as f64)
-    };
-    let sent = f64::from_bits(SENT.load(Ordering::Relaxed));
-    if (frame - sent).abs() < STEP_FRAMES {
+    let now = web_time::Instant::now();
+    if playback
+        .shuttle
+        .last
+        .is_some_and(|last| now.duration_since(last).as_millis() < 100)
+    {
         return;
     }
-    SENT.store(frame.to_bits(), Ordering::Relaxed);
+    playback.shuttle.last = Some(now);
     #[cfg(feature = "media")]
     {
+        use lumit_audio::shuttle::Mode;
         let Ok(project) = playback.comp.project() else {
             return;
         };
         let Ok(doc) = project.read().map(|p| p.store.snapshot()) else {
             return;
         };
-        crate::audio::scrub::jog(playback.comp.id, frame, doc);
+        let mode = match playback.shuttle.mode {
+            BridgeShuttleAudio::Speech => Mode::Speech,
+            BridgeShuttleAudio::Spectral => Mode::Spectral,
+            BridgeShuttleAudio::VariSpeed => Mode::VariSpeed,
+        };
+        let percent = playback.rate.percent() as i32 * if playback.reverse { -1 } else { 1 };
+        let at = playback.from as f64 / playback.fps
+            + now.duration_since(playback.started).as_secs_f64() * f64::from(percent) / 100.;
+        crate::audio::scrub::shuttle(playback.comp.id, doc, at.max(0.0), percent, mode);
     }
 }

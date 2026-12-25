@@ -21,6 +21,7 @@
 use crate::block::RackSource;
 use crate::plan::MixPlan;
 use crate::rack::{RackPuller, AUDIO_BLOCK_FRAMES};
+use crate::shuttle::Window;
 use crate::Shared;
 use std::sync::atomic::Ordering;
 #[cfg(not(target_arch = "wasm32"))]
@@ -98,6 +99,78 @@ impl RackThread {
         }
     }
 
+    fn shuttle_step(&mut self, plan: &MixPlan, window: &Window, fresh: bool) -> bool {
+        let rate = self.rate as usize;
+        let mut wrote = false;
+        for &r in &self.order {
+            let (Some(rack), Ok(index)) = (plan.racks.get(r), u16::try_from(r)) else {
+                continue;
+            };
+            let ring = &rack.ring;
+            let mut floor = 0;
+            let mut end = window.end.min(plan.total_frames);
+            if let Some(clip) = rack.input_clip.and_then(|id| plan.clips.get(id)) {
+                let last = clip
+                    .start_frame
+                    .saturating_add(clip.len.saturating_add(ring.tail()) as i64);
+                floor = clip.start_frame.max(0) as usize;
+                end = end.min(last.max(0) as usize);
+                if clip.silent || floor.max(window.start) >= end {
+                    self.puller.retire_clip(r);
+                    continue;
+                }
+            }
+            let first = floor.max(window.start);
+            if first >= end {
+                continue;
+            }
+            let valid = ring.valid_from().max(0) as usize;
+            let last = ring.produced_to().max(0) as usize;
+            let reset = fresh || last <= first || valid >= end || last == valid;
+            let prepend = !reset && first < valid && last >= end;
+            let (from, to) = if prepend {
+                let lo = valid.saturating_sub(window.history);
+                (lo.max(floor), valid)
+            } else {
+                let from = if reset {
+                    if window.reverse {
+                        first
+                            .max(window.cursor.saturating_sub(rate / 12))
+                            .min(end - 1)
+                    } else {
+                        first
+                    }
+                } else {
+                    last
+                };
+                (from, end.min(from.saturating_add(AUDIO_BLOCK_FRAMES)))
+            };
+            if from >= to {
+                continue;
+            }
+            let lookahead = self.puller.latency(r) as usize + AUDIO_BLOCK_FRAMES;
+            if !plan.sources_ready(from, to.saturating_add(lookahead)) {
+                continue;
+            }
+            if reset {
+                ring.restart(from as i64);
+                if fresh && self.puller.rewinds(r) {
+                    self.puller.rewind(r, from as i64);
+                }
+            }
+            self.block.resize((to - from) * 2, 0.0);
+            if !self.puller.output(plan, index, from, &[], &mut self.block) {
+                continue;
+            }
+            if prepend {
+                wrote |= ring.prepend(from as i64, &self.block);
+            } else {
+                wrote |= ring.write(from as i64, &self.block, first as i64) > 0;
+            }
+        }
+        wrote
+    }
+
     fn plan_order(&mut self, plan: &MixPlan) {
         let count = plan.racks.len();
         if self.plan_id != plan.id {
@@ -167,6 +240,9 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     if fresh {
         racks.fades.clear();
         racks.fades.resize_with(plan.racks.len(), Fade::default);
+    }
+    if let Some(window) = Window::current(shared, racks.rate) {
+        return racks.shuttle_step(&plan, &window, fresh);
     }
     let playhead = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(i64::MAX);
     let playing = shared.playing.load(Ordering::Relaxed);
@@ -400,6 +476,17 @@ mod tests {
         shared.playhead.store(19_000, Ordering::Relaxed);
         assert!(!rack_step(&shared, &mut racks));
         assert!(plan.ready(19_000, 200));
+        shared
+            .shuttle
+            .store(crate::shuttle::test_command(4_500, -2), Ordering::Release);
+        while rack_step(&shared, &mut racks) {}
+        plan.mix_block(3_900, &mut output, &mut work, &mut rings, None, None);
+        assert!(output[..200].iter().all(|sample| *sample == 0.0));
+        assert!(output[200..]
+            .iter()
+            .all(|sample| (*sample + 0.1).abs() < 1e-6));
+        assert_eq!(rings.missed + rings.waiting, 0);
+        shared.shuttle.store(0, Ordering::Release);
         shared.playhead.store(3_900, Ordering::Relaxed);
         while rack_step(&shared, &mut racks) {}
         assert_eq!(opens.load(Ordering::Relaxed), 2);
@@ -482,6 +569,43 @@ mod tests {
         let ring = &plan.racks[0].ring;
         assert_eq!(ring.valid_from(), far as i64);
         assert_eq!(ring.read(300, 1_000, &mut out), 0);
+        let mut plans = crate::held::Plans::new(rate, &shared);
+        let mut scrub = crate::Scrub::new(rate);
+        let mut samples = [0.0; 128 * 2];
+        for (start, step) in [(1_000usize, 2), (27_000, -2), (16_000, -1)] {
+            shared
+                .shuttle
+                .store(crate::shuttle::test_command(start, step), Ordering::Release);
+            for block in 0..80 {
+                let mut turns = 0;
+                while rack_step(&shared, &mut racks) {
+                    turns += 1;
+                    assert!(turns < 100);
+                }
+                crate::fill(
+                    &shared,
+                    &mut plans,
+                    &mut scrub,
+                    &mut work,
+                    None,
+                    &mut samples,
+                    2,
+                );
+                if block > 0 {
+                    for (n, frame) in samples.chunks_exact(2).enumerate() {
+                        let at =
+                            start.saturating_add_signed(step as isize * (block * 128 + n) as isize);
+                        assert!(
+                            (frame[0] + wave(at)).abs() < 0.002,
+                            "{step}x frame {at}: {}",
+                            frame[0]
+                        );
+                    }
+                }
+            }
+        }
+        shared.shuttle.store(0, Ordering::Release);
+        assert_eq!(shared.playhead.load(Ordering::Relaxed), far);
 
         shared.playing.store(true, Ordering::Relaxed);
         shared.playhead.store(5_000, Ordering::Relaxed);

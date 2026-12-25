@@ -361,6 +361,7 @@ class InterfaceSettings {
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
+  bool cutZoomOnPlayhead;
 
   /// The Cut timeline's Crossfade switch: a clip dragged across the end of
   /// another keeps the overlap, which is a dissolve or a crossfade.
@@ -373,6 +374,7 @@ class InterfaceSettings {
   /// What Ctrl+D and a clip dragged across another under Auto crossfade put on
   /// an overlap, by the transition's match name. Null is the dissolve.
   String? cutDefaultTransition;
+  double transitionSeconds;
 
   /// How long Freeze frame holds on a clip, and on a layer, in seconds. The
   /// last length asked for.
@@ -638,9 +640,11 @@ class InterfaceSettings {
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
     this.cutAutoRipple = false,
+    this.cutZoomOnPlayhead = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
     this.cutDefaultTransition,
+    this.transitionSeconds = 1,
     this.cutFreezeSeconds = 2,
     this.retimeHoldSeconds = 1,
     this.modelDevice = '',
@@ -717,9 +721,11 @@ class InterfaceSettings {
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
         'cut_auto_ripple': cutAutoRipple,
+        'cut_zoom_on_playhead': cutZoomOnPlayhead,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
         'cut_default_transition': cutDefaultTransition,
+        'transition_seconds': transitionSeconds,
         'cut_freeze_seconds': cutFreezeSeconds,
         'retime_hold_seconds': retimeHoldSeconds,
         'model_device': modelDevice,
@@ -823,9 +829,11 @@ class InterfaceSettings {
         // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
+        cutZoomOnPlayhead: j['cut_zoom_on_playhead'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,
         cutDefaultTransition: j['cut_default_transition'] as String?,
+        transitionSeconds: (j['transition_seconds'] as num?)?.toDouble().clamp(0.01, 60.0) ?? 1,
         cutFreezeSeconds: (j['cut_freeze_seconds'] as num?)?.toDouble() ?? 2,
         retimeHoldSeconds: (j['retime_hold_seconds'] as num?)?.toDouble() ?? 1,
         modelDevice: j['model_device'] as String? ?? '',

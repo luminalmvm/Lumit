@@ -141,34 +141,13 @@ impl CompositionReference {
     /// playback it does nothing, and before the mix is loaded it asks for the
     /// mix and is silent until that arrives.
     #[frb(sync)]
-    pub fn audio_scrub(&self, frame: u64) -> Result<(), BridgeError> {
+    pub fn audio_scrub(&self, frame: u64, dragging: bool) -> Result<(), BridgeError> {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]
-        crate::audio::scrub::scrub(self.id, frame, document);
+        crate::audio::scrub::scrub(self.id, frame, dragging, document);
         #[cfg(not(feature = "media"))]
-        let _ = (frame, document);
+        let _ = (frame, dragging, document);
         Ok(())
-    }
-
-    /// Hear the mix toward `frame` (fractional) at the speed of the drag,
-    /// the pitch following: call it on every move of a dragged playhead. The
-    /// transport stays stopped and the clock does not move. Before the mix
-    /// is loaded it asks for it and is silent until it lands.
-    #[frb(sync)]
-    pub fn audio_jog(&self, frame: f64) -> Result<(), BridgeError> {
-        let document = self.document_snapshot()?;
-        #[cfg(feature = "media")]
-        crate::audio::scrub::jog(self.id, frame, document);
-        #[cfg(not(feature = "media"))]
-        let _ = (frame, document);
-        Ok(())
-    }
-
-    /// The drag is over: the jog fades out.
-    #[frb(sync)]
-    pub fn audio_jog_end(&self) {
-        #[cfg(feature = "media")]
-        crate::audio::scrub::jog_end();
     }
 
     /// Reads the prepared mix for this document snapshot. A silent mix has
@@ -562,6 +541,12 @@ pub(crate) fn audio_resync(secs: f64) {
     crate::audio::seek_for_picture(secs);
     #[cfg(not(feature = "media"))]
     let _ = secs;
+}
+
+#[frb(sync)]
+pub fn audio_end_scrub() {
+    #[cfg(feature = "media")]
+    crate::audio::scrub::end_drag();
 }
 
 #[frb(sync)]

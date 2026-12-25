@@ -89,6 +89,8 @@ impl ActionId {
             "playback.shuttle.reverse" => "Shuttle backwards",
             "playback.shuttle.pause" => "Shuttle pause",
             "playback.shuttle.forward" => "Shuttle forwards",
+            "playback.shuttle.fine.reverse" => "Fine shuttle backwards",
+            "playback.shuttle.fine.forward" => "Fine shuttle forwards",
             "playback.frame.next" => "Next frame",
             "playback.frame.prev" => "Previous frame",
             "playback.frame.next10" => "Forward ten frames",

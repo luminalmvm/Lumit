@@ -90,31 +90,29 @@ fn conflicts_flag_same_context_and_global_overlap_but_not_disjoint_contexts() {
     assert!(km.shadows().is_empty());
 }
 
-/// `L` reveals a layer's Audio in the Timeline and shuttles forward
-/// everywhere else. That, the Cut timeline's editing keys, the Transcript
-/// panel's, the Colour panels' Alt+L (a layer node, not Learn), Home and End,
-/// a camera tool's Look at, the Mixer's Home and the digits that cut to a
-/// multicam clip's angles in Cut and the Viewer are all the shadows the
-/// default ships with, and they are deliberate.
 #[test]
-fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
+fn the_default_keeps_both_shuttle_pairs_available_in_the_timelines() {
     let km = default_keymap();
+    for context in [KeyContext::Timeline, KeyContext::Viewer, KeyContext::Cut] {
+        for (key, action) in [
+            ("J", "playback.shuttle.reverse"),
+            ("L", "playback.shuttle.forward"),
+            ("Shift+J", "playback.shuttle.fine.reverse"),
+            ("Shift+L", "playback.shuttle.fine.forward"),
+        ] {
+            assert_eq!(
+                km.lookup(context, &chord(key)),
+                Some(&ActionId::from(action))
+            );
+        }
+    }
     assert_eq!(
-        km.lookup(KeyContext::Timeline, &chord("L")),
-        Some(&ActionId::from("reveal.audio"))
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Viewer, &chord("L")),
-        Some(&ActionId::from("playback.shuttle.forward"))
-    );
-    assert_eq!(
-        km.lookup(KeyContext::Timeline, &chord("Shift+L")),
+        km.lookup(KeyContext::Timeline, &chord("Alt+Shift+L")),
         Some(&ActionId::from("reveal.audio"))
     );
     let shadows = km.shadows();
     let mut expected: Vec<String> = [
         "Mod+Shift+F",
-        "L",
         "I",
         "O",
         ",",

@@ -27,7 +27,7 @@ import 'dart:io' hide Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb, setEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -39,6 +39,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/audio_plugins.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeShuttleAudio;
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/panels/cut_kinds.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
@@ -2440,6 +2441,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.cutFreezeKeepsSound = on;
             changed();
           }),
+          _row(t, l10n.transitionDuration, SizedBox(
+            width: 80, height: settingsControlHeight,
+            child: DragValueField(value: settings.transitionSeconds, min: 0.01, max: 60,
+              decimals: 2, suffix: ' s', resetTo: 1,
+              onChanged: (v) {setState(() => settings.transitionSeconds = v.toDouble()); changed();}),
+          )),
           _row(
             t,
             l10n.settingsDefaultTransition,
@@ -2637,6 +2644,33 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               set: ui.workspace.setScrubOnDrag),
           _row(
             t,
+            l10n.settingsShuttleSpeeds,
+            _shuttleSpeeds(t, ui.workspace),
+          ),
+          _row(
+            t,
+            l10n.settingsShuttleStep,
+            _shuttleStep(ui.workspace),
+          ),
+          _row(
+            t,
+            l10n.settingsShuttleAudio,
+            _dropdown<BridgeShuttleAudio>(
+              key: 'settings-shuttle-audio',
+              value: ui.workspace.shuttleAudio,
+              options: BridgeShuttleAudio.values,
+              width: 192,
+              label: (mode) => switch (mode) {
+                BridgeShuttleAudio.spectral => l10n.shuttleSpectral,
+                BridgeShuttleAudio.speech => l10n.shuttleSpeech,
+                BridgeShuttleAudio.variSpeed => l10n.shuttleVariSpeed,
+              },
+              onChanged: (mode) =>
+                  setState(() => ui.workspace.setShuttleAudio(mode)),
+            ),
+          ),
+          _row(
+            t,
             l10n.settingsTouchReturn,
             _carry(_setting('settings-touch-return', ui.workspace.touchReturnMs,
                 (int ms) => _setTouchReturn(ui.workspace, ms),
@@ -2658,6 +2692,57 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ],
       ),
     ]);
+  }
+
+  Widget _shuttleSpeeds(LumitTheme t, Workspace workspace) {
+    final speeds = workspace.selectedShuttleSpeeds;
+    void change(Set<int> next) => setState(() => workspace.setShuttleSpeeds(next));
+    return _carry(
+      _noted(SettingState(
+        changed: !setEquals(speeds, Workspace.defaultShuttleSpeeds),
+        reset: () => change(Workspace.defaultShuttleSpeeds),
+      )),
+      Wrap(
+        spacing: 3,
+        runSpacing: 3,
+        children: [
+          for (final speed in Workspace.shuttleSpeeds)
+            HouseButton(
+              key: ValueKey('settings-shuttle-$speed'),
+              small: true,
+              active: speeds.contains(speed),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              onPressed: () => change(speeds.contains(speed)
+                  ? ({...speeds}..remove(speed))
+                  : {...speeds, speed}),
+              child: Text(l10n.viewerSpeedTimes(speed.toDouble()), style: t.small),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shuttleStep(Workspace workspace) {
+    const key = 'settings-shuttle-step';
+    void change(double value) => setState(() => workspace.setShuttleStep(value));
+    return _carry(
+      _setting(key, workspace.shuttleStep, change, copy: '${workspace.shuttleStep}'),
+      SizedBox(
+        width: 70,
+        height: settingsControlHeight,
+        child: DragValueField(
+          key: const ValueKey(key),
+          value: workspace.shuttleStep,
+          min: 0.01,
+          max: 31,
+          decimals: 2,
+          speed: 0.01,
+          reading: (value) => l10n.viewerSpeedTimes(value.toDouble()),
+          resetTo: _shippedNumber(key),
+          onChanged: (value) => change(value.toDouble()),
+        ),
+      ),
+    );
   }
 
   void _setAudioOffset(Workspace workspace, int ms) {

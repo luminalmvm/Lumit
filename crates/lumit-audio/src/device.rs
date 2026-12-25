@@ -14,7 +14,7 @@ impl AudioEngine {
         let shared = Arc::new(Shared::new(None));
         let cb = shared.clone();
         let mut plans = held::Plans::new(device_rate, &shared);
-        let mut scrub = Scrub::default();
+        let mut scrub = Scrub::new(device_rate);
         let mut edge = Edge::default();
         let mut stretch = slow::Stretch::new(device_rate);
         let mut loudness = loudness::Loudness::new(device_rate);

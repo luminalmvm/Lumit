@@ -34,7 +34,7 @@ pub struct RackSidechain {
     pub(crate) node: u16,
     pub samples: Vec<f32>,
 }
-const LIVE_RUN_IN: usize = 4;
+pub(crate) const LIVE_RUN_IN: usize = 4;
 
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
@@ -216,22 +216,45 @@ impl RackRing {
             self.valid_from.store(floor, Ordering::Relaxed);
             fence(Ordering::Release);
         }
+        if !self.store(at, &samples[..frames * 2]) {
+            return 0;
+        }
+        self.produced_to.store(at + frames as i64, Ordering::Release);
+        frames
+    }
+
+    pub(crate) fn prepend(&self, at: i64, samples: &[f32]) -> bool {
+        let frames = samples.len() / 2;
+        if frames > self.capacity || at + frames as i64 != self.valid_from() {
+            return false;
+        }
+        let end = at + self.capacity as i64;
+        if end < self.produced_to() {
+            self.produced_to.store(end, Ordering::Relaxed);
+            fence(Ordering::Release);
+        }
+        if !self.store(at, samples) {
+            return false;
+        }
+        self.valid_from.store(at, Ordering::Release);
+        true
+    }
+
+    fn store(&self, at: i64, samples: &[f32]) -> bool {
         let mask = self.capacity - 1;
         self.allocate();
         let held = self.samples.load();
         let Some(samples_in_ring) = held.as_ref() else {
-            return 0;
+            return false;
         };
-        for (n, frame) in samples.chunks_exact(2).take(frames).enumerate() {
+        for (n, frame) in samples.chunks_exact(2).enumerate() {
             let slot = ((at as usize).wrapping_add(n) & mask) * 2;
             if let Some([l, r]) = samples_in_ring.get(slot..slot + 2) {
                 l.store(frame[0].to_bits(), Ordering::Relaxed);
                 r.store(frame[1].to_bits(), Ordering::Relaxed);
             }
         }
-        self.produced_to
-            .store(at + frames as i64, Ordering::Release);
-        frames
+        true
     }
 
     /// The reader copies up to `frames` frames from frame `at` into `out`
@@ -284,6 +307,7 @@ impl RackRing {
         fence(Ordering::Acquire);
         self.gen.load(Ordering::Relaxed) == opened.gen
             && self.valid_from.load(Ordering::Relaxed) <= at
+            && self.produced_to.load(Ordering::Relaxed) >= at + opened.frames as i64
     }
 }
 
@@ -634,9 +658,14 @@ impl RackSource for RackPuller {
         {
             self.pull_block(plan, r);
         }
-        let Some(pull) = self.racks.get(r) else {
+        let Some(pull) = self.racks.get_mut(r) else {
             return false;
         };
+        if behind && self.live {
+            let run_in = (start - pull.out_from).max(0) as usize;
+            pull.out.drain(..(run_in * 2).min(pull.out.len()));
+            pull.out_from = start;
+        }
         let skip = ((start - pull.out_from).max(0) as usize) * 2;
         for (o, s) in out.iter_mut().zip(pull.out.iter().skip(skip)) {
             *o = *s;
@@ -681,6 +710,14 @@ mod tests {
         ring.copy(150, opened.frames, &mut out);
         assert!(!ring.close(&opened, 150), "the lapped frames are seen");
         assert_eq!(ring.read(150, 100, &mut out), 0);
+
+        let end = ring.produced_to();
+        let opened = ring.open(end - 120, 120).unwrap();
+        let at = ring.valid_from() - 240;
+        assert!(ring.prepend(at, &level(0.25, 240)));
+        assert!(!ring.close(&opened, end - 120));
+        assert_eq!(ring.read(at, 200, &mut out), 200);
+        assert!(out.iter().all(|v| *v == 0.25));
     }
 
     #[test]

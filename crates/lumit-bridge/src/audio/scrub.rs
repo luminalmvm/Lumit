@@ -1,100 +1,117 @@
-use super::{forget, holds_doc, kick_prepare, lock, send, Cmd};
+use super::{forget, holds_doc, kick_prepare, lock, send, AudioState, Cmd};
 use lumit_core::model::Document;
-use std::sync::Arc;
+use lumit_core::time::FrameRate;
+use std::sync::{Arc, Weak};
 use uuid::Uuid;
 
-/// How long one scrub burst sounds, in seconds, unless the comp's frame is
-/// longer. A twelfth of a second is what After Effects plays for each move of
-/// its playhead: long enough to tell a kick from a snare, short enough that
-/// the beat is heard on the frame it falls on and not three frames early.
-const SCRUB_BURST_S: f64 = 1.0 / 12.0;
+pub(super) struct Pending {
+    comp: Uuid,
+    doc: Weak<Document>,
+    cmd: Cmd,
+}
 
-/// Sound `comp`'s mix at `frame` in one short burst, with the transport
-/// stopped: the playhead dragged with Ctrl held.
-///
-/// When the mix is loaded this is one message to the audio thread. When it is
-/// not, it is prepared in the background and the bursts start once it lands,
-/// so the first drag of a session is silent for as long as the decode takes.
-/// The first burst after an edit prepares again too, so scrubbing straight
-/// after moving a clip is never the mix from before the move.
-pub(crate) fn scrub(comp: Uuid, frame: u64, doc: Arc<Document>) {
-    let Some(fps) = doc
-        .comp(comp)
-        .map(|c| c.frame_rate.fps())
-        .filter(|fps| *fps > 0.0)
-    else {
-        return;
-    };
-    let mut st = lock();
-    // The comp is what the user wants to hear now, as in `play`.
-    st.wanted_preview = None;
-    let loaded = st.loaded_comp == Some(comp);
-    let (at, len) = (frame as f64 / fps, (1.0 / fps).max(SCRUB_BURST_S));
-    let seen = Arc::downgrade(&doc);
-    let fresh = (!st.worker_busy || st.polishing) && holds_doc(&st, comp, &doc);
-    let mut changed = !fresh && !st.scrub_doc.ptr_eq(&seen);
-    if !loaded {
-        // The transport stays stopped, so this comp's mix does not start
-        // playing by itself when it lands.
-        st.playing = false;
-        if st.loaded_comp.is_some() {
-            // Another comp's mix, or a footage preview, is in the engine.
-            // Silence it, and prepare this one whatever was asked before.
-            send(&st, Cmd::Unload);
-            forget(&mut st);
-            changed = true;
+impl Pending {
+    pub(super) fn deliver(self, st: &AudioState, comp: Uuid, doc: &Arc<Document>) {
+        if self.comp == comp
+            && self.doc.as_ptr() == Arc::as_ptr(doc)
+            && !st.playing
+            && holds_doc(st, comp, doc)
+        {
+            send(st, self.cmd);
         }
-    }
-    // The mix for this document is in the engine: one message. Otherwise it
-    // is on its way, or about to be, and the burst waits for it. Only a new
-    // document has anything to prepare, so a comp with no sound in it is
-    // asked about once and not on every frame the playhead crosses.
-    if loaded && !changed && st.scrub_held.is_none() {
-        send(&st, Cmd::Scrub { at, len });
-    } else if changed || st.scrub_held.is_some() {
-        st.scrub_held = Some((at, len));
-    }
-    if changed {
-        st.scrub_doc = seen;
-        kick_prepare(&mut st, comp, doc);
     }
 }
 
-/// Play `comp`'s mix toward `frame` at the speed of the drag, with the
-/// transport stopped: the playhead dragged with scrubbing on. The pitch
-/// follows the speed. Before the mix is loaded it asks for it and is silent
-/// until it lands; the first move after an edit asks for the mix again.
-pub(crate) fn jog(comp: Uuid, frame: f64, doc: Arc<Document>) {
-    let Some(fps) = doc
-        .comp(comp)
-        .map(|c| c.frame_rate.fps())
-        .filter(|fps| *fps > 0.0)
-    else {
+fn request(comp: Uuid, doc: Arc<Document>, command: impl FnOnce(FrameRate) -> Cmd) {
+    let Some(rate) = doc.comp(comp).map(|c| c.frame_rate) else {
         return;
     };
     let mut st = lock();
     st.wanted_preview = None;
-    let loaded = st.loaded_comp == Some(comp);
-    let seen = Arc::downgrade(&doc);
-    let mut changed = !st.scrub_doc.ptr_eq(&seen);
-    if !loaded {
+    st.scrub_held = None;
+    if st.loaded_comp != Some(comp) {
         st.playing = false;
         if st.loaded_comp.is_some() {
             send(&st, Cmd::Unload);
             forget(&mut st);
-            changed = true;
         }
     }
-    if loaded {
-        send(&st, Cmd::Jog(frame.max(0.0) / fps));
+    if st.playing {
+        return;
     }
-    if changed {
-        st.scrub_doc = seen;
+    let cmd = command(rate);
+    if holds_doc(&st, comp, &doc) && (!st.worker_busy || st.polishing) {
+        send(&st, cmd);
+        return;
+    }
+    let seen = Arc::downgrade(&doc);
+    if st
+        .silent_mix
+        .as_ref()
+        .is_some_and(|(id, d)| *id == comp && d.ptr_eq(&seen))
+    {
+        return;
+    }
+    let preparing = match &st.pending_prepare {
+        Some((id, d, _)) => *id == comp && Arc::ptr_eq(d, &doc),
+        None => st.build.as_ref().is_some_and(|(id, d, cancelled)| {
+            *id == comp && d.ptr_eq(&seen) && !cancelled.load(std::sync::atomic::Ordering::Relaxed)
+        }),
+    };
+    st.scrub_held = Some(Pending {
+        comp,
+        doc: seen,
+        cmd,
+    });
+    if !preparing {
         kick_prepare(&mut st, comp, doc);
     }
 }
 
-pub(crate) fn jog_end() {
-    let st = lock();
-    send(&st, Cmd::JogEnd);
+pub(crate) fn scrub(comp: Uuid, frame: u64, dragging: bool, doc: Arc<Document>) {
+    request(comp, doc, |rate| Cmd::Scrub { frame, rate, dragging });
+}
+
+pub(crate) fn end_drag() {
+    let mut st = lock();
+    if matches!(st.scrub_held.as_ref().map(|p| &p.cmd), Some(Cmd::Scrub { dragging: true, .. })) {
+        st.scrub_held = None;
+    }
+    send(&st, Cmd::EndScrub);
+}
+
+pub(super) fn samples(frame: u64, rate: FrameRate, hz: u32) -> Option<std::ops::Range<usize>> {
+    let audio = FrameRate::new(hz, 1).ok()?;
+    let boundary = |n| {
+        let t = rate.time_of_frame(n).ok()?;
+        usize::try_from(audio.nearest_frame_at(t)).ok()
+    };
+    let n = i64::try_from(frame).ok()?;
+    Some(boundary(n)?..boundary(n.checked_add(1)?)?)
+}
+
+pub(crate) fn shuttle(
+    comp: Uuid,
+    doc: Arc<Document>,
+    at: f64,
+    percent: i32,
+    mode: lumit_audio::shuttle::Mode,
+) {
+    request(comp, doc, |_| Cmd::Shuttle {
+        at,
+        percent,
+        mode,
+        requested: web_time::Instant::now(),
+    });
+}
+
+pub(crate) fn stop_shuttle() {
+    let mut st = lock();
+    if matches!(
+        st.scrub_held.as_ref().map(|p| &p.cmd),
+        Some(Cmd::Shuttle { .. })
+    ) {
+        st.scrub_held = None;
+    }
+    send(&st, Cmd::StopShuttle);
 }

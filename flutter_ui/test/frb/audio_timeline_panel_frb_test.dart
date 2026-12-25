@@ -335,6 +335,13 @@ void main() {
     final dialogue = tracks.first;
     final original = dialogue.getClips().single;
     final other = tracks.last.getClips().single;
+    tracks.last.setVolumeDb(value: BridgeScalar.keyframed([
+      for (final frame in [0, original.endFrame])
+        BridgeKeyframe(time: comp.timeOfFrame(frame: frame), value: -6,
+            interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+    ]));
+    int lastKey(LayerReference row) => comp.frameAtTime(
+        time: (row.getVolumeDb() as BridgeScalar_Keyframed).field0.last.time);
     final excluded = tracks.last.duplicate();
     excluded.setSwitch(switch_: BridgeLayerSwitch.excludeFromRipple, on_: true);
     final protected = excluded.getClips().single;
@@ -355,11 +362,14 @@ void main() {
     expect(musicPieces, hasLength(2));
     expect(musicPieces.last.startFrame, cut.startFrame);
     expect(musicPieces.last.endFrame, pieces.last.endFrame);
+    expect(lastKey(tracks.last), pieces.last.endFrame);
+    expect(lastKey(excluded), original.endFrame);
     expect(excluded.getClips().single.id, protected.id);
     expect(excluded.getClips().single.endFrame, protected.endFrame);
     expect(await scan.apply(), BridgeCutResult.stale);
     project.undo();
     expect(tracks.last.getClips().single.id, other.id);
+    expect(lastKey(tracks.last), original.endFrame);
     expect(dialogue.getClips().single.id, original.id);
     expect(dialogue.getClips().single.endFrame, original.endFrame);
   });
@@ -792,6 +802,50 @@ void main() {
     return Offset(
         fromRight > 0 ? box.right - fromRight : box.center.dx, box.bottom - 6);
   }
+
+  testWidgets('Alt-drag copies a linked pair to new tracks without replacing its source',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState, project = session.state.project!;
+    final child = project.newComposition(name: 'Child');
+    child.addFootageLayer(footage: project.importFootage(path: toneWavFile()));
+    final comp = project.newComposition(name: 'Programme');
+    final video = comp.addPrecompLayer(comp: child);
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.activePane.value = Panel.cutTimeline.pane();
+    ui.model.refresh();
+    tester.view.physicalSize = const Size(1280, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(child: const CutTimelinePanelFrb(),
+        state: session.state, uiState: ui));
+    await tester.pumpAndSettle();
+    final source = painterOf(tester, video).track.clips.single;
+    final original = comp.getLayers().map((row) => row.internallayerId).toList();
+    expect(original, hasLength(2));
+    final box = clipBox(tester, video, source).intersect(tester.getRect(laneOf(video)));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    final drag = await tester.startGesture(Offset(box.center.dx, box.bottom - 8));
+    await tester.pump();
+    await drag.moveBy(Offset(0, -box.height - 12));
+    await tester.pump();
+    final preview = painterOf(tester, video).drag.value!;
+    expect(preview.copy, isTrue);
+    expect(preview.clips, hasLength(2));
+    await drag.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(comp.getLayers(), hasLength(4));
+    final clips = ui.model.heldCutLayers.expand((e) => e.info.clips).toList();
+    expect(clips.map((clip) => clip.id).toSet(), hasLength(4));
+    expect(clips.map((clip) => clip.link).toSet(), hasLength(2));
+    expect(clips.where((clip) => clip.id == source.id).single.link, source.link);
+    project.undo();
+    expect(comp.getLayers().map((row) => row.internallayerId), original);
+    project.redo();
+    expect(comp.getLayers(), hasLength(4));
+  });
 
   testWidgets('an edge drag trims the clip', (tester) async {
     final p = await mountClips(tester);

@@ -29,6 +29,8 @@ pub fn default_keymap() -> Keymap {
         row(Global, "J", "playback.shuttle.reverse"),
         row(Global, "K", "playback.shuttle.pause"),
         row(Global, "L", "playback.shuttle.forward"),
+        row(Global, "Shift+J", "playback.shuttle.fine.reverse"),
+        row(Global, "Shift+L", "playback.shuttle.fine.forward"),
         // Stepping a frame is `Mod`+arrow, not the bare arrow. The
         // bare arrows used to do it, which meant the app-wide transport owned
         // the two keys every list, field and canvas wants for moving *within*
@@ -216,13 +218,7 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "M", "reveal.masks"),
         row(Timeline, "U", "reveal.animated"),
         row(Timeline, "Shift+U", "reveal.changed"),
-        // `L` opens a layer's Audio group; a second `L` adds its waveform lane,
-        // a third shuts the layer again. It shadows the J/K/L shuttle
-        // inside the Timeline and nowhere else — the panel where you reach for
-        // a layer's sound is the panel where you are least often shuttling.
-        // `Shift+L` keeps the After Effects habit pointed at the same cycle.
-        row(Timeline, "L", "reveal.audio"),
-        row(Timeline, "Shift+L", "reveal.audio"),
+        row(Timeline, "Alt+Shift+L", "reveal.audio"),
         row(Timeline, "[", "layer.move.in"),
         row(Timeline, "]", "layer.move.out"),
         row(Timeline, "Alt+[", "layer.trim.in"),
@@ -365,7 +361,7 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "Alt+ArrowDown", "cut.nudge.down"),
         row(Cut, "D", "cut.select.at.playhead"),
         row(Cut, "S", "cut.snap.toggle"),
-        row(Cut, "Shift+L", "cut.linked.toggle"),
+        row(Cut, "Mod+Shift+U", "cut.linked.toggle"),
         // The three switches Vegas has. Its own keys for the first two are
         // taken app-wide here, so they sit on those in the Vegas preset.
         row(Cut, "Shift+B", "cut.ripple.toggle"),
@@ -552,6 +548,63 @@ const RETIRED: &[(KeyContext, &str, &str)] =
 #[must_use]
 pub fn with_new_defaults(stored: Keymap) -> Keymap {
     let mut out = stored;
+    let knows_fine = out
+        .bindings
+        .iter()
+        .any(|b| b.action.0.starts_with("playback.shuttle.fine."))
+        || out
+            .unbound
+            .iter()
+            .any(|(_, a)| a.0.starts_with("playback.shuttle.fine."));
+    if !knows_fine {
+        let ae = out
+            .unbound
+            .contains(&(KeyContext::Global, "playback.shuttle.forward".into()));
+        if ae {
+            for id in [
+                "playback.shuttle.fine.reverse",
+                "playback.shuttle.fine.forward",
+            ] {
+                out.unbound.push((KeyContext::Global, id.into()));
+            }
+        }
+        for (context, action, old, new) in [
+            (KeyContext::Timeline, "reveal.audio", "L", "Alt+Shift+L"),
+            (
+                KeyContext::Timeline,
+                "reveal.audio",
+                "Shift+L",
+                "Alt+Shift+L",
+            ),
+            (
+                KeyContext::Cut,
+                "cut.linked.toggle",
+                "Shift+L",
+                "Mod+Shift+U",
+            ),
+        ] {
+            if ae && context == KeyContext::Timeline {
+                continue;
+            }
+            let (Ok(old), Ok(new)) = (old.parse::<Chord>(), new.parse::<Chord>()) else {
+                continue;
+            };
+            if out.lookup(context, &new).is_some_and(|a| a.0 != action) {
+                continue;
+            }
+            if out
+                .bindings
+                .iter()
+                .any(|b| b.context == context && b.action.0 == action && b.chord == old)
+            {
+                out.bindings
+                    .retain(|b| !(b.context == context && b.action.0 == action && b.chord == old));
+                if out.binding_for(context, &action.into()).is_none() {
+                    out.bind(context, new, action.into());
+                }
+            }
+        }
+    }
     let retired =
         |action: &ActionId| matches!(action.0.as_str(), "cut.extract" | "cut.region.ripple_cut");
     let muted = out
@@ -660,7 +713,10 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         if !known {
             if matches!(
                 binding.action.0.as_str(),
-                "cut.playhead.cursor" | "cut.paste.ripple"
+                "cut.playhead.cursor"
+                    | "cut.paste.ripple"
+                    | "playback.shuttle.fine.reverse"
+                    | "playback.shuttle.fine.forward"
             ) && out
                 .bindings
                 .iter()
@@ -701,13 +757,21 @@ pub fn after_effects_preset() -> Keymap {
     // AE has no J/K/L shuttle; the letters go back to their AE meanings. Unbound
     // by action, so the stored file remembers it and a restart doesn't put the
     // shuttle back.
-    for direction in ["reverse", "pause", "forward"] {
+    for direction in [
+        "reverse",
+        "pause",
+        "forward",
+        "fine.reverse",
+        "fine.forward",
+    ] {
         let action = ActionId(format!("playback.shuttle.{direction}"));
         km.unbind_action(KeyContext::Global, &action);
     }
     // `bind`, not `rebind_action`, for the keyframe pair: `,` / `.` stay as a
     // second way in, exactly as the default keeps `*` beside `Shift+M`.
     let extra = [
+        (KeyContext::Timeline, "L", "reveal.audio"),
+        (KeyContext::Timeline, "Shift+L", "reveal.audio"),
         (KeyContext::Global, "J", "keyframe.prev"),
         (KeyContext::Global, "K", "keyframe.next"),
     ];
@@ -814,7 +878,6 @@ pub fn vegas_preset() -> Keymap {
         (Timeline, "Shift+M", "reveal.masks"),
         (Timeline, "Shift+S", "reveal.scale"),
         (Timeline, "S", "layer.split"),
-        (Timeline, "Shift+L", "reveal.audio"),
         (Timeline, "I", "workarea.set.start"),
         (Timeline, "O", "workarea.set.end"),
         (Timeline, "ArrowUp", "timeline.zoom.in"),

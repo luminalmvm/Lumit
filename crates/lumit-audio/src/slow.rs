@@ -17,7 +17,7 @@
 
 use crate::block::{MixWork, RingSource};
 use crate::held::Plans;
-use crate::{meter, nanos, plan::MixPlan, put, AudioEngine, Scrub, Shared};
+use crate::{nanos, put, AudioEngine, Scrub, Shared};
 use std::sync::atomic::Ordering;
 
 const SLOWEST: u32 = 8;
@@ -35,19 +35,7 @@ impl AudioEngine {
 /// What the callback keeps between buffers while the sound is slowed. Every
 /// buffer is made when the stream opens, so the callback never allocates.
 pub(crate) struct Stretch {
-    window: Vec<f32>,
-    hop: usize,
-    seek: usize,
-    /// The mix around where the next grain is wanted: `seek` frames either
-    /// side of it and a grain on, stereo.
-    span: Vec<f32>,
-    /// The last grain's second half, windowed, for the next to be laid over.
-    tail: Vec<f32>,
-    /// The same half as it was mixed, in mono: what the next grain is
-    /// matched against.
-    carry: Vec<f32>,
-    ready: Vec<f32>,
-    given: usize,
+    grains: Grains,
     /// Where in the mix this run began, and how many frames have been heard
     /// since. Counted rather than added up, so the clock never drifts.
     base: usize,
@@ -56,34 +44,16 @@ pub(crate) struct Stretch {
     /// Where the last buffer left the playhead. A playhead found anywhere
     /// else has been moved, and the grains start again from there.
     left_at: Option<usize>,
-    joined: bool,
 }
 
 impl Stretch {
     pub(crate) fn new(rate: u32) -> Self {
-        let grain = ((rate as usize / 25) & !1).max(64);
-        let hop = grain / 2;
-        let seek = (rate as usize / 100).max(1);
-        let window = (0..grain)
-            .map(|j| {
-                let x = std::f32::consts::TAU * j as f32 / grain as f32;
-                0.5 - 0.5 * x.cos()
-            })
-            .collect();
         Self {
-            window,
-            hop,
-            seek,
-            span: vec![0.0; (2 * seek + grain) * 2],
-            tail: vec![0.0; hop * 2],
-            carry: vec![0.0; hop],
-            ready: vec![0.0; hop * 2],
-            given: hop,
+            grains: Grains::new(rate),
             base: 0,
             heard: 0,
             slow: 1,
             left_at: None,
-            joined: false,
         }
     }
 
@@ -107,8 +77,7 @@ impl Stretch {
         plans.update(shared, false, work);
         out.fill(0.0);
         shared.scrub.store(0, Ordering::Relaxed);
-        shared.jog.store(crate::jog::NO_JOG, Ordering::Relaxed);
-        *scrub = Scrub::default();
+        scrub.reset();
         let Some(plan) = plans.now.clone() else {
             shared.meters.silence();
             return true;
@@ -118,9 +87,7 @@ impl Stretch {
             self.base = began;
             self.heard = 0;
             self.slow = slow;
-            self.given = self.hop;
-            self.joined = false;
-            self.tail.fill(0.0);
+            self.grains.reset();
         }
         work.set_limiter(false);
         let Some(mut acc) = work.start_meters(shared, &plan) else {
@@ -134,12 +101,20 @@ impl Stretch {
                 shared.playing.store(false, Ordering::Relaxed);
                 break;
             }
-            if self.given >= self.hop {
-                missed += self.lay(&plan, at, work, &mut rings, &mut acc);
+            if self.grains.empty() {
+                let lo = at.saturating_sub(self.grains.seek);
+                missed += plan.mix_block(
+                    lo,
+                    &mut self.grains.span,
+                    work,
+                    &mut rings,
+                    Some(&mut acc),
+                    None,
+                );
+                self.grains.join(at - lo);
             }
-            let i = self.given * 2;
-            put(frame, self.ready[i], self.ready[i + 1], None);
-            self.given += 1;
+            let [l, r] = self.grains.next();
+            put(frame, l, r, None);
             self.heard += 1;
         }
         let playhead = self.at();
@@ -167,24 +142,73 @@ impl Stretch {
     fn at(&self) -> usize {
         self.base + (self.heard / u64::from(self.slow.max(1))) as usize
     }
+}
 
-    fn lay(
-        &mut self,
-        plan: &MixPlan,
-        want: usize,
-        work: &mut MixWork,
-        rings: &mut RingSource,
-        acc: &mut meter::MeterAccs,
-    ) -> usize {
-        let lo = want.saturating_sub(self.seek);
-        let missed = plan.mix_block(lo, &mut self.span, work, rings, Some(acc), None);
+pub(crate) struct Grains {
+    window: Vec<f32>,
+    hop: usize,
+    pub(crate) seek: usize,
+    /// The mix around where the next grain is wanted: `seek` frames either
+    /// side of it and a grain on, stereo.
+    pub(crate) span: Vec<f32>,
+    /// The last grain's second half, windowed, for the next to be laid over.
+    tail: Vec<f32>,
+    /// The same half as it was mixed, in mono: what the next grain is
+    /// matched against.
+    carry: Vec<f32>,
+    ready: Vec<f32>,
+    given: usize,
+    joined: bool,
+}
+
+impl Grains {
+    pub(crate) fn new(rate: u32) -> Self {
+        let grain = ((rate as usize / 25) & !1).max(64);
+        let hop = grain / 2;
+        let seek = (rate as usize / 100).max(1);
+        let window = (0..grain)
+            .map(|j| {
+                let x = std::f32::consts::TAU * j as f32 / grain as f32;
+                0.5 - 0.5 * x.cos()
+            })
+            .collect();
+        Self {
+            window,
+            hop,
+            seek,
+            span: vec![0.0; (2 * seek + grain) * 2],
+            tail: vec![0.0; hop * 2],
+            carry: vec![0.0; hop],
+            ready: vec![0.0; hop * 2],
+            given: hop,
+            joined: false,
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.given = self.hop;
+        self.joined = false;
+        self.tail.fill(0.0);
+    }
+
+    pub(crate) fn empty(&self) -> bool {
+        self.given == self.hop
+    }
+
+    pub(crate) fn next(&mut self) -> [f32; 2] {
+        let i = self.given * 2;
+        self.given += 1;
+        [self.ready[i], self.ready[i + 1]]
+    }
+
+    pub(crate) fn join(&mut self, center: usize) {
         let hop = self.hop;
         let span = &self.span;
         let mono = |i: usize| span[i * 2] + span[i * 2 + 1];
         // Where the grain starts, as an offset into `span`: `want` itself
         // unless another start near it clearly sounds more like what the
         // last grain would have carried on into.
-        let mut best = want - lo;
+        let mut best = center;
         if self.joined {
             let carry = &self.carry;
             let score = |d: usize| {
@@ -202,7 +226,7 @@ impl Stretch {
                 }
             };
             let mut best_score = score(best) + 1e-3;
-            for d in (0..=want - lo + self.seek).step_by(2) {
+            for d in (0..=center + self.seek).step_by(2) {
                 let s = score(d);
                 if s > best_score {
                     best_score = s;
@@ -223,7 +247,6 @@ impl Stretch {
         }
         self.joined = true;
         self.given = 0;
-        missed
     }
 }
 
@@ -251,7 +274,7 @@ mod tests {
             let shared = Shared::new(Some(crate::plan_of(Arc::new(buffer))));
             shared.playing.store(true, Ordering::Relaxed);
             shared.slow.store(slow, Ordering::Relaxed);
-            let (mut stretch, mut scrub) = (Stretch::new(rate), Scrub::default());
+            let (mut stretch, mut scrub) = (Stretch::new(rate), Scrub::new(rate));
             let mut work = MixWork::new(rate);
             let mut plans = Plans::new(rate, &shared);
             let mut out = vec![0.0f32; 480 * 2];

@@ -133,6 +133,7 @@ pub(crate) fn value_at(doc: &Document, comp: Uuid, target: BridgeMixTarget, t: f
 
 pub(crate) fn master_at(c: &Composition, t: f64) -> f64 {
     match &c.master_keys {
+        Some(a @ lumit_core::anim::Animation::Layered(_)) => a.sample(t, &|_| c.master_volume_db),
         Some(lumit_core::anim::Animation::Keyframed(keys)) => {
             lumit_core::anim::evaluate(keys, t).unwrap_or(c.master_volume_db)
         }

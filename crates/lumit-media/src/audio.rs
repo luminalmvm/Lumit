@@ -273,13 +273,10 @@ impl AudioReader {
                 .nth(ordinal as usize)
                 .ok_or(MediaError::NoStreams)?;
             let par = stream.codecpar().clone();
-            let time_base = (
-                i64::from(stream.time_base.num),
-                i64::from(stream.time_base.den),
-            );
-            let hint = (stream.duration > 0 && time_base.1 > 0).then(|| {
-                (i128::from(stream.duration) * i128::from(time_base.0) * i128::from(target_rate)
-                    / i128::from(time_base.1)) as u64
+            let time_base = stream.time_base;
+            let hint = (stream.duration > 0 && time_base.den > 0).then(|| {
+                (i128::from(stream.duration) * i128::from(time_base.num) * i128::from(target_rate)
+                    / i128::from(time_base.den)) as u64
             });
             let continuous = continuous_from(&input, stream, &par);
             let lossless = is_lossless(&par);
@@ -301,6 +298,7 @@ impl AudioReader {
             .ok_or_else(|| MediaError::Ffmpeg("no audio decoder".into()))?;
         let mut decoder = AVCodecContext::new(&codec);
         decoder.apply_codecpar(&par)?;
+        decoder.set_pkt_timebase(time_base);
         decoder.open(None)?;
         let swr = resampler(&decoder, target_rate)?;
         let in_rate = u64::try_from(decoder.sample_rate).unwrap_or(0);
@@ -314,11 +312,11 @@ impl AudioReader {
             stream: ordinal,
             stream_index,
             in_rate,
-            time_base,
+            time_base: (i64::from(time_base.num), i64::from(time_base.den)),
             hint,
             continuous_from: continuous.unwrap_or(i64::MIN),
             prefix_samples: 0,
-            lands: continuous.is_some() && in_rate > 0 && time_base.0 > 0 && time_base.1 > 0,
+            lands: continuous.is_some() && in_rate > 0 && time_base.num > 0 && time_base.den > 0,
             lossless,
             origin: None,
             produced: 0,

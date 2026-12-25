@@ -523,11 +523,7 @@ impl MixPlan {
     #[must_use]
     pub fn ready(&self, from: usize, frames: usize) -> bool {
         let to = from.saturating_add(frames);
-        let clips = self.clips_in(from, to, false).all(|(_, clip)| {
-            Self::sounding(clip, from, to)
-                .is_none_or(|(_, first, count)| clip.source.ready(clip.src_start + first, count))
-        });
-        clips
+        self.sources_ready(from, to)
             && self.racks.iter().all(|rack| {
                 let (at, count) = match rack.input_clip.and_then(|id| self.clips.get(id)) {
                     Some(clip) => {
@@ -548,6 +544,13 @@ impl MixPlan {
                     || (rack.ring.valid_from() <= at as i64
                         && rack.ring.produced_to() >= at.saturating_add(count) as i64)
             })
+    }
+
+    pub(crate) fn sources_ready(&self, from: usize, to: usize) -> bool {
+        self.clips_in(from, to, false).all(|(_, clip)| {
+            Self::sounding(clip, from, to)
+                .is_none_or(|(_, first, count)| clip.source.ready(clip.src_start + first, count))
+        })
     }
 
     /// Decode everything sounding in `[from, to)` that is not in memory, and

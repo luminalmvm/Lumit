@@ -204,9 +204,11 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
-      comp.addSolidLayer();
-      final layer = comp.getLayers().single;
-      p.uiState.selectedLayer.value = layer;
+      final source = p.state.project!.newComposition(name: 'Shot');
+      final layer = comp.addPrecompLayer(comp: source);
+      p.uiState.setSelection([layer]);
+      p.uiState.model.refresh();
+      await tester.pump();
 
       Future<void> press() async {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -568,15 +570,39 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
       expect(target.getClips().single.id, clip.id);
+      target.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final frame in [20, 60, 65, 70, 120])
+            BridgeKeyframe(
+              time: comp.timeOfFrame(frame: frame),
+              value: frame / 2,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      List<int> frames() => [
+        for (final key in (target.getTransform().opacity as BridgeScalar_Keyframed).field0)
+          comp.frameAtTime(time: key.time)
+      ];
+      ui.model.refresh();
+      await tester.pumpAndSettle();
       ui.cutTimeSelection.value = (comp: comp.internalid, start: 60, end: 70);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pumpAndSettle();
       expect(target.getClips().last.endFrame, clip.endFrame - 10);
+      expect(frames(), [20, 60, 110]);
+      p.state.project!.undo();
+      expect(frames(), [20, 60, 65, 70, 120]);
+      p.state.project!.redo();
+      expect(frames(), [20, 60, 110]);
       expect(ui.activeCutTimeSelection, isNull);
       final paste = comp.cutRipplePaste(atFrame: 0, target: target);
       expect(paste.endFrame, 20);
+      expect(frames(), [40, 80, 130]);
       ui.model.refresh();
       ui.cutTimeSelection.value = (comp: comp.internalid, start: 80, end: 110);
       await tester.pumpAndSettle();

@@ -101,9 +101,17 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
         Cmd::Slow(s) => engine.set_slow(s),
         Cmd::Seek(s) => engine.seek_seconds(s),
         Cmd::Start(s) => engine.start_at(s),
-        Cmd::Scrub { at, len } => engine.scrub(at, len),
-        Cmd::Jog(at) => engine.jog(at),
-        Cmd::JogEnd => engine.jog_end(),
+        Cmd::Scrub { frame, rate, dragging } => {
+            if let Some(range) = super::scrub::samples(frame, rate, engine.device_rate()) {
+                engine.scrub(range, dragging);
+            }
+        }
+        Cmd::EndScrub => engine.end_scrub(),
+        Cmd::Shuttle { at, percent, mode, requested } => {
+            let position = at + requested.elapsed().as_secs_f64() * f64::from(percent) / 100.;
+            engine.shuttle(position.max(0.0), percent, mode);
+        }
+        Cmd::StopShuttle => engine.stop_shuttle(),
         Cmd::Unload => engine.unload(),
     }
 }

@@ -34,7 +34,7 @@ pub mod block;
 mod device;
 pub mod duck;
 mod held;
-mod jog;
+pub mod shuttle;
 pub mod limiter;
 pub mod live;
 pub mod loudness;
@@ -48,6 +48,7 @@ pub mod rack;
 mod rack_thread;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recording;
+mod scrub;
 mod slow;
 pub mod spectra;
 pub mod speed;
@@ -99,15 +100,7 @@ struct Shared {
     /// bars (docs/09 §3.1). Written only here; read by anyone holding the
     /// `Arc`, which is why it is beside the clock rather than inside the plan.
     meters: Arc<meter::Meters>,
-    /// A scrub burst somebody has asked for and the filling thread has not
-    /// made ready yet ([`pack_scrub`]), or zero. It decodes what the burst
-    /// will sound and then hands it to `scrub`, so a burst is heard whole
-    /// and a moment late, and not at once with its first blocks missing.
-    scrub_wanted: AtomicU64,
-    /// Where the jog is asked to go, as the bits of a frame count (f64), or
-    /// [`jog::NO_JOG`]. Written by [`AudioEngine::jog`] and read by the
-    /// callback and the filling thread.
-    jog: AtomicU64,
+    shuttle: AtomicU64,
     /// How many frames of some clip were due and not in memory, and were
     /// played as silence. Only ever grows.
     starved: AtomicU64,
@@ -139,8 +132,7 @@ impl Shared {
             sidechain_monitor: arc_swap::ArcSwapOption::empty(),
             scrub: AtomicU64::new(0),
             meters: Arc::new(meter::Meters::default()),
-            scrub_wanted: AtomicU64::new(0),
-            jog: AtomicU64::new(jog::NO_JOG),
+            shuttle: AtomicU64::new(0),
             starved: AtomicU64::new(0),
             closed: AtomicBool::new(false),
             slow: AtomicU32::new(1),
@@ -225,51 +217,54 @@ pub fn hurry_this_thread(on: bool) {
 #[cfg(target_arch = "wasm32")]
 pub fn hurry_this_thread(_on: bool) {}
 
-/// How many frames a scrub burst takes to fade in, and again to fade out. A
-/// burst starts and stops wherever the playhead happens to be, which is
-/// mid-wave nearly every time, and a wave cut off there is heard as a click.
-/// About 3 ms at 48 kHz.
 const SCRUB_FADE_FRAMES: usize = 128;
 
 /// The low bits of a scrub request that hold the burst's length in frames.
 /// 24 of them is nearly six minutes at 48 kHz, for a burst that is a fraction
 /// of a second.
 const SCRUB_LEN_BITS: u32 = 24;
+const SCRUB_PENDING: u64 = 1 << 63;
+const SCRUB_DRAG: u64 = 1 << 62;
 
 /// A scrub request as one number: the frame to start at above the length.
 /// One atomic rather than two, so the callback can never pair one burst's
 /// start with another's length. Zero is "nothing asked", which a burst of no
 /// length is anyway.
 fn pack_scrub(at: usize, len: usize) -> u64 {
-    let at = (at as u64).min(u64::MAX >> SCRUB_LEN_BITS);
+    let at = (at as u64).min((SCRUB_DRAG - 1) >> SCRUB_LEN_BITS);
     let len = (len as u64).min((1 << SCRUB_LEN_BITS) - 1);
     (at << SCRUB_LEN_BITS) | len
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Burst {
+    dragging: bool,
     at: usize,
     played: usize,
     left: usize,
+    from: [f32; 2],
+    last: [f32; 2],
 }
 
-impl Burst {
-    /// Up from nothing over the first [`SCRUB_FADE_FRAMES`] and back down to
-    /// it over the last.
-    fn gain(&self) -> f32 {
-        (self.played.min(self.left) as f32 / SCRUB_FADE_FRAMES as f32).min(1.0)
-    }
-}
-
-/// The scrub as the callback holds it: the burst being heard, and the one it
-/// replaced, which fades out underneath it. Dragging the playhead asks for a
-/// burst per frame crossed, far faster than one finishes, and cutting each
-/// short for the next would click as often as the playhead moves.
-#[derive(Debug, Default)]
 struct Scrub {
     now: Burst,
-    was: Burst,
-    jog: jog::Jog,
+    ramp: usize,
+    shuttle: shuttle::Processor,
+}
+
+impl Scrub {
+    fn new(rate: u32) -> Self {
+        Self {
+            now: Burst::default(),
+            ramp: (rate as usize / 2000).max(1),
+            shuttle: shuttle::Processor::new(rate),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.now = Burst::default();
+        self.shuttle.reset();
+    }
 }
 
 fn plan_of(buffer: Arc<AudioBuffer>) -> Arc<plan::MixPlan> {
@@ -450,6 +445,7 @@ impl AudioEngine {
         };
         self.shared.reserve(&plan);
         self.pause();
+        self.shared.scrub.store(0, Ordering::Relaxed);
         {
             self.shared.step.store(0, Ordering::Relaxed);
             self.shared.playhead.store(frame, Ordering::Relaxed);
@@ -476,16 +472,21 @@ impl AudioEngine {
     pub fn unload(&self) {
         self.listen_sidechain(None);
         self.shared.playing.store(false, Ordering::Relaxed);
+        self.shared.scrub.store(0, Ordering::Relaxed);
+        self.stop_shuttle();
         self.shared.plan.store(None);
         self.shared.playhead.store(0, Ordering::Relaxed);
     }
 
     pub fn play(&self) {
+        self.stop_shuttle();
+        self.shared.scrub.store(0, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
         self.wake();
     }
 
     pub fn pause(&self) {
+        self.stop_shuttle();
         self.shared.playing.store(false, Ordering::Relaxed);
     }
 
@@ -541,26 +542,6 @@ impl AudioEngine {
             }
         }
         self.play();
-    }
-
-    /// Sound `len` seconds of the mix from `t`, once, while the transport is
-    /// stopped: what dragging the playhead with Ctrl held is heard through.
-    ///
-    /// The clock does not move and nothing starts playing. A burst asked for
-    /// while another is sounding fades in over it, so a drag is one run of
-    /// sound and not a click per frame. Asked for during playback it is
-    /// dropped, since the mix is already being heard.
-    ///
-    /// The burst goes by way of the filling thread, which decodes what it
-    /// will sound before the callback is handed it.
-    pub fn scrub(&self, t: f64, len: f64) {
-        let rate = f64::from(self.device_rate);
-        let at = (t.max(0.0) * rate) as usize;
-        let len = (len.max(0.0) * rate) as usize;
-        self.shared
-            .scrub_wanted
-            .store(pack_scrub(at, len), Ordering::Relaxed);
-        self.wake();
     }
 
     /// The playback clock (docs/06-RENDER-PIPELINE.md §A/V sync: audio is
@@ -655,20 +636,22 @@ impl ClockHandle {
 fn fill_ahead(shared: &Shared, rate: u32) -> bool {
     let plan = shared.plan.load_full();
     let Some(plan) = plan else {
-        shared.scrub_wanted.store(0, Ordering::Relaxed);
         return false;
     };
-    // The scrub first: it is what somebody is listening for right now.
-    let asked = shared.scrub_wanted.swap(0, Ordering::Relaxed);
-    if asked != 0 {
-        let at = (asked >> SCRUB_LEN_BITS) as usize;
-        let len = (asked & ((1 << SCRUB_LEN_BITS) - 1)) as usize;
+    let asked = shared.scrub.load(Ordering::Acquire);
+    if asked & SCRUB_PENDING != 0 {
+        let ready = asked & !SCRUB_PENDING;
+        let at = ((ready & !SCRUB_DRAG) >> SCRUB_LEN_BITS) as usize;
+        let len = (ready & ((1 << SCRUB_LEN_BITS) - 1)) as usize;
         plan.warm(at, at.saturating_add(len));
-        shared.scrub.store(asked, Ordering::Relaxed);
+        if !shared.plan.load().as_ref().is_some_and(|p| Arc::ptr_eq(p, &plan))
+            || shared.scrub.compare_exchange(asked, ready, Ordering::Release, Ordering::Relaxed).is_err()
+        {
+            return true;
+        }
     }
-    if let Some(target) = shared.jog_target() {
-        let (at, half) = (target as usize, rate as usize / 2);
-        plan.warm(at.saturating_sub(half), at.saturating_add(half));
+    if shuttle::warm(shared, rate, &plan) {
+        return false;
     }
     let playhead = shared.playhead.load(Ordering::Relaxed);
     let ahead = if shared.playing.load(Ordering::Relaxed) {
@@ -804,8 +787,7 @@ fn fill(
     // Playing: a burst cut off by the play button is not picked up again when
     // playback stops, and one asked for meanwhile is not kept for then.
     shared.scrub.store(0, Ordering::Relaxed);
-    shared.jog.store(jog::NO_JOG, Ordering::Relaxed);
-    *scrub = Scrub::default();
+    scrub.reset();
     let Some(plan) = plans.now.clone() else {
         shared.meters.silence();
         if let Some(loudness) = loudness {
@@ -881,22 +863,16 @@ fn fill_scrub(
     out: &mut [f32],
     channels: usize,
 ) {
-    let asked = shared.scrub.swap(0, Ordering::Relaxed);
-    if asked != 0 {
-        scrub.was = scrub.now;
-        scrub.was.left = scrub.was.left.min(SCRUB_FADE_FRAMES);
-        scrub.now = Burst {
-            at: (asked >> SCRUB_LEN_BITS) as usize,
-            played: 0,
-            left: (asked & ((1 << SCRUB_LEN_BITS) - 1)) as usize,
-        };
+    scrub.take_request(shared);
+    let command = shared.shuttle.load(Ordering::Acquire);
+    if command != 0 {
+        scrub.now = Burst::default();
     }
-    let target = shared.jog_target();
-    if scrub.now.left == 0 && scrub.was.left == 0 && !scrub.jog.wanted(target) {
+    if scrub.now.left == 0 && command == 0 && !scrub.shuttle.active() {
         return;
     }
     let Some(plan) = plan else {
-        *scrub = Scrub::default();
+        scrub.reset();
         return;
     };
     let mut scratch = [0.0f32; SCRATCH_FRAMES * 2];
@@ -904,35 +880,28 @@ fn fill_scrub(
         return;
     };
     let mut missed = 0usize;
+    let burst = &mut scrub.now;
+    burst.left = burst.left.min(plan.total_frames.saturating_sub(burst.at));
     for chunk in out.chunks_mut(SCRATCH_FRAMES * channels) {
-        for burst in [&mut scrub.now, &mut scrub.was] {
-            // No further than the mix runs. Shortened and not stopped, so a
-            // burst that reaches the end fades into it and does not click.
-            burst.left = burst.left.min(plan.total_frames.saturating_sub(burst.at));
-            let frames = (chunk.len() / channels)
-                .min(burst.left)
-                .min(plan.total_frames.saturating_sub(burst.at));
-            let mixed = &mut scratch[..frames * 2];
-            missed += plan.mix_block(
-                burst.at,
-                mixed,
-                work,
-                &mut block::DrySource,
-                Some(&mut acc),
-                None,
-            );
-            for (frame, s) in chunk.chunks_exact_mut(channels).zip(mixed.chunks_exact(2)) {
-                put(frame, s[0], s[1], Some(burst.gain()));
-                burst.at += 1;
-                burst.played += 1;
-                burst.left -= 1;
-            }
-            if burst.at >= plan.total_frames {
-                burst.left = 0;
-            }
+        if burst.left == 0 {
+            break;
+        }
+        let frames = (chunk.len() / channels).min(burst.left);
+        let mixed = &mut scratch[..frames * 2];
+        missed += plan.mix_block(
+            burst.at,
+            mixed,
+            work,
+            &mut block::DrySource,
+            Some(&mut acc),
+            None,
+        );
+        for (frame, s) in chunk.chunks_exact_mut(channels).zip(mixed.chunks_exact(2)) {
+            let [l, r] = burst.advance(s, scrub.ramp);
+            put(frame, l, r, None);
         }
     }
-    missed += scrub.jog.fill(plan, target, work, &mut acc, out, channels);
+    missed += scrub.shuttle.fill(shared, command, plan, work, &mut acc, out, channels);
     work.end_meters(shared, plan.nodes.len(), acc);
     if missed > 0 {
         shared.starved.fetch_add(missed as u64, Ordering::Relaxed);

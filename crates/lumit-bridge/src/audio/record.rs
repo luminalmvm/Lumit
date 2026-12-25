@@ -468,6 +468,7 @@ pub(crate) fn value_op(
 /// is keyed; the value itself when it is still.
 fn key_at(old: &Animation, t: Rational, value: f64) -> Option<Animation> {
     match old {
+        Animation::Layered(stack) => Some(old.with_base(key_at(&stack.base, t, value)?)),
         Animation::Static(_) => Some(Animation::Static(value)),
         Animation::Keyframed(keys) => {
             let mut keys = keys.clone();

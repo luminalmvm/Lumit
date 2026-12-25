@@ -147,9 +147,6 @@ pub struct MixWork {
     limit: bool,
     seen: u64,
     rate: u32,
-    /// What the jog reads the mix into before it is played at its speed
-    /// ([`crate::jog`]): a chunk's worth at four times speed.
-    jog: Box<[f32]>,
 }
 
 pub struct MixHistory {
@@ -225,7 +222,6 @@ impl MixWork {
             limit: true,
             seen: 0,
             rate,
-            jog: vec![0.0; crate::jog::JOG_FRAMES * 2].into_boxed_slice(),
         }
     }
 
@@ -260,16 +256,6 @@ impl MixWork {
         self.limiter.copy_from(&from.limiter);
         self.limit = from.limit;
         self.seen = from.seen;
-    }
-
-    /// Lend the jog's buffer out, so the mix can run while the jog holds it.
-    /// Hand it back with [`Self::return_jog`]. Allocates nothing.
-    pub(crate) fn lend_jog(&mut self) -> Box<[f32]> {
-        std::mem::take(&mut self.jog)
-    }
-
-    pub(crate) fn return_jog(&mut self, jog: Box<[f32]>) {
-        self.jog = jog;
     }
 
     /// How many frames late the master is: the limiter's look ahead while it

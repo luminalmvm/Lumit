@@ -35,12 +35,8 @@ pub(super) fn run(
                 None => {
                     st.worker_busy = rough && !exact;
                     st.polishing = st.worker_busy;
-                    // The mix a scrub was waiting on is in, if it is going
-                    // to be: sound where the playhead got to meanwhile.
-                    if let Some((at, len)) = st.scrub_held.take() {
-                        if st.loaded_comp == Some(comp) {
-                            send(&st, Cmd::Scrub { at, len });
-                        }
+                    if let Some(scrub) = st.scrub_held.take() {
+                        scrub.deliver(&st, comp, &doc);
                     }
                     if let Some(at) = st.start_held.take() {
                         if st.loaded_comp == Some(comp) && st.playing {

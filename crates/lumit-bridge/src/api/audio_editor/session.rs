@@ -429,7 +429,7 @@ fn parameters(
 fn place_value(value: &mut EffectValue, at: Rational, new: f64, moving: bool) {
     match value {
         EffectValue::Float(property) if !moving && property.value_at(at.to_f64()) == new => {}
-        EffectValue::Float(property) => match &mut property.animation {
+        EffectValue::Float(property) => match property.animation.base_mut() {
             Animation::Static(value) => *value = new,
             Animation::Keyframed(keys) => match keys.binary_search_by(|key| key.time.cmp(&at)) {
                 Ok(index) => keys[index].value = new,
@@ -443,7 +443,7 @@ fn place_value(value: &mut EffectValue, at: Rational, new: f64, moving: bool) {
                     },
                 ),
             },
-            Animation::Expression(_) => {}
+            Animation::Layered(_) | Animation::Expression(_) => {}
         },
         EffectValue::Choice(choice) => *choice = new.round() as u32,
         EffectValue::Bool(on) => *on = new >= 0.5,

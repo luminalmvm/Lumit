@@ -65,7 +65,7 @@ fn tone(frames: usize) -> Arc<AudioBuffer> {
 fn callback_plays_advances_clock_and_stops_at_end() {
     let shared = Shared::new(Some(plan_of(tone(1000))));
     let mut out = vec![1.0f32; 256 * 2];
-    let mut scrub = Scrub::default();
+    let mut scrub = Scrub::new(48_000);
     let mut work = block::MixWork::new(48_000);
     let mut plans = held::Plans::new(48_000, &shared);
 
@@ -102,7 +102,7 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     });
     let shared = Shared::new(Some(plan_of(steady)));
     shared.scrub.store(pack_scrub(1000, 600), Ordering::Relaxed);
-    let mut scrub = Scrub::default();
+    let mut scrub = Scrub::new(48_000);
     let mut work = block::MixWork::new(48_000);
     let mut plans = held::Plans::new(48_000, &shared);
     let mut out = vec![0.0f32; 256 * 2];
@@ -120,12 +120,19 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 0);
     assert!(!shared.playing.load(Ordering::Relaxed));
 
-    shared.scrub.store(pack_scrub(2000, 600), Ordering::Relaxed);
+    for at in [1400, 1600] {
+        shared.scrub.store(pack_scrub(at, 600) | SCRUB_PENDING, Ordering::Release);
+        fill_ahead(&shared, 48_000);
+        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        assert_eq!(scrub.now.at, at + 256);
+    }
+    shared.scrub.store(scrub::request(2000..2600, false), Ordering::Release);
+    fill_ahead(&shared, 48_000);
     fill(
         &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
     );
     assert_eq!(scrub.now.at, 2256);
-    assert_eq!(scrub.was.left, 0, "the old burst has faded out");
+    assert!((out[0] - 0.5).abs() < 1e-6);
     assert!(out.iter().all(|s| *s <= 0.5 + 1e-6));
 
     for _ in 0..3 {
@@ -135,6 +142,43 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     }
     assert!(out.iter().all(|s| *s == 0.0), "a burst is not a loop");
     assert_eq!(shared.meters.read(meter::MASTER).peak[0], 0.0);
+
+    shared.scrub.store(scrub::request(800..1200, true), Ordering::Release);
+    fill_ahead(&shared, 48_000);
+    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    assert_eq!(scrub.now.left, 400 - 256);
+    shared.period.store(256, Ordering::Relaxed);
+    shared.scrub.store(scrub::request(1100..1500, true), Ordering::Release);
+    fill_ahead(&shared, 48_000);
+    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    assert_eq!(scrub.now.at, 1100 + 256);
+    assert_eq!(scrub.now.at + scrub.now.left, 1500);
+    shared.scrub.store(SCRUB_DRAG, Ordering::Release);
+    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    assert_eq!(scrub.now.left, 0);
+    assert!(out[scrub.ramp * 2..].iter().all(|s| *s == 0.0));
+
+    let mut samples = vec![0.5; 4000 * 2];
+    samples[800 * 2..1600 * 2].fill(0.0);
+    shared.plan.store(Some(plan_of(Arc::new(AudioBuffer { rate: 48_000, samples }))));
+    let mut plans = held::Plans::new(48_000, &shared);
+    for dragging in [true, false] {
+        shared.scrub.store(scrub::request(800..1600, dragging), Ordering::Release);
+        fill_ahead(&shared, 48_000);
+        for _ in 0..5 {
+            fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+            assert!(out.iter().all(|s| *s == 0.0), "speech starts in the next frame");
+        }
+        assert_eq!(scrub.now.at, 1600);
+        shared.scrub.store(scrub::request(1600..2400, dragging), Ordering::Release);
+        fill_ahead(&shared, 48_000);
+        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        assert!(out[128] > 0.4);
+        shared.scrub.store(scrub::request(800..1600, dragging), Ordering::Release);
+        fill_ahead(&shared, 48_000);
+        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        assert!(out[scrub.ramp * 2..].iter().all(|s| *s == 0.0));
+    }
 
     shared.scrub.store(pack_scrub(2000, 600), Ordering::Relaxed);
     shared.playing.store(true, Ordering::Relaxed);
@@ -151,7 +195,7 @@ fn swapping_the_plan_keeps_the_clock_and_changes_the_sound(
     let shared = Shared::new(Some(plan_of(tone(1000))));
     shared.playing.store(true, Ordering::Relaxed);
     let mut out = vec![0.0f32; 128 * 2];
-    let mut scrub = Scrub::default();
+    let mut scrub = Scrub::new(48_000);
     let mut work = block::MixWork::new(48_000).owning_live();
     let mut plans = held::Plans::new(48_000, &shared);
     fill(
@@ -267,7 +311,7 @@ fn a_missing_block_is_silence_that_is_counted_and_then_filled() {
         frames,
     ))));
     shared.playing.store(true, Ordering::Relaxed);
-    let mut scrub = Scrub::default();
+    let mut scrub = Scrub::new(48_000);
     let mut work = block::MixWork::new(48_000);
     let mut plans = held::Plans::new(48_000, &shared);
     let mut out = vec![1.0f32; 256 * 2];
@@ -293,8 +337,8 @@ fn a_missing_block_is_silence_that_is_counted_and_then_filled() {
 
     shared.playing.store(false, Ordering::Relaxed);
     shared
-        .scrub_wanted
-        .store(pack_scrub(30_000, 400), Ordering::Relaxed);
+        .scrub
+        .store(pack_scrub(30_000, 400) | SCRUB_PENDING, Ordering::Relaxed);
     fill(
         &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
     );

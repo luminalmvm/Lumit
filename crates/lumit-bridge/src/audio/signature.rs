@@ -152,6 +152,14 @@ fn hash_animation(
 ) {
     use std::hash::Hash;
     match a {
+        lumit_core::anim::Animation::Layered(stack) => {
+            hash_animation(h, &stack.base);
+            for lane in stack.lanes.iter().filter(|l| l.enabled) {
+                (lane.blend as u8).hash(h);
+                hash_animation(h, &lane.value);
+                hash_animation(h, &lane.weight);
+            }
+        }
         lumit_core::anim::Animation::Static(v) => v.to_bits().hash(h),
         lumit_core::anim::Animation::Keyframed(keys) => {
             keys.len().hash(h);

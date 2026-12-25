@@ -147,6 +147,7 @@ void main() {
     final fxId = UuidValue.fromString(const Uuid().v4());
     final clipId = UuidValue.fromString(const Uuid().v4());
     final reverb = BridgeEffectInstanceInfo(
+      transformCrop: false,
       id: fxId,
       name: 'clap:com.example.reverb',
       // Named, so the heading needs no trip to the catalogue for its label -

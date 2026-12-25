@@ -40,19 +40,17 @@ impl Playback {
         seconds / f64::from(self.slow)
     }
 
-    /// Whether the leg has no mix to follow, so the wall clock times it and
-    /// the jog sounds it ([`shuttle`]): a reverse leg, or a fast shuttle.
-    pub(super) fn silent(&self) -> bool {
-        self.reverse || self.speed > 1
+    pub(super) fn shuttling(&self) -> bool {
+        self.reverse || self.rate.percent() > 100
     }
 
     /// The frame the clock has reached. Counting up from `from` on the audio
     /// clock, or away from it on the wall clock on a silent leg, at the
     /// shuttle's speed.
     pub(super) fn clock_frame(&self) -> u64 {
-        if self.silent() {
-            let rate = self.fps * self.speed as f64;
-            let passed = (self.started.elapsed().as_secs_f64() * rate).floor() as u64;
+        if self.shuttling() {
+            let ticks = (self.started.elapsed().as_secs_f64() * self.fps).floor() as u64;
+            let passed = self.rate.frames(ticks);
             if self.reverse {
                 self.from.saturating_sub(passed)
             } else {
@@ -160,9 +158,9 @@ impl Playback {
             BridgePlaybackMode::Adaptive => {
                 // A silent leg is due however far `front` is from `from`, at
                 // the shuttle's speed, after it started.
-                let (due, clock) = if self.silent() {
+                let (due, clock) = if self.shuttling() {
                     (
-                        self.from.abs_diff(front) as f64 / (self.fps * self.speed as f64),
+                        self.rate.ticks(self.from.abs_diff(front)) as f64 / self.fps,
                         self.started.elapsed().as_secs_f64(),
                     )
                 } else {
@@ -204,13 +202,16 @@ impl Playback {
         };
         // Counted in steps of the leg, so a shuttle's own stride is not
         // mistaken for falling behind.
-        self.skipped = frame.abs_diff(self.next) / self.speed;
+        let distance = self.from.abs_diff(frame);
+        let tick = self.rate.ticks(distance);
+        self.skipped = tick.saturating_sub(self.rate.ticks(self.from.abs_diff(self.next)));
+        let stride = self.rate.frames(tick + 1).saturating_sub(distance).max(1);
         if self.reverse {
             // Counting down never leaves the leg: it ends after its first
             // frame, which `next` cannot step below to say.
             let frame = frame.max(self.first);
             self.ended = frame == self.first;
-            self.next = frame.saturating_sub(self.speed).max(self.first);
+            self.next = frame.saturating_sub(stride).max(self.first);
             return Some(frame);
         }
         // A shuttle strides over frames and a clock can run past them, and
@@ -218,7 +219,7 @@ impl Playback {
         // frontend's loop turns on seeing the end, so every leg is held to it.
         let frame = frame.min(self.last);
         self.next = if frame < self.last {
-            (frame + self.speed).min(self.last)
+            frame.saturating_add(stride).min(self.last)
         } else {
             frame + 1
         };
@@ -286,7 +287,7 @@ pub(super) fn refresh_audio(
     document: &std::sync::Arc<lumit_core::model::Document>,
 ) {
     // A reverse leg or a shuttle has no sound to bring up to date.
-    if playback.silent() {
+    if playback.shuttling() {
         return;
     }
     #[cfg(feature = "media")]

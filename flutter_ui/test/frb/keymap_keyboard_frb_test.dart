@@ -80,11 +80,20 @@ void main() {
       await pointAt(tester, gesture, 'L');
       expect(inReadout('Shuttle forwards'), findsOneWidget);
       expect(inReadout('Anywhere'), findsOneWidget);
-      expect(inReadout('Reveal Audio'), findsOneWidget);
-      expect(inReadout('Timeline'), findsOneWidget);
-
+      expect(inReadout('Reveal Audio'), findsNothing);
       await pointAt(tester, gesture, 'F4');
       expect(inReadout('Not set'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('keymap-key-Shift')));
+      await tester.pump();
+      await pointAt(tester, gesture, 'L');
+      expect(inReadout('Fine shuttle forwards'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('keymap-key-Alt')));
+      await tester.pump();
+      await pointAt(tester, gesture, 'L');
+      expect(inReadout('Reveal Audio'), findsOneWidget);
+      expect(inReadout('Timeline'), findsOneWidget);
     });
 
     testWidgets('clicking a modifier shows the keys it changes',
