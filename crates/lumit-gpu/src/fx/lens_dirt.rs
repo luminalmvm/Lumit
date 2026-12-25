@@ -3,8 +3,8 @@
 
 use crate::{GpuContext, OwnShaders};
 
-use super::lens_blur::{bind_layout, scratch, Slot};
-use super::{work_texture, FxEngine};
+use super::lens_blur::{bind_layout, Slot};
+use super::{work_texture, work_texture_as, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensDirtOp {
@@ -240,7 +240,6 @@ impl FxEngine {
         pattern: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        use wgpu::TextureUsages as U;
         let (device, working) = (ctx.device.clone(), ctx.working());
         let Some(fx) = self
             .lens_dirt
@@ -297,16 +296,8 @@ impl FxEngine {
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let part = |w, h, label| {
-            scratch(
-                ctx,
-                w,
-                h,
-                wgpu::TextureFormat::Rgba16Float,
-                U::STORAGE_BINDING | U::TEXTURE_BINDING,
-                label,
-            )
-        };
+        let part =
+            |w, h, label| work_texture_as(ctx, w, h, wgpu::TextureFormat::Rgba16Float, label);
         let light = |label| part(lw, lh, label);
         let (a, b) = (light("fx-lens-dirt-a"), light("fx-lens-dirt-b"));
         let (wide, mid, tight) = (

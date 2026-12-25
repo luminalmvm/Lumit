@@ -144,32 +144,6 @@ impl HeadlessRenderer {
             .ok_or_else(|| "headless render: shared texture missing after create".to_string())
     }
 
-    /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
-    /// texture, returning its exported fd and DRM metadata
-    /// ([`SharedFrameInfoLinux`]) — the Linux sibling of [`Self::render_to_shared`].
-    /// The frame never leaves the graphics card: it is composited and
-    /// display-encoded by the same interactive path (so it shares the drag fast
-    /// path), then copied into the DMA-BUF texture instead of being read back.
-    ///
-    /// The texture is created on the first call and re-used across frames (a
-    /// stable fd); a comp of different dimensions re-creates it and reports the new
-    /// fd. `Err` on an unknown comp, when wgpu is not on the Vulkan backend, when
-    /// the external-memory extensions were not enabled, or any Vulkan failure — the
-    /// bridge turns that into "no shared frame" and Dart falls back to read-back.
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
-    pub fn render_to_shared_dmabuf(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-        cacheable: bool,
-        view: u32,
-    ) -> Result<SharedFrameInfoLinux, String> {
-        let prepared = self.render_prepared(doc, comp_id, frame, quality, false, cacheable)?;
-        self.present_prepared_dmabuf(&prepared, view)
-    }
-
     #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
     pub fn present_prepared_dmabuf(
         &mut self,
@@ -319,15 +293,6 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn shared_target_count(&self) -> usize {
         self.shared.len()
-    }
-
-    #[cfg(all(windows, feature = "shared-texture"))]
-    #[must_use]
-    pub fn shared_targets(&self) -> Vec<(u32, u32, u32)> {
-        self.shared
-            .iter()
-            .map(|(v, sh)| (*v, sh.width, sh.height))
-            .collect()
     }
 
     /// Let go of whatever [`shared_pool_evictions`] says may go.
