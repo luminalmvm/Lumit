@@ -169,6 +169,11 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("min", f(0.08)),
             ("max_span", f(35.0)),
         ],
+        "film_strip" => vec![
+            ("cell_width", f(480.0)),
+            ("gap", f(12.0)),
+            ("step", f(10.0)),
+        ],
         "kaleidoscope" => vec![("centre_y", f(f64::from(H) * 0.5))],
         // Radial blur's centre is px@comp, and the schema default is the
         // nominal 1080p middle. This plate is 1920x816, so the picture asks

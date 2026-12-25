@@ -31,7 +31,7 @@ mod kept;
 pub(crate) mod lighting;
 mod looped;
 mod mattes;
-mod neighbour_textures;
+pub(crate) mod neighbour_textures;
 mod order;
 mod paint;
 mod passes;
@@ -414,13 +414,19 @@ impl Realiser<'_> {
             // and measure between the two here, where both are textures.
             // Empty unless one of those effects is live.
             let one_by_one = neighbour_textures::one_at_a_time(l);
-            let rebuild =
-                |offset: i32| self.rebuilt_neighbour(l, offset, (width, height), background);
-            let (flow_neighbours, flow) = if one_by_one {
+            let own = fx_input.clone();
+            let rebuild = |offset: i32| match offset {
+                0 => Some(own.clone()),
+                _ => self.rebuilt_neighbour(l, offset, (width, height), background),
+            };
+            let (mut flow_neighbours, flow) = if one_by_one {
                 (Vec::new(), Vec::new())
             } else {
                 self.measure_below_flow(l, &fx_input, width, height, background)
             };
+            if !one_by_one && neighbour_textures::shows_cells(l) {
+                flow_neighbours.push((0, own.clone()));
+            }
             // A Node graph effect on an adjustment layer applies to the
             // composite below, which is the picture it is handed - so the
             // closures are built here exactly as they are for a layer's own

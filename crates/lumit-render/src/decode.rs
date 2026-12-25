@@ -61,6 +61,7 @@ pub struct CompJob {
     /// offset in the stack's temporal window. Empty for a plain layer, so
     /// a single-frame stack decodes exactly one frame.
     pub temporal: Vec<(i32, usize)>,
+    pub cells: Option<u32>,
     /// One entry per flow-consuming effect in the stack (Flow motion blur,
     /// docs/08 §3.2, wants `1`; Datamosh, §3.12, wants `-1`), sorted and
     /// deduplicated: the decode worker measures the dense motion from this frame
@@ -161,8 +162,8 @@ pub struct CompLayerPixels {
     pub natural_w: u32,
     pub natural_h: u32,
     /// Decoded neighbour frames for a temporal effect, shared with the frame
-    /// cache (see [`CompJob::temporal`]): `(offset, rgba)`, same size as `rgba`.
-    pub temporal: Vec<(i32, Arc<Vec<u8>>)>,
+    /// cache (see [`CompJob::temporal`]): `(offset, rgba, width, height)`.
+    pub temporal: Vec<(i32, Arc<Vec<u8>>, u32, u32)>,
     /// Dense forward flow (per-pixel `(u, v)` motion in pixels, plus a per-pixel
     /// `conf`idence in 0..1, row-major, same `width × height` as `rgba`) from
     /// this frame to each neighbour [`CompJob::flow_neighbours`] asked for,
@@ -245,7 +246,7 @@ pub struct CompFrame {
 fn weigh(layers: &[CompLayerPixels]) -> u64 {
     fn count(layer: &CompLayerPixels, seen: &mut std::collections::HashSet<*const ()>) -> u64 {
         let mut total = 0u64;
-        for rgba in std::iter::once(&layer.rgba).chain(layer.temporal.iter().map(|(_, t)| t)) {
+        for rgba in std::iter::once(&layer.rgba).chain(layer.temporal.iter().map(|(_, t, ..)| t)) {
             if seen.insert(Arc::as_ptr(rgba).cast()) {
                 total = total.saturating_add(rgba.len() as u64);
             }

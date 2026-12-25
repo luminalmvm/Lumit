@@ -1,0 +1,71 @@
+---
+title: "Film strip"
+description: "Lays a layer's frames side by side in a row."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Film strip is a [Temporal](/effects/#temporal) effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+<Compare label="Film strip" category="temporal" slug="film-strip" />
+
+{/* END GENERATED */}
+
+## What it does
+
+Draws a row of small copies of a footage or Precomp layer. Each copy is a cell showing a
+different frame, so one layer shows a whole clip at once.
+
+The cells stay on their frames as the layer plays. Keyframe **Width** to roll the strip out,
+or **First frame** to run the frames through it.
+
+Each cell shows a frame of the layer itself. Effects above Film strip don't reach the cells,
+so put them below it to change the whole strip.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Width** | Slider | 1 to 3840; down to 0 and higher | 1920 | Pixels at composition size |
+| **Cell width** | Slider | 16 to 960; down to 8 and higher | 240 | Pixels at composition size |
+| **Gap** | Slider | 0 to 100; higher | 0 | Pixels at composition size |
+| **First frame** | Slider | 0 to 1000; any value by typing | 0 | Frames |
+| **Step** | Slider | 0 to 120; any value by typing | 12 | Frames |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Width** sets how long the strip is. It starts at the left edge of the layer. The last
+  cell is cut off where the strip ends.
+- **Cell width** sets how wide each cell is. Its height keeps the shape of the layer.
+- **Gap** sets the space between cells.
+- **First frame** sets the frame in the first cell, counted from the start of the layer.
+- **Step** sets how many frames each cell is after the one before it. At 0 every cell shows
+  the same frame.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+A strip holds up to 256 cells. A Precomp is drawn once for each cell, so a long strip of one is
+much slower than a strip of footage.
+
+On any layer that isn't footage or a Precomp, every cell shows the current frame.
+
+## Related
+
+- [Echo](/effects/temporal/echo/)
+- [Tile](/effects/distortion/tile/)
+- [Retime](/use/retime/)
+- [Temporal](/effects/#temporal)
+- [Effects](/use/effects/)

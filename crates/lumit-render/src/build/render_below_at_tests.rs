@@ -714,12 +714,12 @@ fn decoded(job: &crate::decode::CompJob) -> CompLayerPixels {
     lp.temporal = job
         .temporal
         .iter()
-        .map(|(o, _)| (*o, neighbour()))
+        .map(|(o, _)| (*o, neighbour(), 8, 8))
         .collect();
     lp.shutter = job.shutter.iter().map(|s| (s.offset, moment())).collect();
     for cut in &job.cuts {
         match cut {
-            Cut::Neighbour(o, _) => lp.temporal.push((*o, neighbour())),
+            Cut::Neighbour(o, _) => lp.temporal.push((*o, neighbour(), 8, 8)),
             Cut::Moment(o, clip) => lp.shutter.push((*o, clip.as_ref().and_then(|_| moment()))),
             Cut::Under(..) => {}
         }

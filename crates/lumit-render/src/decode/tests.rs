@@ -35,7 +35,7 @@ fn a_decoded_frame_weighs_its_neighbours_and_moments_as_well_as_itself() {
     assert_eq!(weigh(std::slice::from_ref(&layer)), 100);
 
     let frame = Arc::new(vec![0u8; 100]);
-    layer.temporal = vec![(-1, Arc::clone(&frame)), (1, frame)];
+    layer.temporal = vec![(-1, Arc::clone(&frame), 1, 1), (1, frame, 1, 1)];
     assert_eq!(weigh(std::slice::from_ref(&layer)), 200);
     layer.temporal[1].1 = Arc::new(vec![0u8; 100]);
     assert_eq!(
@@ -137,6 +137,7 @@ fn an_export_refuses_the_frame_a_model_would_not_paint() {
             ..Default::default()
         }),
         temporal: Vec::new(),
+        cells: None,
         flow_neighbours: Vec::new(),
         slate: false,
         channels: None,

@@ -6461,6 +6461,9 @@ fn every_parameter_declares_a_unit() {
             ("sort_points", "centre_y"),
             // What a full channel of a Motion vectors layer means, in pixels
             // of movement.
+            ("film_strip", "width"),
+            ("film_strip", "cell_width"),
+            ("film_strip", "gap"),
             ("motion_blur", "vector_scale"),
             ("matte_key", "pre_blur"),
             ("matte_key", "shrink_grow"),

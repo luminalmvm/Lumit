@@ -86,10 +86,12 @@ impl DecodePool {
             .iter()
             .filter(|job| !job.slate && job.channels.is_none())
             .flat_map(|job| {
+                let around = job.temporal.iter();
+                let around = around.map(|&(_, frame)| (job.item, frame, job.neighbour_width()));
                 std::iter::once(job.source_frame)
                     .chain(job.blend.map(|(next, _)| next))
-                    .chain(job.temporal.iter().map(|&(_, frame)| frame))
                     .map(|frame| (job.item, frame, job.target_width))
+                    .chain(around)
             })
             .collect();
         let since = web_time::Instant::now();

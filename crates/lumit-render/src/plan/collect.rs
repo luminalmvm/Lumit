@@ -1,3 +1,4 @@
+use super::cells;
 use super::{
     collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
     outside::{faded_out, outside_frame},
@@ -463,6 +464,7 @@ pub(super) fn walk(
                         blend,
                         flow,
                         temporal: Vec::new(),
+                        cells: None,
                         flow_neighbours: Vec::new(),
                         slate: probe.slates(),
                         channels: lumit_core::fx::temporal::stack_extracted_channels(
@@ -632,15 +634,15 @@ pub(super) fn walk(
                         layer.switches.fx,
                     )
                 {
-                    let window = lumit_core::fx::temporal::stack_temporal_window(
-                        &layer.effects,
-                        layer.switches.fx,
-                        lt / comp_dt,
-                        1.0 / comp_dt,
-                    );
-                    for o in window.into_iter().filter(|&o| o != 0) {
+                    job.cells = cells::decode_width(layer, lt, job.target_width, job.natural_w);
+                    for o in cells::window(layer, lt, comp_dt) {
                         let at = lumit_core::time::frames_on(lt, o, comp_dt);
-                        match clip_job(at, whole) {
+                        let clip = clip_job(at, whole).map(|mut n| {
+                            let cells = cells::decode_width(layer, lt, n.target_width, n.natural_w);
+                            n.target_width = cells.or(n.target_width);
+                            n
+                        });
+                        match clip {
                             Some(n) if n.item == job.item && n.cuts.is_empty() && !other(at) => {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -825,6 +827,7 @@ pub(super) fn walk(
                         blend: None,
                         flow: None,
                         temporal: Vec::new(),
+                        cells: None,
                         flow_neighbours: Vec::new(),
                         slate: true,
                         channels: None,
@@ -900,31 +903,17 @@ pub(super) fn walk(
                 // mapped through the retime like the primary frame. Empty
                 // unless the stack actually reads other frames, so a plain
                 // footage layer decodes exactly one frame.
-                let temporal = if lumit_core::fx::temporal::stack_is_temporal(
-                    &layer.effects,
-                    layer.switches.fx,
-                ) {
-                    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                    // Asked at the layer's frame, the unit a plugin counts
-                    // in, and the same number the frame key asks at.
-                    lumit_core::fx::temporal::stack_temporal_window(
-                        &layer.effects,
-                        layer.switches.fx,
-                        lt / comp_dt,
-                        1.0 / comp_dt,
-                    )
+                let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let cells = cells::decode_width(layer, lt, target_width, nat_w);
+                let temporal = cells::window(layer, lt, comp_dt)
                     .into_iter()
-                    .filter(|&o| o != 0)
                     .map(|o| {
                         let nst = layer.source_time_at(lt + f64::from(o) * comp_dt);
                         let (nf, _) =
                             lumit_core::pixels::frame_pick(nst, fps, src_frames, false, None);
                         (o, nf)
                     })
-                    .collect()
-                } else {
-                    Vec::new()
-                };
+                    .collect();
                 // Accumulation motion blur above this layer (docs/08 §3.26):
                 // the clip at each moment of the open shutter, so the
                 // sub-frame re-renders smear footage motion and not only
@@ -981,6 +970,7 @@ pub(super) fn walk(
                     blend,
                     flow,
                     temporal,
+                    cells,
                     // Flow motion blur / Datamosh measure motion between
                     // this frame and their requested neighbour (already
                     // in `temporal`) — one entry each when both are live,

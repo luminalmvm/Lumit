@@ -53,6 +53,7 @@ pub mod exposure;
 pub mod extract_channels;
 pub mod fill;
 pub mod film;
+pub mod film_strip;
 pub mod find_edges;
 pub mod flash;
 pub mod flicker;

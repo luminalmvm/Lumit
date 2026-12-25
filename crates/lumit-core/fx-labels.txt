@@ -998,6 +998,7 @@ Film
 Film burn
 Film colour
 Film projector
+Film strip
 Filter
 Final
 Final result
@@ -1020,6 +1021,7 @@ Fire core
 Fire look
 Fireball
 Fireflies
+First frame
 First guide
 First path
 Fish
@@ -2651,6 +2653,7 @@ Stay together
 Steady
 Steady crop
 Steam
+Step
 Step rate
 Steps per second
 Stereo phase
