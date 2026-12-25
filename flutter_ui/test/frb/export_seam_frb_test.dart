@@ -297,7 +297,7 @@ void main() {
           comp.queueExport(
               spec: plainSpec(codec: 'png', end: 2),
               path: '${folder.path}/$i.png',
-              start: i == 2),
+              start: true),
       ];
       await tester.pumpWidget(hostPanel(
         state: p.state,

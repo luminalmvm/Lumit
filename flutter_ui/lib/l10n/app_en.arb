@@ -41654,6 +41654,10 @@
   "@assetsPoster": {
     "description": "Project and Library browser. Set poster frame."
   },
+  "assetsSidebar": "Folders",
+  "@assetsSidebar": {
+    "description": "Project and Library browser. Folders."
+  },
   "assetsRoot": "All folders",
   "@assetsRoot": {
     "description": "Project and Library browser. All folders."

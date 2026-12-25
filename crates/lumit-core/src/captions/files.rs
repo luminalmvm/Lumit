@@ -329,12 +329,34 @@ pub(super) fn retime(cue: &mut Cue, moments: &[Moment], total: usize) {
             .unwrap_or(cue.end)
             .max(word.start);
     }
+    if cue.words.iter().all(|w| w.start < w.end) {
+        cue.extra.remove("untimed");
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::super::{srt, vtt};
+
+    #[test]
+    fn only_a_file_that_times_its_words_is_timed() {
+        let untimed = |name, text| {
+            let cues = super::super::read_file(name, text).unwrap();
+            cues[0].extra.contains_key("untimed")
+        };
+        let line = "Lumit <00:00:00.700>in <00:00:01.100>motion";
+        let web = format!("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n{line}\n");
+        assert!(!untimed("Talk.vtt", &web));
+        assert!(!untimed(
+            "Song.lrc",
+            "[00:00.00]<00:00.00>Lumit <00:00.70>in <00:01.10>motion\n[00:02.00]\n"
+        ));
+        assert!(untimed(
+            "Talk.srt",
+            "1\n00:00:00,000 --> 00:00:02,000\nLumit in motion\n"
+        ));
+    }
 
     #[test]
     fn a_file_written_and_read_back_says_the_same_at_the_same_times() {

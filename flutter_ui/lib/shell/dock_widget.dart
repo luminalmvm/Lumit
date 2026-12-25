@@ -1369,6 +1369,12 @@ class _DragController extends ChangeNotifier {
       return;
     }
     for (final id in panes()) {
+      if (_hit(headerKey(id)) == null) continue;
+      hoveredPanel = id;
+      dropPosition = DropPosition.stack;
+      return;
+    }
+    for (final id in panes()) {
       final hit = _hit(paneKey(id));
       if (hit == null) continue;
       hoveredPanel = id;
@@ -1377,12 +1383,6 @@ class _DragController extends ChangeNotifier {
           (dropPosition == DropPosition.stack || !inGroup(id))) {
         dropPosition = null;
       }
-      return;
-    }
-    for (final id in panes()) {
-      if (_hit(headerKey(id)) == null) continue;
-      hoveredPanel = id;
-      dropPosition = DropPosition.stack;
       return;
     }
     outside = !_overAWindow();
@@ -2926,18 +2926,24 @@ class _StackGroup extends StatelessWidget {
               // height at all and its body is offstage. Clipped to its share,
               // so a list's last row stops at the header below rather than
               // running under it.
+              final height =
+                  isOpen ? shared * tabs.shareOf(pane) / total : 0.0;
               children.add(SizedBox(
                 key: ValueKey<PaneId>(pane),
-                height: isOpen ? shared * tabs.shareOf(pane) / total : 0,
+                height: height,
                 child: ClipRect(
-                  child: _KeepAlivePane(
-                    visible: isOpen,
-                    builder: (context) => _PaneChrome(
-                      pane: pane,
-                      activePanel: activePanel,
-                      drag: drag,
-                      inCard: true,
-                      child: buildPanel(context, pane),
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    maxHeight: isOpen ? max(height, _stackMinBody) : 0,
+                    child: _KeepAlivePane(
+                      visible: isOpen,
+                      builder: (context) => _PaneChrome(
+                        pane: pane,
+                        activePanel: activePanel,
+                        drag: drag,
+                        inCard: true,
+                        child: buildPanel(context, pane),
+                      ),
                     ),
                   ),
                 ),
