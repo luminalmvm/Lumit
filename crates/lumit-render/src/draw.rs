@@ -629,6 +629,7 @@ pub struct CompLayerDraw {
     /// keyed by frame offset — same sRGB8 form and decoded size as a Pixels
     /// source. Empty unless the stack is temporal.
     pub neighbours: Vec<(i32, std::sync::Arc<Vec<u8>>, u32, u32)>,
+    pub before: Option<Bytes>,
     /// The layer's dense forward flow fields `(offset, field)`, one
     /// per neighbour offset a flow-consuming effect asked for — Fast
     /// motion blur (docs/08 §3.2) reads `+1`, Datamosh (§3.12) reads `-1`, and a
@@ -887,6 +888,7 @@ impl CompLayerDraw {
             temporal_below: None,
             accumulation_below: None,
             flow_below: Vec::new(),
+            before: None,
             in_scene: None,
         }
     }

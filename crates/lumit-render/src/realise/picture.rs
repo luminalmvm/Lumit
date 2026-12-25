@@ -318,7 +318,10 @@ impl Realiser<'_> {
                         .neighbours
                         .iter()
                         .map(|(offset, rgba, nw, nh)| {
-                            let rgba = std::sync::Arc::clone(rgba).into();
+                            let rgba = match &l.before {
+                                Some(before) if *offset == -1 => before.clone(),
+                                _ => std::sync::Arc::clone(rgba).into(),
+                            };
                             (*offset, self.kept_source(l, (&rgba, None), *nw, *nh, false))
                         })
                         .collect();

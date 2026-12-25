@@ -452,6 +452,48 @@ fn footage_shows_below_an_adjustment_that_draws_it_again_at_this_moment() {
 }
 
 #[test]
+fn datamosh_keeps_to_the_mask_and_stays_put_after_a_blur() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_dir, file)) = fixtures::footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let comp = push_comp(&mut doc, "Video", 320, 240);
+    let effect = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut blur = effect("blur");
+    for p in &mut blur.params {
+        match p.id.as_str() {
+            "radius" => p.value = lumit_core::model::EffectValue::Float(Property::fixed(12.0)),
+            "repeat_edge_pixels" => p.value = lumit_core::model::EffectValue::Bool(false),
+            _ => {}
+        }
+    }
+    let mut masked = clip(item);
+    masked.masks = vec![lumit_core::mask::Mask::rectangle(160.0, 40.0, 120.0, 160.0)];
+    for effects in [vec![effect("datamosh")], vec![blur, effect("datamosh")]] {
+        let blurred = effects.len() > 1;
+        masked.effects = effects;
+        layers(&mut doc, comp).clear();
+        layers(&mut doc, comp).push(masked.clone());
+        let doc = DocumentStore::new(doc.clone()).snapshot();
+        let (rgba, ..) = r.render_rgba(&doc, comp, 5, 1.0).unwrap();
+        let lit = |x: usize| {
+            (60..180)
+                .filter(|y| rgba[(y * 320 + x) * 4..][..3].iter().any(|v| *v > 40))
+                .count()
+        };
+        assert!(lit(150) < 12, "blurred {blurred}: left of the mask");
+        assert!(lit(290) < 12, "blurred {blurred}: right of the mask");
+        assert!(lit(270) > 60, "blurred {blurred}: inside it");
+    }
+}
+
+#[test]
 fn slowed_video_matches_rgba() {
     use lumit_core::retime::{FlowParams, Interpolation, VectorDetail};
     let Ok(mut r) = HeadlessRenderer::shared() else {

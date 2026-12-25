@@ -153,7 +153,7 @@ impl HeadlessRenderer {
             *asked.entry(job.layer).or_default() += 1;
         }
         let held = lumit_core::fx::temporal::posterize_sample_times(
-            &comp.layers,
+            comp,
             &lumit_core::group::retime::GroupClocks::default(),
             t,
         );

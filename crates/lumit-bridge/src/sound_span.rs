@@ -152,6 +152,7 @@ pub(crate) fn ahead_of(
         graph: layer.graph.clone(),
         offset_s: layer.start_offset.0.to_f64(),
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
     };
     let start = (at * f64::from(rate)).round() as i64;

@@ -99,6 +99,7 @@ pub(super) fn graph_comp_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }

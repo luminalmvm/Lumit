@@ -485,19 +485,43 @@ fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() 
 
 #[test]
 fn a_frame_the_card_had_no_room_for_is_not_kept() {
+    use std::sync::atomic::{AtomicBool, Ordering};
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
     };
-    let (store, comp_id) = doc_with_solid(LinearColour([0.2, 0.5, 0.9, 1.0]), 8, 8);
-    let doc = store.snapshot();
     let q = crate::plan::Quality::default();
-    super::super::frame_textures::NO_ROOM.set(true);
-    r.render_prepared(&doc, comp_id, 0, q, false, true)
-        .expect("the frame is still shown");
-    assert_eq!(r.frame_texture_stats().2, 0, "but never kept");
+    let done = AtomicBool::new(false);
+    let card = lumit_gpu::GpuContext::sharing(&r.gpu);
+    let from = r.gpu.starved();
+    let let_go = std::thread::scope(|s| {
+        s.spawn(|| {
+            let card = card;
+            while !done.load(Ordering::Relaxed) {
+                card.starve();
+                std::hint::spin_loop();
+            }
+        });
+        while r.gpu.starved() == from {
+            std::thread::yield_now();
+        }
+        let let_go = (0..500).find_map(|attempt| {
+            let colour = LinearColour([attempt as f32 / 500.0, 0.5, 0.9, 1.0]);
+            let (store, comp_id) = doc_with_solid(colour, 8, 8);
+            let doc = store.snapshot();
+            let kept = r.frame_texture_stats().2;
+            let made = r.render_prepared(&doc, comp_id, 0, q, false, true);
+            done.fetch_or(made.is_err(), Ordering::Relaxed);
+            made.expect("the frame is still shown");
+            (r.frame_texture_stats().2 == kept).then_some((doc, comp_id, kept))
+        });
+        done.store(true, Ordering::Relaxed);
+        let_go
+    });
+    let (doc, comp_id, kept) = let_go.expect("a frame drawn on a full card is never kept");
+    let hits = r.frame_texture_hits();
     r.render_prepared(&doc, comp_id, 0, q, false, true)
         .expect("render");
-    assert_eq!(r.frame_texture_hits(), 0, "so it is drawn again");
-    assert_eq!(r.frame_texture_stats().2, 1, "and that one is kept");
+    assert_eq!(r.frame_texture_hits(), hits, "so it is drawn again");
+    assert_eq!(r.frame_texture_stats().2, kept + 1, "and that one is kept");
 }
