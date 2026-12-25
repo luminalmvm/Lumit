@@ -741,7 +741,7 @@
   "crates/lumit-core/src/fx/shader/epilogue.wgsl": 12,
   "crates/lumit-core/src/fx/shader/graph.rs": 54,
   "crates/lumit-core/src/fx/shader/mod.rs": 206,
-  "crates/lumit-core/src/fx/shader/prologue.wgsl": 28,
+  "crates/lumit-core/src/fx/shader/prologue.wgsl": 30,
   "crates/lumit-core/src/fx/shader/tests.rs": 17,
   "crates/lumit-core/src/fx/shape_points.rs": 18,
   "crates/lumit-core/src/fx/styles/defs.rs": 175,

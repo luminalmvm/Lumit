@@ -67,8 +67,20 @@ fn lumit_bilinear(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
 }
 
 // Any texture at uv, whatever its size: a pass's own picture is read this way.
+// Blended here, since the card blends in steps of 1/256 of a pixel. A picture
+// hides that, but a map that moves pixels a long way does not.
 fn lumit_read(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
-    return lumit_bilinear(t, uv);
+    let last = max(vec2<i32>(textureDimensions(t)) - vec2<i32>(1, 1), vec2<i32>(0, 0));
+    let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);
+    let base = floor(f);
+    let frac = f - base;
+    let i0 = clamp(vec2<i32>(base), vec2<i32>(0, 0), last);
+    let i1 = clamp(vec2<i32>(base) + vec2<i32>(1, 1), vec2<i32>(0, 0), last);
+    let c00 = textureLoad(t, vec2<i32>(i0.x, i0.y), 0);
+    let c10 = textureLoad(t, vec2<i32>(i1.x, i0.y), 0);
+    let c01 = textureLoad(t, vec2<i32>(i0.x, i1.y), 0);
+    let c11 = textureLoad(t, vec2<i32>(i1.x, i1.y), 0);
+    return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
 fn lumit_sample(uv: vec2<f32>) -> vec4<f32> {

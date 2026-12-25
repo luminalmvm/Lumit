@@ -66,6 +66,10 @@ const OWN_PIXELS: &[(&str, &str)] = &[
         "    let whole = lumit_raster();",
     ),
     (
+        "    let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);",
+        "    let f = (uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset)) * (vec2<f32>(textureDimensions(t)) / lumit_raster()) - vec2<f32>(0.5, 0.5);",
+    ),
+    (
         "    let size = vec2<i32>(textureDimensions(src));",
         "    let size = vec2<i32>(textureDimensions(dst));",
     ),
