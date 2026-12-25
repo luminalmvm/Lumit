@@ -153,7 +153,7 @@ impl Realiser<'_> {
         camera: Option<lumit_core::model::CameraPose>,
         (width, height): (u32, u32),
         shadows: (
-            Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+            Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
             Option<&lumit_gpu::mesh::shadow::ShadowMaps>,
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),

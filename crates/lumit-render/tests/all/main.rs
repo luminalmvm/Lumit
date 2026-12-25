@@ -14,6 +14,7 @@ mod device_loss;
 mod distort_proof;
 mod effect_examples;
 mod effect_room;
+mod every_shadow;
 mod export_planes;
 mod extruded_layers;
 mod flow_quality;

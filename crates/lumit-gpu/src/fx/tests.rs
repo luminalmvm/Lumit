@@ -6745,7 +6745,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             card,
             cw,
             ch,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [40.0, 30.0, -120.0],
                 u: [80.0, 0.0, 0.0],
                 v: [0.0, 50.0, -20.0],
@@ -6757,7 +6757,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             tint,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [110.0, 70.0, -60.0],
                 u: [50.0, 0.0, 10.0],
                 v: [0.0, 60.0, 0.0],
@@ -6769,7 +6769,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             bar,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [20.0, 120.0, -90.0],
                 u: [150.0, 0.0, 0.0],
                 v: [0.0, 8.0, 0.0],
@@ -6781,7 +6781,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
             logo,
             4,
             4,
-            crate::fx::lighting::CasterPlane {
+            crate::fx::lighting::casters::CasterPlane {
                 origin: [140.0, 10.0, -160.0],
                 u: [80.0, 0.0, 0.0],
                 v: [0.0, 80.0, 0.0],
@@ -6812,7 +6812,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
         .iter()
         .map(|(rgba, cw, ch, _)| upload_linear_f32(&ctx, rgba, *cw, *ch))
         .collect();
-    let gpu_planes: Vec<(&wgpu::Texture, crate::fx::lighting::CasterPlane)> = textures
+    let gpu_planes: Vec<(&wgpu::Texture, crate::fx::lighting::casters::CasterPlane)> = textures
         .iter()
         .zip(&planes)
         .map(|(t, p)| (t, p.3))
@@ -6820,7 +6820,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
     let squares = [false, true].map(|encoded| {
         (
             cpu_casters(encoded),
-            fx.shadow_casters(&ctx, &gpu_planes, size, encoded, SPREAD)
+            fx.shadow_casters(&ctx, &gpu_planes, &[size; 4], encoded, (SPREAD, &[]))
                 .unwrap(),
         )
     });

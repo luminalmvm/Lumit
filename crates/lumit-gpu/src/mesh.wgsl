@@ -107,7 +107,6 @@ struct MeshCopy {
 
 struct Casters {
     casters_head: vec4<f32>,
-    casters: array<Caster, 16>,
 };
 @group(3) @binding(0) var<uniform> p: Casters;
 @group(3) @binding(1) var squares: texture_2d_array<f32>;
@@ -123,6 +122,8 @@ struct Casters {
 @group(3) @binding(9) var<uniform> environment: Environment;
 @group(3) @binding(10) var cloud_maps: texture_2d_array<f32>;
 @group(3) @binding(11) var<uniform> cloud_shades: CloudShades;
+@group(3) @binding(12) var<storage, read> casters: array<Caster>;
+@group(3) @binding(13) var<storage, read> caster_bins: array<u32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,

@@ -778,7 +778,7 @@ impl Realiser<'_> {
         (depth, own_light): &Laid,
         camera: Option<CameraPose>,
         (cw, ch): (u32, u32),
-        casters: Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+        casters: Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
     ) -> wgpu::Texture {
         // A model drawn as the particles was lit as it was drawn.
         let own = l.in_scene.as_ref();

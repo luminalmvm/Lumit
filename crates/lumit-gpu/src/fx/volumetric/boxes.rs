@@ -3,6 +3,7 @@ use wgpu::util::DeviceExt;
 
 use super::{v4, view_entry, HazeTextures, VolumeOp, MAX_VOLUMES};
 use crate::fx::common::f16_bits;
+use crate::fx::lighting::casters::variant;
 use crate::fx::smoke::rooms_each_way;
 use crate::GpuContext;
 
@@ -133,7 +134,7 @@ pub(super) struct BoxFx {
     pub(super) march_layout: wgpu::BindGroupLayout,
     work_layout: wgpu::BindGroupLayout,
     noise_wrap: wgpu::Sampler,
-    pipes: std::sync::OnceLock<BoxPipelines>,
+    pipes: [std::sync::OnceLock<BoxPipelines>; 2],
 }
 
 pub(super) struct BoxPipelines {
@@ -246,13 +247,17 @@ impl BoxFx {
         ctx: &GpuContext,
         module: &wgpu::ShaderModule,
         wide: &wgpu::BindGroupLayout,
+        many: bool,
     ) -> &BoxPipelines {
-        self.pipes.get_or_init(|| {
+        self.pipes[usize::from(many)].get_or_init(|| {
             let [work, last] = [&self.work_layout, &self.march_layout]
                 .map(|group| ctx.effect_layout("fx-haze-boxes", &[wide, group]));
             let [rooms, soft, even, shrink, widen, lit, march] = crate::compiling::kernels(
                 ctx,
-                &Default::default(),
+                &wgpu::PipelineCompilationOptions {
+                    constants: &variant(many),
+                    ..Default::default()
+                },
                 [
                     ("smoke_rooms", module, &work),
                     ("box_soft", module, &work),

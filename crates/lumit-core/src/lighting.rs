@@ -391,10 +391,6 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How many layers cast shadows in one frame. Beyond this the rest cast
-/// none: a budget, as the lights' is.
-pub const MAX_SHADOW_CASTERS: usize = 16;
-
 /// Rays closer to the surface than this many comp pixels meet nothing, so a
 /// card lying on a floor does not shade the floor it sits in.
 const SHADOW_GAP: f32 = 0.5;
@@ -594,7 +590,7 @@ pub(crate) fn transmitted(
     if reach < 1e-6 {
         return through;
     }
-    for (i, c) in casters.iter().enumerate().take(MAX_SHADOW_CASTERS) {
+    for (i, c) in casters.iter().enumerate() {
         if own == Some(i) {
             continue;
         }

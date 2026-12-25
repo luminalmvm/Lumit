@@ -11,8 +11,9 @@ use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
 use crate::fx::cloud::shade::CloudShades;
 use crate::fx::environment;
 use crate::fx::lighting::{
-    caster_set, maps::map_layout, LightingFx, LightingKind, LightingLight, ShadowCasters,
-    DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
+    casters::{self as caster_lists, ShadowCasters},
+    maps::map_layout,
+    LightingFx, LightingKind, LightingLight, DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
 use crate::GpuContext;
@@ -172,6 +173,7 @@ pub(super) fn layout() -> Vec<wgpu::BindGroupLayoutEntry> {
     ];
     entries.extend(map_layout((3, 10), wgpu::ShaderStages::FRAGMENT));
     entries.extend(environment::layout(6, wgpu::ShaderStages::FRAGMENT));
+    entries.extend(caster_lists::layout(12, wgpu::ShaderStages::FRAGMENT));
     entries
 }
 
@@ -290,11 +292,12 @@ impl MeshFx {
         maps: Option<&ShadowMaps>,
         surround: Option<&environment::EnvironmentLight>,
     ) -> wgpu::BindGroup {
+        let [count, page] = ShadowCasters::head(casters);
         let set = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("mesh-casters"),
-                contents: &caster_set(casters),
+                contents: bytemuck::bytes_of(&[count, page, 0.0, 0.0]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let squares = casters.map_or(&lighting.empty, |c| &c.texture).create_view(
@@ -322,6 +325,7 @@ impl MeshFx {
         let own = surround.map(|e| environment::Views::of(ctx, e));
         let views = own.as_ref().unwrap_or(&self.environment.views);
         entries.extend(views.entries(6, &self.environment));
+        entries.extend(caster_lists::entries(12, casters, &lighting.no_casters));
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-shadows"),
             layout: &self.shadows_layout,

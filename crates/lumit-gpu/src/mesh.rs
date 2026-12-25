@@ -10,8 +10,8 @@
 use crate::composite::scaled_size;
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::fx::lighting::{
-    gpu_light, GpuLight, LightingFx, LightingKind, LightingLight, LightingMaterial,
-    LightingShadows, ShadowCasters, MAX_LIT_LIGHTS,
+    casters::ShadowCasters, gpu_light, GpuLight, LightingFx, LightingKind, LightingLight,
+    LightingMaterial, LightingShadows, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
 use crate::GpuContext;
@@ -428,7 +428,7 @@ impl MeshFx {
         let (casters, maps) = (view.casters.filter(|_| takes), view.maps.filter(|_| takes));
         let mut lights = [GpuLight::default(); MAX_LIT_LIGHTS];
         for (slot, l) in lights.iter_mut().zip(view.lights) {
-            *slot = gpu_light(l, 0xffff, maps);
+            *slot = gpu_light(l, (ShadowCasters::all(casters, l), None), maps);
         }
         let live = view.lights.len().min(MAX_LIT_LIGHTS);
         let (shade, faces) = view.display.flags();
@@ -464,7 +464,8 @@ impl MeshFx {
         let area = view.lights.iter().any(|l| l.kind == LightingKind::Area);
         let around = lit_by(view.environment.is_some() && !m.unlit, uses::ENVIRONMENT)
             | lit_by(area, uses::AREA)
-            | lit_by(casters.is_some() || maps.is_some(), uses::SHADOWS);
+            | lit_by(casters.is_some() || maps.is_some(), uses::SHADOWS)
+            | lit_by(ShadowCasters::many(casters), uses::MANY);
         let order_of = |model: &'_ GpuModel| {
             let mut order: Vec<usize> = (0..model.parts.len()).collect();
             order.sort_by(|&a, &b| {
