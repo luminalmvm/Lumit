@@ -20,7 +20,7 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `stored_path`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `stored_path`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -514,7 +514,7 @@ class FootageReference {
   /// not cover (or a rename, which cannot generalise) falls back to the flat
   /// look beside the picked file. Either way the file has to actually be
   /// there.
-  void relink({required String path}) => BridgeLib.instance.api
+  Future<void> relink({required String path}) => BridgeLib.instance.api
       .crateApiFootageFootageReferenceRelink(that: this, path: path);
 
   /// Read the file again, for a run of stills that has grown since it was
