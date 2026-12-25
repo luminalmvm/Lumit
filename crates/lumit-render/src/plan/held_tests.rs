@@ -136,7 +136,7 @@ fn a_shutter_reads_each_step_of_a_nested_posterize() {
 }
 
 #[test]
-fn a_graph_on_a_layer_smears_its_video_under_a_shutter() {
+fn a_graph_on_a_layer_or_group_smears_its_video_under_a_shutter() {
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
     let mut doc = Document::new();
     let (footage, probes) = clip(&mut doc);
@@ -161,10 +161,24 @@ fn a_graph_on_a_layer_smears_its_video_under_a_shutter() {
     let mut inst = instantiate("node_graph").unwrap();
     lumit_core::fx::effects::node_graph::bind(&mut inst, wired.id, &graph);
     doc.items.push(ProjectItem::Composition(wired.into()));
-    let mut host = text_layer(0.0);
+    let member = text_layer(0.0);
+    let mut grouped = comp_with(10, vec![shutter(), member.clone()]);
+    grouped.groups = vec![lumit_core::group::LayerGroup {
+        id: uuid::Uuid::now_v7(),
+        name: "Group".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
+        members: vec![member.id],
+        effects: vec![inst.clone()],
+    }];
+    let mut host = member;
     host.effects = vec![inst];
-    let comp = comp_with(10, vec![shutter(), host]);
-    let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
-    assert_eq!(jobs[0].shutter.len(), 4);
-    assert!(jobs[0].shutter.iter().all(|s| s.blend.is_some()));
+    let worn = comp_with(10, vec![shutter(), host]);
+    for comp in [worn, grouped] {
+        let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
+        assert_eq!(jobs[0].shutter.len(), 4);
+        assert!(jobs[0].shutter.iter().all(|s| s.blend.is_some()));
+    }
 }
