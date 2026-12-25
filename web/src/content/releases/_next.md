@@ -84,5 +84,6 @@ section below, and when the release note is written the lines move into it.
 - An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
+- An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.

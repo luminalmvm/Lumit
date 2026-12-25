@@ -125,8 +125,8 @@ impl VectorMask {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectorPath {
-    /// How it joins the subpaths before it, by Photoshop's own number: 0 is
-    /// exclude, 1 is add, 2 is subtract and 3 is intersect.
+    /// How it joins those before it, by Photoshop's own number: 0 exclude,
+    /// 1 add, 2 subtract, 3 intersect, and -1 is more of the one before.
     pub operation: i16,
     /// Each knot as the handle before it, the point and the handle after it.
     /// A point is `(x, y)` as fractions of the document's width and height,
