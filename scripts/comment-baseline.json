@@ -1985,7 +1985,7 @@
   "flutter_ui/lib/panels/timeline_captions_frb.dart": 18,
   "flutter_ui/lib/panels/timeline_captions_row_frb.dart": 22,
   "flutter_ui/lib/panels/timeline_extras_frb.dart": 895,
-  "flutter_ui/lib/panels/timeline_group_row_frb.dart": 103,
+  "flutter_ui/lib/panels/timeline_group_row_frb.dart": 98,
   "flutter_ui/lib/panels/timeline_key_block_frb.dart": 168,
   "flutter_ui/lib/panels/timeline_key_lane_frb.dart": 271,
   "flutter_ui/lib/panels/timeline_lane_area_frb.dart": 438,

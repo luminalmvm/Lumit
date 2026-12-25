@@ -21,6 +21,7 @@ import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'timeline_switch.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 
 const groupIndent = 12.0;
@@ -609,43 +610,15 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
       }
       return LumitTooltip(
         message: tip!,
-        child: HoverMark(
-          snaps: true,
-          builder: (context, lit) => GestureDetector(
-            key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => widget.actions.onSwitch(_group, sw, !on),
-            child: SizedBox(
-              width: switchCellWidth,
-              height: t.density.laneRow,
-              // The same whole-pixel inset a layer's switch cell uses (§6.20):
-              // a 16px glyph centred in a 23px row lands on a half pixel, and
-              // the icons carry a half-pixel nudge of their own.
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: wholePixelInset(switchCellWidth, iconSize),
-                    top: wholePixelInset(t.density.laneRow, iconSize),
-                  ),
-                  // A layer row's own rule: off is dim, and the eye and the
-                  // speaker never go dim.
-                  child: glyph.LumitIcon(
-                    glyphFor(icon!, on: on),
-                    size: iconSize,
-                    colour: on
-                        ? t.textPrimary
-                        : Color.lerp(
-                            which == SwitchCell.visible ||
-                                    which == SwitchCell.audible
-                                ? t.textMuted
-                                : t.textDisabled,
-                            t.textSecondary,
-                            lit),
-                  ),
-                ),
-              ),
-            ),
+        child: GestureDetector(
+          key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.actions.onSwitch(_group, sw, !on),
+          child: SwitchFace(
+            on: on,
+            height: t.density.laneRow,
+            loud: which == SwitchCell.visible || which == SwitchCell.audible,
+            mark: icon!,
           ),
         ),
       );
