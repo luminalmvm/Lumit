@@ -476,6 +476,7 @@ class RemoteExports extends ChangeNotifier {
           captions: stored.captions,
           also: const []);
     }
+    if (app.relinking && !await app.settleRelinks()) return 'no_project';
     final area = j['range'] == 'whole' ? null : workAreaFrames(comp);
     try {
       comp.remoteSend(

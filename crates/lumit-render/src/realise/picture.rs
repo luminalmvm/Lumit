@@ -215,11 +215,17 @@ impl Realiser<'_> {
                 paint_time,
                 flow,
                 scale,
+                held,
             } => {
                 let at = self.magnified(*scale);
                 let marks = self.nested_marks();
-                let mut nested =
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
+                    at.realise_nested(None, *camera, *width, *height, *background, &[])
+                } else if l.flow_below.is_empty() && !held {
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
+                } else {
+                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                };
                 if let Some(f) = flow {
                     let then =
                         at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);

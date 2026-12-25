@@ -772,22 +772,52 @@ impl Cut {
     /// offset or the gain, and the other clip's own content name.
     pub(crate) fn name(&self) -> (u8, u64, Option<u128>) {
         match self {
-            Cut::Neighbour(o, job) => (0, f64::from(*o).to_bits(), Some(job.source_key())),
-            Cut::Moment(o, job) => (1, o.to_bits(), job.as_ref().map(CompJob::source_key)),
-            Cut::Under(gain, job) => (2, gain.to_bits(), job.as_ref().map(CompJob::source_key)),
+            Cut::Neighbour(o, job) => (0, f64::from(*o).to_bits(), Some(job.decode_key())),
+            Cut::Moment(o, job) => (1, o.to_bits(), job.as_ref().map(CompJob::decode_key)),
+            Cut::Under(gain, job) => (2, gain.to_bits(), job.as_ref().map(CompJob::decode_key)),
         }
     }
 }
 
 impl CompJob {
-    /// The content name of the pixels this job decodes: a hash of
-    /// exactly the fields [`same_decode`] compares, so two jobs that would
-    /// decode the same pixels have the same name. The layer id is left out on
-    /// purpose — a name is about content, never about which row asked — and
-    /// the flow settings go in as their serialised form, which is stable across
-    /// runs where a struct's bytes would not be.
+    /// The content name of the picture this job decodes and of the neighbours
+    /// and motion read beside it. Which row asked is left out, and so are the
+    /// other moments ([`Self::moment`] names each), so a frame has one name
+    /// whether it is the one shown or a rebuild's.
     #[must_use]
     pub fn source_key(&self) -> u128 {
+        self.named(false)
+    }
+
+    /// [`Self::source_key`] with every moment, so it covers what
+    /// [`same_decode`] compares.
+    fn decode_key(&self) -> u128 {
+        self.named(true)
+    }
+
+    pub(crate) fn moment(&self, s: &crate::decode::ShutterSample) -> Self {
+        Self {
+            layer: self.layer,
+            at: self.at,
+            item: self.item,
+            source: self.source.clone(),
+            source_frame: s.source_frame,
+            target_width: self.target_width,
+            natural_w: self.natural_w,
+            natural_h: self.natural_h,
+            blend: s.blend,
+            flow: self.shutter_flow.clone().filter(|_| s.blend.is_some()),
+            temporal: Vec::new(),
+            flow_neighbours: Vec::new(),
+            slate: false,
+            channels: self.channels.clone(),
+            shutter: Vec::new(),
+            shutter_flow: None,
+            cuts: Vec::new(),
+        }
+    }
+
+    fn named(&self, moments: bool) -> u128 {
         let mut h = blake3::Hasher::new();
         h.update(b"decode/1/");
         h.update(self.item.as_bytes());
@@ -852,9 +882,7 @@ impl CompJob {
                 h.update(&[0]);
             }
         }
-        // The shutter moments are content too: the same frame decoded for a
-        // wider shutter carries different in-between pictures.
-        for s in &self.shutter {
+        for s in self.shutter.iter().filter(|_| moments) {
             h.update(b"shutter/");
             h.update(&s.offset.to_le_bytes());
             h.update(&s.source_frame.to_le_bytes());
@@ -863,13 +891,14 @@ impl CompJob {
                 h.update(&weight.to_le_bytes());
             }
         }
-        if let Some(flow) = &self.shutter_flow {
+        if let Some(flow) = self.shutter_flow.as_ref().filter(|_| moments) {
             h.update(b"shutter-flow/");
             h.update(&bincode::serialize(flow).unwrap_or_default());
             synthesis_key::feed_synthesis(&mut h, flow);
         }
         // Another clip's frame is content too, and so is a gap.
-        for (kind, offset, clip) in self.cuts.iter().map(Cut::name) {
+        let shown = |cut: &&Cut| moments || !matches!(cut, Cut::Moment(..));
+        for (kind, offset, clip) in self.cuts.iter().filter(shown).map(Cut::name) {
             h.update(b"cut/");
             h.update(&[kind, u8::from(clip.is_some())]);
             h.update(&offset.to_le_bytes());

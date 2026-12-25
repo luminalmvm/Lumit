@@ -3670,6 +3670,27 @@ impl CompositionReference {
         self.commit_travels(moves)
     }
 
+    #[frb(sync)]
+    pub fn set_layer_spans(
+        &self,
+        layer_ids: Vec<Uuid>,
+        spans: Vec<crate::api::layer::BridgeSpan>,
+    ) -> Result<(), BridgeError> {
+        use crate::api::layer::comp_time;
+        use lumit_core::time::CompTime;
+        let mut ops = Vec::with_capacity(layer_ids.len());
+        for (layer, span) in layer_ids.into_iter().zip(spans) {
+            ops.push(lumit_core::ops::Op::SetLayerSpan {
+                comp: self.id,
+                layer,
+                in_point: CompTime(comp_time(span.in_point)?),
+                out_point: CompTime(comp_time(span.out_point)?),
+                start_offset: CompTime(comp_time(span.start_offset)?),
+            });
+        }
+        self.commit_spans(ops)
+    }
+
     /// Move each layer's in point, out point and start offset by its own
     /// travel, as one batch. A layer with no travel is left out of it.
     #[frb(ignore)]
@@ -3694,6 +3715,11 @@ impl CompositionReference {
                 start_offset: at(l.start_offset)?,
             });
         }
+        self.commit_spans(ops)
+    }
+
+    #[frb(ignore)]
+    fn commit_spans(&self, ops: Vec<lumit_core::ops::Op>) -> Result<(), BridgeError> {
         if ops.is_empty() {
             return Ok(());
         }
