@@ -478,9 +478,7 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host guarantees live process data for the call.
         let data = unsafe { &*data };
-        // SAFETY: the same live process data.
-        let silent = unsafe { side_is_silent(data) };
-        if data.numInputs != self.kind.inputs() as i32 || !silent {
+        if data.numInputs != self.kind.inputs() as i32 {
             return kInvalidArgument;
         }
         let block = self.block.get();
@@ -512,18 +510,6 @@ impl IAudioProcessorTrait for Plug {
 
     unsafe fn getTailSamples(&self) -> u32 {
         0
-    }
-}
-
-unsafe fn side_is_silent(data: &ProcessData) -> bool {
-    if data.numInputs < 2 {
-        return true;
-    }
-    // SAFETY: the host declared two input buses, each with its channels.
-    unsafe {
-        let side = &*data.inputs.add(1);
-        let plane = *side.__field0.channelBuffers32.add(1);
-        side.numChannels == 2 && (0..data.numSamples as usize).all(|at| *plane.add(at) == 0.0)
     }
 }
 
@@ -608,11 +594,15 @@ impl Plug {
                 let plane = unsafe { *bus.__field0.channelBuffers32.add(channel) };
                 (!plane.is_null()).then_some(plane)
             });
+            // SAFETY: `process` refuses any other count of buses.
+            let side = (self.kind.inputs() > 1)
+                .then(|| unsafe { *(*data.inputs.add(1)).__field0.channelBuffers32.add(channel) });
             for frame in 0..frames {
-                // SAFETY: both planes are `numSamples` long by contract.
+                // SAFETY: every plane is `numSamples` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    *dst.add(frame) = value * gain;
+                    let side = side.map_or(0.0, |plane| *plane.add(frame));
+                    *dst.add(frame) = value * gain + side;
                 }
             }
         }
@@ -713,6 +703,10 @@ impl IPluginBaseTrait for Ctrl {
 impl IEditControllerTrait for Ctrl {
     unsafe fn setComponentState(&self, _state: *mut IBStream) -> tresult {
         note(self.kind, "setComponentState");
+        if let (Kind::ParamEcho, Ok(mut values)) = (self.kind, self.values.try_borrow_mut()) {
+            let started = |decl: &ParamDecl| (decl.id, normalised_of(decl, decl.start()));
+            *values = self.kind.params().iter().map(started).collect();
+        }
         kResultOk
     }
 

@@ -1,4 +1,3 @@
-use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::ext::audio_ports::{
     clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_PORT_STEREO,
 };
@@ -62,24 +61,18 @@ unsafe extern "C" fn ports_get(
     true
 }
 
-/// Whether the host handed over a buffer for every input this kind declares,
-/// with nothing in the ones past the first.
+/// The second input's sound, for a kind that declares one.
 ///
 /// # Safety
 ///
-/// The input buffers must be the host's, live for the call, and as many as it
-/// says.
-pub(crate) unsafe fn side_is_silent(kind: Kind, p: &clap_process) -> bool {
-    let whole = p.audio_inputs_count == kind.inputs();
-    let quiet = |port: &clap_audio_buffer| {
-        port.channel_count == 2
-            && (0..2).all(|channel| {
-                // SAFETY: a stereo buffer has two planes of `frames_count`.
-                let plane = unsafe { *port.data32.add(channel) };
-                // SAFETY: as above.
-                (0..p.frames_count as usize).all(|at| unsafe { *plane.add(at) } == 0.0)
-            })
-    };
-    // SAFETY: the host declared this many buffers.
-    whole && (1..kind.inputs() as usize).all(|port| quiet(unsafe { &*p.audio_inputs.add(port) }))
+/// The input buffers must be the host's, live for the call, and as many as the
+/// kind declares.
+pub(crate) unsafe fn side(kind: Kind, p: &clap_process, channel: usize) -> Option<*mut f32> {
+    if kind.inputs() < 2 {
+        return None;
+    }
+    // SAFETY: the caller guarantees a second buffer.
+    let port = unsafe { &*p.audio_inputs.add(1) };
+    // SAFETY: `channel` is below the buffer's channel count.
+    (channel < port.channel_count as usize).then(|| unsafe { *port.data32.add(channel) })
 }

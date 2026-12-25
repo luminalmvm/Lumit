@@ -174,7 +174,7 @@ pub const HOST_ACTIONS: [&str; 25] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 41] = [
+pub const VST3_HOST_ACTIONS: [&str; 43] = [
     "factory",
     // Describe: create both halves, ask, throw them away. The latency is
     // deliberately *not* asked for here — it is an active-state number, and a
@@ -187,6 +187,8 @@ pub const VST3_HOST_ACTIONS: [&str; 41] = [
     "getBusInfo",
     "getBusCount",
     "getBusInfo",
+    "getState",
+    "setComponentState",
     "getParameterCount",
     "getParameterInfo",
     "disconnect",

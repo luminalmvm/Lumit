@@ -272,7 +272,7 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         vendor: entry.vendor,
         version: entry.version,
         features: entry.features,
-        params: instance.params(),
+        params: instance.starting_params(),
         reports_latency: instance.reports_latency(),
         ports,
     })

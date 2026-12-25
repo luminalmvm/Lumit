@@ -193,6 +193,17 @@ pub(crate) struct ParamDecl {
     pub(crate) flags: u32,
 }
 
+impl ParamDecl {
+    pub(crate) fn start(&self) -> f64 {
+        if self.id == PARAM_SWEEP {
+            SWEEP_START
+        } else {
+            self.default
+        }
+    }
+}
+
+pub const SWEEP_START: f64 = 0.75;
 pub const PARAM_GAIN: clap_id = 1;
 pub const PARAM_KNOB: clap_id = 5;
 /// [`Kind::ParamEcho`]'s automatable parameter — the one that gets a row.
@@ -574,8 +585,7 @@ unsafe extern "C" fn plugin_process(
     }
     // SAFETY: CLAP guarantees a live `clap_process` for the call's duration.
     let p = unsafe { &*process };
-    // SAFETY: the same live process call.
-    if !this.ready || !unsafe { clap_ports::side_is_silent(this.kind, p) } {
+    if !this.ready || p.audio_inputs_count != this.kind.inputs() {
         return clap_sys::process::CLAP_PROCESS_ERROR;
     }
     let block = this.block;
@@ -705,11 +715,14 @@ impl Plug {
                 let plane = unsafe { *buffer.data32.add(channel) };
                 (!plane.is_null()).then_some(plane)
             });
+            // SAFETY: `plugin_process` refuses any other count of inputs.
+            let side = unsafe { clap_ports::side(self.kind, p, channel) };
             for frame in 0..frames {
-                // SAFETY: both planes are `frames_count` long by contract.
+                // SAFETY: every plane is `frames_count` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    *dst.add(frame) = value * gain;
+                    let side = side.map_or(0.0, |plane| *plane.add(frame));
+                    *dst.add(frame) = value * gain + side;
                 }
             }
         }
@@ -808,11 +821,19 @@ unsafe extern "C" fn params_get_value(
     let Some(this) = (unsafe { plug(plugin) }) else {
         return false;
     };
-    if out.is_null() || id != PARAM_GAIN {
+    let Some(decl) = this.kind.params().iter().find(|decl| decl.id == id) else {
+        return false;
+    };
+    if out.is_null() {
         return false;
     }
+    let held = if id == PARAM_GAIN {
+        this.gain
+    } else {
+        decl.start()
+    };
     // SAFETY: the host gave a writable double.
-    unsafe { *out = this.gain };
+    unsafe { *out = held };
     true
 }
 

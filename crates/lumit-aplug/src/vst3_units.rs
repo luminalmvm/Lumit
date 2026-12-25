@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use vst3::ComPtr;
 use vst3::Steinberg::kResultOk;
 use vst3::Steinberg::Vst::{
-    kNoParentUnitId, kRootUnitId, IEditController, IUnitInfo, IUnitInfoTrait, UnitID, UnitInfo,
+    kNoParentUnitId, kRootUnitId, IEditController, IUnitInfo, IUnitInfoTrait, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, UnitID, UnitInfo,
 };
 
 use crate::vst3::wide_text;
@@ -47,4 +48,34 @@ impl Units {
         names.reverse();
         names.join("/")
     }
+}
+
+/// One VST3 parameter's flags, in CLAP's word.
+///
+/// The two standards ask the same four questions with different spellings, so
+/// the answer is translated once, here, and
+/// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
+/// stays one rule for both.
+pub(crate) fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
+    use clap_sys::ext::params::{
+        CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
+        CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
+    };
+    let mut flags = 0;
+    if info.flags & ParameterFlags_::kCanAutomate != 0 {
+        flags |= CLAP_PARAM_IS_AUTOMATABLE;
+    }
+    if info.flags & ParameterFlags_::kIsHidden != 0 {
+        flags |= CLAP_PARAM_IS_HIDDEN;
+    }
+    if info.flags & ParameterFlags_::kIsReadOnly != 0 {
+        flags |= CLAP_PARAM_IS_READONLY;
+    }
+    if info.flags & ParameterFlags_::kIsBypass != 0 {
+        flags |= CLAP_PARAM_IS_BYPASS;
+    }
+    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
+        flags |= CLAP_PARAM_IS_STEPPED;
+    }
+    flags
 }

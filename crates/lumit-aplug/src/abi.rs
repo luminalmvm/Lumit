@@ -147,13 +147,30 @@ impl AnyInstance {
         }
     }
 
+    pub(crate) fn starting_params(&self) -> Vec<ParamDescription> {
+        if let Self::Vst3(instance) = self {
+            instance.settle();
+        }
+        let mut params = self.params();
+        for param in &mut params {
+            let held = match self {
+                Self::Clap(instance) => instance.param_value(param.id),
+                Self::Vst3(instance) => instance.param_value(param.id),
+            };
+            if let Some(held) = held.filter(|value| value.is_finite()) {
+                param.default = held.max(param.min).min(param.max);
+            }
+        }
+        params
+    }
+
     /// Whether the plugin can report latency at all — the question a describe
     /// may ask, because it needs no active plugin.
     #[must_use]
     pub fn reports_latency(&self) -> bool {
         match self {
             Self::Clap(instance) => instance.reports_latency(),
-            Self::Vst3(instance) => instance.reports_latency(),
+            Self::Vst3(_) => true,
         }
     }
 
