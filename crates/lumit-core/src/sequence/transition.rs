@@ -866,9 +866,18 @@ pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
     } = super::shown_at(clips, lt)
     {
         if drawn_apart(doc, layer, outgoing, incoming) {
-            let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
+            let mut swept = Vec::from_iter(incoming.drawn_transition().cloned());
+            if swept.is_empty() && !layer.switches.fx {
+                return worn;
+            }
+            crate::preset::shift_keys(&mut swept, incoming.place_start);
             let read = worn.get_or_insert_with(|| layer.clone());
-            read.effects = [stacks.concat(), std::mem::take(&mut read.effects)].concat();
+            if layer.switches.fx {
+                let clips = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
+                let own = std::mem::take(&mut read.effects);
+                swept = [clips.concat(), swept, own].concat();
+            }
+            (read.effects, read.switches.fx) = (swept, true);
         }
     }
     worn

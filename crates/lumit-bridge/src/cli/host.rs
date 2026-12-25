@@ -23,6 +23,7 @@ use lumit_script::{ExportState, ExportStatus, Host, LibraryTemplate, ScriptError
 use uuid::Uuid;
 
 use crate::api::composition::CompositionReference;
+use crate::api::layer::LayerReference;
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
 use crate::api::streams::BridgeStreamsArrival;
@@ -843,6 +844,18 @@ impl Host for Headless {
         crate::script::footage_info(crate::script::footage_source(&self.bridge_state(), item)?)
     }
 
+    fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<lumit_core::time::Duration> {
+        crate::script_action::registered(self.bridge_state(), |project| {
+            LayerReference::new(project, comp, layer.id).source_length(layer)
+        })?
+    }
+
+    fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
+        crate::script_action::registered(self.bridge_state(), |project| {
+            LayerReference::new(project, comp, layer.id).source_size(layer)
+        })?
+    }
+
     fn model_file(&self, item: Uuid) -> Result<lumit_script::ModelFile, ScriptError> {
         crate::script_models::model_file(&self.store().snapshot(), item)
     }
@@ -909,94 +922,4 @@ fn job_of(exports: &mut [Export], job: u64) -> Result<&mut Export, ScriptError> 
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
-mod tests {
-    use super::*;
-    use lumit_core::model::MediaRef;
-
-    #[test]
-    fn a_save_keeps_the_footage_the_project_packs() {
-        let dir = tempfile::tempdir().unwrap();
-        let clip = dir.path().join("footage").join("clip.mov");
-        std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
-        std::fs::write(&clip, vec![7u8; 100_000]).unwrap();
-        let mut doc = Document::new();
-        let id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Footage(FootageItem {
-            id,
-            name: "clip.mov".into(),
-            media: MediaRef {
-                relative_path: "footage/clip.mov".into(),
-                absolute_path: clip.to_string_lossy().into_owned(),
-                fingerprint: None,
-                extra: serde_json::Map::new(),
-            },
-            sequence: None,
-            extra: serde_json::Map::new(),
-            colour_space: None,
-            source_layer: None,
-            interpretation: Default::default(),
-        }));
-        let lum = dir.path().join("scene.lum");
-        let source = lumit_project::pack::PackSource {
-            item: id,
-            files: vec![clip.clone()],
-        };
-        lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true).unwrap();
-        std::fs::remove_dir_all(dir.path().join("footage")).unwrap();
-
-        let (host, missing) = Headless::open(&lum).unwrap();
-        assert!(missing.is_empty(), "{missing:?}");
-        lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" })).unwrap();
-        host.save(None).unwrap();
-
-        let (mut saved, _) = lumit_project::open(&lum).unwrap();
-        assert!(saved.items.iter().any(|item| match item {
-            ProjectItem::Composition(c) => c.name == "Added",
-            _ => false,
-        }));
-        assert!(saved.packed.contains_key(&id));
-        let out = dir.path().join("read-out");
-        let restored = lumit_project::pack::restore_packed(
-            &mut saved,
-            std::slice::from_ref(&lum),
-            dir.path(),
-            &out,
-            &mut |_, _| true,
-        )
-        .unwrap();
-        assert_eq!(restored, (1, Vec::new()));
-    }
-
-    #[test]
-    fn a_frame_is_a_png_of_the_size_asked_for() {
-        let dir = tempfile::tempdir().unwrap();
-        let host = Headless::new_project();
-        let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
-        let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
-        let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
-        let solid = serde_json::json!({
-            "comp": "Shot", "kind": "solid", "colour": [1.0, 0.5, 0.0], "width": 21, "height": 13
-        });
-        lumit_script::dispatch(&host, "layer.add", solid).unwrap();
-        if crate::render::thumbnail(&host.store.snapshot(), comp, 0, 1.0).is_none() {
-            eprintln!("no graphics adapter; skipping");
-            return;
-        }
-        let out = dir.path().join("shot.png");
-        let args = serde_json::json!({ "comp": "Shot", "scale": 0.5, "out": out });
-        let answer = lumit_script::dispatch(&host, "comp.frame", args.clone()).unwrap();
-        assert_eq!(
-            (answer["width"].as_u64(), answer["height"].as_u64()),
-            (Some(32), Some(16))
-        );
-        let bytes = std::io::Cursor::new(std::fs::read(&out).unwrap());
-        let png = png::Decoder::new(bytes).read_info().unwrap();
-        assert_eq!((png.info().width, png.info().height), (32, 16));
-        assert!(lumit_script::dispatch(&host, "comp.frame", args.clone()).is_err());
-        let first = std::fs::read(&out).unwrap();
-        let mut over = args;
-        over["overwrite"] = true.into();
-        lumit_script::dispatch(&host, "comp.frame", over).unwrap();
-        assert_eq!(std::fs::read(&out).unwrap(), first);
-    }
-}
+mod tests;

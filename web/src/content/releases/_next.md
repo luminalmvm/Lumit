@@ -11,6 +11,7 @@ section below, and when the release note is written the lines move into it.
 - A moving 3D layer with its motion blur switch on keeps its own depth for Depth of field pro and other effects that read the scene's depth, where it read as far away and was blurred out of focus.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
+- Delay's **Sync** and **Note** now work, where they did nothing. A project that already has Sync on will sound different. Turn it off to go back to **Time**.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
@@ -73,6 +74,17 @@ section below, and when the release note is written the lines move into it.
 - A new Particulate is drawn flat on its layer, where it started in the composition's 3D space. For particles in a scene, choose **Layer ▸ New ▸ Particles**. Switching **Composition camera** on hides the layer's own picture, and **Composite on original** shows it again.
 - A quick start opens Lumit straight away, without the splash. The splash still shows while Lumit takes longer, such as when it scans new plugins.
 - In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, Roto brush mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
+- Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
+- Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
+- Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
+- A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
+- Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
+- An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
+- A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
 - An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
 - Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
+- Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
+- A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.

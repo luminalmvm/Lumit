@@ -71,7 +71,7 @@ fn set_channels(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (p.source_on != 0.0) {
         s = straight_of(textureLoad(source, xy, 0));
     }
-    let a = pick_of(p.picks.w, own, s);
+    let a = clamp(pick_of(p.picks.w, own, s), 0.0, 1.0);
     let rgb = vec3<f32>(
         pick_of(p.picks.x, own, s),
         pick_of(p.picks.y, own, s),
