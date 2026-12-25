@@ -288,8 +288,12 @@ fn draw<I: Ink<N>, const N: usize>(
                     }
                     shaped.clear();
                     zeno::apply(&path[..], how, Some(matrix), &mut shaped);
+                    let line = !matches!(how, Style::Fill(_));
+                    if line {
+                        pen.settle::<I, N>();
+                    }
                     pen.fill::<I, N>(&shaped, colour, x.opacity, mirrored);
-                    if !matches!(how, Style::Fill(_)) {
+                    if line {
                         pen.settle::<I, N>();
                     }
                 }

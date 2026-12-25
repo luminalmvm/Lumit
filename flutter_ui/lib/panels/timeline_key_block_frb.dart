@@ -12,11 +12,9 @@ import 'stagger.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'key_block.dart';
 import 'timeline_extras_frb.dart';
-import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_lane_area_frb.dart';
@@ -46,14 +44,7 @@ const double _blockHandleGrab = 11;
 /// In plain terms: pick several keyframes and they stop being several things
 /// and become one. The box says where they reach, the badge counts them and
 /// says how many frames they span, and the handles at its ends let the whole
-/// run be squeezed or spread in time — the end you did not touch stays put,
-/// and every key keeps its share of the span. The badge is also the way in to
-/// the Ease popover, because the drawing anchors that popover to the selection
-/// and the badge is the only part of the box that is a control.
-///
-/// **Shared, not Keys-only.** It is drawn by the lane area, which is the same
-/// widget in Layers mode and in Keys mode, so Layers gains the block tools by
-/// the same code rather than by a second copy of it.
+/// run be squeezed or spread in time.
 class KeyBlockOverlay extends StatefulWidget {
   /// The selected keys, top to bottom, from the area's one walk.
   final List<SelectedKey> places;
@@ -62,18 +53,12 @@ class KeyBlockOverlay extends StatefulWidget {
   final bool magnet;
 
   /// Everything the stretched end can land on — the area's one gathered list,
-  /// the same one a lane key's drag snaps against (§4.3, docs/07 §4.5). A
-  /// handle used to reach whole frames and nothing else, so a block could not
-  /// be pulled onto the marker or the playhead it was being aligned to.
+  /// the same one a lane key's drag snaps against (§4.3, docs/07 §4.5).
   final List<SnapTarget> snapTargets;
-  final int fpsNum;
-  final int fpsDen;
   final ProjectReference? project;
-
-  /// For a group header's rows, whose stack lives on the comp.
-  final CompositionReference? comp;
   final ValueChanged<Offset> onEase;
-  final VoidCallback onChanged;
+  final ValueChanged<KeyStretch> onMove;
+  final void Function(KeyStretch moved) onStage;
 
   /// A click on a handle falls through to the key beneath it: a handle stands
   /// exactly over the block's first and last key, and a control that took the
@@ -88,12 +73,10 @@ class KeyBlockOverlay extends StatefulWidget {
     required this.stretch,
     required this.magnet,
     required this.snapTargets,
-    required this.fpsNum,
-    required this.fpsDen,
     required this.project,
-    this.comp,
     required this.onEase,
-    required this.onChanged,
+    required this.onMove,
+    required this.onStage,
     required this.onSelectKey,
     required this.onKeyMenu,
   });
@@ -153,27 +136,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
       !snapSuspended(
           controlPressed: ctrlHeld());
 
-  /// Commit a finished stretch: every touched row re-timed, the whole set one
-  /// undo step.
-  ///
-  /// Grouped by row before anything is written, so a row's keys move together
-  /// and the strictly-ascending check inside [moveLaneKeys] sees the finished
-  /// list rather than one key at a time.
-  void commit(KeyStretch moved) {
-    if (_write(moved)) widget.onChanged();
-    _tick.cancel();
-  }
-
-  bool _write(KeyStretch moved) => commitKeyGesture(
-        places: widget.places,
-        moved: moved,
-        whole: _whole,
-        fpsNum: widget.fpsNum,
-        fpsDen: widget.fpsDen,
-        project: widget.project,
-        comp: widget.comp,
-      );
-
   void _abandon() {
     _tick.cancel();
     widget.stretch.value = null;
@@ -204,14 +166,11 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    if (KeyBlockOverlay.blockOf(widget.places) == null) {
-      return const SizedBox.shrink();
-    }
+    final block = KeyBlockOverlay.blockOf(widget.places);
+    if (block == null) return const SizedBox.shrink();
     return ValueListenableBuilder<KeyStretch?>(
       valueListenable: widget.stretch,
       builder: (context, live, _) {
-        final block = KeyBlockOverlay.blockOf(widget.places);
-        if (block == null) return const SizedBox.shrink();
         // While a stretch is in flight the box follows it, so the badge counts
         // the span the release will actually write rather than the one the
         // gesture started from.
@@ -281,9 +240,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               _handle(t,
                   x: right, top: boxTop, bottom: boxBottom, start: false),
             ],
-            // Measured from where the box is *now*, so the span it reports is
-            // the one the release will write rather than the one the gesture
-            // started from.
             _badge(t, KeyBlock(first: first, last: last, count: block.count),
                 right: right, top: boxTop),
             // The stretch's own live readout, under the hand and gone on
@@ -358,7 +314,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final anchor = start ? block.last : block.first;
               _rawTo = from;
               _draggingStart = start;
-              // Every key in hand moves, so none of them is a place to land.
               _moving = {for (final p in widget.places) p.frame};
               widget.stretch.value = KeyStretch(
                 keys: {for (final p in widget.places) '${p.rowId}#${p.index}'},
@@ -397,16 +352,16 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 to: snapped.frame,
               ));
               widget.stretch.value = moved;
-              _tick.tick(widget.project, () => _write(moved));
+              _tick.tick(widget.project, () => widget.onStage(moved));
             },
             onHorizontalDragEnd: (_) {
               final held = widget.stretch.value;
               widget.stretch.value = null;
               if (mounted) setState(() => _caught = null);
-              // Nothing to commit when `Escape` already took the gesture: it
-              // put the block back, and put back is put back whatever the
-              // pointer did afterwards.
-              if (_escape.end() && held != null) commit(held);
+              if (_escape.end() && held != null) {
+                widget.onMove(held);
+                _tick.cancel();
+              }
             },
             onHorizontalDragCancel: () {
               _escape.end();
@@ -501,6 +456,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
   final TimelineAxis axis;
   final ValueNotifier<KeyStretch?> stretch;
   final bool magnet;
+  final List<SnapTarget> snapTargets;
 
   final ValueChanged<KeyStretch> onMove;
 
@@ -516,6 +472,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.axis,
     required this.stretch,
     required this.magnet,
+    required this.snapTargets,
     required this.onMove,
     this.onStage,
     this.project,
@@ -551,10 +508,16 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld())) {
-      by = by.roundToDouble();
+    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+      final moving = {for (final p in widget.places) p.frame};
+      by = snappedDelta(
+        rawFrames: by,
+        perFrame: perFrame,
+        sources: _units == null ? [block.first, block.last] : const [],
+        targets: widget.snapTargets.where((s) =>
+            s.kind != SnapKind.keyframe || !moving.contains(s.frame)),
+        magnet: true,
+      ).delta.toDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
     final room = widget.axis.frames - block.last;

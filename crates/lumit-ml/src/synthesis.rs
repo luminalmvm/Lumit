@@ -72,11 +72,6 @@ impl Synthesis {
         self.identity
     }
 
-    #[must_use]
-    pub fn provider(&self) -> &'static str {
-        self.session.provider()
-    }
-
     /// Paint the frame `phi` of the way from `a` to `b`, both RGBA bytes at
     /// `width` by `height`.
     ///

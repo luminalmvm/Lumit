@@ -44,13 +44,13 @@ The effect in [Effect controls](/panels/effect-controls/) has a bar
 and a line for its [bake](#bake), and a line giving how many particles are alive at the
 frame shown and how many milliseconds each frame walked to reach it took. A row that a
 switch or a choice has turned off is left out of the panel, and a group with no row left is
-not drawn: the Arc rows while **Arc** is None, the Burning rows on Light. **Show all rows**
+not drawn: the Arc rows while **Arc** is Off, the Burning rows on Light. **Show all rows**
 on the panel's right-click menu brings them back greyed, and so does the filter. **Design**
 on the effect's heading opens the [particle designer](/use/particle-designer/).
 
 With **Composition camera** on, a Particulate layer that is selected or under the pointer shows
-wireframes in the 3D views and through the composition's camera: a box round a Box or Sphere
-emitter, a square round a Circle, a line along a Line, and a box round the atmosphere while
+wireframes in the 3D views and through the composition's camera: a box round a Box, Sphere
+or Grid emitter, a square round a Circle, a line along a Line, and a box round the atmosphere while
 its **Air** is Simulated, each at its size and place on that frame. A system picked in
 Effect controls draws its emitter, forces and air in the Viewer with handles to drag. See
 [Particle wires](/panels/viewer/#particle-wires).
@@ -142,7 +142,7 @@ Null again.
 | **Sprite time** | Dropdown | Current time · Play once · Loop · Stretch · Random still · Random loop · Freeze frame | Current time | - |
 | **Sprite frame** | Slider, whole numbers | 0 to 100; higher | 0 | - |
 | **Particle blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
-| **Shape** | Dropdown | Point · Circle · Box · Sphere · Line · Layer · Shot · Mask path · Whole view | Point | - |
+| **Shape** | Dropdown | Point · Circle · Box · Sphere · Line · Layer · Shot · Mask path · Whole view · Grid | Point | - |
 | **Position x** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Position y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Position z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
@@ -169,6 +169,13 @@ Null again.
 | **Target x** | Slider | 0 to 3840; any value by typing | 1560 | Pixels at composition size |
 | **Target y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Target z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Columns** | Slider, whole numbers | 1 to 100; up to 1000 | 10 | - |
+| **Rows** | Slider, whole numbers | 1 to 100; up to 1000 | 6 | - |
+| **Planes** | Slider, whole numbers | 1 to 100; up to 1000 | 1 | - |
+| **Spacing x** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing y** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing z** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Burst on every point** | Checkbox | On or off | On | - |
 | **Start** | Slider | 0 to 10; down to -10000 and up to 10000 | 0 | Seconds |
 | **Duration** | Slider | 0 to 10; up to 100000 | 0 | Seconds |
 | **Warm-up** | Slider | 0 to 10; up to 60 | 0 | Seconds |
@@ -359,7 +366,7 @@ Null again.
 | **Force calm centre** | Slider | 5 to 100; down to 2 | 30 | Per cent |
 | **Force draw in** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
 | **Force rise** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
-| **Force swirl size** | Slider | 5 to 100; down to 2 and up to 300 | 33.333332 | Per cent |
+| **Force swirl size** | Slider | 5 to 100; down to 2 and up to 300 | 33.333 | Per cent |
 | **Force wind spread** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
 | **Second force** | Dropdown | None · Pull · Push · Vortex · Turbulence · Wind · Slow · Kill · Smoke ring · Funnel | None | - |
 | **Second force direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
@@ -533,6 +540,7 @@ In the Effect Controls panel:
 - **Bake** groups **Bake**, **Cancel**.
 - **Strands** groups **Strands**, **Bundle radius**, **Twist**, **Turn**, **Spread**, **Width**, **Taper in**, **Taper out**, **Trim start**, **Trim end**, **Trim offset**, **Trim spread**, **Brightness**, **Seed**, **Start colour**, **End colour**, and starts closed.
 - **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
+- **Grid** groups **Columns**, **Rows**, **Planes**, **Spacing x**, **Spacing y**, **Spacing z**, **Burst on every point**, and appears while **Shape** is Grid.
 - **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
 - **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
 - **Converge** groups **Converge**, **Fly-in distance**, **Spiral**, **Orbit turns**, **Orbit start width**, **Orbit turns jitter**, **Converge wander**, **Arrive in sheets**, **Sheet size**.
@@ -581,17 +589,16 @@ In the Effect Controls panel:
 - **Force rise** is editable while **Force** is set to Vortex.
 - **Force swirl size** is editable while **Force** is set to Turbulence.
 - **Force wind spread** is editable while **Force** is set to Wind.
-- **Sprite layer** is editable while **Sprite shape** is set to Layer.
-- **Star points** is editable while **Sprite shape** is set to Star.
-- **Sprite time** is editable while **Sprite shape** is set to Layer.
-- **Sprite frame** is editable while **Sprite shape** is set to Layer.
-- **Sprite frame** is editable while **Sprite time** is set to Freeze frame.
+- **Sprite layer** is editable while **Sprite shape** is set to Layer and **Particle shape** is set to Sprite.
+- **Star points** is editable while **Sprite shape** is set to Star and **Particle shape** is set to Sprite.
+- **Sprite time** is editable while **Sprite shape** is set to Layer and **Particle shape** is set to Sprite.
+- **Sprite frame** is editable while **Sprite shape** is set to Layer and **Sprite time** is set to Freeze frame and **Particle shape** is set to Sprite.
 - **Trail strength** is editable while **Composition camera** is off.
 - **Bake** is editable while **Shape** is anything but Layer.
-- **Mask path** is editable while **Follow** is set to Mask.
-- **Grid size** is editable while **Air detail** is set to Custom.
-- **Flow length** is editable while **Show flow** is anything but Off.
-- **Flow lines** is editable while **Show flow** is anything but Off.
+- **Mask path** is editable while **Follow** is set to Mask and **Shape** is set to Mask path.
+- **Grid size** is editable while **Air detail** is set to Custom and **Air** is set to Simulated.
+- **Flow length** is editable while **Show flow** is anything but Off and **Air** is set to Simulated.
+- **Flow lines** is editable while **Show flow** is anything but Off and **Air** is set to Simulated.
 - **F-stop** is editable while **Depth of field** is set to Own lens.
 - **Focus distance** is editable while **Depth of field** is set to Own lens.
 - **Reflect in** is editable while **Reflections** is on.
@@ -601,49 +608,49 @@ In the Effect Controls panel:
 - **Soft reflections** is editable while **Reflections** is on.
 - **Streaked reflections** is editable while **Reflections** is on.
 - **Hazy reflections** is editable while **Reflections** is on.
-- **Surface** is editable while **Reflections** is on.
-- **Puddles** is editable while **Surface** is anything but None.
-- **Surface size** is editable while **Surface** is anything but None.
-- **Surface affects** is editable while **Surface** is anything but None.
-- **Invert surface** is editable while **Surface** is anything but None.
-- **Surface black** is editable while **Surface** is anything but None.
-- **Surface white** is editable while **Surface** is anything but None.
-- **Surface in glow** is editable while **Surface** is anything but None.
+- **Surface** is editable while **Reflections** is on and **Floor** is on.
+- **Puddles** is editable while **Surface** is anything but None and **Floor** is on.
+- **Surface size** is editable while **Surface** is anything but None and **Floor** is on.
+- **Surface affects** is editable while **Surface** is anything but None and **Floor** is on.
+- **Invert surface** is editable while **Surface** is anything but None and **Floor** is on.
+- **Surface black** is editable while **Surface** is anything but None and **Floor** is on.
+- **Surface white** is editable while **Surface** is anything but None and **Floor** is on.
+- **Surface in glow** is editable while **Surface** is anything but None and **Floor** is on.
 - **Arc** is editable while **Shape** is set to Line.
-- **Arc brightness** is editable while **Shape** is set to Line.
-- **Core heat** is editable while **Shape** is set to Line.
-- **Core width** is editable while **Shape** is set to Line.
-- **Arc glow width** is editable while **Shape** is set to Line.
-- **Arc glow brightness** is editable while **Shape** is set to Line.
-- **Arc glow colour** is editable while **Shape** is set to Line.
-- **Arc › Strands** is editable while **Shape** is set to Line.
-- **Tip wander** is editable while **Shape** is set to Line.
-- **Bend** is editable while **Shape** is set to Line.
-- **Arc jaggedness** is editable while **Shape** is set to Line.
-- **Arc points** is editable while **Shape** is set to Line.
-- **Branching** is editable while **Shape** is set to Line.
-- **Branches** is editable while **Shape** is set to Line.
-- **Sub-branches** is editable while **Shape** is set to Line.
-- **Branch angle** is editable while **Shape** is set to Line.
-- **Branch length** is editable while **Shape** is set to Line.
-- **Branch width** is editable while **Shape** is set to Line.
-- **Branch glow** is editable while **Shape** is set to Line.
-- **Writhe speed** is editable while **Shape** is set to Line.
-- **Flicker** is editable while **Shape** is set to Line.
-- **Arc climb** is editable while **Shape** is set to Line.
-- **Pulse rate** is editable while **Shape** is set to Line.
-- **Strike rate** is editable while **Shape** is set to Line.
-- **Flashes per strike** is editable while **Shape** is set to Line.
-- **Lead-in** is editable while **Shape** is set to Line.
-- **Afterglow** is editable while **Shape** is set to Line.
-- **Crackle jitter** is editable while **Shape** is set to Line.
-- **Arc motion blur** is editable while **Shape** is set to Line.
-- **Drift x** is editable while **Shape** is set to Line.
-- **Drift y** is editable while **Shape** is set to Line.
-- **Drift z** is editable while **Shape** is set to Line.
-- **Ends move apart** is editable while **Shape** is set to Line.
-- **Motion repeats every** is editable while **Shape** is set to Line.
-- **Burst count** is editable while **Burst** is anything but Off.
+- **Arc brightness** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Core heat** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Core width** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc glow width** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc glow brightness** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc glow colour** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc › Strands** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Tip wander** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Bend** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc jaggedness** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc points** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Branching** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Strike.
+- **Branches** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Sub-branches** is editable while **Shape** is set to Line and **Arc** is set to Strike or Crackle.
+- **Branch angle** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Branch length** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Branch width** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Branch glow** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Writhe speed** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Flicker** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Arc climb** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Pulse rate** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Steady.
+- **Strike rate** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Flashes per strike** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Strike.
+- **Lead-in** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Strike.
+- **Afterglow** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Strike.
+- **Crackle jitter** is editable while **Shape** is set to Line and **Arc** is anything but Off and **Arc** is set to Crackle.
+- **Arc motion blur** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Drift x** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Drift y** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Drift z** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Ends move apart** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Motion repeats every** is editable while **Shape** is set to Line and **Arc** is anything but Off.
+- **Burst count** is editable while **Burst** is anything but Off and **Burst on every point** is off.
 - **Burst interval** is editable while **Burst** is set to Every N frames.
 - **Trigger** is editable while **Burst** is set to On trigger.
 - **Event age** is editable while **Event** is set to At an age.
@@ -666,18 +673,18 @@ In the Effect Controls panel:
 - **Whiten** is editable while **Material** is set to Light or Wisp.
 - **Automatic fade** is editable while **Material** is set to Light or Wisp.
 - **Converge** is editable while **Material** is set to Light or Wisp.
-- **Fly-in distance** is editable while **Material** is set to Light or Wisp.
-- **Spiral** is editable while **Material** is set to Light or Wisp.
-- **Orbit turns** is editable while **Material** is set to Light or Wisp.
-- **Orbit start width** is editable while **Material** is set to Light or Wisp.
-- **Orbit turns jitter** is editable while **Material** is set to Light or Wisp.
-- **Converge wander** is editable while **Material** is set to Light or Wisp.
-- **Arrive in sheets** is editable while **Material** is set to Light or Wisp.
-- **Sheet size** is editable while **Material** is set to Light or Wisp.
+- **Fly-in distance** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Spiral** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Orbit turns** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Orbit start width** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Orbit turns jitter** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Converge wander** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Arrive in sheets** is editable while **Material** is set to Light or Wisp and **Converge** is on.
+- **Sheet size** is editable while **Material** is set to Light or Wisp and **Converge** is on.
 - **Heat** is editable while **Material** is set to Sparks or Embers.
 - **Hotter while burning** is editable while **Material** is set to Sparks or Embers.
 - **Cooling** is editable while **Material** is set to Sparks or Embers.
-- **Flame tint** is editable while **Material** is set to Sparks or Embers.
+- **Flame tint** is editable while **Material** is set to Sparks or Embers and **Flame tint amount** is not 0.
 - **Flame tint amount** is editable while **Material** is set to Sparks or Embers.
 - **Burning time** is editable while **Material** is set to Sparks or Embers.
 - **Burning time jitter** is editable while **Material** is set to Sparks or Embers.
@@ -690,16 +697,16 @@ In the Effect Controls panel:
 - **Split speed** is editable while **Material** is set to Sparks or Embers.
 - **Split heat** is editable while **Material** is set to Sparks or Embers.
 - **Repeat splits** is editable while **Material** is set to Sparks or Embers.
-- **Shed grain burn** is editable while **Material** is set to Sparks or Embers.
+- **Shed grain burn** is editable while **Material** is set to Sparks or Embers and **Shed grain rate** is not 0.
 - **Overall heat** is editable while **Material** is set to Sparks or Embers.
-- **Cool on contact** is editable while **Material** is set to Sparks or Embers.
+- **Cool on contact** is editable while **Material** is set to Sparks or Embers and **Floor** is on.
 - **Life jitter** is editable while **Material** is set to Light, Wisp or Dust.
 - **Birth colour** is editable while **Material** is set to Light, Wisp or Dust.
 - **Light direction x** is editable while **Material** is set to Dust.
 - **Light direction y** is editable while **Material** is set to Dust.
 - **Light direction z** is editable while **Material** is set to Dust.
 - **Backlit brightness** is editable while **Material** is set to Dust.
-- **Grey jitter** is editable while **Material** is set to Dust.
+- **Grey jitter** is editable while **Material** is set to Dust and **Particle shape** is set to Flakes.
 - **Light colour** is editable while **Material** is set to Dust.
 - **Composition lights** is editable while **Material** is set to Dust.
 - **Shades itself** is editable while **Material** is set to Dust.
@@ -710,17 +717,8 @@ In the Effect Controls panel:
 - **Beam offset x** is editable while **Material** is set to Dust.
 - **Beam offset y** is editable while **Material** is set to Dust.
 - **Beam offset z** is editable while **Material** is set to Dust.
-- **Fly-in distance** is editable while **Converge** is on.
-- **Spiral** is editable while **Converge** is on.
-- **Orbit turns** is editable while **Converge** is on.
-- **Orbit start width** is editable while **Converge** is on.
-- **Orbit turns jitter** is editable while **Converge** is on.
-- **Converge wander** is editable while **Converge** is on.
-- **Arrive in sheets** is editable while **Converge** is on.
-- **Sheet size** is editable while **Converge** is on.
 - **Particles affect air** is editable while **Air** is set to Simulated.
 - **Air detail** is editable while **Air** is set to Simulated.
-- **Grid size** is editable while **Air** is set to Simulated.
 - **Accuracy** is editable while **Air** is set to Simulated.
 - **Air step rate** is editable while **Air** is set to Simulated.
 - **Fit air box** is editable while **Air** is set to Simulated.
@@ -753,26 +751,18 @@ In the Effect Controls panel:
 - **Forces move air** is editable while **Air** is set to Simulated.
 - **Layers move air** is editable while **Air** is set to Simulated.
 - **Show flow** is editable while **Air** is set to Simulated.
-- **Flow length** is editable while **Air** is set to Simulated.
-- **Flow lines** is editable while **Air** is set to Simulated.
 - **Floor height** is editable while **Floor** is on.
-- **Bounce** is editable while **On contact** is set to Bounce.
-- **Bounce jitter** is editable while **On contact** is set to Bounce.
-- **Bounce scatter** is editable while **On contact** is set to Bounce.
-- **Shatter chance** is editable while **On contact** is set to Bounce.
-- **Shatter pieces** is editable while **On contact** is set to Bounce.
-- **Bounce** is editable while **Floor** is on.
-- **Bounce jitter** is editable while **Floor** is on.
-- **Friction** is editable while **Floor** is on.
-- **Bounce scatter** is editable while **Floor** is on.
-- **Shatter chance** is editable while **Floor** is on.
-- **Shatter pieces** is editable while **Floor** is on.
-- **Cool on contact** is editable while **Floor** is on.
+- **Bounce** is editable while **On contact** is set to Bounce and **Floor** is on.
+- **Bounce jitter** is editable while **On contact** is set to Bounce and **Floor** is on.
+- **Bounce scatter** is editable while **On contact** is set to Bounce and **Floor** is on.
+- **Shatter chance** is editable while **On contact** is set to Bounce and **Floor** is on and **Material** is set to Sparks or Embers.
+- **Shatter pieces** is editable while **On contact** is set to Bounce and **Floor** is on and **Material** is set to Sparks or Embers.
+- **Friction** is editable while **Floor** is on and **On contact** is set to Bounce or Slide.
 - **Floor glow** is editable while **Floor** is on.
-- **Floor brightness** is editable while **Floor** is on.
-- **Floor glow size** is editable while **Floor** is on.
-- **Floor glow softness** is editable while **Floor** is on.
-- **Floor glow smoothing** is editable while **Floor** is on.
+- **Floor brightness** is editable while **Floor** is on and **Floor glow** is not 0.
+- **Floor glow size** is editable while **Floor** is on and **Floor glow** is not 0.
+- **Floor glow softness** is editable while **Floor** is on and **Floor glow** is not 0.
+- **Floor glow smoothing** is editable while **Floor** is on and **Floor glow** is not 0.
 - **Flake** is editable while **Particle shape** is set to Flakes.
 - **Flake turn speed** is editable while **Particle shape** is set to Flakes.
 - **Flutter** is editable while **Particle shape** is set to Flakes.
@@ -782,10 +772,6 @@ In the Effect Controls panel:
 - **Flake weight** is editable while **Particle shape** is set to Flakes.
 - **Flake facing** is editable while **Particle shape** is set to Flakes.
 - **Sprite shape** is editable while **Particle shape** is set to Sprite.
-- **Star points** is editable while **Particle shape** is set to Sprite.
-- **Sprite layer** is editable while **Particle shape** is set to Sprite.
-- **Sprite time** is editable while **Particle shape** is set to Sprite.
-- **Sprite frame** is editable while **Particle shape** is set to Sprite.
 - **Box width** is editable while **Shape** is set to Box.
 - **Box height** is editable while **Shape** is set to Box.
 - **Box depth** is editable while **Shape** is set to Box.
@@ -807,25 +793,24 @@ In the Effect Controls panel:
 - **Burst at impact** is editable while **Shape** is set to Shot.
 - **Shot burst speed** is editable while **Shape** is set to Shot.
 - **Emitter layer** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
-- **Map placement** is editable while **Layer sets density** is on.
-- **Map placement** is editable while **Shape** is anything but Layer.
+- **Map placement** is editable while **Layer sets density** is on and **Shape** is anything but Layer.
 - **Feather** is editable while **Particle edge style** is set to Feather.
 - **Resolution** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
 - **Emit from** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
-- **Threshold** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
-- **Contrast** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
+- **Threshold** is editable while **Layer sets density** is on, or **Shape** is set to Layer and **Emit from** is anything but Alpha.
+- **Contrast** is editable while **Layer sets density** is on, or **Shape** is set to Layer and **Emit from** is anything but Alpha.
 - **Layer colour** is editable while **Shape** is set to Layer.
 - **Show the layer** is editable while **Shape** is set to Layer.
-- **Wear softness** is editable while **Shape** is set to Layer.
+- **Wear softness** is editable while **Shape** is set to Layer and **Show the layer** is set to Wearing away.
 - **Sweep from** is editable while **Shape** is set to Layer.
-- **Sweep width** is editable while **Shape** is set to Layer.
+- **Sweep width** is editable while **Shape** is set to Layer and **Sweep from** is anything but Off.
 - **Target x** is editable while **Shape** is set to Line or Shot.
 - **Target y** is editable while **Shape** is set to Line or Shot.
 - **Target z** is editable while **Shape** is set to Line or Shot.
-- **Sheen** is editable while **Particle shape** is set to Flakes.
-- **Sheen sharpness** is editable while **Particle shape** is set to Flakes.
+- **Sheen** is editable while **Particle shape** is set to Flakes and **Material** is set to Dust.
+- **Sheen sharpness** is editable while **Particle shape** is set to Flakes and **Material** is set to Dust.
 - **Blades** is editable while **Depth of field** is anything but Leave to lens effects.
-- **Blade rotation** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Blade rotation** is editable while **Depth of field** is anything but Leave to lens effects and **Blades** is not 0.
 - **Roundness** is editable while **Depth of field** is anything but Leave to lens effects.
 - **Squeeze** is editable while **Depth of field** is anything but Leave to lens effects.
 - **Edge squash** is editable while **Depth of field** is anything but Leave to lens effects.
@@ -833,9 +818,8 @@ In the Effect Controls panel:
 - **Rings** is editable while **Depth of field** is anything but Leave to lens effects.
 - **Colour fringing** is editable while **Depth of field** is anything but Leave to lens effects.
 - **Blur swirl** is editable while **Depth of field** is anything but Leave to lens effects.
-- **Glow on layers** is editable while **All 3D layers** is on, or **Layer to hit** names a layer.
+- **Glow on layers** is editable while **All 3D layers** is on, or **Layer to hit** names a layer and **Floor glow** is not 0.
 - **On contact** is editable while **Floor** is on, or **All 3D layers** is on, or **Layer to hit** names a layer.
-- **Friction** is editable while **On contact** is set to Bounce or Slide.
 - **Frame edge margin** is editable while **At frame edge** is anything but None.
 - **Second force direction** is editable while **Second force** is anything but None.
 - **Second force tilt** is editable while **Second force** is anything but None.
@@ -861,7 +845,7 @@ In the Effect Controls panel:
 - **Wind direction** is editable while **Wind speed** is not 0.
 - **Wind lean** is editable while **Wind speed** is not 0.
 - **Gusts** is editable while **Wind speed** is not 0.
-- **Gust rate** is editable while **Wind speed** is not 0.
+- **Gust rate** is editable while **Wind speed** is not 0 and **Gusts** is not 0.
 - **Turbulence swirl size** is editable while **Turbulence strength** is not 0.
 - **Turbulence change speed** is editable while **Turbulence strength** is not 0.
 - **Turbulence layers** is editable while **Turbulence strength** is not 0.
@@ -875,48 +859,10 @@ In the Effect Controls panel:
 - **Birth patch size** is editable while **Patchy birth** is not 0.
 - **Births in lines** is editable while **Patchy birth** is not 0.
 - **Birth patch drift** is editable while **Patchy birth** is not 0.
-- **Floor brightness** is editable while **Floor glow** is not 0.
-- **Floor glow size** is editable while **Floor glow** is not 0.
-- **Floor glow softness** is editable while **Floor glow** is not 0.
-- **Floor glow smoothing** is editable while **Floor glow** is not 0.
 - **Shed grain speed** is editable while **Shed grain rate** is not 0.
 - **Shed grain size** is editable while **Shed grain rate** is not 0.
 - **Shed grain carry** is editable while **Shed grain rate** is not 0.
 - **Shed grain life** is editable while **Shed grain rate** is not 0.
-- **Shed grain burn** is editable while **Shed grain rate** is not 0.
-- **Arc brightness** is editable while **Arc** is anything but Off.
-- **Core heat** is editable while **Arc** is anything but Off.
-- **Core width** is editable while **Arc** is anything but Off.
-- **Arc glow width** is editable while **Arc** is anything but Off.
-- **Arc glow brightness** is editable while **Arc** is anything but Off.
-- **Arc glow colour** is editable while **Arc** is anything but Off.
-- **Arc › Strands** is editable while **Arc** is anything but Off.
-- **Tip wander** is editable while **Arc** is anything but Off.
-- **Bend** is editable while **Arc** is anything but Off.
-- **Arc jaggedness** is editable while **Arc** is anything but Off.
-- **Arc points** is editable while **Arc** is anything but Off.
-- **Branching** is editable while **Arc** is anything but Off.
-- **Branches** is editable while **Arc** is anything but Off.
-- **Sub-branches** is editable while **Arc** is set to Strike or Crackle.
-- **Branch angle** is editable while **Arc** is anything but Off.
-- **Branch length** is editable while **Arc** is anything but Off.
-- **Branch width** is editable while **Arc** is anything but Off.
-- **Branch glow** is editable while **Arc** is anything but Off.
-- **Writhe speed** is editable while **Arc** is anything but Off.
-- **Flicker** is editable while **Arc** is anything but Off.
-- **Arc climb** is editable while **Arc** is anything but Off.
-- **Pulse rate** is editable while **Arc** is anything but Off.
-- **Strike rate** is editable while **Arc** is anything but Off.
-- **Flashes per strike** is editable while **Arc** is anything but Off.
-- **Lead-in** is editable while **Arc** is anything but Off.
-- **Afterglow** is editable while **Arc** is anything but Off.
-- **Crackle jitter** is editable while **Arc** is anything but Off.
-- **Arc motion blur** is editable while **Arc** is anything but Off.
-- **Drift x** is editable while **Arc** is anything but Off.
-- **Drift y** is editable while **Arc** is anything but Off.
-- **Drift z** is editable while **Arc** is anything but Off.
-- **Ends move apart** is editable while **Arc** is anything but Off.
-- **Motion repeats every** is editable while **Arc** is anything but Off.
 - **Bundle radius** is editable while **Strands › Strands** is not 0.
 - **Twist** is editable while **Strands › Strands** is not 0.
 - **Turn** is editable while **Strands › Strands** is not 0.
@@ -935,7 +881,6 @@ In the Effect Controls panel:
 - **Use seconds** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
 - **Ribbon duration** is editable while **Use seconds** is on.
 - **Ribbon length** is editable while **Use seconds** is off.
-- **Gust rate** is editable while **Gusts** is not 0.
 - **Rising air width** is editable while **Rising air** is not 0.
 - **Fade patch size** is editable while **Patchy fade** is not 0.
 - **Patchy fade start** is editable while **Patchy fade** is not 0.
@@ -945,58 +890,27 @@ In the Effect Controls panel:
 - **Tumble rate** is editable while **Tumble flash** is not 0.
 - **Slow colour** is editable while **Speed tint** is not 0.
 - **Fast colour** is editable while **Speed tint** is not 0.
-- **Blade rotation** is editable while **Blades** is not 0.
-- **Wear softness** is editable while **Show the layer** is set to Wearing away.
-- **Sweep width** is editable while **Sweep from** is anything but Off.
-- **Trail zoom** is editable while **Trail strength** is not 0.
-- **Trail turn** is editable while **Trail strength** is not 0.
-- **Trail zoom** is editable while **Composition camera** is off.
-- **Trail turn** is editable while **Composition camera** is off.
+- **Trail zoom** is editable while **Trail strength** is not 0 and **Composition camera** is off.
+- **Trail turn** is editable while **Trail strength** is not 0 and **Composition camera** is off.
 - **Stay behind** is editable while **Composition camera** is on.
 - **Lit at once** is editable while **Twinkle** is not 0.
 - **Glow size** is editable while **Glow** is not 0.
 - **Early stir** is editable while **Calm after** is not 0.
 - **Early flash** is editable while **Calm after** is not 0.
-- **Threshold** is editable while **Emit from** is anything but Alpha.
-- **Contrast** is editable while **Emit from** is anything but Alpha.
-- **Grey jitter** is editable while **Particle shape** is set to Flakes.
-- **Sheen** is editable while **Material** is set to Dust.
-- **Sheen sharpness** is editable while **Material** is set to Dust.
-- **Glow on layers** is editable while **Floor glow** is not 0.
 - **Slow speed** is editable while **Speed tint** is not 0.
 - **Fast speed** is editable while **Speed tint** is not 0.
-- **Flame tint** is editable while **Flame tint amount** is not 0.
-- **Branching** is editable while **Arc** is set to Strike.
-- **Flashes per strike** is editable while **Arc** is set to Strike.
-- **Lead-in** is editable while **Arc** is set to Strike.
-- **Afterglow** is editable while **Arc** is set to Strike.
-- **Pulse rate** is editable while **Arc** is set to Steady.
-- **Crackle jitter** is editable while **Arc** is set to Crackle.
-- **Shatter chance** is editable while **Material** is set to Sparks or Embers.
-- **Shatter pieces** is editable while **Material** is set to Sparks or Embers.
-- **Surface** is editable while **Floor** is on.
-- **Puddles** is editable while **Floor** is on.
-- **Surface size** is editable while **Floor** is on.
-- **Surface affects** is editable while **Floor** is on.
-- **Invert surface** is editable while **Floor** is on.
-- **Surface black** is editable while **Floor** is on.
-- **Surface white** is editable while **Floor** is on.
-- **Surface in glow** is editable while **Floor** is on.
 - **Emitter depth** is editable while **Shape** is set to Point or Circle.
-- **Emitter angle** is editable while **Shape** is set to Circle or Box.
+- **Emitter angle** is editable while **Shape** is set to Circle, Box or Grid.
 - **Filled** is editable while **Shape** is set to Circle or Sphere.
+- **Burst on every point** is editable while **Burst** is anything but Off.
+- **Emitter size** is editable while **Shape** is anything but Grid.
 - **Circle width** is editable while **Shape** is set to Circle.
 - **Circle height** is editable while **Shape** is set to Circle.
 - **Box outline** is editable while **Shape** is set to Box.
 - **Follow** is editable while **Shape** is set to Mask path.
-- **Mask path** is editable while **Shape** is set to Mask path.
-- **Path layer** is editable while **Shape** is set to Mask path.
-- **Path layer** is editable while **Follow** is set to Motion path.
-- **Hug surface** is editable while **Shape** is set to Mask path.
-- **Height** is editable while **Shape** is set to Mask path.
-- **Hug surface** is editable while **Follow** is set to Motion path.
-- **Height** is editable while **Follow** is set to Motion path.
-- **Height** is editable while **Hug surface** names a layer.
+- **Path layer** is editable while **Shape** is set to Mask path and **Follow** is set to Motion path.
+- **Hug surface** is editable while **Shape** is set to Mask path and **Follow** is set to Motion path.
+- **Height** is editable while **Shape** is set to Mask path and **Follow** is set to Motion path and **Hug surface** names a layer.
 - **Follow path** is editable while **Shape** is set to Mask path.
 - **Strands › Strands** is editable while **Shape** is set to Mask path.
 - **Layer sets density** is editable while **Shape** is anything but Layer.
@@ -1128,6 +1042,7 @@ above it included, by the [layer blend modes](/use/blend-modes/).
 | Shot | From a point that flies from the position to the target. See [Shot](#shot). |
 | Mask path | Along the path **Follow** and **Mask path** pick. Spread evenly by length, leaving along the path. |
 | Whole view | Through everything the camera sees, from 0.3 to 10 metres in front of it. |
+| Grid | On the points of a regular grid. See [Grid](#grid). |
 
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
   is the outline the Shape layer the effect is on draws. On any other layer Shape emits
@@ -1146,7 +1061,7 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   Emitter size. Below 100 the ring is an ellipse.
 - **Soft edges**: how far births spill past a Box's faces.
 - **Emitter depth**: spreads the births of a Point or a Circle this far through the plane.
-- **Emitter angle**: turns a Circle or a Box in its plane, and a Circle's launch with it.
+- **Emitter angle**: turns a Circle, a Box or a Grid in its plane, and a Circle's launch with it.
 - **Filled**: births fall all over the Circle's disc, or all through the Sphere.
 - **Box outline**: births fall on the outline of the Box's width and height.
 - **Layer sets density**: on any Shape but Layer, the picture of **Emitter layer** weights
@@ -1162,6 +1077,29 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   flattens into a fan.
 - **Speed** and **Speed jitter**: how fast a particle leaves, in pixels a second.
 - **Target x**, **Target y** and **Target z**: the far end of a Line and of a Shot.
+
+### Grid
+
+The Grid rows show while **Shape** is Grid. The grid is centred on the emitter's position.
+
+- **Columns**, **Rows** and **Planes**: how many points there are across, down and in depth.
+- **Spacing x**, **Spacing y** and **Spacing z**: the gap between neighbouring points. Raising
+  a count makes the grid bigger and keeps the gap.
+- **Burst on every point**: each [burst](#timing) puts one particle on every point, in place of
+  **Burst count**.
+
+For one particle on every point at once, set **Birth rate** to 0 and **Burst** to Once at start.
+**Max particles** has to be at least Columns × Rows × Planes, or some points stay empty. One
+burst makes at most 16,777,215 particles. To hold the grid for the whole layer, set **Speed**,
+**Turbulence strength**, **Life jitter** and **Fade out** to 0 and make **Life** as long as the
+layer.
+
+Births from **Birth rate** take the points in a scattered order that **Seed** sets. Every point
+gets one particle before any gets a second. Keyframes on a count or on Seed change the order
+part way, so points can be missed or filled twice.
+
+For a floor that runs to the horizon, set Rows to 1, raise Columns and Planes, and turn on
+**Composition camera**.
 
 ### Strands
 
@@ -1189,6 +1127,7 @@ remain. **Composition camera** puts them in the scene, behind any nearer surface
   100%.
 - **Burst**: throws **Burst count** particles at once from the emitter: at **Start**, every
   **Burst interval** frames counted from Start, or each time **Trigger** rises past a half.
+  A Grid can burst [on every point](#grid) instead.
 
 A preset applied to a layer moves the Start of each system that bursts once, or has a Start
 or a Duration, on to the playhead.

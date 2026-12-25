@@ -27,6 +27,8 @@ use std::path::{Path, PathBuf};
 mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod resample;
 mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{
@@ -271,7 +273,7 @@ impl AudioReader {
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
         let ordinal = stream;
         let mut input = crate::probe::open_input(&crate::sequence::MediaSource::file(path))?;
-        let (stream_index, par, time_base, lands, lossless, hint) = {
+        let (stream_index, par, clock, time_base, lands, lossless, hint) = {
             let stream = input
                 .streams()
                 .iter()
@@ -289,7 +291,8 @@ impl AudioReader {
             });
             let lands = lands_exactly(&input, stream, &par);
             let lossless = is_lossless(&par);
-            (stream.index, par, time_base, lands, lossless, hint)
+            let clock = stream.time_base;
+            (stream.index, par, clock, time_base, lands, lossless, hint)
         };
         let picture_starts = sound::picture_starts(&input);
         // Nothing but the sound is wanted, so the demuxer is told to pass over
@@ -308,6 +311,7 @@ impl AudioReader {
             .ok_or_else(|| MediaError::Ffmpeg("no audio decoder".into()))?;
         let mut decoder = AVCodecContext::new(&codec);
         decoder.apply_codecpar(&par)?;
+        decoder.set_pkt_timebase(clock);
         decoder.open(None)?;
         let fed = Layout::of_decoder(&decoder);
         let swr = resampler(&fed, target_rate)?;

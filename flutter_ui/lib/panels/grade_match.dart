@@ -46,6 +46,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
     if (!mounted) return;
     setState(() => _solving = false);
     if (rows == null || rows.isEmpty) {
+      app.postNotice(l10n.gradeNothingToRead);
       _touchCancel();
       return;
     }
@@ -57,7 +58,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
   }
 
   Widget _matchPage(LumitTheme t, bool enabled) {
-    final ready = enabled && _GradeModel._engine.solversReady && !_solving;
+    final ready = enabled && !_solving;
     final shot = _shot;
     final viewer = ui.grade.reference.value;
     final options = <GradeReference>[

@@ -8,11 +8,6 @@
 // every letter is moved in its turn. That is the cascade, and nothing in this
 // file knows it: the weights, the composition of two animators and the drawing
 // are all the engine's (the thin-view rule).
-//
-// Every animator carries all five property groups, defaulted to values that
-// change nothing, which is why there is no menu of properties to add them
-// from one at a time. So Add animator gives the rows, and four of them are
-// usually left alone.
 
 import 'dart:typed_data';
 
@@ -221,6 +216,7 @@ class _AnimatorSection extends StatelessWidget {
               position: at,
               width: 190,
               rows: (close) => animateMenuRows(
+                context: context,
                 close: () => close(null),
                 layer: layer,
                 solid: solid,
@@ -540,7 +536,12 @@ class _AnimatorSection extends StatelessWidget {
                       10,
                       0,
                       (s) => put(animatorWith(a,
-                          boxR: s[0], boxG: s[1], boxB: s[2]))),
+                          boxR: s[0], boxG: s[1], boxB: s[2])),
+                      defaults: [
+                        textAnimatorDefault(TextAnimatorValue.boxR),
+                        textAnimatorDefault(TextAnimatorValue.boxG),
+                        textAnimatorDefault(TextAnimatorValue.boxB),
+                      ]),
                   _numberRow(
                       context,
                       l10n.textAnimatorBoxOpacity,
@@ -651,6 +652,7 @@ class _AnimatorSection extends StatelessWidget {
     Widget? trailing,
     double indent = animatorRowIndent,
     ValueChanged<List<BridgeScalar>>? live,
+    List<double>? defaults,
   }) {
     // The playhead is listened to here, per row, rather than by the panel above
     // — and only where a channel can actually move under it. A card that
@@ -659,13 +661,13 @@ class _AnimatorSection extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (scalars.every((s) => s is BridgeScalar_Static)) {
       return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
-          write, playhead.value, decimals, scale, trailing, indent, live);
+          write, playhead.value, decimals, scale, trailing, indent, live, defaults);
     }
     return ValueListenableBuilder<int>(
       valueListenable: playhead,
       builder: (context, at, _) => _numberRowAt(context, label, keyName,
           scalars, min, max, resetTo, write, at, decimals, scale, trailing,
-          indent, live),
+          indent, live, defaults),
     );
   }
 
@@ -684,11 +686,12 @@ class _AnimatorSection extends StatelessWidget {
     Widget? trailing,
     double indent = animatorRowIndent,
     ValueChanged<List<BridgeScalar>>? live,
+    List<double>? defaults,
   ]) {
     final t = ThemeScope.of(context).theme;
-    // An animated channel shows what its curve reads at the playhead, sampled
-    // engine-side — the same answer the render will use, rather than a second
-    // interpolation living in the view.
+    // An animated channel shows what its curve reads at the playhead — the same
+    // answer the render will use, from the one reader every row shares rather
+    // than an interpolation of this row's own.
     double shown(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
           BridgeScalar_Keyframed() ||
@@ -717,7 +720,8 @@ class _AnimatorSection extends StatelessWidget {
     );
     return ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: List.filled(scalars.length, resetTo), scale: scale),
+          defaults: defaults ?? List.filled(scalars.length, resetTo),
+          scale: scale),
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
@@ -740,7 +744,6 @@ class _AnimatorSection extends StatelessWidget {
                           scalars[i] as BridgeScalar_Expression,
                           layer: layer,
                           comp: comp,
-                          frame: at,
                           decimals: decimals,
                           onWrite: (v) => write([
                                 for (final (j, s) in scalars.indexed)
@@ -751,7 +754,7 @@ class _AnimatorSection extends StatelessWidget {
                     value: shown(scalars[i]) * scale,
                     min: min * scale,
                     max: max * scale,
-                    resetTo: resetTo * scale,
+                    resetTo: (defaults?[i] ?? resetTo) * scale,
                     decimals: decimals,
                     onChanged: (v) => commit(i, v),
                     onStage: live == null
@@ -891,7 +894,6 @@ double textAnimatorValueMax(TextAnimatorValue v) => switch (v) {
       _ => 100000,
     };
 
-/// How many decimals one of an animator's numbers shows.
 int textAnimatorValueDecimals(TextAnimatorValue v) => switch (v) {
       TextAnimatorValue.staggerDelay ||
       TextAnimatorValue.staggerBounceAmplitude ||
@@ -989,9 +991,6 @@ BridgeTextAnimator freshTextAnimator(String name) => BridgeTextAnimator(
 
 bool animatorHasKeys(BridgeTextAnimator a) => firstKeySeconds([a]) != null;
 
-/// [animator] with one channel replaced — the generated struct is immutable and
-/// every field required, so there is one copy helper rather than eleven
-/// constructor calls spread through the rows.
 BridgeTextAnimator animatorWith(
   BridgeTextAnimator a, {
   String? name,
@@ -1062,10 +1061,6 @@ BridgeTextAnimator animatorWith(
     );
 
 /// Which of an animator's animatable numbers a row carries.
-///
-/// The three range numbers first, because they decide *which letters* the rest
-/// reach, then the five property groups in the order they read: where the
-/// letter is, how it is turned, how big, how faded, what colour.
 enum TextAnimatorValue {
   rangeStart,
   rangeEnd,
@@ -1305,12 +1300,6 @@ BridgeTextAnimator animatorWithoutProperty(
   ]);
 }
 
-const solidAnimatorValues = {
-  TextAnimatorValue.positionZ,
-  TextAnimatorValue.rotationX,
-  TextAnimatorValue.rotationY,
-};
-
 String textAnimatorValueLabel(TextAnimatorValue value,
         [BridgeTextAnimator? a]) =>
     switch (value) {
@@ -1410,7 +1399,6 @@ BridgeScalar selectorScalarOf(
       _ => const BridgeScalar.static_(0),
     };
 
-/// [s] with the number [value] names replaced.
 BridgeRangeSelector selectorWithScalar(
         BridgeRangeSelector s, TextAnimatorValue value, BridgeScalar to) =>
     switch (value) {
@@ -1622,7 +1610,6 @@ BridgeRangeSelector selectorWith(
       bounceDecay: bounceDecay ?? s.bounceDecay,
     );
 
-/// What a Stagger selector's order is called.
 String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
       BridgeStaggerOrder.forward => l10n.textAnimatorOrderForward,
       BridgeStaggerOrder.backward => l10n.textAnimatorOrderBackward,
@@ -1634,20 +1621,6 @@ String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
 /// How many font axes one Text layer's animators can move, as many as After
 /// Effects allows. The engine drops a ninth.
 const maxAnimatedFontAxes = 8;
-
-/// [a] with its selector made [kind]. A Proximity selector starts Smooth
-/// where it was Square, since a square edge switches each letter at once
-/// as the target passes it.
-BridgeTextAnimator animatorWithSelectorKind(
-    BridgeTextAnimator a, BridgeSelectorKind kind) {
-  final square = a.selector.shape == BridgeSelectorShape.square;
-  return animatorWith(a,
-      selector: selectorWith(a.selector,
-          kind: kind,
-          shape: kind == BridgeSelectorKind.proximity && square
-              ? BridgeSelectorShape.smooth
-              : null));
-}
 
 List<Widget> animatorAddMenuRows({
   required VoidCallback close,
@@ -1752,6 +1725,7 @@ List<Widget> animatorAddMenuRows({
 }
 
 List<Widget> animateMenuRows({
+  required BuildContext context,
   required VoidCallback close,
   required LayerReference layer,
   required bool solid,
@@ -1850,7 +1824,13 @@ List<Widget> animateMenuRows({
                     onPressed: () async {
                       dismiss();
                       final loaded = await loadAnimatorPreset(file, comp, frame);
-                      if (loaded.isNotEmpty) add(loaded);
+                      if (loaded.isNotEmpty) {
+                        add(loaded);
+                      } else if (context.mounted) {
+                        context.read<LumitState>().postNotice(
+                            l10n.keymapFileUnreadable,
+                            error: true);
+                      }
                     },
                     child: Text(name),
                   ),

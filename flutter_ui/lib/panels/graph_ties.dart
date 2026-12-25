@@ -431,11 +431,14 @@ void paintReroutePoint(Canvas canvas, Offset c, double grown, bool lit,
 
 /// Whether [ties] has [tie], by value: ties read again after each change
 /// are new lists, and the generated == compares the wires by identity.
-bool _hasTie(List<BridgeWireTie> ties, BridgeWireTie tie) => ties.any((t) =>
-    t.x == tie.x &&
-    t.y == tie.y &&
-    t.point == tie.point &&
-    listEquals(t.wires, tie.wires));
+bool _hasTie(List<BridgeWireTie> ties, BridgeWireTie tie) =>
+    ties.any((t) => _sameTie(t, tie));
+
+bool _sameTie(BridgeWireTie a, BridgeWireTie b) =>
+    a.x == b.x &&
+    a.y == b.y &&
+    a.point == b.point &&
+    listEquals(a.wires, b.wires);
 
 bool _samePoints(List<(Offset, Offset)>? a, List<(Offset, Offset)>? b) {
   if ((a?.length ?? 0) != (b?.length ?? 0)) return false;
@@ -464,7 +467,14 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
 
   int? _tieHover;
 
-  int? _tiePicked;
+  BridgeWireTie? _tiePicked;
+
+  int? get _pickedAt {
+    final picked = _tiePicked;
+    if (picked == null) return null;
+    final at = ties.indexWhere((t) => _sameTie(t, picked));
+    return at < 0 ? null : at;
+  }
 
   (int, Offset)? _growing;
 
@@ -538,7 +548,7 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
         stroke: _stroke,
         crossed: _crossed,
         landing: _landing,
-        lit: _tieDrag?.$1 ?? _tiePicked ?? _tieHover,
+        lit: _tieDrag?.$1 ?? _pickedAt ?? _tieHover,
         via: switch (_growing) {
           (final i, _) when i < ties.length => Offset(ties[i].x, ties[i].y),
           _ => null,
@@ -617,8 +627,8 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
   }
 
   bool tieDelete() {
-    final i = _tiePicked;
-    if (i == null || i >= ties.length) return false;
+    final i = _pickedAt;
+    if (i == null) return false;
     setState(() => _tiePicked = null);
     _write([...ties]..removeAt(i), tieWiresNow());
     return true;
@@ -656,19 +666,21 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
   /// The press let go. False for a right-click that met no tie, which the
   /// canvas then treats as its own. A stationary right-click on a tie opens
   /// its menu at [menuAt], in window coordinates.
-  bool tieUp(Offset at, bool moved, List<TieWire> wires, {Offset? menuAt}) {
+  bool tieUp(Offset at, bool moved, List<TieWire> wires,
+      {required Offset menuAt}) {
     if (_tieDrag case (final i, final where)?) {
+      final was = i < ties.length ? ties[i] : null;
+      final landed = was == null || !moved
+          ? was
+          : BridgeWireTie(
+              x: where.dx, y: where.dy, wires: was.wires, point: was.point);
       setState(() {
+        if (!moved || i == _pickedAt) _tiePicked = landed;
         _tieDrag = null;
-        if (!moved) _tiePicked = i;
       });
-      if (moved && i < ties.length) {
+      if (moved && landed != null) {
         _write([
-          for (final (j, tie) in ties.indexed)
-            j == i
-                ? BridgeWireTie(
-                x: where.dx, y: where.dy, wires: tie.wires, point: tie.point)
-                : tie,
+          for (final (j, tie) in ties.indexed) j == i ? landed : tie,
         ], wires, morph: false);
       }
       return true;
@@ -684,11 +696,7 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
     if (!moved) {
       final hit = layout.barAt(at, tieZoom);
       if (hit == null) return false;
-      if (menuAt == null) {
-        _write([...ties]..removeAt(hit), wires);
-        return true;
-      }
-      setState(() => _tiePicked = hit);
+      setState(() => _tiePicked = ties[hit]);
       showGraphTieMenu(context, menuAt, onDelete: () {
         if (!mounted || hit >= ties.length) return;
         setState(() => _tiePicked = null);

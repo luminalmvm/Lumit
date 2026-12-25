@@ -135,7 +135,7 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
     // Nowhere to put them: the disk tier is off (no project folder yet, or no
     // home directory). Nothing to do until that changes, which `sync_disk`
     // reports by clearing the flag.
-    if state.seen_disk_location.1.is_none() {
+    if state.disk_sent.location.1.is_none() {
         state.backup_exhausted = true;
         return;
     }

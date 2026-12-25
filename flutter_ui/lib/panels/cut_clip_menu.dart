@@ -319,10 +319,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip opened by a double-click: one playing a composition fronts it;
-  /// one playing footage loads the footage into the source view, stood on
-  /// the frame under the playhead when that is inside the clip and on its
-  /// first frame otherwise, with the In and Out marks on the clip's own span.
   void _openClip(LumitUiState ui, CompositionReference comp, CutTrack track,
       BridgeClip clip) {
     // A multicam clip shows its angles rather than opening its comp.
@@ -478,10 +474,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip's button pressed: its effects in Effect controls, and for
-  /// Pan/Crop a Crop and a Transform on the clip first where it has none.
-  /// The Crop takes edges off the picture, and the Transform's position,
-  /// scale and rotation pan, zoom and turn what is left.
   void _badge(LumitUiState ui, CutTrack track, BridgeClip clip, CutBadge kind) {
     // Pan/Crop opens its own window: the clip's frame with the area shown
     // boxed on it.
@@ -524,27 +516,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             MenuLabel(label, action: action, ticked: ticked, enabled: enabled),
       );
 
-  /// A row of the clip menu: [_row] with room for a tick on every row, as the
-  /// Audio timeline's clip menu has, so a ticked row keeps the one text edge.
-  Widget _cell(
-    void Function(void) close,
-    String key,
-    String label,
-    VoidCallback run, {
-    String? action,
-    bool enabled = true,
-    bool? ticked,
-  }) =>
-      _row(close, key, label, run,
-          action: action, enabled: enabled, ticked: ticked ?? false);
-
   Widget _flyout(
     void Function(void) close,
     String key,
     String label,
     List<Widget> rows, {
     double width = 210,
-    bool? ticked = false,
+    bool? ticked,
   }) =>
       SubmenuRow(
         key: ValueKey<String>(key),
@@ -671,7 +649,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     List<Widget> soundRows(void Function(void) close) => [
           ...soundClipRows(
             close: () => close(null),
-            tickColumn: true,
             keepPitch: !track.entry.info.pitchFollowsSpeed,
             onKeepPitch: track.sound
                 ? () {
@@ -713,10 +690,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 : null,
           ),
           if (canDetach && heard && clip.audible)
-            _cell(close, 'ctl-menu-detach-audio', l10n.cutDetachAudio,
+            _row(close, 'ctl-menu-detach-audio', l10n.cutDetachAudio,
                 () => _sound(comp, detach: true))
           else if (canDetach && (cutMates[id]?.isNotEmpty ?? false))
-            _cell(close, 'ctl-menu-attach-audio', l10n.cutAttachAudio,
+            _row(close, 'ctl-menu-attach-audio', l10n.cutAttachAudio,
                 () => _sound(comp, detach: false)),
           // A file with several audio streams: which of them this clip plays,
           // a linked clip to each on a track of its own, and back onto one.
@@ -758,9 +735,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                   _afterWrite();
                 },
               ),
-            _cell(close, 'ctl-menu-split-streams', l10n.menuSplitAudioStreams,
+            _row(close, 'ctl-menu-split-streams', l10n.menuSplitAudioStreams,
                 () => _streams(comp, split: true)),
-            _cell(close, 'ctl-menu-merge-streams', l10n.menuMergeAudioStreams,
+            _row(close, 'ctl-menu-merge-streams', l10n.menuMergeAudioStreams,
                 () => _streams(comp, split: false)),
           ],
         ];
@@ -774,11 +751,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
         return [
           // What an editor reaches for all day comes first: what can be done
           // to it along the time.
-          _cell(close, 'ctl-menu-split', l10n.cutMenuSplit,
+          _row(close, 'ctl-menu-split', l10n.cutMenuSplit,
               () => _addEdit(ui, comp, all: false),
               action: 'cut.add.edit', enabled: inside),
           if (joins)
-            _cell(
+            _row(
                 close,
                 'ctl-menu-join',
                 l10n.cutJoin,
@@ -786,28 +763,28 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     clips: one ? [seam.$1.id, seam.$2.id] : _selectedIds(),
                     linked: _linked)))),
           _flyout(close, 'ctl-menu-trim', l10n.cutTrimMenu, [
-            _cell(
+            _row(
                 close,
                 'ctl-menu-trim-start',
                 l10n.cutTrimStart,
                 () => _trimToPlayhead(ui, comp, start: true, ripple: false),
                 action: 'cut.trim.start',
                 enabled: inside),
-            _cell(
+            _row(
                 close,
                 'ctl-menu-trim-end',
                 l10n.cutTrimEnd,
                 () => _trimToPlayhead(ui, comp, start: false, ripple: false),
                 action: 'cut.trim.end',
                 enabled: inside),
-            _cell(
+            _row(
                 close,
                 'ctl-menu-ripple-trim-start',
                 l10n.cutRippleTrimStart,
                 () => _trimToPlayhead(ui, comp, start: true, ripple: true),
                 action: 'cut.trim.start.ripple',
                 enabled: inside),
-            _cell(
+            _row(
                 close,
                 'ctl-menu-ripple-trim-end',
                 l10n.cutRippleTrimEnd,
@@ -820,7 +797,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               // A sound track only crossfades. A picture track has every kind,
               // and the way back to a plain cut once there is an overlap.
               if (across && track.kind != CutTrackKind.picture)
-                _cell(
+                _row(
                     close,
                     'ctl-menu-dissolve',
                     dissolved ? l10n.cutRemoveDissolve : l10n.cutAddDissolve,
@@ -831,17 +808,16 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 ..._kindRows(close, 'ctl-menu-kind', comp, track, clip, endEdge,
                     second),
                 if (dissolved)
-                  _cell(
+                  _row(
                       close,
                       'ctl-menu-transition-remove',
                       l10n.cutRemoveTransition,
                       () => _transition(ui, comp, clip,
-                          endEdge: endEdge, frames: 0),
-                      ticked: false),
+                          endEdge: endEdge, frames: 0)),
                 if (fadesIn || fadesOut) const MenuDivider(),
               ],
               if (fadesIn)
-                _cell(
+                _row(
                     close,
                     'ctl-menu-fade-in',
                     clip.fadeIn.seconds > 0
@@ -849,10 +825,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                         : l10n.cutFadeIn,
                     () => _transitionPicked(ui, comp,
                         endEdge: false,
-                        frames: clip.fadeIn.seconds > 0 ? 0 : second),
-                    ticked: false),
+                        frames: clip.fadeIn.seconds > 0 ? 0 : second)),
               if (fadesOut)
-                _cell(
+                _row(
                     close,
                     'ctl-menu-fade-out',
                     clip.fadeOut.seconds > 0
@@ -860,10 +835,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                         : l10n.cutFadeOut,
                     () => _transitionPicked(ui, comp,
                         endEdge: true,
-                        frames: clip.fadeOut.seconds > 0 ? 0 : second),
-                    ticked: false),
+                        frames: clip.fadeOut.seconds > 0 ? 0 : second)),
             ]),
-          _cell(close, 'ctl-menu-freeze', l10n.cutFreezeFrame, () {
+          _row(close, 'ctl-menu-freeze', l10n.cutFreezeFrame, () {
             askToFreezeClips(
                 context, [(layer: track.entry.layer, clip: clip)], global);
           }, enabled: playhead >= start && playhead < end),
@@ -872,27 +846,24 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               // The line on this clip alone, with the switch off. A retimed
               // clip always shows it.
               if (cutSpeedShown case final shown?)
-                _cell(close, 'ctl-menu-speed-line', l10n.cutSpeedLineHere, () {
+                _row(close, 'ctl-menu-speed-line', l10n.cutSpeedLineHere, () {
                   setState(() {
                     if (!shown.remove(id)) shown.add(id);
                   });
                 },
                     enabled: !_speedLines && !clip.retimed,
                     ticked: _speedLines || clip.retimed || shown.contains(id)),
-              _cell(close, 'ctl-menu-speed-set', l10n.menuClipSpeed,
-                  _askSpeed,
-                  ticked: false),
-              _cell(close, 'ctl-menu-speed-reset', l10n.clipResetSpeed,
+              _row(close, 'ctl-menu-speed-set', l10n.menuClipSpeed,
+                  _askSpeed),
+              _row(close, 'ctl-menu-speed-reset', l10n.clipResetSpeed,
                   () => _setSpeed(100),
-                  enabled: _pickedPicture().any((p) => p.$2.retimed),
-                  ticked: false),
+                  enabled: _pickedPicture().any((p) => p.$2.retimed)),
               const MenuDivider(),
-              _cell(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
-                  () => speedLineClipboard = keysOf(clip.retime),
-                  ticked: false),
-              _cell(close, 'ctl-menu-speed-paste', l10n.cutPasteSpeed,
+              _row(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
+                  () => speedLineClipboard = keysOf(clip.retime)),
+              _row(close, 'ctl-menu-speed-paste', l10n.cutPasteSpeed,
                   () => _pasteSpeed(ui),
-                  enabled: speedLineClipboard != null, ticked: false),
+                  enabled: speedLineClipboard != null),
             ]),
           if (track.sound) ...[
             ...sound,
@@ -901,7 +872,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               closeParent: () => close(null),
               submenu: (dismiss) =>
                   audioEffectFlyout(dismiss, _addClipAudioEffect),
-              child: MenuLabel(l10n.audioAddEffect, ticked: false),
+              child: MenuLabel(l10n.audioAddEffect),
             ),
           ] else if (sound.length == 1)
             sound.single
@@ -922,44 +893,38 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = -1; i < blendModeNames().length; i++)
-                          MenuRow.option(
-                            key: ValueKey<String>('ctl-menu-blend-$i'),
-                            onPressed: () {
-                              close(null);
-                              _setBlend(i < 0 ? null : i);
-                            },
-                            child: MenuLabel(
+                          commandRow(
                               i < 0
                                   ? l10n.clipBlendFromLayer
                                   : engineLabel(blendModeNames()[i]),
-                              ticked: clip.blend == (i < 0 ? null : i),
-                            ),
-                          ),
+                              () => _setBlend(i < 0 ? null : i),
+                              () => close(null),
+                              id: 'ctl-menu-blend-$i',
+                              ticked: clip.blend == (i < 0 ? null : i)),
                       ],
                     ),
                   ),
                 ),
               ),
-              child: MenuLabel(l10n.tipBlendMode, ticked: false),
+              child: MenuLabel(l10n.tipBlendMode),
             ),
           // The clip's takes, the one showing ticked: picked to show it, or
           // deleted. Takes come from footage dropped on the clip with Alt.
           if (clip.takes.length > 1)
             _flyout(close, 'ctl-menu-takes', l10n.cutTakeMenu, [
               for (var n = 0; n < clip.takes.length; n++)
-                _cell(close, 'ctl-menu-take-$n', clip.takes[n], () {
+                _row(close, 'ctl-menu-take-$n', clip.takes[n], () {
                   if (n == 0) return;
                   _afterCut(
                       _cut(() => comp.cutSetTake(clip: clip.id, take: n)));
                 }, ticked: n == 0),
               const MenuDivider(),
-              _cell(
+              _row(
                   close,
                   'ctl-menu-take-delete',
                   l10n.cutDeleteTake,
                   () => _afterCut(
-                      _cut(() => comp.cutDeleteTake(clip: clip.id, take: 0))),
-                  ticked: false),
+                      _cut(() => comp.cutDeleteTake(clip: clip.id, take: 0)))),
             ], width: 240),
           if (clip.angle != null) ...[
             const MenuDivider(),
@@ -972,22 +937,22 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           if (ui.currentViewerPane != null &&
               !clip.sourceIsComp &&
               !clip.sourceIsSolid)
-            _cell(close, 'ctl-menu-open-source', l10n.cutOpenInSource,
+            _row(close, 'ctl-menu-open-source', l10n.cutOpenInSource,
                 () => _openClip(ui, comp, track, clip),
                 enabled: one),
-          _cell(close, 'ctl-menu-effects', l10n.effectControls,
+          _row(close, 'ctl-menu-effects', l10n.effectControls,
               () => _badge(ui, track, clip, CutBadge.fx),
               enabled: one),
           if (picture)
-            _cell(close, 'ctl-menu-pan-crop', l10n.cutPanCropMenu,
+            _row(close, 'ctl-menu-pan-crop', l10n.cutPanCropMenu,
                 () => _badge(ui, track, clip, CutBadge.panCrop),
                 enabled: one),
           if (!one)
-            _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
+            _row(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))
           // A multicam clip's comp is opened from its own rows.
           else if (!clip.sourceIsSolid && clip.angle == null)
-            _cell(
+            _row(
                 close,
                 'ctl-menu-open-comp',
                 clip.sourceIsComp
@@ -995,19 +960,19 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     : l10n.cutNewCompositionFromClip,
                 () => _openAsComposition(ui, comp, clip)),
           const MenuDivider(),
-          _cell(close, 'ctl-menu-cut', l10n.menuCut,
+          _row(close, 'ctl-menu-cut', l10n.menuCut,
               () => _copyFromMenu(ui, comp, cut: true),
               action: 'edit.cut'),
-          _cell(close, 'ctl-menu-copy', l10n.menuCopy,
+          _row(close, 'ctl-menu-copy', l10n.menuCopy,
               () => _copyFromMenu(ui, comp, cut: false),
               action: 'edit.copy'),
-          _cell(close, 'ctl-menu-paste', l10n.menuPaste,
+          _row(close, 'ctl-menu-paste', l10n.menuPaste,
               () => _pasteAtPlayhead(ui, comp),
               action: 'edit.paste', enabled: _clipsHeld),
-          _cell(close, 'ctl-menu-duplicate', l10n.menuDuplicate,
+          _row(close, 'ctl-menu-duplicate', l10n.menuDuplicate,
               () => _duplicatePicked(comp),
               action: 'cut.duplicate'),
-          _cell(
+          _row(
               close,
               'ctl-menu-paste-attributes',
               l10n.cutPasteAttributes,
@@ -1018,15 +983,15 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           const MenuDivider(),
           if (extra != null) ...[...extra(close), const MenuDivider()],
           if (cutPicksMany)
-            _cell(close, 'ctl-menu-group', l10n.cutGroup,
+            _row(close, 'ctl-menu-group', l10n.cutGroup,
                 () => _group(join: true),
                 action: 'cut.group', enabled: cutPicked.length > 1),
           if (clip.group != null)
-            _cell(close, 'ctl-menu-ungroup', l10n.cutUngroup,
+            _row(close, 'ctl-menu-ungroup', l10n.cutUngroup,
                 () => _group(join: false),
                 action: 'cut.ungroup'),
           if (cutPicksMany) ...[
-            _cell(close, 'ctl-menu-select-to-end', l10n.cutSelectToEnd, () {
+            _row(close, 'ctl-menu-select-to-end', l10n.cutSelectToEnd, () {
               cutPicked = {
                 for (final row in _candidateTracks())
                   for (final c in row.clips)
@@ -1034,7 +999,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                       ..._withMates(c.id.toString()),
               };
             }),
-            _cell(close, 'ctl-menu-select-track', l10n.cutSelectTrack,
+            _row(close, 'ctl-menu-select-track', l10n.cutSelectTrack,
                 () => _selectTrack(track)),
           ],
           const MenuDivider(),
@@ -1049,10 +1014,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 _setClipLabel(label);
               },
             ),
-            child: MenuLabel(l10n.clipColour, ticked: false),
+            child: MenuLabel(l10n.clipColour),
           ),
           if (clip.effects.isNotEmpty)
-            _cell(
+            _row(
                 close,
                 'ctl-menu-bypass-fx',
                 clip.fx ? l10n.cutBypassEffects : l10n.cutUseEffects, () {
@@ -1064,10 +1029,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               _afterWrite();
             }),
           const MenuDivider(),
-          _cell(close, 'ctl-menu-delete', l10n.clipDelete,
+          _row(close, 'ctl-menu-delete', l10n.clipDelete,
               () => _deleteSelected(ripple: false),
               action: 'edit.delete.selection'),
-          _cell(close, 'ctl-menu-ripple-delete', l10n.cutRippleDelete,
+          _row(close, 'ctl-menu-ripple-delete', l10n.cutRippleDelete,
               () => _deleteSelected(ripple: true),
               action: 'cut.delete.ripple'),
         ];

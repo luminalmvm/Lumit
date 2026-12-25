@@ -1,11 +1,61 @@
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateKeys;
 import 'package:lumit_flutter/panels/key_block.dart';
 import 'package:lumit_flutter/panels/key_warp.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/panels/timeline_key_block_frb.dart';
+import 'package:lumit_flutter/panels/timeline_lane_area_frb.dart';
+import 'package:lumit_flutter/panels/timeline_snap.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
+class _Entry extends Fake implements BridgeLayerEntry {}
+
 void main() {
+  testWidgets('a block of keys moved near the playhead catches on it',
+      (tester) async {
+    final stretch = ValueNotifier<KeyStretch?>(null);
+    addTearDown(stretch.dispose);
+    KeyStretch? moved;
+    SelectedKey key(int index, double frame) => SelectedKey(
+          entry: _Entry(),
+          row: const FoldGroupRow(
+              path: 'p', label: 'p', open: false, depth: 1),
+          rowId: 'row',
+          index: index,
+          frame: frame,
+          top: 0,
+          height: 22,
+        );
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 400,
+          height: 40,
+          child: KeyBlockMoveGrab(
+            places: [key(0, 10), key(1, 40)],
+            axis: const TimelineAxis(frames: 100, width: 400, inset: 0),
+            stretch: stretch,
+            magnet: true,
+            snapTargets: const [
+              SnapTarget(10, SnapKind.keyframe),
+              SnapTarget(60, SnapKind.playhead),
+            ],
+            onMove: (by) => moved = by,
+          ),
+        ),
+      ),
+    ));
+    await tester.dragFrom(const Offset(100, 11), const Offset(72, 0),
+        touchSlopX: 0);
+    expect(moved?.frameOf(40, whole: true), 60);
+  });
+
   test('a warped block draws the warped curve between its keys', () {
     BridgeKeyframe key(double frame, double value, KeyWarp? by) {
       BridgeSideInterp side(double speed) {
@@ -74,8 +124,8 @@ void main() {
 
     test('a zero-span block scales by one rather than by infinity', () {
       const s = KeyStretch(keys: {}, anchor: 40, from: 40, to: 90);
-      expect(s.scale, 1);
       expect(s.frameOf(40, whole: false), 40);
+      expect(s.frameOf(55, whole: false), 55);
     });
   });
 
@@ -89,12 +139,6 @@ void main() {
       expect(clampStretch(anchor: 0, from: 100, to: 0), minBlockSpan);
       expect(clampStretch(anchor: 0, from: 100, to: -40), minBlockSpan,
           reason: 'never through the anchor');
-    });
-  });
-
-  group('reversedFrames', () {
-    test('answers in the order it was asked', () {
-      expect(reversedFrames([40, 10, 20]), [10, 40, 30]);
     });
   });
 

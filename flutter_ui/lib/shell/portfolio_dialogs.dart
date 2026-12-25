@@ -15,6 +15,7 @@ import '../state/keymap.dart' show chordLabel, wheelDelta;
 import '../state/portfolio.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
+import 'portfolio_in_place.dart' show portfolioFit;
 import 'portfolio_popups.dart' show portfolioLabel, portfolioWell;
 
 Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
@@ -25,41 +26,29 @@ Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
       context: context,
       position: at,
       rows: (close) => [
-        MenuRow(
-          key: const ValueKey('portfolio-picture-choose'),
-          onPressed: () {
-            close(null);
-            unawaited(() async {
-              final file = await whilePicking(() => openFile(acceptedTypeGroups: [
+        commandRow(l10n.portfolioPictureChoose, () async {
+          final file = await whilePicking(() => openFile(acceptedTypeGroups: [
                 XTypeGroup(
                     label: l10n.portfolioPicture,
                     extensions: const ['png', 'jpg', 'jpeg', 'webp'])
               ]));
-              if (file == null || !context.mounted) return;
-              final ui.Image image;
-              try {
-                final codec = await ui.instantiateImageCodec(
-                    await File(file.path).readAsBytes());
-                image = (await codec.getNextFrame()).image;
-              } catch (_) {
-                return refused();
-              }
-              if (!context.mounted) return image.dispose();
-              final png = await cropPortfolioPicture(context, image);
-              if (png != null) picked(png);
-            }());
-          },
-          child: MenuLabel(l10n.portfolioPictureChoose),
-        ),
+          if (file == null || !context.mounted) return;
+          final ui.Image image;
+          try {
+            final codec = await ui.instantiateImageCodec(
+                await File(file.path).readAsBytes());
+            image = (await codec.getNextFrame()).image;
+          } catch (_) {
+            return refused();
+          }
+          if (!context.mounted) return image.dispose();
+          final png = await cropPortfolioPicture(context, image);
+          if (png != null) picked(png);
+        }, () => close(null), id: 'portfolio-picture-choose'),
         if (has)
-          MenuRow(
-            key: const ValueKey('portfolio-picture-remove'),
-            onPressed: () {
-              close(null);
-              picked(null);
-            },
-            child: MenuLabel(l10n.portfolioPictureRemove),
-          ),
+          commandRow(l10n.portfolioPictureRemove, () => picked(null),
+              () => close(null),
+              id: 'portfolio-picture-remove'),
       ],
     );
 
@@ -122,26 +111,17 @@ Future<void> showPortfolioShelfMenu(BuildContext context, Offset where,
     required VoidCallback? toggle,
     required VoidCallback previews,
     required VoidCallback copy}) {
-  MenuRow row(String id, Widget label, VoidCallback? run,
-          void Function(void) close) =>
-      MenuRow(
-        key: ValueKey<String>('portfolio-shelf-menu-$id'),
-        enabled: run != null,
-        onPressed: () {
-          close(null);
-          run?.call();
-        },
-        child: label,
-      );
   return showMenuAt<void>(
     context: context,
     position: where,
     width: 220,
     rows: (close) => [
-      row('show', MenuLabel(l10n.portfolioShowOn, ticked: on), toggle, close),
-      row('previews', MenuLabel(l10n.portfolioOpenInPreviews), previews,
-          close),
-      row('copy', MenuLabel(l10n.reviewCopyLink), copy, close),
+      commandRow(l10n.portfolioShowOn, toggle, () => close(null),
+          id: 'portfolio-shelf-menu-show', ticked: on),
+      commandRow(l10n.portfolioOpenInPreviews, previews, () => close(null),
+          id: 'portfolio-shelf-menu-previews'),
+      commandRow(l10n.reviewCopyLink, copy, () => close(null),
+          id: 'portfolio-shelf-menu-copy'),
     ],
   );
 }
@@ -156,14 +136,7 @@ Future<void> askPortfolioAppeal(BuildContext context, PortfolioRemoval removal,
     {required Future<String?> Function(PortfolioAppeal) send}) async {
   TextEditingController capped(int most, {bool newlines = false}) {
     final c = TextEditingController();
-    c.addListener(() {
-      final fixed = portfolioText(c.text, most, newlines: newlines);
-      if (fixed != c.text) {
-        c.value = TextEditingValue(
-            text: fixed,
-            selection: TextSelection.collapsed(offset: fixed.length));
-      }
-    });
+    c.addListener(() => portfolioFit(c, most, newlines: newlines));
     return c;
   }
 

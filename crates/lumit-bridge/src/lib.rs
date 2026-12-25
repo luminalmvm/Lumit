@@ -85,6 +85,7 @@ mod audio;
 mod autosave;
 mod awake;
 mod beats;
+mod brought_back;
 mod captioning;
 mod cdl;
 mod claim;
@@ -102,12 +103,14 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod gathered;
 #[cfg(windows)]
 mod heap;
 mod lanes;
 #[cfg(feature = "media")]
 mod layered;
 mod light_settings;
+mod listing;
 mod live;
 mod mask_shape;
 mod media;
@@ -122,11 +125,13 @@ mod plugin_answers;
 #[cfg(not(target_arch = "wasm32"))]
 mod plugin_questions;
 mod presence;
+mod preset_facts;
 mod preview_size;
 mod probe;
 mod profiling;
 mod proxy;
 mod realtime;
+mod relink;
 mod remote;
 mod render;
 mod saving;

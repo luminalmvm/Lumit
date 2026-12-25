@@ -99,6 +99,7 @@ pub(super) fn graph_comp_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }
@@ -218,7 +219,6 @@ pub(super) fn fill(
 }
 
 pub(super) struct Applied<'a> {
-    pub(super) held: bool,
     pub(super) drivers: Option<&'a lumit_core::fx::drivers::ResolvedDrivers>,
     pub(super) owner: Option<&'a Layer>,
     pub(super) asks: Option<Uuid>,
@@ -253,11 +253,9 @@ impl Applied<'_> {
         if timed {
             graph_boxes::comp_boxes(doc, inner_comp, &mut Vec::new(), &mut boxes);
         }
-        let base = if self.held { lower.t } else { lower.frame_t };
-        let root = At::new(lower.t, base).sampled(lower.sampled);
+        let root = At::new(lower.t, lower.frame_t).sampled(lower.sampled);
         let lower = GraphLower {
             at: root,
-            frame_t: base,
             boxes: &boxes,
             clock: match self.owner {
                 Some(layer) => Clock::on(self.comp, layer),

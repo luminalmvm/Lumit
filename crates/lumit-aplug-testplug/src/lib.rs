@@ -129,7 +129,7 @@ impl Kind {
     #[must_use]
     pub(crate) fn params(self) -> &'static [ParamDecl] {
         match self {
-            Kind::Gain => &[ParamDecl {
+            Kind::Gain | Kind::Latency => &[ParamDecl {
                 id: PARAM_GAIN,
                 name: b"Gain\0",
                 min: 0.0,
@@ -422,8 +422,7 @@ struct Plug {
     /// What the host holds. Its `plugin_data` points back at this struct.
     vtable: clap_plugin,
     kind: Kind,
-    /// The host, kept so a plugin *could* call back. None of the eight does.
-    #[allow(dead_code)]
+    /// The host, kept so a plugin can call back. Only the latency one does.
     host: *const clap_host,
     gain: f64,
     state: Vec<u8>,
@@ -633,6 +632,14 @@ impl Plug {
 
     fn apply(&mut self, id: clap_id, value: f64) {
         if id == PARAM_GAIN {
+            if self.kind == Kind::Latency && value != self.gain {
+                // SAFETY: the host outlives every plugin it was given to.
+                let restart = unsafe { self.host.as_ref() }.and_then(|h| h.request_restart);
+                if let Some(restart) = restart {
+                    // SAFETY: the host's own function, called with the host.
+                    unsafe { restart(self.host) };
+                }
+            }
             self.gain = value;
         }
     }
@@ -941,7 +948,7 @@ unsafe extern "C" fn latency_get(plugin: *const clap_plugin) -> u32 {
     std::env::var(LATENCY_ENV)
         .ok()
         .and_then(|text| text.parse::<u32>().ok())
-        .unwrap_or(LATENCY_DEFAULT)
+        .unwrap_or(LATENCY_DEFAULT * this.gain as u32)
 }
 
 static RENDER: clap_plugin_render = clap_plugin_render {

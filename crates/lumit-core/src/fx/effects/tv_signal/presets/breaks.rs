@@ -1,4 +1,4 @@
-use super::super::rows::{BOXED_CROSSES, BOXES, CENTRE_LINE, CROSSES, EITHER_WAY};
+use super::super::rows::{BOXED_CROSSES, CENTRE_LINE, CROSSES, EITHER_WAY};
 use crate::fx::presets::EffectPreset;
 use crate::fx::presets::PresetValue::{Bool, Choice, Colour, Float, Keys, KeysHold, KeysLinear};
 
@@ -126,8 +126,6 @@ pub const CRUSHED_BITS: EffectPreset = EffectPreset {
         ),
         ("shift_width", Float(40.0)),
         ("shift_width_vary", Float(260.0)),
-        ("shift_height", Float(20.0)),
-        ("shift_height_vary", Float(30.0)),
         ("shift_blend", Choice(8)),
         (
             "shift_mix",
@@ -151,7 +149,6 @@ pub const CRUSHED_BITS: EffectPreset = EffectPreset {
         ),
         ("split_on", Bool(true)),
         ("red_across", Keys(&[(0.5, 0.0), (0.85, 32.0), (1.0, 0.0)])),
-        ("green_across", Float(0.0)),
         (
             "green_down",
             KeysLinear(&[(0.85, 0.0), (0.95, 90.0), (1.05, 0.0)]),
@@ -201,7 +198,6 @@ pub const ECHO_SPLIT: EffectPreset = EffectPreset {
             "sort_lower",
             KeysLinear(&[(0.0, 15.0), (0.15, 0.0), (0.45, 0.0), (0.7, 15.0)]),
         ),
-        ("sort_upper", Float(80.0)),
         (
             "sort_shortest",
             Keys(&[(0.0, 0.0), (0.35, 45.0), (0.7, 0.0)]),
@@ -321,7 +317,6 @@ pub const FROST_SCAN: EffectPreset = EffectPreset {
             KeysLinear(&[(0.0, 0.0), (0.1, 100.0), (0.7, 100.0), (0.8, 0.0)]),
         ),
         ("grain_on", Bool(true)),
-        ("grain_size", Float(3.0)),
         ("grain_colour", Colour([0.5, 0.8, 1.0, 1.0])),
         (
             "grain_strength",
@@ -461,7 +456,6 @@ pub const LOST_PACKET: EffectPreset = EffectPreset {
         ),
         ("shift_width", Float(900.0)),
         ("shift_width_vary", Float(500.0)),
-        ("shift_height", Float(20.0)),
         ("shift_height_vary", Float(40.0)),
         ("split_on", Bool(true)),
         (
@@ -483,7 +477,6 @@ pub const MELTDOWN: EffectPreset = EffectPreset {
     values: &[
         ("time_on", Bool(true)),
         ("time_rate", Float(24.0)),
-        ("shift_count", Float(40.0)),
         (
             "shift_across",
             Keys(&[
@@ -500,7 +493,6 @@ pub const MELTDOWN: EffectPreset = EffectPreset {
         ("shift_height", Float(60.0)),
         ("shift_height_vary", Float(240.0)),
         ("s1_on", Bool(true)),
-        ("s1_kind", Choice(BOXES)),
         ("s1_count", Float(8.0)),
         ("s1_size", Float(260.0)),
         ("s1_vary", Float(80.0)),
@@ -513,7 +505,6 @@ pub const MELTDOWN: EffectPreset = EffectPreset {
         ),
         ("s2_on", Bool(true)),
         ("s2_kind", Choice(CROSSES)),
-        ("s2_count", Float(12.0)),
         ("s2_size", Float(60.0)),
         (
             "s2_opacity",
@@ -621,7 +612,6 @@ pub const NIGHT_SHIFT: EffectPreset = EffectPreset {
         ("time_on", Bool(true)),
         ("time_rate", Float(24.0)),
         ("shift_count", KeysHold(&[(0.0, 6.0), (0.15, 28.0)])),
-        ("shift_across", Float(240.0)),
         (
             "shift_width",
             KeysHold(&[(0.0, 60.0), (0.1, 420.0), (0.15, 220.0), (0.2, 90.0)]),
@@ -635,7 +625,6 @@ pub const NIGHT_SHIFT: EffectPreset = EffectPreset {
             KeysHold(&[(0.0, 0.0), (0.05, 100.0), (0.25, 0.0)]),
         ),
         ("s1_on", Bool(true)),
-        ("s1_kind", Choice(BOXES)),
         ("s1_count", Float(8.0)),
         ("s1_size", Float(180.0)),
         ("s1_line", Float(180.0)),
@@ -774,7 +763,6 @@ pub const SCAN_BURN: EffectPreset = EffectPreset {
         ("shift_width", Float(900.0)),
         ("shift_width_vary", Float(400.0)),
         ("shift_height", Float(18.0)),
-        ("shift_height_vary", Float(30.0)),
         ("shift_blend", Choice(3)),
         (
             "shift_mix",

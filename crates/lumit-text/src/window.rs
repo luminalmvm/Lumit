@@ -36,9 +36,7 @@ pub fn rasterise(
         let laid = crate::layout(block, !xforms.is_empty());
         let line = laid.lines.first();
         [
-            line.and_then(|l| l.carets.first().copied())
-                .unwrap_or(laid.left)
-                + grow[0] as f32,
+            laid.left + grow[0] as f32,
             line.map_or(0.0, |l| l.baseline) + grow[1] as f32,
         ]
     });

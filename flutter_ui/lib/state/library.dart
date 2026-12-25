@@ -640,8 +640,6 @@ class LibraryState extends ChangeNotifier {
   LibraryStatus get status => syncing ? _status : LibraryStatus.off;
   int _waiting = 0;
   int get waiting => _waiting;
-  DateTime? _lastSynced;
-  DateTime? get lastSynced => _lastSynced;
   ({int bytes, int limit, int library})? _usage;
   ({int bytes, int limit, int library})? get usage => _usage;
   List<LibraryMachine> _machines = const [];
@@ -672,8 +670,6 @@ class LibraryState extends ChangeNotifier {
     notifyListeners();
     unawaited(syncNow());
   }
-
-  String? folderOf(LibraryKind k) => _dir(k);
 
   void _readFolders() {
     _folders.clear();
@@ -1063,8 +1059,14 @@ class LibraryState extends ChangeNotifier {
         _watches.add(Directory(dir)
             .watch(recursive: kind != LibraryKind.exports)
             .listen((event) {
-          if (_ignored(_base(event.path))) return;
-          if (kind == LibraryKind.exports && _base(event.path) != _base(folder)) {
+          final names = [
+            event.path,
+            if (event case FileSystemMoveEvent(:final destination?))
+              destination,
+          ].map(_base);
+          if (!names.any((n) => kind == LibraryKind.exports
+              ? n == _base(folder)
+              : !_ignored(n))) {
             return;
           }
           _settle?.cancel();
@@ -1211,7 +1213,6 @@ class LibraryState extends ChangeNotifier {
         _told = true;
       }
       _status = LibraryStatus.idle;
-      _lastSynced = DateTime.now();
     } on CloudError catch (e) {
       // Without Pro there is nothing to keep in step, which is not a
       // failure, and nothing here is lost.
@@ -1577,7 +1578,6 @@ class LibraryState extends ChangeNotifier {
     try {
       final item = '$stage${_sep}item';
       await _fetch(files, item);
-      if (files.isEmpty) Directory(item).createSync(recursive: true);
       // Both checked before either moves, so a stale plan moves nothing.
       for (final p in [if (here != null) here, path]) {
         if (_exists(_abs(k, p)) && !_unchanged(k, p)) throw const _Stale();
@@ -1840,9 +1840,6 @@ class LibraryState extends ChangeNotifier {
   }
 
   final List<_Undo> _undo = [], _redo = [];
-
-  bool get canUndo => _undo.isNotEmpty;
-  bool get canRedo => _redo.isNotEmpty;
 
   /// What Undo and Redo would do, as `<action>:<names>`, the action being
   /// one of delete, rename, restore, keepOnlyHere, removeHere, get, resolve.
@@ -2198,7 +2195,6 @@ class LibraryState extends ChangeNotifier {
     final stage = '${_work('incoming', e.kind)}${_sep}copy-${_seq++}';
     try {
       await _fetch(v.files, stage);
-      if (v.files.isEmpty) Directory(stage).createSync(recursive: true);
       _move(stage, _abs(e.kind, at));
       if (e.kind == LibraryKind.styles) {
         _fixStyleFile(_abs(e.kind, at), _stem(e.path));

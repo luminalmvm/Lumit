@@ -382,7 +382,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   Listenable? _cacheRevision;
   LumitUiState? _ui;
-  ToolsState? _boundTools;
   VoidCallback? _escapeRelease;
   bool _claimed = false;
   bool Function()? _heldDelete;
@@ -413,6 +412,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _vLane.addListener(_queueRefresh);
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
+    _ui!.tools.addListener(_onToolChanged);
     _ui!.cutLinked.addListener(_onToolChanged);
     _ui!.workspace.addListener(_onToolChanged);
     _ui!.selectedLayer.addListener(_onLayerPicked);
@@ -432,7 +432,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _escapeRelease?.call();
     _escape.dispose();
     _staged.cancel();
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _ui?.cutLinked.removeListener(_onToolChanged);
     _ui?.workspace.removeListener(_onToolChanged);
     _ui?.selectedLayer.removeListener(_onLayerPicked);
@@ -471,7 +471,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
-    _workPreview.dispose();
     for (final image in _thumbs.values) {
       image?.dispose();
     }
@@ -606,8 +605,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       Provider.of<LumitState>(context, listen: false).postNotice(
           on ? l10n.cutSwitchOn(name) : l10n.cutSwitchOff(name));
 
-  /// The fronted composition's row heights, which the session keeps.
-  /// How wide the heads stand this build.
   double _outlineWidth = cutTimelineOutlineWidth;
 
   /// Every track at its least height, as Vegas's Minimize All Tracks, or
@@ -717,12 +714,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         setState(() => _settling = null);
         _queueRefresh();
       });
-  }
-
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
   }
 
   /// The tool in hand. Razor rides the shell's own tool, so the toolbar and
@@ -1429,16 +1420,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _heightsHere?.removeWhere((id, _) => !rows.contains(id));
     // A clip's link and its group, and the links of the clips in its group,
     // so a grouped picture clip brings its sound along.
-    final direct = <String, Set<String>>{};
-    for (final set in byLink.values) {
-      for (final id in set) {
-        (direct[id] ??= {}).addAll(set);
-      }
-    }
-    _mates = {
-      for (final MapEntry(key: id, value: near) in direct.entries)
-        id: {for (final m in near) ...?direct[m]},
-    };
+    _mates = cutMatesOf(byLink.values);
     final kept = {
       for (final id in _selected)
         if (of.containsKey(id)) id
@@ -2208,7 +2190,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ? '${(value * 100).round()}${l10n.unitSymbolPercent}'
           : value <= volumeBandFloorDb
               ? l10n.volumeNegInf
-              : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
+              : '${fixedText(value, 1)} ${l10n.unitSymbolDb}',
     );
   }
 
@@ -2322,9 +2304,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
   }
 
-  /// The drag as it stands, published for the lanes: the frames, what it
-  /// snapped to, and the readout beside the pointer, which says how far a
-  /// clip has gone, or how long a fade in hand now is.
   /// A trim's edge frame is asked of the Viewer once a frame, the newest
   /// edge, as Vegas shows it while an edge is dragged.
   bool _edgeDue = false;
@@ -2357,6 +2336,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     });
   }
 
+  /// The drag as it stands, published for the lanes: the frames, what it
+  /// snapped to, and the readout beside the pointer, which says how far a
+  /// clip has gone, or how long a fade in hand now is.
   void _showDrag(_Press held) {
     final drag = _dragOf(held);
     final was = _drag.value;
@@ -3050,9 +3032,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _afterCut(result);
   }
 
-  /// The Cut ruler's own rows under its marker and work area: the work area
-  /// lifted or extracted, as `;` and `'` do, and every track split at the
-  /// playhead.
   List<Widget> _rulerRows(
       LumitUiState ui, CompositionReference comp, VoidCallback close) {
     final set = !(_workArea?.whole ?? true);
@@ -3261,7 +3240,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ? opacity.field0
         : comp == null
             ? 100.0
-            : sampledScalar(opacity, timeOfFrame(comp, frame));
+            : sampledScalar(opacity, timeOfFrame(onClock(comp, layer), frame),
+                on: layer);
     return showMenuAt<void>(
       context: context,
       position: global,
@@ -3270,15 +3250,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
-              action: 'layer.rename', ticked: false),
+              action: 'layer.rename'),
           if (isFootage)
             _row(close, 'ctl-head-to-sequence', l10n.menuConvertToSequenceLayer,
-                () => convert(layer.convertToSequenced),
-                ticked: false),
+                () => convert(layer.convertToSequenced)),
           if (isSequence)
             _row(close, 'ctl-head-to-footage', l10n.menuConvertToFootageLayer,
-                () => convert(layer.convertFromSequenced),
-                ticked: false),
+                () => convert(layer.convertFromSequenced)),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
@@ -3307,33 +3285,32 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   prop: BridgeTransformProp.opacity,
                   value: opacity is BridgeScalar_Expression
                       ? const BridgeScalar.static_(100)
-                      : scalarWithValueAt(opacity, 100, comp, frame));
+                      : scalarWithValueAt(
+                          opacity, 100, onClock(comp, layer), frame));
             } catch (_) {
               // A locked layer refuses, and quietly.
             }
             _afterWrite();
           },
               enabled:
-                  opacity is BridgeScalar_Expression || level != 100,
-              ticked: false),
+                  opacity is BridgeScalar_Expression || level != 100),
         const MenuDivider(),
         if (own) ...[
           _row(close, 'ctl-head-select', l10n.cutSelectTrack,
               () => _selectTrack(track),
-              enabled: track.clips.isNotEmpty, ticked: false),
+              enabled: track.clips.isNotEmpty),
           _row(close, 'ctl-head-up', l10n.moveUp, () => _moveTrack(at, at - 1),
-              enabled: _canLand(at, at - 1), ticked: false),
+              enabled: _canLand(at, at - 1)),
           _row(close, 'ctl-head-down', l10n.moveDown,
               () => _moveTrack(at, at + 1),
-              enabled: _canLand(at, at + 1), ticked: false),
+              enabled: _canLand(at, at + 1)),
         ],
         _row(close, 'ctl-head-minimise', l10n.cutMinimiseTracks,
             _minimiseTracks,
-            action: 'cut.tracks.minimise', ticked: false),
+            action: 'cut.tracks.minimise'),
         if (tall)
           _row(close, 'ctl-head-height', l10n.cutResetHeight,
-              () => _resetTrack(track),
-              ticked: false),
+              () => _resetTrack(track)),
         if (own) ...[
           const MenuDivider(),
           _row(close, 'ctl-head-duplicate', l10n.menuDuplicate, () {
@@ -3341,7 +3318,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               layer.duplicate();
             } catch (_) {}
             _afterCut(BridgeCutResult.done);
-          }, ticked: false),
+          }),
           SubmenuRow(
             key: const ValueKey('ctl-head-label'),
             closeParent: () => close(null),
@@ -3358,7 +3335,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 _afterWrite();
               }),
             ),
-            child: MenuLabel(l10n.tipLabelColour, ticked: false),
+            child: MenuLabel(l10n.tipLabelColour),
           ),
           const MenuDivider(),
           _row(close, 'ctl-head-delete', l10n.delete, () {
@@ -3366,7 +3343,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               layer.delete();
             } catch (_) {}
             _afterCut(BridgeCutResult.done);
-          }, action: 'edit.delete.selection', ticked: false),
+          }, action: 'edit.delete.selection'),
         ],
       ],
     );
@@ -3522,12 +3499,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         const MenuDivider(),
         if (kinds && incoming?.transition != null)
           _row((_) => close(null), 'ctl-fade-rows', l10n.effectControls,
-              () => _showOverlap(track, incoming),
-              ticked: false),
+              () => _showOverlap(track, incoming)),
         MenuRow(
           key: const ValueKey('ctl-fade-length'),
           onPressed: () => close('length'),
-          child: MenuLabel(l10n.cutFadeLengthMenu, ticked: false),
+          child: MenuLabel(l10n.cutFadeLengthMenu),
         ),
         MenuRow(
           key: const ValueKey('ctl-fade-remove'),
@@ -3539,8 +3515,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   ? l10n.cutRemoveDissolve
                   : into
                       ? l10n.cutRemoveFadeIn
-                      : l10n.cutRemoveFadeOut,
-              ticked: false),
+                      : l10n.cutRemoveFadeOut),
         ),
       ],
     );
@@ -3599,10 +3574,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     return box is RenderBox ? box.globalToLocal(global) : null;
   }
 
-  /// Where [data] held at [global] would land: on the track under the
-  /// pointer when it can go there and on a new one below the rest when it
-  /// cannot, at the frame under the pointer, its start or its end caught by
-  /// what a clip move catches. Null for anything else.
   int _itemFrames(LumitUiState ui, ItemReference item) {
     final still = (5 * ui.model.fps).round();
     return switch (item) {
@@ -3614,6 +3585,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     };
   }
 
+  /// Where [data] held at [global] would land: on the track under the
+  /// pointer when it can go there and on a new one below the rest when it
+  /// cannot, at the frame under the pointer, its start or its end caught by
+  /// what a clip move catches. Null for anything else.
   CutLanding? _landingOf(Object? data, Offset global) {
     final ui = _ui;
     final at = _pointOnLanes(global);
@@ -3713,7 +3688,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
-  /// Files from outside Lumit can be let go anywhere on the lanes too.
   /// Files from outside Lumit have no length until they are read, so they
   /// are shown as the point they will land at rather than as a clip.
   Widget _filesTarget(CompositionReference comp, Widget child) => DropTarget(
@@ -3994,7 +3968,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _motion = scope.motion;
     final frames = ui.model.durationFrames;
     final fps = ui.model.fps;
-    _bindTools(ui);
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _setNameStyle(t.small.copyWith(fontSize: 10, color: t.textSecondary));
@@ -4025,6 +3998,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       compMarkers: markersOf(comp),
       keyRows: const [],
       playheadFrame: ui.playheadFrame.value,
+      playhead: ui.playheadFrame,
       work: work,
       fps: fps,
       grid: beatGridOf(comp),
@@ -4463,7 +4437,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) => _insertMenu(ui, d.globalPosition),
           child: Container(
-            height: t.density.navigatorBand + t.density.ruler,
+            height: DensityTokens.navigatorBand + t.density.ruler,
             color: t.surface1,
           ),
         ),
@@ -5062,7 +5036,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 comp: comp,
                 axis: axis,
                 fps: fps,
-                height: t.density.ruler,
                 work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),

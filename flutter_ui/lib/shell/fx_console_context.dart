@@ -1,14 +1,5 @@
 // The Ctrl+Space console's snapshot: what the camera button writes, and where
 // it lands.
-//
-// The radial ring the console once raised — and everything this file built
-// for it — went with the owner's ruling: the console is the search popover
-// now, and every slice the ring offered lives on in the menus, the palette
-// and the panels it was drawn from.
-//
-// This file is kept apart from `fx_console_frb.dart` so the console widget
-// stays a thing that draws what it is given: the widget knows nothing about
-// the document, and this is where the document knowledge lives.
 
 import 'dart:io' show File;
 import 'dart:typed_data';
@@ -32,20 +23,18 @@ import 'package:lumit_flutter/state/platform.dart'
 /// Nothing is reported here beyond what the status line already says: the
 /// strip polls the exporter and shows the finished path itself, which is the
 /// same feedback any other export gives.
-void saveSnapshotFrb(LumitState app, LumitUiState ui) {
+Future<void> saveSnapshotFrb(LumitState app, LumitUiState ui) async {
   final comp = ui.selectedComp;
   if (comp == null) return;
+  final frame = ui.playheadFrame.value;
+  if (app.relinking && !await app.settleRelinks()) return;
   final path = snapshotPathFor(
     compName: comp.getSettings().name,
-    frame: ui.playheadFrame.value,
+    frame: frame,
     projectPath: app.project?.path(),
   );
   try {
     comp.startExport(
-      // Every field of the spec, because a snapshot is an export like any
-      // other and the seam carries the whole of one: the composition's own
-      // frame and rate, one frame of range, no sound, and every picture and
-      // render setting at what an ordinary export takes.
       spec: BridgeExportSpec(
         preset: '',
         codec: 'png',
@@ -56,8 +45,8 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
         bitrateAuto: false,
         constantBitrate: false,
         fps: 0,
-        rangeStartFrame: ui.playheadFrame.value,
-        rangeEndFrame: ui.playheadFrame.value + 1,
+        rangeStartFrame: frame,
+        rangeEndFrame: frame + 1,
         includeAudio: false,
         audioBitRate: 0,
         depth: 8,
@@ -72,7 +61,6 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
         region: Float64List(0),
         metadata: const [],
         qualityDivisor: 1,
-        diskCacheReadOnly: false,
         effects: true,
         honourSolo: true,
         makeANoise: false,

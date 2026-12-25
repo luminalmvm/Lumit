@@ -1883,10 +1883,7 @@ impl CompositionReference {
             comp.id = copies[id];
             // A duplicate of a graphics template is a template of its own,
             // no longer the library's.
-            if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
-                (template.library, template.version, template.saved) = (None, 0, None);
-                comp.set_template(Some(&template));
-            }
+            super::project_item::leave_the_library(&mut comp);
             let base = format!("{} copy", comp.name);
             comp.name = (1..)
                 .map(|n| {
@@ -3673,6 +3670,27 @@ impl CompositionReference {
         self.commit_travels(moves)
     }
 
+    #[frb(sync)]
+    pub fn set_layer_spans(
+        &self,
+        layer_ids: Vec<Uuid>,
+        spans: Vec<crate::api::layer::BridgeSpan>,
+    ) -> Result<(), BridgeError> {
+        use crate::api::layer::comp_time;
+        use lumit_core::time::CompTime;
+        let mut ops = Vec::with_capacity(layer_ids.len());
+        for (layer, span) in layer_ids.into_iter().zip(spans) {
+            ops.push(lumit_core::ops::Op::SetLayerSpan {
+                comp: self.id,
+                layer,
+                in_point: CompTime(comp_time(span.in_point)?),
+                out_point: CompTime(comp_time(span.out_point)?),
+                start_offset: CompTime(comp_time(span.start_offset)?),
+            });
+        }
+        self.commit_spans(ops)
+    }
+
     /// Move each layer's in point, out point and start offset by its own
     /// travel, as one batch. A layer with no travel is left out of it.
     #[frb(ignore)]
@@ -3697,6 +3715,11 @@ impl CompositionReference {
                 start_offset: at(l.start_offset)?,
             });
         }
+        self.commit_spans(ops)
+    }
+
+    #[frb(ignore)]
+    fn commit_spans(&self, ops: Vec<lumit_core::ops::Op>) -> Result<(), BridgeError> {
         if ops.is_empty() {
             return Ok(());
         }

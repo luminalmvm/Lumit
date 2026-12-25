@@ -305,9 +305,7 @@ impl FxEngine {
         let mosaic_mod = module(include_str!("../fx_mosaic.wgsl"), "fx-mosaic");
         let stroke_mod = module(include_str!("../fx_stroke.wgsl"), "fx-stroke");
         // The noise core is not a kernel: it is prepended to every kernel that
-        // reads the noise field, which is WGSL's only way of having a shared
-        // module (docs/08 §3.37, §3.38). One twin of `lumit_core::fx::noise`,
-        // not one per effect.
+        // reads the noise field.
         let fractal_noise_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
@@ -316,8 +314,6 @@ impl FxEngine {
             ),
             "fx-fractal-noise",
         );
-        // Scribble's waver is the shared lattice read as a displacement, so
-        // the noise core is prepended exactly as Fractal noise's is.
         let path_draw_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
@@ -325,8 +321,6 @@ impl FxEngine {
             ),
             "fx-path-draw",
         );
-        // The grain is the shared lattice, so the noise core is prepended
-        // exactly as Fractal noise's is.
         let add_grain_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
@@ -365,8 +359,6 @@ impl FxEngine {
             ),
             "fx-luma-fade",
         );
-        // The per-card shuffle is the shared hash, so the noise core is
-        // prepended exactly as Fractal noise's and Roughen edges' are.
         let card_wipe_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
@@ -431,9 +423,12 @@ impl FxEngine {
                 ),
                 "fx-particulate",
             );
-            deferred(move || {
+            let make = Arc::new(move || {
                 super::particulate_pipes::ParticulatePipelines::new(&device, working, &shader)
-            })
+            });
+            let ahead = Arc::clone(&make);
+            kernels.borrow_mut().push(Arc::new(move || drop(ahead())));
+            deferred(move || make())
         };
         Self {
             points_field: Default::default(),
@@ -584,9 +579,7 @@ impl FxEngine {
                 "mb_tilemax",
                 false,
             ),
-            // The supplied Motion vectors layer read as a flow field: the
-            // same layout, since it is also "a picture in, an rgba32float field
-            // out", and so no seam of its own.
+            // The supplied Motion vectors layer read as a flow field.
             mb_vectors: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors"),
             dof: std::array::from_fn(|version| {
                 let fixed = super::dof::constants(version);
@@ -594,11 +587,7 @@ impl FxEngine {
             }),
             dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust: pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend"),
-            // The generic Matte dissolve. Same three-sampled-inputs shape
-            // as the adjustment blend, so it borrows that layout rather than
-            // declaring an identical one.
             matte_mix: pipeline_on(&adjust_pl, &matte_mix_mod, "fx-matte-mix", "matte_mix"),
-            // The seam's two passes, on the same layout for the same reason.
             matte_prepare: pipeline_on(
                 &adjust_pl,
                 &matte_prepare_mod,
@@ -678,9 +667,7 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
                 // The generic Matte at binding 4, below. It is on
                 // the SHARED layout rather than a layout of its own because
                 // a kernel need not use every binding its pipeline layout
-                // declares — so the two kernels that read a matte get one,
-                // the twenty that do not are unchanged, and there is no
-                // second bind-group shape to keep in step.
+                // declares.
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::COMPUTE,

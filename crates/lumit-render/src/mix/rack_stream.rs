@@ -21,7 +21,7 @@ use std::any::Any;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::bake::{file_badge, open_links, place, rows_of};
+use super::bake::{file_badge, open_links, place, rows_of, wind};
 use super::jobs::AudioChain;
 
 const SHORT_MEMORY: [&str; 10] = [
@@ -255,6 +255,7 @@ impl RackStream for NodeStream {
                 ),
             };
             place(chain, link.processor.as_ref(), at - *steady, *rate);
+            wind(chain, link.processor.as_ref(), at, *rate);
             let wet = link.processor.process(src, dst, &values, *steady);
             if wet {
                 if !link.wet {
@@ -297,6 +298,10 @@ impl RackStream for NodeStream {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+
+    fn wants_reopen(&self) -> bool {
+        self.links.iter().any(|l| l.processor.wants_reopen())
     }
 
     fn quick(&self) -> bool {

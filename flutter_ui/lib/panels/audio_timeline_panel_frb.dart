@@ -12,8 +12,7 @@
 // button, the lane picture's switch, the twirl on to Volume and the track's audio
 // effects, the layer's own wave or spectrogram, and the clips on a converted
 // track with their gain lines, trims, slides, cross-track moves, drops, razor
-// and menu. Fades and clip effects come after this, in the
-// packages the note orders.
+// and menu.
 //
 // Everything drawn rides in on the read model; the bridge is crossed from
 // gestures and from the claimed-key peaks fetch alone.
@@ -289,10 +288,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   final GlobalKey _laneContent = GlobalKey();
 
-  /// The toolbar, subscribed to for the razor: the armed tool sits on its own
-  /// notifier, so watching the shell's state does not hear about it.
-  ToolsState? _boundTools;
-
   VoidCallback? _escapeRelease;
   bool _claimed = false;
   bool Function()? _heldDelete;
@@ -319,6 +314,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Kept rather than looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.tools.addListener(_onToolChanged);
     // Chained once, as every other panel chains them. Taken and given back
     // with the focus instead, a give-back found the slot taken by any panel
     // mounted since, and this claim stayed in the chain answering no for every
@@ -356,7 +352,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _share?.roster.removeListener(_onRoster);
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _ui?.model.removeListener(_onModel);
     _master.dispose();
     for (final mix in _busMix.values) {
@@ -388,15 +384,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _hLane.dispose();
     _searchField.dispose();
     _laneKeys.dispose();
-    _keyStretch.dispose();
     _laneMarquee.dispose();
-    _workPreview.dispose();
     for (final drag in _clipDrag.values) {
       drag.dispose();
     }
     super.dispose();
   }
 
+  /// The toolbar, subscribed to for the razor: the armed tool sits on its own
+  /// notifier, so watching the shell's state does not hear about it.
   void _onToolChanged() {
     if (mounted) setState(() {});
   }
@@ -424,12 +420,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _ui?.model.refresh();
   }
 
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
-  }
-
   bool _razorArmed(LumitUiState ui) => ui.tools.tool.group == ToolGroup.razor;
 
   bool _escapeClaim() {
@@ -438,12 +428,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     return true;
   }
 
-  /// This panel's one keyboard command: **Enter names the picked track**, the
-  /// binding the keymap already carries for a layer.
-  ///
   /// Registered on the hardware keyboard, because a panel holds no focus, and
   /// answered only while this is the focused panel - the layer Timeline and the
-  /// Project panel answer the same key for their own selections, and two
+  /// Project panel answer the same keys for their own selections, and two
   /// renames on one press is a mess. A dialogue, or a field already being
   /// typed into, keeps its keys.
   bool _onKey(KeyEvent event) {
@@ -697,9 +684,21 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         (picked.isEmpty
             ? ui.selectedLayers.value.firstOrNull
             : picked.first.$1.entry.layer);
-    final BridgeCutPaste paste;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final info = target == null ? null : ui.model.byId(target.internallayerId)?.info;
+    if (info?.kind == BridgeLayerKind.bus) {
+      cutRefuseOnBus(app);
+      return true;
+    }
+    late final BridgeCutPaste paste;
     try {
-      paste = comp.cutPaste(atFrame: ui.playheadFrame.value, target: target);
+      asOneUndoStep(app.project, () {
+        if (info != null && info.clips.isEmpty && audioTrackTakesClips(info)) {
+          _makeSequenced(target!);
+        }
+        paste =
+            comp.cutPaste(atFrame: ui.playheadFrame.value, target: target);
+      });
     } catch (_) {
       return false;
     }
@@ -707,10 +706,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     ui.reportCut(paste.result);
     if (paste.result == BridgeCutResult.done) {
       _afterWrite();
-      final layer = target?.internallayerId == null ? null : target;
-      ui.scrubTo(layer == null
+      ui.scrubTo(target == null
           ? paste.endFrame
-          : compFrameOf(layer, paste.endFrame));
+          : compFrameOf(target, paste.endFrame,
+              near: ui.playheadFrame.value));
     }
     return true;
   }
@@ -1318,7 +1317,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final fps = ui.model.fps;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
 
-    _bindTools(ui);
     _refreshProbes(ui.model.layers);
     // Which layers are tracks, and which of them are read-only picture rows.
     // The same rule the layer Timeline reads from the other side.
@@ -1364,21 +1362,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       keyRows: [
         for (final track in tracks) ...[
           for (final lane in track.lanes)
-            (
-              rowId: lane.id,
-              frames: laneKeyFrames(lane.keys, fps, clipClock(track, 0)),
-            ),
+            laneKeyFrames(lane.keys, fps, clipClock(track, 0)),
           for (final row in track.allRows)
-            (
-              rowId: foldRowPath(track.id, row),
-              // Where the diamonds are drawn, which is where a drag can land on
-              // them: a clip's keys are its own clock's, a clip's start along.
-              frames: switch (clipClock(track, clipShiftOf(track, row))) {
-                final on? => laneKeyFrames(laneKeysOf(row), fps, on),
-                null => laneKeysOf(row).map(
-                    (k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
-              },
-            ),
+            // Where the diamonds are drawn, which is where a drag can land on
+            // them: a clip's keys are its own clock's, a clip's start along.
+            switch (clipClock(track, clipShiftOf(track, row))) {
+              final on? => laneKeyFrames(laneKeysOf(row), fps, on),
+              null => laneKeysOf(row).map(
+                  (k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
+            },
         ],
       ],
       playheadFrame: ui.playheadFrame.value,
@@ -1465,8 +1457,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                         _outlineHalf(t, ui, comp,
                             tracks: tracks,
                             heights: heights,
-                            width: outlineWidth,
-                            playhead: ui.playheadFrame.value),
+                            width: outlineWidth),
                         Expanded(
                           // **Only this half rebuilds when the zoom
                           // moves.** Nothing left of the seam depends on
@@ -1511,7 +1502,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required List<AudioTrackRow> tracks,
     required List<double> heights,
     required double width,
-    required int playhead,
   }) =>
       SizedBox(
         width: width,
@@ -1548,8 +1538,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             heights: heights,
                             viewport: box.maxHeight,
                             builder: (context, i) => _outlineBlock(
-                                t, ui, comp, tracks[i], i,
-                                playhead: playhead),
+                                t, ui, comp, tracks[i], i),
                           ),
                         ),
                       ),
@@ -1628,8 +1617,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       write: (next) => _master.writeLevel(comp, next),
       live: _master.target(comp, ui.playing),
       pass: _pass,
-      valueColumn: const ValueColumn(90, outlineRowTrailing),
-      indent: audioLaneIndent,
       selected: _selectedProperties.contains(lane.id),
       onSelect: () => _pickProperty(lane.id),
       onSeek: ui.scrubTo,
@@ -1646,9 +1633,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     LumitUiState ui,
     CompositionReference comp,
     AudioTrackRow track,
-    int index, {
-    required int playhead,
-  }) {
+    int index,
+  ) {
     final theirs = _sharing ? _share!.inHand(comp) : const <String, List<int>>{};
     final onTrack = theirs[track.id] ?? const <int>[];
     final head = ValueListenableBuilder<List<LayerReference>>(
@@ -1709,8 +1695,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               label: laneLabel(t, lane),
               write: (next) => lane.write(track.entry, next),
               live: lane.target(track.entry, comp: comp, playing: ui.playing),
-              valueColumn: const ValueColumn(90, outlineRowTrailing),
-              indent: audioLaneIndent,
               selected: _selectedProperties.contains(lane.id),
               onSelect: () => _pickProperty(lane.id),
               onSeek: ui.scrubTo,
@@ -1754,7 +1738,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               graphColours: const {},
               onSelectProperty: _pickProperty,
               onEditProperty: _pickProperty,
-              playheadFrame: playhead,
               onSeek: ui.scrubTo,
               onToggle: _toggleOpen,
               onChanged: _afterWrite,
@@ -1803,7 +1786,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         key: ValueKey<String>(key),
         onPressed: act,
         child: Row(children: [
-          menuTick(ticked),
+          MenuTick(ticked),
           CustomPaint(
             size: const Size.square(iconSize),
             painter: LaneGlyphPainter(
@@ -1843,7 +1826,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ],
         ),
       ),
-      child: MenuLabel(l10n.columnLane, ticked: false),
+      child: MenuLabel(l10n.columnLane),
     );
   }
 
@@ -1936,16 +1919,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       width: 180,
       rows: (close) => [
         if (tracks.isNotEmpty) _laneSubmenu(tracks, () => close(null)),
-        MenuRow(
-          key: const ValueKey<String>('atl-menu-reset-heights'),
-          enabled: _trackRows.isNotEmpty,
-          onPressed: () {
-            close(null);
-            setState(_trackRows.clear);
-          },
-          child: MenuLabel(l10n.audioTracksResetHeights,
-              ticked: false, enabled: _trackRows.isNotEmpty),
-        ),
+        commandRow(
+            l10n.audioTracksResetHeights,
+            _trackRows.isNotEmpty ? () => setState(_trackRows.clear) : null,
+            () => close(null),
+            id: 'atl-menu-reset-heights'),
       ],
     );
   }
@@ -2169,7 +2147,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           case BarGrab.move:
             final to = clip.startFrame + edit.shift;
             final fps = _ui?.model.fps ?? 0;
-            final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
+            int ticksOf(double part) =>
+                fps > 0 ? (part / fps * 48000).round() : 0;
+            final ticks = ticksOf(edit.sub);
             if (onward != null || toNewTrack) {
               if (crossed != null &&
                   crossed.info.kind != BridgeLayerKind.sequence) {
@@ -2182,11 +2162,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               // On to another track and between two frames: the move puts it
               // on the frame, and the part of a frame follows on its new
               // layer, inside the same undo step.
-              if (onward != null && ticks != 0) {
+              final rest = ticksOf(
+                  clip.startExact - clip.startFrame.toInt() + edit.sub);
+              if (onward != null && rest != 0) {
                 onward.slideClip(
                     clip: clip.id,
                     toFrame: ownFrameOf(onward, at).floorNear,
-                    overlap: true, nudgeTicks: ticks);
+                    overlap: true, nudgeTicks: rest);
               }
             } else if (edit.shift != 0 || ticks != 0) {
               layer.slideClip(
@@ -2391,7 +2373,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             _pasteClips();
           },
           child: MenuLabel(l10n.menuPaste,
-              action: 'edit.paste', enabled: _clipsHeld, ticked: false),
+              action: 'edit.paste', enabled: _clipsHeld),
         ),
         const MenuDivider(),
         for (final (action, label) in [
@@ -2405,7 +2387,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               insertEmptyLayer(ui, comp, action);
               _afterWrite();
             },
-            child: MenuLabel(label, action: action, ticked: false),
+            child: MenuLabel(label, action: action),
           ),
         const MenuDivider(),
         _selectAllRow(() => close(null)),
@@ -2435,18 +2417,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             _pasteClips(onto: track.entry.layer);
           },
           child: MenuLabel(l10n.menuPaste,
-              action: 'edit.paste', enabled: _clipsHeld, ticked: false),
+              action: 'edit.paste', enabled: _clipsHeld),
         ),
-        MenuRow(
-          key: const ValueKey<String>('atl-menu-gap-close'),
-          enabled: canClose,
-          onPressed: () {
-            close(null);
-            _afterCut(_cut(() =>
-                comp.cutCloseGap(layer: track.entry.layer, atFrame: own)));
-          },
-          child: MenuLabel(l10n.cutCloseGap, enabled: canClose, ticked: false),
-        ),
+        commandRow(
+            l10n.cutCloseGap,
+            canClose
+                ? () => _afterCut(_cut(() =>
+                    comp.cutCloseGap(layer: track.entry.layer, atFrame: own)))
+                : null,
+            () => close(null),
+            id: 'atl-menu-gap-close'),
         const MenuDivider(),
         _selectAllRow(() => close(null)),
         const MenuDivider(),
@@ -2465,7 +2445,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               });
         },
         child: MenuLabel(l10n.menuSelectAll,
-            action: 'edit.select.all', ticked: false),
+            action: 'edit.select.all'),
       );
 
   Widget _addMarkerRow(
@@ -2478,7 +2458,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           _afterWrite();
         },
         child: MenuLabel(l10n.menuAddMarkerHere,
-            action: 'marker.add', ticked: false),
+            action: 'marker.add'),
       );
 
   /// The fade menu: a right click on a fade, or anywhere in an overlap. The
@@ -2506,35 +2486,25 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             child: fadeShapeLabel(preset, falling: !into, ticked: preset.shape == held.shape),
           ),
         const MenuDivider(),
-        MenuRow(
-          key: ValueKey<String>('atl-fade-custom-${clip.id}'),
-          onPressed: () {
-            close(null);
-            final partner =
-                clipFadePartner(track.entry.info.clips, clip, into: into);
-            showClipFadePopover(
-              context: context,
-              position: at,
-              outgoing: (into ? partner : clip)?.fadeOut.shape,
-              incoming: (into ? clip : partner)?.fadeIn.shape,
-              onApply: (outgoing, incoming) => _writeFadeShapes(track, clip,
-                  into: into, outgoing: outgoing, incoming: incoming),
-            );
-          },
-          child: MenuLabel(l10n.clipFadeCustom, ticked: false),
-        ),
+        commandRow(l10n.clipFadeCustom, () {
+          final partner =
+              clipFadePartner(track.entry.info.clips, clip, into: into);
+          showClipFadePopover(
+            context: context,
+            position: at,
+            outgoing: (into ? partner : clip)?.fadeOut.shape,
+            incoming: (into ? clip : partner)?.fadeIn.shape,
+            onApply: (outgoing, incoming) => _writeFadeShapes(track, clip,
+                into: into, outgoing: outgoing, incoming: incoming),
+          );
+        }, () => close(null), id: 'atl-fade-custom-${clip.id}'),
         // An overlap is its fade: it goes when the clips stop overlapping.
         if (partner == null && held.seconds > 0)
-          MenuRow(
-            key: ValueKey<String>('atl-fade-remove-${clip.id}'),
-            onPressed: () {
-              close(null);
-              _writeFade(track, (clip: clip, into: into, seconds: 0));
-            },
-            child: MenuLabel(
-                into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut,
-                ticked: false),
-          ),
+          commandRow(
+              into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut,
+              () => _writeFade(track, (clip: clip, into: into, seconds: 0)),
+              () => close(null),
+              id: 'atl-fade-remove-${clip.id}'),
       ],
     );
   }
@@ -2644,7 +2614,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ),
         );
     Widget row(String key, String label, VoidCallback act, void Function() close,
-            {String? action, bool enabled = true, bool? ticked = false}) =>
+            {String? action, bool enabled = true, bool? ticked}) =>
         MenuRow(
           key: ValueKey<String>('atl-clip-$key-${clip?.id ?? track.id}'),
           enabled: enabled,
@@ -2699,7 +2669,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   ],
                 ),
               ),
-              child: MenuLabel(l10n.cutTrimMenu, ticked: false),
+              child: MenuLabel(l10n.cutTrimMenu),
             ),
           SubmenuRow(
             key: ValueKey<String>('atl-clip-transition-${clip?.id ?? track.id}'),
@@ -2727,7 +2697,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 ],
               ),
             ),
-            child: MenuLabel(l10n.cutTransitionMenu, ticked: false),
+            child: MenuLabel(l10n.cutTransitionMenu),
           ),
           if (clip != null)
             row('freeze', l10n.cutFreezeFrame, () {
@@ -2735,7 +2705,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             }, close, enabled: first <= playhead && playhead < last),
           ...soundClipRows(
             close: close,
-            tickColumn: true,
             keepPitch: !follows,
             onKeepPitch: () {
               layer.setPitchFollowsSpeed(follows: !follows);
@@ -2776,30 +2745,22 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (var n = 0; n < clip.takes.length; n++)
-                        MenuRow(
-                          key: ValueKey<String>('atl-clip-take-$n'),
-                          onPressed: () {
-                            dismiss();
-                            if (n == 0) return;
-                            _afterCut(_cut(
-                                () => comp.cutSetTake(clip: clip.id, take: n)));
-                          },
-                          child: MenuLabel(clip.takes[n], ticked: n == 0),
-                        ),
+                        commandRow(clip.takes[n], () {
+                          if (n == 0) return;
+                          _afterCut(_cut(
+                              () => comp.cutSetTake(clip: clip.id, take: n)));
+                        }, dismiss, id: 'atl-clip-take-$n', ticked: n == 0),
                       const MenuDivider(),
-                      MenuRow(
-                        key: const ValueKey<String>('atl-clip-take-delete'),
-                        onPressed: () {
-                          dismiss();
-                          _afterCut(_cut(() =>
-                              comp.cutDeleteTake(clip: clip.id, take: 0)));
-                        },
-                        child: MenuLabel(l10n.cutDeleteTake, ticked: false),
-                      ),
+                      commandRow(
+                          l10n.cutDeleteTake,
+                          () => _afterCut(_cut(() =>
+                              comp.cutDeleteTake(clip: clip.id, take: 0))),
+                          dismiss,
+                          id: 'atl-clip-take-delete'),
                     ],
                   ),
                 ),
-                child: MenuLabel(l10n.cutTakeMenu, ticked: false),
+                child: MenuLabel(l10n.cutTakeMenu),
               ),
             if (several) ...[
               audioStreamsSubmenu(
@@ -2840,7 +2801,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 });
                 _afterStackEdit();
               }),
-              child: MenuLabel(l10n.audioAddEffect, ticked: false),
+              child: MenuLabel(l10n.audioAddEffect),
             ),
           ],
           _laneSubmenu([track], close),
@@ -2939,7 +2900,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 });
               },
             ),
-            child: MenuLabel(l10n.clipColour, ticked: false),
+            child: MenuLabel(l10n.clipColour),
           ),
           if (clip != null && clip.effects.isNotEmpty)
             row('bypass', l10n.cutBypassEffects, () {
@@ -3217,7 +3178,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 comp: comp,
                 axis: axis,
                 fps: fps,
-                height: t.density.ruler,
                 work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
@@ -3391,7 +3351,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// rows and a lane knows only its own.
   void _moveHeldKeys(KeyStretch moved, List<AudioTrackRow> tracks, double fps,
       int fpsNum, int fpsDen) {
+    final ids = <String, String>{};
     if (commitKeyGesture(
+      ids: ids,
       places: [
         // On each row's own clock: the travel is the same number in both, and
         // a clip's key is written where the clip counts from.
@@ -3405,6 +3367,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,
     )) {
+      _laneKeys.value = {for (final id in _laneKeys.value) ids[id] ?? id};
       _afterWrite();
     }
   }
@@ -3477,13 +3440,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         ],
       );
 
-  /// A track's own lane: its wave or spectrogram across its bar, with the level
-  /// as a number at the right.
-  ///
-  /// A **converted** track - one that holds clips - draws the clips instead,
-  /// each with its own picture and its own gain line. The track's Volume is not
-  /// on the lane at all: it keeps the row under the twirl, and the gain line on
-  /// each clip took the band's place (docs/impl/audio-timeline.md §5).
   Widget _withBusMix(LumitTheme t, AudioTrackRow track, TimelineAxis axis,
       double fps, Widget lane) {
     if (!_isBus(track) || fps <= 0 || clockOf(track.entry.layer) == null) {
@@ -3779,7 +3735,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         fps: fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
-        height: lane.height,
         peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
         clips: info.clips,
         clipWaves: info.clips.isEmpty ? null : _wavesOf(track.id),
@@ -3837,14 +3792,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       builder: (context, selected, _) => KeyLane(
         key: ValueKey<String>('atl-keys-$rowId'),
         others: others,
-        entry: track.entry,
-        row: row,
         rowId: rowId,
         keys: keys,
         axis: axis,
         fps: fps,
-        fpsNum: fpsNum,
-        fpsDen: fpsDen,
         magnet: true,
         // A clip's parameter is keyed from the clip's start, so its diamonds
         // are drawn that far along - the same shift a moved bar gives its keys.
@@ -3857,7 +3808,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         onSelectKey: (index, additive) => _selectKey('$rowId#$index', additive),
         onMoveKeys: (moved) =>
             _moveHeldKeys(moved, _lastTracks, fps, fpsNum, fpsDen),
-        onChanged: ui.model.refresh,
       ),
     );
   }

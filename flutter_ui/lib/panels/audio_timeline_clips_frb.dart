@@ -126,12 +126,9 @@ bool audioBelowTracks(List<AudioTrackRow> tracks, double y) =>
 /// pixels in, and the clip with the part of it the press has hold of out, or
 /// null on empty ground.
 ///
-/// **Every clip's edges are hit before any clip's body**
-/// (docs/impl/audio-timeline.md §5), which is what keeps the earlier clip's
-/// tail reachable under the later clip of a crossfade: each box carries its own
-/// pointer, and the topmost one was taking the whole press, so the join under it
-/// could not be moved at all. Both passes run from the top of the stack down,
-/// which is the order the boxes are drawn in.
+/// **Every clip's edges are hit before any clip's body**, which is what keeps
+/// the earlier clip's tail reachable under the later clip of a crossfade. Both
+/// passes run from the top of the stack down, the order the boxes are drawn in.
 ({BridgeClip clip, BarGrab grab})? audioClipGrabAt(
     List<BridgeClip> clips, TimelineAxis axis, double x) {
   (double, double) box(BridgeClip clip) =>
@@ -160,7 +157,7 @@ bool audioBelowTracks(List<AudioTrackRow> tracks, double y) =>
 /// A clip's level as its chip says it, signed and in dB: the same words in
 /// the Audio timeline and on a Cut sound clip.
 String clipGainWords(double gainDb) =>
-    '${gainDb > 0 ? '+' : ''}${gainDb.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+    '${gainDb > 0 ? '+' : ''}${fixedText(gainDb, 1)} ${l10n.unitSymbolDb}';
 
 /// Where a clip's gain line lies, in the strip's own pixels: [clipGainTopDb] at
 /// the top of the box, silence at its foot, on the Volume band's own floor and its linear
@@ -274,15 +271,11 @@ class AudioClipStrip extends StatefulWidget {
 
   final void Function(BridgeClip clip, double frame)? onPlantGain;
 
-  /// The header's three controls. Null draws them without a gesture, which is
-  /// where they stand on a panel that has nothing to wire them to.
-  ///
-  /// Each is handed the **button's own** context, because the add-effect menu
-  /// drops from the control it was pressed on rather than from the corner of
-  /// the panel; the other two are given it too, so the three read alike.
-  final void Function(BridgeClip clip, BuildContext at)? onToggleFx;
-  final void Function(BridgeClip clip, BuildContext at)? onAddEffect;
-  final void Function(BridgeClip clip, BuildContext at)? onToggleOpen;
+  /// The header's three controls. Each is handed the **button's own** context,
+  /// because the add-effect menu drops from the control it was pressed on.
+  final void Function(BridgeClip clip, BuildContext at) onToggleFx;
+  final void Function(BridgeClip clip, BuildContext at) onAddEffect;
+  final void Function(BridgeClip clip, BuildContext at) onToggleOpen;
 
   final ValueNotifier<Map<String, BridgeAudioPeaks>>? waves;
 
@@ -310,9 +303,9 @@ class AudioClipStrip extends StatefulWidget {
     this.onStage,
     required this.onChanged,
     this.onPlantGain,
-    this.onToggleFx,
-    this.onAddEffect,
-    this.onToggleOpen,
+    required this.onToggleFx,
+    required this.onAddEffect,
+    required this.onToggleOpen,
     this.waves,
   });
 
@@ -324,15 +317,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   _ClipDrag? _drag;
 
   final DragEscape _escape = DragEscape();
-
-  /// Whether the press that is running began on one of the header's controls.
-  ///
-  /// The header stands over the box, so a press on it hits the box's own
-  /// `Listener` as well - a `Listener` watches every pointer that reaches it
-  /// and cannot be won away from. Without this a tap on the fx toggle also
-  /// picked the clip, and with the razor in hand it also cut it. The header is
-  /// hit first, being on top, so the flag is set before the box sees anything.
-  bool _pressedControl = false;
 
   /// The clip the pointer is on, for what waits for it: the header's controls,
   /// and a gain line still at its usual level. Its own notifier, so the pointer
@@ -509,7 +493,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   void _cancel() {
     if (!mounted) return;
     _escape.end();
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     widget.onStage?.call(null);
@@ -547,7 +530,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         ));
     _publish();
     final now = _drag;
-    if (now != null && !_pressedControl && !widget.razor) {
+    if (now != null && !widget.razor) {
       final edit = _editOf(now);
       if (edit != null) widget.onStage?.call(edit);
     }
@@ -557,14 +540,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     if (!mounted) return;
     final held = _drag;
     final commit = _escape.end();
-    final onControl = _pressedControl;
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     if (held == null || !commit) return;
-    // The header's own control answered this press; the clip is not also
-    // picked by it, and the razor does not also cut through it.
-    if (onControl) return;
     if (widget.razor) {
       if (!held.moved) {
         widget.onRazor(widget.razorFrameAt(_localX(held.from)).round());
@@ -908,8 +886,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           // anywhere else on the clip is a drag or a click on the clip itself.
           Positioned.fill(
             child: MouseRegion(
-              // The razor's own blade is drawn over the lanes, and the innermost
-              // cursor is the one shown - so this stands down while it is armed.
               cursor: _cursor(),
               onEnter: (_) => _over.value = clip.id.toString(),
               onHover: (e) => _hoverAt(audioClipGrabAt(
@@ -1007,7 +983,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                 child: Text(
               held.db <= volumeBandFloorDb
                   ? l10n.volumeNegInf
-                  : '${held.db.toStringAsFixed(1)} dB',
+                  : '${fixedText(held.db, 1)} ${l10n.unitSymbolDb}',
               style: t.mono.copyWith(fontSize: 9, color: t.textPrimary),
             )),
           ),
@@ -1021,8 +997,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // The whole box: a name laid over the wave costs the wave nothing, and a
     // short track has none of its height to spare.
     final height = math.max(1.0, widget.height - 4);
-    // The box's own left, which the mark below is measured back from: it is a
-    // comp frame and this is drawn in the box's pixels.
     final boxLeft = _place(clip).$1;
     final (start, end) = _ownSpan(clip);
     final pieces = widget.fps <= 0
@@ -1225,10 +1199,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
 
   /// One of the header's three controls.
   ///
-  /// With no [onPressed] the glyph is drawn and takes no pointer, which is
-  /// where a control stands on a panel that has nothing to wire it to. The
-  /// builder is what gives the press the button's own context, which is what
-  /// the add-effect menu drops from.
+  /// The builder is what gives the press the button's own context, which is
+  /// what the add-effect menu drops from.
   Widget _control(
     LumitTheme t, {
     required String id,
@@ -1236,7 +1208,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     required String tip,
     required bool on,
     required Widget Function(Color ink) icon,
-    required void Function(BridgeClip clip, BuildContext at)? onPressed,
+    required void Function(BridgeClip clip, BuildContext at) onPressed,
   }) {
     Widget cell(double lit) => SizedBox(
         width: audioClipHeader,
@@ -1245,20 +1217,15 @@ class _AudioClipStripState extends State<AudioClipStrip> {
             child: icon(on
                 ? t.textPrimary
                 : Color.lerp(t.textMuted, t.textPrimary, lit)!)));
-    if (onPressed == null) return IgnorePointer(child: cell(0));
     return LumitTooltip(
       message: tip,
       child: HoverMark(
-        builder: (buttonContext, lit) => Listener(
-          // Says the press was the control's, before the box beneath sees it.
-          onPointerDown: (_) => _pressedControl = true,
-          child: GestureDetector(
-            key: ValueKey<String>('atl-clip-$id-${clip.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onPressed(clip, buttonContext),
-            onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
-            child: cell(lit),
-          ),
+        builder: (buttonContext, lit) => GestureDetector(
+          key: ValueKey<String>('atl-clip-$id-${clip.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onPressed(clip, buttonContext),
+          onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
+          child: cell(lit),
         ),
       ),
     );

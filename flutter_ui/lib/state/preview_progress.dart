@@ -1,24 +1,10 @@
 // How far the frame the Viewer is waiting for has got, and whether that is
 // worth drawing (docs/07 §2.5, docs/13 §7.1).
 //
-// **In plain terms.** Most frames arrive too quickly to be worth mentioning:
-// the picture simply changes. Some do not — a heavy comp under a dragged value,
-// a scrub onto a frame nothing has cached — and until now those were silent.
-// The picture sat on the previous frame with nothing to say whether the engine
-// was working or had given up.
-//
-// So the engine reports how far each waited-on frame has got, and this follows
-// those reports and answers one question: is there something to draw, and how
-// far along is it? Two rules keep it quiet:
-//
-// - **Never during playback.** The engine sends no reports then at all — a
-//   frame due in sixteen milliseconds has neither the need for a bar nor the
-//   time to describe itself — and [PreviewProgressTracker.stop] clears anything
-//   left over when playback starts.
-// - **Never for a quick frame.** Nothing is shown until a render has been
-//   outstanding for [PreviewProgressTracker.appearsAfter]. A bar that flashed
-//   up for every frame of a drag would be noise, and a frame that beat the
-//   delay never needed one.
+// Two rules keep it quiet. Never during playback: the engine sends no reports
+// then at all, and [PreviewProgressTracker.stop] clears anything left over when
+// playback starts. Never for a quick frame: nothing is shown until a render has
+// been outstanding for [PreviewProgressTracker.appearsAfter].
 
 import 'dart:async';
 
@@ -67,8 +53,6 @@ class PreviewProgressTracker extends ChangeNotifier {
 
   /// How far the frame has got, 0..1 — the engine's own estimate.
   double get fraction => _fraction;
-
-  int? get frame => _frame;
 
   String get label => previewStageLabel(_stage);
 
@@ -121,6 +105,7 @@ class PreviewProgressTracker extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _outstanding = false;
+    _frame = null;
     _fraction = 1.0;
     if (_visible) {
       _visible = false;

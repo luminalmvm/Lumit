@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
@@ -30,7 +29,7 @@ impl io::Write for Finder {
     }
 }
 
-fn expressed(value: &impl Serialize) -> bool {
+pub(crate) fn expressed(value: &impl Serialize) -> bool {
     serde_json::to_writer(Finder, value).is_err()
 }
 
@@ -105,14 +104,74 @@ pub fn keyed(layer: &Layer, read: &dyn Fn(&Property) -> Property) -> Option<Laye
     Some(layer)
 }
 
+const MOST_KEPT: usize = 8;
+const MOST_LAYERS: usize = 5_000;
+
+type Kept = (Weak<Document>, Composition);
+
+thread_local! {
+    static KEPT: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
+}
+
+pub struct Settled<'a> {
+    stored: &'a Composition,
+    now: Option<Kept>,
+}
+
+impl std::ops::Deref for Settled<'_> {
+    type Target = Composition;
+
+    fn deref(&self) -> &Composition {
+        self.now.as_ref().map_or(self.stored, |(_, now)| now)
+    }
+}
+
+impl Drop for Settled<'_> {
+    fn drop(&mut self) {
+        let Some(now) = self
+            .now
+            .take()
+            .filter(|(doc, now)| doc.strong_count() > 0 && now.layers.len() <= MOST_LAYERS)
+        else {
+            return;
+        };
+        KEPT.with_borrow_mut(|kept| {
+            let held: usize = kept.iter().map(|(_, c)| c.layers.len()).sum();
+            if kept.len() < MOST_KEPT && held + now.1.layers.len() <= MOST_LAYERS {
+                kept.push(now);
+            } else {
+                kept.remove(0);
+            }
+        });
+    }
+}
+
 #[must_use]
-pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Cow<'a, Composition> {
+pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Settled<'a> {
+    KEPT.with_borrow_mut(|kept| {
+        kept.retain(|(of, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(doc)));
+    });
     let driven = driven_in(doc, comp.id);
     let Some(stored) = doc.comp(comp.id).filter(|_| !driven.is_empty()) else {
-        return Cow::Borrowed(comp);
+        return Settled {
+            stored: comp,
+            now: None,
+        };
     };
     let clocks = GroupClocks::new(comp);
-    let mut now = comp.clone();
+    let own = std::ptr::eq(stored, comp);
+    let before = KEPT.with_borrow_mut(|kept| {
+        let at = kept.iter().position(|(_, c)| own && c.id == comp.id)?;
+        Some(kept.remove(at))
+    });
+    let (of, mut now) = before.unwrap_or_else(|| {
+        let of = if own {
+            Arc::downgrade(doc)
+        } else {
+            Weak::new()
+        };
+        (of, comp.clone())
+    });
     for layer in now.layers.iter_mut().filter(|l| driven.contains(&l.id)) {
         let Some(from) = stored.layers.iter().find(|l| l.id == layer.id) else {
             continue;
@@ -157,5 +216,55 @@ pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Cow<'a
             settle(&mut document.path_offset, &read);
         }
     }
-    Cow::Owned(now)
+    Settled {
+        stored: comp,
+        now: Some((of, now)),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::anim::Animation;
+    use crate::edits::{new_comp_ops, null_layer, CompSettings};
+    use crate::mask::Mask;
+
+    #[test]
+    fn a_kept_copy_shows_the_moment_it_is_asked_for() {
+        let mut doc = Document::new();
+        let (id, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let comp = doc.comp_mut(id).unwrap();
+        for _ in 0..3 {
+            let mut layer = null_layer(comp);
+            layer.masks.push(Mask::rectangle(0.0, 0.0, 10.0, 10.0));
+            comp.layers.push(layer);
+        }
+        comp.layers[1].masks[0]
+            .opacity
+            .set_animation(Animation::Expression("time * 10.0".into()));
+        let doc = Arc::new(doc);
+        let comp = doc.comp(id).unwrap();
+        let at = |t: f64| {
+            let mut want = comp.clone();
+            want.layers[1].masks[0].opacity = Property::fixed(t * 10.0);
+            want
+        };
+        for t in [1.0, 2.0, 1.0] {
+            assert_eq!(*settled(&doc, comp, t), at(t));
+        }
+        let (first, second) = (settled(&doc, comp, 3.0), settled(&doc, comp, 4.0));
+        assert_eq!((&*first, &*second), (&at(3.0), &at(4.0)));
+        drop((first, second));
+
+        let mut seen = comp.clone();
+        seen.layers.pop();
+        let mut want = at(5.0);
+        want.layers.pop();
+        assert_eq!(*settled(&doc, &seen, 5.0), want);
+        assert_eq!(*settled(&doc, comp, 6.0), at(6.0));
+    }
 }

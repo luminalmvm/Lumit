@@ -422,6 +422,30 @@ impl Repeater {
 }
 
 impl Trim {
+    pub fn either_way(start: Property, end: Property, offset: Property) -> Self {
+        let times = |p: &Property| match &p.animation {
+            crate::anim::Animation::Keyframed(keys) => {
+                keys.iter().map(|k| k.time.to_f64()).collect()
+            }
+            _ => vec![0.0],
+        };
+        let backwards = times(&start)
+            .into_iter()
+            .chain(times(&end))
+            .all(|t| start.value_at(t) >= end.value_at(t));
+        let (start, end) = if backwards {
+            (end, start)
+        } else {
+            (start, end)
+        };
+        Self {
+            start,
+            end,
+            offset,
+            extra: serde_json::Map::new(),
+        }
+    }
+
     /// True when the trim at `t` would change the art. An untrimmed shape is
     /// rasterised from its **bezier** rather than from a polyline of it, so
     /// the identity case draws the pixels it always drew.
@@ -853,12 +877,30 @@ struct OldItem {
 }
 
 #[allow(clippy::large_enum_variant)]
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum Wire {
     Modifier(ShapeModifier),
     Group(ShapeGroup),
-    Item(OldItem),
+    Item(Box<OldItem>),
+}
+
+impl<'de> Deserialize<'de> for Wire {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let held = serde_json::Value::deserialize(d)?;
+        let grouped = held.get("entries").is_some();
+        let mut not_a_modifier = None;
+        if !grouped && held.get("modifier").is_some() {
+            match ShapeModifier::deserialize(&held) {
+                Ok(modifier) => return Ok(Wire::Modifier(modifier)),
+                Err(e) => not_a_modifier = Some(e),
+            }
+        }
+        let read = if grouped {
+            serde_json::from_value(held).map(Wire::Group)
+        } else {
+            serde_json::from_value(held).map(|item| Wire::Item(Box::new(item)))
+        };
+        read.map_err(|e| serde::de::Error::custom(not_a_modifier.unwrap_or(e)))
+    }
 }
 
 /// Read a contents list, lifting an older file's per-item modifier fields
@@ -909,7 +951,8 @@ fn lifted(wire: Vec<Wire>) -> Vec<ShapeEntry> {
                 flush(&mut out, &mut run, &mut run_mods);
                 out.push(ShapeEntry::Group(g));
             }
-            Wire::Item(OldItem { mods, item }) => {
+            Wire::Item(old) => {
+                let OldItem { mods, item } = *old;
                 // A member of a run lent its path and nothing else, so its
                 // own fields never drew and are let go.
                 if item.combine == 0 || run.is_empty() {

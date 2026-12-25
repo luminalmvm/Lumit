@@ -151,15 +151,21 @@ File _pictureOf(String preset) =>
 
 Future<void> deletePreset(
     BuildContext context, LumitUiState ui, BridgePresetInfo preset) async {
+  final app = Provider.of<LumitState>(context, listen: false);
   if (!await askBefore(
       context, l10n.presetDeleteQuestion(preset.name), l10n.delete)) {
+    return;
+  }
+  try {
+    File(preset.path).deleteSync();
+  } catch (_) {
+    app.postNotice(l10n.libraryNotDeleted(preset.name), error: true);
     return;
   }
   if (ui.workspace.isFavouriteEffect('preset:${preset.name}')) {
     ui.workspace.toggleFavouriteEffect('preset:${preset.name}');
   }
   try {
-    File(preset.path).deleteSync();
     final picture = _pictureOf(preset.path);
     if (picture.existsSync()) picture.deleteSync();
   } catch (_) {}
@@ -208,7 +214,7 @@ Widget presetMoveToRow({
           ),
         ),
       ),
-      child: MenuLabel(l10n.presetMoveTo, ticked: false),
+      child: MenuLabel(l10n.presetMoveTo),
     );
 
 /// Where a preset called [name] goes in the library, asking first before one

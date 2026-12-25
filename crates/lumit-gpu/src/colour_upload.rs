@@ -2,10 +2,11 @@ use super::*;
 use lumit_cache::pack;
 
 /// The row length a curve table is uploaded at, matching `CURVE_WIDTH` in
-/// `colour.wgsl`. A power of two, so the shader's wrap is a shift and a mask.
+/// `ocio_sample.wgsl`. A power of two, so the shader's wrap is a shift and a
+/// mask.
 const CURVE_WIDTH: u32 = 1024;
 
-/// `OcioParams` in `colour.wgsl`, laid out for the card.
+/// `OcioParams` in `ocio_sample.wgsl`, laid out for the card.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct OcioParamsRaw {
@@ -45,11 +46,8 @@ impl OcioArtefact {
 impl ColourEngine {
     /// Put a baked artefact on the graphics card (docs/impl/ocio.md §5.2–§5.3).
     ///
-    /// `Rgba32Float` for both tables rather than fp16: the point of the whole
-    /// design is that the CPU oracle and this shader read the *same numbers*,
-    /// and rounding the table on the way here would put a conversion between
-    /// them that the parity gate would then have to be loosened for. Four
-    /// megabytes of texture is not worth a looser gate.
+    /// `Rgba32Float` for both tables rather than fp16, so that the CPU oracle
+    /// and this shader read the *same numbers*.
     pub fn upload_ocio(&self, ctx: &GpuContext, tables: &OcioTables) -> OcioArtefact {
         let shaper = match tables {
             OcioTables::Curves { shaper, .. } | OcioTables::Cube { shaper, .. } => *shaper,
@@ -187,22 +185,12 @@ impl ColourEngine {
 
     /// Upload already-linear 32-bit float RGBA (a decoded OpenEXR frame).
     ///
-    /// **In plain terms.** An eight-bit frame arrives with the sRGB curve
-    /// baked in and a pass on the card has to undo it. A float frame does not:
-    /// its numbers are scene-linear already. So this hands back a texture that
-    /// is *finished* — there is no decode to run, and the linearise pass is
-    /// skipped rather than being made to do nothing.
-    ///
     /// The texture is `Rgba32Float` where the card will filter one, so a depth
     /// pass keeps the precision it was written with. Where it will not, the
-    /// samples are narrowed to half and the texture is [`WORKING_FORMAT`] —
-    /// still every stop above white, still no decode, just the precision the
-    /// hardware is willing to sample. The picture is softer on such a card
-    /// rather than absent, which is the rule the whole engine follows.
+    /// samples are narrowed to half and the texture is [`WORKING_FORMAT`].
     ///
     /// It carries the same usages a linearise output carries, so it stands in
-    /// for one everywhere: sampled by the compositor, read back by the oracle,
-    /// drawn into by an effect that works in place.
+    /// for one everywhere.
     pub fn upload_float_frame(
         &self,
         ctx: &GpuContext,
@@ -285,18 +273,8 @@ impl ColourEngine {
     /// Upload display-encoded bytes back into a display texture — the way UP the
     /// cache ladder (docs/06 §5.1: "promotes RAM→VRAM").
     ///
-    /// **Why this has to exist.** Every other path here makes pixels *from* a
-    /// composite. A frame held as bytes in the RAM tier, or read back off disk,
-    /// has no way to reach the screen without one of these: the zero-copy Viewer
-    /// presents by copying one texture into another, so bytes alone cannot be
-    /// shown and a demoted frame would simply be composited again — which makes
-    /// the tiers below VRAM worth nothing.
-    ///
     /// `bgra` picks the channel order the bytes are in, matching
-    /// [`Self::display`] / [`Self::display_bgra`], so a frame goes back up in the
-    /// order it came down and no per-frame swizzle is needed. The usages are the
-    /// ones a present and a further read-back need (`COPY_SRC`), so an uploaded
-    /// frame behaves exactly like a freshly composited one.
+    /// [`Self::display`] / [`Self::display_bgra_through`].
     pub fn upload_display8(
         &self,
         ctx: &GpuContext,
@@ -332,8 +310,7 @@ impl ColourEngine {
     }
 
     /// The pixel format [`Self::upload_display8`] gives a frame of each channel
-    /// order. A pool of textures for re-use must compare formats, thus the
-    /// choice is stated once here and not in each caller.
+    /// order.
     #[must_use]
     pub fn display8_format(bgra: bool) -> wgpu::TextureFormat {
         if bgra {
@@ -347,17 +324,14 @@ impl ColourEngine {
     /// re-use path for [`Self::upload_display8`].
     ///
     /// A new texture for each promoted frame means one allocation on the
-    /// graphics card for each frame that playback goes past, and each one is
-    /// 8 MB at 1080p. A texture that came out of the cache has the correct size
-    /// and format for the next frame, thus the caller keeps it and writes over
-    /// it. The queue keeps the two operations in order: a write always occurs
-    /// after the copies that were sent before it.
+    /// graphics card for each frame that playback goes past. The queue keeps
+    /// the two operations in order: a write always occurs after the copies that
+    /// were sent before it.
     ///
     /// `false` when the payload is not exactly one frame of the given size, or
     /// when the texture is a different size. The caller must then make a new
     /// texture. A short payload is refused because `write_texture` stops the
-    /// program if you give it too few bytes, and an engine crate does not stop
-    /// the program (docs/14).
+    /// program if you give it too few bytes.
     #[must_use]
     pub fn write_display8(
         &self,

@@ -192,6 +192,43 @@ void main() {
           reason: 'the planted key and the drag are one undo step');
     });
 
+    testWidgets('a handle under the value hint still drags', (tester) async {
+      final p = withLayer();
+      final (from, to) = (
+        p.comp.timeOfFrame(frame: 100),
+        p.comp.timeOfFrame(frame: 1100)
+      );
+      final speed = -100 / (rationalSeconds(to) - rationalSeconds(from));
+      p.layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (time, value) in [(from, 100.0), (to, 0.0)])
+            BridgeKeyframe(
+              time: time,
+              value: value,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: BridgeSideInterp.bezier(
+                  BridgeBezierSide(speed: speed, influence: 0.03)),
+            ),
+        ]),
+      );
+      await mountGraph(tester, p);
+      await tester
+          .tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 0))));
+      await tester.pumpAndSettle();
+
+      final handle = find.byKey(ValueKey<String>(
+          '${opacityKey(p.layer, 0).replaceFirst('key', 'handle')}-out'));
+      expect(
+          tester
+              .getRect(find.byKey(const ValueKey('graph-value-hint')))
+              .contains(tester.getCenter(handle)),
+          isTrue);
+      await _drag(tester, handle, const Offset(60, 0));
+      expect(sideInfluence(opacityKeys(p.layer).first.interpOut),
+          greaterThan(0.1));
+    });
+
     testWidgets('dragging a key moves it in time and value as one undo step',
         (tester) async {
       final p = withLayer();

@@ -149,6 +149,13 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
 
   List<BridgeClip> get _clips => widget.track.entry.info.clips;
 
+  ClipFadePartners? _held;
+
+  ClipFadePartners get _partners => switch (_held) {
+        final held? when identical(held.clips, _clips) => held,
+        _ => _held = ClipFadePartners(_clips),
+      };
+
   /// How far a drag on the clip strip has moved this end of [clip]: a move
   /// carries both ends, and a trim carries the end it has hold of.
   int _shiftFrom(BridgeClip? clip, bool into) {
@@ -174,7 +181,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
     // the handle stands and what the magnet lands on. The stored seconds are
     // not read at an end that overlaps, so drawing the handle at them would
     // put it in the middle of the clip, away from the join it moves.
-    if (clipFadePartner(_clips, clip, into: into) != null) {
+    if (_partners.of(clip, into: into) != null) {
       return (into ? clip.startFrame : clip.endFrame).toInt().toDouble() +
           shift;
     }
@@ -211,8 +218,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           into: into,
           // Inside an overlap the corner drags the clip's edge, because the
           // overlap is the fade and its length is what the edge says.
-          trim:
-              clip != null && clipFadePartner(_clips, clip, into: into) != null,
+          trim: clip != null && _partners.of(clip, into: into) != null,
           from: event.position,
           at: event.position,
         ));
@@ -329,7 +335,8 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
   }
 
   List<ClipFadeRamp> _ramps(ClipFadeDrag? live, AudioClipDrag? drag) {
-    final ramps = clipFadeRamps(_clips, widget.fps, live: live);
+    final ramps =
+        clipFadeRamps(_clips, widget.fps, live: live, partners: _partners);
     final id = drag?.clip;
     return id == null ? ramps : shiftRamps(ramps, id, drag!.grab, drag.shift);
   }

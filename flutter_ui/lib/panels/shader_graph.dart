@@ -385,12 +385,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui = ui;
     ui.model.addListener(_reload);
     ui.shaderGraphNode.addListener(_onPickAsked);
     ui.graphBoxMenuAsk.addListener(_onMenuAsked);
-    // While the inner graph is the panel's face, Ctrl+Space adds a shader
-    // box — the owner's "can't add options in the custom shader view".
+    ui.selectAllRequest.addListener(_onSelectAll);
     // Chained over the outer canvas's own claim, which stands down while a
     // shader is entered.
     if (ui.consoleClaim != _consoleClaim) _priorConsoleClaim = ui.consoleClaim;
@@ -410,6 +410,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphNode.removeListener(_onPickAsked);
     _ui?.graphBoxMenuAsk.removeListener(_onMenuAsked);
+    _ui?.selectAllRequest.removeListener(_onSelectAll);
     if (_ui?.consoleClaim == _consoleClaim) {
       _ui!.consoleClaim = _priorConsoleClaim;
     }
@@ -428,6 +429,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   bool _publishing = false;
+
+  void _onSelectAll() {
+    if (!mounted || !(_ui?.selectAllRequestIsFor(Panel.graph) ?? false)) return;
+    setState(() => _selection.addAll([for (final b in _boxes()) b.node.id]));
+    _publishPick();
+  }
 
   void _onPickAsked() {
     if (_publishing || !mounted) return;
@@ -1388,8 +1395,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   /// `comp › layer › shader` — the way back, worn where the outer panel wears
-  /// its toolbar (§4.2). The first two crumbs both leave: the road out of a
-  /// shader is one step long however it is spelt.
+  /// its toolbar (§4.2).
   Widget _breadcrumb(LumitTheme t) {
     Widget crumb(String key, String word, VoidCallback? onTap) => HoverMark(
           cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,

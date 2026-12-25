@@ -19,6 +19,7 @@
 // `crates/lumit-bridge/src/api/**` — a stale library fails loudly with a content
 // hash mismatch rather than misbehaving quietly.
 
+import 'dart:async';
 import 'dart:ffi' hide Size;
 import 'dart:io' hide Platform;
 
@@ -28,6 +29,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -224,6 +226,9 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
   @override
   void dispose() {
     widget.uiState.previewProgress.stop();
+    for (final ui in {widget.uiState, ..._liveUis}) {
+      ui.workspace.flushSession();
+    }
     super.dispose();
   }
 
@@ -328,6 +333,9 @@ Future<void> settleFrb(
     if (round + 1 >= minRounds && (until == null || until())) break;
   }
   await _settleProgress(tester, slice);
+  for (final ui in _liveUis) {
+    ui.workspace.flushSession();
+  }
 }
 
 final List<LumitUiState> _liveUis = [];
@@ -454,4 +462,14 @@ String silentWavFile() {
   out.add(List.filled(800, 128));
   file.writeAsBytesSync(out.takeBytes());
   return file.path;
+}
+
+class SlowFootage implements FootageReference {
+  final done = Completer<void>();
+
+  @override
+  Future<void> relink({required String path}) => done.future;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

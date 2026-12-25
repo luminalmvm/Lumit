@@ -127,13 +127,18 @@ fn boxes(src: &Source<'_>, frame: i64) -> Vec<[[f32; 3]; 8]> {
     let r = s.circle_radius;
     let aligned = |[x, y, z]: [f32; 3]| [[x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]];
     let across = |a: [f32; 3], k: f32| a.map(|c| c * k);
+    let (sin, cos) = s.shape_turn.sin_cos();
+    let turned = |[x, y, z]: [f32; 3]| [x * cos - y * sin, x * sin + y * cos, z];
     let emitter = match s.shape {
         1 => {
             let e1 = emit_plan::perpendicular(pose.axis);
             let e2 = emit_plan::cross(pose.axis, e1);
             Some((pose.pos, [across(e1, r), across(e2, r), [0.0; 3]]))
         }
-        2 => Some((pose.pos, aligned(s.box_extent.map(|v| v * 0.5)))),
+        2 | emit_plan::GRID => {
+            let sides = aligned(s.box_extent.map(|v| v * 0.5));
+            Some((pose.pos, sides.map(turned)))
+        }
         3 => Some((pose.pos, aligned([r; 3]))),
         4 => Some((
             [0, 1, 2].map(|k| (pose.pos[k] + pose.end[k]) * 0.5),

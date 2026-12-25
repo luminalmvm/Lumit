@@ -1,11 +1,4 @@
 # Line endings, normalised once so they stop being noise.
-#
-# Without this, every `git add` on Windows prints "LF will be replaced by CRLF"
-# for each file, and a file can show as modified in `git status` while `git diff`
-# reports no change at all. That made reviewing the flutter_rust_bridge output
-# genuinely hard: a generated file could look edited when nothing about it had
-# changed. Text is stored LF in the repository and checked out however the
-# platform prefers.
 * text=auto eol=lf
 
 # Windows-only scripts and project files that tooling expects CRLF for.
@@ -25,6 +18,7 @@
 *.mp4  binary
 *.mov  binary
 *.wav  binary
+*.artefact  binary
 
 # flutter_rust_bridge output. Marked generated so review tools collapse it by
 # default and it does not dominate a diff — these files are never edited by hand,

@@ -34,7 +34,7 @@
 //! a comp in which nothing sounds all read as no sound. That is the same
 //! labelled no-op a dangling matte gives.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -43,6 +43,7 @@ use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_media::{audio::AudioBuffer, audio::SoundSource};
 use uuid::Uuid;
 
+mod held;
 mod stretch;
 
 /// The rate the tap decodes at, in hertz.
@@ -53,9 +54,17 @@ mod stretch;
 /// asks the decoder for on every machine that offers it.
 pub const TAP_RATE: u32 = 48_000;
 
-/// How much decoded sound the process keeps. Stereo f32 at 48 kHz is about
+/// The least decoded sound the process keeps. Stereo f32 at 48 kHz is about
 /// 23 MB a minute, so this is roughly ten minutes of track.
-const CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+const LEAST_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const MOST_CACHE_BYTES: usize = 2 * 1024 * 1024 * 1024;
+
+fn cache_budget() -> usize {
+    let (_, memory) = lumit_budget::machine();
+    usize::try_from(memory / 8)
+        .unwrap_or(usize::MAX)
+        .clamp(LEAST_CACHE_BYTES, MOST_CACHE_BYTES)
+}
 
 /// One cache entry: when it was last read, and what was decoded (`None` for a
 /// file that would not decode).
@@ -96,6 +105,7 @@ fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
         .map(|(sound, (touched, _))| (*touched, sound.clone()))
         .collect();
     oldest_first.sort_unstable_by_key(|(touched, _)| *touched);
+    oldest_first.pop();
     for (_, sound) in oldest_first {
         if total <= budget {
             return;
@@ -141,7 +151,7 @@ fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
     if let Ok(mut cache) = DECODED.lock() {
         let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
         cache.insert(sound.clone(), (touched, decoded.clone()));
-        evict_to_budget(&mut cache, CACHE_BUDGET_BYTES);
+        evict_to_budget(&mut cache, cache_budget());
     }
     decoded
 }
@@ -481,7 +491,11 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
-    let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
+    held::fingerprint(doc, comp, || hashed(doc, comp))
+}
+
+fn hashed(doc: &Arc<Document>, comp: &Composition) -> (u64, Option<HashSet<SoundSource>>) {
+    let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
     let mut h = blake3::Hasher::new();
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
     if let Some(keys) = &comp.master_keys {
@@ -549,7 +563,7 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     }
     let mut first = [0u8; 8];
     first.copy_from_slice(&h.finalize().as_bytes()[..8]);
-    u64::from_le_bytes(first)
+    (u64::from_le_bytes(first), files)
 }
 
 fn project_digest(doc: &Arc<Document>) -> [u8; 32] {
@@ -712,6 +726,9 @@ mod tests {
 
         evict_to_budget(&mut cache, budget);
         assert_eq!(cache.len(), 1, "a cache that fits is left alone");
+
+        evict_to_budget(&mut cache, one_track / 2);
+        assert_eq!(cache.len(), 1, "one long track is kept while it is read");
     }
 
     #[test]
@@ -949,5 +966,34 @@ mod tests {
             .transform
             .opacity = lumit_core::anim::Property::fixed(40.0);
         assert_ne!(sig(&doc), expressed, "and so does what an expression reads");
+    }
+
+    #[test]
+    fn the_mix_fingerprint_of_a_document_moves_when_its_file_gains_a_sound() {
+        let data = [0u8; 9600];
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend([48_000u32, 96_000].into_iter().flat_map(u32::to_le_bytes));
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        for there in [false, true] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let path = dir.path().join("late.wav");
+            if there {
+                std::fs::write(&path, b"a file still being written").expect("no sound yet");
+            }
+            let (doc, comp_id, _) = doc_with_audio_layer(&path);
+            let comp = doc.comp(comp_id).expect("comp");
+            let silent = mix_fingerprint(&doc, comp);
+            assert_eq!(mix_fingerprint(&doc, comp), silent);
+
+            std::fs::write(&path, &wav).expect("saved");
+            if there {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            assert_ne!(mix_fingerprint(&doc, comp), silent, "was there: {there}");
+        }
     }
 }

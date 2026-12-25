@@ -109,7 +109,6 @@ class OutlineRow extends StatefulWidget {
   /// still leaves the slot when a row above it has one.
   final bool matteToggles;
   final int index;
-  final int count;
   final bool groupDrag;
   final int depth;
   final bool selected;
@@ -158,7 +157,6 @@ class OutlineRow extends StatefulWidget {
     required this.widths,
     required this.matteToggles,
     required this.index,
-    required this.count,
     this.groupDrag = false,
     this.depth = 0,
     required this.selected,
@@ -251,8 +249,48 @@ class _OutlineRowState extends State<OutlineRow> {
   double _dragTravel = 0;
   final DragEscape _dragEscape = DragEscape();
 
-  void _dropLift() =>
-      widget.layerDrag.release(widget.blockHeights, cancelled: true);
+  ScrollPosition? _rowScroll;
+  EdgeDraggingAutoScroller? _edgeScroll;
+  double _scrolledFrom = 0;
+  Offset _pointer = Offset.zero;
+
+  void _liftRow(DragStartDetails d) {
+    _dragTravel = 0;
+    _pointer = d.globalPosition;
+    // Carried at Full; at Minimal and None the rows stay put
+    // and a line marks the drop's place (docs/15 §8.1).
+    widget.layerDrag
+        .lift(index, carries: ThemeScope.of(context).motion.carries);
+    _dragEscape.begin(_dropLift);
+    final rows = Scrollable.maybeOf(context, axis: Axis.vertical);
+    if (rows == null) return;
+    _rowScroll = rows.position..addListener(_carryRow);
+    _scrolledFrom = rows.position.pixels;
+    _edgeScroll = EdgeDraggingAutoScroller(rows,
+        velocityScalar: 50, onScrollViewScrolled: _scrollToPointer);
+  }
+
+  void _carryRow() => widget.layerDrag.carry(widget.blockHeights,
+      _dragTravel + (_rowScroll?.pixels ?? 0) - _scrolledFrom);
+
+  void _scrollToPointer() =>
+      _edgeScroll?.startAutoScrollIfNecessary(Rect.fromCenter(
+          center: _pointer,
+          width: 1,
+          height: ThemeScope.of(context).theme.density.laneRow));
+
+  void _stopScroll() {
+    _edgeScroll?.stopAutoScroll();
+    _edgeScroll = null;
+    _rowScroll?.removeListener(_carryRow);
+    _rowScroll = null;
+    _scrolledFrom = 0;
+  }
+
+  void _dropLift() {
+    _stopScroll();
+    widget.layerDrag.release(widget.blockHeights, cancelled: true);
+  }
 
   /// Put the layer where the drag says, and let the rows go.
   ///
@@ -261,6 +299,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// wrote an undo step for a stack that had not moved.
   void _commitDrag() {
     if (!_dragEscape.end()) return;
+    _stopScroll();
     // Letting go first: the blocks take their landing from the drag state,
     // and the reorder below rebuilds the rows in the same frame, so the row
     // in hand settles into a stack that is already in its new order.
@@ -288,7 +327,6 @@ class _OutlineRowState extends State<OutlineRow> {
 
   LayerReference get layer => widget.entry.layer;
   int get index => widget.index;
-  int get count => widget.count;
 
   /// What a command invoked on this row acts on: **the whole selection
   /// when this row is part of it, and this row alone when it is not**.
@@ -332,6 +370,12 @@ class _OutlineRowState extends State<OutlineRow> {
     }
     widget.renameRequest.removeListener(_maybeRename);
     _rename?.dispose();
+    _stopScroll();
+    if (_dragEscape.running) {
+      final drag = widget.layerDrag, heights = widget.blockHeights;
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => drag.release(heights, cancelled: true));
+    }
     _dragEscape.dispose();
     super.dispose();
   }
@@ -497,7 +541,7 @@ class _OutlineRowState extends State<OutlineRow> {
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
                       TimelineGroup.compose => _ownClick(NoRowMarquee(
-                          child: _composeCells(context, t, info,
+                          child: _composeCells(info,
                               widget.widths[TimelineGroup.compose] ?? 0))),
                       TimelineGroup.parent => _ownClick(NoRowMarquee(
                           child: _parentCell(info,
@@ -684,15 +728,9 @@ class _OutlineRowState extends State<OutlineRow> {
         // selecting through a tap made a plain click on the name reach the
         // Effect controls a third of a second late.
         //
-        // The drag itself: a plain vertical gesture, not a `Draggable`.
-        //
-        // A `Draggable` carries a floating copy of the thing being moved,
-        // which is why this used to show a little name label under the
-        // pointer while the real row stayed behind. Both halves of the
-        // table already slide, so the stack shows the move
-        // truthfully on its own — the label was a second, worse answer to
-        // a question already answered, and the row it named did not move.
-        // The row travels; nothing floats.
+        // The drag itself: a plain vertical gesture, not a `Draggable`, which
+        // carries a floating copy of the thing being moved. Both halves of the
+        // table already slide, so the row travels and nothing floats.
         Expanded(
           child: NoRowMarquee(child: info.switches.locked
               ? _name(t, id, info)
@@ -703,24 +741,21 @@ class _OutlineRowState extends State<OutlineRow> {
                     nested: widget.depth > 0,
                     entry: (id: layer.internallayerId, group: false),
                     label: shownLayerName(info),
+                    raised: widget.layerDrag.raised,
+                    index: index,
                     child: _name(t, id, info),
                   ),
                 )
               : GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   supportedDevices: dragDevices,
-                  onVerticalDragStart: (_) {
-                    _dragTravel = 0;
-                    // Carried at Full; at Minimal and None the rows stay put
-                    // and a line marks the drop's place (docs/15 §8.1).
-                    widget.layerDrag.lift(index,
-                        carries: ThemeScope.of(context).motion.carries);
-                    _dragEscape.begin(_dropLift);
-                  },
+                  onVerticalDragStart: _liftRow,
                   onVerticalDragUpdate: (d) {
                     if (!_dragEscape.running) return;
                     _dragTravel += d.delta.dy;
-                    widget.layerDrag.carry(widget.blockHeights, _dragTravel);
+                    _pointer = d.globalPosition;
+                    _carryRow();
+                    _scrollToPointer();
                   },
                   onVerticalDragEnd: (_) => _commitDrag(),
                   onVerticalDragCancel: () {
@@ -730,31 +765,11 @@ class _OutlineRowState extends State<OutlineRow> {
                 )),
         ),
         // No trailing gap of its own: the seam after this cluster is the gap
-        // (`outlineGap`), and a second one behind it made the name's column
-        // end 4px short of every other cluster's.
+        // (`outlineGap`).
       ],
     );
   }
 
-  /// Group 3: fx · 3D · motion blur · adjustment · flow · collapse, spread
-  /// across the same span the fold-out's value cells use.
-  ///
-  /// **The L6 arrangement** (owner's ruling; 3D and motion blur swapped on the
-  /// owner's 2026-08-31 desktop testing): fx leads the column, collapse has
-  /// come out of the cell it shared with flow (the old flow-or-collapse) and
-  /// stands on its own at the end, and flow sits immediately left of it. A
-  /// column each means a Precomp that is also retimed footage shows both, and
-  /// neither has to be read off the layer's kind to know which switch it is.
-  ///
-  /// Three of the six cells are drawn by kind, on the same rule: a cell is
-  /// there when the row can act on it, and blank otherwise. **Footage shows
-  /// Flow**, a Precomp shows collapse, and the adjustment cell is drawn on every
-  /// row that shows something in the Viewer, which is all of them but the four
-  /// that draw nothing.
-  ///
-  /// **And only what the column has room for** (T4): dragged narrower it gives
-  /// its cells up in [modeHideOrder]: collapse, then flow, then adjustment,
-  /// leaving fx, 3D and motion blur.
   /// Whether the adjustment cell is drawn on a row of this kind: every
   /// kind that puts something in the Viewer, which is everything except the
   /// kinds with no picture of their own.
@@ -769,6 +784,21 @@ class _OutlineRowState extends State<OutlineRow> {
       kind != BridgeLayerKind.audio &&
       kind != BridgeLayerKind.bus;
 
+  /// Group 3: fx · 3D · motion blur · adjustment · flow · collapse, spread
+  /// across the same span the fold-out's value cells use.
+  ///
+  /// A column each means a Precomp that is also retimed footage shows both flow
+  /// and collapse, and neither has to be read off the layer's kind to know
+  /// which switch it is.
+  ///
+  /// Three of the six cells are drawn by kind, on the same rule: a cell is
+  /// there when the row can act on it, and blank otherwise. **Footage shows
+  /// Flow**, a Precomp shows collapse, and the adjustment cell is drawn on
+  /// every row that shows something in the Viewer.
+  ///
+  /// **And only what the column has room for** (T4): dragged narrower it gives
+  /// its cells up in [modeHideOrder]: collapse, then flow, then adjustment,
+  /// leaving fx, 3D and motion blur.
   Widget _renderCells(
       BuildContext context, BridgeLayerInfo info, double width) {
     final id = layer.internallayerId.toString();
@@ -796,18 +826,11 @@ class _OutlineRowState extends State<OutlineRow> {
                   context, id, '3d', switches.threeD, BridgeLayerSwitch.threeD,
                   mark: LumitIcons.threeD, tip: l10n.switchThreeD)
               : blank,
-          // The adjustment cell, where accepts lights used to stand. An
-          // ordinary switch cell like the ones beside it: it writes
-          // `BridgeLayerSwitch.adjustment`, so it inherits the plural handler
-          // and applies to the whole selection.
-          //
-          // **On every row that shows something in the Viewer** — footage,
-          // solid, precomp, text, shape, sequence and a layer born an
-          // adjustment. Only the kinds with no picture to set aside leave it
-          // empty (camera, light, null, audio, bus), and they keep the width so the
-          // pickers after it stay in one column. Drawn regardless of the row's
-          // own visibility switch: what a layer *is* and whether it is being
-          // shown are two answers, and hiding one must not hide the other.
+          // The adjustment cell. The kinds with no picture to set aside leave
+          // it empty, and they keep the width so the pickers after it stay in
+          // one column. Drawn regardless of the row's own visibility switch:
+          // what a layer *is* and whether it is being shown are two answers,
+          // and hiding one must not hide the other.
           ModeCell.adjustment => _canAdjust(info.kind)
               ? _switch(context, id, 'adjust', switches.adjustment,
                   BridgeLayerSwitch.adjustment,
@@ -861,8 +884,7 @@ class _OutlineRowState extends State<OutlineRow> {
 
   /// Group 4: matte · blend, sharing the group's width so dragging it wider
   /// widens the pickers rather than leaving space beside them.
-  Widget _composeCells(
-      BuildContext context, LumitTheme t, BridgeLayerInfo info, double width) {
+  Widget _composeCells(BridgeLayerInfo info, double width) {
     final (matteWidth, blendWidth) =
         composeCellWidths(width, matteToggles: widget.matteToggles);
     return Row(
@@ -885,7 +907,7 @@ class _OutlineRowState extends State<OutlineRow> {
         const SizedBox(width: cellGap),
         LumitTooltip(
           message: l10n.tipBlendMode,
-          child: _blendPicker(context, t, info.blend, blendWidth),
+          child: _blendPicker(info.blend, blendWidth),
         ),
       ],
     );
@@ -1038,11 +1060,9 @@ class _OutlineRowState extends State<OutlineRow> {
           width: 16,
           height: t.density.laneRow,
           child: Center(
-            // A 6px **dot**, the mockup's own diameter. It was a 10px rounded
-            // square, which read as a swatch competing with the name beside
-            // it; the mockup marks the layer with a bullet, and a bullet is
-            // what a label colour is for. Under the pointer it grows to 8,
-            // which is as much of a swatch as says it opens the colours.
+            // A 6px **dot**, the mockup's own diameter. Under the pointer it
+            // grows to 8, which is as much of a swatch as says it opens the
+            // colours.
             child: Container(
               width: _labelDotSize + 2 * lit,
               height: _labelDotSize + 2 * lit,
@@ -1057,18 +1077,12 @@ class _OutlineRowState extends State<OutlineRow> {
     );
   }
 
-  /// One switch cell: **a bare glyph** (owner, 2026-08-24). It wore a small
-  /// outlined box, on the theory that a boxed target reads as a button; the
-  /// drawing has no box on any switch anywhere in the outline, and five boxed
-  /// marks beside five more turned two quiet columns into a grid of buttons.
-  /// The cell is still [switchCellWidth] wide and still takes the whole click,
-  /// so nothing about the aiming changed — only the paint.
+  /// One switch cell: **a bare glyph** in a cell [switchCellWidth] wide that
+  /// takes the whole click.
   ///
-  /// **On is `text_primary`, off is dimmer, and neither is the accent**
-  /// (§3.1's accent list is closed, and the owner has ruled on this column
-  /// more than once). Nor is it `animated`: that token means "this is keyed",
-  /// and a motion-blur switch is not a keyframe. The drawing agrees — it lights
-  /// a row switch in the same foreground it writes the chosen layer's name in.
+  /// **On is `text_primary`, off is dimmer, and neither is the accent** (§3.1's
+  /// accent list is closed). Nor is it `animated`: that token means "this is
+  /// keyed", and a motion-blur switch is not a keyframe.
   ///
   /// With an [offMark] the glyph
   /// itself flips (closed eye, muted speaker, hollow circle) and keeps full
@@ -1088,7 +1102,7 @@ class _OutlineRowState extends State<OutlineRow> {
     BridgeLayerSwitch? which, {
     required String mark,
     String? offMark,
-    String? tip,
+    required String tip,
     ValueChanged<bool>? onSet,
     bool dim = false,
   }) {
@@ -1104,9 +1118,7 @@ class _OutlineRowState extends State<OutlineRow> {
       // point all the switches pass through, so it is the one place the rule
       // has to be written. They all take *this* row's new state rather than
       // each flipping its own, so a column of mixed eyes comes out even, and
-      // the whole click is **one** bridge call and one undo step: a Ctrl+A
-      // click used to commit one edit per layer, and undoing it walked back
-      // through all fifty-three.
+      // the whole click is **one** bridge call and one undo step.
       //
       // The engine keeps the loop's manners: a locked *sibling* silently
       // refuses its share of the batch, while the clicked row's own refusal
@@ -1182,10 +1194,7 @@ class _OutlineRowState extends State<OutlineRow> {
         child: cell,
       ),
     );
-    return NoRowMarquee(
-        child: tip == null
-            ? painted
-            : LumitTooltip(message: tip, child: painted));
+    return NoRowMarquee(child: LumitTooltip(message: tip, child: painted));
   }
 
   /// Alt-click on a solo switch: this layer soloed and every other layer's
@@ -1219,8 +1228,7 @@ class _OutlineRowState extends State<OutlineRow> {
     widget.onChanged();
   }
 
-  Widget _blendPicker(
-      BuildContext context, LumitTheme t, int current, double width) {
+  Widget _blendPicker(int current, double width) {
     final modes = _blendModes ??= listBlendModes();
     // Normal leads the list, and is what an index past its end falls back to.
     final value = current < modes.length ? current : 0;
@@ -1235,10 +1243,12 @@ class _OutlineRowState extends State<OutlineRow> {
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
-        onChanged: (i) {
-          layer.setBlend(index: i);
-          widget.onChanged();
-        },
+        onChanged: widget.entry.info.switches.locked
+            ? null
+            : (i) {
+                layer.setBlend(index: i);
+                widget.onChanged();
+              },
       ),
     );
   }

@@ -13,8 +13,6 @@ class PanelFolds {
   /// Timeline layer groups folded shut, by group id.
   final Set<String> foldedGroups = {};
 
-  /// Timeline group headers with their effect lanes open, by group id.
-
   /// Timeline layers the last `U` opened, so a later `U` still shuts them once
   /// the panel has been built again. Not saved.
   final Set<String> revealCycle = {};

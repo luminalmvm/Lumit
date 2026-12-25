@@ -5113,10 +5113,10 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
     let (w, h) = (192u32, 108u32);
     // Lens 17 (the Zeiss Biotar) carries the FOUR-BOUNCE phases:
     // its two-bounce family runs out at rank 45, so a deep enough combo
-    // window reaches paths the extra two phases actually walk. The other
-    // two lenses rank no four-bounce path anywhere near the top and check
-    // the two-bounce walk at the shallow window they always did.
-    for (lens, max_ghosts, combo_limit) in [(16u32, 10u32, 60u32), (5, 10, 12), (17, 60, 180)] {
+    // window reaches paths the extra two phases actually walk. Lens 16's
+    // first ghosts lose nearly every ray to the glass's edges with the light
+    // near the corner, so it's checked as deep.
+    for (lens, max_ghosts, combo_limit) in [(16u32, 60u32, 180u32), (5, 10, 12), (17, 60, 180)] {
         for light_frac in [[0.33f32, 0.30f32], [0.85, 0.75]] {
             let p = lf::params::LensFlareParams {
                 lens,
@@ -8864,7 +8864,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            matte[i] = x as f32 / (w - 1) as f32;
+            matte[i] = 4.0 * x as f32 / (w - 1) as f32;
             matte[i + 1] = y as f32 / (h - 1) as f32;
             matte[i + 2] = 0.25;
             matte[i + 3] = f32::from(x > 8 && x < 24 && y > 6 && y < 18);
@@ -8919,7 +8919,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
         assert!(
-            (gpu[i + 3] - matte[i]).abs() < 1e-3,
+            (gpu[i + 3] - matte[i].min(1.0)).abs() < 1e-3,
             "alpha at {} is {} not {}",
             i / 4,
             gpu[i + 3],
@@ -8980,7 +8980,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
             } else {
                 0.5
             };
-            source[i] = (x as f32 / (w - 1) as f32) * a;
+            source[i] = (4.0 * x as f32 / (w - 1) as f32) * a;
             source[i + 1] = (y as f32 / (h - 1) as f32) * a;
             source[i + 2] = 0.25 * a;
             source[i + 3] = a;
@@ -9033,7 +9033,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
-        let want = source[i] / source[i + 3];
+        let want = (source[i] / source[i + 3]).min(1.0);
         assert!(
             (gpu[i + 3] - want).abs() < 1e-3,
             "alpha at {} is {} not {want}",

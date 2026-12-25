@@ -27,6 +27,7 @@
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show File;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -405,11 +406,15 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
     }
     if (!mounted) return;
 
-    if (at == null) {
+    final now = at == null
+        ? null
+        : groups.indexWhere((g) => setEquals(g.members.toSet(), members.toSet()));
+    if (now == null) {
       commitGroups(_grouped(members, details.name, colour: details.colour));
-    } else if (details.name != groups[at].name ||
-        details.colour != groups[at].colour) {
-      _set(at, name: details.name, colour: details.colour);
+    } else if (now >= 0 &&
+        (details.name != groups[now].name ||
+            details.colour != groups[now].colour)) {
+      _set(now, name: details.name, colour: details.colour);
     }
     try {
       writeWhole(
@@ -865,8 +870,6 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
 
   /// The toolbar's group and note buttons, shared so both canvases word them
   /// alike.
-  /// The toolbar's three group buttons, as items of the row that folds them
-  /// into the overflow mark when the panel is narrow.
   List<FoldItem> groupFoldItems(LumitTheme t) => [
         FoldItem(
           label: l10n.tipGraphGroup,
@@ -1135,6 +1138,7 @@ class GraphNoteCard extends StatelessWidget {
                   supportedDevices: dragDevices,
                   behavior: HitTestBehavior.opaque,
                   onDoubleTap: onEdit,
+                  dragStartBehavior: DragStartBehavior.down,
                   onPanUpdate: (details) => onDrag?.call(details.delta),
                   onPanEnd: (_) => onDragEnd?.call(),
                   child: Padding(

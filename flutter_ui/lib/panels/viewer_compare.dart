@@ -16,12 +16,12 @@
 // wiped: the first view's bars run whole under both, and the second view
 // lends its picture alone, at the first one's zoom and pan.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/dock.dart';
 import '../state/viewer_views.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -72,7 +72,6 @@ class ViewerWipeClip extends CustomClipper<Rect> {
 }
 
 class ViewerCompare extends StatelessWidget {
-  final PaneId pane;
   final CompareMode mode;
 
   /// Where the divider sits, as a fraction across the box.
@@ -91,7 +90,6 @@ class ViewerCompare extends StatelessWidget {
 
   const ViewerCompare({
     super.key,
-    required this.pane,
     required this.mode,
     required this.at,
     required this.onDivider,
@@ -191,6 +189,7 @@ Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
     MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         key: const ValueKey('viewer-compare-seam'),
         behavior: HitTestBehavior.opaque,

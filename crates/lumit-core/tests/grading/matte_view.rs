@@ -38,13 +38,15 @@ fn the_matte_view_draws_the_shot_alone_and_cuts_after_the_node() {
     let after = linear(&[("gain", rgb([3.0, 3.0, 3.0]))]);
     let exposure = fx("exposure", &[]);
     let grade = vec![a.clone(), b.clone(), after, exposure.clone()];
-    let (doc, shots) = comp_of(2, || grade.clone());
+    let (mut doc, shots) = comp_of(2, || grade.clone());
     let shot = shots[0];
+    doc.comp_mut(shot.comp).unwrap().layers[1].switches.solo = true;
     let view = |effect: Uuid, mode: MatteMode| MatteView { shot, effect, mode };
 
     let patched = apply(&doc, view(a.id, MatteMode::Key)).unwrap();
     let layers = &patched.comp(shot.comp).unwrap().layers;
     assert!(layers[0].switches.visible && !layers[1].switches.visible);
+    assert!(layers[0].switches.solo && !layers[1].switches.solo);
     let stack = stack_of(&patched, shot);
     assert_eq!(stack.len(), 1);
     assert_eq!(

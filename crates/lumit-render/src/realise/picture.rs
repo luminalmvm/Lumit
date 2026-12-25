@@ -1,5 +1,5 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
 use lumit_gpu::fx::phys_map::OwnLight;
 
 impl Realiser<'_> {
@@ -160,8 +160,13 @@ impl Realiser<'_> {
         fx_ms: &mut Option<Vec<f32>>,
         seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
+        let model = matches!(l.source, DrawSource::Model(_));
+        if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
+            return (self.transparent(1, 1), (1.0, 1.0), None);
+        }
         let mut model_depth = None;
         let stood_in = self.stood_in();
+        let looped = super::looped::looped_at(l);
         let tex = match &l.source {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
@@ -190,8 +195,15 @@ impl Realiser<'_> {
                     && (shadows.2.is_none() || !l.three_d)
                     && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
                     && self.input_transform(colour_space).is_none();
-                self.kept_source(l, (rgba, l.fx_input_key), *tex_w, *tex_h, raw)
+                let (w, h) = rgba.size((*tex_w, *tex_h));
+                self.kept_source(l, (rgba, l.fx_input_key), w, h, raw)
             }
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } if looped.is_some() => self.magnified(*scale).blank_nested(*width, *height),
             DrawSource::Nested {
                 width,
                 height,
@@ -267,13 +279,16 @@ impl Realiser<'_> {
         // The raster the stack starts from, kept because one effect can
         // grow it and the composite must then place a picture wider
         // than the layer it came from.
-        let (source_w, source_h) = (tex.width(), tex.height());
+        let (source_w, source_h) = match &l.source {
+            DrawSource::Pixels { tex_w, tex_h, .. } => (*tex_w, *tex_h),
+            _ => (tex.width(), tex.height()),
+        };
         // The effect stack runs on the linear source, after masks and
         // before the transform (docs/08 §1.5; docs/06 render order).
         let tex = if l.fx.is_empty() {
             tex
         } else {
-            let (w, h) = (tex.width(), tex.height());
+            let (w, h) = (source_w, source_h);
             // Neighbour source frames a temporal effect (echo) reads;
             // empty for a plain stack, so this uploads nothing then.
             // **A Precomp measures its own motion** (docs/08 §3.2).
@@ -318,8 +333,17 @@ impl Realiser<'_> {
                         .neighbours
                         .iter()
                         .map(|(offset, rgba, nw, nh)| {
-                            let rgba = std::sync::Arc::clone(rgba).into();
-                            (*offset, self.kept_source(l, (&rgba, None), *nw, *nh, false))
+                            let rgba = match &l.before {
+                                Some(before) if *offset == -1 => before.clone(),
+                                _ => std::sync::Arc::clone(rgba).into(),
+                            };
+                            let (pw, ph) = rgba.size((*nw, *nh));
+                            let then = self.kept_source(l, (&rgba, None), pw, ph, false);
+                            if l.before.is_none() {
+                                return (*offset, then);
+                            }
+                            let (tw, th) = (tex.width(), tex.height());
+                            (*offset, lumit_gpu::fx::fit_centred(&self.ctx, then, tw, th))
                         })
                         .collect();
                     // The dense motion fields, one per offset a
@@ -345,7 +369,7 @@ impl Realiser<'_> {
             // stack's consuming ops (§3.22, §3.28); the same render export
             // runs.
             let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-            let layer_inputs = self.render_layer_inputs(&l.dof_inputs, iw, ih, of, None);
+            let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
             let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // A stack resolved against a raster wider than the one it is
@@ -385,12 +409,20 @@ impl Realiser<'_> {
             let late = |slot: usize, points: usize| {
                 self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
             };
+            let names: Vec<Option<u128>> = (l.dof_inputs.iter())
+                .map(|slot| match slot {
+                    LayerInputDraw::Layer(d) => d.name_at(self.ctx.working(), (iw, ih), of),
+                    _ => None,
+                })
+                .collect();
             let side = crate::fxops::Side {
+                names: &names,
                 roto: &roto_mattes,
                 planes: &planes,
                 late: Some(&late),
                 neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
                 most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
+                from: looped.unwrap_or(0),
             };
             crate::fxops::run_ops(
                 self.fx,

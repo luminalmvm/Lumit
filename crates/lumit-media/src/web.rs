@@ -44,6 +44,7 @@ struct Held {
     index: FrameIndex,
     /// Each audio stream at the file's own rate, interleaved stereo.
     sound: Vec<Option<(u32, Arc<[f32]>)>>,
+    resampled: HashMap<(u32, u32), Arc<[f32]>>,
 }
 
 thread_local! {
@@ -63,14 +64,16 @@ pub fn register(path: PathBuf, opened: Opened) {
         .collect();
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
-    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
-    deltas.sort_unstable();
+    let ticks = i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX);
+    let video = opened.probe.video.as_ref();
+    let rate = video.map_or((0, 1), |v| (v.fps_num, v.fps_den));
+    let (entries, vfr, median_delta) = crate::index::evenly(entries, (1, ticks), rate);
     let index = FrameIndex {
         timebase_num: 1,
-        timebase_den: i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX),
+        timebase_den: ticks,
         entries,
-        vfr: false,
-        median_delta: deltas.get(deltas.len() / 2).copied().unwrap_or(0),
+        vfr,
+        median_delta,
         fingerprint: fingerprint.clone(),
         interpret: Default::default(),
     };
@@ -79,6 +82,7 @@ pub fn register(path: PathBuf, opened: Opened) {
         fingerprint,
         index,
         sound: Vec::new(),
+        resampled: HashMap::new(),
     };
     lumit_ingress::files::hold(&path);
     HELD.with(|files| files.borrow_mut().insert(path, held));
@@ -93,6 +97,7 @@ pub fn register_sound(path: &Path, stream: u32, rate: u32, samples: Vec<f32>) {
                 held.sound.resize(stream + 1, None);
             }
             held.sound[stream] = Some((rate, samples.into()));
+            held.resampled.clear();
         }
     });
 }
@@ -120,11 +125,29 @@ pub(crate) fn index(path: &Path) -> Option<FrameIndex> {
     .flatten()
 }
 
-pub(crate) fn sound(path: &Path, stream: u32) -> Option<(u32, Arc<[f32]>)> {
+fn sound(path: &Path, stream: u32) -> Option<(u32, Arc<[f32]>)> {
     with(path, |held| {
         held.sound.get(stream as usize).cloned().flatten()
     })
     .flatten()
+}
+
+pub(crate) fn sound_at(path: &Path, stream: u32, rate: u32) -> Option<Arc<[f32]>> {
+    let (from, samples) = sound(path, stream)?;
+    if from == rate || from == 0 || rate == 0 {
+        return Some(samples);
+    }
+    let kept = with(path, |held| held.resampled.get(&(stream, rate)).cloned());
+    if let Some(kept) = kept.flatten() {
+        return Some(kept);
+    }
+    let made: Arc<[f32]> = crate::audio::resample::stereo(&samples, from, rate).into();
+    HELD.with(|files| {
+        if let Some(held) = files.borrow_mut().get_mut(path) {
+            held.resampled.insert((stream, rate), Arc::clone(&made));
+        }
+    });
+    Some(made)
 }
 
 impl ImageSequenceEncoder {
@@ -225,15 +248,7 @@ impl Encoder {
         match self.0 {}
     }
 
-    pub fn encoder_name(&self) -> &'static str {
-        match self.0 {}
-    }
-
     pub fn encoder_label(&self) -> &'static str {
-        match self.0 {}
-    }
-
-    pub fn has_video(&self) -> bool {
         match self.0 {}
     }
 

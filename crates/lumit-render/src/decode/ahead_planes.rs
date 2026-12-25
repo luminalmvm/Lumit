@@ -81,9 +81,9 @@ impl DecodePool {
         self.planes.set_budget(raw);
     }
 
-    pub(super) fn planes_of(&mut self, job: &CompJob) -> bool {
+    pub(super) fn planes_of(&mut self, job: &CompJob, frame: usize) -> bool {
         self.planes
-            .get(&(job.item, job.source_frame, job.target_width))
+            .get(&(job.item, frame, job.target_width))
             .is_some_and(|p| p.0.natural == (job.natural_w, job.natural_h))
     }
 

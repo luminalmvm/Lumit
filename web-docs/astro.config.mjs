@@ -1,5 +1,5 @@
 // @ts-check
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
@@ -12,14 +12,24 @@ import { topics } from "./src/nav.mjs";
 const fxReference = JSON.parse(
   readFileSync(new URL("../crates/lumit-core/fx-reference.json", import.meta.url), "utf8"),
 );
+const docs = new URL("./src/content/docs/", import.meta.url);
+const generated = readdirSync(new URL("effects/generate/", docs))
+  .map((file) => `effects/generate/${file.replace(/\.mdx$/, "")}`)
+  .sort();
+const isTexture = (slug) =>
+  readFileSync(new URL(`${slug}.mdx`, docs), "utf8").includes("is a **Textures** effect");
+const shared = {
+  generate: generated.filter((slug) => !isTexture(slug)),
+  textures: generated.filter(isTexture),
+};
 const effectCategories = fxReference.categories
-  .filter((c) =>
-    existsSync(fileURLToPath(new URL(`./src/content/docs/effects/${c.slug}`, import.meta.url))),
-  )
+  .filter((c) => shared[c.slug] || existsSync(fileURLToPath(new URL(`effects/${c.slug}`, docs))))
   .map((c) => ({
     label: c.label,
     collapsed: true,
-    autogenerate: { directory: `effects/${c.slug}` },
+    ...(shared[c.slug]
+      ? { items: shared[c.slug] }
+      : { autogenerate: { directory: `effects/${c.slug}` } }),
   }));
 
 // docs.lumitlab.com - its own Cloudflare Pages project so the subdomain is a real
@@ -94,7 +104,6 @@ set()})})`,
       lastUpdated: true,
       components: {
         PageTitle: "./src/components/PageTitle.astro",
-        LastUpdated: "./src/components/LastUpdated.astro",
         // Emptied: one ramp, dark, so there is nothing for a theme picker to pick.
         ThemeSelect: "./src/components/ThemeSelect.astro",
         // The bar's places, at the foot of the menu on a phone.

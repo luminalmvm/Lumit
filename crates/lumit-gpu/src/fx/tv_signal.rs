@@ -140,7 +140,7 @@ pub(super) struct TvSignalFx {
 pub(super) type LazyTvSignal = OnceLock<TvSignalFx>;
 
 impl TvSignalFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let module = ctx.effect_shader(
             "fx-tv-signal",
             concat!(

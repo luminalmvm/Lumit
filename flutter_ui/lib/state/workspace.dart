@@ -29,9 +29,8 @@ import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 /// How the Viewer is looking at one composition: exposure in stops and whether
-/// the tone map is engaged. A record rather than a class because it is two
-/// numbers with no behaviour, and records compare by value — which is what
-/// [SavedSession]'s equality needs.
+/// the tone map is engaged. A record, because records compare by value, which
+/// is what [SavedSession]'s equality needs.
 typedef ViewerLook = ({double stops, bool toneMap});
 
 const ViewerLook neutralLook = (stops: 0.0, toneMap: false);
@@ -44,9 +43,6 @@ enum LayerStaggerOrder { topDown, bottomUp, clicked, random }
 /// rather than a pixel offset so the view comes back to the same stretch of
 /// time whatever width the panel has since been dragged to). [scrollY] is how
 /// far down the layers were scrolled, in pixels, since rows keep their height.
-///
-/// A record for the same reason [ViewerLook] is: a few numbers with no
-/// behaviour, compared by value.
 typedef CompView = ({int frame, double zoom, double scroll, double scrollY});
 
 const CompView newCompView = (frame: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
@@ -55,9 +51,6 @@ const CompView newCompView = (frame: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
 /// grid, the title/action safe rectangles, the rulers along the picture's
 /// top and left edges, and the outline of how far a node graph's picture
 /// reaches past the frame.
-///
-/// A record for [ViewerLook]'s reason — switches with no behaviour,
-/// compared by value, which is what [SavedSession]'s equality needs.
 typedef ViewerOverlays = ({bool grid, bool safeAreas, bool rulers, bool reach});
 
 const ViewerOverlays noViewerOverlays =
@@ -78,9 +71,8 @@ typedef ViewerReach = ({Rect rect, bool atLimit});
 /// 960 is at 960 whatever the picture is magnified to.
 typedef ViewerGuide = ({double at, bool vertical});
 
-/// The per-project session the egui shell restores on open (its `SavedSession`,
-/// crates/lumit-ui/src/app_state/mod.rs): which compositions are open, which is
-/// fronted, where the playhead sits, and which layer is selected. Ids are the
+/// The per-project session restored on open: which compositions are open, which
+/// is fronted, where the playhead sits, and which layer is selected. Ids are the
 /// snapshot's own string ids (the Flutter port keys by them, not Uuid). Stale
 /// ids are validated against the document on restore and fall back to defaults,
 /// so a session that names a since-deleted comp/layer never crashes.
@@ -100,8 +92,8 @@ class SavedSession {
   /// The preview resolution of each composition, by id (docs/07 §2.2 item 2),
   /// as the enum's name. Session state for the same reason the looks are:
   /// choosing how coarsely to preview a shot is a way of working on it, not an
-  /// edit to it, and it must never reach an export (glossary §5). Comps
-  /// previewing at Auto — the default — are simply absent.
+  /// edit to it, and it must never reach an export (glossary §5). Comps never
+  /// given one are simply absent.
   final Map<String, String> previewResolutions;
 
   /// The region of interest of each composition, by id (docs/07 §2.2 item 7),
@@ -573,6 +565,14 @@ void writeWhole(File file, String text) {
   }
 }
 
+void setAside(File file) {
+  try {
+    if (file.existsSync()) file.copySync('${file.path}.bad');
+  } on FileSystemException {
+    return;
+  }
+}
+
 /// How many sets of displays an arrangement is remembered for. A machine meets
 /// a handful (the laptop alone, at the desk, at the office), so the oldest of
 /// more than this many is forgotten.
@@ -954,15 +954,9 @@ class Workspace extends ChangeNotifier {
   /// Lumit's own green and blue. On by default.
   bool themedSplash = true;
 
-  /// The effects and presets the owner has starred in Effects & presets
-  /// (owner, desk test), by the panel's own key — an effect's match name, or
-  /// `preset:` and the preset's name.
-  ///
-  /// Here rather than in the panel because a favourite is a preference, not a
-  /// view state: it has to survive the panel being closed, the workspace being
-  /// switched and the application being restarted, which is exactly what this
-  /// file is for. Opaque keys, so the panel decides what may be starred
-  /// without this file learning about effect schemas.
+  /// The effects and presets the owner has starred in Effects & presets, by the
+  /// panel's own key: an effect's match name, or `preset:` and the preset's
+  /// name.
   final Set<String> favouriteEffects = <String>{};
 
   bool isFavouriteEffect(String key) => favouriteEffects.contains(key);
@@ -1090,15 +1084,9 @@ class Workspace extends ChangeNotifier {
   bool get showColourMixing => showColourMixingRows;
 
   /// The side of a Curves plot, in logical pixels — the graph-size option After
-  /// Effects offers as small, medium and large (item 6.32). A preference rather
-  /// than a view state, for the reason the favourites are: the size someone
-  /// grades at is theirs, and having to set it again every session is the
-  /// annoyance the option exists to remove.
+  /// Effects offers as small, medium and large.
   double curvePlotSize = 150;
 
-  /// The Effect controls panel's keyframe strip: whether it is shown, and
-  /// how wide its column is. A preference for the reason the plot size is:
-  /// how someone lays the panel out is theirs to keep.
   /// The ticks Save preset last left: which parts of a layer go in the file.
   bool presetSaveEffects = true;
   bool presetSaveKeys = true;
@@ -1107,6 +1095,8 @@ class Workspace extends ChangeNotifier {
   /// Where Normalise puts a sound's loudest sample, in dB.
   double normaliseTargetDb = -1;
 
+  /// The Effect controls panel's keyframe strip: whether it is shown, and
+  /// how wide its column is.
   bool fxKeyStrip = true;
   double fxKeyStripWidth = 220;
 
@@ -1151,12 +1141,6 @@ class Workspace extends ChangeNotifier {
   InterfaceSettings interface = InterfaceSettings();
 
   /// Whether Lumit looks for a newer version on launch.
-  ///
-  /// On by default, and offered on the setup screen as well as in Settings: an
-  /// editor that quietly falls years behind is how people end up reporting bugs
-  /// that were fixed long ago. It is a *look*, not a download — the installer
-  /// is only fetched when the user asks for it, so leaving this on never costs
-  /// anybody a surprise few hundred megabytes.
   bool autoUpdate = true;
 
   bool shareUsage = true;
@@ -1188,12 +1172,8 @@ class Workspace extends ChangeNotifier {
 
   List<Map<String, dynamic>> midiMappings = [];
 
-  /// Whether the welcome screen opens on launch.
-  ///
-  /// On by default. Off is for somebody who always starts from the same
-  /// project, or simply does not want to be asked: Lumit then opens straight
-  /// into the shell, whose Viewer offers the same three ways to start until
-  /// something is displayed, so turning this off never hides a choice.
+  /// Whether the welcome screen opens on launch. Off, Lumit opens straight into
+  /// the shell, whose Viewer offers the same three ways to start.
   bool showWelcomeOnLaunch = true;
 
   String projectTemplate = '';
@@ -1272,9 +1252,6 @@ class Workspace extends ChangeNotifier {
 
   bool keysByPlace = false;
 
-  /// Store the engine's keymap text and write the file. Called after every
-  /// binding change, which is rare and cheap — the file is a few kilobytes and
-  /// a keymap edit is a deliberate act, not something that happens per frame.
   void setKeymapJson(String json, {String? set}) {
     keymapJson = json;
     keymapSet = set;
@@ -1590,6 +1567,9 @@ class Workspace extends ChangeNotifier {
   LumitTheme _theme = LumitTheme.dark();
   LumitTheme get theme => _theme;
 
+  LumitTheme _solidTheme = LumitTheme.dark();
+  LumitTheme get solidTheme => _solidTheme;
+
   Workspace() {
     recompose();
   }
@@ -1599,8 +1579,6 @@ class Workspace extends ChangeNotifier {
   /// look the app is showing, so this one doesn't.
   Workspace.shipped();
 
-  /// Rebuild the theme from the current appearance fields — the single funnel
-  /// every Appearance control uses (`Shell::recompose`).
   /// A theme shown but not saved — the customise window's live preview. It
   /// overrides everything while set, and clearing it recomposes from the stored
   /// selection, so a discarded edit leaves nothing behind.
@@ -1643,6 +1621,8 @@ class Workspace extends ChangeNotifier {
     return _theme;
   }
 
+  /// Rebuild the theme from the current appearance fields: the single funnel
+  /// every Appearance control uses.
   void recompose() {
     // Density rides on every theme this method can build, preview included:
     // it is a setting about rows rather than about colours, so no colour
@@ -1673,6 +1653,7 @@ class Workspace extends ChangeNotifier {
     // a see-through window, clear unless the style tints the room. Last, so
     // the Room setting can't paint over either.
     LumitTheme seen(LumitTheme t) {
+      _solidTheme = t;
       WindowBackdrop.tint = const Color(0x00000000);
       final picture = style?.roomPicture;
       if (picture != null && !StyleSheet.solid && File(picture).existsSync()) {
@@ -1814,7 +1795,7 @@ class Workspace extends ChangeNotifier {
   /// name first.
   String duplicateActiveTheme() {
     final name = availableThemeName('${themeChoice.label} copy');
-    saveCustomTheme(CustomTheme.from(name, theme, base: baseScheme));
+    saveCustomTheme(CustomTheme.from(name, solidTheme, base: baseScheme));
     return name;
   }
 
@@ -2659,13 +2640,20 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  /// Remember [session] for the project at [path], persisted immediately so the
-  /// next open restores it. A no-op write when the session is unchanged, so the
-  /// piggybacked [save] does not churn the store on every identical update.
+  /// Remember [session] for the project at [path], so the next open restores
+  /// it. Written once the changes have stopped for a second, or by whatever
+  /// calls [flushSession] or [save] first. Nothing when it is unchanged.
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    save();
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
+  }
+
+  Timer? _sessionSoon;
+
+  void flushSession() {
+    if (_sessionSoon != null) save();
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3218,7 +3206,7 @@ class Workspace extends ChangeNotifier {
         if (moved) save();
       }
     } catch (_) {
-      // A corrupt store falls back to defaults — never a crash.
+      setAside(storeFile());
     } finally {
       _onFile = _asRead(toJson());
     }
@@ -3291,6 +3279,7 @@ class Workspace extends ChangeNotifier {
     'remote_folders',
     'saved_expression_languages',
     'saved_expressions',
+    'share_hosted',
     'scope_setups',
     'sessions',
     'setup_docks',
@@ -3390,6 +3379,8 @@ class Workspace extends ChangeNotifier {
       _themesKept != null && _themesKeptFor == themesFolder();
 
   void save() {
+    _sessionSoon?.cancel();
+    _sessionSoon = null;
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);
@@ -3476,13 +3467,6 @@ class Workspace extends ChangeNotifier {
 
   /// The engine's own picture of [comp] at [frame] as a PNG — the road that
   /// needs no Viewer.
-  ///
-  /// The first version filed the picture by photographing the Viewer widget,
-  /// because a composition frame had no way of reaching Dart as pixels at all.
-  /// It has one now (`CompositionReference.thumbnail`), and this is the seam
-  /// every save road falls back to when there is no Viewer to photograph: a
-  /// headless save, an After Effects conversion, a workspace with the panel
-  /// closed, a project being opened for the first time since it grew a picture.
   ///
   /// **A field rather than a function**, so a test can put its own picture here:
   /// no widget test has a graphics adapter to render one on, and the wiring is

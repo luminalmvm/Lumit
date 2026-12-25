@@ -205,3 +205,45 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         Op::Batch { ops } => (None, None, ops.iter().any(|o| op_scope(o).2)),
     }
 }
+
+pub(crate) fn touched_items(op: &lumit_core::ops::Op) -> Option<Vec<Uuid>> {
+    use lumit_core::ops::Op;
+    match op {
+        Op::AddItem { item, .. } => Some(vec![item.id()]),
+        Op::RemoveItem { id }
+        | Op::RenameItem { id, .. }
+        | Op::SetItemLabel { id, .. }
+        | Op::SetItemComment { id, .. }
+        | Op::SetFootageTrim { id, .. }
+        | Op::SetFootageMarkers { id, .. }
+        | Op::SetMediaRef { id, .. }
+        | Op::SetSequenceRate { id, .. }
+        | Op::SetItemProxy { id, .. }
+        | Op::SetItemUseProxy { id, .. }
+        | Op::SetFootageColourSpace { id, .. }
+        | Op::SetFootageInterpretation { id, .. } => Some(vec![*id]),
+        Op::SetSolidDef { def, .. } => Some(vec![*def]),
+        Op::SetCompSettings { comp, .. }
+        | Op::SetCompStart { comp, .. }
+        | Op::SetCompMulticam { comp, .. }
+        | Op::SetCompTemplate { comp, .. }
+        | Op::SetCompTemplateData { comp, .. }
+        | Op::TrimCompToWorkArea { comp }
+        | Op::CropCompToRegion { comp, .. } => Some(vec![*comp]),
+        Op::SetAutoPack { .. }
+        | Op::SetFolderChildren { .. }
+        | Op::SetAutoFolder { .. }
+        | Op::SetCacheLocation { .. }
+        | Op::SetAntiAliasing { .. }
+        | Op::SetGraphRoom { .. }
+        | Op::SetProjectSwatches { .. } => Some(Vec::new()),
+        Op::Batch { ops } => {
+            let mut touched = Vec::new();
+            for op in ops.iter().filter(|op| op_scope(op).2) {
+                touched.extend(touched_items(op)?);
+            }
+            Some(touched)
+        }
+        _ => None,
+    }
+}

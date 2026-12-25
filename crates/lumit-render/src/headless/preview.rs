@@ -17,23 +17,14 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Option<u128> {
-        // A flare bake in flight used to make this answer `None` —
-        // for every comp, whether or not it held a flare. A keyframed
-        // aperture keeps a bake in flight for as long as it plays, so that
-        // rule stopped the whole project caching. The name is taken
-        // here and the frame is *checked* afterwards instead: see
-        // [`Self::flare_substitutions`], which counts the frames that
-        // actually drew other optics than they name, and those alone are the
-        // frames nobody banks.
+        // Named even with a flare bake in flight, and the frame is *checked*
+        // afterwards: see [`Self::flare_substitutions`].
         self.colour.sync(doc);
         self.frame_key_presynced(doc, comp_id, frame, quality)
     }
 
-    /// [`Self::frame_key`] through `&self`, for a caller that holds the
-    /// renderer shared while it names a run of frames. The name is from when
-    /// every file a comp could show was probed ahead of such a run. Files are
-    /// now probed as frames first need them, so there is nothing to do ahead
-    /// and the two calls answer alike.
+    /// [`Self::frame_key`] through `&self`, without its colour sync, for a
+    /// caller that holds the renderer shared while it names a run of frames.
     #[must_use]
     pub fn frame_key_presynced(
         &self,
@@ -198,7 +189,7 @@ impl HeadlessRenderer {
             arts.dedup_by_key(|a| a.name());
             if let Some(parts) = &self.parts {
                 let mut flow = parts.flow.borrow_mut();
-                arts.retain(|a| a.name().is_some_and(|n| !flow.holds_raster(n)));
+                arts.retain(|a| !flow.holds_raster(a.name()));
             }
             let mut room = crate::build::kept_raster::PLANNED_BYTES;
             arts.retain(|a| {
@@ -210,7 +201,7 @@ impl HeadlessRenderer {
             let make = move || {
                 let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     arts.par_iter()
-                        .filter_map(crate::build::kept_raster::ShapeArt::keep)
+                        .map(crate::build::kept_raster::ShapeArt::keep)
                         .collect::<Vec<_>>()
                 }));
                 if let Ok(kept) = kept {
@@ -254,6 +245,7 @@ impl HeadlessRenderer {
         parts.ensure_fx(&self.gpu);
         let Some(fx) = parts.fx.get(&self.gpu.working()) else {
             self.parts = Some(parts);
+            crate::build::kept_raster::let_go_of_large();
             return Err("headless preview: no effect engine for the project's colour depth".into());
         };
         // The footage input transforms this comp asks for (docs/impl/ocio.md
@@ -517,9 +509,6 @@ impl HeadlessRenderer {
                         .colour
                         .display16_through(&self.gpu, &linear, size, self.view, artefact)
                 }
-                // Handed over as it is. A coarse preview tier would be the
-                // wrong size, but export always composites at 1.0, so there is
-                // nothing to resample and nothing to run.
                 Present::LinearF32 => linear,
             })
         };

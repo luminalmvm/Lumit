@@ -1,48 +1,8 @@
-// The export dialog, rebuilt to its drawing.
-//
-// **The shape is the approved drawing's.** A frame of 640: a kicker title
-// strip naming the composition, a row of section tabs, the preset strip
-// (a preset sets and saves every section, so it is chrome over the whole page
-// rather than a row inside Output, and *Set as default* there remembers the
-// preset in force between sessions), and a body of titled groups — Output,
-// Composition, Time, Picture, Colour, Audio, Metadata — whose rows are a label
-// in a fixed column with the control beside it, two to a line where the rows
-// are short. The footer states the facts (frames, length, size, rate, an
-// estimate of the file) and carries the two actions: *Add to queue* outlined,
-// and EXPORT, the single filled action.
-//
-// **One page, and the tabs say where you are.** The dialog is a single
-// scrolling page rather than six of them: the tab strip follows the section
-// last touched or scrolled to, and clicking a tab scrolls its section into
-// view when it is not fully visible and lights its box for a moment. A
-// settings dialog where the same file's picture and sound are on different
-// pages hides half of what an export is from the person deciding it.
-//
-// **Nothing here polls.** The old dialog started an export and then watched it
-// from this window; the drawing has no progress line, because progress belongs
-// to the queue window and to the status strip. Both buttons queue the export —
-// *Add to queue* leaves it waiting, EXPORT sets the queue running — and the
-// queue window opens on top so the work is never started somewhere you cannot
-// see it.
-//
-// **Every field defaults to the truth rather than to a number.** The frame rate
-// starts as the composition's own; the span starts as the work area when one is
-// set and the whole comp when not — the values a user would have typed anyway,
-// already typed.
+// The export dialog.
 //
 // **The engine decides what a file can hold.** Every format carries a
 // capability row, and a control the chosen format cannot honour is drawn
-// **disabled** rather than left out or left live: an mp4 has no alpha channel
-// and no sixteenth bit, a PNG sequence has no sound and no bitrate, a WAV has
-// no picture at all, an AAC file has no sample width and a still states no
-// colour space.
-//
-// **Every row the drawing shows is now a real setting.** Proxies, guide
-// layers, motion blur, Retime blend, the resampler, the colour space and the
-// three sound faces were drawn dead while the engine had nowhere to put them.
-// The settings were built and carried over the seam, so each one writes into
-// the spec now. The one face still drawn dead is OCIO, which is genuinely not
-// in this build.
+// **disabled** rather than left out or left live.
 //
 // **Nothing here crosses the bridge in `build`.** The capability row, the
 // refusal, the crop and the bitrate are all the engine's answers, and all four
@@ -100,15 +60,9 @@ const double exportLabelColumn = 100;
 const double exportRowGap = 10;
 const double exportRowHeight = 28;
 
-/// The label column of the **right** column of a paired row.
-///
-/// The drawing gives every label 100 and then asks the frame-rate row for a
-/// 150px dropdown *and* a 56px value well beside it, which is 212 of control in
-/// a 173 column — the drawing overflows itself, and the well was the part that
-/// lost. The owner's ruling is that the value box always fits and the right
-/// column stays aligned, so the right column's controls extend **left** into
-/// its label instead: 78 for the label, 195 for the control, one left edge and
-/// one right edge down the whole column.
+/// The label column of the **right** column of a paired row. The value box
+/// always fits and the right column stays aligned, so its controls extend
+/// **left** into the label: 78 for the label, 195 for the control.
 const double exportLabelColumnPaired = 78;
 
 const EdgeInsets exportBodyPadding = EdgeInsets.fromLTRB(14, 10, 14, 12);
@@ -221,10 +175,7 @@ String? exportLastComputer;
 /// own carries its key in a well of its own, because the key is FFmpeg's word
 /// and not a translatable one.
 ///
-/// **A field of one's own is named by whoever added it.** Its key started as
-/// `field_6`, `field_7` and stayed there, which wrote a container full of
-/// fields named after nothing. The key is a plain string on the way to FFmpeg,
-/// so it is typed like any other — [name] is that editor, and it is null for
+/// [name] is the editor for the key of a field of one's own, and it is null for
 /// the five classics, whose keys are the standard's and not ours to change.
 class _MetaField {
   final String? fixedKey;
@@ -460,7 +411,6 @@ class _ExportDialogState extends State<_ExportDialog> {
   int _quality = 1;
   bool _effects = true;
   bool _honourSolo = true;
-  bool _diskCache = false;
   int _depth = 8;
   bool _alphaChannel = false;
   bool _straightAlpha = false;
@@ -738,9 +688,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   /// Whether the chosen format writes a picture at all. A sound file does not,
   /// so the whole Picture section is drawn **disabled** (docs/15 §12A.3d's
-  /// rule, widened from the row to the section): there was a line under the
-  /// rows saying the section did nothing, and a dead control says it better
-  /// and in less room.
+  /// rule, widened from the row to the section).
   bool get _picture => _caps.video || _images;
   bool get _sounds => _caps.audio && (_audio || !_picture);
 
@@ -877,7 +825,6 @@ class _ExportDialogState extends State<_ExportDialog> {
             BridgeMetadataField(key: field.key, value: field.value.text.trim()),
       ],
       qualityDivisor: _quality,
-      diskCacheReadOnly: _diskCache,
       effects: _effects,
       honourSolo: _honourSolo,
       makeANoise: _makeANoise,
@@ -1054,7 +1001,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         ],
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
-          _depth >= 16 ? l10n.exportDepth16 : l10n.exportDepth8,
+          _depthLabel(_depth),
           if (_caps.video && _bitrateBps > 0)
             l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
         ],
@@ -1264,7 +1211,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             close();
             _nameAPreset('');
           },
-          child: MenuLabel(l10n.exportPresetSaveAs, ticked: false),
+          child: MenuLabel(l10n.exportPresetSaveAs),
         ),
       MenuRow(
         key: const ValueKey('export-preset-edit'),
@@ -1273,7 +1220,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _nameAPreset(_preset);
         },
-        child: MenuLabel(l10n.exportPresetEdit, ticked: false, enabled: own),
+        child: MenuLabel(l10n.exportPresetEdit, enabled: own),
       ),
       MenuRow(
         key: const ValueKey('export-preset-set-default'),
@@ -1292,7 +1239,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _deletePreset();
         },
-        child: MenuLabel(l10n.delete, ticked: false, enabled: own),
+        child: MenuLabel(l10n.delete, enabled: own),
       ),
     ];
   }
@@ -1353,14 +1300,10 @@ class _ExportDialogState extends State<_ExportDialog> {
         ),
       );
 
-  /// How the composition is drawn on the way out — and the sound-only case it
-  /// has nothing to say in either. Every row here is a statement about the
-  /// picture, so a format with no picture leaves the whole group dead, exactly
-  /// as Picture and Colour are (the owner's ruling: there is no image in an
-  /// audio-only export to alter). The engine agrees rather than being taken on
-  /// trust: `ExportSpec::render_options` hands a sound-only export the
-  /// defaults, so a solo switch left ignored here cannot decide what a `.wav`
-  /// contains.
+  /// How the composition is drawn on the way out. A format with no picture
+  /// leaves the whole group dead, and `ExportSpec::render_options` hands a
+  /// sound-only export the defaults, so a solo switch left ignored here cannot
+  /// decide what a `.wav` contains.
   Widget _compositionGroup(LumitTheme t) {
     final dim = !_picture;
     return _group(
@@ -1419,7 +1362,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                     ),
               onChanged: (d) => _edit(() => _divisor = d),
             ),
-            dimmed: dim,
+            dimmed: dim || _resize,
           ),
           _row(
             t,
@@ -1474,25 +1417,11 @@ class _ExportDialogState extends State<_ExportDialog> {
         _columns(
           _row(
             t,
-            l10n.exportDiskCache,
-            dialogDropdown<bool>(
-              t,
-              id: 'export-disk-cache',
-              value: _diskCache,
-              options: const [false, true],
-              label: (on) =>
-                  on ? l10n.exportDiskCacheReadOnly : l10n.exportDiskCacheOff,
-              onChanged: (on) => _edit(() => _diskCache = on),
-            ),
-            dimmed: dim,
-          ),
-          _row(
-            t,
             l10n.exportColourDepth,
             _depthDropdown(t, 'export-colour-depth'),
-            labelColumn: exportLabelColumnPaired,
             dimmed: dim,
           ),
+          null,
         ),
         if (_hasCaptions) _captionsRow(t, dim),
       ],
@@ -1583,11 +1512,6 @@ class _ExportDialogState extends State<_ExportDialog> {
             labelColumn: exportLabelColumnPaired,
           ),
         ),
-        // Both are overrides on the export's own throwaway snapshot. Motion
-        // blur has three answers because blur passes two gates — the
-        // composition's master switch and the layer's own check; Retime blend
-        // has two, because a layer's Nearest/Blend/Flow choice *is* its check
-        // and there is no comp-wide master for a third answer to speak to.
         _columns(
           _row(
             t,
@@ -1675,9 +1599,6 @@ class _ExportDialogState extends State<_ExportDialog> {
     );
   }
 
-  /// Picture, and the sound-only case it has nothing to say in: a format with
-  /// no picture leaves every row here dead, so the whole group states that
-  /// rather than each row stating it alone.
   Widget _pictureGroup(LumitTheme t) {
     final (width, height) = _outputSize;
     final crop = _crop;
@@ -1901,9 +1822,7 @@ class _ExportDialogState extends State<_ExportDialog> {
               ),
             ),
             const Spacer(),
-            // *Fast* is bilinear and *High* is Lanczos-3 widened by the shrink
-            // factor. Fast leads because it is what every export has always
-            // written, not because it is better.
+            // *High* is Lanczos-3 widened by the shrink factor.
             SizedBox(
               width: exportResampleWidth,
               height: dialogControlHeight,
@@ -2038,10 +1957,6 @@ class _ExportDialogState extends State<_ExportDialog> {
     );
   }
 
-  /// The dropdown's list: the format's own built-in spaces, then the loaded
-  /// config's, and always the stored value even where neither offers it — a
-  /// preset naming a space this format cannot state must still read back as
-  /// what it says, not as something else.
   List<String> get _colourOptions => [
         if (_caps.colourSpaces.isEmpty) _colourSpace,
         ..._caps.colourSpaces,
@@ -2099,11 +2014,7 @@ class _ExportDialogState extends State<_ExportDialog> {
               ),
             ),
             const SizedBox(width: 6),
-            // The three sound settings. The rate resamples at the source
-            // rather than after the mix; the width means something only for
-            // the uncompressed forms, so AAC offers sixteen alone rather than
-            // accepting a setting it cannot honour; and mono is the finished
-            // stereo mix folded down, once.
+            // The rate resamples at the source rather than after the mix.
             SizedBox(
               width: exportAudioRateWidth,
               height: dialogControlHeight,
@@ -2329,8 +2240,6 @@ class _ExportDialogState extends State<_ExportDialog> {
             dimmed: dim,
             Row(children: [
               if (field.name case final name?) ...[
-                // The key, typed: FFmpeg's own word, and the reason the row
-                // has no label above it.
                 SizedBox(
                   width: exportMetadataNameWidth,
                   child: _caps.metadata
@@ -2349,10 +2258,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                 const SizedBox(width: 6),
               ],
               Expanded(
-                // A container with nowhere to keep metadata gets the reading
-                // and not the field: the disabled face is the whole message,
-                // where a line under the rows saying so was one more thing
-                // to read.
                 child: _caps.metadata
                     ? HouseTextField(
                         key: ValueKey<String>('export-metadata-$index'),
@@ -2506,18 +2411,20 @@ class _ExportDialogState extends State<_ExportDialog> {
           options: _caps.depths.isEmpty
               ? [_depth]
               : _caps.depths.map((d) => d.toInt()).toList(),
-          // OpenEXR carries floats and nothing else, so its 16 is half floats
-          // rather than sixteen-bit codes and it offers a 32 the others do
-          // not. Naming those by their depth alone keeps the row honest
-          // without a second word for what is already an established
-          // abbreviation.
-          label: (d) => _format.key == 'exr'
-              ? l10n.bitsPerChannel('$d')
-              : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8),
+          label: _depthLabel,
           onChanged:
               _caps.depths.length > 1 ? (d) => _edit(() => _depth = d) : null,
         ),
       );
+
+  // OpenEXR carries floats and nothing else, so its 16 is half floats
+  // rather than sixteen-bit codes and it offers a 32 the others do
+  // not. Naming those by their depth alone keeps the row honest
+  // without a second word for what is already an established
+  // abbreviation.
+  String _depthLabel(int d) => _format.key == 'exr'
+      ? l10n.bitsPerChannel('$d')
+      : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8);
 
   /// One crop inset: its mark and its well, in pixels at composition size.
   Widget _cropWell(LumitTheme t, String id, String mark, int value,
@@ -2724,7 +2631,9 @@ class _ExportDialogState extends State<_ExportDialog> {
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('export-type-${type.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => _setFormat(_formats.firstWhere((f) => f.type == type)),
+        onTap: on
+            ? null
+            : () => _setFormat(_formats.firstWhere((f) => f.type == type)),
         child: Container(
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2887,7 +2796,6 @@ class _ExportDialogState extends State<_ExportDialog> {
       _cropBottom = stored.cropBottom;
       _cropRight = stored.cropRight;
       _quality = stored.qualityDivisor;
-      _diskCache = stored.diskCacheReadOnly;
       _effects = stored.effects;
       _honourSolo = stored.honourSolo;
     });
@@ -3028,8 +2936,8 @@ class _ExportDialogState extends State<_ExportDialog> {
       widget.comp.queueExport(spec: _spec, path: path, start: start);
     } catch (error) {
       // Which refusal this is, is read off the engine rather than off the
-      // error: a `BridgeError` reaches Dart as an opaque handle with nothing
-      // readable on it. The pre-flight turns an export away for one reason a
+      // error: a `BridgeError` reaches Dart as an opaque handle whose kind
+      // cannot be read. The pre-flight turns an export away for one reason a
       // person can act on, a layer whose Flow engine names a model this machine
       // cannot run (docs/impl/addons.md §6.3), so the question put back to the
       // engine is the one the pre-flight asked, over this composition. Asking
@@ -3094,6 +3002,8 @@ class _ExportDialogState extends State<_ExportDialog> {
   Future<void> _send() async {
     final path = _stays ? _stayingName : await _where();
     if (path == null || !mounted) return;
+    final app = context.read<LumitState>();
+    if (app.relinking && !await app.settleRelinks() || !mounted) return;
     try {
       widget.comp.remoteSend(
           computer: _on == '*' ? '' : _on,
@@ -3101,8 +3011,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           path: path,
           lands: _stays ? BridgeRemoteLands.worker : BridgeRemoteLands.sender);
     } catch (_) {
-      // A `BridgeError` has nothing readable on it, and the one refusal a
-      // send has of its own is that no computer can take it.
+      // The one refusal a send has of its own is that no computer can take it.
       setState(() => _refused = l10n.remoteNoComputer);
       return;
     }

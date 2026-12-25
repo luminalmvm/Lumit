@@ -457,24 +457,21 @@ impl CloneToPoints {
         } else {
             self.dist_position_y
         };
-        let mut places: Vec<(u64, f32)> = Vec::new();
+        let mut widest: std::collections::BTreeMap<u64, f32> = std::collections::BTreeMap::new();
         let mut extents = Vec::with_capacity(stamps.len());
         for i in 0..stamps.len() {
             let size = stamps.size.get(i).copied().unwrap_or(0.0);
             let long = (unit(i)[axis] * size * stamps.stretch_of(i)[axis]).max(0.0);
             extents.push(long);
             let id = stamps.id.get(i).copied().unwrap_or(0);
-            match places.iter_mut().find(|(at, _)| *at == id) {
-                Some((_, l)) => *l = l.max(long),
-                None => places.push((id, long)),
-            }
+            let l = widest.entry(id).or_insert(long);
+            *l = l.max(long);
         }
-        places.sort_by_key(|(id, _)| *id);
-        let total: f32 = places.iter().map(|(_, l)| l).sum::<f32>()
-            + self.dist_spacing * places.len().saturating_sub(1) as f32;
+        let total: f32 = widest.values().sum::<f32>()
+            + self.dist_spacing * widest.len().saturating_sub(1) as f32;
         let mut start = centre - total * 0.5;
-        let mut from = Vec::with_capacity(places.len());
-        for (id, long) in &places {
+        let mut from = Vec::with_capacity(widest.len());
+        for (id, long) in &widest {
             from.push((*id, start, *long));
             start += long + self.dist_spacing;
         }
@@ -485,7 +482,11 @@ impl CloneToPoints {
         } / 100.0;
         for (i, p) in stamps.position.iter_mut().enumerate() {
             let id = stamps.id.get(i).copied().unwrap_or(0);
-            let Some((_, left, long)) = from.iter().find(|(at, ..)| *at == id) else {
+            let Some((_, left, long)) = from
+                .binary_search_by_key(&id, |(at, ..)| *at)
+                .ok()
+                .and_then(|k| from.get(k))
+            else {
                 continue;
             };
             let own = extents.get(i).copied().unwrap_or(0.0);

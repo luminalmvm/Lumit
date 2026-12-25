@@ -111,14 +111,12 @@ class GradeHueCurve extends StatefulWidget {
   final double width, height;
   final bool enabled;
 
-  final bool keyed;
   final ValueChanged<List<List<double>>> onLive;
   final ValueChanged<List<List<double>>> onCommit;
 
   final List<List<double>> rest;
 
   final VoidCallback onCancel;
-  final List<Widget> Function(VoidCallback close)? moreRows;
 
   const GradeHueCurve({
     super.key,
@@ -127,12 +125,10 @@ class GradeHueCurve extends StatefulWidget {
     required this.width,
     required this.height,
     required this.enabled,
-    required this.keyed,
     required this.onLive,
     required this.onCommit,
     required this.onCancel,
     required this.rest,
-    this.moreRows,
   });
 
   bool get periodic => input == HueCurveInput.hue;
@@ -144,6 +140,7 @@ class GradeHueCurve extends StatefulWidget {
 class GradeHueCurveState extends State<GradeHueCurve> {
   List<List<double>>? _dragging;
   int _held = -1;
+  Offset _grip = Offset.zero;
   Offset? _last;
   final DragEscape _escape = DragEscape();
 
@@ -250,6 +247,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     var points = [
       for (final p in _points) [p[0], p[1]]
     ];
+    _grip = i < 0 ? Offset.zero : _toPlot(points[i]) - d.localPosition;
     if (i < 0) {
       if (points.length >= curveMaxPoints) return;
       final x = _toCurve(d.localPosition)[0];
@@ -271,7 +269,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     final points = _dragging;
     if (points == null || _held < 0 || !_escape.running) return;
     _last = d.localPosition;
-    final at = _toCurve(d.localPosition);
+    final at = _toCurve(d.localPosition + _grip);
     // A point keeps its place among the others; a tone curve's ends stay at
     // the edges, a hue curve's go where they are taken.
     final ends = !widget.periodic &&
@@ -280,13 +278,13 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     final hi = _held == points.length - 1
         ? (widget.periodic ? 0.999 : 1.0)
         : points[_held + 1][0] - _gap;
-    setState(() {
-      points[_held] = [
-        ends ? points[_held][0] : at[0].clamp(math.min(lo, hi), math.max(lo, hi)),
-        at[1],
-      ];
-    });
-    widget.onLive(_out(_dropped(d.localPosition) ?? points));
+    final moved = [...points];
+    moved[_held] = [
+      ends ? points[_held][0] : at[0].clamp(math.min(lo, hi), math.max(lo, hi)),
+      at[1],
+    ];
+    setState(() => _dragging = moved);
+    widget.onLive(_out(_dropped(d.localPosition) ?? moved));
   }
 
   /// The list without the held point once it is dragged well clear of the
@@ -332,7 +330,6 @@ class GradeHueCurveState extends State<GradeHueCurve> {
       position: global,
       builder: (close) {
         void done() => close(null);
-        final more = widget.moreRows?.call(done) ?? const <Widget>[];
         return FloatSurface(
           child: IntrinsicWidth(
             child: Column(
@@ -360,7 +357,6 @@ class GradeHueCurveState extends State<GradeHueCurve> {
                   },
                   child: MenuLabel(l10n.tipResetCurve, enabled: bent),
                 ),
-                if (more.isNotEmpty) ...[const MenuDivider(), ...more],
               ],
             ),
           ),
@@ -397,11 +393,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
         ground: t.m.sunk,
         grid: t.hairline,
         middle: t.hairlineStrong,
-        line: !widget.enabled
-            ? t.textDisabled
-            : widget.keyed
-                ? t.animated
-                : t.textPrimary,
+        line: widget.enabled ? t.textPrimary : t.textDisabled,
         knob: widget.enabled ? t.textPrimary : t.textDisabled,
         enabled: widget.enabled,
       ),

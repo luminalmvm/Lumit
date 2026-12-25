@@ -80,7 +80,7 @@ impl HumTable {
     /// level drawn straight between points.
     #[must_use]
     pub fn amp_at(&self, t: usize, c: usize, h: usize) -> Complex<f64> {
-        let step = self.step.max(1);
+        let step = self.step;
         let k = t / step;
         let f = (t - k * step) as f64 / step as f64;
         let at = |k: usize| -> Complex<f64> {
@@ -95,7 +95,6 @@ impl HumTable {
 }
 
 fn phase_at(f0: &[f64], phase: &[f64], step: usize, rate: f64, t: usize) -> f64 {
-    let step = step.max(1);
     let last = f0.len().saturating_sub(1);
     let k = (t / step).min(last);
     let tau = (t - k * step) as f64;
@@ -319,7 +318,6 @@ fn trust(
     points: usize,
     silence: &[(usize, usize)],
 ) -> (Vec<f64>, Vec<Complex<f64>>) {
-    let step = step.max(1);
     let mut power = vec![0.0f64; points];
     let mut heard = vec![0.0f64; points];
     let mut all = vec![0.0f64; points];
@@ -400,7 +398,6 @@ fn demodulate(
     harmonics: usize,
 ) -> Vec<Complex<f64>> {
     use rayon::prelude::*;
-    let channels = channels.max(1);
     let points = f0.len();
     let lanes = channels * harmonics;
     let frames = interleaved.len() / channels;
@@ -498,7 +495,6 @@ fn critical(hz: f64, rate: f64) -> Coeffs {
 /// so it does not lag. Each pass starts settled on the mean of the first
 /// half second it meets, so the ends do not ring.
 fn both_ways(table: &mut [Complex<f64>], lanes: usize, lane: usize, c: Coeffs) {
-    let lanes = lanes.max(1);
     let len = table.len() / lanes;
     if len == 0 {
         return;

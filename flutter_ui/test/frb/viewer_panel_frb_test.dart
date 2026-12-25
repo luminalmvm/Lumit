@@ -34,6 +34,8 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show cachedListParameters, pairIsPoint;
 import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart'
@@ -46,6 +48,8 @@ import 'package:lumit_flutter/panels/viewer_tool_cursor.dart'
     show DrawnPointerRegion;
 import 'package:lumit_flutter/panels/viewer_zoom.dart';
 import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/state/motion_paths.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -1059,6 +1063,60 @@ void main() {
       expect(half('centre_y'), closeTo(want.dy, 0.01));
     });
 
+    testWidgets('only a pair that is a place is marked and picked',
+        (tester) async {
+      final p = withLayer();
+      final layer = halfSizeLayer(p.comp);
+      layer.addEffect(name: 'particulate');
+      final stack = layer.getEffects();
+      final grid = cachedListParameters('particulate')
+          .firstWhere((r) => r.id == 'emitter_shape')
+          .kind as BridgeParamKind_Choice;
+      stack.single.setValue(
+          id: 'emitter_shape',
+          value: BridgeEffectValue.choice(grid.options.length - 1));
+      layer.setEffects(effects: stack);
+      final fx = layer.getEffects().single.id();
+      p.uiState
+        ..setSelection([layer])
+        ..setEffectSelection(layer, [fx])
+        ..model.refresh();
+      tester.view.physicalSize = const Size(1180, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1180, 4000),
+        child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              SizedBox(width: 700, height: 500, child: ViewerPanelFrb()),
+              Expanded(child: EffectControlsPanelFrb()),
+            ]),
+      ));
+      await tester.pump();
+
+      Finder mark(String id) => find.byKey(ValueKey<String>(
+          'viewer-fx-point-${layer.internallayerId}/$fx/$id'));
+      Finder dropper(String id) =>
+          find.byKey(ValueKey<String>('dropper-fx-$fx-$id'));
+      expect(mark('emitter_position_x'), findsOneWidget);
+      expect(dropper('emitter_position_x'), findsOneWidget);
+      expect(find.byKey(ValueKey<String>('fx-row-$fx-grid_spacing_x-pair')),
+          findsOneWidget);
+      expect(dropper('grid_spacing_x'), findsNothing);
+      for (final id in ['grid_spacing_x', 'emitter_speed_x', 'force_offset_x']) {
+        expect(mark(id), findsNothing, reason: '$id is a distance');
+      }
+      expect(mark('position_x'), findsNothing,
+          reason: 'a row the panel hides has no mark');
+
+      expect(pairIsPoint('offset', 'shift_x'), isTrue);
+      expect(pairIsPoint('grid', 'position_x'), isTrue);
+      expect(pairIsPoint('grid', 'spacing_x'), isFalse);
+    });
+
     /// Denoise's square is in its layer's own pixels too: on a layer at half
     /// size and moved its corners sit where the layer puts them, and a drag
     /// is worked out in the layer's pixels. Under the interface's own scale,
@@ -1315,6 +1373,59 @@ void main() {
       final undone = p.layer.getTransform().positionX as BridgeScalar_Keyframed;
       expect(undone.field0[1].value, 400,
           reason: 'one undo puts the whole drag back');
+    });
+
+    testWidgets('a motion path in a slowed group follows the ruler',
+        (tester) async {
+      final p = withLayer();
+      const linear = BridgeSideInterp.linear();
+      BridgeScalar keyed(List<(int, double)> keys) => BridgeScalar.keyframed([
+            for (final (frame, value) in keys)
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: linear,
+                  interpOut: linear),
+          ]);
+      p.layer.setTransforms(props: [
+        BridgeTransformProp.positionX,
+        BridgeTransformProp.positionY,
+      ], values: [
+        keyed([(0, 300), (20, 900), (60, 1500)]),
+        keyed([(0, 300), (20, 800), (60, 300)]),
+      ]);
+      p.layer.setCurvedPath(curved: true);
+      final group = p.comp.createLayerGroup(name: 'Slow');
+      p.comp.moveGroupEntries(
+          entries: [p.layer.internallayerId],
+          target: group,
+          drop: BridgeGroupDrop.inside);
+      p.comp.setGroupRetime(
+          group: group, enabled: true, value: keyed([(0, 0), (120, 1)]));
+      clearGroupClocks();
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 30;
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+      final own = ownFrameOf(p.layer, 30);
+      expect(own, lessThan(20));
+
+      final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
+      final box = ((tester.widget<CustomPaint>(gizmo).painter as dynamic)
+              .motionPaths as List<LayerBox>)
+          .single;
+      final (x, y, _) = motionPointAt(box.motionPath!, own)!;
+      expect(Offset(box.map.px, box.map.py), offsetMoreOrLessEquals(Offset(x, y)));
+
+      await tester.tapAt(
+          tester.getTopLeft(gizmo) + motionKeyScreen(box, box.motionPath!.keys[1]),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go to keyframe'));
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, compFrameOf(p.layer, 20));
+      expect(p.uiState.playheadFrame.value, greaterThan(20));
+      clearGroupClocks();
     });
 
     testWidgets('an eased path\'s keys and handles drag with a drawing tool',
@@ -2719,7 +2830,7 @@ void main() {
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
       expect(badge, findsOneWidget);
 
-      gone.relink(path: silentWavFile());
+      await tester.runAsync(() => gone.relink(path: silentWavFile()));
       await settleFrb(tester, until: () => badge.evaluate().isEmpty);
       expect(badge, findsNothing);
     });

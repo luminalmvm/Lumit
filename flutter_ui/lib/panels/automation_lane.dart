@@ -29,6 +29,7 @@ import '../widgets/controls.dart';
 import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import '../widgets/marquee.dart';
 import 'audio_timeline_live.dart';
+import 'audio_timeline_rows_frb.dart' show audioLaneIndent;
 import 'automation_pass_line.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'graph_maths.dart' show rationalSeconds;
@@ -206,9 +207,6 @@ class AutomationLaneOutline extends StatefulWidget {
   final String label;
   final void Function(BridgeScalar next) write;
 
-  final ValueColumn valueColumn;
-  final double indent;
-
   final bool selected;
   final VoidCallback onSelect;
   final ValueChanged<int> onSeek;
@@ -236,8 +234,6 @@ class AutomationLaneOutline extends StatefulWidget {
     required this.lane,
     required this.label,
     required this.write,
-    required this.valueColumn,
-    required this.indent,
     required this.selected,
     required this.onSelect,
     required this.onSeek,
@@ -257,6 +253,8 @@ class AutomationLaneOutline extends StatefulWidget {
 }
 
 class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
+  static const _valueColumn = ValueColumn(90, outlineRowTrailing);
+
   /// The value under the pointer during a drag. Sound is not redrawn, so a
   /// tick only holds the number and the release commits it.
   double? _staged;
@@ -264,14 +262,15 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
   bool _live = false;
 
   void _commitAt(BridgeScalar scalar, num value, int frame) {
+    final next = scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame);
+    final changed = _live || next != scalar;
     if (_live) {
       _dropLive();
-    } else {
-      widget.write(
-          scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame));
+    } else if (changed) {
+      widget.write(next);
     }
     setState(() => _staged = null);
-    widget.onChanged();
+    if (changed) widget.onChanged();
   }
 
   void _move(num value) {
@@ -357,7 +356,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                       overflow: TextOverflow.ellipsis),
                 ),
                 if (widget.trailing case final trailing?) trailing,
-                SizedBox(width: widget.valueColumn.rightInset),
+                SizedBox(width: _valueColumn.rightInset),
               ]),
             ),
             SizedBox(
@@ -367,13 +366,12 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                 if (animated) keys.navigator(),
                 const SizedBox(width: 4),
                 SizedBox(
-                  width: widget.valueColumn.width,
+                  width: _valueColumn.width,
                   child: scalar is BridgeScalar_Expression &&
                           widget.layer != null
                       ? contentExpressionField(scalar,
                           layer: widget.layer!,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: decimals,
                           onWrite: (next) {
                             widget.write(next);
@@ -390,6 +388,10 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                           reading: reading,
                           speed: speed,
                           onLive: _move,
+                          onCancel: () {
+                            _dropLive();
+                            setState(() => _staged = null);
+                          },
                           onCommit: (v) => _commitAt(scalar, v, frame),
                         )
                       : DragValueField(
@@ -411,7 +413,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                           },
                         ),
                 ),
-                SizedBox(width: widget.valueColumn.rightInset),
+                SizedBox(width: _valueColumn.rightInset),
               ]),
             ),
           ],
@@ -456,8 +458,8 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
             color: widget.selected ? t.m.fill : null,
             borderRadius: BorderRadius.circular(t.m.timeline.rowRadius),
           ),
-          padding: EdgeInsets.only(
-              left: widget.indent, right: outlineRowTrailing),
+          padding: const EdgeInsets.only(
+              left: audioLaneIndent, right: outlineRowTrailing),
           child: Stack(
             children: [
               Align(
@@ -488,7 +490,6 @@ class AutomationLaneArea extends StatelessWidget {
   final double fps;
   final int fpsNum;
   final int fpsDen;
-  final double height;
 
   final BridgeAudioPeaks? peaks;
   final double startOffset;
@@ -520,7 +521,6 @@ class AutomationLaneArea extends StatelessWidget {
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
-    required this.height,
     required this.peaks,
     this.startOffset = 0,
     this.span = (0, 0),
@@ -546,6 +546,7 @@ class AutomationLaneArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final height = lane.height;
     // Context, not content: one full-range wave in one quiet tone, so a stack
     // of lanes under a track reads as lines over a shadow, not as the track
     // drawn again on every row.

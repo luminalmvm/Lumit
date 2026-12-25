@@ -10,10 +10,8 @@
 import { firstFrame } from "../scripts/field-frame";
 
 interface Props {
-  /** pro, quiet or star: the colours, darkest first. */
+  /** pro or quiet: the colours, darkest first. */
   ramp?: string;
-  /** Which way the fold lies: "above" turns it over. */
-  deep?: "below" | "above";
   /** Seconds for one turn. */
   loop?: number;
   /** Where in the turn it starts, 0 to 1, so two do not match. */
@@ -22,16 +20,14 @@ interface Props {
   aspect?: number;
   /** The same on a phone, where the box is often far taller. */
   narrow?: number;
-  class?: string;
 }
-const { ramp = "pro", deep = "below", loop = 26, phase = 0, aspect = 3, narrow, class: extra } = Astro.props;
+const { ramp = "pro", loop = 26, phase = 0, aspect = 3, narrow } = Astro.props;
 
-const below = deep === "below";
-let pictures = `--first:url(${await firstFrame(ramp, below, phase, aspect)})`;
-if (narrow) pictures += `;--first-narrow:url(${await firstFrame(ramp, below, phase, narrow)})`;
+let pictures = `--first:url(${await firstFrame(ramp, phase, aspect)})`;
+if (narrow) pictures += `;--first-narrow:url(${await firstFrame(ramp, phase, narrow)})`;
 ---
 
-<canvas class:list={["field", extra]} style={pictures} data-field data-ramp={ramp} data-deep={deep} data-loop={loop} data-phase={phase} aria-hidden="true"></canvas>
+<canvas class="field" style={pictures} data-field data-ramp={ramp} data-loop={loop} data-phase={phase} aria-hidden="true"></canvas>
 
 <style>
   .field {

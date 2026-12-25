@@ -40,9 +40,9 @@ use crate::host::VERSION;
 use crate::invite::{locked_key, take, to_letters, Lock};
 use crate::kept::{self, Finding, Kept};
 use crate::local::{place, sane, sane_document, settle};
-use crate::wire::{scrubbed, unscrubbed, Names, DOCUMENT_LIMIT, GREETING};
+use crate::wire::{scrubbed, unscrubbed, Names, DOCUMENT_LIMIT, EDIT_LIMIT, GREETING};
 use crate::{
-    invite::Invite, Ending, Event, Events, Person, Presence, Refusal, ShareError, Versions,
+    invite::Invite, weigh, Ending, Event, Events, Person, Presence, Refusal, ShareError, Versions,
     MAX_PEOPLE, ONLINE_DOOR,
 };
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -861,6 +861,7 @@ fn entry(seal: &Key, seat: &Seat, mut bytes: &[u8], head: u64) -> Result<Entry, 
     let packed = open(seal, &batch_data(base, count), bytes).ok_or(ShareError::Unsafe)?;
     let plain = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, BATCH_PLAIN);
     let plain = plain.map_err(|_| ShareError::Unsafe)?;
+    weigh::within(&plain, weigh::most(DOCUMENT_LIMIT)).map_err(|_| ShareError::Unsafe)?;
     let batch = unscrubbed::<Value>(&plain, &seat.names, seat.root.as_deref());
     let mut batch = batch.map_err(|_| ShareError::Unsafe)?;
     let ops = batch.get_mut("ops").map(Value::take);
@@ -1065,6 +1066,7 @@ fn fetch_snapshot(
     let limit = DOCUMENT_LIMIT as usize;
     let json = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, limit);
     let json = json.map_err(|_| ShareError::Unsafe)?;
+    weigh::within(&json, weigh::most(DOCUMENT_LIMIT)).map_err(|_| ShareError::Unsafe)?;
     let stored = unscrubbed::<Value>(&json, &seat.names, root);
     let mut stored = stored.map_err(|_| ShareError::Unsafe)?;
     drop(json);
@@ -2391,16 +2393,22 @@ impl Inner {
                 ops,
                 notes,
             };
-            let plain = scrubbed(&batch, &self.seat.names).ok()?;
+            let plain = match scrubbed(&batch, &self.seat.names) {
+                Err(ShareError::TooLarge { .. }) => None,
+                read => Some(read.ok()?),
+            };
+            let plain = plain.unwrap_or_default();
             // Deflated before it is sealed, as a snapshot is. What it comes
             // to then is what crosses the line, so that is what is held to
             // the limits. What it opens to is held to the most a machine
             // will inflate.
-            let opens = plain.len() <= BATCH_PLAIN;
+            let alone = edits.len() <= 1;
+            let most = weigh::most(if alone { DOCUMENT_LIMIT } else { EDIT_LIMIT });
+            let opens =
+                (1..=BATCH_PLAIN).contains(&plain.len()) && weigh::within(&plain, most).is_ok();
             let packed = miniz_oxide::deflate::compress_to_vec(&plain, 6);
             // One edit goes by itself however far batches have been cut
             // down, short of what the server never takes. So do notes.
-            let alone = edits.len() <= 1;
             if opens && (packed.len() <= limit || alone) {
                 break (packed, activity::comps(ops));
             }
@@ -2408,7 +2416,11 @@ impl Inner {
                 // Too large for the server ever to take, so it can never be
                 // shared, and every edit made after it would wait behind
                 // it. It is taken back.
+                let before = self.store.snapshot();
+                let dropped = crate::local::dropped(&[edits.remove(0).1], &before);
                 let _ = self.store.reject(id);
+                kept::keep_before(&before, 1, &dropped);
+                (self.events)(Event::Dropped(dropped));
                 return None;
             }
             edits.truncate(edits.len() / 2);
@@ -5416,6 +5428,20 @@ mod tests {
         settled(&[&a, &b]);
         assert_eq!(name_of(&a.1, x).as_deref(), Some("made while away"));
         assert_eq!(told(), 1);
+    }
+
+    #[test]
+    fn an_edit_too_large_to_share_is_said_to_be_dropped() {
+        let (events, heard) = hearing();
+        let (a, items) = host(1, events);
+        settled(&[&a]);
+        rename(&a.1, items[0], &"a".repeat(BATCH_PLAIN));
+        until("the person is told", || {
+            let one = |event: &Event| matches!(event, Event::Dropped(what) if what.len() == 1);
+            heard.lock().iter().any(one)
+        });
+        assert_eq!(name_of(&a.1, items[0]).unwrap(), "solid 0");
+        assert_eq!(kept::before_returns(a.1.snapshot().id).len(), 1);
     }
 
     /// A batch too big for the socket is stored whole by a call of its own,

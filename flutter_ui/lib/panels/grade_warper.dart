@@ -235,21 +235,15 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
     widget.onCancel();
   }
 
-  /// One point, or every point, back where it rests, as one step. Nothing
-  /// is written when it is there already.
-  void _reset(int? only) {
+  /// One point back where it rests, as one step. Nothing is written when it
+  /// is there already.
+  void _reset(int point) {
     final now = _padded(widget.moves);
-    final next = [
-      for (var i = 0; i < now.length; i++)
-        only == null || only == i ? Offset.zero : now[i],
-    ];
-    if (next.every((o) => o == Offset.zero) &&
-        now.every((o) => o == Offset.zero)) {
-      return;
-    }
-    if (only != null && now[only] == Offset.zero) return;
+    if (now[point] == Offset.zero) return;
     widget.onStart();
-    widget.onCommit(next);
+    widget.onCommit([
+      for (var i = 0; i < now.length; i++) i == point ? Offset.zero : now[i],
+    ]);
   }
 
   @override
@@ -295,7 +289,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
         onPanCancel: _escape.revert,
         onDoubleTapDown: (d) => tapped = _nearest(d.localPosition),
         onDoubleTap: () {
-          if (tapped != null) _reset(tapped);
+          if (tapped case final point?) _reset(point);
         },
         child: paint,
       ),

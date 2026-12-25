@@ -77,11 +77,10 @@ struct LfxPasses {
 /// seven bindings. Lumit's own limit on passes.
 pub const LFX_PASS_SLOTS: u32 = 8;
 
+/// After the last pass picture (`prologue.wgsl`).
+const SAMPLER_BINDING: u32 = 7 + LFX_PASS_SLOTS;
+
 /// The Custom shader's own bind group layout and its compiled pipelines.
-///
-/// Seven entries rather than the shared fx five, so it is its own layout exactly
-/// as the LUT's is: the two extra pictures and the user's own uniform have
-/// nowhere to go on the shared one.
 pub struct CustomShaderPipelines {
     pub(super) layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
@@ -90,16 +89,11 @@ pub struct CustomShaderPipelines {
     /// The last pipeline that compiled, per effect instance — what an
     /// interactive render falls back to while the source will not compile.
     ///
-    /// Most recently used last, capped at [`LAST_GOOD_ENTRIES`]: each entry
-    /// pins a compiled pipeline, and one per instance ever seen would keep
-    /// alive exactly what the `cache` LRU above had decided to drop.
+    /// Most recently used last, capped at [`LAST_GOOD_ENTRIES`].
     last_good: Mutex<Vec<(u128, Arc<wgpu::ComputePipeline>)>>,
     /// Whether that fallback is allowed at all. **False by default**, which is
     /// the export and headless answer; the interactive realiser turns it on.
     stale_ok: AtomicBool,
-    /// How many compiles this engine has run, for the tests that assert one
-    /// pipeline per source rather than one per instance.
-    compiles: Mutex<u64>,
     lfx_last: LfxPasses,
     /// Passes before the last, which may hold numbers, so never in 8 bits.
     lfx_mid: LfxPasses,
@@ -128,9 +122,6 @@ impl CustomShaderPipelines {
                 });
             let pipeline =
                 ctx.compute_pipeline("fx-custom-shader", Some(layout), &shader, ENTRY_POINT);
-            if let Ok(mut n) = self.compiles.lock() {
-                *n += 1;
-            }
             Arc::new(pipeline)
         });
         let entry = (Box::from(assembled), result.clone());
@@ -147,7 +138,7 @@ impl CustomShaderPipelines {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -180,6 +171,12 @@ impl CustomShaderPipelines {
             texture(4),
             texture(5),
             uniform(6),
+            wgpu::BindGroupLayoutEntry {
+                binding: SAMPLER_BINDING,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ];
         let layout = ctx
             .device
@@ -242,14 +239,13 @@ impl CustomShaderPipelines {
             cache: PipelineCache::default(),
             last_good: Mutex::new(Vec::new()),
             stale_ok: AtomicBool::new(false),
-            compiles: Mutex::new(0),
             lfx_last,
             lfx_mid,
             blank,
         }
     }
 
-    /// Forget every compiled shader and count, so an engine handed on
+    /// Forget every compiled shader, so an engine handed on
     /// ([`crate::SharedGpu`]) starts the way a new one would.
     pub(super) fn reset(&self) {
         if let Ok(mut cache) = self.cache.lock() {
@@ -260,9 +256,6 @@ impl CustomShaderPipelines {
         }
         self.stale_ok
             .store(false, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut compiles) = self.compiles.lock() {
-            *compiles = 0;
-        }
         for passes in [&self.lfx_last, &self.lfx_mid] {
             if let Ok(mut cache) = passes.cache.lock() {
                 cache.clear();
@@ -345,10 +338,6 @@ impl FxEngine {
         })
     }
 
-    pub fn shader_compiles(&self) -> u64 {
-        self.custom_shader.compiles.lock().map_or(0, |n| *n)
-    }
-
     /// The pipeline for one instance's source: the cached one, a freshly
     /// compiled one, or — interactively, and only there — the last one that
     /// compiled, with the compiler's message beside it.
@@ -368,8 +357,6 @@ impl FxEngine {
         assembled: &str,
     ) -> Result<(Arc<wgpu::ComputePipeline>, Option<String>), String> {
         let cs = &self.custom_shader;
-        // Looked up, and released, before anything touches the device: a lock
-        // held across a GPU call is the one docs/14 §5 names.
         match cs.pipeline(
             ctx,
             assembled,
@@ -571,6 +558,10 @@ impl FxEngine {
         entries.push(wgpu::BindGroupEntry {
             binding: 6,
             resource: user.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: SAMPLER_BINDING,
+            resource: wgpu::BindingResource::Sampler(&self.between_texels),
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-custom-shader-bind"),

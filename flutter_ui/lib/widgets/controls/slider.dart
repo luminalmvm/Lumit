@@ -5,6 +5,7 @@ import '../../theme/theme.dart' show ShapeTokens;
 import '../drag_escape.dart';
 import 'base.dart';
 import 'motion.dart';
+import 'value_arithmetic.dart';
 
 /// A thin themed slider. `commitOnRelease` reproduces the UI-scale rule: the
 /// dragged value shows live but `onChanged` fires on release.
@@ -19,24 +20,16 @@ class HouseSlider extends StatefulWidget {
 
   final double width;
 
-  /// Whether the number is drawn beside the track.
-  ///
-  /// Off for a slider whose value is already said elsewhere — the Timeline's
-  /// zoom says it in a tooltip, and a readout repeating it would cost the
-  /// bottom bar room it does not have.
+  /// Whether the number is drawn beside the track. Off for a slider whose value
+  /// is already said elsewhere.
   final bool showValue;
   final ValueChanged<double> onChanged;
 
-  /// Called instead of [onChanged] while the handle is being **dragged**, for
-  /// a control whose live value costs something the committed one does not —
-  /// the Timeline's zoom applies a drag at once and only flies for a tap.
-  /// Unset, a drag reports through [onChanged] as it always did.
+  /// Called instead of [onChanged] while the handle is being **dragged**. Unset,
+  /// a drag reports through [onChanged].
   final ValueChanged<double>? onChangeLive;
 
-  /// Fired once when a drag begins, before the first [onChangeLive] — for a
-  /// caller that fixes something at the start of the gesture and holds it to
-  /// the end (the Timeline's zoom anchors on the playhead *once* per drag).
-  /// Omitted by callers with nothing to fix.
+  /// Fired once when a drag begins, before the first [onChangeLive].
   final VoidCallback? onChangeStart;
 
   final VoidCallback? onChangeEnd;
@@ -175,7 +168,7 @@ class _HouseSliderState extends State<HouseSlider>
         if (widget.showValue) ...[
           const SizedBox(width: 8),
           Text(
-            '${_shown.toStringAsFixed(widget.decimals)}${widget.suffix ?? ''}',
+            '${fixedText(_shown, widget.decimals)}${widget.suffix ?? ''}',
             textDirection: TextDirection.ltr,
             style: t.bodyPrimary,
           ),

@@ -113,11 +113,15 @@ function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement
   }
 
   // The picture is the film for a visitor who asked for less motion or to
-  // save data: ready once it has been decoded.
-  if (still || saveData) {
-    film.pause();
+  // save data, and where the browser won't play the clip by itself: ready
+  // once it has been decoded.
+  const picture = () => {
     const poster = wrap.querySelector<HTMLImageElement>("img");
     (poster?.decode ? poster.decode() : Promise.resolve()).catch(() => {}).then(() => filmReady());
+  };
+  if (still || saveData) {
+    film.pause();
+    picture();
     return;
   }
 
@@ -125,7 +129,10 @@ function home(wrap: HTMLElement, film: HTMLVideoElement, live: HTMLCanvasElement
   let clip = false;
   const playClip = () => {
     clip = true;
-    film.play().catch(() => {});
+    // Once, before it is first fetched.
+    if (film.dataset.tall && matchMedia("(max-width: 760px) and (max-aspect-ratio: 1/1)").matches) film.src = film.dataset.tall;
+    delete film.dataset.tall;
+    film.play().catch(picture);
   };
   if (film.classList.contains("playing")) filmReady();
   else film.addEventListener("playing", () => (film.classList.add("playing"), filmReady()), { once: true, signal });

@@ -718,7 +718,7 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel);
+    activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
     // Which tab a group fronts is part of the arrangement, and the arrangement
     // persists — `touch` both redraws the dock and writes it down.
@@ -735,8 +735,6 @@ class LumitUiState extends ChangeNotifier {
   /// panel the user is actually working in the instant they clicked a layer
   /// in it. Fronting a tab shows something; it does not claim the keys.
   ///
-  /// Which tab a group fronts is part of the arrangement, and the arrangement
-  /// persists — `touch` both redraws the dock and writes it down.
   /// **Only when a tab actually moves.** This is asked for on every layer
   /// click, and the tab it fronts is nearly always fronted already; `touch`
   /// notifies the whole shell and saves the workspace, so the quiet case was
@@ -797,9 +795,6 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// The Timeline is deliberately absent: its selection *is* the composition's
   /// layers, which the shell already holds, so the shell answers for it.
-  /// The Node graph joined once its pick became a set: before that it
-  /// had a single node and nothing to select *all* of, and listing it would
-  /// only have made Ctrl+A a dead key there.
   static const Set<Panel> _selectAllPanels = {
     Panel.project,
     Panel.effectControls,
@@ -944,8 +939,7 @@ class LumitUiState extends ChangeNotifier {
   /// A notifier because the palette's list of commands is the menu bar's,
   /// declared beside the menu items so the two cannot drift into different
   /// ideas of what "New composition" does. The shortcut asks for the palette
-  /// rather than building a second list of its own — which would be exactly
-  /// the drift that note warns about.
+  /// rather than building a second list of its own.
   final ValueNotifier<int> paletteRequest = ValueNotifier(0);
 
   void requestPalette() => paletteRequest.value++;
@@ -1038,8 +1032,7 @@ class LumitUiState extends ChangeNotifier {
   /// The Project panel's picked item — its selection anchor, published by the
   /// panel on every click. The full selection stays the panel's own;
   /// this is the one item the FX console acts on, so a Ctrl+Space over the
-  /// Project panel offers "add this to the comp" rather than the new-layer
-  /// ring it used to fall through to. Null with nothing picked there.
+  /// Project panel offers "add this to the comp". Null with nothing picked there.
   final ValueNotifier<ItemReference?> selectedProjectItem = ValueNotifier(null);
 
   /// Everything selected in the Project panel, in the panel's order. What the
@@ -1078,10 +1071,7 @@ class LumitUiState extends ChangeNotifier {
   /// The preview tier the last frame was made at: 1 Full, 2 Half, 3 Third,
   /// 4 Quarter.
   ///
-  /// Carried on the frame rather than asked for. The Viewer shows the tier in
-  /// two places, and each of them asked the engine in its `build()` — two calls
-  /// across the boundary for each frame of playback, ~48 a second at 24 fps,
-  /// for a number that only a new frame can change.
+  /// Carried on the frame rather than asked for: only a new frame can change it.
   final ValueNotifier<int> previewTier = ValueNotifier(1);
 
   /// How far the frame the Viewer is waiting for has got, when that is worth
@@ -1423,13 +1413,6 @@ class LumitUiState extends ChangeNotifier {
       view.compId != null &&
       view.compId == _selectedComp?.internalid.toString();
 
-  /// Ask for the frame under the playhead as the document now stands.
-  ///
-  /// Called when the playhead moves or an edit lands — both are *facts* the
-  /// engine is told, not requests the frontend schedules. The worker coalesces
-  /// whatever piles up behind a render in flight (`drain_to_newest`), which is
-  /// why this can be called freely and needs no in-flight bookkeeping here.
-  /// Ignored during playback, where the engine is already choosing frames.
   /// **Live Update** (the Viewer's menu), as After Effects' switch: off, a
   /// drag draws no frame until the release. On by default; for the session.
   final ValueNotifier<bool> liveUpdate = ValueNotifier(true);
@@ -1519,6 +1502,11 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  /// Ask for the frame under the playhead as the document now stands. Called
+  /// when the playhead moves or an edit lands. The worker coalesces whatever
+  /// piles up behind a render in flight (`drain_to_newest`), which is why this
+  /// can be called freely and needs no in-flight bookkeeping here. Ignored
+  /// during playback, where the engine is already choosing frames.
   void requestFrame({int? changed}) {
     _askedFor.remove(changed);
     if (playing.value) return;
@@ -2267,8 +2255,6 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
-  void setScheme(LumitColorScheme next) => workspace.setScheme(next);
-
   void setShape(ThemeShape next) => workspace.setShape(next);
 
   CompositionReference? _selectedComp;
@@ -2489,8 +2475,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Read directly; **written through the two methods below**, because Paste is
   /// greyed out while it is empty and a menu that never hears about the copy
-  /// stays greyed until something else happens to repaint it. That is exactly
-  /// how it behaved before those methods existed.
+  /// stays greyed until something else happens to repaint it.
   final LumitClipboard clipboard = LumitClipboard();
 
   /// Copy a layer, and tell the interface so Paste ungreys.
@@ -2880,38 +2865,52 @@ class LumitUiState extends ChangeNotifier {
   /// add from a menu takes. False when the engine refused it. [onPickedClip]
   /// sends it to the picked Cut clip when that clip is on [layer].
   bool addEffect(LayerReference layer, String name,
+          {bool onPickedClip = false}) =>
+      addEffects([layer], name, onPickedClip: onPickedClip);
+
+  bool addEffects(List<LayerReference> layers, String name,
       {bool onPickedClip = false}) {
+    final ids = {for (final layer in layers) layer.internallayerId};
     final before = {
-      for (final fx
-          in model.byId(layer.internallayerId)?.info.effects ?? const [])
-        fx.id
+      for (final entry in model.layers)
+        if (ids.contains(entry.layer.internallayerId))
+          for (final fx in entry.info.effects) fx.id,
     };
     // Effect controls shows the picked Cut clip, so the add lands on that clip.
     final pick = cutClip.value;
-    final onClip = onPickedClip &&
-        pick != null &&
-        pick.layer.internallayerId == layer.internallayerId;
-    try {
-      asOneUndoStep(
-          _app.project,
-          () => onClip
-              ? layer.addClipEffect(clip: pick.clip, name: name)
-              : layer.addEffect(name: name),
-          name: l10n.histAddNamed(effectLabelOf(name)));
-    } catch (_) {
-      return false;
+    var added = false;
+    final own = <UuidValue, LayerReference>{};
+    for (final layer in layers) {
+      final onClip = onPickedClip &&
+          pick != null &&
+          pick.layer.internallayerId == layer.internallayerId;
+      try {
+        asOneUndoStep(
+            _app.project,
+            () => onClip
+                ? layer.addClipEffect(clip: pick.clip, name: name)
+                : layer.addEffect(name: name),
+            name: l10n.histAddNamed(effectLabelOf(name)));
+      } catch (_) {
+        continue;
+      }
+      added = true;
+      EffectDragData.last = name;
+      usage.effect(name);
+      if (!onClip) own[layer.internallayerId] = layer;
     }
-    EffectDragData.last = name;
-    usage.effect(name);
+    if (!added) return false;
     model.refresh();
-    if (onClip) return true;
-    final added = model
-        .byId(layer.internallayerId)
-        ?.info
-        .effects
-        .where((fx) => !before.contains(fx.id))
-        .firstOrNull;
-    if (added != null) setEffectSelection(layer, [added.id]);
+    final fresh = {
+      for (final entry in model.heldLayers)
+        if (own.containsKey(entry.layer.internallayerId))
+          entry.layer.internallayerId: entry.info.effects
+              .where((fx) => !before.contains(fx.id))
+              .firstOrNull,
+    };
+    for (final MapEntry(key: id, value: layer) in own.entries) {
+      if (fresh[id] case final fx?) setEffectSelection(layer, [fx.id]);
+    }
     return true;
   }
 
@@ -2951,10 +2950,9 @@ class LumitUiState extends ChangeNotifier {
   /// The transform a value scrub is part way through, by layer id.
   ///
   /// The third of the same family, and for the reason [liveRotations] gives:
-  /// dragging Position or Scale — in the property rows or on a curve in the
-  /// graph — previews the *picture* at the new value while the document still
-  /// holds the old one, so the box drawn from the document sat still until the
-  /// drag was released. The row that is dragging publishes the provisional
+  /// dragging Position or Scale previews the *picture* at the new value while
+  /// the document still holds the old one until the drag is released. The row
+  /// that is dragging publishes the provisional
   /// transform it already built for the preview, and the boxes read it.
   ///
   /// At most one layer at a time: a gesture is one property of one layer
@@ -2970,17 +2968,11 @@ class LumitUiState extends ChangeNotifier {
   /// Forget layers that are no longer in the composition.
   ///
   /// **Why this is not merely tidy.** A selection is not only a highlight — it
-  /// is the answer to "which layer does this tool act on?". Undo a shape layer
-  /// and the layer went, but its id stayed selected, so the next shape drag
-  /// still believed a layer was selected and tried to draw a *mask* on one that
-  /// no longer existed. The engine refused, the refusal was swallowed, and the
-  /// drag did nothing: the tool had simply stopped working, with nothing on
-  /// screen to say why.
-  ///
-  /// Undo is only the easiest way to see it. Deleting a layer from the
-  /// Timeline, closing a comp, or any edit that removes a layer leaves the same
-  /// stale name behind, which is why this is answered once, here, from the
-  /// model — rather than at each of the places a layer can vanish.
+  /// is the answer to "which layer does this tool act on?", and a tool acting
+  /// on one that no longer exists does nothing, with nothing on screen to say
+  /// why. Any edit that removes a layer leaves the stale name behind, which is
+  /// why this is answered once, here, from the model, rather than at each of
+  /// the places a layer can vanish.
   ///
   /// An empty model means nothing is loaded yet rather than everything has
   /// gone, so the selection is left alone: clearing it there would drop the
@@ -3084,11 +3076,9 @@ class LumitUiState extends ChangeNotifier {
   /// the `scale` every render request carries. 1.0 until the Viewer has been laid
   /// out and can measure itself.
   ///
-  /// This is why a Viewer in a small panel is cheap: the engine decodes and
-  /// composites at the size being displayed rather than always at comp
-  /// resolution. It is the frb counterpart of v0's `effectivePreviewScale`, minus
-  /// the adaptive quality tier, which is not ported yet — so this tracks
-  /// the panel size only, not measured render cost.
+  /// Under Auto this is why a Viewer in a small panel is cheap: the engine
+  /// decodes and composites at the size being displayed rather than always at
+  /// comp resolution.
   ///
   /// A getter, not a field, because two separate things decide it: the panel
   /// measures itself ([reportViewerScale]) and the user chooses a preview
@@ -3139,11 +3129,8 @@ class LumitUiState extends ChangeNotifier {
   /// How many pixels the engine is asked for, for the fronted comp.
   ///
   /// **Full until something says otherwise**. Auto renders only what
-  /// the panel can show, which is cheap and was the old default — but it means
-  /// a picture whose sharpness depends on how wide the panel happens to be,
-  /// and a first look at a shot that is soft for a reason nobody can see. A
-  /// comp that has been given a tier keeps it; only "never chosen" reads
-  /// differently now.
+  /// the panel can show, which is cheap, but it means a picture whose sharpness
+  /// depends on how wide the panel happens to be.
   ///
   /// A 3D viewport in front has a tier of its own, Half until it is given
   /// another, so it never slows the Viewer beside it.
@@ -3265,12 +3252,12 @@ class LumitUiState extends ChangeNotifier {
   /// handful of reads instead of one per mouse move.
   final ValueNotifier<BridgeSampledPixels?> dropperPatch = ValueNotifier(null);
 
-  /// Arm the dropper. Replaces whatever was armed — two pending picks would
-  /// leave the next click ambiguous.
   bool dropperPicking = false;
 
   int? dropperRevision;
 
+  /// Arm the dropper. Replaces whatever was armed: two pending picks would
+  /// leave the next click ambiguous.
   void armDropper(DropperArm arm) {
     if (dropper.value?.id != arm.id) dropperPatch.value = null;
     dropper.value = arm;
@@ -3407,7 +3394,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
-    _app.leavingProject = rememberSession;
+    _app.leavingProject = _writeSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3446,7 +3433,7 @@ class LumitUiState extends ChangeNotifier {
         }
       },
       onInactive: () {
-        rememberSession();
+        _writeSession();
         _keepWatched();
       },
       // Pro may have come back while the window was away: bought on the
@@ -3465,7 +3452,7 @@ class LumitUiState extends ChangeNotifier {
         unawaited(account.refreshAccount());
       },
       onExitRequested: () async {
-        rememberSession();
+        _writeSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
           return AppExitResponse.cancel;
@@ -3946,7 +3933,8 @@ class LumitUiState extends ChangeNotifier {
   void dispose() {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
-    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
+    if (_app.leavingProject == _writeSession) _app.leavingProject = null;
+    workspace.flushSession();
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
@@ -3987,13 +3975,9 @@ class LumitUiState extends ChangeNotifier {
     _changes?.cancel();
     tools.dispose();
     layerBounds.dispose();
-    // The progress tracker owns a timer — the delay that decides whether a
-    // slow frame is slow enough to draw a bar for. Cancelling the subscription
-    // above stops new reports, but a report that arrived a moment earlier has
-    // already started one, and an uncancelled timer outlives the thing that
-    // set it. In the application that is a small leak per project session; in
-    // the frb tests it is a failure, and one that lands on whichever test
-    // happens to be running when it fires rather than the one that caused it.
+    // The progress tracker owns a timer. Cancelling the subscription above
+    // stops new reports, but a report that arrived a moment earlier has already
+    // started one, and an uncancelled timer outlives the thing that set it.
     previewProgress.dispose();
     _stabiliseProgress?.dispose();
     model.dispose();
@@ -4600,8 +4584,6 @@ class LumitUiState extends ChangeNotifier {
   ValueListenable<GradeShot?> get gradeShot => grade.shot;
 
   ValueListenable<UuidValue?> get gradeNode => grade.node;
-
-  ValueNotifier<GradeScope> get gradeScope => grade.scope;
 
   /// Every picture clip picked in the Cut timeline, the pressed one first: what
   /// the Retime panel works on.
@@ -5967,6 +5949,11 @@ class LumitUiState extends ChangeNotifier {
     workspace.rememberSession(path, session());
   }
 
+  void _writeSession() {
+    rememberSession();
+    workspace.flushSession();
+  }
+
   SavedSession session() {
     // The fronted comp's own record is only written when it is left, so the
     // live playhead is folded in here: a session written mid-work has to say
@@ -6045,13 +6032,6 @@ class LumitUiState extends ChangeNotifier {
     return jsonEncode(json);
   }
 
-  /// Put the saved session back after a project is opened, and start from
-  /// nothing when a new one is made.
-  ///
-  /// Every id is checked against the document that actually loaded before it is
-  /// used: a comp or layer deleted since the session was written must leave the
-  /// user on a sensible default, never on a reference the engine has never
-  /// heard of.
   bool _restoring = false;
 
   SavedSession? _embeddedSession(ProjectReference project) {
@@ -6088,6 +6068,13 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  /// Put the saved session back after a project is opened, and start from
+  /// nothing when a new one is made.
+  ///
+  /// Every id is checked against the document that actually loaded before it is
+  /// used: a comp or layer deleted since the session was written must leave the
+  /// user on a sensible default, never on a reference the engine has never
+  /// heard of.
   void _adoptProjectSession() {
     final project = _app.project;
     if (identical(project, _sessionProject)) return;

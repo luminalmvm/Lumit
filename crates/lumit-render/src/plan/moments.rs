@@ -1,7 +1,8 @@
 use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
-use lumit_core::fx::temporal::held_in;
+use lumit_core::fx::follow::{self, Follow};
+use lumit_core::fx::temporal::shutter::Open;
 use lumit_core::group::retime::{GroupClocks, Moment};
 
 use super::PlanContext;
@@ -19,7 +20,7 @@ pub(super) fn of_nested(
     (comp, layer, nested): (&Composition, &Layer, &Composition),
     clocks: &GroupClocks<'_>,
     (t, lt, st): (f64, f64, f64),
-    (rebuilt, shutter): (&[Moment], &[f64]),
+    (rebuilt, shutter): (&[Moment], &[Open]),
     collapsed: bool,
 ) -> (Vec<f64>, Vec<f64>) {
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
@@ -27,29 +28,194 @@ pub(super) fn of_nested(
         let lt = clocks.local_time_at(layer, at);
         lumit_core::model::nested_source_time(layer, nested, lt)
     };
-    let nested_at = |tau: f64| nested_at_moment(&Moment::plain(tau));
+    let nested_at = |lt: f64| lumit_core::model::nested_source_time(layer, nested, lt);
     let own = lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, clocks, t);
     let own = own.into_iter().flat_map(|(_, times)| times);
-    let open = shutter.iter().map(|off| held_in(comp, t + off * dt));
+    let open = |held| move |open: &&Open| open.held == held;
+    let (stepped, open) = (
+        shutter.iter().filter(open(true)),
+        shutter.iter().filter(open(false)),
+    );
+    let open = open.map(|open| open.local);
+    let passed = ctx.between.iter().map(|&at| clocks.local_time(layer, at));
     let between: Vec<f64> = own
         .map(|(_, at)| at)
-        .chain(open.chain(ctx.between.iter().copied()).map(nested_at))
+        .chain(open.chain(passed).map(nested_at))
         .collect();
     let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
     out.extend(&between);
+    out.extend(stepped.map(|open| nested_at(open.local)));
     if !collapsed && !layer.is_adjustment() {
-        let crosses = |o| {
-            let at = nested_at(t + f64::from(o) * dt);
-            lumit_core::fx::temporal::cut_between(&nested.layers, st, at)
+        let stepped = |o| {
+            let lt = clocks.local_step(layer, t, o, dt);
+            lumit_core::model::nested_source_time(layer, nested, lt)
         };
+        let crosses = |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, stepped(o));
         let offsets = super::rebuild_offsets(layer, lt, dt, crosses);
-        out.extend(
-            offsets
-                .into_iter()
-                .map(|(o, _)| nested_at(t + f64::from(o) * dt)),
-        );
+        out.extend(offsets.into_iter().map(|(o, _)| stepped(o)));
     }
     (out, between)
+}
+
+fn held_as(doc: &Document, layer: &Layer) -> Option<Layer> {
+    let (at, how) = follow::split(doc, layer).filter(|(_, how)| *how == Follow::Hold)?;
+    Some(follow::inner(layer, at, how))
+}
+
+fn held_at(
+    (doc, comp): (&Document, &Composition),
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+) -> Option<f64> {
+    if clocks.on(layer.id, t).is_some() {
+        return None;
+    }
+    let times = follow::times(doc, comp, clocks, layer, t, t);
+    times.first().map(|held| held.time)
+}
+
+pub(super) fn under_hold(
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+) -> Vec<Moment> {
+    let Some((held, at)) = held_as(doc, layer).zip(held_at((doc, comp), clocks, layer, t)) else {
+        return Vec::new();
+    };
+    let own =
+        lumit_core::fx::moments::own_moments_at(doc, comp, clocks, &held, &Moment::plain(at), t);
+    let mut out = follow::times(doc, comp, clocks, &held, at, at);
+    out.extend(own);
+    out
+}
+
+pub(super) fn under_adjustments(
+    into: &mut Vec<Moment>,
+    (doc, comp, clocks): (&Document, &Composition, &GroupClocks<'_>),
+    layer: &Layer,
+    (held, shutter): (Option<f64>, &[Open]),
+    t: f64,
+) {
+    let (fx, on) = (&layer.effects, layer.switches.fx);
+    let own = lumit_core::fx::temporal::stack_accumulation_mb(fx, on, 0.0).is_some();
+    let opens = shutter.iter().filter(|_| !own).map(|open| open.time);
+    for at in held.into_iter().chain(opens) {
+        let at = Moment::plain(at);
+        let asked = lumit_core::fx::moments::own_moments_at(doc, comp, clocks, layer, &at, t);
+        for moment in asked {
+            if !into.contains(&moment) {
+                into.push(moment);
+            }
+        }
+    }
+}
+
+fn stepped_then(
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    rebuilt: &[&[Moment]],
+) -> Vec<Vec<Moment>> {
+    use lumit_core::fx::temporal::posterize_sample_times;
+    let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
+    let steps = |e: &lumit_core::model::EffectInstance| {
+        e.enabled && e.effect.match_name == "posterize_time"
+    };
+    if !comp.layers.iter().any(|l| l.effects.iter().any(steps)) {
+        return out;
+    }
+    let mut seen: Vec<f64> = Vec::new();
+    for at in rebuilt.iter().flat_map(|at| at.iter()) {
+        if at.on.is_some() || has(&seen, at.time) {
+            continue;
+        }
+        seen.push(at.time);
+        let sampled = posterize_sample_times(comp, clocks, at.time);
+        for ((out, held), rebuilt) in out.iter_mut().zip(sampled).zip(rebuilt) {
+            let held = Moment::plain(held.time);
+            if held.time != at.time && rebuilt.contains(at) && !out.contains(&held) {
+                out.push(held);
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn read_across(
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+    (stepped, opened, rebuilt): (&[f64], &[Vec<Open>], &[&[Moment]]),
+) -> Vec<Vec<Moment>> {
+    use lumit_core::model::EffectValue;
+    let mut out = stepped_then(comp, clocks, rebuilt);
+    let mut read = vec![false; comp.layers.len()];
+    let timed = |idx: usize| {
+        let open = opened[idx].iter().map(|open| Moment::plain(open.time));
+        std::iter::once(Moment::plain(stepped[idx]))
+            .chain(open)
+            .chain(rebuilt[idx].iter().copied())
+    };
+    let first = comp.layers.iter().position(Layer::is_adjustment);
+    for (idx, l) in comp.layers.iter().enumerate().rev() {
+        if first.is_none_or(|first| first >= idx)
+            || !(read[idx] || lumit_core::occlusion::shown(comp, l))
+        {
+            continue;
+        }
+        let lt = clocks.local_time(l, stepped[idx]);
+        let worn = lumit_core::sequence::transition::read_at(doc, l, lt);
+        let l = worn.as_ref().unwrap_or(l);
+        let rows = lumit_core::model_material::and_effects(l).filter(|e| e.enabled);
+        let rows = rows.flat_map(|e| &e.params).filter_map(|p| match p.value {
+            EffectValue::Layer(id) => id,
+            _ => None,
+        });
+        let sources = lumit_eval::matte::sources(comp, l).map(|(_, src)| src.id);
+        let sources: Vec<Uuid> = sources.chain(rows).collect();
+        for at in 0..idx {
+            let crossed = comp.layers[at..idx].iter().any(Layer::is_adjustment);
+            if !crossed || !sources.contains(&comp.layers[at].id) {
+                continue;
+            }
+            read[at] = true;
+            let asked: Vec<Moment> = timed(idx).chain(out[idx].iter().copied()).collect();
+            for moment in asked {
+                if moment != Moment::plain(t)
+                    && !timed(at).any(|own| own == moment)
+                    && !out[at].contains(&moment)
+                {
+                    out[at].push(moment);
+                }
+            }
+        }
+    }
+    out
+}
+
+pub(super) fn of_held_nested(
+    ctx: &PlanContext<'_>,
+    (comp, layer, nested): (&Composition, &Layer, &Composition),
+    clocks: &GroupClocks<'_>,
+    (t, lt, st): (f64, f64, f64),
+    others: (&[Moment], &[Open]),
+) -> (Vec<f64>, Vec<f64>) {
+    let Some((mut held, at)) =
+        held_as(ctx.doc, layer).zip(held_at((ctx.doc, comp), clocks, layer, t))
+    else {
+        return Default::default();
+    };
+    held.effects
+        .retain(|e| e.effect.match_name != "accumulation_mb");
+    let ctx = &PlanContext {
+        between: &[],
+        ..*ctx
+    };
+    let within = (comp, &held, nested);
+    of_nested(ctx, within, clocks, (at, lt, st), others, false)
 }
 
 pub(super) fn shown_by(

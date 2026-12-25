@@ -18,22 +18,60 @@ import 'popups.dart';
 import 'text_field.dart' show composingInField;
 
 /// The tick column of a menu row: the set's checkmark where the row is on, and
-/// an empty slot of the same width where it is not, so a menu's names line up
-/// whether anything in it is ticked or nothing is.
+/// an empty slot of the same width where it is not, so the names line up. The
+/// only row in its group that can be ticked has no slot until it is on.
 ///
-/// The mark is a glyph, not the character `✓`: a character is drawn by
-/// whichever font has it, at whatever weight that font gives it, and sat beside
-/// the set's own marks at three different weights across three menus. The glyph
-/// takes the row's text colour like any other — [MenuRow] puts `bodyPrimary` on
-/// its children — and `colour` is for the one caller that draws a row disabled
-/// and needs the tick to go with it.
-Widget menuTick(bool on, {Color? colour}) => SizedBox(
-      width: 16,
-      child: on
-          ? LumitIcon(LumitIcons.tick,
-              colour: colour, semanticLabel: l10n.menuRowTicked)
-          : null,
-    );
+/// The mark is a glyph, not the character `✓`, whose weight is the font's.
+/// It takes the row's text colour, and [colour] is for a disabled row.
+class MenuTick extends StatelessWidget {
+  const MenuTick(this.on, {this.colour, super.key});
+
+  final bool on;
+  final Color? colour;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: on || FloatSurface._tickColumn(context) != false ? 16 : 0,
+        child: on
+            ? LumitIcon(LumitIcons.tick,
+                colour: colour, semanticLabel: l10n.menuRowTicked)
+            : null,
+      );
+}
+
+/// Whether any group in [menu] has two rows or more that can be ticked, which
+/// is when every name in it starts after a tick column. Null where the rows
+/// can't be read from here, as in a list that builds itself.
+bool? sharesTickColumn(Widget menu) {
+  var inGroup = 0;
+  var shares = false;
+  var read = false;
+  void visit(Widget? w) {
+    switch (w) {
+      case MenuDivider():
+        inGroup = 0;
+      case MenuRow(:final child) || SubmenuRow(:final child):
+        read = true;
+        final toggles = switch (child) {
+          MenuLabel(:final ticked) => ticked != null,
+          Row(:final children) => children.any((c) => c is MenuTick),
+          _ => false,
+        };
+        if (toggles && ++inGroup > 1) shares = true;
+      case Flex(:final children):
+        children.forEach(visit);
+      case SingleChildRenderObjectWidget(:final child) ||
+            SingleChildScrollView(:final child):
+        visit(child);
+      case LumitTooltip(:final child):
+        visit(child);
+      default:
+    }
+  }
+
+  visit(menu);
+  return read ? shares : null;
+}
 
 const double menuChordWidth = 150;
 
@@ -54,8 +92,8 @@ class MenuDivider extends StatelessWidget {
 /// A menu row's contents: the name and, on the right, the chord it answers to
 /// in the live keymap, so a right-click menu teaches shortcuts as the menu bar
 /// does. [action] is a keymap action id. An unbound action draws no chord.
-/// [ticked] adds the tick column: pass true or false on a toggle, and false on
-/// its neighbours in a menu that has toggles, so the names line up.
+/// [ticked] is for a row that can be ticked, and null on any other: the menu
+/// lines the names up itself (see [MenuTick]).
 class MenuLabel extends StatelessWidget {
   const MenuLabel(this.text,
       {this.action, this.ticked, this.enabled = true, super.key});
@@ -78,7 +116,8 @@ class MenuLabel extends StatelessWidget {
             .chordFor(act);
     return Row(
       children: [
-        if (ticked != null) menuTick(ticked!, colour: colour),
+        if (ticked != null || FloatSurface._tickColumn(context) == true)
+          MenuTick(ticked ?? false, colour: colour),
         Expanded(
           child: Text(text,
               style: colour == null ? null : t.body.copyWith(color: colour),
@@ -257,6 +296,25 @@ class _MenuRowState extends State<MenuRow> {
   }
 }
 
+Widget commandRow(
+  String text,
+  VoidCallback? pick,
+  VoidCallback close, {
+  String? id,
+  String? action,
+  bool? ticked,
+}) =>
+    MenuRow(
+      key: id == null ? null : ValueKey<String>(id),
+      enabled: pick != null,
+      onPressed: () {
+        close();
+        pick?.call();
+      },
+      child: MenuLabel(text,
+          action: action, ticked: ticked, enabled: pick != null),
+    );
+
 /// Whether an open menu is answering the key being pressed. The arrows and
 /// Enter belong to the menu while one is up, so a panel behind it does not
 /// act on them as well.
@@ -295,10 +353,14 @@ class FloatSurface extends StatefulWidget {
   /// colour it takes.
   final bool shadow;
 
+  /// Overrides what [sharesTickColumn] reads from [child].
+  final bool? tickColumn;
+
   const FloatSurface({
     super.key,
     required this.child,
     this.width,
+    this.tickColumn,
     this.onLeaveAfterOption,
     this.shadow = true,
   });
@@ -312,6 +374,10 @@ class FloatSurface extends StatefulWidget {
   /// the arrow keys, named by its [MenuRow.hoverId]. Null outside a surface.
   static ValueNotifier<Object?>? litRow(BuildContext context) =>
       _of(context)?._lit;
+
+  static bool? _tickColumn(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_MenuHoverScope>()
+      ?.tickColumn;
 
   static _FloatSurfaceState? _of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_MenuHoverScope>()?.state;
@@ -640,6 +706,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
     return _MenuHoverScope(
       hovered: _hovered,
       state: this,
+      tickColumn: widget.tickColumn ?? sharesTickColumn(widget.child),
       child: widget.onLeaveAfterOption == null
           ? surface
           : MouseRegion(
@@ -698,16 +765,18 @@ class _SafeTrianglePainter extends CustomPainter {
 class _MenuHoverScope extends InheritedWidget {
   final ValueNotifier<Object?> hovered;
   final _FloatSurfaceState state;
+  final bool? tickColumn;
 
   const _MenuHoverScope({
     required this.hovered,
     required this.state,
+    required this.tickColumn,
     required super.child,
   });
 
   // The notifier itself never changes; the rows listen to it directly.
   @override
-  bool updateShouldNotify(_MenuHoverScope old) => false;
+  bool updateShouldNotify(_MenuHoverScope old) => old.tickColumn != tickColumn;
 }
 
 /// A menu row that opens a submenu beside it.

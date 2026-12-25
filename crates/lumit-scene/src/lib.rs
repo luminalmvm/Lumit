@@ -305,7 +305,6 @@ pub enum Wrap {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Texture {
     pub name: String,
-    pub file: Option<PathBuf>,
     pub image: Option<Image>,
     pub wrap_u: Wrap,
     pub wrap_v: Wrap,
@@ -333,8 +332,6 @@ pub enum Projection {
 pub struct Camera {
     pub name: String,
     pub projection: Projection,
-    pub znear: f32,
-    pub zfar: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,7 +350,6 @@ pub struct Light {
     /// Linear RGB.
     pub colour: [f32; 3],
     pub intensity: f32,
-    pub range: Option<f32>,
     /// Spot cone half-angles in radians.
     pub inner_cone: f32,
     pub outer_cone: f32,
@@ -609,7 +605,8 @@ fn tangents(scene: &mut ModelScene) {
             vert: usize,
         ) {
             if let (Some(t), Some(slot)) = (t, self.out.get_mut(face * 3 + vert)) {
-                *slot = t.tangent_encoded();
+                let [x, y, z, w] = t.tangent_encoded();
+                *slot = [x, y, z, -w];
             }
         }
     }

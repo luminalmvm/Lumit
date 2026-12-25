@@ -67,8 +67,6 @@ const double _bodyHeight = _listMargin + 9.5 * reviewLinkRowHeight;
 
 enum _Page { comments, link }
 
-/// Open the Previews window: on [link] when one is named, and straight on
-/// sending [send] when a composition is.
 Future<void> showReviewLinks(BuildContext context,
     {String? link, CompositionReference? send}) async {
   final ui = context.read<LumitUiState>();
@@ -377,7 +375,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     final listed =
         _page == _Page.comments ? _listed(version) : const <Object>[];
     final links = _reviews.links;
-    final onLinks = _at == null;
+    final onLinks = !listed.any((item) => _first(item).id == _at);
     if (key == LogicalKeyboardKey.arrowRight && onLinks) {
       if (listed.isNotEmpty) _onComment(_first(listed.first).id);
       return KeyEventResult.handled;
@@ -502,8 +500,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     if (mounted) _focus.requestFocus();
   }
 
-  /// Where [comment] mentions somebody: whoever sent the link, or anyone
-  /// who has commented on it or approved it.
   List<({int start, int end, bool me})> _mentions(
       Review review, ReviewComment comment) {
     if (!comment.text.contains('@')) return const [];
@@ -1183,8 +1179,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     );
   }
 
-  /// Which comments are listed, with how many there are of each, and the
-  /// way onto the Timeline. [said] is the version's comments on frames.
+  /// [said] is the version's comments on frames.
   Widget _commentsHead(LumitTheme t, Review review, ReviewVersion version,
           List<ReviewComment> said) =>
       Row(
@@ -1219,9 +1214,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         ],
       );
 
-  /// One comment on a frame, the replies under it, and the field a reply is
-  /// typed in while one is being written. [first] is whether nothing is
-  /// listed over it, in which case there is no rule over it either.
   List<Widget> _thread(LumitTheme t, Review review, ReviewVersion version,
       ReviewComment top, List<ReviewComment> all,
       {required bool first}) {
@@ -1256,8 +1248,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                     child: ReviewDrawing(
                       strokes: top.strokes,
                       frame: _frame,
-                      aspect: math.max(1, version.width) /
-                          math.max(1, version.height),
                       pin: t.labelColour(commenterColour(top.name)),
                     ),
                   ),
@@ -1310,9 +1300,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   }
 }
 
-/// The button review links put on the status line while there is something
-/// to say: how many comments nobody has looked at, or a ring while a
-/// composition is on its way up. It opens the window on the newest of them.
 class ReviewChip extends StatelessWidget {
   const ReviewChip({super.key});
 

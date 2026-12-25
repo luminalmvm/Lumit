@@ -39,8 +39,7 @@ class CompModel extends ChangeNotifier {
   /// The frame [_freshen] last asked the engine for its revision in.
   ///
   /// Asking is itself a bridge call, and a rebuild reads several getters —
-  /// layers, duration, rate — each of which used to ask for itself. Twirling
-  /// one layer open cost a dozen. The document cannot move part-way through a
+  /// layers, duration, rate. The document cannot move part-way through a
   /// frame we are drawing, so one question per frame answers all of them; an
   /// edit made between frames calls [refresh] anyway, which forces a re-read.
   Duration? _checkedIn;
@@ -120,9 +119,7 @@ class CompModel extends ChangeNotifier {
   /// For the paint path, and only for it. Every getter above checks with the
   /// engine that the document has not moved — once per frame while a frame is
   /// being built, and *every time* outside one, which is where pointer handlers
-  /// run. That check is a bridge call, so a tool that redraws as the mouse
-  /// moves was asking whether the document had changed at the rate the mouse
-  /// reports, and the answer was always no: moving a mouse changes no document.
+  /// run. That check is a bridge call, and moving a mouse changes no document.
   ///
   /// Drawing never needs the check. A change refreshes this model and notifies,
   /// and everything that draws from it is listening — so a paint that used the
@@ -186,11 +183,8 @@ class CompModel extends ChangeNotifier {
   /// been**, and say nothing when it is not.
   ///
   /// What the engine's change stream calls. A panel that commits its own op
-  /// calls [refresh] the moment it commits — that is the wave that puts the
-  /// edit on screen — and the stream's event for the *same* revision then
-  /// arrived a turn later and set the whole thing off again: every panel
-  /// rebuilt twice for one click, and the second wave found nothing new to
-  /// draw. One refresh per revision is the rule
+  /// calls [refresh] the moment it commits, and the stream's event for the
+  /// *same* revision arrives a turn later. One refresh per revision is the rule
   /// (docs/impl/ui-performance.md §4.5); a change nobody in Dart caused — an
   /// undo, a recovery, the engine's own edit — still moves the number, so it
   /// still refreshes and still notifies.

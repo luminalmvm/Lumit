@@ -1,24 +1,11 @@
 // The clock readouts that do not move, and can be typed into.
 //
-// **In plain terms.** A timecode or a frame number drawn as ordinary text
-// changes width as it counts — `f9` is half the width of `f10`, and
-// `00:00:09:00` narrower than `00:00:10:00` in a font whose digits are not all
-// the same width. During playback that happens sixty times a second, and
-// everything to the right of the number shuffles with it: the Timeline's
-// search field used to twitch through every second of playback. So each
-// readout gets a **fixed slot**, wide enough for the longest thing it can ever
-// say, and the number sits in it without pushing anything.
+// A timecode or a frame number changes width as it counts, and during playback
+// everything to the right of it would shuffle with it. So each readout gets a
+// **fixed slot**, wide enough for the longest thing it can ever say.
 //
-// The same widget is also how a time is *typed*: clicking a readout turns it
-// into a field holding exactly what was shown, in the same format, and what is
-// typed is read back through the caller's own parser. A time outside the
-// composition is clamped to the nearest end rather than refused — asking for
-// frame 100000 in a 300-frame comp means "the end", and there is nothing
-// useful about an error where a clamp will do (docs/07 §2.2, §4.1).
-//
-// A readout may also be **dragged** left and right, the way every number field
-// in Lumit drags, for the places that were a drag field before they were a
-// clock (the Retime row).
+// A typed time outside the composition is clamped to the nearest end rather than
+// refused (docs/07 §2.2, §4.1).
 
 import 'dart:math' as math;
 
@@ -33,15 +20,10 @@ import 'clock_digits.dart';
 import 'controls.dart';
 import 'drag_escape.dart';
 
-/// The width of [characters] characters of [style], measured once per style
-/// and length.
-///
-/// Measured from the digit `0`: the readouts are drawn in the monospaced face
-/// where every glyph is that wide, and where a build falls back to a
-/// proportional font the digit is the widest thing a clock face carries, so
-/// the slot comes out generous rather than short. Cached because it is asked
-/// for on every rebuild of a bar that rebuilds per frame, and the answer
-/// depends only on the face, the size and the count.
+/// The width of [characters] characters of [style], measured from the digit `0`:
+/// where a build falls back to a proportional font the digit is the widest thing
+/// a clock face carries. Cached because it is asked for on every rebuild of a
+/// bar that rebuilds per frame.
 double monoSlotWidth(TextStyle style, int characters) {
   final key = (style.fontFamily, style.fontSize ?? 12.0, characters);
   final hit = _slotWidths[key];
@@ -62,21 +44,17 @@ final Map<(String?, double, int), double> _slotWidths = {};
 const EdgeInsets readoutPadding = EdgeInsets.symmetric(horizontal: 6);
 
 /// A readout drawn as a **value well** stands this tall, whatever size its own
-/// type is. Stated rather than grown out of the text, so the timecode at 11
-/// and the frame count at 10 are two faces of one height rather than two
-/// nearly-equal boxes side by side, and so both fit the 19px secondary row
-/// they sit in with two clear above and below.
+/// type is, so the timecode at 11 and the frame count at 10 are two faces of one
+/// height, and both fit the 19px secondary row they sit in.
 const double readoutWellHeight = 15;
 
 const double _pixelsPerFrame = 4;
 
 /// A clock readout in a fixed slot: click it to type a new time.
 ///
-/// [format] writes the frame the way this readout says times; [parse] reads
-/// what was typed back into a frame, or returns null when it is not a time at
-/// all — in which case the edit is dropped and the readout goes back to
-/// showing where things really are. A parsed frame is clamped into
-/// `[minFrame, maxFrame]` before it is handed to [onCommit].
+/// [parse] returns null when what was typed is not a time at all, and the edit is
+/// dropped. A parsed frame is clamped into `[minFrame, maxFrame]` before it is
+/// handed to [onCommit].
 class TimeReadout extends StatefulWidget {
   final int frame;
 
@@ -108,12 +86,7 @@ class TimeReadout extends StatefulWidget {
 
   final String? tooltip;
 
-  /// Draw the readout as a **value well** — the inset `surface_0` face inside
-  /// a hairline that [DragValueField] wears at rest (§2.1/§3.1).
-  ///
-  /// The well is what says *editable*. Without it a readout is bare text that
-  /// happens to answer a click, which is a thing nobody clicks: the recess is
-  /// the whole of the invitation, and it costs no colour to make.
+  /// Draw the readout as a **value well**, which is what says *editable*.
   final bool well;
 
   /// How tall the well stands. A readout beside a [DragValueField] passes
@@ -121,12 +94,8 @@ class TimeReadout extends StatefulWidget {
   final double wellFaceHeight;
 
   /// What the **editor** is seeded with, when that is not what the readout
-  /// shows. The frame count rests as `f48` and edits as `48`: the `f`
-  /// is a label saying which clock this is, not a digit, and leaving it in the
-  /// field made every edit start by stepping over it. It goes back on at
-  /// commit, because [format] is what draws the resting face.
-  ///
-  /// Null means the editor starts from [format], which is every other readout.
+  /// shows: the frame count rests as `f48` and edits as `48`. Null means the
+  /// editor starts from [format].
   final String Function(int frame)? editFormat;
 
   final bool clock;
@@ -194,7 +163,13 @@ class _TimeReadoutState extends State<TimeReadout>
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (!_focus.hasFocus) _leave();
+      if (_focus.hasFocus || !_editing || !mounted) return;
+      if (widget.commitOnLeave) {
+        _leave();
+      } else if (WidgetsBinding.instance.lifecycleState
+          case null || AppLifecycleState.resumed) {
+        _cancel();
+      }
     });
     _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
     _held?.add(_leave);
@@ -234,27 +209,18 @@ class _TimeReadoutState extends State<TimeReadout>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            MenuRow(
-              key: const ValueKey('time-readout-copy'),
-              onPressed: () {
-                close(null);
-                Clipboard.setData(
-                    ClipboardData(text: widget.format(widget.frame)));
-              },
-              child: MenuLabel(l10n.paramMenuCopyValue),
-            ),
-            MenuRow(
-              key: const ValueKey('time-readout-paste'),
-              onPressed: () async {
-                close(null);
-                final data = await Clipboard.getData(Clipboard.kTextPlain);
-                final frame = widget.parse(data?.text?.trim() ?? '');
-                if (frame == null || !mounted) return;
-                widget.onCommit(
-                    frame.clamp(widget.minFrame, widget.maxFrame));
-              },
-              child: MenuLabel(l10n.paramMenuPasteValue),
-            ),
+            commandRow(
+                l10n.paramMenuCopyValue,
+                () => Clipboard.setData(
+                    ClipboardData(text: widget.format(widget.frame))),
+                () => close(null),
+                id: 'time-readout-copy'),
+            commandRow(l10n.paramMenuPasteValue, () async {
+              final data = await Clipboard.getData(Clipboard.kTextPlain);
+              final frame = widget.parse(data?.text?.trim() ?? '');
+              if (frame == null || !mounted) return;
+              widget.onCommit(frame.clamp(widget.minFrame, widget.maxFrame));
+            }, () => close(null), id: 'time-readout-paste'),
           ],
         ),
       ),
@@ -369,14 +335,9 @@ class _TimeReadoutState extends State<TimeReadout>
         : Text(
             widget.format(_dragged ?? widget.frame),
             style: widget.style,
-            // Right-anchored, like every other number in the editor — and
-            // here it is load-bearing rather than a convention. A readout's
-            // slot is cut for the longest reading it can carry, so a shorter
-            // one leaves slack; and the editor's text is not always the
-            // resting text (`F48` rests, `48` edits). Anchored left,
-            // clicking the frame count threw its digits one glyph to the left
-            // the moment the letter went. Anchored right, the digits that
-            // survive the change stay exactly where they were.
+            // Right-anchored: the slot is cut for the longest reading, and the
+            // editor's text is not always the resting text (`F48` rests, `48`
+            // edits), so the digits that survive the change stay where they were.
             textAlign: TextAlign.right,
             maxLines: 1,
             overflow: TextOverflow.clip,

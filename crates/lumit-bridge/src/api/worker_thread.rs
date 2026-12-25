@@ -190,14 +190,11 @@ pub struct WorkerState {
     names: crate::names::NameCache,
     /// The disk budget last applied, the clear count last honoured, and the
     /// location epoch last opened — all arriving as atomics from the settings
-    /// ops (see [`crate::framecache::disk`]).
-    applied_disk_budget: u64,
-    /// The room on the drive last sent down, and when the drive was last asked
+    /// ops (see [`crate::framecache::disk`]). With them, the room on the drive
+    /// last sent down, and when the drive was last asked
     /// ([`crate::framecache::disk::room`]).
-    applied_disk_room: u64,
-    disk_room_asked: web_time::Instant,
+    disk_sent: DiskSent,
     seen_disk_clears: u64,
-    seen_disk_location: (u64, Option<std::path::PathBuf>),
     /// The VRAM budget last applied and the clear-request count last honoured
     /// (both arrive as atomics from the settings ops — see
     /// [`crate::framecache::vram`]).

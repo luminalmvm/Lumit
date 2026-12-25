@@ -20,32 +20,19 @@ export 'timeline_layer_drag.dart';
 /// comp of a hundred layers or more still writes each number on one line.
 const double numberCellWidth = 19;
 
-/// How thick a scrollbar thumb is — 7 (docs/15 §12A.6, where it is
-/// named for the graph side's horizontal bar; the lanes' bar carries the same
-/// one, so the two modes do not swap bar shapes on the switch).
-///
-/// **The vertical thumbs in the gutters are the same 7** (§6.15). They were
-/// whatever [scrollGutterWidth] left after a 3px margin each side, which came
-/// out 6 — one pixel thinner than the bar along the bottom of the very same
-/// view, for no reason beyond the two being written in different units. The
-/// gutter keeps its width; the thumb is centred in it. That is the Studio
-/// literal the tests measure against; the gutter itself reads
-/// `density.scrollbar`.
-const double scrollbarThickness = 7;
-
 /// Where something [size] across starts when it is centred in [extent] **on
 /// whole pixels**: an odd remainder is floored rather than split.
 ///
 /// Half a pixel off centre cannot be seen; half a pixel across the grid can.
-/// A filled block draws its edge grey ([scrollbarThickness] in a 12px gutter,
+/// A filled block draws its edge grey (a 7px thumb in a 12px gutter,
 /// §6.15) and a glyph's strokes smear — and where the glyph carries the icon
 /// set's own half-pixel nudge onto the grid, a fractional base moves
 /// it back off again, which is the switch column's drift (§6.20).
 double wholePixelInset(double extent, double size) =>
     ((extent - size) / 2).floorToDouble().clamp(0.0, extent);
 
-/// Half a keyframe's height on a property's own lane, the same in Layers
-/// mode and in Keys mode: a 7px square stood on its point.
+/// Half a keyframe's height on a property's own lane: a 7px square stood on its
+/// point.
 const double laneKeyHalf = 5;
 
 /// How a key is drawn: the shape says its interpolation (§12A.1 — **diamond
@@ -223,12 +210,8 @@ double zoomNudged(double zoom,
 ///
 /// The outline and the lane area are still two widget trees, and they have to
 /// be: they sit in two scroll views, and only the lane half rebuilds when the
-/// zoom moves. What they must never be is two *opinions*. Each half
-/// used to walk [layerFoldRows] for itself, test `open` for itself and look up
-/// `sequenceExtra` for itself, and the table was level only because all three
-/// pairs happened to agree — a layer could grow a row on one side and not the
-/// other, and nothing would say so. Decided once here, the halves can differ in
-/// what they draw but not in what a layer *is*.
+/// zoom moves. What they must never be is two *opinions*. Decided once here,
+/// the halves can differ in what they draw but not in what a layer *is*.
 class LayerRow {
   final BridgeLayerEntry? layerEntry;
   BridgeLayerEntry get entry => layerEntry!;
@@ -288,7 +271,9 @@ class LayerRow {
   /// draws while it is shut (§12A.1). Empty while the layer is open: each
   /// property then draws its own on its own lane, and saying it twice would
   /// put a small diamond behind every large one.
-  final List<BridgeKeyframe> summaryKeys;
+  late final List<BridgeKeyframe> summaryKeys =
+      _summaryKeys?.call() ?? const [];
+  final List<BridgeKeyframe> Function()? _summaryKeys;
 
   final GroupHeader? groupHeader;
 
@@ -297,13 +282,13 @@ class LayerRow {
   List<LayerFoldRow> get drawnGroupRows =>
       (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
-  const LayerRow({
+  LayerRow({
     required BridgeLayerEntry entry,
     required this.id,
     required this.open,
     required this.foldRows,
     required this.rowHeight,
-    this.summaryKeys = const [],
+    List<BridgeKeyframe> Function()? summaryKeys,
     required this.sequenceExtra,
     this.captions = false,
     this.hasAudio = false,
@@ -311,7 +296,8 @@ class LayerRow {
     this.groupHeader,
     this.groupFoldRows = const [],
     this.depth = 0,
-  }) : layerEntry = entry;
+  })  : layerEntry = entry,
+        _summaryKeys = summaryKeys;
 
   LayerRow.group({
     required GroupHeader header,
@@ -323,7 +309,7 @@ class LayerRow {
         depth = header.group.depth,
         open = false,
         foldRows = const [],
-        summaryKeys = const [],
+        _summaryKeys = null,
         sequenceExtra = null,
         captions = false,
         hasAudio = false,
@@ -372,8 +358,8 @@ class LayerRow {
   return (headers: headers, hidden: hidden, depthChanges: depths);
 }
 
-/// How faint a dimmed row is drawn ([LayerRow.dimmed]): read, not
-/// touched - the same fade a row wears while it is being dragged.
+/// How faint a dimmed row is drawn: read, not touched - the same fade a row
+/// wears while it is being dragged.
 const double dimmedRowOpacity = 0.4;
 
 /// [child] as a dimmed row draws it when [dimmed]: faded and deaf to the
@@ -466,8 +452,6 @@ bool soundMixFolds(BridgeLayerEntry entry) =>
 
 /// What a column group is called — in its header, and on the bottom bar's
 /// toggle for it, which must name the same thing the header does.
-/// **The same words the column headers carry** (§12A.1): Switches, Modes,
-/// Parent — the mockup's own bottom-bar row.
 String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.switches => l10n.columnSwitches,
       TimelineGroup.identity => l10n.columnLayer,
@@ -477,9 +461,8 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.timings => l10n.tipRenderTime,
     };
 
-/// Decide every layer's row, once for the whole panel. `flowParams` and
-/// `volumeDb` are the panel's once-per-revision reads, riding down onto the
-/// fold rows.
+/// Decide every layer's row, once for the whole panel. `flowParams` is the
+/// panel's once-per-revision read, riding down onto the fold rows.
 ///
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
@@ -502,7 +485,6 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   Set<String> captionLayers = const {},
   Map<String, BridgeFlowParams> flowParams = const {},
-  Map<String, BridgeScalar> volumeDb = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
@@ -521,7 +503,6 @@ List<LayerRow> layerRows({
         open: filter != null ? everyFoldPath : open,
         hasAudio: hasAudio[id] ?? false,
         flowParams: flowParams[id],
-        volumeDb: volumeDb[id],
         driven: driven[id] ?? const {},
         busNames: busNames);
     final fold = filter == null
@@ -542,12 +523,8 @@ List<LayerRow> layerRows({
       foldRows: fold,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
-          ? const []
-          : layerKeys(
-              entry: entry,
-              flowParams: flowParams[id],
-              volumeDb: volumeDb[id],
-            ),
+          ? null
+          : () => layerKeys(entry: entry, hasAudio: hasAudio[id] ?? false),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
       hasAudio: hasAudio[id] ?? false,
@@ -685,13 +662,10 @@ class _LazyBlocksState extends State<LazyBlocks> {
   /// The blocks already built for this widget's [LazyBlocks.builder], by index.
   ///
   /// **This is what makes a scroll incremental** (docs/impl/ui-performance.md
-  /// §4.3). A slide used to hand the `Column` a freshly built widget for every
-  /// block in the window, so bringing one new row in at the edge rebuilt three
-  /// screenfuls — a ~75 ms build frame at the owner's window, 8.6 fps. Handing
-  /// back the *same instance* for a block that has not changed makes
-  /// `Element.updateChild` short-circuit it: no rebuild, and no layout either,
-  /// since its render object is never dirtied and its constraints have not
-  /// moved. A slide then costs the entering rows.
+  /// §4.3). Handing back the *same instance* for a block that has not changed
+  /// makes `Element.updateChild` short-circuit it: no rebuild, and no layout
+  /// either, since its render object is never dirtied and its constraints have
+  /// not moved. A slide then costs the entering rows.
   final Map<int, Widget> _built = {};
 
   /// The block at [i], built once per builder.
@@ -817,18 +791,27 @@ class _LazyBlocksState extends State<LazyBlocks> {
   @override
   Widget build(BuildContext context) {
     final (first, last) = _window;
-    var above = 0.0;
-    for (var i = 0; i < first && i < widget.heights.length; i++) {
-      above += widget.heights[i];
+    double span(int from, int to) {
+      var tall = 0.0;
+      for (var i = from; i < to && i < widget.heights.length; i++) {
+        tall += widget.heights[i];
+      }
+      return tall;
     }
-    var below = 0.0;
-    for (var i = last; i < widget.heights.length; i++) {
-      below += widget.heights[i];
-    }
+
+    final count = widget.heights.length;
+    final raised = widget.raised?.value;
+    final held = raised != null && raised < count ? raised : null;
+    final heldAbove = held != null && held < first;
+    final heldBelow = held != null && held >= last;
+    final above = span(0, heldAbove ? held : first);
+    final between =
+        heldAbove ? span(held + 1, first) : heldBelow ? span(last, held) : 0.0;
+    final below = span(heldBelow ? held + 1 : last, count);
     // Blocks the window has scrolled past are let go, so a long sweep down a
     // 2,000-layer precomp holds three screenfuls of widgets rather than the
     // whole comp's.
-    _built.removeWhere((i, _) => i < first || i >= last);
+    _built.removeWhere((i, _) => (i < first || i >= last) && i != held);
     // **The stack keeps its own layer**. Everything drawn over the blocks —
     // the playhead, the marquee, the work-area wash — sits in the same `Stack`
     // as they do, and a stack that is relaid out repaints every child of it
@@ -840,10 +823,14 @@ class _LazyBlocksState extends State<LazyBlocks> {
     // carried past rather than sliding under the ones after it. Its place
     // among the children is its index less the window's start, plus one for
     // the blank that holds the top of the stack open.
-    final raised = widget.raised?.value;
-    final over = raised != null && raised >= first && raised < last
-        ? raised - first + (above > 0 ? 1 : 0)
-        : null;
+    final lead = above > 0 ? 1 : 0;
+    final over = held == null
+        ? null
+        : heldAbove
+            ? lead
+            : heldBelow
+                ? lead + last - first + (between > 0 ? 1 : 0)
+                : lead + held - first;
     // After a scroll, the blocks the window brought in off screen wait their
     // turn (see [marginBlocksPerFrame]); a drag in hand builds them all, since
     // every block it can slide has to be real while it moves.
@@ -884,7 +871,11 @@ class _LazyBlocksState extends State<LazyBlocks> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (above > 0) SizedBox(height: above),
+          if (heldAbove) _blockAt(context, held),
+          if (heldAbove && between > 0) SizedBox(height: between),
           for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
+          if (heldBelow && between > 0) SizedBox(height: between),
+          if (heldBelow) _blockAt(context, held),
           if (below > 0) SizedBox(height: below),
         ],
       ),
@@ -906,5 +897,5 @@ ScrollPosition? positionOf(ScrollController controller) =>
 ///
 /// Both share the ruler, the cache bar, the work area, the markers, the
 /// playhead **and the outline** — what changes is the body under them: bars or
-/// curves. Keys, the dope sheet, was the third and is gone.
+/// curves.
 enum TimelineMode { layers, graph }

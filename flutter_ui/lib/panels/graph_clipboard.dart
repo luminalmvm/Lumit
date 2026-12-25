@@ -134,12 +134,8 @@ String lumitVersion() {
 /// *and* easing — so a copied ramp can be scripted, inspected, or carried into
 /// another tool.
 ///
-/// **Returns whether anything was taken**. It used to return nothing
-/// at all, so a caller could not tell a copy that captured a curve from one
-/// that captured nothing — and the Timeline's caller reported success either
-/// way, which swallowed `Ctrl+C` and left the previous copy on the clipboard
-/// for the next Paste to put down. A copy that took nothing says so, and the
-/// chord falls through to whatever else the selection offers.
+/// **Returns whether anything was taken**: a copy that took nothing says so,
+/// and the chord falls through to whatever else the selection offers.
 bool copySelectedKeys({
   required CompositionReference comp,
   required List<GraphChannel> channels,
@@ -177,9 +173,12 @@ bool copySelectedKeys({
       done.add(clip);
       groups.add(LumitClipGroup(
         property: [
-          l10n.workspaceEffects,
-          effectLabelOf(clip.source.effect?.name ?? ''),
-          clip.source.param?.label ?? '',
+          if (clip.source.effect case final effect?) ...[
+            l10n.workspaceEffects,
+            effectLabelOf(effect.name),
+            clip.source.param?.label ?? '',
+          ] else
+            clip.source.label,
         ],
         columns: [l10n.clipboardValueColumn],
         rows: [
@@ -208,10 +207,6 @@ bool copySelectedKeys({
 /// Copy **whole rows** — every key of an animated channel, or the plain value
 /// of one that has none. What `Ctrl+C` does with property rows selected
 /// and no individual keyframes picked.
-///
-/// A row that is not animated still has a value, and that value is what a user
-/// selecting the row and pressing Copy is asking for; before this the chord
-/// found no keys, gave up, and quietly copied the whole layer instead.
 ///
 /// Returns whether anything was copied.
 bool copyChannels({
@@ -384,31 +379,24 @@ LumitClipGroup _transformClipGroup(
         l10n.unitPercent
       ),
   };
-  // The union of the axes' key frames: an axis with no key on some frame
-  // contributes the value its curve reads there, so every row is complete.
-  final frames = <double>{};
-  for (final axis in axes) {
+  // The key each axis has exactly on a frame, if any — the one whose easing
+  // the row carries. A filled-in value has no key, and so no easing.
+  final shown = [for (final _ in axes) <double, BridgeKeyframe>{}];
+  for (final (i, axis) in axes.indexed) {
     for (final k in axis.keys) {
-      frames.add(axis.frameOf(k, fps));
+      final (frame, key) = axis.shown(k, fps);
+      shown[i].putIfAbsent(frame, () => key);
     }
   }
-  final sorted = frames.toList()..sort();
+  // The union of the axes' key frames: an axis with no key on some frame
+  // contributes the value its curve reads there, so every row is complete.
+  final sorted = {for (final keys in shown) ...keys.keys}.toList()..sort();
   final columns = axes.length == 1
       ? [unit]
       : [
           for (var i = 0; i < axes.length; i++)
             '${axisLetter(i).toUpperCase()} $unit'
         ];
-
-  /// The key an axis has exactly on `frame`, if any — the one whose easing
-  /// the row carries. A filled-in value has no key, and so no easing.
-  BridgeKeyframe? keyAt(GraphClipChannel axis, double frame) {
-    for (final k in axis.keys) {
-      final (at, key) = axis.shown(k, fps);
-      if ((at - frame).abs() < 1e-9) return key;
-    }
-    return null;
-  }
 
   return LumitClipGroup(
     property: [l10n.transformSection, name],
@@ -418,13 +406,13 @@ LumitClipGroup _transformClipGroup(
         LumitClipRow(
           frame: f,
           values: [
-            for (final axis in axes)
-              keyAt(axis, f)?.value ??
+            for (final (i, axis) in axes.indexed)
+              shown[i][f]?.value ??
                   evaluateKeys(axis.keys, axis.source.secondsAt(f, fps)),
           ],
           eases: [
-            for (final axis in axes)
-              switch (keyAt(axis, f)) {
+            for (final keys in shown)
+              switch (keys[f]) {
                 final BridgeKeyframe k => (k.interpIn, k.interpOut),
                 _ => (
                     const BridgeSideInterp.linear(),
@@ -444,8 +432,7 @@ LumitClipGroup _transformClipGroup(
 ///
 /// [project] is what makes a paste **one undo step**: a clipboard that
 /// came off three properties on two layers writes one op per layer per kind,
-/// and one press of Ctrl+V is one press. Optional, so a caller with no project
-/// to hand — a widget test — pastes exactly as it always did.
+/// and one press of Ctrl+V is one press.
 ///
 /// [onPasted] hears where the pasted keys ended up, so they can be selected.
 Future<bool> pasteKeysAtPlayhead({

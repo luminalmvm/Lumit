@@ -565,6 +565,7 @@ pub fn read_pass(path: &Path, wanted: Option<&str>) -> Result<DecodedFrame, Medi
                     .filter(|(_, c)| **c == Some(at.channel))
                 {
                     for (px, v) in row.chunks_exact_mut(16).zip(float.iter().skip(cut)) {
+                        let v = crate::decode::depth::finite(*v);
                         px[slot * 4..slot * 4 + 4].copy_from_slice(&v.to_le_bytes());
                     }
                 }
@@ -653,11 +654,11 @@ pub fn downsample(frame: DecodedFrame, target_width: Option<u32>) -> DecodedFram
 /// the point floats stop counting integers, which is well past any id a
 /// renderer writes.
 fn sample_at(samples: &exr::prelude::FlatSamples, i: usize) -> f32 {
-    match samples {
+    crate::decode::depth::finite(match samples {
         exr::prelude::FlatSamples::F16(v) => v.get(i).map_or(0.0, |s| s.to_f32()),
         exr::prelude::FlatSamples::F32(v) => v.get(i).copied().unwrap_or(0.0),
         exr::prelude::FlatSamples::U32(v) => v.get(i).map_or(0.0, |s| *s as f32),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -795,6 +796,43 @@ mod tests {
                 .collect();
             assert_eq!(px, [*want, *want, *want, 1.0], "pixel {i}");
         }
+    }
+
+    #[test]
+    fn a_value_that_is_no_number_reads_as_nothing_however_it_is_read() {
+        use exr::prelude::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, channels: &[&str]| {
+            let file = dir.path().join(name);
+            let values = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9];
+            let channel = |name: &&str| AnyChannel::new(*name, FlatSamples::F32(values.clone()));
+            let layer = Layer::new(
+                (4, 1),
+                LayerAttributes::default(),
+                Encoding::FAST_LOSSLESS,
+                AnyChannels::sort(channels.iter().map(channel).collect()),
+            );
+            Image::from_layer(layer).write().to_file(&file).unwrap();
+            crate::sequence::MediaSource::file(&file)
+        };
+        let reds = |frame: DecodedFrame| {
+            let red = |px: &[u8]| f32::from_le_bytes(px[..4].try_into().unwrap());
+            frame.rgba.chunks(16).map(red).collect::<Vec<_>>()
+        };
+        let shown = [0.0, 65504.0, -65504.0, 1e9];
+
+        let plate = write("plate.exr", &["B", "G", "R"]);
+        let index = crate::index::build_frame_index(&plate).unwrap();
+        let mut decoder = crate::decode::VideoDecoder::open(&plate, index).unwrap();
+        assert_eq!(reds(decoder.frame_rgba(0, None).unwrap()), shown);
+        let named = [Some("R".into()), None, None, None];
+        assert_eq!(reds(read_channels(&plate.path, &named).unwrap()), shown);
+        let depth = write("depth.exr", &["Z"]);
+        assert_eq!(
+            reds(crate::read_own(&depth, 0, None).unwrap().unwrap()),
+            shown
+        );
     }
 
     /// The header is the whole attack surface: it is a few hundred bytes that

@@ -62,6 +62,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }
@@ -465,4 +466,99 @@ fn a_spread_cut_to_the_frame_is_the_same_picture_inside_it() {
             );
         }
     }
+}
+
+#[test]
+fn a_layer_faded_right_out_is_not_drawn() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let mut l = draw(&plate());
+    let size = |l: &CompLayerDraw| {
+        let none = (None, None, None);
+        let (picture, ..) = realiser.layer_picture(l, None, (W, H), none, &mut None, None);
+        picture.width()
+    };
+    assert_eq!(size(&l), W);
+    l.opacity = 0.0;
+    assert_eq!(size(&l), 1);
+    let frame = |layers: &[CompLayerDraw]| {
+        let out = realiser.realise(None, W, H, [0.2, 0.4, 0.6, 1.0], layers);
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("reads back")
+    };
+    for blend in [
+        lumit_gpu::composite::Blend::Normal,
+        lumit_gpu::composite::Blend::Multiply,
+    ] {
+        l.blend = blend;
+        assert_eq!(frame(std::slice::from_ref(&l)), frame(&[]));
+    }
+}
+
+#[test]
+fn a_shape_uploaded_twice_in_a_frame_is_kept_on_a_nearly_full_card() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let tier = lumit_budget::Tier::Vram;
+    ctx.ledger().set_budget(tier, 1 << 30);
+    let free = ctx.ledger().free(tier);
+    let _held = ctx.ledger().try_reserve(tier, free / 20 * 19);
+    assert!(ctx.vram_pressure().should_trim());
+    let shape = crate::draw::Bytes::raster(7, None, Box::new(plate));
+    let l = draw(&plate());
+    let uploaded = || realiser.kept_source(&l, (&shape, Some(7)), W, H, false);
+    flow.borrow_mut().next_frame((l.layer, 1));
+    let first = uploaded();
+    let second = uploaded();
+    assert_ne!(first, second);
+    assert_eq!(second, uploaded());
+    flow.borrow_mut().next_frame((l.layer, 2));
+    assert_eq!(second, uploaded(), "a still is found again a frame later");
+}
+
+#[test]
+fn a_shape_asked_for_again_takes_the_place_of_one_asked_for_once() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let tier = lumit_budget::Tier::Vram;
+    ctx.ledger().set_budget(tier, 1 << 30);
+    let l = draw(&plate());
+    let shape = |name| crate::draw::Bytes::raster(name, None, Box::new(plate));
+    let (once, often) = (shape(7), shape(8));
+    let uploaded =
+        |s: &crate::draw::Bytes, name| realiser.kept_source(&l, (s, Some(name)), W, H, false);
+    flow.borrow_mut().next_frame((l.layer, 1));
+    let kept = uploaded(&once, 7);
+    let free = ctx.ledger().free(tier);
+    let held = ctx.ledger().try_reserve(tier, free);
+    assert!(held.is_some());
+    let first = uploaded(&often, 8);
+    let second = uploaded(&often, 8);
+    assert_ne!(first, second);
+    assert_eq!(second, uploaded(&often, 8));
+    assert_ne!(kept, uploaded(&once, 7));
+    assert_ne!(kept, uploaded(&once, 7));
+    assert_eq!(
+        second,
+        uploaded(&often, 8),
+        "equals don't push each other out"
+    );
 }

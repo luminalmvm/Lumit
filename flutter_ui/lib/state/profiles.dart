@@ -23,7 +23,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/library.dart'
     show libraryFolders, libraryUseHome;
@@ -242,9 +241,6 @@ Object? _mergeNamed(Object? base, Object? local, Object? remote) {
 
 bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
-String _hash(Object? data) =>
-    sha256.convert(utf8.encode(jsonEncode(data))).toString();
-
 /// Whether a file name from a profile's settings stays in its folder. These
 /// names may have come from the server.
 bool _safeName(String name) =>
@@ -331,7 +327,7 @@ class ProfilesState extends ChangeNotifier {
         }
       }
     } catch (_) {
-      // No file yet, or one that will not read: start with one profile.
+      setAside(_index);
     }
     if (all.isEmpty) {
       // The settings this machine already has become the first profile,
@@ -522,7 +518,8 @@ class ProfilesState extends ChangeNotifier {
   Future<void> remove(Profile profile) async {
     if (profile == current || !all.remove(profile)) return;
     await deleteSecret(profile.slot);
-    for (final what in const [
+    for (final what in [
+      for (final group in ProfileGroup.values) 'before-sync.${group.name}',
       'settings',
       'synced',
       'reviews',
@@ -907,11 +904,6 @@ class ProfilesState extends ChangeNotifier {
       _again = false;
     }
   }
-
-  /// A fingerprint of every synced group as it stands, for a test to tell
-  /// whether two machines hold the same settings.
-  @visibleForTesting
-  String get fingerprint => _hash(_export());
 
   @override
   void dispose() {

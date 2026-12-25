@@ -121,8 +121,8 @@ fn want_of(
     let wide = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
     let (width, height) =
         crate::decode::scaled_size(wide(size.0), wide(size.1), target_width, it.pixel_aspect);
-    // Half a frame in, so the page lands inside the frame and not on its edge.
-    let ticks = entry.pts as f64 + index.median_delta as f64 / 2.0;
+    // An eighth of a frame in: inside it, and inside one far shorter than most.
+    let ticks = entry.pts as f64 + index.median_delta as f64 / 8.0;
     Some(Want {
         raw,
         width: u32::try_from(width).unwrap_or(0),
@@ -246,24 +246,8 @@ impl VideoDecoder {
         Ok(Self(Video::open(src.into(), index)?))
     }
 
-    pub fn open_with(
-        src: impl Into<MediaSource>,
-        index: FrameIndex,
-        _allow_hardware: bool,
-    ) -> Result<Self, MediaError> {
-        Self::open(src, index)
-    }
-
     pub fn frame_count(&self) -> usize {
         self.0.index.frame_count()
-    }
-
-    pub fn seeks(&self) -> usize {
-        0
-    }
-
-    pub fn is_hardware(&self) -> bool {
-        false
     }
 
     pub fn card_bytes(&self) -> u64 {

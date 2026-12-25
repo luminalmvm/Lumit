@@ -1,14 +1,6 @@
 // The Camera track effect's status, under its Analyse and Cancel buttons
 // (docs/08 §3.85).
 //
-// **In plain terms.** Tracking a shot takes minutes, and it happens somewhere
-// else — on its own thread, over the media file, while you carry on editing.
-// This is the line that tells you how it is getting on: how many frames have
-// been followed, that the camera is being solved, and — when it is done — how
-// many points were found and how closely they agree, which is the one number
-// that says whether the solve is any good. When it cannot be done, it says why,
-// calmly, and nothing about the shot has changed.
-//
 // **Read, not subscribed to.** The engine keeps the reading as a value and this
 // samples it, exactly as the cache bar samples the cache: there is no stream to
 // hold and nothing to unsubscribe. The sampling stops the moment the answer
@@ -48,9 +40,7 @@ String trackFailureSentence(BridgeTrackFailure failure) => switch (failure) {
 
 /// The sentence for one reading of the analysis.
 ///
-/// Pulled out of `build` so it can be asserted directly: what a status *says*
-/// is a decision about wording, and testing it through a mounted widget would
-/// be testing the mounting.
+/// Pulled out of `build` so it can be asserted directly.
 String trackStatusSentence(BridgeTrackStatus? status) =>
     switch (status?.stage) {
       null || BridgeTrackStage.idle => l10n.trackNotAnalysed,
@@ -76,12 +66,8 @@ String trackStatusSentence(BridgeTrackStatus? status) =>
 
 /// How much of the clip carries a solved camera, as one thin bar.
 ///
-/// **In plain terms.** A track can stop part-way: the lens racks, the frame
-/// whites out, the specks stop crossing from one frame to the next. When that
-/// happens the analysis stops there rather than inventing the rest, and this is
-/// how far it got — the solved span at one end, the part with no camera at the
-/// other. A whole track fills the bar, which is how a partial one is legible at
-/// a glance without reading anything.
+/// A track can stop part-way. When that happens the analysis stops there rather
+/// than inventing the rest.
 ///
 /// **Two weights in a row rather than a painter.** The bar is a ratio of two
 /// integers and nothing else — no ticks, no labels, no hit testing — so the
@@ -125,13 +111,6 @@ class TrackSpanBar extends StatelessWidget {
 }
 
 /// **Edited since track**: a small filled dot in the accent.
-///
-/// **In plain terms.** A tracked camera can be nudged — dragged or keyed on top
-/// of the solve — and once it has been, the motion on screen is no longer purely
-/// what the analysis measured. That is worth knowing at a glance and not worth a
-/// sentence, so it is a dot: on the camera's own Transform heading, where the
-/// nudge lives, and on the Camera track's card, where the track it sits on top
-/// of is reported.
 ///
 /// A dot rather than a word because it appears beside a badge that is already a
 /// word, and two phrases in one heading read as an argument.
@@ -275,19 +254,8 @@ class _CameraTrackDisplayFrbState extends State<CameraTrackDisplayFrb>
 
 /// A Camera layer's solve-link badge, and the one command that ends the link.
 ///
-/// **In plain terms.** A camera that follows a tracked shot works its placement
-/// out per frame from the solve, and this says so: that it is following, that it
-/// has run past what was solved and is holding, or that the link cannot be
-/// followed at all.
-///
-/// The rows below it are still the user's to drag — what they hold is a
-/// **correction** on top of the solve, and once one has been made the
-/// dot appears and **Clear corrections** takes it back without touching the
-/// track.
-///
-/// **Convert to keyframes** bakes the corrected motion into one key per frame
-/// and severs the link. From then on it is an ordinary camera: the keys are
-/// real, editable, and the graph editor shows them like any others.
+/// The rows below it are still the user's to drag: what they hold is a
+/// **correction** on top of the solve.
 class CameraLinkBadge extends StatefulWidget {
   final LayerReference camera;
 
@@ -361,6 +329,13 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
       BridgeLinkState.unresolved => (l10n.trackLinkLost, t.warning),
       BridgeLinkState.unlinked => ('', t.textMuted),
     };
+    final locked = Provider.of<LumitUiState>(context, listen: false)
+            .model
+            .byId(widget.camera.internallayerId)
+            ?.info
+            .switches
+            .locked ??
+        false;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -383,7 +358,7 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
             label: l10n.trackClearCorrections,
             tip: l10n.tipTrackClearCorrections,
             keyName: 'tf-camera-link-clear',
-            onPressed: () {
+            onPressed: locked ? null : () {
               try {
                 clearCameraCorrections(camera: widget.camera);
               } catch (_) {
@@ -399,7 +374,7 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
           label: l10n.trackConvertToKeyframes,
           tip: l10n.tipTrackConvert,
           keyName: 'tf-camera-link-convert',
-          onPressed: () {
+          onPressed: locked ? null : () {
             try {
               convertCameraToKeyframes(camera: widget.camera);
             } catch (_) {

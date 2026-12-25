@@ -13,7 +13,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::exchange::Exchange;
 use crate::tipc::{self, Framer};
@@ -40,9 +40,12 @@ pub(crate) fn run(shared: &Shared, stop: &AtomicBool, folder: &Path) {
     while !stop.load(Ordering::Relaxed) {
         shared.set_status(TangentStatus::Waiting, stop);
         if let Ok(stream) = TcpStream::connect_timeout(&HUB, CONNECT_WAIT) {
-            wait = FIRST_WAIT;
+            let since = Instant::now();
             talk(shared, stop, stream, &sys_dir);
-            continue;
+            if since.elapsed() > LONGEST_WAIT {
+                wait = FIRST_WAIT;
+                continue;
+            }
         }
         pause(stop, wait);
         wait = (wait * 2).min(LONGEST_WAIT);

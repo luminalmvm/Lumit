@@ -53,7 +53,7 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
     let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
         2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
     let baked = bake_glass(&default_flare_params(), Some(phone));
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.4));
 }
 
 #[test]
@@ -96,6 +96,13 @@ fn films_seed_is_open_while_anything_reads_it() {
             grain || weave || flicker
         );
     }
+    film.params
+        .iter_mut()
+        .find(|p| p.id == "dust")
+        .unwrap()
+        .value = EffectValue::Float(Property::fixed(20.0));
+    assert!(enabled::param_enabled(&film, "seed"));
+    assert!(enabled::param_enabled(&film, "animate"));
 }
 
 #[test]

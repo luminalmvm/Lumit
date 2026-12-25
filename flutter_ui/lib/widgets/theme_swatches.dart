@@ -1,14 +1,6 @@
-// A theme at a glance: eight colours in a row.
-//
-// The picker names themes and shows none of them, so choosing between thirty
-// odd built-ins and a shelf of your own meant selecting each in turn and watching
-// the whole interface change. This is the cheap answer: the colours that
-// actually decide how a theme reads — the three grounds, the text on them, the
-// accent, and the three role colours — drawn as a strip beside the picker, so
-// a theme can be recognised before it is applied.
-//
-// Deliberately not every token. A strip of thirty-odd swatches is a colour
-// chart, not a preview, and the ones left out are variations on the ones shown.
+// A theme at a glance: the eight colours that actually decide how a theme reads,
+// in a row. Deliberately not every token: the ones left out are variations on
+// the ones shown.
 
 import 'package:flutter/widgets.dart';
 
@@ -26,8 +18,6 @@ List<Color> swatchesOf(LumitTheme t) => [
       t.error,
     ];
 
-/// The strip itself. Sized off the text scale rather than fixed, so it grows
-/// with the rest of the interface.
 class ThemeSwatchStrip extends StatelessWidget {
   /// The theme to show — which is not necessarily the one drawing this widget:
   /// the point is to preview a theme that is *not* in use.

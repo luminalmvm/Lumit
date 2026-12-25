@@ -8,7 +8,7 @@ use crate::bulk::{self, Footage, Held, Limits, Wanted};
 use crate::host::VERSION;
 use crate::kept::{Finding, Kept, Pair};
 use crate::local::{carry, place, sane, sane_document, settle};
-use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender};
+use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender, Waiting};
 use crate::{
     dialled, invite::Invite, invite::MAX_ADDRESSES, room, Ending, Event, Events, Person, Presence,
     ShareError, CLOUD_RELAY,
@@ -22,7 +22,7 @@ use parking_lot::Mutex;
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -31,7 +31,7 @@ use uuid::Uuid;
 pub(crate) const LONGEST_WAIT: u64 = 15;
 
 struct Connected {
-    sender: Sender,
+    sender: Waiting,
     receiver: Receiver,
     socket: TcpStream,
     you: u32,
@@ -245,8 +245,14 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
         name: seat.name.clone(),
         token: seat.token,
     };
-    sender.send(&encode(&hello, &seat.names)?)?;
-    let welcome = receiver.recv(wire::DOCUMENT_LIMIT)?;
+    sender.send(encode(&hello, &seat.names)?.wire())?;
+    let sender = Waiting::new(sender, &seat.names)?;
+    receiver.patience(wire::QUIET);
+    let welcome = receiver.read(wire::DOCUMENT_LIMIT);
+    let welcome = welcome.map_err(|e| match e {
+        ShareError::TooLarge { .. } => ShareError::Unsafe,
+        e => e,
+    })?;
     match decode(&welcome, &seat.names, seat.root.as_deref())? {
         Message::Welcome {
             you,
@@ -257,7 +263,7 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
             if !sane_document(&document) {
                 return Err(ShareError::Unsafe);
             }
-            receiver.patience(wire::QUIET);
+            let people = Person::tidied(people);
             let connected = Connected {
                 sender,
                 receiver,
@@ -316,7 +322,7 @@ struct Inner {
     stop: AtomicBool,
     hurry: AtomicBool,
     me: AtomicU32,
-    link: Mutex<Option<(SyncSender<Out>, TcpStream)>>,
+    link: Mutex<Option<(wire::Queue, TcpStream)>>,
     presence: Mutex<Option<Presence>>,
     people: Mutex<Vec<Person>>,
     /// Edits held back by a merge, until the person chooses. Each is removed
@@ -711,7 +717,7 @@ impl Inner {
                         token: self.seat.token,
                     };
                     let said = encode(&hello, &self.seat.names)
-                        .is_ok_and(|bytes| sender.send(&bytes).is_ok());
+                        .is_ok_and(|bytes| sender.send(bytes.wire()).is_ok());
                     if said {
                         hub.link(0, socket, sender, receiver);
                     }
@@ -794,21 +800,23 @@ impl Inner {
     /// them is answered. The writer runs from here so the host hears from
     /// this guest all through a long merge. `None` when it would not start.
     fn link_up(self: &Arc<Self>, connected: Connected, room: usize) -> Option<Live> {
-        let (out, outbox) = sync_channel(wire::OUTBOX + room);
+        let (out, outbox) = wire::queue(wire::OUTBOX + room, usize::MAX);
         *self.link.lock() = Some((out, connected.socket));
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
         let writing = self.clone();
-        let sender = connected.sender;
-        let spawned = thread::Builder::new()
-            .name("lumit-share-send".into())
-            .spawn(move || {
-                wire::write_loop(sender, &outbox, &writing.seat.names, || {
-                    let presence = writing.presence.lock().take()?;
-                    Some(Message::Presence { peer: 0, presence })
-                });
-            });
-        if spawned.is_err() {
+        let spawned = connected.sender.sender().and_then(|sender| {
+            thread::Builder::new()
+                .name("lumit-share-send".into())
+                .spawn(move || {
+                    wire::write_loop(sender, &outbox, &writing.seat.names, || {
+                        let presence = writing.presence.lock().take()?;
+                        Some(Message::Presence { peer: 0, presence })
+                    });
+                })
+                .ok()
+        });
+        if spawned.is_none() {
             self.hang_up();
             return None;
         }
@@ -951,10 +959,14 @@ impl Inner {
     fn listen(&self, receiver: &mut Receiver) -> Option<Ending> {
         let me = self.me.load(Ordering::Relaxed);
         while !self.stop.load(Ordering::Relaxed) {
-            let Ok(bytes) = receiver.recv(wire::DOCUMENT_LIMIT) else {
+            let Ok(bytes) = receiver.read(wire::DOCUMENT_LIMIT) else {
                 break;
             };
-            match decode(&bytes, &self.seat.names, self.seat.root.as_deref()) {
+            let message = decode(&bytes, &self.seat.names, self.seat.root.as_deref());
+            if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
+                break;
+            }
+            match message {
                 Ok(Message::Applied { peer, id, mut op }) => {
                     if !sane(&op) {
                         break;
@@ -982,6 +994,11 @@ impl Inner {
                     }
                 }
                 Ok(Message::People(people)) => {
+                    let people = Person::tidied(people);
+                    let bulk = self.bulk.lock().clone();
+                    if let Some(bulk) = bulk {
+                        bulk.only_here(&people);
+                    }
                     self.people.lock().clone_from(&people);
                     self.tell_people(people);
                 }
@@ -989,7 +1006,7 @@ impl Inner {
                     let people = {
                         let mut people = self.people.lock();
                         if let Some(person) = people.iter_mut().find(|p| p.id == peer) {
-                            person.presence = presence;
+                            person.presence = presence.tidied();
                         }
                         people.clone()
                     };
@@ -997,7 +1014,9 @@ impl Inner {
                 }
                 Ok(Message::Ping) => {}
                 Ok(Message::Holds { peer, items }) => {
-                    if let Some(bulk) = self.bulk.lock().clone() {
+                    let here = self.people.lock().iter().any(|p| p.id == peer);
+                    let bulk = self.bulk.lock().clone();
+                    if let Some(bulk) = bulk.filter(|_| here) {
                         bulk.holds(peer, items);
                     }
                 }

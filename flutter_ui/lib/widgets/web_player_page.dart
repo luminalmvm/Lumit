@@ -15,7 +15,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
 (function () {
   var stage = document.getElementById('s');
   var anim = null, svg = null, fps = 30, frames = 1, loop = true;
-  var playing = false, raf = 0, last = -1;
+  var playing = false, raf = 0, last = -1, loads = 0;
   function report(f) {
     if (f === last) return;
     last = f;
@@ -38,6 +38,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
   }
   function ground(css) { document.body.style.background = css || 'transparent'; }
   function clear() {
+    loads++;
     if (anim) { anim.destroy(); anim = null; }
     svg = null;
     stage.innerHTML = '';
@@ -63,7 +64,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
     ground(d.ground);
     fps = d.fps; frames = d.frames; loop = d.loop; playing = d.playing;
     if (d.kind === 'svg') {
+      var mine = loads;
       fetch(d.path).then(function (r) { return r.text(); }).then(function (text) {
+        if (mine !== loads) return;
         stage.innerHTML = text;
         svg = stage.querySelector('svg');
         if (!svg) return;
@@ -71,7 +74,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
         svg.setAttribute('height', '100%');
         svg.pauseAnimations();
         svg.setCurrentTime(d.frame / fps);
-        lumit.call('ready', {});
         if (playing) play();
       });
       return;
@@ -81,7 +83,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
       rendererSettings: { preserveAspectRatio: 'xMidYMid meet' }
     });
     anim.addEventListener('DOMLoaded', function () {
-      lumit.call('ready', {});
       if (playing) anim.goToAndPlay(d.frame, true); else anim.goToAndStop(d.frame, true);
     });
     anim.addEventListener('enterFrame', function () { report(Math.floor(anim.currentFrame)); });

@@ -335,12 +335,6 @@ impl OutputDevices {
     /// Which output a stored choice actually resolves to: the chosen one while
     /// it is still here, else the system default, else the first output there
     /// is. `None` only when the machine has no output at all.
-    ///
-    /// This is the whole of the falling-back rule, and it is a plain function
-    /// over a list so it can be tested without a sound card: a device that has
-    /// been unplugged since the choice was made lands on the default calmly,
-    /// and the caller can see it happened by comparing the answer with what it
-    /// asked for.
     #[must_use]
     pub fn resolve(&self, wanted: Option<&str>) -> Option<String> {
         let known = |id: &str| self.devices.iter().any(|d| d.id == id);
@@ -392,7 +386,6 @@ pub struct AudioEngine {
     output: std::cell::RefCell<web::Output>,
     shared: Arc<Shared>,
     device_rate: u32,
-    channels: usize,
     filler: std::thread::Thread,
     racks: std::thread::Thread,
 }
@@ -519,7 +512,6 @@ impl AudioEngine {
             stream,
             shared,
             device_rate,
-            channels,
             filler,
             racks,
         })
@@ -551,10 +543,6 @@ impl AudioEngine {
 
     pub fn device_rate(&self) -> u32 {
         self.device_rate
-    }
-
-    pub fn channels(&self) -> usize {
-        self.channels
     }
 
     pub fn load(&self, buffer: Arc<AudioBuffer>) {
@@ -601,19 +589,11 @@ impl AudioEngine {
         self.shared.muted.store(muted, Ordering::Relaxed);
     }
 
-    pub fn is_muted(&self) -> bool {
-        self.shared.muted.load(Ordering::Relaxed)
-    }
-
     pub fn seek_seconds(&self, t: f64) {
         let frame = (t.max(0.0) * f64::from(self.device_rate)) as usize;
         self.shared.step.store(0, Ordering::Relaxed);
         self.shared.playhead.store(frame, Ordering::Relaxed);
         self.wake();
-    }
-
-    pub fn start_at(&self, t: f64) {
-        self.start_in(t, None);
     }
 
     pub fn start_in(&self, t: f64, looping: Option<(f64, f64)>) {
@@ -658,18 +638,6 @@ impl AudioEngine {
         self.wake();
     }
 
-    /// The playback clock (docs/06-RENDER-PIPELINE.md §A/V sync: audio is
-    /// master), less how late the sound is heard while playing.
-    pub fn clock_seconds(&self) -> f64 {
-        let rate = f64::from(self.device_rate);
-        let position = self.shared.clock_frames(self.device_rate);
-        self.shared
-            .looping
-            .load()
-            .as_ref()
-            .map_or(position / rate, |span| span.audible(position) / rate)
-    }
-
     /// A cheap, cloneable, thread-safe read-only view of the playback clock.
     ///
     /// The engine itself cannot leave the thread that built it (the cpal
@@ -693,9 +661,7 @@ impl AudioEngine {
     }
 }
 
-/// A read-only, `Send + Sync` view of an [`AudioEngine`]'s playback clock —
-/// see [`AudioEngine::clock`]. Holding one does not keep audio playing; it
-/// only observes the frames the realtime callback has consumed.
+/// See [`AudioEngine::clock`]. Holding one does not keep audio playing.
 #[derive(Clone)]
 pub struct ClockHandle {
     shared: Arc<Shared>,
@@ -705,7 +671,6 @@ pub struct ClockHandle {
 /// **One step of the filling thread**: make a waiting scrub ready, then decode
 /// the block the playhead will need soonest. `true` when it decoded one, which
 /// means there may be another and it should be called again at once.
-///
 fn fill_ahead(shared: &Shared, rate: u32) -> bool {
     let plan = shared.plan.load_full();
     let Some(plan) = plan else {
@@ -900,9 +865,8 @@ fn fill(
         playhead += frames;
         at += frames;
     }
-    // Only if nothing moved the playhead meanwhile. A seek that landed while
-    // this buffer was being mixed used to be written over here, and the
-    // sound then carried on from where it had been.
+    // Only if nothing moved the playhead meanwhile, such as a seek that landed
+    // while this buffer was being mixed.
     if shared
         .playhead
         .compare_exchange(began, playhead, Ordering::Relaxed, Ordering::Relaxed)

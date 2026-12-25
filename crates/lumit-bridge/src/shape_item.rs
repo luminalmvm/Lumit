@@ -315,8 +315,8 @@ impl BridgeShapeItem {
                         lumit_core::mask::PathKeyframe {
                             time: at,
                             path,
-                            interp_in: lumit_core::anim::SideInterp::Linear,
-                            interp_out: lumit_core::anim::SideInterp::Linear,
+                            interp_in: crate::api::new_keys::side(),
+                            interp_out: crate::api::new_keys::side(),
                         },
                     );
                 }

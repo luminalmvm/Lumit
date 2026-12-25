@@ -87,13 +87,7 @@ bool _onPopup(Offset at) => _popupChain.any((handle) {
 /// **The one chain of open popups, outermost first**.
 ///
 /// Every menu, dropdown, picker and flyout in the application goes through
-/// [showLumitPopup], and each call used to push an overlay entry of its own
-/// with a click-away barrier of its own and no idea the others existed. Move
-/// the pointer quickly across the menu bar, the Add-effect list and a picker
-/// and you could end up with three menus on screen at once, each wanting its
-/// own click to dismiss.
-///
-/// This list is the missing authority. A popup raised from a context *inside*
+/// [showLumitPopup]. A popup raised from a context *inside*
 /// an open popup — a submenu flying out of a menu row — extends the chain;
 /// one raised from anywhere else starts a new chain, which closes whatever was
 /// up. One click on a barrier, or one Escape, takes the whole chain.
@@ -195,17 +189,9 @@ class _PopupScope extends InheritedWidget {
 /// A window point in the coordinate space of the overlay that is going to draw
 /// it.
 ///
-/// **In plain terms.** A control says where it is with `localToGlobal`, which
-/// answers in window pixels. A popup is not laid out in the window, though — it
-/// is laid out inside an [Overlay], and the two only agree while nothing
-/// between them moves or resizes the picture. The UI scale does exactly that
-/// (widgets/ui_scale.dart), so at 125% a menu opened halfway down the window
-/// was placed a quarter of the way further down again. Asking the overlay's own
-/// box to convert the point undoes whatever is between the two, at any scale,
-/// and is the identity when there is nothing.
-///
-/// An overlay with no box yet — nothing has laid it out — leaves the point
-/// alone, which is the old behaviour and always right at 1×.
+/// `localToGlobal` answers in window pixels, but a popup is laid out inside an
+/// [Overlay], and the UI scale (widgets/ui_scale.dart) sets the two apart. An
+/// overlay with no box yet leaves the point alone, which is always right at 1×.
 Offset overlayLocal(BuildContext context, Offset windowPoint) {
   final box = Overlay.of(context).context.findRenderObject();
   return box is RenderBox && box.hasSize
@@ -313,9 +299,7 @@ Future<T?> showLumitPopup<T>({
   entry = OverlayEntry(
     // LayoutBuilder, not MediaQuery: what matters is the room the overlay
     // actually has, and the two disagree wherever a MediaQuery has been
-    // overridden. A popup taller than that room would run off the bottom of the
-    // window with its last rows unreachable — so it is capped at the space
-    // below its own top edge, and scrolls inside that if it needs to.
+    // overridden.
     builder: (_) => LayoutBuilder(
       builder: (context, constraints) => Stack(
         children: [
@@ -532,13 +516,6 @@ class _PopupEntrance extends StatelessWidget {
 
 /// Places a popup at its anchor, then pulls it back on screen if it would hang
 /// off an edge.
-///
-/// Anchoring alone was enough while every popup opened from the top of the
-/// window. A control near the bottom — the Viewer's transport, now that it sits
-/// under the picture — opens a list that would run off the bottom entirely, so
-/// it goes above the control instead, given an [above]. Without one it is
-/// shifted up until it fits. A control near the right edge is shifted
-/// sideways.
 class _PopupLayout extends SingleChildLayoutDelegate {
   final Offset anchor;
 
@@ -561,8 +538,6 @@ class _PopupLayout extends SingleChildLayoutDelegate {
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints.loose(Size(
         constraints.maxWidth,
-        // Never taller than the room above *or* below the anchor, whichever the
-        // popup ends up using — the larger of the two is the most it can need.
         (constraints.maxHeight - 16).clamp(80.0, double.infinity),
       ));
 
@@ -655,12 +630,8 @@ class _HoverTipState extends State<_HoverTip> {
 
   /// The pending show, so leaving cancels it.
   ///
-  /// Without this a tooltip could appear *after* the pointer had already gone:
-  /// the delay ran to completion regardless, and the `onExit` that should have
-  /// stopped it had come and gone while nothing was showing yet. The tip then
-  /// stuck on screen with no pointer left to leave and dismiss it — hovering
-  /// the control again would clear it, and moving off would bring it back,
-  /// which is the loop this was stuck in.
+  /// Without this a tooltip could appear *after* the pointer had already gone,
+  /// and stick on screen with no pointer left to leave and dismiss it.
   Timer? _pending;
 
   /// The control was pressed: the tip stays away until the pointer leaves,

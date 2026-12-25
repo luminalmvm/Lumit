@@ -453,11 +453,8 @@ pub(super) fn worker_state(
         disk: lumit_render::diskio::spawn(),
         disk_wanted: std::collections::HashMap::new(),
         names: crate::names::NameCache::default(),
-        applied_disk_budget: 0,
-        applied_disk_room: u64::MAX,
-        disk_room_asked: std::time::Instant::now() - super::DISK_ROOM_EVERY,
+        disk_sent: super::DiskSent::new(),
         seen_disk_clears: crate::framecache::disk::clears(),
-        seen_disk_location: (u64::MAX, None),
         applied_vram_budget: 0,
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
@@ -667,7 +664,7 @@ fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
     };
     let dir = tempfile::tempdir().expect("a folder for the disk tier");
     let root = Some(dir.path().to_path_buf());
-    state.seen_disk_location.1 = root.clone();
+    state.disk_sent.location.1 = root.clone();
     state
         .disk
         .tx

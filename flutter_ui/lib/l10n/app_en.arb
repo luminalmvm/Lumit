@@ -5506,6 +5506,10 @@
   "@fxBoxOutline": {
     "description": "Effect controls: a Particulate control on the physical engine: a switch: a Box emitter gives birth only along its outline."
   },
+  "fxBurstOnEveryPoint": "Burst on every point",
+  "@fxBurstOnEveryPoint": {
+    "description": "Effect controls: a Particulate control on the physical engine: a switch: each burst from a Grid emitter puts one particle on every point of the grid."
+  },
   "fxBurningTime": "Burning time",
   "@fxBurningTime": {
     "description": "Effect controls: a Particulate control on the physical engine: how long a particle burns before it starts to cool, in seconds."
@@ -10520,10 +10524,6 @@
   "@menuAssignWorkspaceShortcut": {
     "description": "Row in the Window menu, and the title of the small box it opens, which sets the keyboard shortcut that switches to the current workspace."
   },
-  "menuAutoOutline": "Auto-outline",
-  "@menuAutoOutline": {
-    "description": "Menu item."
-  },
   "menuBlendingMode": "Blending mode",
   "@menuBlendingMode": {
     "description": "Menu item."
@@ -11007,10 +11007,6 @@
   "@menuPreCompose": {
     "description": "Menu item."
   },
-  "menuPreserveTransparency": "Preserve transparency",
-  "@menuPreserveTransparency": {
-    "description": "Menu item."
-  },
   "menuPreviousBlendingMode": "Previous blending mode",
   "@menuPreviousBlendingMode": {
     "description": "Menu item."
@@ -11361,10 +11357,6 @@
   "@menuTrackMatte": {
     "description": "Menu item: set a layer's matte (the AE 'track matte' feature; Lumit's glossary says matte)."
   },
-  "menuTrackMotion": "Track motion",
-  "@menuTrackMotion": {
-    "description": "Menu item."
-  },
   "menuTransform": "Transform",
   "@menuTransform": {
     "description": "Menu item."
@@ -11538,15 +11530,6 @@
   "notBuilt": "Not built",
   "@notBuilt": {
     "description": "Marker beside a tool in the toolbar flyout that is not implemented yet."
-  },
-  "notImplemented": "{command} (Not implemented)",
-  "@notImplemented": {
-    "description": "How a menu item marks a command that is specified but not built yet. {command} is the item's own name.",
-    "placeholders": {
-      "command": {
-        "type": "String"
-      }
-    }
   },
   "notSavedYet": "Not saved yet",
   "@notSavedYet": {
@@ -12320,19 +12303,19 @@
   },
   "projectTypeComposition": "Composition",
   "@projectTypeComposition": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFolder": "Folder",
   "@projectTypeFolder": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFootage": "Footage",
   "@projectTypeFootage": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeSolid": "Solid",
   "@projectTypeSolid": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Capitalised, as in the English."
   },
   "ramTier": "RAM",
   "@ramTier": {
@@ -18318,10 +18301,15 @@
   "@bakeFailed": {
     "description": "Bake points status line when the bake failed."
   },
-  "bakeBaked": "Baked {frames} frames",
+  "bakeBaked": "{frames, plural, =1{Baked 1 frame} other{Baked {frames} frames}}",
   "@bakeBaked": {
     "description": "Bake points status line when a bake is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
+  },
+  "bakePartial": "{frames} of {total} frames baked",
+  "@bakePartial": {
+    "description": "Bake points status line when the bake reached its size limit before the end. {frames} is how many frames it holds and {total} how many it was asked for.",
+    "placeholders": { "frames": { "type": "int" }, "total": { "type": "int" } }
   },
   "trackNotAnalysed": "Not analysed yet",
   "@trackNotAnalysed": {
@@ -18400,7 +18388,7 @@
   "@planarSolvingSurface": {
     "description": "Planar track status line in Effect controls: the frames are in and the movement is being computed."
   },
-  "planarTracked": "Tracked over {frames} frames",
+  "planarTracked": "{frames, plural, =1{Tracked over 1 frame} other{Tracked over {frames} frames}}",
   "@planarTracked": {
     "description": "Planar track status line when a whole track is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
@@ -20148,18 +20136,6 @@
   "exportCaptionsEmbed": "In the video file",
   "@exportCaptionsEmbed": {
     "description": "Export dialog, Captions row: the captions are left out of the picture and carried inside the video file as subtitles that can be switched on and off."
-  },
-  "exportDiskCache": "Disk cache",
-  "@exportDiskCache": {
-    "description": "Export dialog, Composition group: whether the export reads frames already banked on disk."
-  },
-  "exportDiskCacheOff": "Off",
-  "@exportDiskCacheOff": {
-    "description": "Export dialog, Disk cache list: neither read nor written, which is what an export wants — a single pass would evict the frames you are working with."
-  },
-  "exportDiskCacheReadOnly": "Read only",
-  "@exportDiskCacheReadOnly": {
-    "description": "Export dialog, Disk cache list: read frames already banked, but bank nothing new."
   },
   "exportColourDepth": "Colour depth",
   "@exportColourDepth": {
@@ -26862,6 +26838,10 @@
   "@settingsExtensionsMachineFolder": {
     "description": "Row title in the Extension folders section of Settings: the folder shared by every account on this computer, where an extension's own installer may put it. Its path is shown underneath."
   },
+  "settingsExtensionsFolderNotAdded": "Couldn't add that folder. It may be in the list already.",
+  "@settingsExtensionsFolderNotAdded": {
+    "description": "Error notice in Settings when a folder chosen under Add a folder could not be added to the extension folders."
+  },
   "settingsExtensionsAddFolder": "Add a folder",
   "@settingsExtensionsAddFolder": {
     "description": "Row title in the Extension folders section of Settings, beside a Choose button: pick another folder for Lumit to look in for extensions."
@@ -27401,6 +27381,15 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "libraryNotAdded": "{n, plural, =1{1 file couldn't be added} other{{n} files couldn't be added}}",
+  "@libraryNotAdded": {
+    "description": "Error notice after files are added to the library, when some could not be read or are not a kind the library holds: how many.",
+    "placeholders": {
+      "n": {
+        "type": "int"
       }
     }
   },
@@ -33405,6 +33394,82 @@
   "fxSilverLining": "Silver lining",
   "@fxSilverLining": {
     "description": "Effect controls: a control on Cloud: how brightly the clouds' edges glow when the sun is behind them."
+  },
+  "fxCloudsGroup": "Clouds",
+  "@fxCloudsGroup": {
+    "description": "Effect controls: a group on Cloud: how much cloud there is, how big and how high."
+  },
+  "fxHeightVariety": "Height variety",
+  "@fxHeightVariety": {
+    "description": "Effect controls: a control on Cloud: how much the clouds differ in height."
+  },
+  "fxAnvil": "Anvil",
+  "@fxAnvil": {
+    "description": "Effect controls: a control on Cloud: how far the tops of tall clouds spread out into a flat anvil, as on a storm cloud."
+  },
+  "fxSoftBase": "Soft base",
+  "@fxSoftBase": {
+    "description": "Effect controls: a control on Cloud: how gradually the underside of the clouds thins away."
+  },
+  "fxWisps": "Wisps",
+  "@fxWisps": {
+    "description": "Effect controls: a control on Cloud: how much the clouds break into thin threads."
+  },
+  "fxStreakDirection": "Streak direction",
+  "@fxStreakDirection": {
+    "description": "Effect controls: a control on Cloud: the direction the clouds are drawn out in."
+  },
+  "fxRipples": "Ripples",
+  "@fxRipples": {
+    "description": "Effect controls: a control on Cloud: how much the cover breaks into rows of small puffs."
+  },
+  "fxPatchiness": "Patchiness",
+  "@fxPatchiness": {
+    "description": "Effect controls: a control on Cloud: how much the cover differs from one part of the sky to another."
+  },
+  "fxSunColour": "Sun colour",
+  "@fxSunColour": {
+    "description": "Effect controls: a control on Cloud: the colour and strength of the sunlight on the clouds."
+  },
+  "fxHighCloud": "High cloud",
+  "@fxHighCloud": {
+    "description": "Effect controls: a control and a group on Cloud: a second, thin layer of streaky cloud above the first."
+  },
+  "fxHighCloudHeight": "High cloud height",
+  "@fxHighCloudHeight": {
+    "description": "Effect controls: a control on Cloud: how far above the main clouds the high cloud sits."
+  },
+  "fxPresetFairWeather": "Fair weather",
+  "@fxPresetFairWeather": {
+    "description": "Effect controls: a preset of Cloud: small, separate white clouds on a fine day."
+  },
+  "fxPresetToweringCumulus": "Towering cumulus",
+  "@fxPresetToweringCumulus": {
+    "description": "Effect controls: a preset of Cloud: tall heaped clouds. Cumulus is the name of the cloud."
+  },
+  "fxPresetStormCloud": "Storm",
+  "@fxPresetStormCloud": {
+    "description": "Effect controls: a preset of Cloud: dark storm clouds with spreading tops."
+  },
+  "fxPresetStratocumulus": "Stratocumulus",
+  "@fxPresetStratocumulus": {
+    "description": "Effect controls: a preset of Cloud: a low, broken layer of rolls. The name of a cloud."
+  },
+  "fxPresetMackerelSky": "Mackerel sky",
+  "@fxPresetMackerelSky": {
+    "description": "Effect controls: a preset of Cloud: rows of small puffs high up, like the scales of a fish."
+  },
+  "fxPresetCirrus": "Cirrus",
+  "@fxPresetCirrus": {
+    "description": "Effect controls: a preset of Cloud: high, thin, streaky cloud. The name of a cloud."
+  },
+  "fxPresetStratus": "Stratus",
+  "@fxPresetStratus": {
+    "description": "Effect controls: a preset of Cloud: a flat grey layer that covers the sky. The name of a cloud."
+  },
+  "fxPresetSunset": "Sunset",
+  "@fxPresetSunset": {
+    "description": "Effect controls: a preset of Cloud: clouds lit orange by a low sun."
   },
   "fxEndless": "Endless",
   "@fxEndless": {

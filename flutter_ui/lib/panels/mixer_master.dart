@@ -1,7 +1,3 @@
-// The Master strip: the fader is a gain stage on the sum, keyable like any
-// other, the lamp is the limiter's, and the loudness stands beside the meter
-// with the comp's target.
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -167,7 +163,6 @@ class _MasterStripState extends State<MasterStrip> {
           current: _target,
           close: () => close(null),
           onChanged: widget.onChanged,
-          tickColumn: false,
         ),
         const MenuDivider(),
         ...meterRows(_ui, () => close(null)),
@@ -322,11 +317,9 @@ class _MasterStripState extends State<MasterStrip> {
       );
 }
 
-/// The master's short-term loudness at the strip's foot: the reading, and a
-/// slim bar under it on a loudness scale of its own from
-/// [_LoudnessBarPainter.floor] to 0 LUFS, with the comp's loudness target as
-/// a mark across it. Within a unit of the
-/// target the bar takes the success colour, louder the warning colour.
+/// On a loudness scale of its own from [_LoudnessBarPainter.floor] to 0 LUFS.
+/// Within a unit of the target the bar takes the success colour, louder the
+/// warning colour.
 class _LoudnessBar extends StatelessWidget {
   final AudioMeterFeed feed;
   final double? target;

@@ -296,11 +296,6 @@ class AudioTrackOutlineRow extends StatelessWidget {
     this.onResizeReset,
   });
 
-  /// One switch cell, drawn and written exactly as the layer Timeline's outline
-  /// draws and writes it: the glyph flips where it has a pair, the state is the
-  /// two strengths, and the click is one `set_switch_on_layers` and so one undo
-  /// step. Only this row's own layer is in the batch - the Audio timeline has
-  /// no multiple selection yet.
   Widget _switch(
     LumitTheme t,
     String name,
@@ -498,9 +493,6 @@ class AudioTrackOutlineRow extends StatelessWidget {
   /// A faded picture row wears this where every other track wears its lane
   /// switch: its sound cannot be mixed here until it stands on a track of its
   /// own.
-  ///
-  /// Outside the dimming, deliberately - the row is deaf to the pointer, and
-  /// the one control that undoes that has to stay reachable.
   Widget _detach(LumitTheme t) => LumitTooltip(
         message: l10n.menuDetachAudio,
         child: HoverMark(
@@ -633,6 +625,6 @@ String? audioLevelReading(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Static(:final field0) when field0.abs() < 0.05 => null,
       BridgeScalar_Static(:final field0) => field0 <= volumeBandFloorDb
           ? l10n.volumeNegInf
-          : '${field0.toStringAsFixed(1)} dB',
+          : '${field0.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
       _ => null,
     };

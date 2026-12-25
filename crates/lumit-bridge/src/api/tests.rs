@@ -3249,11 +3249,38 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
         "the drag reused the key there rather than planting a third"
     );
 
-    // Re-timing refuses to step a key over its neighbour, and allows the rest.
     assert!(matches!(
-        shape.move_shape_path_key(id, at(2), at(-1)),
+        shape.move_shape_path_key(id, at(2), at(0)),
         Ok(false)
     ));
+    let bent_first = || {
+        let at = first().path_keys[0].time;
+        shape.clear_shape_path_keys(id, at).expect("clear");
+        let x = first().vertices[0].x;
+        project.undo().expect("undo");
+        x == -4.0
+    };
+    assert!(!bent_first());
+    assert!(matches!(
+        shape.move_shape_path_key(id, at(2), at(-1)),
+        Ok(true)
+    ));
+    assert!(bent_first(), "the shape goes with its key past the other");
+    let turned = {
+        let keys = first().path_keys;
+        vec![
+            BridgeKeyframe {
+                time: at(0),
+                ..keys[1]
+            },
+            BridgeKeyframe {
+                time: at(2),
+                ..keys[0]
+            },
+        ]
+    };
+    assert!(matches!(shape.set_shape_path_keys(id, turned), Ok(true)));
+    assert!(!bent_first(), "and comes back past it");
     assert!(matches!(
         shape.move_shape_path_key(id, at(2), at(3)),
         Ok(true)
@@ -3429,6 +3456,23 @@ fn expanding_a_repeater_makes_its_copies_real() {
     assert_eq!(box_of(&shape), before, "the same box");
     project.undo().expect("undone");
     assert_eq!(shape.get_shape_contents().expect("contents").len(), 2);
+
+    let path = "createPath([[0, 0], [10, 0], [10, 10], [0, 10]])";
+    shape
+        .set_shape_path_expression(items[2].id, Some(path.into()), at)
+        .expect("written");
+    shape
+        .expand_shape_copies(Some(repeater), at, false)
+        .expect("expanded");
+    let contents = shape.get_shape_contents().expect("contents");
+    assert_eq!(shape_items(&contents)[0].vertices[0].x, 40.0);
+    assert_eq!(
+        box_of(&shape),
+        before,
+        "copies of a written path spread out"
+    );
+    project.undo().expect("undone");
+    project.undo().expect("undone");
 
     let layers_before = comp.get_layers().expect("layers").len();
     shape
@@ -6856,9 +6900,10 @@ fn the_flow_engine_writes_whole_with_the_group() {
 /// drew it, so the refusal is at the start and before a byte is written.
 #[test]
 fn an_export_refuses_a_model_engine_with_no_pack_installed() {
-    use crate::api::export::{export_cancel, BridgeExportSpec};
+    use crate::api::export::{export_cancel, export_poll, BridgeExportSpec, BridgeExportState};
     use crate::api::retime::BridgeFlowParams;
 
+    let _queue = export_queue_test();
     let (project, layer) = project_with_layer();
     let comp = CompositionReference::new(project.id, layer.comp_id());
     layer.set_flow_enabled(true).expect("flow on");
@@ -6918,6 +6963,11 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export either starts or explains itself: {started:?}"
     );
     export_cancel();
+    let begun = std::time::Instant::now();
+    while matches!(export_poll(), BridgeExportState::Running { .. }) {
+        assert!(begun.elapsed().as_secs() < 60, "the export stops");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 // --- Camera track: the effect's surface across the seam -------------------

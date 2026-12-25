@@ -116,6 +116,7 @@ fn a_level_wired_into_an_audio_effect_is_heard() {
         effects: vec![gain],
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
         doc: Arc::new(doc.clone()),
     };
@@ -314,10 +315,11 @@ fn a_clip_has_its_own_chain_and_each_fx_switch_drops_one() {
         r(1, 1),
         r(1, 1),
     );
-    only.effects = vec![lumit_core::fx::builtins::instantiate("blur").expect("a blur exists")];
+    let gain = || lumit_core::fx::builtins::instantiate("audio_gain").expect("a gain exists");
+    only.effects = vec![gain()];
     push_layer(&mut doc, comp, LayerKind::Sequence { clips: vec![only] });
     if let Some(c) = doc.comp_mut(comp) {
-        c.layers[0].effects = vec![lumit_core::fx::builtins::instantiate("blur").expect("blur")];
+        c.layers[0].effects = vec![gain()];
     }
 
     let mut builder = AudioJobsBuilder::new();

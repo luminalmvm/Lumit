@@ -438,6 +438,37 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
 }
 
 #[test]
+fn a_copy_left_as_a_matte_keeps_its_own_matte() {
+    let matted = |name: &str, by: &Layer| Layer {
+        matte: Some(lumit_core::model::MatteRef {
+            layer: by.id,
+            channel: lumit_core::model::MatteChannel::Luma,
+            inverted: true,
+            source: Default::default(),
+        }),
+        ..named(name)
+    };
+    let grey = named("grey");
+    let white = matted("white", &grey);
+    let red = matted("red", &white);
+    let layers = [red.clone(), white.clone(), grey.clone()];
+
+    let one = link_copies(&layers, &[white.id]);
+    assert_eq!(one.outside.len(), 1);
+    assert_eq!(one.outside[0].matte, white.matte);
+
+    let both = link_copies(&layers, &[white.id, grey.id]);
+    let grey_copy = both.outside_ids[&grey.id];
+    let white_copy = (both.outside.iter()).find(|l| l.name == "white").unwrap();
+    let matte = white_copy.matte.unwrap();
+    assert_eq!((matte.layer, matte.inverted), (grey_copy, true));
+
+    let alone = link_copies(&layers, &[red.id]);
+    let white_copy = (alone.inside.iter()).find(|l| l.name == "white").unwrap();
+    assert_eq!(white_copy.matte.unwrap().layer, alone.inside_ids[&grey.id]);
+}
+
+#[test]
 fn text_packed_without_its_attributes_keeps_the_path_it_runs_along() {
     use lumit_core::mask::{Mask, MaskMode};
     let mut doc = Document::new();
@@ -942,6 +973,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
         )
     };
     assert_eq!(kept(pre), kept(&a));
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
     let LayerKind::Precomp { comp: inner } = pre.kind else {
         panic!("a Precomp layer");
     };
@@ -1005,6 +1037,62 @@ fn attributes_left_behind_keep_their_clock_their_styles_and_the_whole_picture() 
     assert!(inner.layers[0].styles.is_empty());
     assert_eq!(pre.source_time_at(-1.0), 0.0);
     assert_eq!(inner.layers[0].start_offset, CompTime(rat(1, 1)));
+}
+
+#[test]
+fn a_shape_left_its_attributes_fits_in_the_new_composition_at_its_biggest() {
+    use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let strip = |w: f64| BezierPath {
+        vertices: [(0.0, 0.0), (w, 0.0), (w, 40.0), (0.0, 40.0)]
+            .map(|pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .to_vec(),
+        closed: true,
+    };
+    let grown = |n, w| PathKeyframe {
+        time: rat(n, 1),
+        path: strip(w),
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut item = lumit_core::shape::ShapeItem::filled(
+        "Strip",
+        strip(100.0),
+        lumit_core::model::LinearColour::BLACK,
+    );
+    item.path_keys = vec![grown(0, 100.0), grown(2, 5000.0)];
+    let mut a = spanned("a", 0, 4);
+    a.kind = LayerKind::Shape {
+        contents: vec![lumit_core::shape::modifier::ShapeEntry::Item(item)],
+    };
+    doc.comp_mut(c).unwrap().layers = vec![a.clone()];
+    let own = (comp(&doc, c).width, comp(&doc, c).height);
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[a.id],
+            name: "Packed".into(),
+            leave_attributes: true,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+    let LayerKind::Precomp { comp: inner } = comp(&doc, c).layers[0].kind else {
+        panic!("a Precomp layer");
+    };
+    let inner = comp(&doc, inner);
+    assert_eq!((inner.width, inner.height), (5000, own.1));
 }
 
 fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {

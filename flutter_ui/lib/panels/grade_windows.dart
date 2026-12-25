@@ -185,10 +185,7 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
   Widget _trackRow(LumitTheme t, int n, bool enabled) {
     // A group's or shared node's window is every member's, so it can't
     // follow one shot's picture.
-    final ready = enabled &&
-        _GradeModel._engine.trackingReady &&
-        gradeScopeOf(ui) == null &&
-        _shared == null;
+    final ready = enabled && gradeScopeOf(ui) == null && _shared == null;
     final at = _trackAt;
     final running = _track != null;
     return Padding(
@@ -245,14 +242,16 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
     setState(() {
       _trackAt = null;
       _track = _GradeModel._engine
-          .trackWindow(
-              comp, shot, node.id, slot, frame, direction)
+          .trackWindow(shot, node.id, slot, frame, direction)
           .listen(
         (p) {
           if (!mounted) return;
           setState(() => _trackAt = p);
           if (p.lostAt case final frame?) {
-            app.postNotice(l10n.gradeTrackLost(frame));
+            app.postNotice(l10n.gradeTrackLost(compFrameOf(shot.layer, frame,
+                near: ui.playheadFrame.value)));
+          } else if (p.failed) {
+            app.postNotice(l10n.actionNotStarted, error: true);
           }
         },
         onDone: _trackDone,

@@ -39,7 +39,7 @@
 // Overlaid rather than stacked on purpose: the whole point is to see *inside*
 // the wave you are already reading, not to read three small waves and add them
 // up in your head. The single wave stays available in Settings for anyone who
-// wants the plain picture, and is drawn exactly as it always was.
+// wants the plain picture.
 //
 // **Where the wave sits** is a second, independent choice ([WaveformStyle]). A
 // waveform is symmetrical about silence, so half of a centred one is a mirror
@@ -140,16 +140,6 @@ class WaveformRequest {
   /// key would fetch the same summary, so the second is never sent.
   String get key => '${startSeconds.toStringAsFixed(4)}'
       '|${endSeconds.toStringAsFixed(4)}|$buckets';
-
-  @override
-  bool operator ==(Object other) =>
-      other is WaveformRequest &&
-      other.startSeconds == startSeconds &&
-      other.endSeconds == endSeconds &&
-      other.buckets == buckets;
-
-  @override
-  int get hashCode => Object.hash(startSeconds, endSeconds, buckets);
 }
 
 /// The rate the engine takes a wave's samples at, as it takes its peaks.
@@ -206,11 +196,8 @@ int _roundUpToPowerOfTwo(int n) {
 /// on.
 ///
 /// A summary is fetched off the build and arrives whenever it arrives. The
-/// panel used to answer each arrival with a `setState` of its own, so opening
-/// ten lanes, or scrolling them, rebuilt the whole Timeline once per lane per
-/// window — the panel-wide rebuild docs/impl/ui-performance.md §4.4 rules out.
-/// The lanes listen here instead: an answer repaints the open waveform lanes
-/// and touches nothing else in the table.
+/// lanes listen here: an answer repaints the open waveform lanes and touches
+/// nothing else in the table (docs/impl/ui-performance.md §4.4).
 ///
 /// The maps are written in place and the word is said once at the end of a
 /// pass, because a pass over the layers usually settles several of them.
@@ -262,13 +249,6 @@ class WaveformStyle {
   int get hashCode => Object.hash(multiwave, fromBottom, scale);
 }
 
-/// The waveform of one span of audio, drawn a pixel column at a time.
-///
-/// The peaks carry their own clock — source seconds for a layer, clip-local
-/// seconds for a Sequence clip — and the painter is told how to get from a
-/// canvas x to that clock: `time(x) = originSeconds + x * secondsPerPixel`.
-/// Both callers are straight lines in x, which is what lets a bar be dragged
-/// or a clip slid with the wave following it and nothing refetched.
 /// One channel of [peaks] alone, for a lane that draws them stacked.
 BridgeAudioPeaks peaksChannel(BridgeAudioPeaks peaks, int channel) {
   final size = peaks.bands * peaks.buckets * 3;
@@ -284,6 +264,13 @@ BridgeAudioPeaks peaksChannel(BridgeAudioPeaks peaks, int channel) {
   );
 }
 
+/// The waveform of one span of audio, drawn a pixel column at a time.
+///
+/// The peaks carry their own clock — source seconds for a layer, clip-local
+/// seconds for a Sequence clip — and the painter is told how to get from a
+/// canvas x to that clock: `time(x) = originSeconds + x * secondsPerPixel`.
+/// Both callers are straight lines in x, which is what lets a bar be dragged
+/// or a clip slid with the wave following it and nothing refetched.
 class WaveformPainter extends CustomPainter {
   final BridgeAudioPeaks? peaks;
 

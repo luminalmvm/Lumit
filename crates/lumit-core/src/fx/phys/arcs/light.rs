@@ -314,8 +314,6 @@ pub fn spark_trace(
         if s.mode == ArcMode::Strike {
             w = (f64::from(t.lead_light) / (tb - ta) + w) / 0.05;
             w = if 1.0 <= w { 1.0 } else { w };
-        } else if w <= 0.0 {
-            w = 0.0;
         }
         if w <= 0.0 || w.is_nan() {
             continue;

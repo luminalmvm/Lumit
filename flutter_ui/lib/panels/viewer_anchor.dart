@@ -8,17 +8,6 @@
 // the picture stays where it is and only the pivot slides. That is what "pan
 // behind" means, and it is the difference between this tool and typing new
 // anchor numbers into Effect controls.
-//
-// **The two modifiers, both After Effects'.**
-// * `Shift` constrains the drag to one axis, so a pivot can be moved straight
-//   across a face without drifting up or down.
-// * `Ctrl` (`Cmd`) snaps the anchor to the layer's own key points — the four
-//   corners, the four edge midpoints, and the centre — which is how a pivot
-//   lands *exactly* on a corner rather than nearly on one. The snap is measured
-//   in screen pixels, so it is as precise as the magnification allows and no
-//   more (docs/07 §4.5's rule for every snap in the application).
-//
-// The snapping and the axis lock are pure functions here.
 
 import 'dart:math' as math;
 
@@ -189,20 +178,6 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     tf = writeScalar(tf, props[i], values[i]);
   }
   return tf;
-}
-
-BridgeTransform transformPannedBehind(
-    LayerBox box, BridgeTransform tf, Offset anchor) {
-  final (:position, :z) = panBehindFor(box, anchor);
-  final stored = anchor + box.anchorShift;
-  return transformWith(
-    tf,
-    anchorX: stored.dx,
-    anchorY: stored.dy,
-    positionX: position.dx,
-    positionY: position.dy,
-    positionZ: z,
-  );
 }
 
 class ViewerAnchorLayer extends StatefulWidget {
@@ -377,16 +352,9 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
 
   /// Where the anchor should sit, in layer space, for the pointer at [at].
   ///
-  /// **The pointer's own position, not a nudge**. The tool used to
-  /// measure the drag from the press and add it to the anchor the layer already
-  /// had, so grabbing anywhere and pushing moved the pivot by that much. That
-  /// makes placing a pivot a matter of aim-then-correct: you cannot put it
-  /// somewhere, only push it towards somewhere. Now the pivot goes where the
+  /// **The pointer's own position, not a nudge**: the pivot goes where the
   /// pointer is — a click puts it there, and a drag keeps it under the pointer
   /// the whole way.
-  ///
-  /// Shift still locks to one screen axis, measured from where the press
-  /// landed; Ctrl (Cmd) still snaps to the layer's own key points.
   Offset _wantedAnchor(LayerBox box, Offset at) =>
       wantedAnchorAt(box, at, lockFrom: _downAt ?? at);
 
@@ -456,12 +424,6 @@ class _AnchorCursorPainter extends CustomPainter {
 
   /// A **reticle**, centred on the point it acts at.
   ///
-  /// It used to carry a small arrow off its tail, down and to the right, so the
-  /// mark would read as a pointer rather than as an overlay. That was a lie
-  /// about the one thing a pointer must be honest about: the arrow's tip is not
-  /// where the pivot lands — the middle of the ring is — so the mark pointed at
-  /// somewhere the tool was not going to act.
-  ///
   /// The arms stop short of the middle. A reticle's gap is what leaves the
   /// exact point visible instead of covering it with the mark that is supposed
   /// to be aiming at it.
@@ -485,7 +447,3 @@ class _AnchorCursorPainter extends CustomPainter {
       old.outline != outline ||
       old.accent != accent;
 }
-
-@visibleForTesting
-double distanceBetween(Offset a, Offset b) =>
-    math.sqrt(math.pow(a.dx - b.dx, 2) + math.pow(a.dy - b.dy, 2));

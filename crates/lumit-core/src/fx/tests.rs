@@ -10,10 +10,12 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod alpha_range;
 mod flash;
 mod limits;
 mod point_generators;
 mod round_corners;
+mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
@@ -261,6 +263,15 @@ fn posterize_held_time_snaps_to_the_grid() {
         let t = f64::from(k) / 25.0;
         assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
     }
+    let mut posterize = instantiate("posterize_time").unwrap();
+    let rate = posterize.params.iter_mut().find(|p| p.id == "rate");
+    rate.unwrap().value = EffectValue::Float(Property::fixed(23.976));
+    let stack = [posterize];
+    for k in 0..2000 {
+        let t = f64::from(k) * 1001.0 / 24_000.0;
+        let held = this_layer_effect_time(&stack, true, t, Rational::ZERO);
+        assert_eq!(held, t, "frame {k} at 23.976");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
@@ -328,7 +339,9 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
     ];
     let sampled = |layers: &[Layer]| -> Vec<f64> {
-        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = layers.to_vec();
+        let all = posterize_sample_times(&comp, &Default::default(), 0.37);
         all.iter().map(|s| s.time).collect()
     };
     let st = sampled(&layers);
@@ -351,6 +364,32 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 
     let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
+
+    let mut hidden = layer(LayerKind::Adjustment, vec![post.clone()]);
+    hidden.switches.visible = false;
+    let mut over = layer(LayerKind::Adjustment, vec![post.clone()]);
+    over.out_point = secs(1, 4);
+    let mut unwired = layer(LayerKind::Adjustment, vec![post.clone()]);
+    unwired.graph.out_unwired = true;
+    let both = vec![post.clone(), instantiate("accumulation_mb").unwrap()];
+    for off in [hidden, over, unwired, layer(LayerKind::Adjustment, both)] {
+        let st = sampled(&[off, footage(vec![])]);
+        assert!((st[1] - 0.37).abs() < 1e-9);
+    }
+    let mut alone = footage(vec![]);
+    alone.switches.solo = true;
+    let st = sampled(&[layer(LayerKind::Adjustment, vec![post.clone()]), alone]);
+    assert!((st[1] - 0.37).abs() < 1e-9);
+
+    let mut coarse = post.clone();
+    for p in coarse.params.iter_mut().filter(|p| p.id == "rate") {
+        p.value = EffectValue::Float(Property::fixed(5.0));
+    }
+    let mut ending = layer(LayerKind::Adjustment, vec![coarse]);
+    ending.out_point = secs(7, 20);
+    let grid = layer(LayerKind::Adjustment, vec![post]);
+    let st = sampled(&[grid, ending, footage(vec![])]);
+    assert!((st[2] - 0.2).abs() < 1e-9);
 }
 
 #[test]
@@ -358,7 +397,15 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
     let doc = crate::model::Document::new();
-    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(&doc, l, &Default::default(), t);
+    let opened = |l: &[Layer], t: f64| {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = l.to_vec();
+        crate::fx::temporal::shutter::opened(&doc, &comp, &Default::default(), t)
+    };
+    let shutters = |l: &[Layer], t: f64| -> Vec<Vec<f64>> {
+        let offsets = |o: &Vec<_>| o.iter().map(|o: &shutter::Open| o.offset).collect();
+        opened(l, t).iter().map(offsets).collect()
+    };
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -3083,6 +3130,54 @@ fn a_lens_file_is_coated_like_the_library_lens_it_names() {
         };
         let file = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
         assert_eq!(bake_glass(&picked, None).reflectance, file.reflectance);
+    }
+}
+
+#[test]
+fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [6, 8] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let own = bake_glass(&picked, None);
+        let copy = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        let name = lens_entry(lens).name;
+        let ratio = copy.native_fstop / own.native_fstop;
+        assert!((0.9..1.12).contains(&ratio), "{name} reads {ratio} as slow");
+        let open = own.focal_mm / (2.0 * own.native_fstop);
+        assert!(own.front_semi_ap > 0.9 * open, "{name}'s front is small");
+        assert!(!own.pairs.is_empty(), "{name} has no ghosts");
+        assert_eq!(own.pairs.len(), copy.pairs.len(), "{name}");
+    }
+}
+
+#[test]
+fn a_starburst_keeps_its_shape_where_the_lens_stops_covering_the_frame() {
+    use crate::fx::lens_flare::{bake::*, params::*};
+    let texels = (APERTURE_RES * APERTURE_RES) as usize;
+    for (lens, holds) in [(16, true), (8, false)] {
+        let baked = bake_glass(
+            &LensFlareParams {
+                lens,
+                ..default_flare_params()
+            },
+            None,
+        );
+        let slices: Vec<&[f32]> = baked.vignette.chunks(texels).collect();
+        let open: Vec<f32> = slices.iter().map(|s| s.iter().sum()).collect();
+        assert_eq!(open.len(), STARBURST_FIELDS);
+        assert!(
+            open.iter().all(|&o| o >= 0.35 * open[0]),
+            "lens {lens} narrows to a sliver: {open:?}"
+        );
+        assert!(
+            open.windows(2).all(|w| w[1] <= w[0] * 1.001),
+            "lens {lens} opens again towards the corner: {open:?}"
+        );
+        let last = STARBURST_FIELDS - 1;
+        assert_eq!(slices[last] == slices[last - 1], holds, "lens {lens}");
     }
 }
 
@@ -6390,7 +6485,10 @@ fn every_parameter_declares_a_unit() {
             ("depth_points", "point_size"),
             ("smoke", "ember_size"),
             ("cloud", "cloud_size"),
+            ("cloud", "height"),
+            ("cloud", "altitude"),
             ("cloud", "detail_size"),
+            ("cloud", "high_cloud_height"),
             ("cloud", "wind_speed"),
             ("cloud", "fade_distance"),
             ("correction", "qual_blur"),
@@ -9602,6 +9700,9 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (8192, 8192),
         "the growth stops at the largest picture"
     );
+    let mut off = of(1.0, 1.0, 100.0);
+    off.centre = [16.5, 12.25];
+    assert_eq!(cpu::tile_raster(w, h, &off), (w + 2, h));
 
     let img: Vec<f32> = (0..(w * h * 4))
         .map(|i| {
@@ -10774,5 +10875,5 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
     let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
         2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
     let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.4));
 }

@@ -105,12 +105,36 @@ class CutTrack {
     return first < lo ? (first, lo) : (0, 0);
   }
 
-  BridgeClip? clip(String id) {
-    for (final clip in clips) {
-      if (clip.id.toString() == id) return clip;
+  late final Map<String, BridgeClip> _byId = {
+    for (final clip in clips.reversed) clip.id.toString(): clip,
+  };
+
+  BridgeClip? clip(String id) => _byId[id];
+}
+
+Map<String, Set<String>> cutMatesOf(Iterable<Set<String>> ties) {
+  final tied = <String, List<Set<String>>>{};
+  for (final tie in ties) {
+    for (final id in tie) {
+      (tied[id] ??= []).add(tie);
     }
-    return null;
   }
+  final near = Map<Set<String>, Set<Set<String>>>.identity();
+  final spread = Map<Set<String>, Set<String>>.identity();
+  for (final tie in ties) {
+    final met = near[tie] = Set.identity();
+    for (final id in tie) {
+      met.addAll(tied[id]!);
+    }
+  }
+  Set<String> reached(Set<String> tie) => spread[tie] ??=
+      near[tie]!.length == 1 ? tie : {for (final met in near[tie]!) ...met};
+  return {
+    for (final MapEntry(key: id, value: on) in tied.entries)
+      id: on.skip(1).every((tie) => near[on.first]!.containsAll(near[tie]!))
+          ? reached(on.first)
+          : {for (final tie in on) ...reached(tie)},
+  };
 }
 
 /// Every track the panel draws: the picture and plain rows in stack order,
@@ -507,11 +531,7 @@ int cutRippleOf(CutDrag? drag) {
   if (drag == null || drag.rippleFrom == null) return 0;
   if (drag.grab == BarGrab.move) return drag.shift;
   if (drag.tool != CutTool.ripple) return 0;
-  return switch (drag.grab) {
-    BarGrab.trimOut => drag.shift,
-    BarGrab.trimIn => -drag.shift,
-    BarGrab.move => 0,
-  };
+  return drag.grab == BarGrab.trimIn ? -drag.shift : drag.shift;
 }
 
 /// Where a clip's box stands while [drag] is on: its own frames shifted by
@@ -651,6 +671,7 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
   final end = clip.endFrame.toInt();
   final edge = endEdge ? end : start;
   final (lo, hi) = track.window(edge, edge);
+  BridgeClip? into;
   for (var i = lo; i < hi; i++) {
     final other = track.clips[i];
     if (other.id == clip.id) continue;
@@ -659,9 +680,11 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
     final across = endEdge
         ? start <= a && a <= end && end <= b
         : a <= start && start <= b && b <= end;
-    if (across) return other;
+    if (!across) continue;
+    if (endEdge) return other;
+    if (into == null || into.endFrame.toInt() < b) into = other;
   }
-  return null;
+  return into;
 }
 
 bool cutEdgeOverlaps(CutTrack track, BridgeClip clip, {required bool endEdge}) {

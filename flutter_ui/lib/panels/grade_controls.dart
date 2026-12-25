@@ -345,8 +345,8 @@ class _GradeSliderState extends State<GradeSlider> {
           const SizedBox(width: 8),
           SizedBox(
             width: 60,
-            child: IgnorePointer(
-              ignoring: !widget.enabled,
+            child: Inert(
+              inert: !widget.enabled,
               child: Opacity(
                 opacity: widget.enabled ? 1 : 0.5,
                 child: DragValueField(
@@ -357,7 +357,6 @@ class _GradeSliderState extends State<GradeSlider> {
                   speed: (widget.max - widget.min) / 200,
                   decimals: widget.decimals,
                   signed: widget.signed,
-                  keyed: widget.keyed,
                   resetTo: widget.neutral,
                   onChangeStart: widget.onStart,
                   stageLive: false,
