@@ -242,6 +242,10 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         alone.layers[0].blend = lumit_core::model::BlendMode::Normal;
         alone.layers[0].transform.opacity = Property::fixed(1.0);
         assert_eq!(plan(&alone).len(), 1);
+        let mut nest = comp(vec![layer(LayerKind::Precomp { comp: outer_id })]);
+        assert_eq!(plan(&nest).len(), 1);
+        nest.layers[0].transform.opacity = Property::fixed(0.0);
+        assert!(plan(&nest).is_empty(), "a Precomp faded right out");
         let jobs = plan(outer);
         let who = if adjustment {
             "a layer acting as an adjustment"
