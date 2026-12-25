@@ -3261,7 +3261,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ? opacity.field0
         : comp == null
             ? 100.0
-            : sampledScalar(opacity, timeOfFrame(onClock(comp, layer), frame));
+            : sampledScalar(opacity, timeOfFrame(onClock(comp, layer), frame),
+                on: layer);
     return showMenuAt<void>(
       context: context,
       position: global,

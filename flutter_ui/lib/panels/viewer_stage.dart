@@ -599,7 +599,7 @@ class ViewerStage extends StatelessWidget {
     final frame = uiState.playheadFrame.value;
     double readOn(BridgeScalar s, LayerReference layer) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, uiState.timeOn(layer, comp)),
+          _ => sampledScalar(s, uiState.timeOn(layer, comp), on: layer),
         };
     late final byId = {
       for (final entry in model.heldLayers) entry.layer.internallayerId: entry

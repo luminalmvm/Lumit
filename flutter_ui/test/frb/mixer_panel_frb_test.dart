@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show keysOf, rationalSeconds;
 import 'package:lumit_flutter/panels/mixer_live.dart';
+import 'package:lumit_flutter/panels/mixer_meter.dart' show MixFader;
 import 'package:lumit_flutter/panels/mixer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show sampledColour;
 import 'package:lumit_flutter/state/group_clock.dart';
 
 import 'frb_test_support.dart';
@@ -149,6 +151,31 @@ void main() {
       p.ui.model.refresh();
       await settleFrb(tester, until: () => strip.evaluate().isNotEmpty);
       expect(strip, findsOneWidget);
+    });
+
+    testWidgets('a level with an expression reads what it comes to',
+        (tester) async {
+      final p = await mount(tester);
+      final item = p.state.project!.importFootage(path: silentWavFile());
+      p.comp.addFootageLayer(footage: item, asSequence: false);
+      final layer = p.comp.getLayers().firstWhere(
+          (l) => l.getInfo().source == ItemReference.footage(item));
+      const minus = BridgeScalar.expression(
+          'time * -10', BridgeExpressionLanguage.javaScript);
+      layer.setVolumeDb(value: minus);
+      p.ui.model.refresh();
+      p.ui.playheadFrame.value = p.comp.fps().round();
+      final fader = find.byKey(ValueKey('fader-${layer.internallayerId}'));
+      await settleFrb(tester, until: () => fader.evaluate().isNotEmpty);
+      expect(tester.widget<MixFader>(fader).db, closeTo(-10, 0.2));
+      const second =
+          BridgeScalar.expression('time', BridgeExpressionLanguage.javaScript);
+      expect(
+          sampledColour(
+              const BridgeColour(r: second, g: second, b: second, a: second),
+              const BridgeRational(num: 1, den: 2),
+              layer),
+          everyElement(closeTo(0.5, 1e-6)));
     });
 
     /// The repaint gate this panel ships with: a meter tick repaints the meter
