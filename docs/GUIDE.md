@@ -69,6 +69,8 @@ cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # workspace lint, one crate's tests
+scripts/check.sh                            # on a Mac or Linux: workspace lint, changed crates' tests
+scripts/check.sh lumit-core                 # or these crates, or --all
 ```
 
 From `flutter_ui/`:
@@ -83,7 +85,8 @@ flutter analyze
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
 - The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
-  debugger steps unevenly. Use the tests.
+  debugger steps unevenly. Use the tests. It also keeps line numbers only. To see variables
+  in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` before you build.
 
 ### Short test runs and disk space
 
@@ -116,7 +119,7 @@ a target directory between checkouts or run a blanket clean on a shared machine.
 2. Only add a test when it's essential, such as one that guards lost work, a crash, or
    wrong pixels. When behaviour changes, update the test that covers it rather than
    adding another.
-3. `.\scripts\check.ps1` before a commit.
+3. `.\scripts\check.ps1` before a commit, or `scripts/check.sh --all` on a Mac or Linux.
 4. If the change breaks a rule in these docs, change the doc in the same commit.
 5. If the change adds or alters something a user can do, see or set, update the manual in
    `web-docs/` in the same pull request. The manual covers every feature. One that's hard
