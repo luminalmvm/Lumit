@@ -169,7 +169,7 @@ fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
             "radius",
             3.0,
             0.1,
-            &[("directional", 40.0), ("angle", 20.0), ("operation", 1.0)],
+            &[("directional", 60.0), ("angle", -45.0)],
         ),
         ("crop", "left", 10.0, 0.15, &[]),
         ("crop", "bottom", 20.0, 0.2, &[]),
