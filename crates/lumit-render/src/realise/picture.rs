@@ -549,10 +549,13 @@ impl Realiser<'_> {
                         background,
                         scale,
                         ..
-                    } if !l.flow_below.is_empty() => {
-                        self.magnified(*scale)
-                            .measure_below_flow(l, &tex, *width, *height, *background)
-                    }
+                    } if !l.flow_below.is_empty() => self.magnified(*scale).measure_below_flow(
+                        l,
+                        &tex,
+                        *width,
+                        *height,
+                        *background,
+                    ),
                     _ => {
                         // A neighbour is the same footage at another moment, so it
                         // is read the way the frame it sits beside was: a float

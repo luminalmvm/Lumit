@@ -159,11 +159,7 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     (rgba, tw, th, natural)
 }
 
-pub(crate) fn coverage(
-    masks: &[Mask],
-    (w, h): (u32, u32),
-    lt: f64,
-) -> (PicturePixels, u32, u32) {
+pub(crate) fn coverage(masks: &[Mask], (w, h): (u32, u32), lt: f64) -> (PicturePixels, u32, u32) {
     let (nw, nh) = (f64::from(w), f64::from(h));
     let name = lumit_core::mask::coverage_name(masks, w, h, nw, nh, lt);
     let make = || {

@@ -198,7 +198,13 @@ impl GpuEffect for PluginPass {
                     neighbours: offsets.into_iter().zip(frames).collect(),
                 })
         };
-        finish(ctx, tex, (self.0.schema().label, instance), (w, h), render())
+        finish(
+            ctx,
+            tex,
+            (self.0.schema().label, instance),
+            (w, h),
+            render(),
+        )
     }
 }
 
