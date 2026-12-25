@@ -737,7 +737,6 @@ class StrokeValueRow extends StatefulWidget {
   final BridgeStroke stroke;
   final StrokeValue value;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -747,7 +746,6 @@ class StrokeValueRow extends StatefulWidget {
     required this.stroke,
     required this.value,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
   });
@@ -818,7 +816,6 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {
@@ -870,7 +867,6 @@ class AnimatorValueRow extends StatefulWidget {
   /// Which of the animator's selectors a selector's number is on.
   final int selector;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -884,7 +880,6 @@ class AnimatorValueRow extends StatefulWidget {
     required this.value,
     this.selector = 0,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -1012,7 +1007,6 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {
@@ -1069,7 +1063,6 @@ class ShapeValueRow extends StatefulWidget {
 
   final int stop;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1081,7 +1074,6 @@ class ShapeValueRow extends StatefulWidget {
     required this.value,
     this.stop = 0,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
   });
@@ -1415,7 +1407,6 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {

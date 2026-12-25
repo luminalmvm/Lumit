@@ -100,7 +100,7 @@ class Toolbar extends StatelessWidget {
     final start = model.startFrame;
     return Container(
       key: const ValueKey('tl-toolbar'),
-      height: t.density.timelineChromeRow + t.density.navigatorBand,
+      height: t.density.timelineChromeRow + DensityTokens.navigatorBand,
       color: t.m.panel,
       padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(

@@ -1205,7 +1205,6 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       ? contentExpressionField(volume,
                           layer: layer,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: 1, onWrite: (next) {
                           layer.setVolumeDb(value: next);
                           widget.onChanged();
@@ -1249,7 +1248,6 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       ? contentExpressionField(pan,
                           layer: layer,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: 0, onWrite: (next) {
                           layer.setPan(value: next);
                           widget.onChanged();

@@ -376,9 +376,9 @@ class DensityTokens {
 
   final double cacheBar;
 
-  final double navigatorBand;
+  static const double navigatorBand = 12;
 
-  final double scrollbar;
+  static const double scrollbar = 5;
 
   /// The top line's height: the menu bar under Studio, the room's
   /// own band under Lantern.
@@ -395,8 +395,6 @@ class DensityTokens {
     required this.propertyRow,
     required this.headerStrip,
     required this.cacheBar,
-    required this.navigatorBand,
-    required this.scrollbar,
     required this.menuBar,
   });
 
@@ -418,8 +416,6 @@ class DensityTokens {
     propertyRow: 27,
     headerStrip: 22,
     cacheBar: 3,
-    navigatorBand: 12,
-    scrollbar: 5,
     menuBar: 26,
   );
 
@@ -435,8 +431,6 @@ class DensityTokens {
     propertyRow: 26,
     headerStrip: 22,
     cacheBar: 3,
-    navigatorBand: 12,
-    scrollbar: 5,
     menuBar: 26,
   );
 
@@ -457,8 +451,6 @@ class DensityTokens {
     propertyRow: 27,
     headerStrip: 36,
     cacheBar: 4,
-    navigatorBand: 12,
-    scrollbar: 5,
     menuBar: 40,
   );
 
@@ -473,8 +465,6 @@ class DensityTokens {
     propertyRow: 26,
     headerStrip: 36,
     cacheBar: 4,
-    navigatorBand: 12,
-    scrollbar: 5,
     menuBar: 40,
   );
 

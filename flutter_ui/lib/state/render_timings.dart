@@ -45,14 +45,10 @@ class RenderTimings extends ChangeNotifier {
 
   bool _measuring;
 
-  int? _frame;
   double? _totalMs;
   List<RenderStageMs> _stages = const [];
   Map<String, double> _layers = const {};
   Map<String, double> _effects = const {};
-
-  /// The frame these numbers are of, or null before the first measured frame.
-  int? get frame => _frame;
 
   /// The whole frame's cost, including the stages no layer owns. Null while
   /// measuring is on but no measured frame has arrived yet — which the column's
@@ -96,7 +92,6 @@ class RenderTimings extends ChangeNotifier {
     if (on) {
       _onMeasuringStarted?.call();
     } else {
-      _frame = null;
       _totalMs = null;
       _stages = const [];
       _layers = const {};
@@ -109,7 +104,6 @@ class RenderTimings extends ChangeNotifier {
   /// in flight when the switch went out is not a reason to put numbers back.
   void report(BridgeFrameProfile profile) {
     if (!_measuring) return;
-    _frame = profile.frame.toInt();
     _totalMs = profile.totalMs;
     _stages = [
       RenderStageMs(RenderStageKind.plan, profile.planMs),

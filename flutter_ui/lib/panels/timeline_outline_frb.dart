@@ -135,7 +135,7 @@ class _GutterScrollbarState extends State<GutterScrollbar>
             // Swollen, the thumb is centred on whole pixels as it is at rest,
             // and on the way there its two edges move in step.
             final across = vertical ? constraints.maxWidth : constraints.maxHeight;
-            final rest = t.density.scrollbar;
+            final rest = DensityTokens.scrollbar;
             final swollen = _glow.swell(motion);
             final thickness = math.min(
                 rest + scrollbarSwell * swollen, math.max(rest, across));
@@ -894,7 +894,6 @@ class Outline extends StatelessWidget {
   final void Function(BridgeLayerEntry entry)? onOpenSequence;
   final ValueChanged<String> onToggle;
   final void Function(List<String> paths, bool open)? onFoldPaths;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final ValueChanged<LayerReference> onSelect;
   final ValueChanged<String> onHighlight;
@@ -938,7 +937,6 @@ class Outline extends StatelessWidget {
     this.onOpenSequence,
     required this.onToggle,
     this.onFoldPaths,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onSelect,
     required this.onHighlight,
@@ -1039,7 +1037,6 @@ class Outline extends StatelessWidget {
                     onSelectProperty: onSelectProperty,
                     onEditProperty: onEditProperty,
                     keysPickedOn: keysPickedOn,
-                    playheadFrame: playheadFrame,
                     onSeek: onSeek,
                     onToggle: onToggle,
                     onFoldPaths: onFoldPaths,
@@ -1121,7 +1118,6 @@ class Outline extends StatelessWidget {
                       onSelectProperty: onSelectProperty,
                       onEditProperty: onEditProperty,
                       keysPickedOn: keysPickedOn,
-                      playheadFrame: playheadFrame,
                       onSeek: onSeek,
                       onToggle: onToggle,
                       onFoldPaths: onFoldPaths,

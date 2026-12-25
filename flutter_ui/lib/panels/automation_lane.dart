@@ -371,7 +371,6 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                       ? contentExpressionField(scalar,
                           layer: widget.layer!,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: decimals,
                           onWrite: (next) {
                             widget.write(next);

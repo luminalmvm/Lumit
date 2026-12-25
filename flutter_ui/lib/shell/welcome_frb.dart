@@ -124,12 +124,9 @@ TextStyle welcomeFact(LumitTheme t) =>
 class WelcomeScreenFrb extends StatefulWidget {
   final VoidCallback onDone;
 
-  final Future<String?> Function()? openPicker;
-
   const WelcomeScreenFrb({
     super.key,
     required this.onDone,
-    this.openPicker,
   });
 
   @override
@@ -303,7 +300,6 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
             const ProInviteBar(),
             StartCards(
               onStarted: widget.onDone,
-              openPicker: widget.openPicker,
             ),
           ],
         ),
@@ -572,10 +568,9 @@ void startNewProject(LumitState app, {VoidCallback? onStarted}) {
 
 Future<void> startOpenProject(
   LumitState app, {
-  Future<String?> Function()? picker,
   VoidCallback? onStarted,
 }) async {
-  await openProjectFrb(app, picker: picker);
+  await openProjectFrb(app);
   if (app.project?.path() != null) onStarted?.call();
 }
 
@@ -586,13 +581,11 @@ Future<void> startOpenProject(
 /// Import footage. A second New project there looked like it did nothing.
 class StartCards extends StatelessWidget {
   final VoidCallback? onStarted;
-  final Future<String?> Function()? openPicker;
   final bool inShell;
 
   const StartCards({
     super.key,
     this.onStarted,
-    this.openPicker,
     this.inShell = false,
   });
 
@@ -619,8 +612,7 @@ class StartCards extends StatelessWidget {
           child: _WelcomeCard(
             id: 'welcome-card-open',
             title: l10n.welcomeOpenProject,
-            onTap: () =>
-                startOpenProject(app, picker: openPicker, onStarted: onStarted),
+            onTap: () => startOpenProject(app, onStarted: onStarted),
           ),
         ),
       ],
@@ -639,9 +631,7 @@ class StartCards extends StatelessWidget {
 /// A project that *has* compositions and simply has none fronted is a different
 /// sentence, and keeps the panel's ordinary empty line.
 class EmptyStageFrb extends StatelessWidget {
-  final Future<String?> Function()? openPicker;
-
-  const EmptyStageFrb({super.key, this.openPicker});
+  const EmptyStageFrb({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -673,7 +663,7 @@ class EmptyStageFrb extends StatelessWidget {
                   verticalDirection: VerticalDirection.up,
                   children: [
                     const ProInviteBar(),
-                    StartCards(openPicker: openPicker, inShell: true),
+                    StartCards(inShell: true),
                   ],
                 ),
                 // A recent row's fixed parts need about 270px with the

@@ -486,7 +486,6 @@ class TransformRowsFrb extends StatelessWidget {
   final BridgeMaterialSettings? material;
 
   final BridgeAxisModes axisModes;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -514,7 +513,6 @@ class TransformRowsFrb extends StatelessWidget {
     this.acceptsLights = true,
     this.material,
     required this.axisModes,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -589,7 +587,6 @@ class TransformRowsFrb extends StatelessWidget {
         layer: layer,
         transform: transform,
         group: group,
-        playheadFrame: playheadFrame,
         onSeek: onSeek,
         onChanged: onChanged,
         keyPrefix: keyPrefix,
@@ -639,7 +636,6 @@ class TransformRowFrb extends StatefulWidget {
   /// the rows, rather than one crossing per row.
   final BridgeTransform transform;
   final TransformGroup group;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final String keyPrefix;
@@ -678,7 +674,6 @@ class TransformRowFrb extends StatefulWidget {
     required this.layer,
     required this.transform,
     required this.group,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -1046,7 +1041,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           setLive: (value) => _liveExpression(_along(group, axis.prop),
               (value as BridgeEffectValue_Float).field0),
           comp: widget.comp,
-          frame: frame,
           layer: widget.layer);
     }
 

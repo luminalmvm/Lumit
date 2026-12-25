@@ -3726,7 +3726,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   ///
   /// **The first tap stops at the keys**. It filters to the keyed rows
   /// themselves, keeping the headings above them — the Animated strip's own
-  /// arithmetic ([animatedFoldRows]), asked of these layers rather than of the
+  /// arithmetic ([revealFoldRows]), asked of these layers rather than of the
   /// comp. `UU` is where everything still opens.
   bool _revealTap() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -4571,7 +4571,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // ruler, which is exactly what `density.ruler` is. Both are taken off, or
     // a drop lands a row above where it was let go.
     final y = box.globalToLocal(global).dy -
-        density.navigatorBand -
+        DensityTokens.navigatorBand -
         density.ruler +
         (_vLane.hasClients ? _vLane.offset : 0);
     return layerDropSlot(heights, y);
@@ -4694,7 +4694,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return null;
     final y = box.globalToLocal(global).dy -
-        density.navigatorBand -
+        DensityTokens.navigatorBand -
         density.ruler +
         (_vLane.hasClients ? _vLane.offset : 0);
     if (y < 0) return null;
@@ -5328,7 +5328,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                         half,
                                         if (rows.isEmpty)
                                           Positioned(
-                                            top: t.density.navigatorBand +
+                                            top: DensityTokens.navigatorBand +
                                                 t.density.ruler,
                                             left: 12,
                                             right: scrollGutterWidth + 12,
@@ -5549,8 +5549,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             keysPickedOn: _keysPickedOn,
                                             onToggle: _toggle,
                                             onFoldPaths: _foldPaths,
-                                            playheadFrame:
-                                                ui.playheadFrame.value,
                                             onSeek: ui.scrubTo,
                                             onSelect: (l) => _selectLayer(ui, l,
                                                 among: layers),
@@ -5581,7 +5579,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       // would start a band above the rows it scrolls.
                       Container(
                           height: t.density.timelineChromeRow +
-                              t.density.navigatorBand,
+                              DensityTokens.navigatorBand,
                           color: t.surface1),
                       Container(
                           height: t.density.timelineHeaderRow,
@@ -5592,7 +5590,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               ),
               Positioned(
                 key: const ValueKey<String>('tl-heading-rule'),
-                top: t.density.navigatorBand + t.density.ruler - 1,
+                top: DensityTokens.navigatorBand + t.density.ruler - 1,
                 left: 0,
                 right: 0,
                 height: 1,
@@ -5603,7 +5601,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // phased by the scroll so they travel with the
               // rows they separate.
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 left: 0,
                 right: 0,
                 bottom: 0,
@@ -5663,7 +5661,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ),
               ),
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 left: 0,
                 right: scrollGutterWidth,
                 bottom: 0,
@@ -5682,7 +5680,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (_graph)
                 Positioned(
                   top: t.density.timelineChromeRow +
-                      t.density.navigatorBand +
+                      DensityTokens.navigatorBand +
                       t.density.timelineHeaderRow,
                   right: 0,
                   width: scrollGutterWidth,
@@ -5690,7 +5688,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   child: GutterScrollbar(controller: _vOutline),
                 ),
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 right: 0,
                 width: scrollGutterWidth,
                 bottom: 0,
@@ -5717,7 +5715,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // to run on into: the card ends with the outline.
               if (!_graph)
                 Positioned(
-                  top: t.density.navigatorBand + t.density.ruler,
+                  top: DensityTokens.navigatorBand + t.density.ruler,
                   right: 0,
                   // A pixel over the columns' edge: the two stretches meet on
                   // a fractional pixel at any interface scale but 1, and
@@ -6110,7 +6108,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Widget _liftCorner(LumitTheme t, {required bool live}) => Positioned(
         left: 0,
         width: t.m.timeline.trayRadius,
-        top: t.density.navigatorBand + t.density.ruler,
+        top: DensityTokens.navigatorBand + t.density.ruler,
         bottom: t.m.timeline.trayInset,
         child: IgnorePointer(
           child: !live

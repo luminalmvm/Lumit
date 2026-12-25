@@ -1406,12 +1406,6 @@ VertexEdit _pointsMoved(Set<String> points, Offset d) =>
       return _verticesMoved(vertices, moved, d);
     };
 
-/// Every point of [box]'s paths in [points] turned by [angle] radians about
-/// [centre], both on screen, its handles turned with it.
-VertexEdit pointsTurned(
-        LayerBox box, Set<String> points, Offset centre, double angle) =>
-    pointsMapped(box, points, turnedOnScreen(centre, angle));
-
 Offset Function(Offset) turnedOnScreen(Offset centre, double angle) {
   final (s, c) = (math.sin(angle), math.cos(angle));
   return (p) {
@@ -1459,23 +1453,6 @@ VertexEdit pointsMapped(
             vertices[i],
       ];
     };
-
-/// The box Ctrl+Shift+T puts round the picked path points of [boxes], on
-/// screen, or null when fewer than two are picked.
-Rect? pickedPointsBox(List<LayerBox> boxes, Set<String> points,
-    {(UuidValue, UuidValue)? only}) {
-  final at = [
-    for (final box in boxes)
-      for (final p in pathPointsOf(box, only: only))
-        if (points.contains(p.key)) p.at,
-  ];
-  if (at.length < 2) return null;
-  var r = Rect.fromPoints(at.first, at.first);
-  for (final p in at.skip(1)) {
-    r = r.expandToInclude(Rect.fromPoints(p, p));
-  }
-  return r;
-}
 
 const double pointsBoxMargin = 8;
 

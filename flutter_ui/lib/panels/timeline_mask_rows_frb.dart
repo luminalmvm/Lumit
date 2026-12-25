@@ -520,7 +520,6 @@ class MaskValueRow extends StatefulWidget {
   /// `-1` on every other row.
   final int vertex;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -532,7 +531,6 @@ class MaskValueRow extends StatefulWidget {
     required this.mask,
     required this.value,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -754,7 +752,6 @@ class _MaskValueRowState extends State<MaskValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           decimals: _decimals,
           onWrite: _write);
     }

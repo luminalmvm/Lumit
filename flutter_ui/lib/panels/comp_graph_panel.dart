@@ -827,7 +827,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       // the row draws its dash (§4.3).
       ownerLayerId: node.id,
       ownerLayers: const [],
-      playheadFrame: ui.playheadFrame.value,
       onSeek: ui.scrubTo,
       onWrite: (node, param, value) =>
           _writeParams(node, _withChained(info, param, value)),

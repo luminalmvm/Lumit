@@ -1601,16 +1601,6 @@ class TimelineCacheBar extends StatefulWidget {
   final CacheBarAxis axis;
   final Listenable revision;
 
-  /// Three logical pixels — the approved mockup's own stripe, and
-  /// docs/15 §6.3. It is drawn **on the ruler's floor**, inside its 36
-  /// (§12A.6), over the work-area band's own row rather than as a strip of its
-  /// own below it: the mockup draws the cached segments on the band, and a
-  /// separate strip cut the band three pixels short of the lanes.
-  ///
-  /// The widget itself draws at `density.cacheBar`, which Lantern sets
-  /// to 4; this number is the Studio literal the tests measure against.
-  static const double height = 3;
-
   const TimelineCacheBar({
     super.key,
     required this.comp,

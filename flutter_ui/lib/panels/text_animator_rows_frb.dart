@@ -744,7 +744,6 @@ class _AnimatorSection extends StatelessWidget {
                           scalars[i] as BridgeScalar_Expression,
                           layer: layer,
                           comp: comp,
-                          frame: at,
                           decimals: decimals,
                           onWrite: (v) => write([
                                 for (final (j, s) in scalars.indexed)
@@ -1622,20 +1621,6 @@ String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
 /// How many font axes one Text layer's animators can move, as many as After
 /// Effects allows. The engine drops a ninth.
 const maxAnimatedFontAxes = 8;
-
-/// [a] with its selector made [kind]. A Proximity selector starts Smooth
-/// where it was Square, since a square edge switches each letter at once
-/// as the target passes it.
-BridgeTextAnimator animatorWithSelectorKind(
-    BridgeTextAnimator a, BridgeSelectorKind kind) {
-  final square = a.selector.shape == BridgeSelectorShape.square;
-  return animatorWith(a,
-      selector: selectorWith(a.selector,
-          kind: kind,
-          shape: kind == BridgeSelectorKind.proximity && square
-              ? BridgeSelectorShape.smooth
-              : null));
-}
 
 List<Widget> animatorAddMenuRows({
   required VoidCallback close,

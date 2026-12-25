@@ -140,7 +140,6 @@ class PuppetPinValueRow extends StatefulWidget {
   final BridgePuppetPin pin;
   final PuppetValue value;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -151,7 +150,6 @@ class PuppetPinValueRow extends StatefulWidget {
     required this.pin,
     required this.value,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
   });
@@ -242,7 +240,6 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {

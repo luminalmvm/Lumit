@@ -3,14 +3,14 @@ part of 'grade_panel_frb.dart';
 
 /// How far a wheel's rim reaches, and how far its master travels, by row.
 /// Gain multiplies from 1, so its master runs 0 to 2; the rest add from 0.
-const Map<String, (double reach, double span)> _wheelRanges = {
-  'lift': (0.5, 0.5),
-  'gamma': (0.5, 0.5),
-  'gain': (1.0, 1.0),
-  'offset': (0.5, 0.5),
-  'shadow': (0.5, 0.5),
-  'midtone': (0.5, 0.5),
-  'highlight': (0.5, 0.5),
+const Map<String, double> _wheelRanges = {
+  'lift': 0.5,
+  'gamma': 0.5,
+  'gain': 1.0,
+  'offset': 0.5,
+  'shadow': 0.5,
+  'midtone': 0.5,
+  'highlight': 0.5,
 };
 
 const List<String> _wheelRows = [
@@ -223,7 +223,6 @@ mixin _GradePrimaries on _GradeModel {
   Widget _wheelCell(LumitTheme t, String id, double size, bool enabled) {
     final rgb = _colour(id);
     final neutral = _defaultColour(id)[0];
-    final (reach, span) = _wheelRanges[id]!;
     final keyed = _keyed(id);
     return GradeMenu(
       rows: (close) => _menuFor(close, rows: [id], param: id),
@@ -234,8 +233,7 @@ mixin _GradePrimaries on _GradeModel {
             key: ValueKey<String>('grade-wheel-$id'),
             rgb: rgb,
             neutral: neutral,
-            reach: reach,
-            masterSpan: span,
+            reach: _wheelRanges[id]!,
             size: size,
             enabled: enabled,
             keyed: keyed,
@@ -257,7 +255,7 @@ mixin _GradePrimaries on _GradeModel {
         final keyed = _keyed(id);
         final (lo, hi) = _colourRange(id);
         final neutral = _defaultColour(id)[0];
-        final span = _wheelRanges[id]!.$2;
+        final span = _wheelRanges[id]!;
         return GradeMenu(
           rows: (close) => _menuFor(close, rows: [id], param: id),
           child: Column(
@@ -353,7 +351,7 @@ mixin _GradePrimaries on _GradeModel {
       value: channel == null ? master : rgb[channel],
       min: lo,
       max: hi,
-      speed: (_wheelRanges[id]?.$2 ?? 1) / 100,
+      speed: (_wheelRanges[id] ?? 1) / 100,
       decimals: 2,
       signed: neutral == 0,
       keyed: keyed,

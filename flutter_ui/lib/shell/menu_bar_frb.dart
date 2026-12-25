@@ -10,10 +10,7 @@
 // cannot drift apart.
 //
 // **What a row can say.** Every engine-backed item calls straight through a
-// reference handle. An item with no action yet stays in the tree as a
-// [MenuEntry.todo] and is left off the menus until it is built, so a menu
-// offers only what works and nobody has to guess whether a listed command is
-// missing or broken. An item whose command needs something that is not there —
+// reference handle. An item whose command needs something that is not there —
 // no project, no composition, no selected layer — greys out rather than failing
 // when pressed: an item you can see is disabled tells you the state of the
 // document, where one that does nothing when pressed does not.
@@ -154,7 +151,7 @@ import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
 import 'status_line_frb.dart'
-    show LineBubble, LineMark, ProjectMark, lineMarks, lineMarksKept;
+    show LineMark, ProjectMark, lineMarks, lineMarksKept;
 import '../state/tools.dart' show ToolsState;
 import 'tool_bar_frb.dart'
     show
@@ -349,8 +346,7 @@ Future<void> showMenuEntries(
 /// One row of a menu: a label with an action, a submenu, or a divider.
 ///
 /// [action] is a keymap action id, not a callback — the chord beside the row is
-/// looked up from the live keymap when the bar is built. [todo] marks a command
-/// that is specified but not built; neither renderer shows it ([shown]).
+/// looked up from the live keymap when the bar is built.
 /// [checked] makes the row a toggle, drawn with a tick column.
 class MenuEntry {
   final String? label;
@@ -358,7 +354,6 @@ class MenuEntry {
   final List<MenuEntry>? children;
   final bool isDivider;
   final String? action;
-  final bool todo;
 
   /// A row for Lumit Pro, to an account that has not got it: an ordinary
   /// row with the Pro badge where the chord would be. It opens, on the way
@@ -394,7 +389,6 @@ class MenuEntry {
     this.icon,
   })  : isDivider = false,
         children = null,
-        todo = false,
         _checked = checked,
         _checkedNow = null,
         live = null,
@@ -416,7 +410,6 @@ class MenuEntry {
       {this.action, required bool Function() checked})
       : isDivider = false,
         children = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = checked,
@@ -440,7 +433,6 @@ class MenuEntry {
       {this.action, required bool Function() checked})
       : isDivider = false,
         children = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = checked,
@@ -455,7 +447,6 @@ class MenuEntry {
         children = null,
         isDivider = true,
         action = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -468,20 +459,6 @@ class MenuEntry {
       : onPressed = null,
         isDivider = false,
         action = null,
-        todo = false,
-        pro = null,
-        _checked = null,
-        _checkedNow = null,
-        live = null,
-        rebuild = null,
-        tip = null,
-        icon = null;
-
-  MenuEntry.todo(this.label, {this.action})
-      : onPressed = null,
-        children = null,
-        isDivider = false,
-        todo = true,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -506,7 +483,6 @@ class MenuEntry {
         children = null,
         isDivider = false,
         action = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -527,12 +503,7 @@ class MenuEntry {
 
   MenuEntry get current => rebuild == null ? this : rebuild!();
 
-  String get text => todo ? l10n.notImplemented(label ?? '') : (label ?? '');
-
-  /// The rows of [items] a menu draws: all but the commands not built yet.
-  /// Both renderers ask here, so an unbuilt row is hidden in one place.
-  static List<MenuEntry> shown(List<MenuEntry> items) =>
-      items.where((item) => !item.todo).toList();
+  String get text => label ?? '';
 
   /// Whether pressing this row does anything. A submenu is never "pressed" but
   /// is still live, so it counts as enabled when it has children.
@@ -981,8 +952,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                           if (side >= (onRail ? 640 : 460)) ...[
                             const SizedBox(width: 8),
                             const Flexible(
-                                child: ProjectMark(
-                                    maxWidth: 200, wrap: LineBubble.new)),
+                                child: ProjectMark(maxWidth: 200)),
                           ],
                         ]
                       : [
@@ -1004,8 +974,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     if (onRail && room >= 1600) ...[
                       const SizedBox(width: 8),
                       const Flexible(
-                          child: ProjectMark(
-                              maxWidth: 140, wrap: LineBubble.new)),
+                          child: ProjectMark(maxWidth: 140)),
                     ],
                   ],
                 ),
@@ -1016,8 +985,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     ? const LumitTopLineToolsFrb()
                     : mac != null
                         ? const SizedBox.shrink()
-                        : const ProjectMark(
-                            maxWidth: 360, wrap: LineBubble.new),
+                        : const ProjectMark(maxWidth: 360),
               ),
               if (onRail) ...[
                 LayoutId(
@@ -1068,7 +1036,6 @@ class LumitMenuBarFrb extends StatelessWidget {
         final row = raw.current;
         // The palette's own row, never offered from inside it.
         if (row.isDivider ||
-            row.todo ||
             row.action == 'palette.open' ||
             row is PickListEntry) {
           continue;
@@ -2052,7 +2019,6 @@ List<MenuSection> lumitMenus(
             transitionMenu(app, comp, selectedEntries(ui)),
             MenuEntry.submenu(l10n.menuMarkers, markerRows(app, ui)),
             MenuEntry.divider(),
-            MenuEntry.todo(l10n.menuPreserveTransparency),
             // The two steps sit under the modes they step through, so the
             // menu fits a short window.
             MenuEntry.submenu(l10n.menuBlendingMode, [
@@ -2102,7 +2068,6 @@ List<MenuSection> lumitMenus(
               editInBlenderRow(ui),
               modelLayersRow(app, ui),
             ]),
-            MenuEntry.todo(l10n.menuAutoOutline),
             MenuEntry.divider(),
             // Pre-compose… is live only with a comp open and something selected in
             // it — the menu says so by greying out rather than by failing.
@@ -2184,7 +2149,6 @@ List<MenuSection> lumitMenus(
                 l10n.menuSeparateDimensions, axisModeRows(app, ui)),
             trackCameraRow(app, ui),
             stabiliseRow(app, ui),
-            MenuEntry.todo(l10n.menuTrackMotion),
             MenuEntry.divider(),
             // The Reveal family: `U`'s own machinery under the menu's words, each
             // row a wider rule than the one above it. They act on the selection,
@@ -3812,7 +3776,7 @@ List<PlatformMenuItem> platformMenusFor(
       group = [];
     }
 
-    for (final raw in MenuEntry.shown(items)) {
+    for (final raw in items) {
       if (raw.isDivider) {
         flush();
         continue;
@@ -4270,7 +4234,7 @@ class _MenuList extends StatefulWidget {
 class _MenuListState extends State<_MenuList> {
   @override
   Widget build(BuildContext context) {
-    final items = MenuEntry.shown(widget.items);
+    final items = widget.items;
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;

@@ -54,8 +54,6 @@ class PreviewProgressTracker extends ChangeNotifier {
   /// How far the frame has got, 0..1 — the engine's own estimate.
   double get fraction => _fraction;
 
-  int? get frame => _frame;
-
   String get label => previewStageLabel(_stage);
 
   void report(BridgeRenderProgress p) {

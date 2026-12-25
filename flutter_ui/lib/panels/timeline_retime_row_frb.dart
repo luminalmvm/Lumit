@@ -32,7 +32,6 @@ class RetimeRow extends StatefulWidget {
   final LayerReference layer;
   final BridgeScalar scalar;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -43,7 +42,6 @@ class RetimeRow extends StatefulWidget {
     required this.layer,
     required this.scalar,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,

@@ -29,10 +29,9 @@ void main() {
   });
 
   group('the duration field is a length of time', () {
-    test('HH:MM:SS.mmm round-trips through exact seconds', () {
-      final parsed = parseDurationHms('00:00:11.892');
-      expect(parsed, isNotNull);
-      expect(formatDurationHms(parsed!), '00:00:11.892');
+    test('HH:MM:SS.mmm reads as exact seconds', () {
+      final parsed = parseDurationHms('00:00:11.892')!;
+      expect((parsed.num.toInt(), parsed.den.toInt()), (2973, 250));
     });
   });
 

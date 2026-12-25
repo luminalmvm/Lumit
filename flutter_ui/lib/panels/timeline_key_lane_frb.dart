@@ -46,17 +46,10 @@ import 'package:lumit_flutter/state/group_clock.dart';
 /// a drag is one undo step; a move onto a neighbour is refused and the key
 /// simply stays where it was.
 class KeyLane extends StatefulWidget {
-  /// The layer and row the lane stands for, where it has them. The Effect
-  /// controls strip draws the same lane over a row's channels and has
-  /// neither.
-  final BridgeLayerEntry? entry;
-  final LayerFoldRow? row;
   final String rowId;
   final List<BridgeKeyframe> keys;
   final TimelineAxis axis;
   final double fps;
-  final int fpsNum;
-  final int fpsDen;
   final bool magnet;
 
   /// How far this layer's bar has been moved by a drag in flight, in frames
@@ -69,7 +62,6 @@ class KeyLane extends StatefulWidget {
   /// Everything on the Timeline this lane's keys may land on (docs/07 §4.5),
   /// gathered once for the panel and handed down — the list is the same for
   /// every lane, so building it per lane would be the same work many times.
-  /// This lane's own keys are already left out of it.
   final List<SnapTarget> snapTargets;
   final Set<String> selectedKeys;
 
@@ -103,18 +95,13 @@ class KeyLane extends StatefulWidget {
   final ProjectReference? project;
 
   final List<List<String>> Function()? staggerUnits;
-  final VoidCallback onChanged;
 
   const KeyLane({
     super.key,
-    this.entry,
-    this.row,
     required this.rowId,
     required this.keys,
     required this.axis,
     required this.fps,
-    required this.fpsNum,
-    required this.fpsDen,
     required this.magnet,
     required this.barShift,
     this.on,
@@ -129,7 +116,6 @@ class KeyLane extends StatefulWidget {
     this.onStageKeys,
     this.project,
     this.staggerUnits,
-    required this.onChanged,
   });
 
   @override

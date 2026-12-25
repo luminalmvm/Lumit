@@ -58,7 +58,7 @@ class _HouseScrollbarState extends RawScrollbarState<HouseScrollbar> {
     final t = scope.theme;
     scrollbarPainter
       ..color = scrollThumbColour(context, t, _glow.light, held: _glow.held)
-      ..thickness = (widget.thickness ?? t.density.scrollbar) +
+      ..thickness = (widget.thickness ?? DensityTokens.scrollbar) +
           scrollbarSwell * _glow.swell(scope.motion)
       ..radius = Radius.circular(
           t.m.part(context, 'scrollbar').radius ?? ShapeTokens.stadium)

@@ -8,6 +8,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart' show DensityTokens;
 import '../widgets/controls.dart';
 import '../widgets/playhead_clock.dart';
 import '../widgets/time_readout.dart';
@@ -59,7 +60,7 @@ class AudioChromeStrip extends StatelessWidget {
         readoutPadding.horizontal +
         2;
     return Container(
-      height: t.density.navigatorBand + t.density.timelineChromeRow,
+      height: DensityTokens.navigatorBand + t.density.timelineChromeRow,
       color: t.surface1,
       padding: const EdgeInsets.only(left: 10, right: 8),
       child: LayoutBuilder(

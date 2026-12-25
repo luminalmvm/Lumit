@@ -160,21 +160,15 @@ List<SnapTarget> timelineSnapTargets({
         // other lane's — the run is short (a header's stack, open or not).
         for (final layer in rows)
           for (final row in layer.groupFoldRows)
-            (
-              rowId: foldRowPath(layer.id, row),
-              frames: laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
-            ),
+            laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
         for (final layer in rows)
           for (final row in layer.foldRows)
-            (
-              rowId: foldRowPath(layer.id, row),
-              // Read as the gatherer walks them: a twirled-open baked camera
-              // has thousands of keys on each of seven lanes, and a list of
-              // them per lane is a rebuild's worth of allocation handed to a
-              // set that keeps one target a frame anyway.
-              frames: laneKeyFrames(
-                  laneKeysOf(row), fps, onClock(comp, layer.entry.layer)),
-            ),
+            // Read as the gatherer walks them: a twirled-open baked camera
+            // has thousands of keys on each of seven lanes, and a list of
+            // them per lane is a rebuild's worth of allocation handed to a
+            // set that keeps one target a frame anyway.
+            laneKeyFrames(
+                laneKeysOf(row), fps, onClock(comp, layer.entry.layer)),
       ],
       playheadFrame: playhead.value,
       playhead: playhead,
@@ -1462,15 +1456,11 @@ class LayerArea extends StatelessWidget {
       valueListenable: dragPreview,
       builder: (context, preview, _) => KeyLane(
         key: ValueKey<String>('tl-keys-$rowId'),
-        entry: entry,
-        row: row,
         rowId: rowId,
         on: comp,
         keys: rowKeys,
         axis: axis,
         fps: fps,
-        fpsNum: fpsNum,
-        fpsDen: fpsDen,
         magnet: magnet,
         barShift: comp is ClockedComp ? 0 : keyShiftOf(preview, id),
         ownShift: ownKeyShift(preview, entry, fps),
@@ -1488,7 +1478,6 @@ class LayerArea extends StatelessWidget {
         onStageKeys: _writeHeldKeys,
         project: project,
         staggerUnits: _staggerUnits,
-        onChanged: onChanged,
       ),
     );
   }

@@ -184,7 +184,7 @@ class TimelineNavigator extends StatefulWidget {
   final VoidCallback? onWindowEnd;
 
   /// Studio's band: the strip's own 11 plus the hairline it closes with. The
-  /// strip itself stands at `density.navigatorBand`; this number is the Studio literal the tests measure against.
+  /// strip itself stands at `DensityTokens.navigatorBand`; this number is the Studio literal the tests measure against.
   static const double band = 12;
 
   /// How near an end of the window counts as taking hold of that end, the
@@ -303,7 +303,7 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return SizedBox(
-      height: widget.height ?? t.density.navigatorBand,
+      height: widget.height ?? DensityTokens.navigatorBand,
       child: Column(
         children: [
           Expanded(

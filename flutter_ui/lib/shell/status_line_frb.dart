@@ -210,8 +210,7 @@ List<Widget> lineMarks(BuildContext context,
 
 class ProjectMark extends StatelessWidget {
   final double maxWidth;
-  final Widget Function(Widget mark) wrap;
-  const ProjectMark({super.key, this.maxWidth = 200, required this.wrap});
+  const ProjectMark({super.key, this.maxWidth = 200});
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +226,7 @@ class ProjectMark extends StatelessWidget {
     } catch (_) {
     }
     if (project == null) {
-      return wrap(Text(l10n.noProject,
+      return LineBubble(Text(l10n.noProject,
           key: const ValueKey('status-saved'),
           style: t.small.copyWith(color: t.textMuted)));
     }
@@ -315,8 +314,8 @@ class ProjectMark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Flexible(child: wrap(mark)),
-        BackupMark(unsaved: dirty, wrap: wrap),
+        Flexible(child: LineBubble(mark)),
+        BackupMark(unsaved: dirty),
       ],
     );
   }

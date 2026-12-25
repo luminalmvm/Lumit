@@ -1024,18 +1024,7 @@ BridgeRational secondsOfFrames(int frames, int fpsNum, int fpsDen) {
   );
 }
 
-String formatDurationHms(BridgeRational seconds) {
-  final den = seconds.den.toInt();
-  final total = den == 0 ? 0 : (seconds.num.toInt() * 1000 / den).round();
-  final ms = total % 1000;
-  final s = (total ~/ 1000) % 60;
-  final m = (total ~/ 60000) % 60;
-  final h = total ~/ 3600000;
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(h)}:${two(m)}:${two(s)}.${ms.toString().padLeft(3, '0')}';
-}
-
-/// `HH:MM:SS.mmm` back to exact seconds, or null when it is not a time.
+/// `HH:MM:SS.mmm` as exact seconds, or null when it is not a time.
 ///
 /// Forgiving about the separator before the milliseconds (a colon or a full
 /// stop) and about missing leading fields, so `11.892` and `1:30` both read as

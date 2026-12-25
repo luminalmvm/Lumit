@@ -1592,7 +1592,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       comp: on,
       ownerLayerId: layer.internallayerId,
       ownerLayers: ui.model.layers,
-      playheadFrame: ui.playheadFrame.value,
       onSeek: ui.scrubTo,
       onWrite: (_, param, value) =>
           _writeParams(key, info, chained(param, value)),

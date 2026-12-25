@@ -1,5 +1,5 @@
 // The block tools' arithmetic: what a marquee's catch of keyframes measures,
-// where a stretch handle puts each of them, and where Reverse and Stagger do
+// where a stretch handle puts each of them, and where Stagger does
 // (docs/15 §12A.1a).
 //
 // Pure, so all of it unit-tests without a widget tree and none of it crosses
@@ -99,18 +99,6 @@ class KeyStretch {
   KeyStretch movedTo(double to) =>
       KeyStretch(keys: keys, anchor: anchor, from: from, to: to);
 
-  /// The scale the block is being multiplied by: how much of the original span
-  /// the dragged span now is.
-  ///
-  /// A block whose two ends started on the same frame has no span to scale, and
-  /// dividing by it is how a stretch becomes infinities — it reports 1, which
-  /// leaves every key where it is.
-  double get scale {
-    final was = from - anchor;
-    if (was == 0) return 1;
-    return (to - anchor) / was;
-  }
-
   /// Where [frame] lands under this stretch: its distance from the anchor,
   /// scaled.
   ///
@@ -179,26 +167,6 @@ double clampStretch({
     return to < anchor + minBlockSpan ? anchor + minBlockSpan : to;
   }
   return to > anchor - minBlockSpan ? anchor - minBlockSpan : to;
-}
-
-/// [frames] mirrored within their own span: the first key's time goes to the
-/// last's and back, so the block plays backwards while staying exactly where it
-/// was on the Timeline.
-///
-/// Returned in the same order as it was given, so a caller can pair each new
-/// time with the key it belongs to — **the value travels with its key**, which
-/// is what makes this a reverse rather than a re-ordering of values under
-/// fixed times.
-List<double> reversedFrames(List<double> frames) {
-  if (frames.isEmpty) return const [];
-  var lo = frames.first;
-  var hi = frames.first;
-  for (final f in frames) {
-    if (f < lo) lo = f;
-    if (f > hi) hi = f;
-  }
-  final sum = lo + hi;
-  return [for (final f in frames) sum - f];
 }
 
 enum StaggerOrder {

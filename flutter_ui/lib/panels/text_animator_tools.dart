@@ -53,7 +53,7 @@ BridgeRangeSelector freshSelector(
       end: const BridgeScalar.static_(100),
       offset: const BridgeScalar.static_(0),
       basis: BridgeSelectorBasis.characters,
-      // A Proximity selector starts Smooth, as [animatorWithSelectorKind].
+      // A Proximity selector starts Smooth, as [selectorWithKind].
       shape: kind == BridgeSelectorKind.proximity
           ? BridgeSelectorShape.smooth
           : BridgeSelectorShape.square,
@@ -1738,20 +1738,6 @@ List<int?> animatorMoves(
     }
   }
   return out;
-}
-
-/// [key] with the animator index right after [stem] moved as [moves] says;
-/// null when that animator is gone. A key about no animator comes back as it
-/// is.
-String? movedAnimatorKey(String key, String stem, List<int?> moves) {
-  if (!key.startsWith(stem)) return key;
-  final rest = key.substring(stem.length);
-  final cut = rest.indexOf('/');
-  final index = int.tryParse(cut < 0 ? rest : rest.substring(0, cut));
-  if (index == null || index >= moves.length) return key;
-  final to = moves[index];
-  if (to == null) return null;
-  return '$stem$to${cut < 0 ? '' : rest.substring(cut)}';
 }
 
 /// Keep what the panels show about [layer]'s animators on the animators

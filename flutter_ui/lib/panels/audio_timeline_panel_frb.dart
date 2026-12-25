@@ -1362,21 +1362,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       keyRows: [
         for (final track in tracks) ...[
           for (final lane in track.lanes)
-            (
-              rowId: lane.id,
-              frames: laneKeyFrames(lane.keys, fps, clipClock(track, 0)),
-            ),
+            laneKeyFrames(lane.keys, fps, clipClock(track, 0)),
           for (final row in track.allRows)
-            (
-              rowId: foldRowPath(track.id, row),
-              // Where the diamonds are drawn, which is where a drag can land on
-              // them: a clip's keys are its own clock's, a clip's start along.
-              frames: switch (clipClock(track, clipShiftOf(track, row))) {
-                final on? => laneKeyFrames(laneKeysOf(row), fps, on),
-                null => laneKeysOf(row).map(
-                    (k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
-              },
-            ),
+            // Where the diamonds are drawn, which is where a drag can land on
+            // them: a clip's keys are its own clock's, a clip's start along.
+            switch (clipClock(track, clipShiftOf(track, row))) {
+              final on? => laneKeyFrames(laneKeysOf(row), fps, on),
+              null => laneKeysOf(row).map(
+                  (k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
+            },
         ],
       ],
       playheadFrame: ui.playheadFrame.value,
@@ -1463,8 +1457,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                         _outlineHalf(t, ui, comp,
                             tracks: tracks,
                             heights: heights,
-                            width: outlineWidth,
-                            playhead: ui.playheadFrame.value),
+                            width: outlineWidth),
                         Expanded(
                           // **Only this half rebuilds when the zoom
                           // moves.** Nothing left of the seam depends on
@@ -1509,7 +1502,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required List<AudioTrackRow> tracks,
     required List<double> heights,
     required double width,
-    required int playhead,
   }) =>
       SizedBox(
         width: width,
@@ -1546,8 +1538,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             heights: heights,
                             viewport: box.maxHeight,
                             builder: (context, i) => _outlineBlock(
-                                t, ui, comp, tracks[i], i,
-                                playhead: playhead),
+                                t, ui, comp, tracks[i], i),
                           ),
                         ),
                       ),
@@ -1642,9 +1633,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     LumitUiState ui,
     CompositionReference comp,
     AudioTrackRow track,
-    int index, {
-    required int playhead,
-  }) {
+    int index,
+  ) {
     final theirs = _sharing ? _share!.inHand(comp) : const <String, List<int>>{};
     final onTrack = theirs[track.id] ?? const <int>[];
     final head = ValueListenableBuilder<List<LayerReference>>(
@@ -1748,7 +1738,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               graphColours: const {},
               onSelectProperty: _pickProperty,
               onEditProperty: _pickProperty,
-              playheadFrame: playhead,
               onSeek: ui.scrubTo,
               onToggle: _toggleOpen,
               onChanged: _afterWrite,
@@ -3803,14 +3792,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       builder: (context, selected, _) => KeyLane(
         key: ValueKey<String>('atl-keys-$rowId'),
         others: others,
-        entry: track.entry,
-        row: row,
         rowId: rowId,
         keys: keys,
         axis: axis,
         fps: fps,
-        fpsNum: fpsNum,
-        fpsDen: fpsDen,
         magnet: true,
         // A clip's parameter is keyed from the clip's start, so its diamonds
         // are drawn that far along - the same shift a moved bar gives its keys.
@@ -3823,7 +3808,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         onSelectKey: (index, additive) => _selectKey('$rowId#$index', additive),
         onMoveKeys: (moved) =>
             _moveHeldKeys(moved, _lastTracks, fps, fpsNum, fpsDen),
-        onChanged: ui.model.refresh,
       ),
     );
   }

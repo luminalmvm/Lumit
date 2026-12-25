@@ -196,12 +196,6 @@ class CubicSpan {
 /// buttons. Mirrors `lumit_core::anim::TangentMode`.
 enum TangentMode { auto, clamp, free }
 
-TangentMode tangentModeOf(BridgeSideInterp side) => switch (side) {
-      BridgeSideInterp_Auto(:final field0) =>
-        field0.clamped ? TangentMode.clamp : TangentMode.auto,
-      _ => TangentMode.free,
-    };
-
 /// [side] put into [mode] — the engine's `SideInterp::with_tangent_mode`,
 /// ported.
 ///
@@ -1985,19 +1979,6 @@ String gridStepLabel(double v, double step) {
               : 3);
   // No "-0".
   return double.parse(text) == 0 ? text.replaceFirst('-', '') : text;
-}
-
-/// The values a graph pane rules its major grid lines at between [lo] and
-/// [hi]: [gridSteps] down [height], from a base of ten, as Blender's Graph
-/// Editor does.
-///
-/// Empty when the range is not a range at all — **including a range with an
-/// infinity or a NaN at either end**.
-List<double> gridValues(double lo, double hi, double height) {
-  if (!lo.isFinite || !hi.isFinite) return const [];
-  final span = (hi - lo).abs() < 1e-12 ? 1.0 : hi - lo;
-  final (major, _) = gridSteps(span, height, 10);
-  return gridLines(lo, hi, major);
 }
 
 /// **What interpolation a brand-new keyframe is born with** (M19).

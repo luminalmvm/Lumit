@@ -746,8 +746,6 @@ class CurveChannelEditor extends StatefulWidget {
   /// with nowhere to write it gets.
   final ValueChanged<double>? onPlotSize;
 
-  final String resetTip;
-
   /// What each channel's curve draws in, as [ChannelButtons.colours] has it.
   final List<Color?>? channelColours;
 
@@ -762,7 +760,6 @@ class CurveChannelEditor extends StatefulWidget {
     required this.onLive,
     required this.onCommit,
     required this.keyPrefix,
-    required this.resetTip,
     this.channelColours,
     this.rests,
     this.plotSize = curvePlotSizeDefault,
@@ -842,7 +839,7 @@ class _CurveChannelEditorState extends State<CurveChannelEditor> {
         ),
         if (!curveIs(widget.curves[channel], rest))
           LumitTooltip(
-            message: widget.resetTip,
+            message: l10n.tipResetCurve,
             child: HouseButton(
               key: ValueKey<String>('${widget.keyPrefix}-reset'),
               frameless: true,

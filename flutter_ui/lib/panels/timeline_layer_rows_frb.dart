@@ -176,7 +176,6 @@ class FoldRow extends StatelessWidget {
   /// The keys picked on a row, by index. A value edit on a row with several
   /// moves them all. Null where a panel has no key picking.
   final Set<int> Function(String path)? keysPickedOn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final ValueChanged<String> onToggle;
   final VoidCallback onChanged;
@@ -218,7 +217,6 @@ class FoldRow extends StatelessWidget {
     required this.graphColours,
     required this.onSelectProperty,
     required this.onEditProperty,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onToggle,
     required this.onChanged,
@@ -1229,7 +1227,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           transform: transform,
           group: group,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1266,7 +1263,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           row: row as FoldEffectParamRow,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1281,7 +1277,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           row: row as FoldFlowRow,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1293,7 +1288,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: scalar,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1305,7 +1299,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: scalar,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1341,7 +1334,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: send.level,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1385,7 +1377,6 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: scalar,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
           onLabelTap: () => onSelectProperty(path),
@@ -1410,7 +1401,6 @@ class FoldRow extends StatelessWidget {
           value: value,
           vertex: vertex,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1466,7 +1456,6 @@ class FoldRow extends StatelessWidget {
           value: value,
           stop: stop,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
@@ -1522,7 +1511,6 @@ class FoldRow extends StatelessWidget {
           value: value,
           selector: selector,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1536,7 +1524,6 @@ class FoldRow extends StatelessWidget {
           stroke: stroke,
           value: value,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
@@ -1558,7 +1545,6 @@ class FoldRow extends StatelessWidget {
           pin: pin,
           value: value,
           valueColumn: valueColumn,
-          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
@@ -1575,7 +1561,6 @@ class _TimelineParamRow extends StatefulWidget {
   final LayerReference layer;
   final FoldEffectParamRow row;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final VoidCallback? onLabelTap;
@@ -1586,7 +1571,6 @@ class _TimelineParamRow extends StatefulWidget {
     required this.layer,
     required this.row,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -1681,7 +1665,6 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
       comp: widget.comp,
       ownerLayerId: widget.layer.internallayerId,
       ownerLayers: ui.model.layers,
-      playheadFrame: widget.playheadFrame,
       onSeek: widget.onSeek,
       onLabelTap: widget.onLabelTap,
       graphColour: widget.graphColour,
@@ -1735,7 +1718,6 @@ class _FlowRow extends StatelessWidget {
   final LayerReference layer;
   final FoldFlowRow row;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1746,7 +1728,6 @@ class _FlowRow extends StatelessWidget {
     required this.layer,
     required this.row,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -1878,7 +1859,7 @@ class _FlowRow extends StatelessWidget {
       return SizedBox(
         width: valueColumn.width,
         child: contentExpressionField(rate,
-            layer: layer, comp: comp, frame: playheadFrame, onWrite: (next) {
+            layer: layer, comp: comp, onWrite: (next) {
           layer.setFlowInputRate(value: next);
           onChanged();
         }),
@@ -1914,7 +1895,6 @@ class _VolumeRow extends StatefulWidget {
   /// riding in on the fold row.
   final BridgeScalar? scalar;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1936,7 +1916,6 @@ class _VolumeRow extends StatefulWidget {
     required this.layer,
     required this.scalar,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.label,
@@ -2028,7 +2007,6 @@ class _VolumeRowState extends State<_VolumeRow> {
                     ? contentExpressionField(scalar,
                         layer: widget.layer,
                         comp: widget.comp,
-                        frame: frame,
                         decimals: widget.decimals,
                         onWrite: (next) {
                           _write(next);

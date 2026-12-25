@@ -180,14 +180,14 @@ class _OpeningOverlayState extends State<OpeningOverlay>
 /// so is [cancelLabel], which is what the button says.
 class BusyOverlay extends StatelessWidget {
   final ValueListenable<String?> busy;
-  final ValueListenable<double?>? progress;
+  final ValueListenable<double?> progress;
   final ValueListenable<VoidCallback?>? cancel;
   final ValueListenable<String?>? cancelLabel;
 
   const BusyOverlay(
       {super.key,
       required this.busy,
-      this.progress,
+      required this.progress,
       this.cancel,
       this.cancelLabel});
 
@@ -196,15 +196,10 @@ class BusyOverlay extends StatelessWidget {
         valueListenable: busy,
         builder: (context, label, _) {
           if (label == null) return const SizedBox.shrink();
-          final reported = progress;
           final onCancel = cancel?.value;
           final says = cancelLabel?.value;
-          if (reported == null) {
-            return OpeningOverlay(
-                label: label, onCancel: onCancel, cancelLabel: says);
-          }
           return ValueListenableBuilder<double?>(
-            valueListenable: reported,
+            valueListenable: progress,
             builder: (context, fraction, _) => OpeningOverlay(
                 label: label,
                 fraction: fraction,

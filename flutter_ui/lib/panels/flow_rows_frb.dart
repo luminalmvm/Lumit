@@ -306,7 +306,6 @@ class FlowRowsFrb extends StatelessWidget {
             ? contentExpressionField(rate,
                 layer: layer,
                 comp: comp,
-                frame: playheadFrame,
                 onWrite: (next) => write([next]))
             : FlowRateControl(
                 shown: shown,

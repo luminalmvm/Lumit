@@ -32,6 +32,7 @@ import 'profile_chip.dart';
 import 'settings_account.dart' show askBefore;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
 import 'sign_in_window.dart';
+import 'status_line_frb.dart' show LineBubble;
 import 'welcome_frb.dart' show projectDisplayName;
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
@@ -238,10 +239,8 @@ class BackupGlyph extends StatelessWidget {
 /// saved. Nothing at all without Pro, or for a project with no history.
 /// A press opens the Project history window.
 class BackupMark extends StatefulWidget {
-  final Widget Function(Widget child) wrap;
-
   final bool unsaved;
-  const BackupMark({super.key, required this.wrap, this.unsaved = false});
+  const BackupMark({super.key, this.unsaved = false});
 
   @override
   State<BackupMark> createState() => _BackupMarkState();
@@ -277,7 +276,7 @@ class _BackupMarkState extends State<BackupMark> {
           if (!_ui.account.pro || backup.id == null || words.isEmpty) {
             return const SizedBox.shrink();
           }
-          return widget.wrap(
+          return LineBubble(
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 2),
               child: LumitTooltip(

@@ -1113,26 +1113,6 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
       _ => const [],
     };
 
-/// The rows of [rows] the **Animated filter** admits (6.43): every row
-/// that actually carries keyframes, and the headings that lead down to one.
-///
-/// In plain terms: with the filter on, a layer shows its keyed properties and
-/// nothing else — Transform's heading only when a transform property is keyed,
-/// an effect's name only when one of its parameters is, and a mask's row only
-/// when one of its values is. A heading with nothing keyed beneath it goes with
-/// its contents, which is the whole point: the filter answers "what is
-/// animated in this composition", not "what could be".
-///
-/// Read **backwards** because that is where the answer is: a heading's fate is
-/// decided by the rows *after* it, so one pass from the end carries "the
-/// shallowest row still kept" along with it and every heading shallower than
-/// that is a heading something kept sits under. Any row with no keys of its own
-/// is treated as a possible container, so the mask row above a keyed feather
-/// survives on the same rule the Effects heading does — one rule, not one per
-/// kind of heading.
-List<LayerFoldRow> animatedFoldRows(List<LayerFoldRow> rows) =>
-    revealFoldRows(rows, RevealFilter.keyframed);
-
 /// Which rows a reveal keeps — the three Animation ▸ Reveal commands,
 /// widening one at a time.
 ///

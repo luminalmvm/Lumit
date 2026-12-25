@@ -29,10 +29,14 @@ void main() {
     const strip = 60.0;
     const box = strip - 4;
 
-    test('a y read back is the dB it was drawn from', () {
-      for (final db in [0.0, -6.0, -24.0, volumeBandFloorDb]) {
-        expect(volumeBandDbOfY(volumeBandY(db, box, topDb: 0), box, topDb: 0),
-            closeTo(db, 0.001));
+    test('each dB sits its share of the way down', () {
+      for (final (db, y) in const [
+        (0.0, 1.0),
+        (-6.0, 6.4),
+        (-24.0, 22.6),
+        (volumeBandFloorDb, box - 1),
+      ]) {
+        expect(volumeBandY(db, box, topDb: 0), closeTo(y, 1e-9));
       }
     });
   });
