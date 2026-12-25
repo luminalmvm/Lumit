@@ -1184,22 +1184,24 @@ class LumitMenuBarFrb extends StatelessWidget {
       }
     }
 
-    final library=await PresetLibrary.read(ui);
-    if(!context.mounted)return;
-    for(final item in library.items(workspace)){
-      commands.add(PaletteCommand(
-        label:item.name,
-        category:l10n.fxConsolePresets,
-        icon:glyphMark(item.kind.icon),
-        disabled:canApplyPreset(ui,item)?null:l10n.presetBrowserTarget,
-        run:()=>applyLibraryPreset(app,ui,item),
-      ));
-    }
+    Future<List<PaletteCommand>> presets() async => [
+          for (final item in (await PresetLibrary.read(ui)).items(workspace))
+            PaletteCommand(
+              label: item.name,
+              category: l10n.fxConsolePresets,
+              icon: glyphMark(item.kind.icon),
+              disabled:
+                  canApplyPreset(ui, item) ? null : l10n.presetBrowserTarget,
+              run: () => applyLibraryPreset(app, ui, item),
+            ),
+        ];
+
     await showCommandPaletteFrb(
       context: context,
       recent: workspace.paletteRecents,
       onRun: workspace.noteCommandRun,
       commands: commands,
+      presets: presets(),
     );
   }
 
