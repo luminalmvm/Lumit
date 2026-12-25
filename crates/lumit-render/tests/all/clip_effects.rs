@@ -592,7 +592,7 @@ fn a_time_effect_on_a_clip_reads_that_clip_alone_from_its_own_start() {
             match (p.id.as_str(), speed) {
                 ("speed", Some(v)) => p.value = EffectValue::Float(Property::fixed(v)),
                 ("duration", _) => p.value = EffectValue::Float(Property::fixed(0.25)),
-                ("rate", _) => p.value = EffectValue::Float(Property::fixed(2.5)),
+                ("rate", _) => p.value = EffectValue::Float(Property::fixed(3.5)),
                 _ => {}
             }
         }

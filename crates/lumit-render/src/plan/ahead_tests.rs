@@ -46,9 +46,10 @@ fn on_a_sequence(layer: &Layer) -> Layer {
 }
 
 fn moment(job: &CompJob, offset: f64) -> (usize, Option<(usize, f32)>) {
-    let filed = job.shutter.iter().find(|s| s.offset == offset);
+    let near = |o: f64| (o - offset).abs() < 1e-6;
+    let filed = job.shutter.iter().find(|s| near(s.offset));
     let cut = job.cuts.iter().find_map(|c| match c {
-        Cut::Moment(o, Some(then)) if *o == offset => Some((then.source_frame, then.blend)),
+        Cut::Moment(o, Some(then)) if near(*o) => Some((then.source_frame, then.blend)),
         _ => None,
     });
     filed.map(|s| (s.source_frame, s.blend)).or(cut).unwrap()
