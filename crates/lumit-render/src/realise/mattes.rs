@@ -167,7 +167,7 @@ impl Realiser<'_> {
                 self.compositor
                     .add_into(&self.ctx, &mut running, &frame, weight);
             }
-            self.compositor.resolve(&self.ctx, &running)
+            self.compositor.resolve(&self.ctx, running)
         };
         let (mode, mix) = shutter.mix;
         if mode != 0 {

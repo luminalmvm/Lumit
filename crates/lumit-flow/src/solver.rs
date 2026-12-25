@@ -689,7 +689,7 @@ fn pick(a: &Gray, b: &Gray, u: &[f32], v: &[f32]) -> (Vec<f32>, Vec<f32>) {
         }
         sum / wsum
     };
-    let near = |f: (f32, f32), g: (f32, f32)| (f.0 - g.0).abs().max((f.1 - g.1).abs()) < PICK_NEAR;
+    let apart = |f: (f32, f32), g: (f32, f32)| (f.0 - g.0).abs().max((f.1 - g.1).abs());
     let mut out = vec![(0f32, 0f32); u.len()];
     crate::rows::rows(&mut out, a.w, |y, row| {
         for (x, to) in row.iter_mut().enumerate() {
@@ -701,14 +701,17 @@ fn pick(a: &Gray, b: &Gray, u: &[f32], v: &[f32]) -> (Vec<f32>, Vec<f32>) {
             let mut fit = 0.0;
             for n in 0..16 {
                 let k = n % 8 + i32::from(n % 8 >= 4);
-                let reach = PICK_REACH[usize::from(n >= 8)];
+                let (reach, enough) = match n < 8 {
+                    true => (PICK_REACH[0], PICK_NEAR),
+                    false => (PICK_REACH[1], PICK_NEAR_FAR),
+                };
                 let (qx, qy) = (x + (k % 3 - 1) * reach, y + (k / 3 - 1) * reach);
                 if qx < 0 || qy < 0 || qx >= w || qy >= h {
                     continue;
                 }
                 let q = index(qx, qy);
                 let f = (u[q], v[q]);
-                if near(f, own) || near(f, best) {
+                if apart(f, own) < enough || apart(f, best) < PICK_NEAR {
                     continue;
                 }
                 let to_beat = *least.get_or_insert_with(|| {
