@@ -43,7 +43,7 @@ void main() {
         reason: 'no control took the focus');
 
     var played = 0;
-    p.uiState.togglePlayRequest.addListener(() => played++);
+    p.uiState.playing.addListener(() => played++);
     await press(tester, LogicalKeyboardKey.space);
     expect(played, 1, reason: 'the shortcuts still answer');
   });

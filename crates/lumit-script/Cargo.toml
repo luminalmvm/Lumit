@@ -31,7 +31,7 @@ lumit-peer = { path = "../lumit-peer" }
 interprocess = "2"
 # The JavaScript engine scripts run in. Its std and os modules are never
 # loaded, so a script reaches only what the runner hands it.
-rquickjs = "0.14"
+rquickjs = "0.15"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

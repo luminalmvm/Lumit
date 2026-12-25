@@ -3215,7 +3215,7 @@
   },
   "fxAspectRatio": "Aspect ratio",
   "@fxAspectRatio": {
-    "description": "Effect controls — a control on Depth of field."
+    "description": "Effect controls: on Depth of field, how wide the blur's shape is against its height. On Cinematic bars, the shape of the picture left between the bars, its width against its height."
   },
   "fxBackground": "Background",
   "@fxBackground": {
@@ -6878,6 +6878,50 @@
   "@fxCrop": {
     "description": "Effect name in the Add effect menu: takes the picture away past four edges, each set from its own side. The crop half of Vegas's Pan/Crop. Also an option of Stabilise's Edges row: the moving edges are cut away."
   },
+  "fxCinematicBars": "Cinematic bars",
+  "@fxCinematicBars": {
+    "description": "Effect name in the Add effect menu: black bars across the top and bottom, or down the sides, that frame the picture to a wider or narrower aspect ratio. Amount opens and closes them."
+  },
+  "fxRatio239": "2.39:1",
+  "@fxRatio239": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the widest cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio235": "2.35:1",
+  "@fxRatio235": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, an older wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio2": "2:1",
+  "@fxRatio2": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a frame twice as wide as it is tall. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio185": "1.85:1",
+  "@fxRatio185": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the standard wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio4By3": "4:3",
+  "@fxRatio4By3": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the old television frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio1By1": "1:1",
+  "@fxRatio1By1": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a square frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio9By16": "9:16",
+  "@fxRatio9By16": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a tall phone frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxCustomRatio": "Custom ratio",
+  "@fxCustomRatio": {
+    "description": "Effect controls: on Cinematic bars, the width of the framed picture divided by its height, used when Aspect ratio is Custom."
+  },
+  "fxBarsIn": "Bars in",
+  "@fxBarsIn": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars close in over half a second from the playhead."
+  },
+  "fxBarsOut": "Bars out",
+  "@fxBarsOut": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars open out of the frame over half a second from the playhead."
+  },
   "fxLumaFade": "Luma fade",
   "@fxLumaFade": {
     "description": "Effect name in the Add effect menu — fades the picture away in order of brightness, darkest first."
@@ -8340,7 +8384,7 @@
   },
   "fxTransparent": "Transparent",
   "@fxTransparent": {
-    "description": "Effect controls — a control on an effect."
+    "description": "Effect controls: a checkbox on Cinematic bars that cuts the bars out of the layer instead of filling them with a colour, so what is below shows through."
   },
   "fxTrigger": "Trigger",
   "@fxTrigger": {
@@ -16827,6 +16871,10 @@
   "@fxFisheye": {
     "description": "Effect controls — a Style option on Warp."
   },
+  "fxFisheyeLens": "Fisheye lens",
+  "@fxFisheyeLens": {
+    "description": "Effect controls — a Style option on Warp: a round bend like a wide-angle lens, beside the plainer Fisheye."
+  },
   "fxFlag": "Flag",
   "@fxFlag": {
     "description": "Effect controls — a Style option on Warp."
@@ -21278,10 +21326,6 @@
   "settingsQuantiseSound": "Sound moves in whole frames",
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
-  },
-  "settingsLayerPickersAlways": "Always show layer pickers",
-  "@settingsLayerPickersAlways": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether the Blend, Matte and Parent pickers in the Timeline's layer rows are always drawn in their boxes. Off, a picker at its default is not drawn until the pointer is over its row, and one that is set shows as a plain word. Off by default."
   },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
@@ -32822,6 +32866,18 @@
   "@fxTowering": {
     "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
   },
+  "fxLowestLevel": "Lowest level",
+  "@fxLowestLevel": {
+    "description": "Effect controls: a control on Contours: the lowest value that gets a line."
+  },
+  "fxHighestLevel": "Highest level",
+  "@fxHighestLevel": {
+    "description": "Effect controls: a control on Contours: the highest value that gets a line."
+  },
+  "fxRounding": "Rounding",
+  "@fxRounding": {
+    "description": "Effect controls: a control on Cloud: how much the clouds narrow into rounded domes towards their tops, with bulging sides. At 0 their sides stand straight up."
+  },
   "fxBillows": "Billows",
   "@fxBillows": {
     "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
@@ -32857,6 +32913,10 @@
   "fxFadeDistance": "Fade distance",
   "@fxFadeDistance": {
     "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
+  "fxCoverageMap": "Coverage map",
+  "@fxCoverageMap": {
+    "description": "Effect controls: a control on Cloud: a layer whose picture, laid over the cloud's box seen from above, thins the clouds where it is dark and clears them where it is black."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {

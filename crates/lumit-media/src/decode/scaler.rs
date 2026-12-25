@@ -65,8 +65,9 @@ impl Scalers {
         // YUV turns into RGB here and swscale only resizes.
         let yuv = yuv_target(frame.format);
         let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
+        let full = frame.color_range == ffi::AVCOL_RANGE_JPEG;
         if yuv == Some(frame.format) && (frame.width, frame.height) == (dst_w, dst_h) {
-            if let Some(rgba) = yuv_to_rgba(frame, matrix)? {
+            if let Some(rgba) = yuv_to_rgba(frame, matrix, full)? {
                 return done(rgba);
             }
         }
@@ -95,7 +96,7 @@ impl Scalers {
             out
         };
         if yuv.is_some() {
-            return match yuv_to_rgba(out, matrix)? {
+            return match yuv_to_rgba(out, matrix, full)? {
                 Some(rgba) => done(rgba),
                 None => Err(MediaError::Ffmpeg("scaled YUV frame unreadable".into())),
             };
@@ -350,7 +351,7 @@ fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
     same.or(full).map(|p| p.0)
 }
 
-fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaError> {
+fn yuv_to_rgba(frame: &AVFrame, matrix: i32, ranged: bool) -> Result<Option<Vec<u8>>, MediaError> {
     let Some(&(_, across, down, alpha, full, bytes)) = PLANAR.iter().find(|p| p.0 == frame.format)
     else {
         return Ok(None);
@@ -390,7 +391,7 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32) -> Result<Option<Vec<u8>>, MediaErr
         down,
         across,
         alpha,
-        m: Matrix::new(matrix, full, bytes == 2),
+        m: Matrix::new(matrix, full || ranged, bytes == 2),
     };
     #[cfg(target_arch = "x86_64")]
     if std::arch::is_x86_feature_detected!("avx2") {
@@ -701,7 +702,7 @@ mod tests {
             std::ptr::copy_nonoverlapping(u.as_ptr(), frame.data[1], 3);
             std::ptr::copy_nonoverlapping(v.as_ptr(), frame.data[2], 3);
         }
-        let rgba = yuv_to_rgba(&frame, ffi::SWS_CS_ITU709 as i32)
+        let rgba = yuv_to_rgba(&frame, ffi::SWS_CS_ITU709 as i32, false)
             .unwrap()
             .unwrap();
         for (x, p) in rgba.chunks_exact(4).enumerate() {

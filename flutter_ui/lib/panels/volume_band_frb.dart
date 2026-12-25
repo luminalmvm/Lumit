@@ -823,6 +823,7 @@ class VolumeBandState extends State<VolumeBand> {
       List<BridgeKeyframe> keys, int index, Offset global) async {
     final t = ThemeScope.of(context).theme;
     _grabbedAt = keys[index].value;
+    var open = true;
     final typed = await showLumitPopup<double>(
       context: context,
       position: global,
@@ -830,7 +831,7 @@ class VolumeBandState extends State<VolumeBand> {
         var value = keys[index].value;
         void take(num v) {
           value = v.toDouble();
-          if (mounted) {
+          if (open && mounted) {
             setState(() {
               _timed = _span = false;
               _drag = (index: index, value: value);
@@ -859,6 +860,7 @@ class VolumeBandState extends State<VolumeBand> {
         );
       },
     );
+    open = false;
     if (!mounted) return;
     setState(() => _drag = null);
     if (typed == null || !listEquals(_keys, keys)) return;

@@ -6342,6 +6342,214 @@
       "matte_role": "strength"
     },
     {
+      "slug": "cinematic-bars",
+      "match_name": "cinematic_bars",
+      "label": "Cinematic bars",
+      "version": 1,
+      "category": "Utility",
+      "category_slug": "utility",
+      "params": [
+        {
+          "id": "aspect",
+          "label": "Aspect ratio",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "2.39:1",
+            "2.35:1",
+            "2:1",
+            "1.85:1",
+            "4:3",
+            "1:1",
+            "9:16",
+            "Custom"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "custom_ratio",
+          "label": "Custom ratio",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.39,
+          "slider_min": 0.25,
+          "slider_max": 4.0,
+          "hard_min": 0.1,
+          "hard_max": 10.0
+        },
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "slider",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "orientation",
+          "label": "Orientation",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Auto",
+            "Horizontal",
+            "Vertical"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "offset",
+          "label": "Offset",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "feather",
+          "label": "Feather",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "transparent",
+          "label": "Transparent",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "custom_ratio",
+          "on": "aspect",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "colour",
+          "on": "transparent",
+          "cond": "bool_is",
+          "value": false
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
       "slug": "glow",
       "match_name": "glow",
       "label": "Glow",
@@ -12210,7 +12418,8 @@
             "Fisheye",
             "Inflate",
             "Squeeze",
-            "Twist"
+            "Twist",
+            "Fisheye lens"
           ],
           "dividers_after": []
         },
@@ -39568,6 +39777,13 @@
           "hard_max": 100.0
         },
         {
+          "id": "coverage_map",
+          "label": "Coverage map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
           "id": "cloud_size",
           "label": "Cloud size",
           "kind": "float",
@@ -39583,6 +39799,17 @@
           "kind": "float",
           "unit": "percent",
           "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "rounding",
+          "label": "Rounding",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -39780,8 +40007,10 @@
           "label": "Shape",
           "params": [
             "coverage",
+            "coverage_map",
             "cloud_size",
             "towering",
+            "rounding",
             "billows",
             "hardness",
             "detail",

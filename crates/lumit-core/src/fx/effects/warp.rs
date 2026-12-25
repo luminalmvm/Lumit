@@ -1,4 +1,4 @@
-//! Warp (docs/08 §3.56): the thirteen bend presets — AE's Warp, which is
+//! Warp (docs/08 §3.56): the fourteen bend presets — AE's Warp, which is
 //! Photoshop's.
 //!
 //! **In plain terms.** Thirteen named ways of bending a picture, each one a
@@ -8,7 +8,7 @@
 //! *look* rather than something to be dragged into place; §3.55 is the one for
 //! dragging.
 //!
-//! One kernel runs all thirteen: the frame is normalised to −1..1 on each axis,
+//! One kernel runs all fourteen: the frame is normalised to −1..1 on each axis,
 //! the chosen style moves the sample there, and the **difference** is carried
 //! back to pixels — which is what makes Bend 0 the bit-exact identity rather
 //! than a rebuilt coordinate a rounding away from it.
@@ -36,7 +36,7 @@ use lumit_fx_macros::Effect;
     ),
 )]
 pub struct Warp {
-    /// Which bend. Photoshop's thirteen, by their own names — people reach for
+    /// Which bend. Photoshop's thirteen and Fisheye lens — people reach for
     /// these by look, not by formula (§3.56's third note).
     #[choice(
         label = "Style",
@@ -53,7 +53,8 @@ pub struct Warp {
             "Fisheye",
             "Inflate",
             "Squeeze",
-            "Twist"
+            "Twist",
+            "Fisheye lens"
         ],
         default = 0
     )]
@@ -127,7 +128,7 @@ impl Warp {
     #[must_use]
     pub fn packed(self) -> cpu::WarpParams {
         cpu::WarpParams {
-            style: self.style.min(12),
+            style: self.style.min(cpu::WARP_FISHEYE_LENS),
             bend: (self.bend / 100.0).clamp(-1.0, 1.0),
             h_distort: (self.horizontal_distortion / 100.0)
                 .clamp(-Self::MAX_TAPER, Self::MAX_TAPER),

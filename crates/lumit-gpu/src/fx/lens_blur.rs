@@ -675,6 +675,7 @@ impl FxEngine {
                 tiles_w: hw.div_ceil(TILE),
                 tiles_h: hh.div_ceil(TILE),
                 max_span: op.max_span_px * 0.5,
+                px_per_mm: params.px_per_mm * 0.5,
                 ..params
             });
             mask = Some(super::lens_blur_half::gather(

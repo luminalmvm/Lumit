@@ -752,10 +752,10 @@ class LumitUiState extends ChangeNotifier {
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
   /// search box (docs/07 §15).
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the field belongs
-  /// to whichever panel is focused, and the shell has no business reaching into
-  /// one. Each panel with a search box listens and answers only when it is the
-  /// focused one, so one request can never focus two fields.
+  /// A notifier because the field belongs to whichever panel is focused, and
+  /// the shell has no business reaching into one. Each panel with a search box
+  /// listens and answers only when it is the focused one, so one request can
+  /// never focus two fields.
   final ValueNotifier<int> panelSearchRequest = ValueNotifier(0);
 
   /// Ask the focused panel for its search box, and say whether there is one to
@@ -900,16 +900,8 @@ class LumitUiState extends ChangeNotifier {
   ThemeShape get shape => workspace.themeShape;
   LumitTheme get theme => workspace.theme;
 
-  /// Bumped when something outside the Viewer asks the transport to start or
-  /// stop — the space bar, or a command.
-  ///
-  /// A notifier rather than a direct call because the ticker that runs playback
-  /// belongs to the Viewer's own state: the shell should not have to reach into
-  /// a panel, and the Viewer should not have to be mounted for the key to be
-  /// harmless.
-  final ValueNotifier<int> togglePlayRequest = ValueNotifier(0);
-
-  void requestTogglePlay() => togglePlayRequest.value++;
+  /// Start or stop the transport, once, whichever views are on screen.
+  void togglePlay() => playing.value ? stopPlayback() : play();
 
   final sidechainMonitorChanged = ValueNotifier<int>(0);
 
@@ -953,11 +945,11 @@ class LumitUiState extends ChangeNotifier {
 
   /// Bumped when `Ctrl+Shift+P` asks for the command palette.
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the palette's list
-  /// of commands is the menu bar's, declared beside the menu items so the two
-  /// cannot drift into different ideas of what "New composition" does. The
-  /// shortcut asks for the palette rather than building a second list of its
-  /// own — which would be exactly the drift that note warns about.
+  /// A notifier because the palette's list of commands is the menu bar's,
+  /// declared beside the menu items so the two cannot drift into different
+  /// ideas of what "New composition" does. The shortcut asks for the palette
+  /// rather than building a second list of its own — which would be exactly
+  /// the drift that note warns about.
   final ValueNotifier<int> paletteRequest = ValueNotifier(0);
 
   void requestPalette() => paletteRequest.value++;
@@ -3249,11 +3241,11 @@ class LumitUiState extends ChangeNotifier {
 
   /// A named magnification the Viewer has been asked to take (docs/07 §2.2).
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the magnification
-  /// belongs to the Viewer panel — "fit" cannot be worked out without the
-  /// panel's size — and the shell must not have to reach into a panel that may
-  /// not be mounted. The serial makes two identical requests in a row two
-  /// events rather than one, so pressing Zoom in twice zooms twice.
+  /// A notifier because the magnification belongs to the Viewer panel — "fit"
+  /// cannot be worked out without the panel's size — and the shell must not
+  /// have to reach into a panel that may not be mounted. The serial makes two
+  /// identical requests in a row two events rather than one, so pressing Zoom
+  /// in twice zooms twice.
   final ValueNotifier<(int, ViewerZoomCommand)?> viewerZoomRequest =
       ValueNotifier(null);
 

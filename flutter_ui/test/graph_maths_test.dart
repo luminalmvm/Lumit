@@ -2,6 +2,8 @@
 // engine's own constants (crates/lumit-core/src/anim.rs — the two
 // implementations are pinned to docs/impl/keyframe-eval.md together).
 
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
@@ -36,6 +38,54 @@ void main() {
     final back = reversedKeys(keys, (s) => rat((s * 1000).round(), 1000));
     for (var t = 1.0; t <= 6; t += 0.25) {
       expect(evaluateKeys(back, 7 - t), closeTo(evaluateKeys(keys, t), 1e-9));
+    }
+  });
+
+  test('keys filled in from the other axes leave the curve where it was', () {
+    final random = math.Random(7);
+    double some(double by) => (random.nextDouble() - 0.5) * by;
+    BridgeSideInterp side({required bool out}) => switch (random.nextInt(6)) {
+          0 => const BridgeSideInterp.linear(),
+          1 when out => const BridgeSideInterp.hold(),
+          2 => BridgeSideInterp.auto(BridgeAutoSide(
+              influence: 0.1 + random.nextDouble() * 0.6,
+              clamped: random.nextBool(),
+              speed: some(80))),
+          3 when out => BridgeSideInterp.dynamic_(defaultDynamicSide(
+              BridgeDynamicKind.bounce, BridgeEaseDirection.out)),
+          _ => BridgeSideInterp.bezier(BridgeBezierSide(
+              speed: some(200), influence: 0.05 + random.nextDouble())),
+        };
+    for (var round = 0; round < 400; round++) {
+      final own = <int>{
+        for (var i = 0; i <= random.nextInt(5); i++) random.nextInt(24)
+      }.toList()
+        ..sort();
+      final keys = [
+        for (final n in own)
+          key(n, 2, some(400),
+              interpIn: side(out: false), interpOut: side(out: true)),
+      ];
+      final times = [
+        for (var n = 0; n < 24; n++)
+          if (own.contains(n) || random.nextInt(3) == 0) rat(n, 2),
+      ];
+      final filled = keysFilledAt(keys, times);
+      final at = [for (final k in filled) rationalSeconds(k.time)];
+      expect(at, [...at.toSet()]..sort());
+      for (final time in times) {
+        final t = rationalSeconds(time);
+        final before = keys.lastWhere((k) => rationalSeconds(k.time) < t,
+            orElse: () => keys.last);
+        final inside = t > rationalSeconds(keys.first.time) &&
+            t < rationalSeconds(keys.last.time);
+        if (inside && before.interpOut is BridgeSideInterp_Dynamic) continue;
+        expect(at, contains(t));
+      }
+      for (var t = -0.5; t <= 12.5; t += 0.13) {
+        expect(evaluateKeys(filled, t), closeTo(evaluateKeys(keys, t), 0.05),
+            reason: 'round $round at $t');
+      }
     }
   });
 

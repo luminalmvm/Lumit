@@ -46,7 +46,6 @@ class LayerPicker extends StatelessWidget {
   /// a Timeline row.
   final bool dense;
 
-  final bool plain;
   final bool Function(BridgeLayerEntry)? clips;
 
   String? _clipLabel() {
@@ -60,6 +59,7 @@ class LayerPicker extends StatelessWidget {
     }
     return null;
   }
+  final bool dim;
 
   const LayerPicker({
     super.key,
@@ -71,8 +71,8 @@ class LayerPicker extends StatelessWidget {
     required this.onChanged,
     this.name,
     this.dense = false,
-    this.plain = false,
     this.clips,
+    this.dim = false,
   });
 
   String _name(BridgeLayerEntry entry) => name?.call(entry) ?? entry.info.name;
@@ -91,7 +91,7 @@ class LayerPicker extends StatelessWidget {
         value: value,
         label: label,
         dense: dense,
-        plain: plain,
+        dim: dim,
         options: () => [
           (null, empty),
           for (final layer in layers)
@@ -108,12 +108,11 @@ class LayerPicker extends StatelessWidget {
     return dropdownButton(
       t: t,
       dense: dense,
-      plain: plain,
       onPressed: () => _open(context),
       face: dropdownFace(
         t,
         label,
-        plain: plain,
+        dim: dim,
         face: number == null
             ? null
             : Flexible(

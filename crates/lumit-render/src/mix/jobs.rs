@@ -166,6 +166,7 @@ pub struct DrivenVolume {
     /// Where the layer's comp starts on the mixed timeline (the branch base),
     /// so `t − base_s` is that comp's own clock for the tap and the context.
     pub base_s: f64,
+    pub jobs: std::sync::OnceLock<Arc<Vec<AudioJob>>>,
 }
 
 impl DrivenVolume {
@@ -183,7 +184,10 @@ impl DrivenVolume {
             current_depth: 0,
             inputs: None,
         });
-        let tap = crate::audio_tap::DocumentAudio::pre_duck(&self.doc, comp, t_comp);
+        let jobs = self.jobs.get_or_init(|| {
+            Arc::clone(crate::audio_tap::DocumentAudio::pre_duck(&self.doc, comp, t_comp).jobs())
+        });
+        let tap = crate::audio_tap::DocumentAudio::pre_duck_with(&self.doc, comp, t_comp, jobs);
         lumit_core::fx::drivers::driven_volume_db(
             &self.graph,
             t - self.offset_s,

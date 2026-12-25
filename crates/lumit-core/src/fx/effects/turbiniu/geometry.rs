@@ -1,5 +1,7 @@
 use std::f32::consts::TAU;
 
+use rayon::prelude::*;
+
 use crate::fx::{
     cpu::{curve_at, curve_table, CURVE_TABLE},
     params::CurvePoints,
@@ -369,15 +371,10 @@ impl Turbiniu {
             }
         }
         let steps = low;
-        let mut mesh = Mesh {
-            vertices: Vec::with_capacity(total(&plans, steps, sides)),
-            soft: self.edge == 1,
-            scratch: Vec::new(),
-        };
-        let mut stations = Vec::with_capacity(steps + 1);
         let size = dimensions.map(|x| x.max(1) as f32);
         let path_px = ((first.length() + second.length()) * 0.5 * raster_scale).max(1.0);
-        for plan in plans {
+        let finest = 0.5 * raster_scale.min(1.0);
+        let draw = |plan: &StrokePlan, mesh: &mut Mesh, stations: &mut Vec<Station>| {
             let line = plan.line;
             let random = |i| random(line, i);
             let across = if count == 1 {
@@ -452,7 +449,7 @@ impl Turbiniu {
                 let dry = (self.dry_brush / 100.0).clamp(0.0, 1.0) * look.dry_ramp.at(u);
                 if dry > 0.0 {
                     let soft = mix(0.15, 0.01, hardness);
-                    let per_grain = path_px / self.dry_brush_scale.max(0.5);
+                    let per_grain = path_px / self.dry_brush_scale.max(finest);
                     let n = grain(
                         &look.dry_field,
                         u * per_grain,
@@ -480,7 +477,7 @@ impl Turbiniu {
                         (((2.0 * between - 1.0).abs() - (1.0 - depth)) / depth).clamp(0.0, 1.0)
                     };
                     let k = rough * edge;
-                    let per_grain = path_px / self.edge_roughness_scale.max(0.5);
+                    let per_grain = path_px / self.edge_roughness_scale.max(finest);
                     let lap = if closed { per_grain } else { 0.0 };
                     let x = u * per_grain;
                     if count > 1 {
@@ -591,7 +588,7 @@ impl Turbiniu {
                         marker(u, place);
                     }
                 }
-                continue;
+                return;
             }
             for (span_idx, &(start, end)) in plan.spans.iter().enumerate() {
                 stations.clear();
@@ -619,7 +616,7 @@ impl Turbiniu {
                         }
                     }
                     mesh.strip(
-                        &stations,
+                        stations,
                         before,
                         after,
                         [
@@ -649,8 +646,25 @@ impl Turbiniu {
                     }
                 }
             }
-        }
-        mesh.vertices
+        };
+        let meshes: Vec<Vec<TurbiniuVertex>> = plans
+            .par_chunks(8)
+            .map(|plans| {
+                let mut mesh = Mesh {
+                    vertices: Vec::with_capacity(total(plans, steps, sides)),
+                    soft: self.edge == 1,
+                    scratch: Vec::new(),
+                };
+                let mut stations = Vec::with_capacity(steps + 1);
+                for plan in plans {
+                    draw(plan, &mut mesh, &mut stations);
+                }
+                mesh.vertices
+            })
+            .collect();
+        let mut vertices = meshes.concat();
+        vertices.truncate(MAX_VERTICES / 3 * 3);
+        vertices
     }
 }
 

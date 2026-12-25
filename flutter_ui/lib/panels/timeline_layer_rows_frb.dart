@@ -520,8 +520,7 @@ class FoldRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => writeShapeEntries(layer, onChanged, flip, artwork: artwork),
         child: Center(
-          child: ToggleGlyph(LumitIcons.visible,
-              on: shown,
+          child: glyph.LumitIcon(glyphFor(LumitIcons.visible, on: shown),
               size: iconSize,
               colour: shown ? t.textPrimary : t.textMuted),
         ),
@@ -959,6 +958,7 @@ class FoldRow extends StatelessWidget {
               return LumitTooltip(
                 message: l10n.laneModeTooltip,
                 child: HoverMark(
+                  snaps: true,
                   builder: (context, lit) => GestureDetector(
                     key: ValueKey<String>('tl-lane-mode-$id'),
                     behavior: HitTestBehavior.opaque,
@@ -997,6 +997,7 @@ class FoldRow extends StatelessWidget {
         :final shown
       ) =>
         HoverMark(
+          snaps: true,
           builder: (_, lit) => GestureDetector(
             key: ValueKey<String>('tl-group-$path'),
             behavior: HitTestBehavior.opaque,
@@ -1933,6 +1934,7 @@ class _FlowRow extends StatelessWidget {
         const SizedBox(width: 4),
         Expanded(
           child: HoverMark(
+            snaps: true,
             builder: (context, lit) => GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onLabelTap,

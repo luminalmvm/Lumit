@@ -285,8 +285,8 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
                     small: true,
                     frameless: true,
                     onPressed: () => _write(inverted: !mask.inverted),
-                    child: ToggleGlyph(LumitIcons.invert,
-                        on: mask.inverted,
+                    child: glyph.LumitIcon(
+                        glyphFor(LumitIcons.invert, on: mask.inverted),
                         size: iconSize,
                         colour: mask.inverted ? t.textPrimary : t.textMuted),
                   ),

@@ -78,32 +78,8 @@ pub(super) fn feed_layer_clocked(
     h.update(b"layer/");
     feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
 
-    let context = Arc::new(ExpressionContext {
-        document: doc.clone(),
-        comp: Some(comp.id),
-        layer: Some(layer.id),
-        comp_time: clocks.comp_time(layer.id, t),
-        current_depth: 0,
-        inputs: None,
-    });
-
-    let tr = &layer.transform;
-    for v in [
-        tr.position_x.value_at_with_context(lt, context.clone()),
-        tr.position_y.value_at_with_context(lt, context.clone()),
-        tr.position_z.value_at_with_context(lt, context.clone()),
-        tr.anchor_x.value_at_with_context(lt, context.clone()),
-        tr.anchor_y.value_at_with_context(lt, context.clone()),
-        tr.scale_x.value_at_with_context(lt, context.clone()),
-        tr.scale_y.value_at_with_context(lt, context.clone()),
-        tr.rotation.value_at_with_context(lt, context.clone()),
-        tr.rotation_x.value_at_with_context(lt, context.clone()),
-        tr.rotation_y.value_at_with_context(lt, context.clone()),
-        tr.opacity.value_at_with_context(lt, context.clone()),
-    ] {
-        feed_f64(h, v);
-    }
-    feed_depth(h, tr, lt, &|p| p.value_at_with_context(lt, context.clone()));
+    let comp_time = clocks.comp_time(layer.id, t);
+    feed_placement(h, doc, comp, layer, lt, comp_time);
     // The parent chain's inherited placement: a parented layer is drawn inside
     // its ancestors' coordinate space, so every ancestor's evaluated transform
     // is content for THIS layer's pixels.
@@ -159,7 +135,7 @@ pub(super) fn feed_layer_clocked(
         h,
         layer.switches.fx,
         &layer.effects,
-        Some((layer, context.comp_time)),
+        Some((layer, comp_time)),
         comp,
         doc,
         t,
@@ -177,7 +153,7 @@ pub(super) fn feed_layer_clocked(
         h,
         layer.switches.fx,
         &layer.styles,
-        Some((layer, context.comp_time)),
+        Some((layer, comp_time)),
         comp,
         doc,
         t,
@@ -455,29 +431,18 @@ pub(super) fn feed_layer_clocked(
         ]);
         let mlt = clocks.local_time(src, t);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
+        if !src.paint.is_empty() {
+            h.update(b"paint");
+            let _ = serde_json::to_writer(&mut *h, &src.paint);
+        }
+        puppet_key::feed_puppet(h, src, mlt);
         if mr.source.applies_masks() {
             matte::feed_masks(h, src, mlt);
         }
         if src.parent.is_some() {
             feed_parents(h, doc, comp, src, t, stamper);
         }
-        let mtr = &src.transform;
-        for v in [
-            mtr.position_x.value_at(mlt),
-            mtr.position_y.value_at(mlt),
-            mtr.position_z.value_at(mlt),
-            mtr.anchor_x.value_at(mlt),
-            mtr.anchor_y.value_at(mlt),
-            mtr.scale_x.value_at(mlt),
-            mtr.scale_y.value_at(mlt),
-            mtr.rotation.value_at(mlt),
-            mtr.rotation_x.value_at(mlt),
-            mtr.rotation_y.value_at(mlt),
-            mtr.opacity.value_at(mlt),
-        ] {
-            feed_f64(h, v);
-        }
-        feed_depth(h, mtr, mlt, &|p| p.value_at(mlt));
+        feed_placement(h, doc, comp, src, mlt, clocks.comp_time(src.id, t));
         h.update(&[u8::from(src.switches.three_d)]);
         // Effects-and-masks matte: the matte gates by the
         // source's *processed* pixels, so the source's own effect stack

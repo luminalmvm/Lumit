@@ -245,7 +245,14 @@ impl CameraSensor {
     }
 
     pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> Sensor {
-        Self::read(p).packed(p.int(Self::DERIVED_TICK, 0), w, h)
+        let [x, y, w, h] =
+            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let mut sensor = Self::read(p).packed(p.int(Self::DERIVED_TICK, 0), w as u32, h as u32);
+        for spot in &mut sensor.dust {
+            spot[0] += x;
+            spot[1] += y;
+        }
+        sensor
     }
 }
 

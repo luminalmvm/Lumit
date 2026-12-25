@@ -10585,13 +10585,13 @@ fn wgsl_mesh_warp_matches_the_cpu_oracle() {
     }
 }
 
-/// The §1.6 oracle for Warp (docs/08 §3.56): all thirteen styles, on the smooth
+/// The §1.6 oracle for Warp (docs/08 §3.56): all fourteen styles, on the smooth
 /// corpus and by absolute difference — the distort batch's rule.
 ///
 /// Two claims beyond parity. **Bend 0 with both distortions 0 is the bit-exact
 /// identity, for every style**, which is what building the sample from the
 /// *difference* is for. And **every style is its own picture**: no two of the
-/// thirteen render the same frame at the same Bend, which is what catches a
+/// fourteen render the same frame at the same Bend, which is what catches a
 /// style that fell through to its neighbour's arm.
 #[test]
 fn wgsl_warp_matches_the_cpu_oracle() {
@@ -10620,7 +10620,7 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     };
     let base = Warp::read(Params::EMPTY);
     let mut renders = Vec::new();
-    for style in 0..13u32 {
+    for style in 0..14u32 {
         let mut a = base;
         a.style = style;
         a.bend = 60.0;
@@ -10662,9 +10662,16 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     off.mix = 0.0;
     let mut mirrored = tapered;
     mirrored.edge = 2;
+    let mut pinched = base;
+    pinched.style = 13;
+    pinched.bend = -100.0;
+    let mut bulged = pinched;
+    bulged.bend = 100.0;
     for (name, a) in [
         ("tapered", tapered),
         ("mirrored-edges", mirrored),
+        ("fisheye-lens-pinch", pinched),
+        ("fisheye-lens-bulge", bulged),
         ("mixed", faded),
         ("mix-zero", off),
     ] {

@@ -3,10 +3,21 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart'
-    show HitTestEntry, HitTestResult, PointerEnterEvent, kSecondaryButton;
+    show
+        GestureBinding,
+        HitTestEntry,
+        HitTestResult,
+        PointerEnterEvent,
+        kPrimaryButton,
+        kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
-    show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox;
+    show
+        BoxHitTestEntry,
+        BoxHitTestResult,
+        RenderMetaData,
+        RenderPointerListener,
+        RenderProxyBox;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:provider/provider.dart';
 
@@ -19,10 +30,59 @@ import 'base.dart';
 import 'motion.dart';
 
 class _PopupHandle {
-  _PopupHandle(this.dismiss);
+  _PopupHandle(this.dismiss, this.body, this.from);
 
   final VoidCallback dismiss;
+  final GlobalKey body;
+  final _PopupSource from;
 }
+
+typedef _PopupSource = ({RenderObject? opener, Offset position});
+
+/// What the press now down has shut, so a second click on an opener only shuts.
+List<(_PopupSource, RenderBox?)> _popupPressShut = const [];
+
+bool _shutByPress(_PopupSource from) => _popupPressShut.any((shut) {
+      final (was, control) = shut;
+      if (was.opener != from.opener) return false;
+      return was.position == from.position ||
+          _isOn(control, from.position);
+    });
+
+bool _isOn(RenderBox? box, Offset at) =>
+    box != null &&
+    box.attached &&
+    box.hasSize &&
+    box.size.contains(box.globalToLocal(at));
+
+void _forgetShutAfter(int pointer) {
+  final shut = _popupPressShut;
+  final router = GestureBinding.instance.pointerRouter;
+  void forget() {
+    if (identical(_popupPressShut, shut)) _popupPressShut = const [];
+  }
+
+  void route(PointerEvent event) {
+    final next = event is PointerDownEvent && event.pointer != pointer;
+    final ended = event.pointer == pointer &&
+        (event is PointerUpEvent || event is PointerCancelEvent);
+    if (!next && !ended) return;
+    router.removeGlobalRoute(route);
+    if (next) return forget();
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) => forget())
+      ..scheduleFrame();
+  }
+
+  router.addGlobalRoute(route);
+}
+
+const Object popupPressStops = 'popup-press-stops';
+
+bool _onPopup(Offset at) => _popupChain.any((handle) {
+      final box = handle.body.currentContext?.findRenderObject();
+      return box is RenderBox && _isOn(box, at);
+    });
 
 /// **The one chain of open popups, outermost first**.
 ///
@@ -170,6 +230,9 @@ Future<T?> showLumitPopup<T>({
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
 }) {
+  final opener = context.findRenderObject();
+  final from = (opener: opener, position: position);
+  if (_shutByPress(from)) return Future<T?>.value();
   final overlay = Overlay.of(context);
   var anchor = overlayLocal(context, position);
   // Right to left, the anchor is the popup's top right corner, and one hung
@@ -210,7 +273,6 @@ Future<T?> showLumitPopup<T>({
   // opened at the pointer, never on top of either. A flyout is only pulled
   // up as far as fits, so it stays beside its row.
   double? above;
-  final opener = context.findRenderObject();
   if (rtl && opener is RenderBox && opener.attached && opener.hasSize) {
     final at = opener.localToGlobal(Offset.zero);
     if ((position.dx - at.dx).abs() <= 1) {
@@ -236,7 +298,7 @@ Future<T?> showLumitPopup<T>({
   _popupReplaced = false;
   depth = _popupChain.length;
   final takesOver = _popupJustLeft.contains(depth);
-  handle = _PopupHandle(() => close(null));
+  handle = _PopupHandle(() => close(null), ghost, from);
   _popupChain.add(handle);
   lumitPopupUp.value = true;
   if (_popupChain.length == 1) {
@@ -253,10 +315,11 @@ Future<T?> showLumitPopup<T>({
       builder: (context, constraints) => Stack(
         children: [
           Positioned.fill(
-            // Translucent still takes the click — it is above whatever it
-            // covers, so it wins the gesture arena — but lets hover through to
-            // the menu bar and to the menu this one flew out of.
+            // Translucent lets hover through to the menu bar and to the menu
+            // this one flew out of. The tap is only for a press the barrier
+            // keeps: any other shuts the popup on the way down.
             child: _Barrier(
+              keepOpenOn: keepOpenOn,
               child: GestureDetector(
                 behavior: hoverThrough
                     ? HitTestBehavior.translucent
@@ -305,21 +368,31 @@ Future<T?> showLumitPopup<T>({
   return completer.future;
 }
 
-/// The click-away barrier, which hands a right-click on to what is under it.
+/// The click-away barrier, which hands the press on to what is under it.
 ///
-/// A right-click beside an open menu closes the menu and opens the menu of
-/// whatever was clicked, rather than needing a second right-click. The
-/// barrier is above everything, so the press is hit tested again without it
-/// and given to what it covered. The press's moves and release then reach
-/// those widgets through the pointer router, as any press's do.
+/// A press beside an open menu does what it would have done with no menu up:
+/// it presses a button, starts a drag or opens another menu. The barrier is
+/// above everything, so the press is hit tested again without it and given to
+/// what it covered, on the way down so that a drag can still be won.
 class _Barrier extends SingleChildRenderObjectWidget {
-  const _Barrier({required super.child});
+  const _Barrier({this.keepOpenOn, required super.child});
+
+  final Rect? keepOpenOn;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderBarrier();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBarrier(keepOpenOn);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBarrier renderObject) =>
+      renderObject.keepOpenOn = keepOpenOn;
 }
 
 class _RenderBarrier extends RenderProxyBox {
+  _RenderBarrier(this.keepOpenOn);
+
+  Rect? keepOpenOn;
+
   /// Shared by every barrier: a closed popup's barrier stays in the tree
   /// until the next frame, so with two up each would hand the press to the
   /// other for ever.
@@ -329,23 +402,71 @@ class _RenderBarrier extends RenderProxyBox {
   /// lets presses through too, and those need nothing handing on.
   bool _covers = false;
 
+  bool _keeps = false;
+
+  final Map<int, List<HitTestEntry>> _handed = {};
+
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (_passing || !size.contains(position)) return false;
-    _covers = hitTestChildren(result, position: position);
+    final at = localToGlobal(position);
+    _keeps = (keepOpenOn?.contains(at) ?? false) || _onPopup(at);
+    _covers = hitTestChildren(_keeps ? result : BoxHitTestResult(),
+        position: position);
     result.add(BoxHitTestEntry(this, position));
     return _covers;
   }
 
   @override
   void handleEvent(PointerEvent event, covariant HitTestEntry entry) {
-    if (event is! PointerDownEvent ||
-        event.buttons & kSecondaryButton == 0 ||
-        !attached) {
+    if (event is PointerDownEvent) {
+      if (attached) _press(event);
       return;
+    }
+    if (_handed[event.pointer] case final targets?) _deliver(targets, event);
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _handed.remove(event.pointer);
+    }
+  }
+
+  void _press(PointerDownEvent event) {
+    final under = _hitsUnder(event);
+    if (event.buttons & kSecondaryButton == 0) {
+      if (_keeps || event.buttons & kPrimaryButton == 0) return;
+      final pressed = under.path
+          .map((hit) => hit.target)
+          .whereType<RenderPointerListener>()
+          .firstOrNull;
+      _popupPressShut = [
+        ..._popupPressShut,
+        for (final _PopupHandle(:from) in _popupChain)
+          (from, _isOn(pressed, from.position) ? pressed : null),
+      ];
+      _forgetShutAfter(event.pointer);
     }
     closeLumitPopups();
     if (!_covers) return;
+    if (under.path.any((hit) => switch (hit.target) {
+          RenderMetaData(:final metaData) => metaData == popupPressStops,
+          _ => false,
+        })) {
+      return;
+    }
+    // What the press reaches anyway (the overlay, the window, the binding)
+    // is left out, so nothing hears it twice.
+    final reached = <Object>{WidgetsBinding.instance};
+    for (RenderObject? r = this; r != null; r = r.parent) {
+      reached.add(r);
+    }
+    final targets = [
+      for (final hit in under.path)
+        if (!reached.contains(hit.target)) hit,
+    ];
+    _handed[event.pointer] = targets;
+    _deliver(targets, event);
+  }
+
+  static HitTestResult _hitsUnder(PointerDownEvent event) {
     final under = HitTestResult();
     _passing = true;
     try {
@@ -354,14 +475,11 @@ class _RenderBarrier extends RenderProxyBox {
     } finally {
       _passing = false;
     }
-    // What the press reaches anyway (the overlay, the window, the binding)
-    // is left out, so nothing hears it twice.
-    final reached = <Object>{WidgetsBinding.instance};
-    for (RenderObject? r = this; r != null; r = r.parent) {
-      reached.add(r);
-    }
-    for (final hit in under.path) {
-      if (reached.contains(hit.target)) continue;
+    return under;
+  }
+
+  static void _deliver(List<HitTestEntry> targets, PointerEvent event) {
+    for (final hit in targets) {
       hit.target.handleEvent(event.transformed(hit.transform), hit);
     }
   }

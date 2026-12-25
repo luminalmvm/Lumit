@@ -86,7 +86,6 @@ void main() {
       quantiseSound: false,
       projectThumbnails: true,
       timelineMinimap: true,
-      layerPickersAlways: true,
       compact: true,
       viewerBars: ViewerBars.bottom,
       toolBarPosition: ToolBarPosition.left,
@@ -156,7 +155,6 @@ void main() {
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
     expect(back.timelineMinimap, isTrue);
-    expect(back.layerPickersAlways, isTrue);
     expect(back.compact, isTrue);
     expect(back.viewerBars, ViewerBars.bottom);
     expect(back.toolBarPosition, ToolBarPosition.left);
@@ -195,7 +193,7 @@ void main() {
     expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 75);
+    expect(all.toJson().keys.length, 74);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -309,8 +307,6 @@ void main() {
     expect(studio.interface.timelineMinimap, isFalse);
     expect(Workspace().interface.viewerBars, ViewerBars.split);
     expect(Workspace().interface.timelineMinimap, isFalse);
-    expect(studio.interface.layerPickersAlways, isFalse);
-    expect(Workspace().interface.layerPickersAlways, isFalse);
     expect(Workspace().interface.labelCase, LabelCase.sentence);
   });
 

@@ -8,7 +8,8 @@
 // outside every open popup replaces the chain, opening one from *inside* a
 // popup extends it, and one click away — or one Escape — takes the lot.
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -153,5 +154,94 @@ void main() {
     await tester.pump();
     expect(lumitPopupOpen, isFalse);
     expect(downs, 1, reason: 'handed on once, to what was clicked');
+  });
+
+  testWidgets('a press away shuts the popup and drags what is under it',
+      (tester) async {
+    var dragged = Offset.zero;
+    var taps = 0;
+    late BuildContext under;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (_) => GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (d) => dragged += d.delta,
+              onTap: () => taps++,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: Builder(builder: (context) {
+                  under = context;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        open(context, 'list', at: const Offset(0, 20)),
+                    child: const SizedBox(width: 40, height: 20),
+                  );
+                }),
+              ),
+            ),
+          ),
+          OverlayEntry(
+            builder: (_) => Align(
+              alignment: Alignment.topRight,
+              child: Builder(
+                builder: (context) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) =>
+                      open(context, 'swatch', at: d.globalPosition),
+                  child: const SizedBox(width: 40, height: 20),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ));
+
+    open(under, 'list', at: const Offset(0, 20));
+    await tester.pump();
+    final press = await tester.startGesture(const Offset(400, 500),
+        kind: PointerDeviceKind.mouse);
+    expect(lumitPopupOpen, isFalse);
+    await press.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await press.moveBy(const Offset(30, 10));
+    await tester.pump();
+    await press.up();
+    expect(dragged, isNot(Offset.zero));
+    expect(taps, 0);
+
+    open(under, 'list', at: const Offset(0, 20));
+    await tester.pump();
+    await tester.tapAt(const Offset(400, 500));
+    expect(taps, 1);
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(lumitPopupOpen, isTrue);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(lumitPopupOpen, isFalse,
+        reason: 'a second click on what opened it shuts it');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(lumitPopupOpen, isTrue);
+
+    await tester.tapAt(const Offset(780, 12));
+    await tester.pump();
+    expect(find.text('swatch'), findsOneWidget);
+    await tester.tapAt(const Offset(770, 8));
+    await tester.pump();
+    expect(lumitPopupOpen, isFalse,
+        reason: 'nor does it reopen where the pointer has moved to');
+    await tester.tapAt(const Offset(770, 8));
+    await tester.pump();
+    expect(find.text('swatch'), findsOneWidget);
   });
 }

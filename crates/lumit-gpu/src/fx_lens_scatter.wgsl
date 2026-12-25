@@ -68,7 +68,12 @@ struct Lift {
     lifted: vec4<f32>,
 };
 
-fn lift(c: vec4<f32>) -> Lift {
+fn held(v: vec4<f32>) -> vec4<f32> {
+    return clamp(v, vec4<f32>(-65504.0), vec4<f32>(65504.0));
+}
+
+fn lift(read: vec4<f32>) -> Lift {
+    let c = held(read);
     let stops = p.light.x;
     let threshold = p.light.y;
     let knee = p.light.z;
@@ -140,7 +145,7 @@ fn ls_bright(@builtin(global_invocation_id) gid: vec3<u32>) {
         total = total + wt;
         acc = acc + wt * c;
     }
-    textureStore(lvl, vec2<i32>(gid.xy), acc / total);
+    textureStore(lvl, vec2<i32>(gid.xy), held(acc / total));
 }
 
 fn across(x: i32, y: i32, side: i32) -> vec4<f32> {
@@ -232,7 +237,7 @@ fn ls_up(@builtin(global_invocation_id) gid: vec3<u32>) {
     if ((p.flags.w & NO_COARSE) == 0u) {
         res = bilinear(src, p.slots.zw, p.dims.x, p.dims.y, q.x, q.y, q.z) + res;
     }
-    textureStore(lvl, vec2<i32>(gid.xy), res);
+    textureStore(lvl, vec2<i32>(gid.xy), held(res));
 }
 
 @compute @workgroup_size(8, 8)
@@ -376,14 +381,14 @@ fn ls_streak(@builtin(global_invocation_id) gid: vec3<u32>) {
             acc = textureLoad(aux, xy, 0);
         }
         let s = streak_gather(0, lw, lh, first, pos, dir, perp) + streak_gather(1, lw, lh, first, pos, -dir, perp);
-        textureStore(lvl, xy, acc + p.wg2.z * s);
+        textureStore(lvl, xy, held(acc + p.wg2.z * s));
         return;
     }
     var along = dir;
     if (side == 1) {
         along = -dir;
     }
-    textureStore(lvl, xy, streak_gather(side, lw, lh, first, pos, along, perp));
+    textureStore(lvl, xy, held(streak_gather(side, lw, lh, first, pos, along, perp)));
 }
 
 @compute @workgroup_size(8, 8)

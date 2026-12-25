@@ -173,6 +173,9 @@ impl Realiser<'_> {
         }
         let models = crate::model_layer::joined(&self.ctx, &mut linear_textures, model_depths);
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
+        let gas = haze
+            .filter(|_| scene_depth.is_none())
+            .and_then(|h| self.cloud_gas(h, camera, (width, height), region, environment));
         // Per-layer motion blur (docs/06 §4): a blurring layer's
         // fx-processed texture is drawn at each sub-frame placement and
         // averaged into one comp-sized smear by the shared helper both preview
@@ -211,6 +214,7 @@ impl Realiser<'_> {
                         cam_mat,
                         self.render_scale,
                         self.samples,
+                        gas.as_ref().filter(|_| l.three_d),
                     )
                 })
             })
@@ -494,8 +498,6 @@ impl Realiser<'_> {
             None => comp_layers.len(),
         };
         let display = layers.iter().any(|l| l.display_blend);
-        let gas = haze
-            .and_then(|h| self.cloud_gas(&h.clouds, camera, (width, height), region, environment));
         let below = match &gas {
             Some(gas) => self.compositor.composite_gassed(
                 &self.ctx,
@@ -511,7 +513,7 @@ impl Realiser<'_> {
                 &cuts[..split],
                 &models,
                 display,
-                gas,
+                (gas, gas_under(&comp_layers[..split], layers, &order)),
             ),
             None => self.compositor.composite_joined(
                 &self.ctx,

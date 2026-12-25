@@ -33,6 +33,19 @@ pub enum AutomationMode {
     Trim,
 }
 
+impl crate::model::Composition {
+    #[must_use]
+    pub fn master_level(&self) -> crate::anim::Property {
+        self.master_keys.clone().map_or_else(
+            || crate::anim::Property::fixed(self.master_volume_db),
+            |animation| crate::anim::Property {
+                animation,
+                extra: serde_json::Map::new(),
+            },
+        )
+    }
+}
+
 impl AutomationMode {
     #[must_use]
     pub fn is_read(&self) -> bool {

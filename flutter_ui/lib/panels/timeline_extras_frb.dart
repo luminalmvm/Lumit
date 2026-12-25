@@ -1171,18 +1171,6 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
-Widget restingPicker(BuildContext context,
-    {required bool resting,
-    required bool unset,
-    required Widget Function(bool plain) picker}) {
-  final quiet = resting &&
-      !Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .layerPickersAlways;
-  return Opacity(opacity: quiet && unset ? 0 : 1, child: picker(quiet));
-}
-
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1208,23 +1196,16 @@ class ParentPickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     this.width = parentCellWidth,
-    this.resting = false,
   });
-
-  final bool resting;
 
   @override
   Widget build(BuildContext context) {
-    return restingPicker(
-      context,
-      resting: resting,
-      unset: info.parent == null,
-      picker: (plain) => SizedBox(
+    return SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
-        plain: plain,
+        dim: info.parent == null,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1245,7 +1226,6 @@ class ParentPickerFrb extends StatelessWidget {
           }
           onChanged();
         },
-      ),
       ),
     );
   }
@@ -1277,10 +1257,7 @@ class MattePickerFrb extends StatelessWidget {
     required this.onChanged,
     required this.toggleRoom,
     this.width = matteFaceWidth,
-    this.resting = false,
   });
-
-  final bool resting;
 
   void _set(BridgeMatte? matte) {
     try {
@@ -1299,11 +1276,7 @@ class MattePickerFrb extends StatelessWidget {
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
-    return restingPicker(
-      context,
-      resting: resting,
-      unset: matte == null,
-      picker: (plain) => SizedBox(
+    return SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1313,7 +1286,7 @@ class MattePickerFrb extends StatelessWidget {
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
-              plain: plain,
+              dim: matte == null,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,
@@ -1360,7 +1333,6 @@ class MattePickerFrb extends StatelessWidget {
           ],
         ],
       ),
-      ),
     );
   }
 
@@ -1379,6 +1351,7 @@ class MattePickerFrb extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => SizedBox(
             width: 14,
             height: 22,

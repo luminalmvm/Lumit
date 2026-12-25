@@ -479,6 +479,12 @@ extension _GraphMenus on GraphEditorFrbState {
                 ? null
                 : () => asOneUndoStep(_project, () {
                       for (final channel in keyed) {
+                        if (channel.stored is BridgeScalar_Static &&
+                            keyed.any((c) =>
+                                c.path == channel.path &&
+                                c.stored is! BridgeScalar_Static)) {
+                          continue;
+                        }
                         _plantAtFrame(
                             channel, ui.playheadFrame.value.toDouble());
                       }

@@ -886,7 +886,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'edit.undo':
         state.undo();
       case 'playback.toggle':
-        ui.requestTogglePlay();
+        ui.togglePlay();
       case 'playback.frame.prev':
         ui.stepFrame(-1);
       case 'playback.frame.next':
@@ -1643,6 +1643,7 @@ bool _pressedOnce(String action) =>
     action.startsWith('keyframe.toggle') ||
     action.startsWith('panel.toggle.') ||
     const {
+      'playback.toggle',
       'keyframe.hold.toggle',
       'keyframe.interpolation',
       'keyframe.speed',

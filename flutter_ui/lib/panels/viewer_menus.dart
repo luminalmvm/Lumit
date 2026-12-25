@@ -37,6 +37,7 @@ import 'timeline_outline_row_frb.dart' show layerRowRename;
 import 'viewer_bar.dart' show durationFramesOf;
 import 'viewer_panel_frb.dart'
     show showViewerBackgroundPicker, viewerHasSnapshot;
+import 'viewer_motion_grips.dart' show MotionGripHooks;
 import 'viewer_rulers.dart' show viewerGuideComp, viewerRulerBand;
 import 'viewer_strips.dart' show playbackSlows, viewerZoomSteps;
 
@@ -66,6 +67,7 @@ class ViewerMenuHost {
   void Function(TapUpDetails)? openPicture;
 
   bool Function(PathEnd end)? carryPath;
+  MotionGripHooks? motionGrip;
 }
 
 typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
@@ -314,7 +316,7 @@ List<Widget> viewerTransportRows(
 
   return [
     viewerRow(playing ? l10n.tipTransportPause : l10n.tipTransportPlay,
-        () => playing ? ui.stopPlayback() : ui.play(), close,
+        ui.togglePlay, close,
         id: 'viewer-menu-play', action: 'playback.toggle'),
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,

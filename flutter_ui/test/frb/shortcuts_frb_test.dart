@@ -45,14 +45,37 @@ void main() {
       return p;
     }
 
-    testWidgets('space asks the transport to toggle', (tester) async {
+    testWidgets('space toggles the transport', (tester) async {
       final p = await mount(tester);
       var asked = 0;
-      p.uiState.togglePlayRequest.addListener(() => asked++);
+      p.uiState.playing.addListener(() => asked++);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
       expect(asked, 1, reason: 'space reached the transport');
+    });
+
+    testWidgets('space plays with the Timeline maximised and with two Viewers',
+        (tester) async {
+      final p = await mount(tester);
+      p.uiState.maximisedPane.value = panesIn(p.uiState.split)
+          .firstWhere((pane) => pane.panel == Panel.timeline);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(p.uiState.playing.value, isTrue, reason: 'no Viewer on screen');
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(p.uiState.playing.value, isFalse);
+
+      p.uiState.maximisedPane.value = null;
+      p.uiState.addViewerPanel();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(p.uiState.playing.value, isTrue, reason: 'two Viewers, one press');
+      p.uiState.stopPlayback();
+      await tester.pumpAndSettle();
     });
 
     /// With the console up, the keyboard is the console's: a
@@ -63,7 +86,7 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       var play = 0;
-      p.uiState.togglePlayRequest.addListener(() => play++);
+      p.uiState.playing.addListener(() => play++);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
@@ -90,7 +113,7 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       var asked = 0;
-      p.uiState.togglePlayRequest.addListener(() => asked++);
+      p.uiState.playing.addListener(() => asked++);
 
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
@@ -313,7 +336,7 @@ void main() {
     testWidgets('a focused text field keeps its keys', (tester) async {
       final p = await mount(tester);
       var asked = 0;
-      p.uiState.togglePlayRequest.addListener(() => asked++);
+      p.uiState.playing.addListener(() => asked++);
 
       final search = find.byKey(const ValueKey('tl-search'));
       expect(search, findsOneWidget, reason: 'the Timeline is in the shell');

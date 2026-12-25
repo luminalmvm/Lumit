@@ -103,7 +103,7 @@ pub struct DocumentAudio<'a> {
     pre_duck: bool,
     /// The comp's audio jobs — what the mixer sums — built at most once per
     /// frame, and only when something actually asks for the mix.
-    jobs: std::sync::OnceLock<Vec<AudioJob>>,
+    jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -134,7 +134,20 @@ impl<'a> DocumentAudio<'a> {
         }
     }
 
-    fn jobs(&self) -> &[AudioJob] {
+    #[must_use]
+    pub fn pre_duck_with(
+        doc: &'a Arc<Document>,
+        comp: &'a Composition,
+        t_comp: f64,
+        jobs: &Arc<Vec<crate::mix::jobs::AudioJob>>,
+    ) -> Self {
+        Self {
+            jobs: std::sync::OnceLock::from(Arc::clone(jobs)),
+            ..Self::pre_duck(doc, comp, t_comp)
+        }
+    }
+
+    pub(crate) fn jobs(&self) -> &Arc<Vec<crate::mix::jobs::AudioJob>> {
         self.jobs.get_or_init(|| {
             let mut jobs =
                 crate::headless::AudioJobsBuilder::folded().audio_jobs(self.doc, self.comp);
@@ -143,7 +156,7 @@ impl<'a> DocumentAudio<'a> {
                     job.driven = None;
                 }
             }
-            jobs
+            Arc::new(jobs)
         })
     }
 
@@ -252,11 +265,33 @@ impl DocumentAudio<'_> {
         if !master {
             return Some(lumit_audio::mix::sum_stereo(&placed, window));
         }
-        Some(lumit_audio::mix::mix_stereo_at(
-            &placed,
-            window,
-            lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
-        ))
+        if self.comp.master_keys.is_none() {
+            return Some(lumit_audio::mix::mix_stereo_at(
+                &placed,
+                window,
+                lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
+            ));
+        }
+        const STRIDE: usize = TAP_RATE as usize / 100;
+        let level = self.comp.master_level();
+        let gain = |frame: usize| {
+            let t = (first + frame as i64) as f64 / f64::from(TAP_RATE);
+            lumit_audio::mix::db_to_gain(level.value_at(t))
+        };
+        let mut mixed = lumit_audio::mix::sum_stereo(&placed, window);
+        for (step, run) in mixed.chunks_mut(STRIDE * 2).enumerate() {
+            let (a, b) = (gain(step * STRIDE), gain((step + 1) * STRIDE));
+            for (i, frame) in run.chunks_mut(2).enumerate() {
+                let g = a + (b - a) * i as f32 / STRIDE as f32;
+                for s in frame {
+                    *s = (*s * g).clamp(
+                        -lumit_audio::mix::MASTER_CEILING,
+                        lumit_audio::mix::MASTER_CEILING,
+                    );
+                }
+            }
+        }
+        Some(mixed)
     }
 }
 
@@ -383,6 +418,9 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
 fn fingerprint(comp: &Composition, jobs: &[AudioJob]) -> u64 {
     let mut h = blake3::Hasher::new();
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
+    if let Some(keys) = &comp.master_keys {
+        h.update(format!("{keys:?}").as_bytes());
+    }
     let mut sources = DefaultHasher::new();
     comp.duration.0.hash(&mut sources);
     for job in jobs {

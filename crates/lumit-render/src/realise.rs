@@ -18,7 +18,7 @@ use crate::draw::{
     AccumulationBelow, CompLayerDraw, DrawSource, GraphDraw, GraphStep, LayerInputDraw,
 };
 use grow::{grow_offset, grow_size};
-use order::{draw_order, runs_of};
+use order::{draw_order, gas_under, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
 pub(crate) mod auxiliary_cache;

@@ -88,6 +88,7 @@ impl Realiser<'_> {
             .skip(start)
             .filter(|(i, l)| {
                 l.matte.is_none()
+                    && l.blend == Blend::Normal
                     && l.mask_cov.is_none()
                     && l.mb.is_empty()
                     && models.iter().any(|m| &m.colour == all[*i].texture)

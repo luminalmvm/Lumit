@@ -109,7 +109,7 @@ fn camera_sensor(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let outv = mul3(p.from_ap1, c);
     let mixing = select(p.mix_amt, 1.0, p.debayer > 0.0);
-    textureStore(dst, xy, vec4<f32>(o.rgb + (outv * a - o.rgb) * mixing, o.a));
+    textureStore(dst, xy, vec4<f32>(o.rgb + (outv * o.a - o.rgb) * mixing, o.a));
 }
 
 fn mirror_at(i: i32, n: i32) -> i32 {
@@ -175,7 +175,7 @@ fn debayer(
                 + tap(w0, base, 0, 2);
             let o = textureLoad(src, xy, 0);
             let c = textureLoad(sensed, xy, 0);
-            let outv = c.rgb + (sum - c.rgb) * p.debayer;
+            let outv = (c.rgb + (sum - c.rgb) * p.debayer) * step(1e-6, o.a);
             textureStore(dst, xy, vec4<f32>(o.rgb + (outv - o.rgb) * p.mix_amt, o.a));
         }
     }

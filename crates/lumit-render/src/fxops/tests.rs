@@ -673,3 +673,63 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
         "the source and two textures for three ops, the third writing into the first"
     );
 }
+
+#[test]
+fn bars_after_a_tile_stay_on_the_layers_own_frame() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let fresh = |name| {
+        lumit_core::fx::builtins::instantiate_for_raster(name, f64::from(W), f64::from(H))
+            .expect("a built-in")
+    };
+    let mut tile = fresh("tile");
+    for p in &mut tile.params {
+        if p.id == "output_height" {
+            p.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(
+                f64::from(H * 3),
+            ));
+        }
+    }
+    let draw = |insts: &[lumit_core::model::EffectInstance], h: u32| {
+        let ops = lumit_core::fx::resolved::resolve_stack(
+            insts,
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        let out = run_ops(
+            fx,
+            &ctx,
+            source(&ctx),
+            W,
+            H,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Side::NONE,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!((out.width(), out.height()), (W, h));
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, h).expect("readback")
+    };
+    let bars = draw(&[fresh("cinematic_bars")], H);
+    let tiled = draw(&[tile.clone()], H * 3);
+    let both = draw(&[tile, fresh("cinematic_bars")], H * 3);
+    let row = (W * H * 4) as usize;
+    assert_eq!(both[..row], tiled[..row], "above the frame");
+    assert_eq!(both[row..row * 2], bars[..], "the frame");
+    assert_eq!(both[row * 2..], tiled[row * 2..], "below the frame");
+}

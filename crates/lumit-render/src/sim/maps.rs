@@ -393,7 +393,7 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
     out
 }
 
-pub(super) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
+pub(crate) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
     src.inputs(lt)
         .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
         .max(0.001)

@@ -925,6 +925,8 @@ class ViewerCameraLayer extends StatefulWidget {
   /// pointer, the scene or the selection.
   final List<LayerBox> Function() boxes;
 
+  final bool Function(Offset at)? gripAt;
+
   final Color mark;
   final Color outline;
   final Color accent;
@@ -943,6 +945,7 @@ class ViewerCameraLayer extends StatefulWidget {
     required this.fitted,
     required this.compSize,
     required this.boxes,
+    this.gripAt,
     required this.mark,
     required this.outline,
     required this.accent,
@@ -1422,6 +1425,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             ? Listener(
                 behavior: HitTestBehavior.opaque,
                 onPointerDown: (e) {
+                  if (e.buttons == kPrimaryButton &&
+                      (widget.gripAt?.call(e.localPosition) ?? false)) {
+                    return;
+                  }
                   _move = cameraMoveForButtons(e.buttons);
                   _hold();
                   _begin(e.localPosition);
@@ -1437,7 +1444,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                 onTapUp: (_) {
                   if (_target == null) _sayNoCamera();
                 },
-                onPanDown: (_) => _hold(),
+                onPanDown: (d) {
+                  if (widget.gripAt?.call(d.localPosition) ?? false) return;
+                  _hold();
+                },
                 onPanStart: (d) => _begin(d.localPosition),
                 onPanUpdate: (d) => _drag(d.localPosition, d.delta),
                 onPanEnd: (_) => _end(),

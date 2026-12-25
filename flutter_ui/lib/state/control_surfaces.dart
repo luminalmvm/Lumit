@@ -206,7 +206,7 @@ class ControlSurfaces {
   void _act(String id) {
     switch (id) {
       case 'play_stop':
-        _ui.requestTogglePlay();
+        _ui.togglePlay();
       case 'frame_back':
         _ui.stepFrame(-1);
       case 'frame_forward':

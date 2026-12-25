@@ -408,6 +408,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         LumitTooltip(
           message: folded ? l10n.tipUnfoldGroup : l10n.tipFoldGroup,
           child: HoverMark(
+            snaps: true,
             builder: (context, lit) => GestureDetector(
               key: ValueKey<String>('tl-group-twirl-${widget.header.id}'),
               behavior: HitTestBehavior.opaque,
@@ -493,6 +494,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
   /// inside it do not read as the same mark twice.
   Widget _tick(LumitTheme t) {
     return HoverMark(
+      snaps: true,
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('tl-group-label-${widget.header.id}'),
         behavior: HitTestBehavior.opaque,
@@ -562,6 +564,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
       return LumitTooltip(
         message: tip!,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => GestureDetector(
             key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
             behavior: HitTestBehavior.opaque,
@@ -579,17 +582,15 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                     left: wholePixelInset(switchCellWidth, iconSize),
                     top: wholePixelInset(t.density.laneRow, iconSize),
                   ),
-                  // A layer row's own rule: off rests dim and comes up under
-                  // the pointer, and the eye and the speaker never go dim.
-                  child: ToggleGlyph(
-                    icon!,
-                    on: on,
+                  // A layer row's own rule: off is dim, and the eye and the
+                  // speaker never go dim.
+                  child: glyph.LumitIcon(
+                    glyphFor(icon!, on: on),
                     size: iconSize,
                     colour: on
                         ? t.textPrimary
                         : Color.lerp(
-                            _hover ||
-                                    which == SwitchCell.visible ||
+                            which == SwitchCell.visible ||
                                     which == SwitchCell.audible
                                 ? t.textMuted
                                 : t.textDisabled,

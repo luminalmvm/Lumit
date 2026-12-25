@@ -25,7 +25,7 @@ import 'text_field.dart';
 /// caret is the same one either way, so an icon dropdown still reads as a
 /// dropdown.
 Widget dropdownFace(LumitTheme t, String label,
-        {Widget? face, bool plain = false}) =>
+        {Widget? face, bool plain = false, bool dim = false}) =>
     LayoutBuilder(builder: (context, c) {
       // In a cell too tight for even the caret and its gap (a fold-out value
       // column at its minimum), the caret is the first thing to go — a
@@ -41,7 +41,9 @@ Widget dropdownFace(LumitTheme t, String label,
           face ??
               Flexible(
                 fit: fill ? FlexFit.tight : FlexFit.loose,
-                child: Text(label, overflow: TextOverflow.ellipsis),
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: dim ? TextStyle(color: t.textMuted) : null),
               ),
           if (caretFits) ...[
             // 6, the gap every `.dd` the mockups compute leaves between its
@@ -85,18 +87,16 @@ Widget dropdownButton({
   required bool dense,
   required FutureOr<void> Function()? onPressed,
   required Widget face,
-  bool plain = false,
 }) =>
     _DropdownButton(
-        dense: dense, plain: plain, onPressed: onPressed, face: face);
+        dense: dense, onPressed: onPressed, face: face);
 
 class _DropdownButton extends StatefulWidget {
-  final bool dense, plain;
+  final bool dense;
   final FutureOr<void> Function()? onPressed;
   final Widget face;
   const _DropdownButton({
     required this.dense,
-    required this.plain,
     required this.onPressed,
     required this.face,
   });
@@ -127,7 +127,7 @@ class _DropdownButtonState extends State<_DropdownButton> {
             horizontal: 6, vertical: widget.dense ? 0 : 1),
         onPressed: widget.onPressed == null ? null : _press,
         dropdown: true,
-        frameless: widget.plain,
+        snaps: widget.dense,
         open: _open,
         child: widget.dense
             ? DefaultTextStyle.merge(
@@ -166,7 +166,7 @@ class BareDropdown<T> extends StatelessWidget {
   /// a Timeline row rather than in a dialog or a bar (§12A.6).
   final bool dense;
 
-  final bool plain;
+  final bool dim;
 
   /// Why an option cannot be chosen, or null where it can — the
   /// disabled-not-hidden rule inside a list. The row stays in the menu, drawn
@@ -201,7 +201,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.group,
     this.face,
     this.dense = false,
-    this.plain = false,
+    this.dim = false,
     this.disabledReason,
     this.note,
     this.aside,
@@ -216,9 +216,8 @@ class BareDropdown<T> extends StatelessWidget {
     return dropdownButton(
       t: t,
       dense: dense,
-      plain: plain,
       onPressed: onChanged == null ? null : () => _open(context),
-      face: dropdownFace(t, label(value), face: face, plain: plain),
+      face: dropdownFace(t, label(value), face: face, dim: dim),
     );
   }
 
@@ -558,8 +557,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
   /// The in-row face: 16 tall with a 10px label, for a picker that sits inside
   /// a Timeline row rather than in a dialog or a bar (§12A.6).
   final bool dense;
-
-  final bool plain;
+  final bool dim;
 
   const BareLazyDropdown({
     super.key,
@@ -568,7 +566,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.dense = false,
-    this.plain = false,
+    this.dim = false,
   });
 
   static const Object _byLabel = Object();
@@ -579,7 +577,6 @@ class BareLazyDropdown<T> extends StatelessWidget {
     return dropdownButton(
       t: t,
       dense: dense,
-      plain: plain,
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;
         final origin = box.localToGlobal(Offset.zero);
@@ -610,7 +607,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
         );
         if (picked != null) onChanged(picked.$1);
       },
-      face: dropdownFace(t, label, plain: plain),
+      face: dropdownFace(t, label,dim:dim),
     );
   }
 }

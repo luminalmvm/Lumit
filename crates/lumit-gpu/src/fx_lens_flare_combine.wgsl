@@ -135,7 +135,7 @@ fn starburst_field(px: f32, py: f32, aspect: f32) -> vec2<f32> {
     let y_mm = 2.0 * dy * aspect * half_w;
     let half_diag = 0.5 * sqrt(36.0 * 36.0 + 24.0 * 24.0);
     let frac = clamp(sqrt(x_mm * x_mm + y_mm * y_mm) / half_diag, 0.0, 1.0);
-    return vec2<f32>(frac, atan2(dy, dx));
+    return vec2<f32>(frac, atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)));
 }
 
 // Bilinear tap of one slice of the starburst atlas at unit (u, v) -- the
@@ -404,9 +404,10 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let fa = starburst_field(sp_x, sp_y, cp.h / cp.w);
                     let ca = cos(fa.y);
                     let sa = sin(fa.y);
-                    let rot_x = rel_x * ca + rel_y * sa;
-                    let rot_y = -rel_x * sa + rel_y * ca;
-                    let u = rot_x / (cp.sb_half * cp.squeeze) * 0.5 + 0.5;
+                    let taken_x = rel_x / cp.squeeze;
+                    let rot_x = taken_x * ca + rel_y * sa;
+                    let rot_y = -taken_x * sa + rel_y * ca;
+                    let u = rot_x / cp.sb_half * 0.5 + 0.5;
                     let v = rot_y / cp.sb_half * 0.5 + 0.5;
                     if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) {
                         continue;

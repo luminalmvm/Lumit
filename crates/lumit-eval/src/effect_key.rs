@@ -687,23 +687,8 @@ pub(super) fn feed_effect_stack(
                             if !src.paint.is_empty() {
                                 let _ = serde_json::to_writer(&mut *h, &src.paint);
                             }
-                            let dtr = &src.transform;
-                            for v in [
-                                dtr.position_x.value_at(slt),
-                                dtr.position_y.value_at(slt),
-                                dtr.position_z.value_at(slt),
-                                dtr.anchor_x.value_at(slt),
-                                dtr.anchor_y.value_at(slt),
-                                dtr.scale_x.value_at(slt),
-                                dtr.scale_y.value_at(slt),
-                                dtr.rotation.value_at(slt),
-                                dtr.rotation_x.value_at(slt),
-                                dtr.rotation_y.value_at(slt),
-                                dtr.opacity.value_at(slt),
-                            ] {
-                                feed_f64(h, v);
-                            }
-                            feed_depth(h, dtr, slt, &|p| p.value_at(slt));
+                            let comp_time = clocks.comp_time(src.id, t);
+                            feed_placement(h, doc, comp, src, slt, comp_time);
                             h.update(&[u8::from(src.switches.three_d)]);
                             // Layer-input source mode: None / Masks /
                             // Effects and masks. The discriminant is content
@@ -711,6 +696,10 @@ pub(super) fn feed_effect_stack(
                             // joins the key.
                             let mode = e.layer_source(&p.id);
                             h.update(&[mode.key_byte()]);
+                            if mode.applies_masks() && !src.masks.is_empty() {
+                                matte::feed_masks(h, src, slt);
+                            }
+                            puppet_key::feed_puppet(h, src, slt);
                             // Effects-and-masks input: the referenced layer is
                             // consumed *after* its own stack, so that stack is
                             // content. Fold it once — the nested call disables
@@ -724,7 +713,7 @@ pub(super) fn feed_effect_stack(
                                     src,
                                     comp,
                                     doc,
-                                    (t, slt),
+                                    (comp_time, slt),
                                     quality,
                                     stamper,
                                     visited,

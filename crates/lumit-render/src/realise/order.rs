@@ -122,3 +122,21 @@ fn copies<'a>(
         })
         .collect()
 }
+
+pub(super) fn gas_under(
+    placed: &[lumit_gpu::composite::CompositeLayer<'_>],
+    layers: &[CompLayerDraw],
+    order: &[usize],
+) -> usize {
+    let smear = |k: usize| {
+        order
+            .get(k)
+            .and_then(|&i| layers.get(i))
+            .is_some_and(|l| l.three_d && !l.mb.is_empty())
+    };
+    placed
+        .iter()
+        .enumerate()
+        .position(|(k, l)| l.three_d || smear(k))
+        .unwrap_or(placed.len())
+}

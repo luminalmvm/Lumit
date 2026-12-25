@@ -30,6 +30,7 @@ set **Angle** to 90° for strokes that run downhill. Their weight follows the sh
 | **Map softness** | Slider | 0 to 50; any value by typing | 4 | Pixels at composition size |
 | **Passes** | Slider, whole numbers | 1 to 4 | 1 | - |
 | **Softness** | Slider | 0 to 10; any value by typing | 0 | Pixels at composition size |
+| **Tone** | Slider | -100 to 100; any value by typing | 0 | - |
 | **Reverse** | Checkbox | On or off | Off | - |
 | **Ink** | Colour | Each channel 0 to 1 | Black | - |
 | **Paper** | Colour | Each channel 0 to 1 | White | - |
@@ -56,6 +57,8 @@ set **Angle** to 90° for strokes that run downhill. Their weight follows the sh
 - **Passes**: how many sets of strokes are drawn. Two sets cross at 90°, three at 60°
   and four at 45°. Each further set starts in a darker tone.
 - **Softness**: how far the edge of each stroke fades.
+- **Tone**: makes every stroke thicker above 0 and thinner below it. Black and white stay
+  as they are.
 - **Reverse**: gives the thick strokes to the bright parts.
 - **Ink**: the colour of the strokes.
 - **Paper**: the colour between them. At no opacity, only the ink is left.

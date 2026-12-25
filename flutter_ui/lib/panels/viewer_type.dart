@@ -279,6 +279,8 @@ class ViewerTypeLayer extends StatefulWidget {
 
   final VoidCallback onChanged;
 
+  final bool Function(Offset at)? gripAt;
+
   const ViewerTypeLayer({
     super.key,
     required this.active,
@@ -292,6 +294,7 @@ class ViewerTypeLayer extends StatefulWidget {
     required this.compSize,
     required this.accent,
     required this.onChanged,
+    this.gripAt,
     this.viewId,
   });
 
@@ -325,6 +328,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// Whether the press under way belongs to the words: it landed on a text
   /// layer, so a drag from it selects rather than panning the picture.
   bool _pressOnText = false;
+
+  int _tapClicks = 0;
 
   /// Where a drag-select is anchored, as a UTF-16 offset: the end of the
   /// selection that stays put while the other follows the pointer.
@@ -814,6 +819,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// leaves the rest to the tap (which makes a layer) or to the pan.
   void _onPointerDown(PointerDownEvent event) {
     _pressOnText = false;
+    _tapClicks = 0;
     if (event.buttons != kPrimaryButton) return;
     final at = event.localPosition;
     final clicks = _countClick(event);
@@ -845,9 +851,19 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       _pressOnText = true;
       return;
     }
+    final onGrip = widget.gripAt?.call(at) ?? false;
     _finish();
     final existing = _textLayerAt(at);
     if (existing == null) return;
+    if (onGrip) {
+      _tapClicks = clicks;
+      return;
+    }
+    _open(existing, at, clicks);
+  }
+
+  void _open(({LayerBox box, LayerReference layer, ViewerArtwork? artwork}) existing, Offset at,
+      int clicks) {
     _pressOnText = true;
     _begin(existing.layer, created: false, box: existing.box, at: at,
         artwork: existing.artwork);
@@ -894,7 +910,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _onTapUp(TapUpDetails details) {
     // A click on the words was handled as it went down.
     if (_pressOnText) return;
-    _create(details.localPosition);
+    final at = details.localPosition;
+    final under = _tapClicks > 0 ? _textLayerAt(at) : null;
+    if (under != null) return _open(under, at, _tapClicks);
+    _create(at);
   }
 
   /// Give the hidden field the keyboard now. It is always built while the tool

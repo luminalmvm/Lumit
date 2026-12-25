@@ -614,9 +614,10 @@ pub fn cpu_combine(
                     // is very nearly round, so turning it changes nothing
                     // and the picture stays continuous through the centre.
                     let (ca, sa, s0, s1, ts) = (stamp.ca, stamp.sa, stamp.s0, stamp.s1, stamp.ts);
-                    let rot_x = rel_x * ca + rel_y * sa;
-                    let rot_y = -rel_x * sa + rel_y * ca;
-                    let u = rot_x / (sb_half * squeeze) * 0.5 + 0.5;
+                    let taken_x = rel_x / squeeze;
+                    let rot_x = taken_x * ca + rel_y * sa;
+                    let rot_y = -taken_x * sa + rel_y * ca;
+                    let u = rot_x / sb_half * 0.5 + 0.5;
                     let v = rot_y / sb_half * 0.5 + 0.5;
                     if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
                         continue;

@@ -61,6 +61,9 @@ A list in the graph's top left corner names the curves on it. A click on a row h
 the curve, `Alt`-click solos it, and a right-click adds **Rename layer** to the curve's menu.
 Pointing at a row dims the other curves. The arrow at the top of the list folds it down to a
 stroke of each curve's colour.
+Keyframes and handles are drawn over the list and can be picked up there. The list fades and
+greys while one is dragged, and while the pointer is close by. It comes back when the pointer
+is on it.
 
 <Shot file="graph-editor-curve-list.webp" caption="Several curves on the value graph, named in the list in its corner." />
 
@@ -118,6 +121,12 @@ handle sent to Auto or Clamp and back to Free returns to the shape it had.
 
 `Alt`+click does not remove a curve's last keyframe. Deleting it with `Delete` leaves the
 property at the value that keyframe held.
+
+While a property's axes share one row, every keyframe on the row is on each axis's curve, even
+where that axis does not change. Moving a keyframe in time moves it on every axis, and removing
+it removes it from every axis. Its value and handles belong to the axis dragged. With
+[separate axes](/use/transform/#separate-axes), each axis has its own keyframes. An axis
+with a bounce, elastic or back ease, or an expression, draws only the keyframes it holds there.
 
 With the **Pen** tool armed, a click on the curve adds a keyframe. A click on a keyframe
 selects it, as with any tool.

@@ -24,6 +24,7 @@ fn driven_volume_of(
             graph: layer.graph.clone(),
             offset_s,
             base_s,
+            jobs: std::sync::OnceLock::new(),
         })
     })
 }
@@ -63,8 +64,10 @@ pub(crate) fn bus_chain_of(
 }
 
 fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::jobs::Carrier> {
-    (nested.master_volume_db != 0.0).then(|| crate::mix::jobs::Carrier {
-        volume: lumit_core::anim::Property::fixed(nested.master_volume_db),
+    let volume = nested.master_level();
+    let unity = matches!(volume.animation, lumit_core::anim::Animation::Static(db) if db == 0.0);
+    (!unity).then(|| crate::mix::jobs::Carrier {
+        volume,
         pan: lumit_core::anim::Property::zero(),
         offset_s,
         fade: None,

@@ -668,20 +668,14 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             field0,
       ];
 
-  /// The shell's transport intent (the space bar). Subscribed here rather than
-  /// exposed as a callback so the key is a quiet no-op when no Viewer is
-  /// mounted.
   LumitUiState? _boundUi;
 
   void _unbind() {
     final ui = _boundUi;
     if (ui == null) return;
-    ui.togglePlayRequest.removeListener(_onTogglePlayRequest);
     ui.playheadFrame.removeListener(_onPlayheadChanged);
     ui.viewerZoomRequest.removeListener(_onZoomRequest);
   }
-
-  void _onTogglePlayRequest() => _togglePlay();
 
   /// The View menu, a chord or the command palette asked for a magnification
   /// (docs/07 §2.2, §15). The panel answers because only it knows where the
@@ -724,7 +718,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     if (!identical(_boundUi, ui)) {
       _unbind();
       _boundUi = ui;
-      ui.togglePlayRequest.addListener(_onTogglePlayRequest);
       ui.playheadFrame.addListener(_onPlayheadChanged);
       ui.viewerZoomRequest.addListener(_onZoomRequest);
       _changes?.cancel();
@@ -1411,14 +1404,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     }
   }
 
-  /// Start or stop playback. Two calls, because that is all a transport is:
-  /// the clock, the frame choice, the sound and the end of the composition are
-  /// all the engine's.
-  void _togglePlay() {
-    final ui = _boundUi;
-    if (ui == null) return;
-    ui.playing.value ? ui.stopPlayback() : ui.play();
-  }
+  void _togglePlay() => _boundUi?.togglePlay();
 }
 
 /// **The composition's background colour** (docs/07 §2.2 item 10), and
@@ -1772,7 +1758,7 @@ class _SourceBarState extends State<SourceBar>
     final ui = _ui;
     final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
-    if (ui.playing.value) ui.requestTogglePlay();
+    if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);
     _from = view.sourceFrame;

@@ -264,8 +264,7 @@ fn moved(
         return true;
     };
     let next = pipes.grown(ctx, work, size, by).or_else(|| {
-        let _ = with_store(ctx, |s| s.kept.clear());
-        super::clear_kept();
+        super::clear_kept_on(ctx);
         pipes.grown(ctx, work, size, by)
     });
     let Some(next) = next else {

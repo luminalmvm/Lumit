@@ -197,7 +197,7 @@ pub(crate) fn with_room<T>(
     refusal: impl FnOnce() -> (u64, u64),
 ) -> Option<T> {
     let made = ctx.made(&make).or_else(|| {
-        super::clear_kept();
+        super::clear_kept_on(ctx);
         ctx.made(&make)
     });
     if made.is_none() {
@@ -259,7 +259,7 @@ fn pipes_for(ctx: &GpuContext, blurred: bool, first: Option<u32>) -> Option<Arc<
 fn fresh(ctx: &GpuContext, name: [u8; 32], (cap, hist): (u32, u32)) -> Option<Live> {
     let make = || PhysWork::new(ctx, cap, hist);
     let work = ctx.made(make).or_else(|| {
-        super::clear_kept();
+        super::clear_kept_on(ctx);
         let _ = with_store(ctx, |s| s.phys.live.clear());
         ctx.made(make)
     });
@@ -419,6 +419,7 @@ pub(super) fn kept_at(
         return None;
     }
     let buffer = super::kept_in(ctx, |(pool, most)| pool.take(ctx, bytes.len() as u64, most))?;
+    ctx.flush();
     ctx.queue.write_buffer(buffer.buffer(), buffer.at(), &bytes);
     let buffer = Arc::new(buffer);
     if matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {

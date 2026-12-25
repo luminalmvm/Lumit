@@ -186,12 +186,15 @@ Future<T?> showLumitModal<T>({
                 // with an id holds work, such as a filled-in export, which a
                 // stray click must not throw away.
                 onTap: id == null ? () => close(null) : null,
-                child: Entrance.scrim(
-                  spec: takesOver || still ? MotionSpec.still : motion.scrim,
-                  child: ColoredBox(
-                    color: dimBackground
-                        ? scope.theme.scrim
-                        : const Color(0x00000000),
+                child: MetaData(
+                  metaData: popupPressStops,
+                  child: Entrance.scrim(
+                    spec: takesOver || still ? MotionSpec.still : motion.scrim,
+                    child: ColoredBox(
+                      color: dimBackground
+                          ? scope.theme.scrim
+                          : const Color(0x00000000),
+                    ),
                   ),
                 ),
               ),

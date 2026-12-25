@@ -69,6 +69,15 @@ pub(super) fn fx_input_key(
 /// masks or paint a still is named the same at every moment. Not for the
 /// effect cache: a custom shader or a plugin is told the time beside its
 /// parameters, so `None` when `stack` holds one.
+pub(crate) fn clocked(stack: &ResolvedStack) -> bool {
+    stack.iter().any(|op| {
+        let name = op.def.schema().match_name;
+        name == "custom_shader"
+            || name.starts_with(OFX_MATCH_PREFIX)
+            || name.starts_with(LFX_MATCH_PREFIX)
+    })
+}
+
 pub(crate) fn still_input_key(
     doc: &lumit_core::model::Document,
     layer: &lumit_core::model::Layer,
@@ -77,13 +86,7 @@ pub(crate) fn still_input_key(
     (tex_w, tex_h): (u32, u32),
     stack: &ResolvedStack,
 ) -> Option<u128> {
-    let clocked = stack.iter().any(|op| {
-        let name = op.def.schema().match_name;
-        name == "custom_shader"
-            || name.starts_with(OFX_MATCH_PREFIX)
-            || name.starts_with(LFX_MATCH_PREFIX)
-    });
-    if clocked {
+    if clocked(stack) {
         return None;
     }
     let moves = !layer.masks.is_empty() || !layer.paint.is_empty();

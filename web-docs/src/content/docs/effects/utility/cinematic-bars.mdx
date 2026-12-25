@@ -1,0 +1,90 @@
+---
+title: "Cinematic bars"
+description: "Frames the picture to a set aspect ratio with bars that open and close."
+---
+
+Cinematic bars is a [Utility](/effects/#utility) effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Puts bars across the top and bottom of the layer, or down its sides, so the picture left
+between them has the chosen aspect ratio. The bars are measured against the layer's own
+frame, which on a Text or Shape layer is the box round the art. To frame the whole composition, put the effect on an
+[adjustment layer](/use/layers/#adjustment) above everything else.
+
+Key **Amount** to bring the bars in and take them out again. The
+[presets](#presets) key one move each.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Aspect ratio** | Dropdown | 2.39:1 · 2.35:1 · 2:1 · 1.85:1 · 4:3 · 1:1 · 9:16 · Custom | 2.39:1 | - |
+| **Custom ratio** | Slider | 0.25 to 4; down to 0.1 and up to 10 | 2.39 | - |
+| **Amount** | Slider | 0 to 100 | 100 | Per cent |
+| **Orientation** | Dropdown | Auto · Horizontal · Vertical | Auto | - |
+| **Offset** | Slider | -100 to 100 | 0 | Per cent |
+| **Feather** | Slider | 0 to 500; higher | 0 | Pixels at composition size |
+| **Colour** | Colour | Each channel 0 to 4, scene-linear | 0, 0, 0, 1 | - |
+| **Opacity** | Slider | 0 to 100 | 100 | Per cent |
+| **Transparent** | Checkbox | On or off | Off | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Custom ratio** is editable while **Aspect ratio** is set to Custom.
+- **Colour** is editable while **Transparent** is off.
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Aspect ratio**: the shape of the picture left between the bars. **Custom** uses
+  **Custom ratio**.
+- **Custom ratio**: the width of the framed picture divided by its height. 2.39 is the
+  same as 2.39:1.
+- **Amount**: how far the bars are closed. At 0 there are no bars, and at 100 the picture
+  between them has the chosen ratio.
+- **Orientation**: **Auto** puts the bars across the top and bottom when the ratio is
+  wider than the layer, and down the sides when it is narrower. **Horizontal** and
+  **Vertical** keep them to one direction, and draw nothing when the ratio does not fit
+  that way.
+- **Offset**: moves the opening. Above 0 it goes down, or right when the bars are down
+  the sides. At 100 or -100 all of the bar sits on one side.
+- **Feather**: softens the bars' inner edges. The softening runs into the bars, so the
+  framed picture keeps its ratio. A Feather wider than the bar leaves it partly see-through.
+- **Colour**: the colour of the bars.
+- **Opacity**: how solid the bars are.
+- **Transparent**: cuts the bars out of the layer instead of filling them, so the layers
+  below show through. On an adjustment layer it cuts everything below it.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Presets
+
+On the effect's menu, under **Presets**. Each starts at the playhead and replaces
+the keyframes on **Amount**. The other controls stay as they are.
+
+- **Bars in** closes the bars over half a second.
+- **Bars out** opens them over half a second.
+
+## Related
+
+- [Crop](/effects/utility/crop/)
+- [Utility](/effects/#utility)
+- [Effects](/use/effects/)

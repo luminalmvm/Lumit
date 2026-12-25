@@ -292,7 +292,6 @@ class _OutlineRowState extends State<OutlineRow> {
   void initState() {
     super.initState();
     widget.renameRequest.addListener(_maybeRename);
-    lumitPopupUp.addListener(_menuGone);
     _rowsOnScreen[layer.internallayerId] = this;
     // A Rename asked for while this row was out of view opens as it comes in.
     if (widget.renameRequest.value == layer.internallayerId &&
@@ -308,7 +307,6 @@ class _OutlineRowState extends State<OutlineRow> {
       _rowsOnScreen.remove(layer.internallayerId);
     }
     widget.renameRequest.removeListener(_maybeRename);
-    lumitPopupUp.removeListener(_menuGone);
     _rename?.dispose();
     super.dispose();
   }
@@ -361,33 +359,7 @@ class _OutlineRowState extends State<OutlineRow> {
     // ZERO bridge calls: everything this row draws is in the read model.
     final info = widget.entry.info;
 
-    // The row knows when the pointer is over it and when one of its controls
-    // has the keyboard: what rests quietly comes up then.
-    final body = MouseRegion(
-      opaque: false,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (e) {
-        if (!mounted) return;
-        // A menu opened from this row takes the pointer without it moving:
-        // the pointer is still inside the row and a menu is up. The row then
-        // keeps its full form until the menu goes.
-        final box = context.findRenderObject();
-        setState(() {
-          _hover = false;
-          _underMenu = lumitPopupOpen &&
-              box is RenderBox &&
-              box.size.contains(box.globalToLocal(e.position));
-        });
-      },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (has) {
-          if (mounted) setState(() => _focus = has);
-        },
-        child: _rowBody(context, t, info),
-      ),
-    );
+    final body = _rowBody(context, t, info);
 
     // Selection happens on the DOWN, for the whole row, outside the gesture
     // arena — the reason the name has always done it that way (see the note by
@@ -444,25 +416,6 @@ class _OutlineRowState extends State<OutlineRow> {
     if (!_selectOnNameTap) return;
     _selectOnNameTap = false;
     widget.onSelect();
-  }
-
-  /// Whether the pointer is over this row, and whether one of its controls
-  /// has the keyboard. At rest, with neither, an off switch draws dim.
-  bool _hover = false;
-  bool _focus = false;
-
-  /// Whether a menu opened from this row is up. Its barrier takes the pointer
-  /// away, and a switch must not go quiet under its own open menu.
-  bool _underMenu = false;
-  bool get _resting => !_hover && !_focus && !_underMenu;
-
-  /// The menu has gone. After the frame, so a pointer that is back over the
-  /// row has been seen and the row does not rest for one frame in between.
-  void _menuGone() {
-    if (!_underMenu || lumitPopupUp.value) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _underMenu = false);
-    });
   }
 
   Widget _ownClick(Widget child) =>
@@ -886,7 +839,6 @@ class _OutlineRowState extends State<OutlineRow> {
             all: widget.stack,
             width: matteWidth,
             toggleRoom: widget.matteToggles,
-            resting: _resting,
             onChanged: widget.onChanged,
           ),
         ),
@@ -912,7 +864,6 @@ class _OutlineRowState extends State<OutlineRow> {
           info: info,
           all: widget.stack,
           width: width,
-          resting: _resting,
           onChanged: widget.onChanged,
         ),
       );
@@ -1040,6 +991,7 @@ class _OutlineRowState extends State<OutlineRow> {
         widget.onChanged();
       },
       child: HoverMark(
+        snaps: true,
         builder: (context, lit) => SizedBox(
           // 16, not the dot's 6: the swatch opens a picker, so the cell is
           // the hit target and the dot is what is drawn in the middle of
@@ -1165,7 +1117,6 @@ class _OutlineRowState extends State<OutlineRow> {
         on: on,
         height: t.density.laneRow,
         loud: name == 'visible' || name == 'audible',
-        resting: _resting,
         dim: dim,
         mark: mark,
         offMark: offMark,
@@ -1236,16 +1187,12 @@ class _OutlineRowState extends State<OutlineRow> {
     final value = current < modes.length ? current : 0;
     // The cell's share of its group: a dropdown that overflows its cell is a
     // layout error, not a cosmetic one, and the label ellipsises to fit.
-    return restingPicker(
-      context,
-      resting: _resting,
-      unset: value == 0,
-      picker: (plain) => SizedBox(
+    return SizedBox(
       width: width,
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
-        plain: plain,
+        dim: value == 0,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
@@ -1253,7 +1200,6 @@ class _OutlineRowState extends State<OutlineRow> {
           layer.setBlend(index: i);
           widget.onChanged();
         },
-      ),
       ),
     );
   }

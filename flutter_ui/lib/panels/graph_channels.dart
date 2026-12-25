@@ -109,7 +109,9 @@ class GraphChannel {
   /// selection order so the outline can tint the row's text to match.
   final int colourIndex;
   final BridgeScalar stored;
-  BridgeScalar get scalar => stored.baseCurve;
+  final BridgeScalar? unfilled;
+  final BridgeScalar scalar;
+  List<BridgeKeyframe> get storedKeys => keysOfScalar(unfilled ?? scalar) ?? const [];
   final GraphChannel? laneOwner;
   final String? laneId;
   final bool laneWeight;
@@ -124,6 +126,8 @@ class GraphChannel {
   /// channel of its own: a linked pair is one curve, so the graph draws the
   /// lead and every write to it is the pair's write ([withLinkedPartners]).
   final BridgeTransformProp? linkedPartner;
+
+  final BridgeTransformProp? linkedDepth;
 
   /// The keys the lane of this channel's row draws, where the row has axes
   /// that may be keyed apart ([rowKeysOf]). Null where lane and channel are one.
@@ -212,12 +216,13 @@ class GraphChannel {
         _ => null,
       };
 
-  const GraphChannel({
+  GraphChannel({
     required this.path,
     required this.id,
     required this.label,
     required this.colourIndex,
     required BridgeScalar scalar,
+    BridgeScalar? raw,
     this.laneOwner,
     this.laneId,
     this.laneWeight=false,
@@ -227,6 +232,7 @@ class GraphChannel {
     this.artwork,
     this.prop,
     this.linkedPartner,
+    this.linkedDepth,
     this.rowKeys,
     this.effect,
     this.param,
@@ -247,7 +253,7 @@ class GraphChannel {
     this.shapeValue,
     this.shapeStop = 0,
     this.component = -1,
-  }) : stored=scalar;
+  }) : stored=raw ?? scalar, unfilled=raw?.baseCurve, scalar=scalar.baseCurve;
 
   factory GraphChannel.forArtwork(
       ArtworkEditTarget target, GraphChannel source, int index) {
@@ -579,12 +585,18 @@ List<GraphChannel> _graphChannels({
         // A linked pair is one curve, as it is one box on the row. The lead
         // is drawn and edited; the partner follows every write at the ratio
         // the pair holds ([withLinkedPartners]).
-        final axes = group.isLinked ? group.axes.sublist(0, 1) : group.axes;
         final rowKeys = rowKeysOf([
           for (final axis in group.axes)
-            asKeyed(read(transform, axis.prop))
+            asKeyed(read(transform, axis.prop).baseCurve)
         ]);
+        final linked = group.isLinked &&
+            (rowKeys.isEmpty ||
+                read(transform, group.axes.first.prop).baseCurve
+                    is! BridgeScalar_Static);
+        final axes = linked ? group.axes.sublist(0, 1) : group.axes;
         for (final axis in axes) {
+          final own = read(transform, axis.prop);
+          final shown = filledScalar(own.baseCurve, rowKeys);
           out.add(GraphChannel(
             scope: scope,
             path: path,
@@ -593,11 +605,14 @@ List<GraphChannel> _graphChannels({
                 ? '$owner · ${group.label}'
                 : '$owner · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
             colourIndex: out.length,
-            scalar: read(transform, axis.prop),
+            scalar: shown,
+            raw: identical(shown, own) ? null : own,
             entry: entry,
             clip: placement,
             prop: axis.prop,
-            linkedPartner: group.isLinked ? group.axes[1].prop : null,
+            linkedPartner: linked ? group.axes[1].prop : null,
+            linkedDepth:
+                linked && group.axes.length > 2 ? group.axes[2].prop : null,
             rowKeys: rowKeys,
           ));
         }
@@ -717,11 +732,12 @@ List<GraphChannel> _graphChannels({
             final displayed = placement == null ? parts : [
               for (final part in parts) clipCurveClock(part, entry, placement),
             ];
-            final rowKeys = rowKeysOf(displayed.map(asKeyed));
+            final rowKeys = rowKeysOf(displayed.map((s)=>asKeyed(s.baseCurve)));
             final names = parts.length == 4
                 ? const ['R', 'G', 'B', 'A']
                 : const ['X', 'Y'];
             for (var i = 0; i < parts.length; i++) {
+              final shown = filledScalar(displayed[i].baseCurve, rowKeys);
               out.add(GraphChannel(
                 scope: scope,
                 path: path,
@@ -729,7 +745,8 @@ List<GraphChannel> _graphChannels({
                 label: '$owner · $effectName · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
-                scalar: displayed[i],
+                scalar: shown,
+                raw: identical(shown, displayed[i]) ? null : displayed[i],
                 clip: placement,
                 entry: entry,
                 rowKeys: rowKeys,

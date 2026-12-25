@@ -63,18 +63,29 @@ List<GraphChannel> selectedChannels(LumitUiState ui) =>
 /// be seeded from one of them, and the first is the one whose row is highest.
 ({GraphChannel channel, List<BridgeKeyframe> keys, int index})? keyAtPlayhead(
     LumitUiState ui) {
-  final fps = ui.model.fps;
-  final frame = ui.playheadFrame.value;
-  for (final channel in selectedChannels(ui)) {
-    if (channel.isPath) continue;
+  final channels = selectedChannels(ui);
+  final here = _keysAtPlayhead(ui, channels);
+  for (final channel in channels) {
     final keys = channel.keys;
     for (var i = 0; i < keys.length; i++) {
-      if (keyFrame(keys[i], fps).round() == frame) {
+      if (here.contains('${channel.id}#$i')) {
         return (channel: channel, keys: keys, index: i);
       }
     }
   }
   return null;
+}
+
+Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
+  final fps = ui.model.fps;
+  final frame = ui.playheadFrame.value;
+  return withoutFilledKeys(channels, {
+    for (final channel in channels)
+      if (!channel.isPath)
+        for (var i = 0; i < channel.keys.length; i++)
+          if (keyFrame(channel.keys[i], fps).round() == frame)
+            '${channel.id}#$i',
+  });
 }
 
 /// Rewrite every key sitting on the playhead, across every picked row.
@@ -90,16 +101,15 @@ bool editKeysAtPlayhead(
   LumitUiState ui,
   BridgeKeyframe Function(List<BridgeKeyframe> keys, int index) change,
 ) {
-  final fps = ui.model.fps;
-  final frame = ui.playheadFrame.value;
+  final channels = selectedChannels(ui);
+  final here = _keysAtPlayhead(ui, channels);
   final edits = <GraphChannel, BridgeScalar>{};
-  for (final channel in selectedChannels(ui)) {
-    if (channel.isPath) continue;
+  for (final channel in channels) {
     final keys = channel.keys;
     var touched = false;
     final next = <BridgeKeyframe>[];
     for (var i = 0; i < keys.length; i++) {
-      if (keyFrame(keys[i], fps).round() == frame) {
+      if (here.contains('${channel.id}#$i')) {
         touched = true;
         next.add(change(keys, i));
       } else {
@@ -210,15 +220,23 @@ bool toggleKeysAtPlayhead(
   for (final channel in keyable) {
     final keys = channel.keys;
     if (removing) {
-      final rest = [
+      final rest = scalarWithoutKeys(channel, {
         for (final key in keys)
-          if (!here(key)) key,
-      ];
+          if (here(key)) rationalSeconds(key.time),
+      });
+      if (rest == null) continue;
       // A Retime is a curve or nothing, so its last key stays.
-      if (rest.isEmpty && channel.retime) continue;
-      edits[channel] = rest.isEmpty
-          ? BridgeScalar.static_(evaluateKeys(keys, seconds))
-          : BridgeScalar.keyframed(rest);
+      if (rest is BridgeScalar_Static && channel.retime) continue;
+      edits[channel] = rest;
+      final gone = {
+        for (final key in keys)
+          if (here(key)) rationalSeconds(key.time),
+      };
+      for (final half in linkedHalvesOf(channel)) {
+        final without = partnerWithoutKeys(half, gone,
+            flatten: channel.rowKeys == null && rest is BridgeScalar_Static);
+        if (without != null) edits[half] = without;
+      }
     } else if (!keys.any(here)) {
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,

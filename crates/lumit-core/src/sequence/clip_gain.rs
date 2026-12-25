@@ -1,5 +1,5 @@
 use super::Clip;
-use crate::anim::{Animation, Property};
+use crate::anim::{Animation, Property, SideInterp};
 use crate::time::Rational;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -57,6 +57,45 @@ pub fn raised(gain: &Property, db: f64) -> Property {
         Animation::Layered(_) | Animation::Expression(_) => {}
     }
     out
+}
+
+#[must_use]
+pub fn stretched(gain: &Property, k: Rational) -> Option<Property> {
+    let mut out = gain.clone();
+    if let Animation::Keyframed(keys) = &mut out.animation {
+        *keys = crate::retime::stretch_keys(keys, Rational::ZERO, k)?;
+    }
+    Some(out)
+}
+
+#[must_use]
+pub fn joined(a: &Property, b: &Property) -> Property {
+    let (Animation::Keyframed(over), Animation::Keyframed(under)) = (&a.animation, &b.animation)
+    else {
+        return match (&a.animation, &b.animation) {
+            (_, Animation::Static(db)) => raised(a, *db),
+            (Animation::Static(db), _) => raised(b, *db),
+            _ => a.clone(),
+        };
+    };
+    let mut keys: Vec<_> = over.iter().chain(under).copied().collect();
+    keys.sort_by_key(|k| k.time);
+    keys.dedup_by_key(|k| k.time);
+    for key in &mut keys {
+        let t = key.time.to_f64();
+        key.value = a.value_at(t) + b.value_at(t);
+        let eased = |s| !matches!(s, SideInterp::Hold | SideInterp::Linear);
+        if eased(key.interp_in) {
+            key.interp_in = SideInterp::Linear;
+        }
+        if eased(key.interp_out) {
+            key.interp_out = SideInterp::Linear;
+        }
+    }
+    Property {
+        animation: Animation::Keyframed(keys),
+        extra: a.extra.clone(),
+    }
 }
 
 impl Clip {

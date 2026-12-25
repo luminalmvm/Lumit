@@ -4,7 +4,7 @@ use crate::fx::{
     params::ParamId, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
 };
-use crate::model::{EffectInstance, Layer};
+use crate::model::{Composition, EffectInstance, Layer};
 use lumit_fx_macros::Effect;
 
 pub const MATCH_NAME: &str = "cloud";
@@ -26,8 +26,10 @@ const GROUPS: &[ParamGroup] = &[
         "Shape",
         &[
             "coverage",
+            "coverage_map",
             "cloud_size",
             "towering",
+            "rounding",
             "billows",
             "hardness",
             "detail",
@@ -78,6 +80,8 @@ pub struct Cloud {
         unit = Percent
     )]
     pub coverage: f32,
+    #[layer(label = "Coverage map", self_default = false)]
+    pub coverage_map: bool,
     #[slider(
         label = "Cloud size",
         min = 100.0,
@@ -97,6 +101,16 @@ pub struct Cloud {
         unit = Percent
     )]
     pub towering: f32,
+    #[slider(
+        label = "Rounding",
+        min = 0.0,
+        max = 100.0,
+        default = 60.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub rounding: f32,
     #[slider(
         label = "Billows",
         min = 0.0,
@@ -249,6 +263,24 @@ pub fn on_layer(layer: &Layer) -> Option<&EffectInstance> {
         return None;
     }
     layer.effects.iter().find(|e| is_cloud(e))
+}
+
+#[must_use]
+pub fn coverage_map<'a>(
+    comp: &'a Composition,
+    cloud: &Layer,
+    e: &EffectInstance,
+) -> Option<&'a Layer> {
+    let id = e.layer_ref("coverage_map").filter(|id| *id != cloud.id)?;
+    comp.layers.iter().find(|l| l.id == id)
+}
+
+#[must_use]
+pub fn map_layers(comp: &Composition) -> Vec<uuid::Uuid> {
+    comp.layers
+        .iter()
+        .filter_map(|l| Some(coverage_map(comp, l, on_layer(l)?)?.id))
+        .collect()
 }
 
 #[must_use]
