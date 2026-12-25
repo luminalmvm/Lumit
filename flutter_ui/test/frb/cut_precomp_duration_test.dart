@@ -1525,8 +1525,9 @@ void main() {
       child: const TimelinePanelFrb(), state: session.state, uiState: ui));
     await tester.pumpAndSettle();
     reverseClips(tester.element(find.byType(TimelinePanelFrb)), retimeClips(ui));
-    expect(sourceFrame(96), 96);
-    expect(sourceFrame(144), 48);
+    expect(sourceFrame(72), 119);
+    expect(sourceFrame(96), 95);
+    expect(sourceFrame(144), 47);
     project.undo();
     ui.model.refresh();
     expect(sourceFrame(144), 96);

@@ -960,10 +960,12 @@ bool plantKeyOnChannels({
     if (channel.keyedAt(frame, fps)) continue;
     final time = timeOfSubframe(frame, fpsNum, fpsDen, channel.on);
     final at = channel.artwork?.target.clock.sourceTime(time) ?? time;
-    if (keys.any((k) => k.time == at)) continue;
+    if (native.storedKeys.any((k) => k.time == at)) continue;
     edits[channel] = BridgeScalar.keyframed(native.isStatic
         ? [keyframeAmong(keys, at, native.staticValue)]
-        : keysWithKeyOnCurve(keys, at));
+        : keys.any((k) => k.time == at)
+            ? keys
+            : keysWithKeyOnCurve(keys, at));
     if (channel.unfilled is! BridgeScalar_Static) continue;
     for (final mate in row) {
       if (mate.id == channel.id ||

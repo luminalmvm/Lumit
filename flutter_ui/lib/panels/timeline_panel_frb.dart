@@ -3955,7 +3955,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _properties.holdHeader?.call('${entries.first.layer.internallayerId}', null, reveal: true);
     }
     setState(() {
-      if (filter != null && entries.length > 1) {
+      if (filter != null &&
+          (entries.length > 1 || _properties.holdHeader == null)) {
         _revealToShow = {for (final e in entries) e.layer.internallayerId.toString()};
       }
       for (final entry in entries) {

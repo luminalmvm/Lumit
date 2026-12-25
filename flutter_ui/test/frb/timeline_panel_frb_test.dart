@@ -916,8 +916,8 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
       await tester.pumpAndSettle();
-      expect(find.text('Opacity'), findsNWidgets(2),
-          reason: 'Transform and the shape, each whole');
+      expect(find.text('Opacity'), findsOneWidget,
+          reason: 'only the rows that changed, so not the layer\'s own');
     });
 
     testWidgets('every composition picked and dropped becomes a layer',
@@ -1729,7 +1729,9 @@ void main() {
       final t = LumitTheme.dark();
       Color? fillOver(String text) {
         final box = find.ancestor(
-            of: find.text(text), matching: find.byType(Container));
+            of: find.text(text),
+            matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration));
         return (tester.widget<Container>(box.first).decoration as BoxDecoration)
             .color;
       }

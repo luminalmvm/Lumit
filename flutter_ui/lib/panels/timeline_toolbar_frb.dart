@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -149,7 +151,8 @@ class Toolbar extends StatelessWidget {
                       key: const ValueKey('tl-timecode'),
                       frame: frame,
                       startFrame: start,
-                      lastFrame: lastFrame,
+                      lastFrame: 0x7fffffff,
+                      longest: math.max(frame, lastFrame),
                       fpsNum: fpsNum,
                       fpsDen: fpsDen,
                       inFrames: inFrames,
