@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::laid::Laid;
 use lumit_core::mask::MaskPolyline;
 use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
 use lumit_core::text::{GlyphXform, ParagraphStyle, TextStyle};
@@ -72,6 +73,7 @@ struct TextArt {
     natural: (f32, f32),
     origin: (f32, f32),
     deep: bool,
+    laid: Laid,
 }
 
 impl TextArt {
@@ -123,13 +125,13 @@ impl TextArt {
         let name = self.name();
         let (w, h) = self.region.size;
         let (natural, origin) = (self.natural, self.origin);
-        let corner = self.region.corner;
+        let laid = self.laid;
         let format = super::kept_raster::depth(self.deep);
         let raster = move || Arc::new(self.make());
         let make = move || held(name).unwrap_or_else(|| kept(name, &raster));
         let bytes = crate::draw::Bytes::raster(name, held(name), Box::new(make));
         let raster = ((bytes, w, h, natural), Some(name));
-        (raster, origin, format, corner)
+        (raster, origin, format, laid)
     }
 }
 
@@ -260,7 +262,9 @@ pub(super) fn text(
         .and_then(|reach| region::frame(&sight, natural, &reach));
     let region = framed.unwrap_or_else(|| whole_region(&mut words, spine.as_ref(), whole, &sight));
     let [x0, y0, x1, y1] = region.part;
-    let [left, top, ..] = words[0].grow;
+    let [left, top, right, bottom] = words[0].grow;
+    let whole = box_around(&words, spine.as_ref());
+    let laid = laid_in(&region, [left, top], [right, bottom], whole);
     let art = TextArt {
         deep: words.iter().any(Words::needs_depth),
         words,
@@ -269,8 +273,24 @@ pub(super) fn text(
         natural: ((x1 - x0) as f32, (y1 - y0) as f32),
         origin: (left as f32 - x0 as f32 + miss, top as f32 - y0 as f32),
         region,
+        laid,
     };
     art.later()
+}
+
+fn laid_in(region: &Region, before: [u32; 2], after: [u32; 2], whole: (u32, u32)) -> Laid {
+    let [x0, y0, x1, y1] = region.part;
+    let all =
+        x0 < 1.0 && y0 < 1.0 && x1 > f64::from(whole.0) - 1.0 && y1 > f64::from(whole.1) - 1.0;
+    let texels = |grown: [u32; 2]| match all {
+        true => grown.map(|n| (f64::from(n) * region.scale).round() as u32),
+        false => [0; 2],
+    };
+    Laid {
+        corner: region.corner,
+        inset: texels(before),
+        past: texels(after),
+    }
 }
 
 fn box_around(words: &[Words], spine: Option<&Spine>) -> (u32, u32) {

@@ -33,7 +33,16 @@ fn an_effect_after_a_blur_measures_the_layer() {
         }
         inst
     };
-    let draw = |inst: &lumit_core::model::EffectInstance, room: u32, grow: Option<u32>| {
+    let on = |inst: &lumit_core::model::EffectInstance,
+              room: u32,
+              grow: Option<u32>,
+              [left, top, right, bottom]: [u32; 4]| {
+        let (pw, ph) = (SIDE + left + right, SIDE + top + bottom);
+        let mut padded = vec![0.0; (pw * ph * 4) as usize];
+        for (y, row) in (top..).zip(px.chunks_exact((SIDE * 4) as usize)) {
+            let at = ((y * pw + left) * 4) as usize;
+            padded[at..at + row.len()].copy_from_slice(row);
+        }
         let schedules = grow.map(|by| lumit_core::fx::points::schedule::PointsSchedule {
             grow: [by; 2],
             ..Default::default()
@@ -47,12 +56,17 @@ fn an_effect_after_a_blur_measures_the_layer() {
             std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
         );
         ops.set_room([room; 2]);
+        ops.set_laid(lumit_core::fx::laid::Laid {
+            inset: [left, top],
+            past: [right, bottom],
+            ..Default::default()
+        });
         let out = run_ops(
             fx,
             &ctx,
-            lumit_gpu::fx::common::upload_linear_f32(&ctx, &px, SIDE, SIDE),
-            SIDE,
-            SIDE,
+            lumit_gpu::fx::common::upload_linear_f32(&ctx, &padded, pw, ph),
+            pw,
+            ph,
             &ops,
             &[],
             &[],
@@ -69,7 +83,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
         );
         let (w, h) = (out.width(), out.height());
         let got = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
-        let (x, y) = ((w - SIDE) / 2, (h - SIDE) / 2);
+        let (x, y) = ((w - pw) / 2 + left, (h - ph) / 2 + top);
         (y..y + SIDE)
             .flat_map(|y| {
                 let at = ((y * w + x) * 4) as usize;
@@ -77,6 +91,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             })
             .collect::<Vec<f32>>()
     };
+    let draw = |inst: &lumit_core::model::EffectInstance, room, grow| on(inst, room, grow, [0; 4]);
     let within = |i: usize, border: u32| {
         let (x, y) = (i as u32 / 4 % SIDE, i as u32 / 4 / SIDE);
         x.min(y).min(SIDE - 1 - x.max(y)) >= border
@@ -143,19 +158,24 @@ fn an_effect_after_a_blur_measures_the_layer() {
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
             "{name} does something"
         );
-        let after = draw(&inst, ROOM, None);
+        let after = [
+            draw(&inst, ROOM, None),
+            on(&inst, 0, None, [24, 10, 40, 16]),
+        ];
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,
             _ => 0,
         };
-        let off = alone
-            .iter()
-            .zip(&after)
-            .enumerate()
-            .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
-            .count();
-        assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+        for after in after {
+            let off = alone
+                .iter()
+                .zip(&after)
+                .enumerate()
+                .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
+                .count();
+            assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+        }
     }
     let lines = made(
         "grid",

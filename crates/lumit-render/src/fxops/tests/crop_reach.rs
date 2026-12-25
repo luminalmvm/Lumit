@@ -162,7 +162,7 @@ fn an_effect_draws_a_cropped_picture_as_it_draws_the_whole_one() {
             }
             let (a, aw, ah) = drawn(fx, &ctx, &whole, SIDE, &ops);
             let mut from_part = ops.clone();
-            from_part.set_corner([FROM; 2]);
+            from_part.set_laid(lumit_core::fx::laid::Laid::at([FROM; 2]));
             let (b, bw, bh) = drawn(fx, &ctx, &part, CUT, &from_part);
             let (ax, ay) = ((aw - SIDE) / 2 + FROM, (ah - SIDE) / 2 + FROM);
             let (bx, by) = ((bw - CUT) / 2, (bh - CUT) / 2);

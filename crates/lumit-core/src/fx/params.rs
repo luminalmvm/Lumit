@@ -619,7 +619,7 @@ pub struct ResolvedStack {
     entries: Vec<(ParamId, Value)>,
     ids: Vec<ParamId>,
     room: [u32; 2],
-    corner: [u32; 2],
+    laid: super::laid::Laid,
 }
 
 impl ResolvedStack {
@@ -632,7 +632,7 @@ impl ResolvedStack {
         self.entries.clear();
         self.ids.clear();
         self.room = [0, 0];
-        self.corner = [0, 0];
+        self.laid = Default::default();
     }
 
     #[must_use]
@@ -645,12 +645,12 @@ impl ResolvedStack {
     }
 
     #[must_use]
-    pub fn corner(&self) -> [u32; 2] {
-        self.corner
+    pub fn laid(&self) -> super::laid::Laid {
+        self.laid
     }
 
-    pub fn set_corner(&mut self, corner: [u32; 2]) {
-        self.corner = corner;
+    pub fn set_laid(&mut self, laid: super::laid::Laid) {
+        self.laid = laid;
     }
 
     /// Start a new op. Parameters pushed after this belong to it, until the next

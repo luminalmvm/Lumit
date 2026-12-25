@@ -5,10 +5,11 @@ pub(super) fn spread_room(
     h: u32,
     moved: [u32; 2],
     tiled: [u32; 2],
+    lean: [i32; 2],
 ) -> [u32; 2] {
     let mut entries: Vec<_> = p.iter().collect();
-    if moved != [0, 0] {
-        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, w, h);
+    if moved != [0, 0] || lean != [0, 0] {
+        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, (w, h), lean);
         let frame = [x - moved[0] as f32, y - moved[1] as f32, fw, fh];
         framed_in(&mut entries, frame);
     }
@@ -91,8 +92,8 @@ pub(super) fn frame_of(
     schema: &lumit_core::fx::schema::EffectSchema,
     moved: [u32; 2],
     tiled: [u32; 2],
-    w: u32,
-    h: u32,
+    (w, h): (u32, u32),
+    lean: [i32; 2],
 ) -> [f32; 4] {
     let by = if matches!(
         schema.match_name,
@@ -112,8 +113,11 @@ pub(super) fn frame_of(
             moved[1].saturating_sub(tiled[1]),
         ]
     };
-    let left = |n: u32, by: u32| n.saturating_sub(by * 2).max(1) as f32;
-    [by[0] as f32, by[1] as f32, left(w, by[0]), left(h, by[1])]
+    let left = |n: u32, by: u32, lean: i32| {
+        (i64::from(n) - i64::from(by) * 2 - i64::from(lean)).max(1) as f32
+    };
+    let (across, down) = (left(w, by[0], lean[0]), left(h, by[1], lean[1]));
+    [by[0] as f32, by[1] as f32, across, down]
 }
 
 pub(super) fn framed_in(

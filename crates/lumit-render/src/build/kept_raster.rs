@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use lumit_cache::ByteSized;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::laid::Laid;
 use lumit_core::mask::{BezierPath, Mask};
 use lumit_core::model::{Composition, Document, Layer, LinearColour};
 use lumit_core::paint::PaintStroke;
@@ -25,12 +26,7 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
-pub(super) type Lifted = (
-    (LayerRaster, Option<u128>),
-    (f32, f32),
-    PixelFormat,
-    [u32; 2],
-);
+pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat, Laid);
 
 pub(super) fn depth(deep: bool) -> PixelFormat {
     if deep {
@@ -459,7 +455,7 @@ pub(super) fn shape(
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, name, natural, origin) = (art.size, art.name, art.natural, art.origin);
-    let corner = art.corner;
+    let corner = Laid::at(art.corner);
     let format = depth(art.deep);
     let rgba = match later_held(name) {
         Some(alive) => alive,
@@ -651,9 +647,16 @@ mod tests {
         let mut push = lumit_core::text::TextAnimator::new("Push");
         push.position_x = Property::fixed(-100.0);
         document.animators.push(push);
-        let (((_, _, _, natural), _), origin, ..) = lifted_on(layer, &document);
+        let (((_, _, _, natural), _), origin, _, laid) = lifted_on(layer.clone(), &document);
+        assert_eq!((laid.inset, laid.past), ([0; 2], [0; 2]), "only part drawn");
         let (left, right) = (-origin.0, natural.0 - origin.0);
         assert!(left <= -10.0 && right >= 22.0, "{left} to {right}");
+
+        layer.transform = Default::default();
+        let (.., origin, _, laid) = lifted_on(layer, &document);
+        assert!(origin.0 > 40.0, "{origin:?}");
+        let inset = laid.inset.map(|n| n as f32);
+        assert_eq!((inset[0], inset[1]), origin);
     }
 
     #[test]

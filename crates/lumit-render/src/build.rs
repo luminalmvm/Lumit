@@ -27,6 +27,7 @@ use crate::placement::{drawn, own_placement, parent_world_placement, world_place
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::laid::Laid;
 use lumit_core::grade::groups;
 use lumit_core::group::retime::{GroupClocks, Moment, On};
 use lumit_core::model::MotionBlur;
@@ -806,13 +807,10 @@ fn comp_walk(
     // How far up and left of its layer's corner each grown text raster starts.
     let raster_origins: std::cell::RefCell<HashMap<(Uuid, u64), (f32, f32)>> = Default::default();
     let origin_of = |id: Uuid, lt: f64| raster_origins.borrow().get(&(id, lt.to_bits())).copied();
-    let raster_corners: std::cell::RefCell<HashMap<(Uuid, u64), [u32; 2]>> = Default::default();
-    let corner_of = |id: Uuid, lt: f64| {
-        let corners = raster_corners.borrow();
-        corners
-            .get(&(id, lt.to_bits()))
-            .copied()
-            .unwrap_or_default()
+    let raster_corners: std::cell::RefCell<HashMap<(Uuid, u64), Laid>> = Default::default();
+    let laid_at = |id: Uuid, lt: f64| {
+        let all = raster_corners.borrow();
+        all.get(&(id, lt.to_bits())).copied().unwrap_or_default()
     };
     let named = |layer: &lumit_core::model::Layer,
                  lt: f64,
@@ -1787,7 +1785,7 @@ fn comp_walk(
             };
             // Effects and masks: the stack its own picture runs, as a track
             // matte's, at its decode scale so its px@comp radii stay honest.
-            let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
+            let (mut fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -1816,6 +1814,7 @@ fn comp_walk(
             } else {
                 Default::default()
             };
+            fx.set_laid(laid_at(src.id, slt));
             // Its own baked pictures, on the lookup its own draw uses. Empty
             // when its stack is not being folded in.
             let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
@@ -2127,6 +2126,7 @@ fn comp_walk(
                 &[],
             )
             .1;
+            input.fx.set_laid(laid_at(src.id, slt));
             let src_frame = analysed_frame(doc, src, slt, pixels_by_layer.get(&src.id).copied());
             input.colour_tables = colour_tables(&run, slt);
             input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
@@ -2829,7 +2829,7 @@ fn comp_walk(
             } else {
                 Default::default()
             };
-            fx.set_corner(corner_of(src.id, mlt));
+            fx.set_laid(laid_at(src.id, mlt));
             fx.set_room(m_rgba.margin());
             // Everything its own effects are handed, as its own draw's are.
             // Empty when its stack is not being folded in, which is when there
@@ -3890,7 +3890,7 @@ fn comp_walk(
         if let Some(r) = &effect_room {
             fx.set_room(r.texels);
         }
-        fx.set_corner(corner_of(layer.id, lt));
+        fx.set_laid(laid_at(layer.id, lt));
         let room = match (&layer.kind, &source) {
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
@@ -3902,11 +3902,10 @@ fn comp_walk(
                     (comp.width as f32, comp.height as f32),
                     natural,
                     (*tex_w, *tex_h),
-                    {
-                        let p = crate::placement::drawn_placement(layer, lt, &context);
-                        let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
-                        (corner.0 as f32, corner.1 as f32)
-                    },
+                    (
+                        placed.position.0 - placed.anchor.0,
+                        placed.position.1 - placed.anchor.1,
+                    ),
                 )
             }
             _ => None,
