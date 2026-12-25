@@ -1,7 +1,7 @@
 use lumit_budget::{Reservation, Tier};
 use lumit_cache::preview;
-use lumit_gpu::{pipeline_cache::DevicePipelines as _, GpuContext, GpuError};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use lumit_gpu::{pipeline_cache::DevicePipelines as _, GpuContext, GpuError, MappedReadback};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use wgpu::{util::DeviceExt, Buffer, BufferUsages as Usage, ComputePipeline, Texture};
 
 const GRID: u32 = 32768;
@@ -18,7 +18,28 @@ pub(super) fn buffer_limit(gpu: &GpuContext) -> u64 {
         .min(u64::from(limits.max_storage_buffer_binding_size))
 }
 
+fn mappable(gpu: &GpuContext) -> bool {
+    gpu.device
+        .features()
+        .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
+}
+
 impl Allocation {
+    fn storage(gpu: &GpuContext, bytes: u64, usage: Usage) -> Option<Self> {
+        let usage = usage | Usage::STORAGE | Usage::COPY_DST;
+        Self::new(gpu, bytes, usage, Tier::Vram)
+    }
+
+    fn readable(gpu: &GpuContext, bytes: u64) -> Option<Self> {
+        let written = if mappable(gpu) {
+            Usage::STORAGE
+        } else {
+            Usage::empty()
+        };
+        let usage = written | Usage::MAP_READ | Usage::COPY_DST;
+        Self::new(gpu, bytes, usage, Tier::Ram)
+    }
+
     fn new(gpu: &GpuContext, bytes: u64, usage: Usage, tier: Tier) -> Option<Self> {
         if bytes > buffer_limit(gpu) {
             return None;
@@ -27,7 +48,7 @@ impl Allocation {
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("preview-blocks"),
             size: bytes,
-            usage: usage | Usage::STORAGE | Usage::COPY_DST,
+            usage,
             mapped_at_creation: false,
         });
         Some(Self {
@@ -62,7 +83,7 @@ impl Workspace {
         let layout = preview::GpuLayout::new(width, height, buffer_limit(gpu))?;
         let stride = layout.stride;
         let limit = layout.stream_bytes;
-        let image = Allocation::new(gpu, layout.raster_bytes, Usage::COPY_SRC, Tier::Vram)?;
+        let image = Allocation::storage(gpu, layout.raster_bytes, Usage::COPY_SRC)?;
         let cursor = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("preview-cursor"),
             size: 4,
@@ -84,7 +105,7 @@ impl Workspace {
             blocks,
             size,
             limit,
-            stream: Allocation::new(gpu, limit, Usage::empty(), Tier::Vram)?,
+            stream: Allocation::storage(gpu, limit, Usage::COPY_SRC)?,
         })
     }
 
@@ -143,11 +164,7 @@ pub(super) struct Codec {
 
 impl Codec {
     pub(super) fn new(gpu: &GpuContext) -> Option<Self> {
-        if !gpu
-            .device
-            .features()
-            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
-        {
+        if cfg!(target_arch = "wasm32") {
             return None;
         }
         let shader = gpu
@@ -195,7 +212,7 @@ impl Codec {
         let work = self.workspace.as_ref()?;
         let target = match self.pool.pop() {
             Some(target) => target,
-            None => Allocation::new(gpu, work.limit, Usage::MAP_READ, Tier::Ram)?,
+            None => Allocation::readable(gpu, work.limit)?,
         };
         gpu.flush();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -203,12 +220,12 @@ impl Codec {
         encoder.copy_texture_to_buffer(texture.as_image_copy(), work.raster(), texture.size());
         work.dispatch(gpu, &mut encoder, &self.compress, Pass::Encode);
         encoder.copy_buffer_to_buffer(&work.cursor, 0, &work.stream.buffer, 0, 4);
-        work.dispatch(
-            gpu,
-            &mut encoder,
-            &self.transfer,
-            Pass::Transfer(&target.buffer),
-        );
+        if mappable(gpu) {
+            let pass = Pass::Transfer(&target.buffer);
+            work.dispatch(gpu, &mut encoder, &self.transfer, pass);
+        } else {
+            encoder.copy_buffer_to_buffer(&work.stream.buffer, 0, &target.buffer, 0, work.limit);
+        }
         gpu.submit([encoder.finish()]);
         let (tx, done) = mpsc::sync_channel(1);
         target
@@ -249,57 +266,154 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    fn poll(&mut self, gpu: &GpuContext) -> Option<Result<Vec<u8>, GpuError>> {
-        gpu.device.poll(wgpu::Maintain::Poll);
+    fn take_mapped(&self) -> Option<Result<Mapped, GpuError>> {
         match self.done.try_recv() {
-            Err(TryRecvError::Empty) => return None,
-            Ok(Ok(())) => {}
-            _ => return Some(Err(GpuError::Readback("preview mapping failed".into()))),
+            Err(TryRecvError::Empty) => None,
+            Ok(Ok(())) => Some(Ok(Mapped::Packed(self.target.buffer.clone(), self.blocks))),
+            _ => Some(Err(GpuError::Readback("preview mapping failed".into()))),
         }
-        let data = self.target.buffer.slice(..).get_mapped_range();
-        let result = (|| {
-            let count = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
-            if count < self.blocks * 2 || count > self.blocks * (preview::TILE + 2) {
-                return None;
-            }
-            let end = (1 + self.blocks + count) as usize * 4;
-            let payload = data.get(..end)?;
-            let mut out = Vec::new();
-            out.try_reserve_exact(end + 1).ok()?;
-            out.extend_from_slice(payload);
-            out.push(preview::VERSION);
-            Some(out)
-        })();
-        drop(data);
-        self.target.buffer.unmap();
-        Some(result.ok_or_else(|| GpuError::Readback("invalid preview block length".into())))
     }
 }
 
-pub(super) enum Readback {
+fn copy_packed(buffer: &Buffer, blocks: u32) -> Result<Vec<u8>, GpuError> {
+    let data = buffer.slice(..).get_mapped_range();
+    let result = (|| {
+        let count = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
+        if count < blocks * 2 || count > blocks * (preview::TILE + 2) {
+            return None;
+        }
+        let end = (1 + blocks + count) as usize * 4;
+        let payload = data.get(..end)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(end + 1).ok()?;
+        out.extend_from_slice(payload);
+        out.push(preview::VERSION);
+        Some(out)
+    })();
+    drop(data);
+    buffer.unmap();
+    result.ok_or_else(|| GpuError::Readback("invalid preview block length".into()))
+}
+
+enum Mapped {
+    Raw(MappedReadback),
+    Packed(Buffer, u32),
+}
+
+impl Mapped {
+    fn copy(self) -> Result<Vec<u8>, GpuError> {
+        match self {
+            Self::Raw(pixels) => pixels.copy(),
+            Self::Packed(buffer, blocks) => copy_packed(&buffer, blocks),
+        }
+    }
+}
+
+type Pixels = Result<Vec<u8>, GpuError>;
+
+struct Job {
+    pixels: Mapped,
+    answer: SyncSender<Pixels>,
+}
+
+#[derive(Default)]
+pub(super) struct Copies(Option<(SyncSender<Job>, std::thread::JoinHandle<()>)>);
+
+impl Copies {
+    pub(super) fn start(&mut self) {
+        if self.0.is_some() || cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let (send, receive) =
+            mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT + super::SHED_DEMOTIONS);
+        if let Ok(worker) = std::thread::Builder::new()
+            .name("lumit-viewer-readback".into())
+            .spawn(move || {
+                for Job { pixels, answer } in receive {
+                    let _ = answer.send(pixels.copy());
+                }
+            })
+        {
+            self.0 = Some((send, worker));
+        }
+    }
+}
+
+impl Drop for Copies {
+    fn drop(&mut self) {
+        if let Some((queue, worker)) = self.0.take() {
+            drop(queue);
+            let _ = worker.join();
+        }
+    }
+}
+
+pub(super) enum Source {
     Raw(lumit_gpu::PendingReadback),
     Packed(Pending),
 }
 
+pub(super) struct Readback {
+    source: Source,
+    copying: Option<Receiver<Pixels>>,
+}
+
+impl From<Source> for Readback {
+    fn from(source: Source) -> Self {
+        Self {
+            source,
+            copying: None,
+        }
+    }
+}
+
 impl Readback {
     pub(super) fn size(&self) -> (u32, u32) {
-        match self {
-            Self::Raw(p) => p.size(),
-            Self::Packed(p) => p.size,
+        match &self.source {
+            Source::Raw(p) => p.size(),
+            Source::Packed(p) => p.size,
         }
     }
-    pub(super) fn poll(&mut self, gpu: &GpuContext) -> Option<Result<Vec<u8>, GpuError>> {
-        match self {
-            Self::Raw(p) => p.poll(gpu),
-            Self::Packed(p) => p.poll(gpu),
+
+    pub(super) fn poll(&mut self, gpu: &GpuContext, copies: &Copies) -> Option<Pixels> {
+        if let Some(copying) = &self.copying {
+            return match copying.try_recv() {
+                Ok(pixels) => Some(pixels),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(GpuError::Readback("copy abandoned".into())))
+                }
+            };
+        }
+        let mapped = match &mut self.source {
+            Source::Raw(p) => p.take_mapped(gpu)?.map(Mapped::Raw),
+            Source::Packed(p) => p.take_mapped()?,
+        };
+        let pixels = match mapped {
+            Ok(pixels) => pixels,
+            Err(error) => return Some(Err(error)),
+        };
+        let Some((queue, _)) = &copies.0 else {
+            return Some(pixels.copy());
+        };
+        let (answer, copying) = mpsc::sync_channel(1);
+        match queue.try_send(Job { pixels, answer }) {
+            Ok(()) => {
+                self.copying = Some(copying);
+                None
+            }
+            Err(TrySendError::Full(job) | TrySendError::Disconnected(job)) => {
+                Some(job.pixels.copy())
+            }
         }
     }
+
     pub(super) fn recycle(self, renderer: &mut super::HeadlessRenderer) {
         if renderer.gpu.vram_pressure().should_trim() {
             return;
         }
-        match self {
-            Self::Packed(p) => {
+        match self.source {
+            Source::Packed(p) => {
                 if let Some(codec) = renderer.preview_codec.as_mut() {
                     if codec.workspace.as_ref().is_some_and(|w| w.size == p.size)
                         && codec.pool.len() < super::MAX_DEMOTIONS_IN_FLIGHT
@@ -308,10 +422,10 @@ impl Readback {
                     }
                 }
             }
-            Self::Raw(p) if renderer.spare_readback.is_none() => {
+            Source::Raw(p) if renderer.spare_readback.is_none() => {
                 renderer.spare_readback = p.into_spare(&renderer.gpu)
             }
-            Self::Raw(_) => {}
+            Source::Raw(_) => {}
         }
     }
 }
@@ -325,14 +439,6 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
         return Ok(());
     };
     let renderer: &mut super::HeadlessRenderer = &mut renderer;
-    if renderer.preview_codec.is_none() {
-        assert!(!renderer
-            .gpu
-            .device
-            .features()
-            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS));
-        return Ok(());
-    }
     renderer.set_frame_texture_budget(32 << 20);
     renderer.set_preview_slots(Some(1));
     let mut random = 7u32;
@@ -359,9 +465,9 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
             let src = colour
                 .upload_display8(gpu, &bytes, width, height, bgra)
                 .ok_or("source texture")?;
-            let mut download = codec.start(gpu, &src).ok_or("pack failed")?;
+            let download = codec.start(gpu, &src).ok_or("pack failed")?;
             gpu.device.poll(wgpu::Maintain::Wait);
-            let packed = download.poll(gpu).ok_or("pending transfer")??;
+            let packed = download.take_mapped().ok_or("pending transfer")??.copy()?;
             let picture =
                 preview::Picture::from_bytes(&packed, width, height).ok_or("invalid picture")?;
             assert!(picture.valid_stream());
@@ -391,6 +497,7 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
                         height,
                         bytes: payload,
                         cost_ms: 1,
+                        kept_below: true,
                         provenance: super::FrameProvenance {
                             comp: uuid::Uuid::nil(),
                             frame: 0,

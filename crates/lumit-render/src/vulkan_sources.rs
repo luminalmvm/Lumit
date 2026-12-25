@@ -160,6 +160,9 @@ impl VideoSources {
         at: u64,
         imminent: bool,
     ) -> bool {
+        if self.device.is_none() {
+            return false;
+        }
         let reader = (job.layer, instance, outgoing);
         let first = temporal::frames(job).min().unwrap_or(job.source_frame);
         let current = self.active.get(&reader).filter(|s| s.source == job.source);

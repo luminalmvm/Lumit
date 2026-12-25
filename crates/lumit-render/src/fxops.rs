@@ -1686,7 +1686,7 @@ pub fn run_ops(
         if let (Some(started), Some(into)) = (started, timings.as_mut()) {
             into.end_effect(ctx, started);
         }
-        if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+        if ctx.flush_is_due() || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to

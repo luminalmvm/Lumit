@@ -23,6 +23,11 @@ impl Engines {
         engines.prepare_builtins();
         Ok(engines.into())
     }
+
+    /// Wait for the card to finish with everything the last project dropped.
+    pub fn settle(&self) {
+        self.gpu.ctx.settle();
+    }
 }
 
 impl HeadlessRenderer {
@@ -44,6 +49,7 @@ impl HeadlessRenderer {
             effects.drop_project_textures();
         }
         parts.compositor.drop_attachment(&self.gpu);
+        parts.colour.drop_pack_room();
         Some(Engines {
             gpu: SharedGpu {
                 ctx: self.gpu,

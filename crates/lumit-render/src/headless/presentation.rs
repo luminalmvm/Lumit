@@ -150,7 +150,7 @@ impl HeadlessRenderer {
             .last()
             .map(|(_, sh)| sh)
             .ok_or_else(|| "headless render: iosurface missing after create".to_string())?;
-        target.present(&self.gpu, &prepared.texture);
+        target.present_made(&self.gpu, &prepared.texture, prepared.handed.as_ref());
         Ok(SharedFrameInfo {
             handle: target.handle(),
             width: aw,

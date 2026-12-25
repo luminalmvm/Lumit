@@ -21,12 +21,16 @@ impl HeadlessRenderer {
         }
         if freed(self) < bytes {
             if let Some(parts) = self.parts.as_ref() {
-                parts.fx_cache.borrow_mut().trim_under_pressure();
+                parts.flow.borrow_mut().let_go_of_pictures();
+                if freed(self) < bytes {
+                    parts.fx_cache.borrow_mut().trim_under_pressure();
+                }
                 for fx in parts.fx_all() {
                     fx.drop_kept_flares();
                 }
                 parts.flow.borrow_mut().let_go_of_flow();
                 parts.compositor.drop_attachment(&self.gpu);
+                parts.colour.drop_pack_room();
             }
             self.pool.let_go_of_flow();
             let need = self

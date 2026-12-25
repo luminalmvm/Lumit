@@ -274,7 +274,7 @@ fn update_mirror(known: &Mutex<HashSet<u128>>, cache: Option<&lumit_cache::disk:
     }
 }
 
-pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64) -> DiskIo {
+pub fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64) -> DiskIo {
     let (tx, rx) = std::sync::mpsc::sync_channel::<Cmd>(MAX_PENDING_PARKS + 32);
     let active = Arc::new(AtomicU64::new(0));
     let published = Arc::clone(&active);

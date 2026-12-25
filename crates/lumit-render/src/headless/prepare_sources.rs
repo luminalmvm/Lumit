@@ -52,7 +52,7 @@ impl HeadlessRenderer {
         quality: Quality,
     ) -> Vec<PrefetchWant> {
         let jobs = self.prefetch_plan(doc, comp_id, frame, quality);
-        self.prefetch_jobs(&jobs, frame, None)
+        self.prefetch_jobs((doc, comp_id, quality), &jobs, frame, None)
     }
 
     fn prefetch_plan(
@@ -81,13 +81,25 @@ impl HeadlessRenderer {
 
     fn prefetch_jobs(
         &mut self,
+        (doc, comp_id, quality): (&Arc<Document>, Uuid, Quality),
         jobs: &[crate::decode::CompJob],
         frame: u64,
         previous: Option<&[crate::decode::CompJob]>,
     ) -> Vec<PrefetchWant> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let raw = doc.comp(comp_id).map_or_else(Default::default, |comp| {
+            let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+            self.video_layers(doc, comp, t, jobs, quality, Present::Rgba8)
+        });
+        #[cfg(target_arch = "wasm32")]
+        let raw = {
+            let _ = (doc, comp_id, quality);
+            std::collections::HashSet::<Uuid>::new()
+        };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let resident = crate::vulkan_sources::eligible_jobs(jobs);
         let mut wants = Vec::new();
+        let mut asked = std::collections::HashSet::new();
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let missing = {
             let mut visits = std::collections::HashMap::<Uuid, usize>::new();
@@ -161,12 +173,17 @@ impl HeadlessRenderer {
                 continue;
             }
             let mut want = |frame: usize| {
+                if !asked.insert((job.item, frame, job.target_width)) {
+                    return;
+                }
                 wants.push(PrefetchWant {
                     item: job.item,
                     source: job.source.clone(),
                     frame,
                     target_width: job.target_width,
-                    planes: None,
+                    planes: raw
+                        .contains(&job.layer)
+                        .then_some((job.natural_w, job.natural_h)),
                 });
             };
             want(job.source_frame);
@@ -175,6 +192,12 @@ impl HeadlessRenderer {
             }
             for &(_, neighbour) in &job.temporal {
                 want(neighbour);
+            }
+            for sample in &job.shutter {
+                want(sample.source_frame);
+                if let Some((ceil, _)) = sample.blend {
+                    want(ceil);
+                }
             }
         }
         wants
@@ -311,7 +334,9 @@ impl HeadlessRenderer {
         for start in starts {
             let playing = self.prefetch_plan(doc, comp_id, start - 1, quality);
             let incoming = self.prefetch_plan(doc, comp_id, start, quality);
-            for mut want in self.prefetch_jobs(&incoming, start, Some(&playing)) {
+            for mut want in
+                self.prefetch_jobs((doc, comp_id, quality), &incoming, start, Some(&playing))
+            {
                 if playing
                     .iter()
                     .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))

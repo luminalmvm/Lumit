@@ -92,7 +92,6 @@ impl HeadlessRenderer {
             return true;
         }
         let room = if self.demotions_saturated() {
-            const SHED_DEMOTIONS: usize = 28;
             if !shed || self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT + SHED_DEMOTIONS {
                 return false;
             }
@@ -113,16 +112,13 @@ impl HeadlessRenderer {
         };
         let transfer = Transfer::start();
         let texture = self.transfer_source(&frame.texture);
-        let packed = if self.ram_preview() {
-            self.preview_codec
-                .as_mut()
-                .and_then(|codec| codec.start(&self.gpu, &texture))
-        } else {
-            None
-        };
+        let packed = self
+            .preview_codec
+            .as_mut()
+            .and_then(|codec| codec.start(&self.gpu, &texture));
         let pending = match packed {
-            Some(p) => preview_codec::Readback::Packed(p),
-            None => preview_codec::Readback::Raw(parts.colour.start_readback8_into(
+            Some(p) => preview_codec::Source::Packed(p),
+            None => preview_codec::Source::Raw(parts.colour.start_readback8_into(
                 &self.gpu,
                 &texture,
                 self.spare_readback.take(),
@@ -135,14 +131,26 @@ impl HeadlessRenderer {
             bgra: key.1,
             cost_ms: frame.cost_ms,
             provenance: frame.provenance,
-            pending,
+            pending: pending.into(),
             backup,
         });
         true
     }
 
+    pub fn copy_viewer_readbacks_in_background(&mut self) {
+        self.demotion_copies.start();
+    }
+
+    fn take_evicted(&mut self) -> Vec<(FrameTextureKey, FrameTexture, u32)> {
+        let mut evicted = self.frame_textures.take_evicted();
+        if evicted.len() > MAX_DEMOTIONS_IN_FLIGHT.saturating_sub(self.demotions.len()) {
+            evicted.sort_by_key(|(_, frame, _)| std::cmp::Reverse(frame.cost_ms));
+        }
+        evicted
+    }
+
     pub(super) fn start_demotions(&mut self) {
-        for (key, evicted, _) in self.frame_textures.take_evicted() {
+        for (key, evicted, _) in self.take_evicted() {
             if !self.copy_to_ram(key, &evicted, false, false) {
                 self.demotions_dropped += 1;
             }
@@ -198,12 +206,17 @@ impl HeadlessRenderer {
     }
 
     pub fn poll_demotions(&mut self) -> Vec<DemotedFrame> {
+        if self.demotions.is_empty() {
+            return Vec::new();
+        }
+        self.gpu.reclaim();
+        let ram_preview = self.ram_preview();
         let mut done = Vec::new();
         let mut still_running = Vec::with_capacity(self.demotions.len());
         for mut demotion in std::mem::take(&mut self.demotions) {
             let (width, height) = demotion.pending.size();
             let poll = Transfer::start();
-            match demotion.pending.poll(&self.gpu) {
+            match demotion.pending.poll(&self.gpu, &self.demotion_copies) {
                 None => still_running.push(demotion),
                 Some(Ok(bytes)) => {
                     let reason = if demotion.backup {
@@ -215,7 +228,7 @@ impl HeadlessRenderer {
                     poll.record("cache_copy", 0, frame);
                     demotion.transfer.record(reason, bytes.len() as u64, frame);
                     demotion.pending.recycle(self);
-                    if demotion.backup {
+                    if demotion.backup && ram_preview {
                         if let Some(held) =
                             self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
                         {
@@ -230,6 +243,7 @@ impl HeadlessRenderer {
                         bgra: demotion.bgra,
                         cost_ms: demotion.cost_ms,
                         provenance: demotion.provenance,
+                        still_on_card: demotion.backup,
                     });
                 }
                 Some(Err(_)) => self.demotions_failed += 1,
@@ -272,14 +286,14 @@ impl HeadlessRenderer {
     }
 
     pub(super) fn shed_evictions(&mut self) {
-        for (key, frame, _) in self.frame_textures.take_evicted() {
+        for (key, frame, _) in self.take_evicted() {
             if !self.copy_to_ram(key, &frame, false, true) {
                 self.demotions_dropped += 1;
             }
         }
     }
 
-    pub(super) fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
+    fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) -> bool {
         let cost = if self.ram_preview() {
             self.copy_to_ram(key, &frame, true, false);
             if !self.frame_textures.contains_key(&key) {
@@ -289,10 +303,23 @@ impl HeadlessRenderer {
         } else {
             frame.cost_ms
         };
-        if self.frame_textures.insert_with_cost(key, frame, cost) {
+        let kept = self.frame_textures.insert_with_cost(key, frame, cost);
+        if kept {
             self.frame_texture_version += 1;
         }
         self.start_demotions();
+        kept
+    }
+
+    pub(super) fn keep_made_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
+        let ram_preview = self.ram_preview();
+        let kept = self.keep_frame_texture(key, frame.clone());
+        let dear = frame.cost_ms >= 250 && self.gpu.refuses_frames_over_budget();
+        let refused = !kept && self.frame_textures.budget_bytes() > 0;
+        if !ram_preview && (kept && dear || refused) {
+            let copied = self.copy_to_ram(key, &frame, kept, false);
+            self.demotions_dropped += u64::from(refused && !copied);
+        }
     }
 
     pub(super) fn prepared_from_cache(&mut self, key: FrameTextureKey) -> Option<PreparedFrame> {
@@ -301,6 +328,7 @@ impl HeadlessRenderer {
         self.frame_texture_hits += 1;
         Some(PreparedFrame {
             texture: held.texture.clone(),
+            handed: held.handed.clone(),
             reach: self.reach_by_frame.get(&key.0).copied(),
             cut: self.cut_frames.contains(&key.0),
         })
@@ -343,6 +371,7 @@ impl HeadlessRenderer {
             }
             self.gpu.submit([]);
         }
+        let handed = self.gpu.hand_over();
         upload.record(
             "upload_ram",
             frame.bytes.len() as u64,
@@ -353,13 +382,15 @@ impl HeadlessRenderer {
             FrameTexture {
                 staged,
                 texture: texture.clone(),
+                handed: handed.clone(),
                 provenance: frame.provenance,
-                from_lower_tier: true,
+                from_lower_tier: frame.kept_below,
                 cost_ms: frame.cost_ms.max(1),
             },
         );
         Some(PreparedFrame {
             texture,
+            handed,
             reach: self.reach_by_frame.get(&frame.key).copied(),
             cut: self.cut_frames.contains(&frame.key),
         })

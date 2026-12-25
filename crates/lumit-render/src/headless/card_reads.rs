@@ -35,6 +35,26 @@ impl HeadlessRenderer {
         Some(self.trace_texture(&held.texture, kinds, colours))
     }
 
+    pub fn start_prepared_trace(
+        &self,
+        prepared: &PreparedFrame,
+        kinds: &[u32],
+        colours: [[u8; 3]; 5],
+        then: impl FnOnce(Result<Vec<Vec<u8>>, String>) + Send + 'static,
+    ) {
+        match scope_kinds(kinds) {
+            Ok(kinds) => self.scope.start_trace(
+                &self.gpu,
+                &kinds,
+                colours.into(),
+                &prepared.texture,
+                prepared.size(),
+                move |traces| then(traces.map_err(|e| e.to_string())),
+            ),
+            Err(unknown) => then(Err(unknown)),
+        }
+    }
+
     fn trace_texture(
         &self,
         texture: &wgpu::Texture,

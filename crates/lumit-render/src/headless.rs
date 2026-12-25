@@ -50,6 +50,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use probing::probe_item;
+use probing::seen;
+
 mod budget;
 mod cache_transfers;
 mod copies;
@@ -62,9 +65,12 @@ mod group_retime;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod prepare_pipelines;
 mod preview_codec;
+pub(crate) mod probing;
 mod reuse;
 mod routes;
 mod shed;
+#[cfg(not(target_arch = "wasm32"))]
+mod video;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -159,6 +165,7 @@ pub struct HeadlessRenderer {
     /// Media metadata shared by frame naming and decode planning.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
+    stills_ahead: RefCell<probing::Stills>,
     #[cfg(not(target_arch = "wasm32"))]
     graphics_ahead: Option<prepare_graphics::GraphicsAhead>,
     pool: DecodePool,
@@ -190,6 +197,7 @@ pub struct HeadlessRenderer {
     preview_slots: Option<usize>,
     preview_codec: Option<preview_codec::Codec>,
     demotions: Vec<Demotion>,
+    demotion_copies: preview_codec::Copies,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
     /// that left VRAM and reached no lower tier. A count, because a test that
     /// asserts every evicted frame is held somewhere has to be able to tell a
@@ -491,6 +499,8 @@ type FrameTextureKey = (u128, bool);
 /// is good enough.
 const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 
+const SHED_DEMOTIONS: usize = 28;
+
 /// How many display textures are kept for re-use after they leave the VRAM
 /// cache ([`HeadlessRenderer::upload_frame_texture`]).
 ///
@@ -526,6 +536,7 @@ pub struct DemotedFrame {
     pub bgra: bool,
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub still_on_card: bool,
 }
 
 pub struct Promotion<'a> {
@@ -536,6 +547,7 @@ pub struct Promotion<'a> {
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub kept_below: bool,
 }
 
 impl DemotedFrame {
@@ -549,6 +561,7 @@ impl DemotedFrame {
             bytes: &self.bytes,
             cost_ms: self.cost_ms,
             provenance: self.provenance,
+            kept_below: true,
         }
     }
 }
@@ -559,6 +572,7 @@ impl DemotedFrame {
 struct FrameTexture {
     staged: bool,
     texture: std::sync::Arc<wgpu::Texture>,
+    handed: Option<wgpu::SubmissionIndex>,
     provenance: FrameProvenance,
     /// True when this frame is known to be held below as well — because it
     /// arrived by being promoted UP the ladder
@@ -605,6 +619,11 @@ pub struct PreparedFrame {
     /// the Viewer's outline. `None` for every other frame.
     reach: Option<crate::realise::Reach>,
     cut: bool,
+    #[cfg_attr(
+        not(all(target_os = "macos", feature = "shared-texture-macos")),
+        allow(dead_code)
+    )]
+    handed: Option<wgpu::SubmissionIndex>,
 }
 
 impl PreparedFrame {
@@ -765,7 +784,7 @@ pub(crate) mod sound;
 /// finished frame lands in differs, which is what keeps preview and export the
 /// same picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Present {
+pub(crate) enum Present {
     Rgba8,
     Bgra8,
     Rgba16,
@@ -917,41 +936,6 @@ pub fn source_frames_used(
     used
 }
 
-/// [`Probe::Slate`] — none of them is an error, they are the states the slate
-/// exists for. A readable file with no video stream (audio-only) is
-/// [`Probe::NoVideo`] instead: also not an error, but the opposite treatment —
-/// no slate, no picture at all, since flagging a valid audio-only source as
-/// "missing" would be actively wrong. A clean video caches its exact rate and
-/// frame count, warming the on-disk frame index so the decoder open reuses it.
-pub(crate) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
-    if !lumit_media::is_file(src.on_disk()) {
-        return Probe::Slate;
-    }
-    let Ok(probe) = crate::media_index::probe(src) else {
-        return Probe::Slate;
-    };
-    let Some(video) = probe.video.as_ref() else {
-        return Probe::NoVideo;
-    };
-    let Ok(index) = crate::media_index::load_or_build_index(src) else {
-        return Probe::Slate;
-    };
-    Probe::Ok {
-        fps: video.fps(),
-        frames: index.frame_count(),
-        width: video.width,
-        height: video.height,
-    }
-}
-
-/// Hand Measure the frame size of footage just probed, which the document
-/// does not keep.
-fn note_frame(item: Uuid, probe: &Probe) {
-    if let Probe::Ok { width, height, .. } = probe {
-        lumit_core::fx::drivers::measure::note_footage_frame(item, *width, *height);
-    }
-}
-
 #[derive(Clone, Default)]
 struct Probes {
     /// Probe results by footage id, kept beside the source they were read
@@ -978,56 +962,6 @@ struct ProbeAhead {
     asked: std::collections::HashSet<Uuid>,
 }
 
-impl ProbeAhead {
-    /// How many files may wait either side of the thread. A second of even
-    /// the fastest cutting is a handful. Past it a file is left for the
-    /// frame that first needs it.
-    const WAITING: usize = 32;
-
-    fn start() -> Self {
-        let (tx, jobs) = std::sync::mpsc::sync_channel::<(Uuid, lumit_media::sequence::MediaSource)>(
-            Self::WAITING,
-        );
-        let (done, rx) = std::sync::mpsc::sync_channel(Self::WAITING);
-        // A thread that will not start leaves every job unanswered, and
-        // every file is then probed when its frame asks, as before.
-        let _ = std::thread::Builder::new()
-            .name("lumit-probe-ahead".into())
-            .spawn(move || {
-                while let Ok((item, src)) = jobs.recv() {
-                    let probe = probe_item(&src);
-                    let _ = done.try_send((item, src, probe));
-                }
-            });
-        Self {
-            tx,
-            rx,
-            asked: std::collections::HashSet::new(),
-        }
-    }
-
-    fn turn(&mut self, probes: &mut Probes, coming: &[&FootageItem]) {
-        while let Ok((item, src, probe)) = self.rx.try_recv() {
-            self.asked.remove(&item);
-            note_frame(item, &probe);
-            probes.originals.insert(item, (src, probe));
-        }
-        if self.asked.len() > 1024 {
-            self.asked.clear();
-        }
-        for f in coming {
-            let src = footage_source(f);
-            let known = probes
-                .originals
-                .get(&f.id)
-                .is_some_and(|(cached, _)| *cached == src);
-            if !known && self.asked.insert(f.id) && self.tx.try_send((f.id, src)).is_err() {
-                self.asked.remove(&f.id);
-            }
-        }
-    }
-}
-
 /// The renderer's own probe cache, seen through the pipeline's one media
 /// question ([`SourceProbes`]), so the decode planner and the frame-key stamper
 /// read one answer about a file and cannot disagree about what it is.
@@ -1044,88 +978,6 @@ impl ProbeAhead {
 pub(crate) struct ProbeView<'a> {
     doc: &'a Document,
     probes: &'a RefCell<Probes>,
-}
-
-impl SourceProbes for ProbeView<'_> {
-    fn probe(&self, item: Uuid) -> SourceProbe {
-        let Some(ProjectItem::Footage(f)) = self.doc.item(item) else {
-            return SourceProbe::Unprobed;
-        };
-        let Ok(mut probes) = self.probes.try_borrow_mut() else {
-            return SourceProbe::Unprobed;
-        };
-        // A proxy that is no longer in use is forgotten, so one attached
-        // again later is probed again and not believed from last time.
-        if self.doc.proxy_in_use(item).is_none() {
-            probes.proxies.remove(&item);
-        }
-        // Checked against the source too, path and rate, so a relinked item
-        // or a run of stills read at a new rate probes again rather than
-        // keeping an answer about the old one.
-        let src = footage_source(f);
-        match probes.originals.get(&item) {
-            Some((cached, probe)) if *cached == src => seen(Some(probe)),
-            _ => {
-                let probe = probe_item(&src);
-                let answer = seen(Some(&probe));
-                note_frame(item, &probe);
-                probes.originals.insert(item, (src, probe));
-                answer
-            }
-        }
-    }
-
-    fn proxy_probe(&self, item: Uuid) -> SourceProbe {
-        let Some(proxy) = self.doc.proxy_in_use(item) else {
-            return SourceProbe::Unprobed;
-        };
-        let Ok(mut probes) = self.probes.try_borrow_mut() else {
-            return SourceProbe::Unprobed;
-        };
-        // A proxy is one file, never a numbered run: it stands in for the
-        // whole of the original, however many files that was. It is a copy of
-        // the same frames, so it is read the way its original is.
-        let src = lumit_media::sequence::MediaSource {
-            path: media_path(proxy),
-            interpret: match self.doc.item(item) {
-                Some(ProjectItem::Footage(f)) => crate::source::interpretation(f),
-                _ => lumit_media::interpret::Interpretation::default(),
-            },
-            ..Default::default()
-        }
-        .stamped();
-        match probes.proxies.get(&item) {
-            Some((cached, probe)) if *cached == src => seen(Some(probe)),
-            _ => {
-                let probe = probe_item(&src);
-                let answer = seen(Some(&probe));
-                probes.proxies.insert(item, (src, probe));
-                answer
-            }
-        }
-    }
-}
-
-pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
-    match probe {
-        None => SourceProbe::Unprobed,
-        Some(Probe::NoVideo) => SourceProbe::AudioOnly,
-        Some(Probe::Slate) => SourceProbe::Missing,
-        Some(Probe::Ok {
-            fps,
-            frames,
-            width,
-            height,
-        }) => SourceProbe::Video {
-            fps: *fps,
-            width: *width,
-            height: *height,
-            frames: *frames,
-            // The has-audio question is answered by `AudioJobsBuilder`,
-            // which probes for it separately; the picture path never asks.
-            audio: false,
-        },
-    }
 }
 
 #[cfg(test)]
