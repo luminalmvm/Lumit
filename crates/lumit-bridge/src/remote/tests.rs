@@ -556,6 +556,20 @@ fn a_check_ends_when_its_computer_leaves_the_account() {
 }
 
 #[test]
+fn a_computer_is_asked_again_once_it_has_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let remote = computer(dir.path(), "one", "two", true);
+    let comp = Uuid::now_v7();
+    let old = serde_json::json!({ "lacks": { "too_old": "9.0.0" } });
+    let known = || !remote.fits.lock().unwrap().is_empty();
+    remote.checked("two", comp, 1, Some(&old), "");
+    listed(&remote, "one", "two", true);
+    assert!(known());
+    listed(&remote, "one", "two", false);
+    assert!(!known(), "it still has the answer from before");
+}
+
+#[test]
 fn a_job_moves_before_its_files_are_worked_out() {
     let _queue = crate::api::tests::export_queue_test();
     let rig = rig(true);

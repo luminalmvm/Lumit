@@ -12,7 +12,7 @@ use uuid::Uuid;
 use web_time::{Duration, Instant};
 
 use super::Remote;
-use crate::api::remote::{BridgeComputer, BridgeRemoteSay};
+use crate::api::remote::{BridgeComputer, BridgeRemoteFit, BridgeRemoteSay};
 
 const AGAIN: Duration = Duration::from_secs(15);
 
@@ -109,6 +109,11 @@ impl Computer {
                 .cloned()
                 .collect(),
         }
+    }
+
+    fn stands_as(&self, now: &Computer) -> bool {
+        let of = |c: &Computer| (c.online, c.version.clone(), c.plugins, c.fonts);
+        of(self) == of(now) && self.models == now.models
     }
 
     pub(super) fn bridge(&self) -> BridgeComputer {
@@ -208,10 +213,21 @@ impl Remote {
                 computers.push(computer);
             }
         }
+        let mut changed = Vec::new();
         if let Ok(mut room) = self.room.lock() {
+            changed.extend(
+                (computers.iter())
+                    .filter(|c| room.find(&c.id).is_some_and(|was| !was.stands_as(c)))
+                    .map(|c| c.id.clone()),
+            );
             room.me = mine.as_ref().map(|c| c.id.clone()).unwrap_or_default();
             room.mine = mine;
             room.computers = computers;
+        }
+        if let Ok(mut fits) = self.fits.lock() {
+            fits.retain(|(id, ..), fit| {
+                matches!(fit, BridgeRemoteFit::Checking) || !changed.contains(id)
+            });
         }
     }
 

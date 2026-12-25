@@ -297,7 +297,7 @@ mod tests {
             let mut spec = spec(exr, 16, 16);
             spec.resample = resample;
             let px = Pack::new(&spec, comp, (16, 16)).float(stripes.clone());
-            let row = |i| lumit_core::pixels::f32_px(&px, 16 * 7 + i)[0];
+            let row = |i: usize| lumit_core::pixels::f32_px(&px, 16 * 7 + i)[0];
             (4..12)
                 .map(|i| (row(i) - row(i + 1)).abs())
                 .fold(0.0, f32::max)
