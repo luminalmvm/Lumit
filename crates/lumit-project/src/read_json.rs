@@ -4,8 +4,9 @@ mod tests {
     use crate::{fixtures, open, save, JournalFile};
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
     use lumit_core::mask::Mask;
-    use lumit_core::model::{ProjectItem, TransformProp};
+    use lumit_core::model::{LayerKind, ProjectItem, TransformProp};
     use lumit_core::ops::Op;
+    use lumit_core::shape::modifier::{ModifierKind, ShapeEntry, ShapeGroup, ShapeModifier};
     use lumit_core::time::Rational;
     use std::sync::Arc;
 
@@ -35,6 +36,20 @@ mod tests {
         mask.feather.animation = Animation::Static(f64::NAN);
         mask.opacity.animation = Animation::Keyframed(vec![key(0), key(1)]);
         comp.layers[0].masks = vec![mask];
+        let repeat = serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000000001",
+            "name": "Repeater",
+            "modifier": "repeat",
+            "copies": 3.0,
+        });
+        let mut repeat: ShapeModifier = serde_json::from_value(repeat).unwrap();
+        let ModifierKind::Repeat(repeater) = &mut repeat.kind else {
+            panic!("a repeater");
+        };
+        repeater.rotation.animation = Animation::Static(f64::NAN);
+        let group = ShapeGroup::new("Group", vec![ShapeEntry::Modifier(repeat)]);
+        let contents = vec![ShapeEntry::Group(group)];
+        comp.layers[0].kind = LayerKind::Shape { contents };
         let (id, layer) = (comp.id, comp.layers[1].id);
         save(&doc, &path).unwrap();
         let (back, _) = open(&path).unwrap();
@@ -44,6 +59,20 @@ mod tests {
         assert_eq!(layers[1].transform.rotation.animation, zero);
         assert_eq!(layers[0].masks[0].feather.animation, zero);
         assert_eq!(layers[0].masks[0].opacity.value_at(0.5), 0.0);
+        let LayerKind::Shape { contents } = &layers[0].kind else {
+            panic!("a shape layer");
+        };
+        let [ShapeEntry::Group(group)] = &contents[..] else {
+            panic!("a group");
+        };
+        let [ShapeEntry::Modifier(repeat)] = &group.entries[..] else {
+            panic!("a modifier");
+        };
+        let ModifierKind::Repeat(repeater) = &repeat.kind else {
+            panic!("a repeater");
+        };
+        assert_eq!(repeater.rotation.animation, zero);
+        assert_eq!(repeater.copies.animation, Animation::Static(3.0));
 
         let journal = JournalFile::at_path(dir.path().join("edit.journal"));
         for value in [f64::NAN, 7.0] {

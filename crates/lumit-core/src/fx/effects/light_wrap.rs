@@ -1,10 +1,7 @@
 //! Light wrap (docs/08 §3.28): the oldest trick in compositing.
 //!
 //! **In plain terms.** A keyed subject reads as pasted on because in a real
-//! camera the light behind it spills round its edges. This takes the referenced
-//! Background layer, blurs it over Width, and screens that blur back only into
-//! the band just inside the foreground's own outline — found from the
-//! foreground's alpha, so the effect needs no mask of its own.
+//! camera the light behind it spills round its edges.
 //!
 //! The background is a whole picture, not a number, so it arrives beside the
 //! resolved op as this effect's aux slot: the render enumerates every
@@ -39,21 +36,13 @@ pub struct LightWrap {
     /// owner picks one — a labelled no-op. No `self_default`: a layer is
     /// never its own background, so starting pointed at itself would be a wrap of
     /// nothing.
-    ///
-    /// **Always `false` here, by design.** A Layer binding is decided by the
-    /// caller — only the render knows which layer was actually rendered — so
-    /// `resolve_into_arena` carries no `Value::Layer`, and the picture arrives at
-    /// the GPU pass as its aux slot instead. The row exists because the
-    /// panel needs it.
+    /// Decided by the render, so always `false` here: the picture arrives at the
+    /// GPU pass as its aux slot.
     #[layer(self_default = false)]
     pub background: bool,
 
     /// px@comp, and the same distance twice: how far the wrap reaches
-    /// inside the edge, and the radius the background is softened by. Declared
-    /// `Px`, so the resolve step scales it by the §2.3 preview factor and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size —
-    /// which is what the old `rescale_px`'s `LightWrap` arm did by hand.
+    /// inside the edge, and the radius the background is softened by.
     #[slider(min = 0.0, max = 200.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub width: f32,
 
@@ -88,9 +77,6 @@ impl LightWrap {
     }
 }
 
-/// Light wrap's behaviour: no CPU reference through the single-image dispatcher
-/// (the background is a second picture), so `apply_cpu` keeps its identity
-/// default — the passthrough the old `Resolved::LightWrap` arm was.
 pub struct LightWrapDef;
 
 impl EffectDef for LightWrapDef {

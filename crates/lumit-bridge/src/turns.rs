@@ -70,14 +70,8 @@ pub(crate) fn take_request<T>(
 ///
 /// The worker paces presents with short sleeps, and Windows rounds a sleep UP
 /// to the system timer's next tick — by default ~15.6 ms apart. That is twice
-/// a 120 fps frame period: every sleep-then-present overshot its due time, the
-/// present grid re-anchored, and the achieved rate fell to whatever the timer
-/// allowed (~85 of 120 in practice; at 60 fps the grid held but presents
-/// jittered by several milliseconds, which is what kept stopping the sound).
-/// One millisecond is the granularity every media application requests; the
-/// setting is process-wide and lives for the process, exactly as it does in
-/// any NLE. A refusal is harmless — pacing then leans on the spin window
-/// alone.
+/// a 120 fps frame period. The setting is process-wide and lives for the
+/// process. A refusal is harmless — pacing then leans on the spin window alone.
 #[cfg(windows)]
 pub(crate) fn raise_timer_resolution() {
     // SAFETY: `timeBeginPeriod` touches no memory owned by this program; it
@@ -167,12 +161,9 @@ pub(crate) fn playing(on: bool) {
 /// **Out of power throttling only while it matters** (Windows; nothing
 /// elsewhere). In front, playing, or exporting, Lumit is opted out of
 /// throttling, as [`opt_out_of_power_throttling`] says why; behind other
-/// windows with none of that going on it hands the choice back to Windows,
-/// which then may run it slowly and ignore its timer request, as it does any
-/// background program, and so saves the battery an editor nobody is looking
-/// at would spend. An export or a playback goes on at full speed behind
-/// other windows. Asked when the window comes and goes and on each turn of
-/// the worker, which is how an export that ends in the background is noticed.
+/// windows with none of that going on it hands the choice back to Windows.
+/// Asked when the window comes and goes and on each turn of the worker, which
+/// is how an export that ends in the background is noticed.
 pub(crate) fn follow_power() {
     use std::sync::atomic::Ordering::Relaxed;
     let allow = throttle_allowed(IN_FRONT.load(Relaxed), || {

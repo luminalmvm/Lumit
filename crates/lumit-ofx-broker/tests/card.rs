@@ -47,8 +47,15 @@ fn one_start() {
     discover::remember_empty_bundles_in(folder.join("bundles.json"));
     let options = ScanOptions {
         paths: vec![folder.join("plugins")],
+        idle: Duration::from_secs(60),
         ..ScanOptions::standard()
     };
+    let list = folder.join(FILE);
+    let names_card = || {
+        std::fs::read(&list)
+            .is_ok_and(|list| list.windows(name.len()).any(|at| at == name.as_bytes()))
+    };
+    let another_card = list.exists() && !names_card();
     let opens = Duration::from_millis(std::env::var(OPENS).unwrap().parse().unwrap());
     let opened = std::thread::spawn(move || {
         std::thread::sleep(opens);
@@ -60,6 +67,10 @@ fn one_start() {
     assert!(late.is_empty());
     opened.join().unwrap();
     std::thread::sleep(Duration::from_millis(500));
+    let gives_up = Instant::now() + Duration::from_secs(60);
+    while another_card && !names_card() && Instant::now() < gives_up {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     println!("START {} {}", first.registered.len(), took.as_millis());
 }
 

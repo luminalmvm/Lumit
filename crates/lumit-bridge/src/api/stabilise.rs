@@ -155,14 +155,14 @@ fn job_of(
     fx: &EffectInstance,
     fresh: bool,
 ) -> Result<lumit_render::stabilise::Job, BridgeError> {
-    let span = lumit_core::planes::source_span(fx, Some(item), comp);
+    let reads = lumit_render::stabilise::asked_of(doc, comp, item, fx);
     match item.kind {
         LayerKind::Footage { item: media } => {
             let (path, fingerprint) = crate::api::track::media_source(layer, media)?;
-            lumit_render::stabilise::job_for(item, fx, path, &fingerprint, fresh, span)
+            lumit_render::stabilise::job_for(item, fx, path, &fingerprint, fresh, reads)
         }
         LayerKind::Precomp { .. } => {
-            lumit_render::stabilise::job_for_precomp(doc, item, fx, fresh, span)
+            lumit_render::stabilise::job_for_precomp(doc, item, fx, fresh, reads)
         }
         _ => None,
     }
@@ -296,7 +296,7 @@ pub fn stabilise_status(layer: LayerReference, effect: Uuid) -> BridgeStabiliseS
         status.frames = f.analysis.frames;
         status.clip_frames = f.analysis.asked;
         status.points = u32::try_from(f.analysis.runs.len()).unwrap_or(u32::MAX);
-        status.dropped = u32::try_from(fx::dropped(fx, &f.points).len()).unwrap_or(u32::MAX);
+        status.dropped = u32::try_from(fx::dropped_in(fx, f).len()).unwrap_or(u32::MAX);
         match fx::needed_scale(&doc, comp, item, fx) {
             fx::Held::Ready((scale, short)) => {
                 status.scale = scale;

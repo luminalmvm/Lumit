@@ -34,6 +34,7 @@ mod local;
 pub mod online;
 mod reach;
 pub mod remote;
+mod weigh;
 mod wire;
 
 use bulk::{Footage, Held, Limits, Wanted};
@@ -90,6 +91,8 @@ pub fn set_online_door(port: Option<u16>) {
 }
 
 pub const MAX_PEOPLE: usize = 16;
+
+const LONGEST_NAME: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Presence {
@@ -153,6 +156,17 @@ pub struct Person {
     /// invite that changes nothing, as Lumit's server says.
     #[serde(default)]
     pub look: bool,
+}
+
+impl Person {
+    fn tidied(mut people: Vec<Person>) -> Vec<Person> {
+        people.truncate(MAX_PEOPLE);
+        for person in &mut people {
+            person.name = person.name.chars().take(LONGEST_NAME).collect();
+            person.presence = std::mem::take(&mut person.presence).tidied();
+        }
+        people
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

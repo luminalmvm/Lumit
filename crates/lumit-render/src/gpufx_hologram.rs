@@ -1,5 +1,3 @@
-//! Hologram's GPU pass, kept beside the dispatch table rather than in it.
-
 use lumit_core::fx::effects::hologram::Hologram;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;

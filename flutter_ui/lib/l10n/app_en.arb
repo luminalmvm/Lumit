@@ -10524,10 +10524,6 @@
   "@menuAssignWorkspaceShortcut": {
     "description": "Row in the Window menu, and the title of the small box it opens, which sets the keyboard shortcut that switches to the current workspace."
   },
-  "menuAutoOutline": "Auto-outline",
-  "@menuAutoOutline": {
-    "description": "Menu item."
-  },
   "menuBlendingMode": "Blending mode",
   "@menuBlendingMode": {
     "description": "Menu item."
@@ -11011,10 +11007,6 @@
   "@menuPreCompose": {
     "description": "Menu item."
   },
-  "menuPreserveTransparency": "Preserve transparency",
-  "@menuPreserveTransparency": {
-    "description": "Menu item."
-  },
   "menuPreviousBlendingMode": "Previous blending mode",
   "@menuPreviousBlendingMode": {
     "description": "Menu item."
@@ -11365,10 +11357,6 @@
   "@menuTrackMatte": {
     "description": "Menu item: set a layer's matte (the AE 'track matte' feature; Lumit's glossary says matte)."
   },
-  "menuTrackMotion": "Track motion",
-  "@menuTrackMotion": {
-    "description": "Menu item."
-  },
   "menuTransform": "Transform",
   "@menuTransform": {
     "description": "Menu item."
@@ -11542,15 +11530,6 @@
   "notBuilt": "Not built",
   "@notBuilt": {
     "description": "Marker beside a tool in the toolbar flyout that is not implemented yet."
-  },
-  "notImplemented": "{command} (Not implemented)",
-  "@notImplemented": {
-    "description": "How a menu item marks a command that is specified but not built yet. {command} is the item's own name.",
-    "placeholders": {
-      "command": {
-        "type": "String"
-      }
-    }
   },
   "notSavedYet": "Not saved yet",
   "@notSavedYet": {

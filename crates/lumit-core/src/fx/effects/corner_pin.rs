@@ -39,8 +39,6 @@ use lumit_fx_macros::Effect;
     // Four points anywhere: the output pixel can come from anywhere in the input.
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the
-    // owner's rule for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the pull from the frame's own corners per pixel, read where the \

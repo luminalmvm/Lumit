@@ -37,13 +37,10 @@ mod presets;
 
 const SPECTRUM_OPTIONS: &[&str] = &["Equal", "Daylight", "Tungsten", "LED", "Fluorescent"];
 
-/// The Type choice for a rainbow hologram.
 const RAINBOW: u32 = 1;
 
-/// The Recording choice for a stereogram.
 const STEREOGRAM: u32 = 1;
 
-/// Hologram's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "hologram",
@@ -603,7 +600,6 @@ impl Hologram {
     }
 }
 
-/// Hologram's behaviour.
 pub struct HologramDef;
 
 impl EffectDef for HologramDef {

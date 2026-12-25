@@ -149,15 +149,12 @@ pub struct EnergyLine {
     #[slider(label = "From x", min = 0.0, max = 3840.0, default = 480.0, unit = Px)]
     pub start_x: f32,
 
-    /// px@comp.
     #[slider(label = "From y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub start_y: f32,
 
-    /// px@comp.
     #[slider(label = "To x", min = 0.0, max = 3840.0, default = 1440.0, unit = Px)]
     pub end_x: f32,
 
-    /// px@comp.
     #[slider(label = "To y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub end_y: f32,
 

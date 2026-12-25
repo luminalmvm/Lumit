@@ -2,20 +2,6 @@
 // input black, gamma and white handles over it, and the output range as a bar
 // beneath.
 //
-// **In plain terms.** The histogram is a picture of how much of the frame is
-// dark and how much is bright — a hill piled up on the left is a dark shot.
-// Drag the black handle in to where the hill starts and the shadows go properly
-// black; drag the white handle in to where it ends and the highlights go
-// properly white; the middle handle bends everything between them. The bar
-// underneath says what black and white come *out* as, which is how a picture is
-// deliberately flattened for a look.
-//
-// **Presentation only.** Every number this touches already has its own row
-// underneath, and this writes exactly the same values through exactly the same
-// callbacks — nothing about the effect, its parameters or its import changes.
-// The buttons beside the plot say which of the effect's four channel groups the
-// handles are aiming, the same column Curves puts beside its graph.
-//
 // **Where the picture comes from.** The same trace the Scopes panel reads
 // (`renderScope`, kind 3), asked for once per displayed frame and only while
 // this row is mounted. The bridge-call budget is the gate.
@@ -82,17 +68,9 @@ const double _plotHeight = 54;
 const double _handleStrip = 9;
 const double _outputBar = 8;
 
-/// What the histogram behind the handles is drawn in (owner, desk test).
-///
-/// The display used to ask for `scopeColoursFor(themed: true)` outright, so the
-/// three channel humps came out in whatever the theme happened to offer — a
-/// layer-palette blue for red, a solid green for green, the accent for blue.
 /// A channel graph has to be readable as *that channel*, which is what the
-/// standard R, G and B are for; the ground and the luma trace stay themed,
-/// because those are chrome and not a measurement.
-///
-/// [themed] — Settings → "Use theme colours in effect graphs", off by default
-/// — gives the whole graph back to the theme for anyone who wants it that way.
+/// standard R, G and B are for; [themed] gives the whole graph back to the
+/// theme.
 List<Uint8List> levelsHistogramColours(LumitTheme t, {required bool themed}) {
   final chrome = scopeColoursFor(t, themed: true);
   if (themed) return chrome;

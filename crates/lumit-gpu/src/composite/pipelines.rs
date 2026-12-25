@@ -63,9 +63,7 @@ impl Compositor {
     }
 
     /// The four geometry pipelines plus the seed blit, built for one sample
-    /// count. Every descriptor here is the one that used to sit inline in
-    /// [`Self::new`]; the only thing that varies with `samples` is the
-    /// `multisample` state, which is exactly trap 2's point.
+    /// count.
     pub(super) fn build_set(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,

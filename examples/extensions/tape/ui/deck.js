@@ -57,8 +57,6 @@ function format(row) {
   return Math.abs(v) < 10 && row.kind !== 'int' ? v.toFixed(1) : String(Math.round(v));
 }
 
-// ---------------------------------------------------------------- talking
-
 function call(method, params) {
   if (!window.lumit) return Promise.reject(new Error('no lumit'));
   return window.lumit.call(method, params);
@@ -110,8 +108,6 @@ function send() {
   queued = null;
   call('effect.set', { id, value }).catch(() => {});
 }
-
-// ---------------------------------------------------------------- hands
 
 function toDeck(event) {
   const r = canvas.getBoundingClientRect();
@@ -208,8 +204,6 @@ function tick() {
   }
   draw();
 }
-
-// ---------------------------------------------------------------- drawing
 
 function shape(x, y, w, h, r, path = new Path2D()) {
   path.moveTo(x + r, y);

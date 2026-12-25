@@ -2,11 +2,7 @@ use super::Tex;
 use lumit_gpu::GpuContext;
 
 /// Render one referenced layer alone into the depth input a depth-of-field
-/// effect samples (docs/impl/layer-input.md §2). The **one** helper the preview
-/// (`GpuViewer`) and export (`Renderer`) paths both call, so the depth pass is
-/// byte-identical in the viewport and the file — exactly as
-/// `Compositor::motion_blur_average` and the matte "render alone" composite are
-/// shared.
+/// effect samples (docs/impl/layer-input.md §2).
 ///
 /// The effect stack runs on the consuming layer's own working raster `(w, h)`
 /// (the layer's decoded size, which shrinks under reduced-resolution preview),
@@ -18,9 +14,7 @@ use lumit_gpu::GpuContext;
 /// so it is stretched to the working raster and its own transform is not
 /// applied. A matte or a depth row is set down by [`place_layer_input`]
 /// instead. `linear` is the referenced layer's source in the working linear
-/// format, sized `(src_w, src_h)`; each caller uploads/linearises it its own
-/// way, as the matte path does, and this helper owns only the resample so it
-/// never drifts.
+/// format, sized `(src_w, src_h)`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_layer_input(
     compositor: &lumit_gpu::composite::Compositor,

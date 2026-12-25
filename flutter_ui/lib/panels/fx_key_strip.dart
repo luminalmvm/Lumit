@@ -1367,8 +1367,6 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 keys: keys,
                 axis: scope.axis,
                 fps: scope.fps,
-                fpsNum: scope.fpsNum,
-                fpsDen: scope.fpsDen,
                 magnet: true,
                 barShift: scope.shift,
                 on: scope.on,
@@ -1380,7 +1378,6 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 onKeyMenu: (i, at) =>
                     scope._host._keyMenu(context, '${widget.rowKey}#$i', at),
                 onMoveKeys: scope._host._moveKeys,
-                onChanged: () {},
                 ),
               ),
             ),

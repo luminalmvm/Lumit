@@ -393,15 +393,10 @@ struct RoughenEdgesParams {
 }
 
 impl FxEngine {
-    /// Apply one Roughen edges (docs/08 §3.57) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
     /// **Two passes, and the first is the shipped §3.8 gaussian.** Blurring the
     /// picture by Border turns its alpha into a ramp whose half-way contour sits
     /// exactly where the original edge was and whose slope is Border wide — the
-    /// distance field the roughening needs, without a distance transform. §3.43
-    /// reuses the same blur for its own reasons; this is the second time it has
-    /// paid.
+    /// distance field the roughening needs, without a distance transform.
     pub fn roughen_edges(
         &self,
         ctx: &GpuContext,
@@ -460,9 +455,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one matte key (docs/08 §3.21) to a linear
-    /// working texture, returning a new texture of the same size.
-    ///
     /// **The default is one pointwise pass** — the §2.2 unpremultiply wrap fused
     /// into the kernel, the screen's primary channel and reference derived from
     /// `key` exactly as the CPU reference derives them — and that is the whole
@@ -934,9 +926,6 @@ struct TexturizeParams {
 }
 
 impl FxEngine {
-    /// Apply one Median (docs/08 §3.64) to a linear working texture, returning a
-    /// new texture of the same size.
-    ///
     /// One pass. Without a matte the sorting network of `median_net` answers
     /// four pixels at once; with one, each pixel sweeps its own window. Radius 0
     /// short-circuits inside the kernel to the bit-exact identity.
@@ -1008,8 +997,7 @@ impl FxEngine {
         Some(out)
     }
 
-    /// Apply one Find edges (docs/08 §3.66) to a linear working texture,
-    /// returning a new texture of the same size. One pass, eight taps a pixel.
+    /// Apply one Find edges (docs/08 §3.66).
     pub fn find_edges(
         &self,
         ctx: &GpuContext,
@@ -1037,8 +1025,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Emboss (docs/08 §3.67) to a linear working texture, returning a
-    /// new texture of the same size. One pass, two bilinear taps a pixel.
     pub fn emboss(
         &self,
         ctx: &GpuContext,
@@ -1071,10 +1057,7 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Mood lighting (docs/08 §3.98) to a linear working texture,
-    /// returning a new texture of the same size. One pass: three octaves of 3-D
-    /// noise a pixel, then a multiply and a grade — no neighbour taps, so the
-    /// ROI is exact.
+    /// One pass, no neighbour taps, so the ROI is exact.
     #[allow(clippy::too_many_arguments)]
     pub fn mood_lighting_in(
         &self,
@@ -1118,9 +1101,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Texturize (docs/08 §3.68) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
     /// `texture` is the Texture row's layer, already rendered at this raster
     /// (docs/impl/layer-input.md) and bound in the `orig` slot — this being a
     /// single pass, `src` is already its own unprocessed original. **An unset

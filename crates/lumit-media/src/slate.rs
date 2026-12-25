@@ -1,17 +1,8 @@
 //! The missing-footage slate: the picture a layer shows when its media
 //! cannot be found (docs/07-UI-SPEC.md §3.3, docs/03 §3).
 //!
-//! In plain terms: when footage goes missing, a comp must not silently turn
-//! black — black looks like a deliberate edit, and the mistake hides until
-//! export. Broadcast test bars are the opposite: unmistakably "no signal
-//! here", legible at a glance, and universally understood by anyone who has
-//! touched video. So a missing layer renders bars instead of nothing.
-//!
-//! The pattern is *generated*, never loaded: it is a handful of rectangles
-//! and two ramps, so shipping it as an image file would mean a binary asset,
-//! a fixed resolution and a decode path — for something arithmetic can draw
-//! at whatever size the layer happens to be. Pure and deterministic, so it
-//! is a plain unit test like the rest of the pixel code.
+//! When footage goes missing, a comp must not silently turn black — black looks
+//! like a deliberate edit, and the mistake hides until export.
 
 /// Full-range sRGB, the same encoding a decoded frame arrives in — the slate
 /// travels the ordinary footage path (linearise → composite → display), so

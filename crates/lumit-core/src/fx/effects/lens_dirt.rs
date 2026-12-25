@@ -110,7 +110,6 @@ pub struct LensDirt {
     )]
     pub focus_m: f32,
 
-    /// The pattern's size, per cent.
     #[slider(
         label = "Dirt scale",
         min = 25.0,

@@ -49,10 +49,7 @@ pub const IRIS_WIPE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     ),
 )]
 pub struct IrisWipe {
-    /// Where the iris opens, px@comp (point parameters are PIXELS). The
-    /// schema default is nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
+    /// Where the iris opens, px@comp (point parameters are PIXELS).
     #[slider(label = "Iris centre x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 

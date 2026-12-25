@@ -450,7 +450,6 @@ pub fn machine_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The machine-wide folders, for authors who ship their own installer.
 #[cfg(target_os = "macos")]
 #[must_use]
 pub fn machine_dirs() -> Vec<PathBuf> {
