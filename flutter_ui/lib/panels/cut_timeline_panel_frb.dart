@@ -514,7 +514,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// The lanes' scrolled content, so a drop can be turned into a track and a
   /// frame.
-  final GlobalKey _laneContent = GlobalKey();
+  final GlobalKey _laneViewportKey = GlobalKey();
 
   @override
   void initState() {
@@ -3827,7 +3827,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   Offset? _pointOnLanes(Offset global, {bool dropping = false}) {
-    final box = _laneContent.currentContext?.findRenderObject();
+    final box = _laneViewportKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final at = box.globalToLocal(global);
     final panes = _panes(box.size.height);
@@ -4044,7 +4044,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   ({CutTrack track, BridgeClip? clip})? _effectTargetAt(
       Offset global, {EffectDragData? effect}) {
-    final box = _laneContent.currentContext?.findRenderObject();
+    final box = _laneViewportKey.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final point = box.globalToLocal(global);
     final x = point.dx - (positionOf(_hLane)?.pixels ?? 0);
@@ -4870,7 +4870,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   Widget _trackPanes(LumitTheme t, String part, Widget Function(CutTrackPane) build) =>
       LayoutBuilder(
-        key: part == 'lanes' ? _laneContent : null,
+        key: part == 'lanes' ? _laneViewportKey : null,
         builder: (context, box) {
           final height = box.maxHeight;
           final panes = _panes(height);
@@ -5571,10 +5571,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                             onStart: (at) => _anchorZoom(at.dx, axis),
                             onZoom: _swipeZoom,
                             child: Stack(
-                            // The box a released drag and a dropped file are
-                            // measured in: x along the axis, y down from the
-                            // top of the first track.
-                            key: _laneContent,
                             children: [
                               Positioned.fill(
                                 child: ColoredBox(color: m.timeline.ground),
@@ -5898,7 +5894,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                             'ctl-gain-${clip.id}'),
                                         left: 0,
                                         width: axis.width,
-                                        top: _tops[i] + 2,
+                                        top: _tops[i] + pane.shift + _layout.offset(_tracks[i].id) + 2,
                                         height: _heightOf(_tracks[i]) - 4,
                                         child: RepaintBoundary(
                                           child: VolumeBand(
