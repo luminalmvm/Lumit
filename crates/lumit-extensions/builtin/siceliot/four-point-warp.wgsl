@@ -37,11 +37,17 @@ fn fw_bows() -> mat4x2<f32> {
 }
 
 // Where (u, v) lands, with its edges bowed, and how that moves with u and v.
-fn fw_map(t: vec2<f32>, bow: mat4x2<f32>) -> mat3x2<f32> {
+fn fw_map(t: vec2<f32>, bow: mat4x2<f32>, bent: bool) -> mat3x2<f32> {
     let u = t.x;
     let v = t.y;
     let uu = u * (1.0 - u);
     let vv = v * (1.0 - v);
+    let top = p.top_right - p.top_left;
+    let left = p.bottom_left - p.top_left;
+    let skew = p.bottom_right - p.top_right - left;
+    if (!bent) {
+        return mat3x2<f32>(p.top_left + u * top + v * (left + u * skew), top + v * skew, left + u * skew);
+    }
     let q = (1.0 - v) * ((1.0 - u) * p.top_left + u * p.top_right)
         + v * ((1.0 - u) * p.bottom_left + u * p.bottom_right)
         + bow * vec4<f32>(uu * (1.0 - v), vv * u, uu * v, vv * (1.0 - u));
@@ -70,10 +76,14 @@ fn fw_read(at: vec2<f32>, right: vec2<f32>, down: vec2<f32>) -> vec4<f32> {
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let target_px = lumit_px(uv);
-    let bow = fw_bows();
+    let bent = any(vec4<f32>(p.curve_top, p.curve_right, p.curve_bottom, p.curve_left) != vec4<f32>(0.0));
+    var bow = mat4x2<f32>();
+    if (bent) {
+        bow = fw_bows();
+    }
     var t = vec2<f32>(0.5);
     for (var i = 0; i < 16; i += 1) {
-        let m = fw_map(t, bow);
+        let m = fw_map(t, bow, bent);
         let f = m[0] - target_px;
         let det = m[1].x * m[2].y - m[2].x * m[1].y;
         if (abs(det) < 1e-6) {
@@ -85,7 +95,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             break;
         }
     }
-    let m = fw_map(t, bow);
+    let m = fw_map(t, bow, bent);
     let det = m[1].x * m[2].y - m[2].x * m[1].y;
     // Not far past the sides, where a fold would leave specks.
     let past = abs(t - clamp(t, vec2<f32>(0.0), vec2<f32>(1.0))) * lumit_size();

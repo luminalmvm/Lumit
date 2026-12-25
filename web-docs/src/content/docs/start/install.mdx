@@ -238,7 +238,8 @@ updated by Flatpak: the last window offers **Show the file**, and gives the
 
 Lumit keeps the file each update downloads, so the next update downloads only the parts
 that changed. This applies to the Windows `.exe` and the macOS `.app.zip`. Where a patch
-fails, the whole file is downloaded instead. Every download is checked against Lumit's signed
+fails, the whole file is downloaded instead. If the connection drops during that download,
+start the update again and it carries on from where it stopped. Every download is checked against Lumit's signed
 release manifest, and one that does not match is not installed. A Mac running a build
 from before 0.8.0 is offered the `.dmg`.
 

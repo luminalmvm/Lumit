@@ -296,3 +296,48 @@ fn a_dash_is_measured_against_the_length_a_path_says_it_has() {
     assert_eq!(dashes(0).0, "line");
     assert_eq!(dashes(0).1.first(), Some(&100.0));
 }
+
+#[test]
+fn what_an_svg_loses_is_in_the_report() {
+    let said = |art: &str| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <radialGradient id="r"><stop stop-color="red"/><stop offset="1"/></radialGradient>
+            {art}</svg>"##
+        );
+        let rows = read(&svg).report;
+        rows.iter()
+            .map(|r| r.reason.to_string())
+            .collect::<String>()
+    };
+    let missing = said(r#"<image href="not here.png" width="5" height="5"/>"#);
+    assert!(missing.contains("Picture"), "{missing}");
+    let line = r#"<path d="M0 0h5v5" stroke="red" transform="scale(3 1)"/>"#;
+    assert!(said(line).contains("Stroke width"));
+    let mirrored =
+        r##"<rect width="5" height="5" y="-5" fill="url(#r)" transform="scale(1 -1)"/>"##;
+    assert_eq!(said(mirrored), "");
+}
+
+#[test]
+fn a_linked_picture_with_a_space_in_its_name_is_found() {
+    let dir = std::env::temp_dir().join(format!("lumit-svg-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("my logo.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <image href="my%20logo.gif" width="5" height="5"/></svg>"#;
+    let got = import(svg.as_bytes(), &dir.join("art.svg")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((comp(&got).layers.len(), got.report.len()), (1, 0));
+}
+
+#[test]
+fn a_loop_of_one_curve_is_drawn() {
+    let got = read(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <path d="M5 9C-5 0 15 0 5 9Z"/></svg>"#,
+    );
+    let entries = contents(&comp(&got).layers[0]);
+    let path = &items(entries)[0].path;
+    assert_eq!((path.vertices.len(), path.closed), (2, true));
+}

@@ -1054,7 +1054,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         ],
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
-          _depth >= 16 ? l10n.exportDepth16 : l10n.exportDepth8,
+          _depthLabel(_depth),
           if (_caps.video && _bitrateBps > 0)
             l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
         ],
@@ -2506,18 +2506,20 @@ class _ExportDialogState extends State<_ExportDialog> {
           options: _caps.depths.isEmpty
               ? [_depth]
               : _caps.depths.map((d) => d.toInt()).toList(),
-          // OpenEXR carries floats and nothing else, so its 16 is half floats
-          // rather than sixteen-bit codes and it offers a 32 the others do
-          // not. Naming those by their depth alone keeps the row honest
-          // without a second word for what is already an established
-          // abbreviation.
-          label: (d) => _format.key == 'exr'
-              ? l10n.bitsPerChannel('$d')
-              : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8),
+          label: _depthLabel,
           onChanged:
               _caps.depths.length > 1 ? (d) => _edit(() => _depth = d) : null,
         ),
       );
+
+  // OpenEXR carries floats and nothing else, so its 16 is half floats
+  // rather than sixteen-bit codes and it offers a 32 the others do
+  // not. Naming those by their depth alone keeps the row honest
+  // without a second word for what is already an established
+  // abbreviation.
+  String _depthLabel(int d) => _format.key == 'exr'
+      ? l10n.bitsPerChannel('$d')
+      : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8);
 
   /// One crop inset: its mark and its well, in pixels at composition size.
   Widget _cropWell(LumitTheme t, String id, String mark, int value,
@@ -2724,7 +2726,9 @@ class _ExportDialogState extends State<_ExportDialog> {
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('export-type-${type.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => _setFormat(_formats.firstWhere((f) => f.type == type)),
+        onTap: on
+            ? null
+            : () => _setFormat(_formats.firstWhere((f) => f.type == type)),
         child: Container(
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3028,8 +3032,8 @@ class _ExportDialogState extends State<_ExportDialog> {
       widget.comp.queueExport(spec: _spec, path: path, start: start);
     } catch (error) {
       // Which refusal this is, is read off the engine rather than off the
-      // error: a `BridgeError` reaches Dart as an opaque handle with nothing
-      // readable on it. The pre-flight turns an export away for one reason a
+      // error: a `BridgeError` reaches Dart as an opaque handle whose kind
+      // cannot be read. The pre-flight turns an export away for one reason a
       // person can act on, a layer whose Flow engine names a model this machine
       // cannot run (docs/impl/addons.md §6.3), so the question put back to the
       // engine is the one the pre-flight asked, over this composition. Asking
@@ -3101,8 +3105,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           path: path,
           lands: _stays ? BridgeRemoteLands.worker : BridgeRemoteLands.sender);
     } catch (_) {
-      // A `BridgeError` has nothing readable on it, and the one refusal a
-      // send has of its own is that no computer can take it.
+      // The one refusal a send has of its own is that no computer can take it.
       setState(() => _refused = l10n.remoteNoComputer);
       return;
     }
