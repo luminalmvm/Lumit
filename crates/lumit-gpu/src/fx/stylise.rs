@@ -287,6 +287,7 @@ pub struct BlockGlitchOp {
     pub slice_frac: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -303,8 +304,7 @@ struct BlockGlitchParams {
     mix_amt: f32,
     /// 1 = scale Intensity by the matte.
     matte_on: f32,
-    _pad1: f32,
-    _pad2: f32,
+    origin: [f32; 2],
 }
 
 /// One resolved Scanlines (docs/08 §3.12, split out of the old combined
@@ -734,8 +734,7 @@ impl FxEngine {
                 slice_frac: op.slice_frac,
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0.0,
-                _pad2: 0.0,
+                origin: op.origin.map(|v| v as f32),
             }),
         );
         out
@@ -1231,6 +1230,7 @@ pub struct PixelSortOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 /// One resolved Stroke **style**. Mirrors

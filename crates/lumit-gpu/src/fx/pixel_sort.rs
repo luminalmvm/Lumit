@@ -18,7 +18,9 @@ struct Params {
     seed: u32,
     vertical: u32,
     reverse: u32,
-    pad0: u32,
+    phase: u32,
+    first_line: i32,
+    pad: [u32; 3],
 }
 
 const BLOCKS: u32 = 256;
@@ -159,6 +161,10 @@ impl FxEngine {
         let blocks = sheet(runs * BLOCKS_TEXELS, "fx-pixel-sort-blocks");
         let [across, down] = [keys.width(), keys.height()];
         let out = work_texture(ctx, w, h, "fx-pixel-sort-out");
+        let stride = op.stride.clamp(1, PIXEL_SORT_MAX_SPAN);
+        let [x, y] = op.origin;
+        let (along, first_line) = if op.vertical { (y, x) } else { (x, y) };
+        let phase = (-along).rem_euclid(stride.cast_signed());
         let params = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -170,12 +176,14 @@ impl FxEngine {
                     matte_on: f32::from(matte.is_some()),
                     sort_by: op.sort_by,
                     span_mode: op.span_mode,
-                    stride: op.stride.clamp(1, PIXEL_SORT_MAX_SPAN),
+                    stride,
                     offset_scale: op.offset_scale,
                     seed: op.seed,
                     vertical: u32::from(op.vertical),
                     reverse: u32::from(op.reverse),
-                    pad0: 0,
+                    phase: phase.unsigned_abs(),
+                    first_line,
+                    pad: [0; 3],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });

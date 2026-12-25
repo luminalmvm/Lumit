@@ -19,8 +19,7 @@ struct Params {
     slice_frac: f32,
     mix_amt: f32,
     matte_on: f32,  // 1 = the matte scales Intensity
-    _pad1: f32,
-    _pad2: f32,
+    origin: vec2<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -105,7 +104,7 @@ fn block_glitch(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    let pos = vec2<f32>(xy) + vec2<f32>(0.5);
+    let pos = vec2<f32>(xy) - p.origin + vec2<f32>(0.5);
     let bw = max(p.block_size, 1.0);
     // The matte scales Intensity per pixel, before any hash is read
     // (== cpu::block_glitch_matted); the short-circuit above read the host's.
@@ -140,8 +139,8 @@ fn block_glitch(@builtin(global_invocation_id) gid: vec3<u32>) {
         let folded = local_y - floor(local_y / repeat_h) * repeat_h;
         eff_y = f32(by) * bw + folded;
     }
-    let sx = jpos.x + dx;
-    let sy = eff_y + dy;
+    let sx = jpos.x + dx + p.origin.x;
+    let sy = eff_y + dy + p.origin.y;
 
     let r = bilinear(sx - chan, sy, size).r;
     let g = bilinear(sx, sy, size);

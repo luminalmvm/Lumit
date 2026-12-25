@@ -132,6 +132,7 @@ pub struct NoiseOp {
     pub tick: i32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -143,8 +144,7 @@ struct NoiseParams {
     tick: i32,
     gaussian: u32,
     colour_noise: u32,
-    _pad0: u32,
-    _pad1: u32,
+    origin: [i32; 2],
 }
 
 /// One resolved Fractal noise (docs/08 §3.37). Mirrors
@@ -316,8 +316,7 @@ impl FxEngine {
                 tick: op.tick,
                 gaussian: u32::from(op.gaussian),
                 colour_noise: u32::from(op.colour_noise),
-                _pad0: 0,
-                _pad1: 0,
+                origin: op.origin,
             }),
         );
         out
@@ -681,6 +680,7 @@ pub struct AddGrainOp {
     pub tick: i32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub origin: [i32; 2],
 }
 
 #[repr(C)]
@@ -697,6 +697,8 @@ struct AddGrainParams {
     monochrome: u32,
     /// 1 = the matte scales Intensity per pixel.
     matte_on: f32,
+    origin: [i32; 2],
+    _pad: [i32; 2],
 }
 
 impl FxEngine {
@@ -955,6 +957,8 @@ impl FxEngine {
                 tick: op.tick,
                 monochrome: u32::from(op.monochrome),
                 matte_on: f32::from(matte.is_some()),
+                origin: op.origin,
+                _pad: [0; 2],
             }),
         );
         out

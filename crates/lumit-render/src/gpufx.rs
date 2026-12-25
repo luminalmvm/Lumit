@@ -1490,6 +1490,7 @@ impl GpuEffect for Noise {
                 seed,
                 tick,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -3400,6 +3401,7 @@ impl GpuEffect for BlockGlitch {
                 chan_px,
                 slice_frac,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -3877,6 +3879,7 @@ impl GpuEffect for PixelSort {
                 offset_scale: s.offset_scale,
                 seed: s.seed,
                 mix: s.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -5444,6 +5447,7 @@ impl GpuEffect for AddGrain {
                 seed: g.seed,
                 tick: g.tick,
                 mix: g.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }

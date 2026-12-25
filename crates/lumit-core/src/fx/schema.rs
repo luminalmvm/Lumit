@@ -792,6 +792,12 @@ pub fn frame_rect(p: super::params::Params<'_>) -> Option<[f32; 4]> {
     }
 }
 
+#[must_use]
+pub fn frame_origin(p: super::params::Params<'_>) -> [i32; 2] {
+    let [x, y, ..] = frame_rect(p).unwrap_or_default();
+    [x.round() as i32, y.round() as i32]
+}
+
 /// Whether an x and y pair in pixels is a distance and not a place on the
 /// picture, by the name the two share: Offset's Shift.
 fn is_distance(effect: &str, stem: &str) -> bool {

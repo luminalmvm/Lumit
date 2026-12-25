@@ -15,8 +15,7 @@ struct Params {
     tick: i32,        // layer time discretised to the millisecond, 0 when frozen
     gaussian: u32,    // 0 uniform, 1 gaussian
     colour_noise: u32,// 0 mono, 1 per channel
-    _pad0: u32,
-    _pad1: u32,
+    origin: vec2<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -81,10 +80,11 @@ fn noise(@builtin(global_invocation_id) gid: vec3<u32>) {
     // luminance noise rather than a tint.
     let c1 = select(0u, 1u, p.colour_noise != 0u);
     let c2 = select(0u, 2u, p.colour_noise != 0u);
+    let at = xy - p.origin;
     let n = vec3<f32>(
-        noise_draw(0u, xy.x, xy.y),
-        noise_draw(c1, xy.x, xy.y),
-        noise_draw(c2, xy.x, xy.y),
+        noise_draw(0u, at.x, at.y),
+        noise_draw(c1, at.x, at.y),
+        noise_draw(c2, at.x, at.y),
     );
     let u = unpremult(o);
     let grained = (u + n * p.amount) * o.a;

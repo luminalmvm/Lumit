@@ -253,7 +253,7 @@ impl CameraSensor {
             spot[0] += x;
             spot[1] += y;
         }
-        sensor.origin = [x.round() as i32, y.round() as i32];
+        sensor.origin = crate::fx::schema::frame_origin(p);
         sensor
     }
 }

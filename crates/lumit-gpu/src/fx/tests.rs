@@ -2522,6 +2522,7 @@ fn wgsl_block_glitch_matches_the_cpu_oracle() {
             chan_px: case.chan_px,
             slice_frac: case.slice_frac,
             mix: case.mix,
+            origin: [0, 0],
         };
         let out = fx.block_glitch(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -7521,6 +7522,7 @@ fn wgsl_noise_matches_the_cpu_oracle() {
             seed,
             tick: resolved_tick,
             mix: mix_amt,
+            origin: [0, 0],
         };
 
         let mut cpu = img.clone();
@@ -12878,6 +12880,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             seed: p.seed,
             tick: p.tick,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
     let run = |g: AddGrain, tick: i32| {
@@ -14414,6 +14417,7 @@ fn the_matte_scales_the_block_glitch_intensity() {
         chan_px: 1.5,
         slice_frac: 0.4,
         mix: 1.0,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -15000,6 +15004,7 @@ fn the_matte_scales_the_add_grain_intensity() {
         seed: p.seed,
         tick: p.tick,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
@@ -16663,6 +16668,7 @@ fn wgsl_pixel_sort_matches_the_cpu_oracle() {
             stride: p.stride,
             seed: p.seed,
             mix: p.mix,
+            origin: [0, 0],
         }
     };
 
@@ -16800,6 +16806,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
         stride: p.stride,
         seed: p.seed,
         mix: p.mix,
+        origin: [0, 0],
     };
     check_matte_claim(
         &ctx,
