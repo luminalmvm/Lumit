@@ -82,6 +82,7 @@ section below, and when the release note is written the lines move into it.
 - Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
 - A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
 - Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Datamosh on a Precomp or adjustment layer shows the composition's first frame, which was blank.
 - Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
 - An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
