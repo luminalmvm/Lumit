@@ -133,6 +133,7 @@ impl HologramFx {
                         include_str!("../fx_holo_glitter.wgsl"),
                         include_str!("../fx_holo_sparkle.wgsl"),
                         include_str!("../fx_holographic_foil.wgsl"),
+                        include_str!("../fx_holo_exact.wgsl"),
                         include_str!("../fx_hologram.wgsl")
                     ),
                 )
