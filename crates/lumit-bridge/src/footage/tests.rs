@@ -54,6 +54,49 @@ fn two_guests_asking_at_once_are_given_one_whole_stand_in() {
 }
 
 #[test]
+fn a_file_is_offered_when_the_clip_is_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mine = dir.path().join("mine.txt");
+    std::fs::write(&mine, b"mine").unwrap();
+    let print = lumit_project::fingerprint_path(&mine).unwrap();
+    let mut another_hash = print.clone();
+    another_hash.head_tail_hash = "00".into();
+    let mut another = print.clone();
+    another.size += 1;
+    let store = Arc::new(DocumentStore::new(Document::new()));
+    let tell: Tell = Arc::new(|_| {});
+    let root = dir.path().join(SENT);
+    let project = Uuid::now_v7();
+    let carrier = Carrier::start_under(project, store.clone(), tell, Some(root));
+    let never = AtomicBool::new(false);
+    let asked = |fingerprint: Option<lumit_core::model::Fingerprint>, sent: bool| {
+        let item = Uuid::now_v7();
+        let value = json!({ "id": item, "name": "clip", "media": { "relative_path": "mine.txt" } });
+        let mut clip: FootageItem = serde_json::from_value(value).unwrap();
+        clip.media.absolute_path = mine.to_string_lossy().into_owned();
+        clip.media.fingerprint = fingerprint;
+        if sent {
+            let mark = MediaRef::SENT_BY_NAME.to_owned();
+            clip.media.extra.insert(mark, true.into());
+        }
+        let held = may_hold(&clip, 4);
+        let added = Op::AddItem {
+            index: 0,
+            item: Box::new(ProjectItem::Footage(clip)),
+        };
+        store.commit(added).unwrap();
+        let given = carrier.make(&Wanted::Original { item }, &never).is_some();
+        (held, given)
+    };
+    assert_eq!(asked(Some(print), false), (true, true));
+    assert_eq!(asked(None, false), (true, true), "brought in here");
+    assert_eq!(asked(None, true), (false, false), "only a name");
+    assert_eq!(asked(Some(another), false), (false, false));
+    assert!(!asked(Some(another_hash), false).1);
+    Carrier::stop(project);
+}
+
+#[test]
 fn a_clip_missing_here_is_read_from_what_another_person_sends() {
     let dir = tempfile::tempdir().unwrap();
     let clip = dir.path().join("clip.mp4");

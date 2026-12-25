@@ -6,9 +6,11 @@ use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextInput;
 #[cfg(not(target_arch = "wasm32"))]
+use rsmpeg::avutil::AVDictionary;
+#[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VideoInfo {
@@ -328,6 +330,23 @@ fn codec_name(id: ffi::AVCodecID) -> String {
         .unwrap_or_else(|| format!("codec#{id}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const READS: &CStr = c"\
+    aac,ac3,ac4,adx,aiff,amr,amrnb,amrwb,ape,apng,apv,asf,asf_o,au,av1,avi,avs2,avs3,bink,binka,\
+    bit,bmp_pipe,caf,cavsvideo,cine,cri_pipe,dds_pipe,dhav,dirac,dnxhd,dpx_pipe,dsf,dts,dtshd,dv,\
+    eac3,evc,exr_pipe,filmstrip,fits,flac,flic,flv,g722,gif,gif_pipe,gsm,gxf,h261,h263,h264,hca,\
+    hdr_pipe,hevc,ico,iff,image2,ivf,j2k_pipe,jpeg_pipe,jpegls_pipe,jpegxl_anim,jpegxl_pipe,\
+    jpegxs_pipe,libopenmpt,live_flv,loas,lxf,m4v,matroska,mjpeg,mjpeg_2000,mlp,mov,mp3,mpc,mpc8,\
+    mpeg,mpegts,mpegvideo,mxf,nut,nuv,obu,ogg,oma,pam_pipe,pbm_pipe,pcx_pipe,pfm_pipe,pgm_pipe,\
+    pgx_pipe,phm_pipe,photocd_pipe,pictor_pipe,png_pipe,ppm_pipe,psd_pipe,qoa,qoi_pipe,r3d,rm,\
+    roq,ser,sgi_pipe,shn,smk,sox,spdif,sunrast_pipe,swf,tak,thp,tiff_pipe,truehd,tta,usm,vc1,\
+    vc1test,voc,vvc,w64,wav,webp_pipe,wsd,wtv,wv,xbm_pipe,xpm_pipe,xwd_pipe,xwma,yuv4mpegpipe";
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn one_file() -> AVDictionary {
+    AVDictionary::new(c"format_whitelist", READS, 0).set(c"protocol_whitelist", c"file", 0)
+}
+
 /// Open whatever `src` names: one media file, or the numbered run of stills one
 /// file belongs to (`crate::sequence`). A sequence is handed to FFmpeg's
 /// `image2` demuxer as a pattern, so from here down the two are the same thing
@@ -345,9 +364,11 @@ fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaErr
     let cpath = CString::new(src.on_disk().to_str().ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
     match png_size(src.on_disk()).filter(|_| sized) {
-        Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
+        Some(size) => open_sized(&cpath, std::ptr::null(), Some(one_file()), size),
         None => {
-            let mut input = AVFormatContextInput::open(&cpath)?;
+            let mut options = Some(one_file());
+            let input = AVFormatContextInput::builder().url(&cpath);
+            let mut input = input.options(&mut options).open()?;
             if input.nb_streams == 0 {
                 return Err(MediaError::NoStreams);
             }
@@ -678,6 +699,42 @@ mod tests {
             named,
             [(Some("Game"), None), (Some("Microphone"), Some("eng"))]
         );
+    }
+
+    #[test]
+    fn a_playlist_is_not_footage() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = [
+            &b"RIFF\x34\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0"[..],
+            b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x10\x1f\0\0",
+            &[0; 7952],
+        ];
+        std::fs::write(dir.path().join("a.wav"), sound.concat()).unwrap();
+        let opens = |path: &std::path::Path| open_input(&MediaSource::file(path)).is_ok();
+        assert!(opens(&dir.path().join("a.wav")));
+
+        let list = dir.path().join("clip.mp4");
+        std::fs::write(&list, "ffconcat version 1.0\nfile a.wav\n").unwrap();
+        let url = CString::new(list.to_str().unwrap()).unwrap();
+        assert!(
+            AVFormatContextInput::open(&url).is_ok(),
+            "a playlist of one sound"
+        );
+        assert!(!opens(&list));
+
+        let names: Vec<&str> = READS.to_str().unwrap().split(',').collect();
+        for other in ["avisynth", "concat", "dash", "hls", "imf", "sdp", "vobsub"] {
+            assert!(!names.contains(&other), "{other}");
+        }
+        let known = rsmpeg::avformat::AVInputFormat::iterate();
+        let known: Vec<_> = known.map(|format| format.name().to_owned()).collect();
+        for name in [
+            "mov", "matroska", "mpegts", "mxf", "wav", "png_pipe", "image2",
+        ] {
+            assert!(names.contains(&name), "{name}");
+            let mut known = known.iter().filter_map(|known| known.to_str().ok());
+            assert!(known.any(|known| known.split(',').any(|known| known == name)));
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ impl Earlier {
         cancel: &AtomicBool,
     ) -> Result<Vec<PathBuf>, String> {
         let stop = || cancel.load(Ordering::Relaxed);
+        super::outputs::check(spec)?;
         own_footage::check(doc, comp, jobs, out, spec)?;
         let mut written = captions::write_files(doc, comp, out, spec, self, &stop)?;
         match sound_only::write_stems(doc, comp, jobs, out, spec, self, cancel) {

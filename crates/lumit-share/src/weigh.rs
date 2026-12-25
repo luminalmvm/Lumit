@@ -3,6 +3,7 @@ use serde::Serialize;
 use std::io::{self, BufWriter, Write};
 
 const ANY_MESSAGE_MAY_TAKE: u64 = 64 << 20;
+pub(crate) const A_GRADE_MAY_TAKE: u64 = 64 << 20;
 const PER_BYTE_SENT: u64 = 4096;
 const PER_BYTE_OF_THE_LONGEST: u64 = 32;
 const NO_MESSAGE_TAKES_OVER: u64 = 4 << 30;
@@ -32,6 +33,10 @@ pub(crate) fn most(limit: u32) -> u64 {
     NO_MESSAGE_TAKES_OVER.min(u64::from(limit) * PER_BYTE_OF_THE_LONGEST)
 }
 
+pub(crate) fn written_again(text: &[u8]) -> u64 {
+    ANY_MESSAGE_MAY_TAKE.max(weight(text).saturating_mul(2))
+}
+
 pub(crate) fn within(text: &[u8], most: u64) -> Result<(), ShareError> {
     if (text.len() as u64).saturating_mul(NO_TEXT_TAKES_OVER_PER_BYTE) <= most {
         return Ok(());
@@ -48,7 +53,7 @@ pub(crate) fn written(value: &impl Serialize) -> Result<u64, ShareError> {
     held_to(weight.total(), most(u32::MAX))
 }
 
-fn held_to(size: u64, limit: u64) -> Result<u64, ShareError> {
+pub(crate) fn held_to(size: u64, limit: u64) -> Result<u64, ShareError> {
     if size > limit {
         return Err(ShareError::TooLarge { size, limit });
     }

@@ -184,10 +184,16 @@ fn found(
 ) -> HashMap<Uuid, Found> {
     let mapping = FootageReference::stored_path(project, target)
         .and_then(|old| lumit_project::path_mapping(&old, &pick.file));
+    let shared = of
+        .project()
+        .is_ok_and(|state| state.read().is_ok_and(|state| state.store.is_shared()));
 
     let moved_to = |item: &FootageItem, place: Option<&Path>| {
         if item.id == target.id {
             return Some(pick.file.clone());
+        }
+        if item.media.by_name_only() {
+            return None;
         }
         if place.is_some_and(Path::is_file) {
             return None;
@@ -196,12 +202,19 @@ fn found(
             .as_ref()
             .zip(FootageReference::stored_path(project, item))
             .and_then(|(mapping, old)| lumit_project::apply_mapping(mapping, &old));
-        let beside = pick.file.parent().map(|folder| {
+        let beside = pick.file.parent().and_then(|folder| {
             let name = lumit_project::file_name_of(&item.media.relative_path)
-                .unwrap_or(item.name.as_str());
-            folder.join(name)
+                .or_else(|| lumit_project::file_name_of(&item.name))?;
+            let file = folder.join(name);
+            (file.parent() == Some(folder)).then_some(file)
         });
-        moved.into_iter().chain(beside).find(|file| file.is_file())
+        let same = |file: &Path| match &item.media.fingerprint {
+            Some(print) if shared => lumit_project::fingerprint_path(file)
+                .is_ok_and(|found| found.likely_same_content(print)),
+            _ => true,
+        };
+        let mut files = moved.into_iter().chain(beside);
+        files.find(|file| file.is_file() && same(file))
     };
     let look = |item: &FootageItem| {
         let place = FootageReference::resolve_in(project, item);
@@ -296,6 +309,7 @@ fn ops(
             media.relative_path = relative;
         }
         media.fingerprint.clone_from(&found.fingerprint);
+        media.extra.remove(MediaRef::SENT_BY_NAME);
 
         if let Some(name) = pick.span_name.as_ref().filter(|_| is_target) {
             let automatic = FootageReference::stored_path(project, item)
@@ -415,6 +429,64 @@ mod tests {
             let (doc, _) = self.picked.snapshot().expect("read");
             Going::next(self.project.id, doc.id)
         }
+    }
+
+    #[test]
+    fn relinking_looks_for_the_other_clips_in_the_picked_folder() {
+        let moved = Moved::new();
+        let (away, near) = (moved.at("sent", "mine.txt"), moved.at("new", "mine.txt"));
+        std::fs::write(&away, b"mine").expect("a file");
+        std::fs::write(&near, b"mine").expect("a file");
+        let other = Some(lumit_core::model::Fingerprint {
+            size: 4,
+            mtime_secs: 0,
+            head_tail_hash: "00".into(),
+        });
+        let (doc, path) = moved.picked.snapshot().expect("read");
+        let Some(ProjectItem::Footage(target)) = doc.item(moved.picked.id) else {
+            panic!("footage");
+        };
+        let pick = pick(target, moved.at("new", "depth.mov"));
+        let shared = |on: bool| {
+            let state = moved.project.state().expect("state");
+            let state = state.read().expect("read");
+            if on {
+                state.store.share(false, std::sync::Arc::new(|_| {}));
+            } else {
+                state.store.unshare();
+            }
+        };
+        let taken = |name: &str, print: &Option<lumit_core::model::Fingerprint>, sent: bool| {
+            let mut doc = Document::clone(&doc);
+            let clip = doc.items.iter_mut().find_map(|item| match item {
+                ProjectItem::Footage(clip) if clip.id == moved.sibling.id => Some(clip),
+                _ => None,
+            });
+            let clip = clip.expect("the other clip");
+            clip.name = name.into();
+            clip.media.relative_path = String::new();
+            clip.media.absolute_path = String::new();
+            clip.media.fingerprint = print.clone();
+            if sent {
+                let mark = lumit_core::model::MediaRef::SENT_BY_NAME.to_owned();
+                clip.media.extra.insert(mark, true.into());
+            }
+            let path = path.as_deref();
+            let mut found = found(&moved.picked, &doc, path, target, &pick, true);
+            found.remove(&moved.sibling.id).map(|found| found.file)
+        };
+        let own = lumit_project::fingerprint_path(&near).ok();
+        let whole = away.to_string_lossy().into_owned();
+        for on in [false, true] {
+            shared(on);
+            assert_eq!(taken(&whole, &own, false), Some(near.clone()), "{on}");
+            assert_eq!(taken("../sent/mine.txt", &own, false), Some(near.clone()));
+            assert_eq!(taken("..", &own, false), None);
+            assert_eq!(taken("mine.txt", &None, true), None);
+        }
+        assert_eq!(taken("mine.txt", &other, false), None, "shared");
+        shared(false);
+        assert_eq!(taken("mine.txt", &other, false), Some(near), "their own");
     }
 
     #[test]

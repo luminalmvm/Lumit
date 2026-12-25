@@ -635,3 +635,38 @@ fn custom_controls_hold_a_menu_and_its_own_words() {
     assert!(!inst.extra.contains_key(custom::EXTRA_KEY));
     assert!(def.derived(&inst).is_empty());
 }
+
+#[test]
+fn a_cell_finds_its_footage_when_the_data_file_is_known_by_name_only() {
+    let folder = std::env::temp_dir();
+    let footage = |id: u128, file: &str| {
+        lumit_core::model::ProjectItem::Footage(
+            serde_json::from_value(serde_json::json!({
+                "id": Uuid::from_u128(id),
+                "name": file,
+                "media": { "relative_path": file, "absolute_path": folder.join(file) },
+            }))
+            .unwrap(),
+        )
+    };
+    let mut doc = lumit_core::model::Document::new();
+    doc.items = vec![
+        footage(1, "photos/ada.png"),
+        footage(2, "one/logo.png"),
+        footage(3, "two/logo.png"),
+    ];
+    doc.items.push(footage(4, "photos/ada.png"));
+    let found = |data: &str, cell: &str| {
+        let id = version::footage_at(&doc, &version::cell_file(data, cell))?;
+        Some(id.as_u128())
+    };
+    let whole = folder.join("names.csv");
+    let whole = whole.to_string_lossy();
+    assert_eq!(found(&whole, "photos/ada.png"), Some(1));
+    assert_eq!(found("names.csv", "photos/ada.png"), Some(1));
+    assert_eq!(found("names.csv", "two/logo.png"), Some(3));
+    assert_eq!(found("names.csv", "./two/logo.png"), Some(3));
+    assert_eq!(found("names.csv", "logo.png"), None);
+    assert_eq!(found(&whole, "logo.png"), None);
+    assert_eq!(found("names.csv", ""), None);
+}

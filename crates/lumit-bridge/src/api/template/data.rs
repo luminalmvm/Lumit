@@ -14,7 +14,7 @@ use lumit_core::model::{Document, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::template::data::{self, Format, Table};
 use lumit_core::template::feed::{self, Data, Feeds};
-use lumit_core::template::version::{cell_file, feed_copy, refeed_ops};
+use lumit_core::template::version::{cell_file, feed_copy, footage_at, refeed_ops};
 use uuid::Uuid;
 
 use crate::api::{composition::CompositionReference, layer::LayerReference, BridgeError};
@@ -114,14 +114,6 @@ pub(crate) fn read_table(path: &Path) -> Result<Table, BridgeError> {
         .and_then(|n| Format::of_name(&n.to_string_lossy()))
         .unwrap_or(Format::Csv);
     data::parse(&text, format).map_err(|e| BridgeError::ExportFailed(e.to_string()))
-}
-
-/// The footage item in `doc` that reads the file at `path`, when there is one.
-fn footage_at(doc: &Document, path: &Path) -> Option<Uuid> {
-    doc.items.iter().find_map(|item| match item {
-        ProjectItem::Footage(f) if Path::new(&f.media.absolute_path) == path => Some(f.id),
-        _ => None,
-    })
 }
 
 impl CompositionReference {
@@ -254,6 +246,10 @@ impl CompositionReference {
             .template_data()
             .ok_or(BridgeError::InvalidComp)?
             .file;
+        // Data another person linked is known here by its name alone.
+        if !Path::new(&file).has_root() {
+            return Err(BridgeError::InvalidParam);
+        }
         self.link_data(file, folder)
     }
 

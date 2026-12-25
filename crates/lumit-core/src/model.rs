@@ -1380,6 +1380,8 @@ pub struct FileParam {
     /// f64-valued selector into `paths`, animated with hold keyframes only.
     /// Rounded and clamped at evaluation, so it never lands between paths.
     pub index: Property,
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl FileParam {
@@ -1387,6 +1389,7 @@ impl FileParam {
         Self {
             paths: vec![path.into()],
             index: Property::fixed(0.0),
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -1394,6 +1397,7 @@ impl FileParam {
         Self {
             paths: Vec::new(),
             index: Property::fixed(0.0),
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -4805,6 +4809,7 @@ mod tests {
                 animation: Animation::Keyframed(vec![hold(0, 0.0), hold(2, 1.0)]),
                 extra: serde_json::Map::new(),
             },
+            extra: serde_json::Map::new(),
         };
         assert_eq!(anim.path_at(0.0), Some("a.cube"));
         assert_eq!(anim.path_at(1.9), Some("a.cube"));
@@ -4814,6 +4819,7 @@ mod tests {
         let frac = |v: f64| FileParam {
             paths: vec!["a.cube".into(), "b.cube".into()],
             index: Property::fixed(v),
+            extra: serde_json::Map::new(),
         };
         assert_eq!(frac(0.4).path_at(0.0), Some("a.cube"));
         assert_eq!(frac(0.6).path_at(0.0), Some("b.cube"));

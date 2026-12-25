@@ -19,6 +19,10 @@ use uuid::Uuid;
 
 struct Bare(DocumentStore);
 
+thread_local! {
+    static ASKED_FOR: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Host for Bare {
     fn store(&self) -> &DocumentStore {
         &self.0
@@ -42,7 +46,8 @@ impl Host for Bare {
         std::fs::write(out, serde_json::to_vec(doc.comp(comp).unwrap()).unwrap()).unwrap();
         Ok((1, 1))
     }
-    fn import_footage(&self, _: &[PathBuf]) -> Result<Vec<Uuid>, ScriptError> {
+    fn import_footage(&self, files: &[PathBuf]) -> Result<Vec<Uuid>, ScriptError> {
+        ASKED_FOR.with_borrow_mut(|asked| asked.extend_from_slice(files));
         Err(ScriptError::Failed("no footage here".into()))
     }
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
@@ -945,6 +950,58 @@ fn a_copy_takes_its_own_values_and_its_data_row() {
     assert_eq!(fed["controls"][0]["value"], json!("Second"));
     assert_eq!(fed["controls"][0]["fed"], json!(true));
     assert_eq!(fed["controls"][0]["own"], json!(false));
+}
+
+#[test]
+fn rows_kept_in_a_project_bring_in_only_files_beside_their_own() {
+    use lumit_core::template::{author, ControlKind, Target, Template};
+
+    let host = Bare(DocumentStore::new(Document::new()));
+    let card = call(&host, "comp.new", json!({ "name": "Card" }));
+    let card = Uuid::parse_str(card["id"].as_str().unwrap()).unwrap();
+    let title = json!({ "comp": "Card", "kind": "text", "name": "Title" });
+    let title = call(&host, "layer.add", title);
+    let layer = Uuid::parse_str(title["id"].as_str().unwrap()).unwrap();
+    let doc = host.store().snapshot();
+    let target = Target::Text { layer };
+    let comp = doc.comp(card).unwrap();
+    let mut control = author::control_for(&doc, comp, target, "Logo").unwrap();
+    control.id = "logo".into();
+    control.kind = ControlKind::Footage;
+    let template = Template {
+        controls: vec![control],
+        ..Template::default()
+    };
+    host.store()
+        .commit(lumit_core::ops::Op::SetCompTemplate {
+            comp: card,
+            template: Some(Box::new(template)),
+        })
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("lumit-cells-{}", Uuid::now_v7()));
+    let rows = dir.join("rows");
+    std::fs::create_dir_all(&rows).unwrap();
+    let away = dir.join("away.png");
+    for file in [&away, &rows.join("near.png")] {
+        std::fs::write(file, "a picture").unwrap();
+    }
+    let file = rows.join("rows.csv");
+    let text = format!("Logo\nnear.png\n../away.png\n{}\n", away.display());
+    std::fs::write(&file, text).unwrap();
+
+    let asked = |args: Value| {
+        ASKED_FOR.take();
+        call(&host, "data.rows", args);
+        ASKED_FOR.take()
+    };
+    let near = rows.join("near.png");
+    let all = vec![near.clone(), rows.join("../away.png"), away.clone()];
+    let read = asked(json!({ "comp": "Card", "file": file }));
+    let kept = asked(json!({ "comp": "Card", "feeds": { "Logo": "Logo" } }));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(read, all);
+    assert_eq!(kept, vec![near]);
 }
 
 #[test]
