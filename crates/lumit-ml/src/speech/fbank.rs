@@ -40,12 +40,6 @@ impl std::fmt::Debug for Fbank {
     }
 }
 
-impl Default for Fbank {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Fbank {
     #[must_use]
     pub fn new() -> Self {

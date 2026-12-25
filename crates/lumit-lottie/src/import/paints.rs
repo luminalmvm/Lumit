@@ -42,17 +42,13 @@ pub(super) fn paint(
     drawn: &[Drawn],
     chain: &Affine,
 ) -> Result<Vec<Art>, LottieError> {
-    if drawn.is_empty() {
+    let Some(first) = drawn.first() else {
         return Ok(Vec::new());
-    }
+    };
     cx.budget.take_items(drawn.len() as u64)?;
     let stroke = matches!(ty, "st" | "gs");
     let clock = cx.clock;
-    let mut base = ShapeItem::filled(
-        name,
-        drawn.first().map(|d| d.path.clone()).unwrap_or_else(empty),
-        LinearColour::BLACK,
-    );
+    let mut base = ShapeItem::filled(name, first.path.clone(), LinearColour::BLACK);
     base.opacity = cx.one(here, "Opacity", node.get("o"), 100.0)?;
 
     if ty == "fl" || ty == "st" {
@@ -125,13 +121,6 @@ pub(super) fn paint(
             art
         })
         .collect())
-}
-
-fn empty() -> lumit_core::mask::BezierPath {
-    lumit_core::mask::BezierPath {
-        vertices: Vec::new(),
-        closed: true,
-    }
 }
 
 pub(super) fn channels(track: &Track, at: usize, clock: &read::Clock) -> [Property; 4] {

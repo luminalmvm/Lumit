@@ -65,7 +65,7 @@ pub fn chain_bake_until(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Option<(Vec<f32>, u32)> {
-    use lumit_core::fx::audio_chain::{AUDIO_BLOCK_FRAMES, RING_BLOCKS};
+    use lumit_core::fx::audio_chain::{AUDIO_BLOCK_FRAMES, RING_BLOCKS, SETTLE_FRAMES};
 
     let frames = samples.len() / 2;
     if frames == 0 {
@@ -97,7 +97,7 @@ pub fn chain_bake_until(
         .sum::<usize>();
     let ring = opened.iter().any(|(_, _, p)| p.may_ring_on());
     let ring = if ring { RING_BLOCKS } else { 0 };
-    let blocks = (frames + latency + tail).div_ceil(AUDIO_BLOCK_FRAMES) + ring;
+    let blocks = (frames + latency + tail + SETTLE_FRAMES).div_ceil(AUDIO_BLOCK_FRAMES) + ring;
     let ids: Vec<Uuid> = opened.iter().map(|(instance, _, _)| instance.id).collect();
     let links: Vec<lumit_core::fx::audio_chain::ChainLink> = opened
         .into_iter()

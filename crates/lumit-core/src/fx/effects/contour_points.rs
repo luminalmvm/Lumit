@@ -43,7 +43,6 @@ pub fn pieces(path: &MaskPolyline) -> Vec<&[[f32; 2]]> {
     if start < path.points.len() {
         out.push(&path.points[start..]);
     }
-    out.retain(|piece| !piece.is_empty());
     out
 }
 

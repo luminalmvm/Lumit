@@ -4,7 +4,6 @@ use crate::fx::{
 use lumit_fx_macros::Effect;
 
 pub const MAX_RADIUS: u32 = 500;
-pub const LINE_MAX: usize = MAX_RADIUS as usize;
 
 pub const OPERATION_OPTIONS: &[&str] = &[
     "Maximum",

@@ -323,22 +323,4 @@ impl MarkerContext {
         let on = |c: &&ClipSpan| c.from <= lt && lt < c.to && c.effect == effect;
         self.clips.iter().find(on)
     }
-
-    /// The ordered beat times within `[from_s, to_s]` local seconds — the
-    /// §1.4 "inside the effect's temporal window" view.
-    pub fn window(&self, from_s: f64, to_s: f64) -> &[f64] {
-        let a = self.beats.partition_point(|b| *b < from_s);
-        let z = self.beats.partition_point(|b| *b <= to_s).max(a);
-        &self.beats[a..z]
-    }
-
-    /// The nearest beat at/before `lt` and the nearest strictly after —
-    /// the §1.4 "either side of the current frame" pair.
-    pub fn nearest(&self, lt: f64) -> (Option<f64>, Option<f64>) {
-        let i = self.beats.partition_point(|b| *b <= lt);
-        (
-            i.checked_sub(1).map(|j| self.beats[j]),
-            self.beats.get(i).copied(),
-        )
-    }
 }

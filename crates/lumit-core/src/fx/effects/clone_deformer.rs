@@ -49,7 +49,6 @@ use std::borrow::Cow;
 
 pub const MATCH_NAME: &str = "clone_deformer";
 
-pub const MODE_RASTER: u32 = 0;
 pub const MODE_VECTOR: u32 = 1;
 
 pub const DEFORM_ALIGN: u32 = 0;

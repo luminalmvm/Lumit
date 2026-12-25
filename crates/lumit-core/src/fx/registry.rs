@@ -468,6 +468,10 @@ pub trait EffectDef: Sync + Send + 'static {
         self.row_state(inst)
     }
 
+    fn reads_layer(&self, _: Params<'_>) -> bool {
+        true
+    }
+
     fn hides_disabled_rows(&self, inst: &EffectInstance) -> bool {
         let _ = inst;
         false

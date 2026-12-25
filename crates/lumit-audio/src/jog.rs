@@ -108,9 +108,6 @@ impl Jog {
             None if !self.active => return 0,
             _ => {}
         }
-        if channels == 0 {
-            return 0;
-        }
         let mut buffer = work.lend_jog();
         let mut missed = 0;
         for chunk in out.chunks_mut(SCRATCH_FRAMES * channels) {

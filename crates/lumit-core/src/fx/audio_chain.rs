@@ -69,6 +69,8 @@ pub const AUDIO_SPLICE_FRAMES: usize = 240;
 
 const RING_STEP_BLOCKS: usize = 188;
 pub const RING_BLOCKS: usize = RING_STEP_BLOCKS * 15;
+pub const SETTLE_FRAMES: usize = 4096;
+const SETTLED: f32 = 1e-6;
 const RING_QUIET: f64 = 1e-5;
 const RING_FALL: f64 = 0.95;
 
@@ -265,7 +267,13 @@ pub fn run_chain_until(
     // processor cannot be asked for half a block and the last one is simply
     // silent past the end.
     let wanted = frames + latency as usize + tail as usize;
-    let blocks = wanted.div_ceil(AUDIO_BLOCK_FRAMES);
+    let rings = chain.iter().any(|link| link.processor.may_ring_on());
+    let settle = if rings {
+        0
+    } else {
+        SETTLE_FRAMES.saturating_sub(tail as usize)
+    };
+    let blocks = (wanted + settle).div_ceil(AUDIO_BLOCK_FRAMES);
     let mut end = blocks;
     let padded = blocks * AUDIO_BLOCK_SAMPLES;
 
@@ -302,7 +310,9 @@ pub fn run_chain_until(
     let heard = if end > blocks {
         end * AUDIO_BLOCK_FRAMES
     } else {
-        wanted
+        let after = &src[wanted * AUDIO_CHANNELS..];
+        let sounding = after.iter().rposition(|s| settle > 0 && s.abs() > SETTLED);
+        wanted + sounding.map_or(0, |i| i / AUDIO_CHANNELS + 1)
     };
     src.truncate(heard * AUDIO_CHANNELS);
     Some(ChainOutput {
@@ -691,6 +701,27 @@ mod tests {
             (out.samples[AUDIO_BLOCK_SAMPLES] - 0.5).abs() < 1e-6,
             "the echo lands in the block the tail bought"
         );
+    }
+
+    #[test]
+    fn an_effect_that_holds_sound_back_gives_all_of_it_at_the_end() {
+        use crate::fx::effects::audio::modulation::harness;
+        let input = [0.5; AUDIO_BLOCK_SAMPLES * 2];
+        for (name, held) in [("audio_chorus", 1000..4096), ("audio_vibrato", 1..1024)] {
+            let def = crate::fx::catalogue::BUILTIN_DEFS.get(name).unwrap();
+            let values = harness::values(def, &[]);
+            let processor = harness::open(def, &values);
+            let out = run_chain(
+                &[ChainLink {
+                    processor,
+                    values: vec![values],
+                }],
+                &input,
+            );
+            assert!(held.contains(&out.tail), "{name}: {}", out.tail);
+        }
+        let gain = link(Gain::new(None), vec![vec![(ParamId::new("p1"), 1.0)]]);
+        assert_eq!(run_chain(&[gain], &input).samples, input);
     }
 
     struct Rings {

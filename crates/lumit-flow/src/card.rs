@@ -344,10 +344,10 @@ impl CardPlan {
         &self,
         ctx: &GpuContext,
         p: &CardPipelines,
-        field: usize,
+        field: &wgpu::Buffer,
         (to, sign, still): (&wgpu::Texture, f32, bool),
         guide: Option<&wgpu::Texture>,
-    ) -> Option<Step> {
+    ) -> Step {
         let params = Params {
             w: self.size.0,
             h: self.size.1,
@@ -357,8 +357,8 @@ impl CardPlan {
             still: u32::from(still),
             ..Params::default()
         };
-        let from = [self.fields.get(field)?, &self.soft, &self.luma];
-        Some(Self::writing(ctx, p, &p.write, params, from, guide, to))
+        let from = [field, &self.soft, &self.luma];
+        Self::writing(ctx, p, &p.write, params, from, guide, to)
     }
 
     fn writing(
@@ -474,11 +474,8 @@ impl crate::gpu::GpuFlow {
         };
         let out = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
-        let write = plan
-            .write(ctx, p, 0, (&out, scale, still), Some(a))
-            .ok_or_else(missing)?;
+        let write = plan.write(ctx, p, &plan.fields[0], (&out, scale, still), Some(a));
         let mut encoder = ctx.encoder("flow-field");
         if !still {
             self.record_luma(&mut encoder, &lumas, size);
@@ -512,15 +509,10 @@ impl crate::gpu::GpuFlow {
         let on = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let back = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
         let still = a == b;
-        let on_out = plan
-            .write(ctx, p, 2, (&on, 1.0, still), None)
-            .ok_or_else(missing)?;
-        let back_out = plan
-            .write(ctx, p, 3, (&back, 1.0, still), None)
-            .ok_or_else(missing)?;
+        let on_out = plan.write(ctx, p, &plan.fields[2], (&on, 1.0, still), None);
+        let back_out = plan.write(ctx, p, &plan.fields[3], (&back, 1.0, still), None);
         let mut encoder = ctx.encoder("flow-settled");
         if !still {
             self.record_luma(&mut encoder, &lumas, size);
