@@ -1429,7 +1429,8 @@ impl GpuEffect for Gradient {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let g = effects::gradient::Gradient::read(p).packed();
-        let g = g.in_display(effects::gradient::in_display(p));
+        let mut g = g.in_display(effects::gradient::in_display(p));
+        g.origin = lumit_core::fx::schema::frame_origin(p);
         fx.gradient(ctx, tex, w, h, &gradient_op(&g))
     }
 }
@@ -1455,6 +1456,7 @@ fn gradient_op(
         mids: p.mids,
         mid: p.mid,
         mid_alpha: p.mid_alpha,
+        origin: p.origin,
         display: p.display,
         blend: p.blend,
     }

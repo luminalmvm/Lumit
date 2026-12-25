@@ -63,6 +63,7 @@ pub struct GradientOp {
     pub mid: [[f32; 4]; 3],
     /// The alpha of each colour in between.
     pub mid_alpha: [f32; 3],
+    pub origin: [i32; 2],
     /// Mix the colours as display values (cpu::gradient::GradientParams::display).
     pub display: bool,
     pub blend: u32,
@@ -89,6 +90,7 @@ struct GradientParams {
     shape_k: [f32; 4],
     /// xyz = each colour in between's alpha; w = 1 display, 2 OKLab, 3 OKLCh.
     mid_alpha: [f32; 4],
+    origin: [i32; 4],
 }
 
 /// The parity test's copy of the renderer's `gradient_op`: this crate sees
@@ -113,6 +115,7 @@ impl From<&lumit_core::fx::cpu::gradient::GradientParams> for GradientOp {
             mids: p.mids,
             mid: p.mid,
             mid_alpha: p.mid_alpha,
+            origin: p.origin,
             display: p.display,
             blend: p.blend,
         }
@@ -284,6 +287,7 @@ impl FxEngine {
                         _ => f32::from(u8::from(op.display)),
                     },
                 ],
+                origin: [op.origin[0], op.origin[1], 0, 0],
             }),
         );
         out

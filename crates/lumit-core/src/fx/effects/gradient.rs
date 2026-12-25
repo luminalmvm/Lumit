@@ -290,7 +290,8 @@ impl EffectDef for GradientDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let g = Gradient::read(p).packed().in_display(in_display(p));
+        let mut g = Gradient::read(p).packed().in_display(in_display(p));
+        g.origin = crate::fx::schema::frame_origin(p);
         cpu::gradient::gradient(rgba, w, h, &g);
     }
 }

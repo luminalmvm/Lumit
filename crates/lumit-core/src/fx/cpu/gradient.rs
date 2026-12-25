@@ -55,6 +55,7 @@ pub struct GradientParams {
     pub mid: [[f32; 4]; 3],
     /// The alpha of each of `mid`.
     pub mid_alpha: [f32; 3],
+    pub origin: [i32; 2],
     /// Mix the colours as display values, as a browser does, for a layer in a
     /// comp that blends in display.
     pub display: bool,
@@ -88,6 +89,7 @@ impl GradientParams {
             mids: 0,
             mid: [[0.0; 4]; 3],
             mid_alpha: [1.0; 3],
+            origin: [0; 2],
             display: false,
             blend: crate::oklab::RGB,
         }
@@ -216,7 +218,8 @@ pub fn gradient(rgba: &mut [f32], w: u32, h: u32, p: &GradientParams) {
                 _ => (dx * p.axis[0] + dy * p.axis[1]) * p.inv_len2,
             };
             if p.scatter > 0.0 {
-                t += (hash01(p.seed, 0, x as i32, y as i32, 0) - 0.5) * p.scatter;
+                t += (hash01(p.seed, 0, x as i32 - p.origin[0], y as i32 - p.origin[1], 0) - 0.5)
+                    * p.scatter;
             }
             let t = t.clamp(0.0, 1.0);
             // Clipped to alpha: `ramp · a` is the premultiplied form of
