@@ -12,6 +12,7 @@ use lumit_core::fx::params::ResolvedFx;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{Composition, Document, Layer};
 use lumit_core::planes::{PlaneTask, DEPTH_POINTS};
+use lumit_gpu::fx::phys_map::OwnLight;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -174,6 +175,7 @@ pub(crate) fn draw<'a>(
             depth: inv_w,
             middle: middle.as_vec3(),
             plane: None,
+            own: OwnLight::None,
         });
     });
     None

@@ -84,6 +84,7 @@ pub struct PhysPipes {
     pub(super) step_layout: wgpu::BindGroupLayout,
     pub(super) compact_layout: wgpu::BindGroupLayout,
     pub(super) kid_layout: wgpu::BindGroupLayout,
+    pub(super) size_layout: wgpu::BindGroupLayout,
     pub(super) emit: wgpu::ComputePipeline,
     shaped: std::sync::OnceLock<wgpu::ComputePipeline>,
     words: String,
@@ -103,7 +104,10 @@ pub struct PhysPipes {
     pub(super) kid_sums: wgpu::ComputePipeline,
     pub(super) kid_clear: wgpu::ComputePipeline,
     pub(super) kid_place: wgpu::ComputePipeline,
+    pub(super) size_first: wgpu::ComputePipeline,
+    pub(super) size_kids: wgpu::ComputePipeline,
     pub(super) trace: std::sync::Mutex<Option<(u32, super::phys_trace::TraceSoon)>>,
+    pub(super) spare: super::phys_spare::Spare,
 }
 
 pub(super) fn step_constants(parts: u32) -> std::collections::HashMap<String, f64> {
@@ -282,6 +286,7 @@ impl PhysPipes {
             include_str!("../fx_phys_compact.wgsl"),
         );
         let kid_module = module("fx-phys-kids", "", include_str!("../fx_phys_kids.wgsl"));
+        let size_module = module("fx-phys-sizes", "", include_str!("../fx_phys_sizes.wgsl"));
         let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some(label),
@@ -346,6 +351,15 @@ impl PhysPipes {
                 storage(12, false),
             ],
         );
+        let size_layout = layout(
+            "fx-phys-sizes",
+            &[
+                uniform(0, false),
+                storage(1, true),
+                storage(2, true),
+                storage(3, false),
+            ],
+        );
         let compact_layout = layout(
             "fx-phys-compact",
             &[
@@ -386,6 +400,8 @@ impl PhysPipes {
         let kid_sums = pipeline("phys_kid_sums", &kid_module, &kid_layout);
         let kid_clear = pipeline("phys_kid_clear", &kid_module, &kid_layout);
         let kid_place = pipeline("phys_kid_place", &kid_module, &kid_layout);
+        let size_first = pipeline("phys_size_first", &size_module, &size_layout);
+        let size_kids = pipeline("phys_size_kids", &size_module, &size_layout);
         let flock_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flock"),
             source: wgpu::ShaderSource::Wgsl(
@@ -420,10 +436,14 @@ impl PhysPipes {
             kid_clear: kid_clear.wait(),
             kid_place: kid_place.wait(),
             kid_layout,
+            size_first: size_first.wait(),
+            size_kids: size_kids.wait(),
+            size_layout,
             emit_layout,
             step_layout,
             compact_layout,
             trace: std::sync::Mutex::new(trace),
+            spare: super::phys_spare::Spare::new(device),
         }
     }
 }

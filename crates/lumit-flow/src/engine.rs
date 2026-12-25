@@ -9,32 +9,27 @@ impl FlowEngine {
         }
     }
 
-    pub fn gpu_synthesis(&self) -> bool {
-        self.synth.is_some()
-    }
-
     /// Share an existing device (the app's). Falls back to CPU if the flow
     /// pipelines cannot be built on it.
     pub fn with_context(ctx: &lumit_gpu::GpuContext) -> Self {
         FlowEngine {
             gpu: gpu::GpuFlow::new(ctx).ok(),
-            synth: synth::GpuSynth::new(ctx).ok(),
+            between: between::Between::default(),
         }
     }
 
     pub fn cpu() -> Self {
         FlowEngine {
             gpu: None,
-            synth: None,
+            between: between::Between::default(),
         }
     }
 
     pub fn backend(&self) -> &'static str {
-        match (self.gpu.is_some(), self.synth.is_some()) {
-            (true, true) => "dis-gpu",
-            (true, false) => "dis-gpu/cpu-synth",
-            (false, true) => "dis-cpu/gpu-synth",
-            (false, false) => "dis-cpu",
+        if self.gpu.is_some() {
+            "dis-gpu"
+        } else {
+            "dis-cpu"
         }
     }
 
@@ -106,6 +101,11 @@ impl FlowEngine {
         if phi >= 1.0 {
             return b.to_vec();
         }
+        if let Ok(pair) = self.pair_of_frames(a, b, (w, h), between::Depth::Eight, set) {
+            if let Ok(painted) = self.paint(&pair, phi, set) {
+                return painted;
+            }
+        }
         let (ga, gb, _) = grays_at::<Bytes>(a, b, w, h, set);
         let (fwd, bwd) = self.flow_pair_with(&ga, &gb, set);
         // Each field is steadied against the other as measured, before either
@@ -114,8 +114,8 @@ impl FlowEngine {
         self.synthesize_at(a, b, w, h, &fwd, &bwd, phi, set)
     }
 
-    /// Paint the frame at `phi` from flow that has *already* been measured —
-    /// the second half of [`Self::interpolate_at`].
+    /// Paint the frame at `phi` from flow that has *already* been measured, on
+    /// the processor: what there is where [`Self::pair_of_frames`] has no card.
     ///
     /// Separating the halves is what lets a caller cache the measurement: the
     /// field between two source frames is one field however many phases are
@@ -141,31 +141,11 @@ impl FlowEngine {
         if phi >= 1.0 {
             return b.to_vec();
         }
-        // The card paints straight from the working-resolution field: no
-        // upsample, no per-pixel CPU, no round trip. A failure here costs
-        // speed, never the frame.
-        if let Some(s) = self.synth.as_ref() {
-            match s.synthesize(a, b, w, h, fwd, bwd, phi, set) {
-                Ok(px) => return px,
-                Err(gpu::FlowError::NoRoom) => return a.to_vec(),
-                Err(_) => self.synth = None,
-            }
-        }
         self.synthesize_cpu::<Bytes>(a, b, w, h, fwd, bwd, phi, set)
     }
 
     /// [`Self::synthesize_at`] for scene-linear float frames
     /// (`lumit_media::decode::PixelFormat::LinearF32`), sixteen bytes a pixel.
-    ///
-    /// **This one always takes the CPU path**, and deliberately. The compute
-    /// kernel keeps its two frames in storage buffers of packed bytes, four to
-    /// a pixel, so a float frame does not fit it — and widening those buffers
-    /// would quadruple them for the eight-bit case that is nearly every case.
-    /// The arithmetic is the same either way: the synthesis has always worked
-    /// in `f32` internally, and the only thing the card was doing faster was
-    /// the same sums. So a float plate retimed by Flow is correct and lossless
-    /// and costs a CPU pass per frame, where an eight-bit one costs a compute
-    /// dispatch.
     #[allow(clippy::too_many_arguments)]
     pub fn synthesize_at_f32(
         &mut self,

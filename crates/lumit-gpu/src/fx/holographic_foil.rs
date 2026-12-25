@@ -17,7 +17,7 @@ use crate::GpuContext;
 
 use super::hologram::Halver;
 use super::lens_blur::{bind_layout, Slot};
-use super::{work_texture, FxEngine};
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// The uniform's rows of four floats.
 pub const HOLOGRAPHIC_FOIL_ROWS: usize = 2210;
@@ -83,12 +83,92 @@ pub(super) struct HolographicFoilFx {
     module: wgpu::ShaderModule,
     /// Lean then full, for each material.
     pipelines: [OnceLock<wgpu::ComputePipeline>; 2 * MATERIALS],
+    sums: Sums,
     /// Halved copies of the layer, whose alpha a bevel reads blurred.
     halver: Halver,
 }
 
+const SUMS_BINDING: u32 = 9;
+const SUMS_SMOOTH_BINDING: u32 = 10;
+const SUMS_OUT_BINDING: u32 = 11;
+const SUMS_SIZE: [u32; 2] = [1024, 5 * 96 + 4 + 512];
+const SUMS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+struct Sums {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::ComputePipeline,
+    smooth: wgpu::Sampler,
+}
+
+impl Sums {
+    fn new(device: &wgpu::Device, module: &wgpu::ShaderModule) -> Self {
+        let label = "fx-holographic-foil-sums";
+        let slots = [
+            (1, Slot::Uniform),
+            (SUMS_OUT_BINDING, Slot::Store(SUMS_FORMAT)),
+        ];
+        let layout = bind_layout(device, label, &slots, wgpu::ShaderStages::COMPUTE);
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&pl),
+            module,
+            entry_point: Some("holo_sums"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some(label),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            layout,
+            pipeline,
+            smooth,
+        }
+    }
+
+    fn draw(&self, ctx: &GpuContext, params: &wgpu::Buffer) -> wgpu::Texture {
+        let label = "fx-holographic-foil-sums";
+        let [w, h] = SUMS_SIZE;
+        let out = work_texture_as(ctx, w, h, SUMS_FORMAT, label);
+        let view = out.create_view(&Default::default());
+        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: SUMS_OUT_BINDING,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
+        });
+        let mut enc = ctx.encoder(label);
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some(label),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        drop(pass);
+        drop(enc);
+        out
+    }
+}
+
 impl HolographicFoilFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
             source: wgpu::ShaderSource::Wgsl(
@@ -112,7 +192,11 @@ impl HolographicFoilFx {
             (2, Slot::Store(working)),
         ];
         slots.extend((3..9).map(|b| (b, Slot::Tex)));
-        slots.push((BEVEL_BINDING, Slot::Tex));
+        slots.extend([
+            (BEVEL_BINDING, Slot::Tex),
+            (SUMS_BINDING, Slot::Filtered),
+            (SUMS_SMOOTH_BINDING, Slot::Smooth),
+        ]);
         let layout = bind_layout(
             device,
             "fx-holographic-foil",
@@ -128,11 +212,14 @@ impl HolographicFoilFx {
             device: device.clone(),
             layout,
             pl,
+            sums: Sums::new(device, &module),
             module,
             pipelines: Default::default(),
             halver: Halver::new(device),
         }
     }
+
+
 
     /// Pipeline `at` (material times two, plus one for the full kernel),
     /// built on first use with the kernel's MATERIAL and FULL fixed, so FXC
@@ -291,6 +378,8 @@ impl FxEngine {
         let v_pics = pictures.map(|t| view(t.unwrap_or(src)));
         let halved = (rows[ROW_BEVEL][0] > 0.0).then(|| fx.halver.mips(ctx, src, w, h, true));
         let v_halved = view(halved.as_ref().unwrap_or(src));
+        let sums = fx.sums.draw(ctx, &ubuf);
+        let v_sums = view(&sums);
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -318,6 +407,14 @@ impl FxEngine {
             binding: BEVEL_BINDING,
             resource: wgpu::BindingResource::TextureView(&v_halved),
         });
+        entries.push(wgpu::BindGroupEntry {
+            binding: SUMS_BINDING,
+            resource: wgpu::BindingResource::TextureView(&v_sums),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: SUMS_SMOOTH_BINDING,
+            resource: wgpu::BindingResource::Sampler(&fx.sums.smooth),
+        });
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-holographic-foil"),
             layout: &fx.layout,
@@ -334,6 +431,7 @@ impl FxEngine {
             pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
         drop(enc);
+        ctx.recycle(sums);
         out
     }
 }

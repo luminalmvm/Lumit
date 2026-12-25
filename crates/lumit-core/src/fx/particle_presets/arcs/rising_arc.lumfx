@@ -86,7 +86,10 @@
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.45}}, {"animation": {"Static": 0.1}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}},
         {"id": "arc_bend", "value": {"Float": {"animation": {"Static": 1.25}}}},
-        {"id": "arc_pace", "value": {"Float": {"animation": {"Static": 0.8}}}}
+        {"id": "arc_pace", "value": {"Float": {"animation": {"Static": 0.8}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 60.0}}}}
       ]}
   ]
 }

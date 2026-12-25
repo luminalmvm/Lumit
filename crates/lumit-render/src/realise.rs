@@ -30,6 +30,7 @@ mod kept;
 mod layer_inputs;
 mod lighting;
 mod neighbour_textures;
+mod below_flow;
 mod order;
 mod paint;
 mod passes;
@@ -454,6 +455,7 @@ impl Realiser<'_> {
                     }),
                     neighbour: one_by_one
                         .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                    trimmed: true,
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,

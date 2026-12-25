@@ -239,6 +239,7 @@ impl GraphLower<'_> {
             context,
             self.audio,
             self.clone,
+            &Default::default(),
         );
         let schedule = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
             birth_schedule(inst, t, dt, context, Some(&projection.drivers), self.audio)

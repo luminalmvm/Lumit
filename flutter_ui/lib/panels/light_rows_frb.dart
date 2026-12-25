@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/scene_layers.dart' show hasNoSurface;
 import '../state/ui_state.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
@@ -115,7 +116,7 @@ List<LayerSetting> layerSettings({
       if (!twoNode) LayerSetting.orient,
       if (threeD &&
           kind != BridgeLayerKind.camera &&
-          kind != BridgeLayerKind.nullLayer) ...[
+          !hasNoSurface(kind)) ...[
         LayerSetting.castsShadows,
         LayerSetting.acceptsShadows,
         if (kind == BridgeLayerKind.model || kind == BridgeLayerKind.mesh)

@@ -244,16 +244,16 @@ impl LayerReference {
 
     /// The corners of a Model layer's box in its own pixels at comp frame
     /// `at_frame`, three numbers each, once its file has been read, a 3D
-    /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's, or
-    /// physical particles' boxes. Empty before that and on any other layer.
+    /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's or a
+    /// cloud's, or physical particles' boxes. Empty before that and on any other layer.
     #[frb(sync)]
     pub fn get_model_box(&self, at_frame: i64) -> Result<Vec<f64>, BridgeError> {
         let layer = self.item()?;
         let doc = self.snapshot()?;
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
         let LayerKind::Model { item, settings } = &layer.kind else {
-            use lumit_core::fx::effects::smoke;
-            if smoke::on_layer(&layer).is_none() {
+            use lumit_core::fx::effects::{cloud, smoke};
+            if smoke::on_layer(&layer).is_none() && cloud::on_layer(&layer).is_none() {
                 let particles = lumit_render::sim::phys_box::corners(
                     &doc,
                     self.comp_id,

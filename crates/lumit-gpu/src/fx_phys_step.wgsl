@@ -171,7 +171,25 @@ fn phys_bspline(t: f32) -> vec3<f32> {
     return vec3<f32>(0.5 * (a * a), 0.75 - b * b, 0.5 * (c * c));
 }
 
-fn phys_grid_speed(p: vec3<f32>) -> vec3<f32> {
+struct PhysTaps {
+    at: vec3<i32>,
+    rows: array<mat3x3<f32>, 9>,
+};
+
+fn phys_tap_row(b: vec3<i32>, j: i32, k: i32) -> mat3x3<f32> {
+    let n = vec3<i32>(ps.cells.xyz);
+    let y = clamp(b.y + j, 0, n.y - 1);
+    let z = clamp(b.z + k, 0, n.z - 1);
+    let row = (z * n.y + y) * n.x;
+    let x = clamp(b.x + vec3<i32>(0, 1, 2), vec3<i32>(0), vec3<i32>(n.x - 1));
+    return mat3x3<f32>(
+        phys_cells[u32(row + x.x)].xyz,
+        phys_cells[u32(row + x.y)].xyz,
+        phys_cells[u32(row + x.z)].xyz,
+    );
+}
+
+fn phys_grid_speed(p: vec3<f32>, taps: ptr<function, PhysTaps>) -> vec3<f32> {
     let n = vec3<i32>(ps.cells.xyz);
     let g = (p - ps.grid.xyz) * ps.grid.w - 0.5;
     let edge = min(g, vec3<f32>(n - 1) - g);
@@ -185,12 +203,17 @@ fn phys_grid_speed(p: vec3<f32>) -> vec3<f32> {
     let wy = phys_bspline(t.y);
     let wz = phys_bspline(t.z);
     let b = vec3<i32>(base);
+    if (any(b != (*taps).at)) {
+        (*taps).at = b;
+        for (var r = 0; r < 9; r++) {
+            (*taps).rows[r] = phys_tap_row(b, r % 3, r / 3);
+        }
+    }
     var sum = vec3<f32>(0.0);
     for (var k = 0; k < 3; k++) {
         for (var j = 0; j < 3; j++) {
             for (var i = 0; i < 3; i++) {
-                let c = clamp(b + vec3<i32>(i, j, k), vec3<i32>(0), n - 1);
-                sum = (wx[i] * wy[j] * wz[k]) * phys_cells[u32((c.z * n.y + c.y) * n.x + c.x)].xyz + sum;
+                sum = (wx[i] * wy[j] * wz[k]) * (*taps).rows[k * 3 + j][i] + sum;
             }
         }
     }
@@ -589,6 +612,8 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
     var warmth = 0.0;
     var trace = phys_trace_open();
     var done = false;
+    var taps: PhysTaps;
+    taps.at = vec3<i32>(-2147483647);
     var last = 0u;
     var last_kid = PhysKid(vec3<f32>(0.0), vec3<f32>(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0u, 0u, 0u);
     if (clock < ps.dt - PHYS_SLACK) {
@@ -636,7 +661,7 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
             if (!resting) {
                 felt = phys_felt(pos, clock + ps.t0, age, entered);
                 if (ps.cells.w != 0u) {
-                    let ug = phys_grid_speed(pos);
+                    let ug = phys_grid_speed(pos, &taps);
                     felt.air = felt.air + ug;
                     if (ps.feel.x > 0.0) {
                         let s = sqrt(phys_dot(ug, ug));

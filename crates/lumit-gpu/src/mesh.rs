@@ -113,6 +113,7 @@ pub struct ModelPicture {
     pub colour: wgpu::Texture,
     pub depth: wgpu::Texture,
     pub holdout: bool,
+    pub veil: bool,
 }
 
 #[repr(C)]
@@ -755,6 +756,7 @@ impl MeshFx {
             colour,
             depth,
             holdout: false,
+            veil: false,
         }
     }
 }

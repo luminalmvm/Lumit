@@ -1,19 +1,19 @@
 use lumit_budget::{Reservation, Tier};
-use wgpu::util::DeviceExt;
 
 use super::kept::{Kept, KeptPool};
 use super::phys_pipes::{PhysCollider, PhysColliders, MOST_COLLIDERS};
 use crate::compiling::Compiling;
+use crate::lent::Lent;
 use crate::GpuContext;
 
 pub mod flow;
+mod press;
 mod reshape;
 
-pub const CELL_BYTES: u64 = 112;
+pub const CELL_BYTES: u64 = 88;
 const GROW_BY: i32 = 16;
 pub const DETAIL_CELLS: [u32; 4] = [64, 128, 200, 320];
-pub const RELAX_ROUNDS: u32 = 40;
-pub const RELAX_OMEGA: f32 = 1.7;
+pub const PRESS_CYCLES: u32 = 2;
 
 const AIR_BYTES: u64 = 16;
 const UNIFORM_STEP: u64 = 256;
@@ -55,11 +55,7 @@ impl GridSize {
 
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        self.cell_count() * CELL_BYTES
-    }
-
-    fn half(&self) -> u64 {
-        self.cell_count().div_ceil(2)
+        self.cell_count() * CELL_BYTES + press::bytes(self)
     }
 
     #[must_use]
@@ -267,7 +263,7 @@ pub fn air_steps(
                 heat: [beta, s.cooling, s.damping, s.source_flicker],
                 wake: [s.wake, wake_radius, burst, blast_radius],
                 stir: [stir, inv_scale, s.stir_evolve, s.swirl],
-                mass: [m_cell, m_cell * AIR_SPECIFIC_HEAT, s.push, RELAX_OMEGA],
+                mass: [m_cell, m_cell * AIR_SPECIFIC_HEAT, s.push, 0.0],
                 seeds: [s.seed, deposit * u32::from(i == 0), 0, 0],
                 scene: [s.forces, s.obstacle_push, frame.dt * 0.5 + frame.t, 0.0],
             }
@@ -285,13 +281,7 @@ struct Passes {
     divergence: wgpu::BindGroup,
     gradient: wgpu::BindGroup,
     obstacles: wgpu::BindGroup,
-}
-
-struct Solver {
-    pack_pressure: wgpu::BindGroup,
-    pack_divergence: wgpu::BindGroup,
-    relax: wgpu::BindGroup,
-    unpack: wgpu::BindGroup,
+    press: Vec<press::PressPass>,
 }
 
 pub struct AirWork {
@@ -303,7 +293,6 @@ pub struct AirWork {
     deposit: wgpu::Buffer,
     front: usize,
     sets: [Passes; 2],
-    solver: Solver,
     _held: Reservation,
 }
 
@@ -346,11 +335,9 @@ pub struct AirPipelines {
     maccormack: Pass,
     divergence: Pass,
     gradient: Pass,
-    pack: Pass,
-    unpack: Pass,
     regrid: Pass,
     bounds: Pass,
-    relax: (wgpu::BindGroupLayout, [wgpu::ComputePipeline; 2]),
+    press: press::PressPipelines,
 }
 
 fn entry_of(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
@@ -381,7 +368,8 @@ impl AirPipelines {
                     include_str!("../fx_phys_common.wgsl"),
                     include_str!("../fx_phys_air.wgsl"),
                     include_str!("../fx_phys_limbs.wgsl"),
-                    include_str!("../fx_phys_grid.wgsl")
+                    include_str!("../fx_phys_grid.wgsl"),
+                    include_str!("../fx_phys_press.wgsl")
                 )
                 .into(),
             ),
@@ -433,7 +421,6 @@ impl AirPipelines {
             |(l, p): (wgpu::BindGroupLayout, Compiling<wgpu::ComputePipeline>)| (l, p.wait());
         let sources = layout("air_sources", &[], &[3, 9]);
         let obstacles = layout("air_obstacles", &[], &[3]);
-        let relax_layout = layout("air_relax", &[6], &[5]);
         let bounds = layout("air_bounds", &[7], &[8]);
         let scened = |entry: &'static str, l: &wgpu::BindGroupLayout| {
             pipeline_in(entry, &[l, &step_layout, &scene_layout])
@@ -441,10 +428,6 @@ impl AirPipelines {
         let source = scened("air_sources", &sources);
         let mid = scened("air_obstacles_mid", &obstacles);
         let end = scened("air_obstacles_end", &obstacles);
-        let relax = [
-            pipeline("air_relax_red", &relax_layout),
-            pipeline("air_relax_black", &relax_layout),
-        ];
         let bounds_pipeline = pipeline_in("air_bounds", &[&bounds]);
         let curl = pass("air_curl", &[0], &[3]);
         let confine = pass("air_confine", &[1], &[3]);
@@ -453,9 +436,8 @@ impl AirPipelines {
         let maccormack = pass("air_maccormack", &[0, 1], &[3]);
         let divergence = pass("air_divergence", &[0], &[5]);
         let gradient = pass("air_gradient", &[4], &[3]);
-        let pack = pass("air_pack", &[4], &[5]);
-        let unpack = pass("air_unpack", &[4], &[5]);
         let regrid = pass("air_regrid", &[0, 4], &[3, 5]);
+        let press = press::PressPipelines::new(device, &module, &step_layout);
         Self {
             sources: (sources, source.wait()),
             obstacles: (obstacles, [mid.wait(), end.wait()]),
@@ -466,11 +448,9 @@ impl AirPipelines {
             maccormack: done(maccormack),
             divergence: done(divergence),
             gradient: done(gradient),
-            pack: done(pack),
-            unpack: done(unpack),
             regrid: done(regrid),
             bounds: (bounds, bounds_pipeline.wait()),
-            relax: (relax_layout, relax.map(Compiling::wait)),
+            press,
             step_layout,
             scene_layout,
         }
@@ -497,13 +477,9 @@ impl AirPipelines {
         let state = U::STORAGE | U::COPY_DST | U::COPY_SRC;
         let air = ["fx-phys-air", "fx-phys-air-forward", "fx-phys-air-back"]
             .map(|label| buffer(label, n * AIR_BYTES, state));
-        let curl = buffer("fx-phys-curl", n * AIR_BYTES, U::STORAGE);
         let pressure = buffer("fx-phys-pressure", n * 4, state);
         let divergence = buffer("fx-phys-divergence", n * 4, U::STORAGE | U::COPY_SRC);
         let deposit = buffer("fx-phys-deposit", n * 32, U::STORAGE | U::COPY_DST);
-        let packed = size.half() * 2 * 4;
-        let packed_pressure = buffer("fx-phys-pressure-packed", packed, U::STORAGE);
-        let packed_divergence = buffer("fx-phys-divergence-packed", packed, U::STORAGE);
         let group = |layout: &wgpu::BindGroupLayout, buffers: &[(u32, &wgpu::Buffer)]| {
             let entries: Vec<wgpu::BindGroupEntry<'_>> = buffers
                 .iter()
@@ -518,28 +494,23 @@ impl AirPipelines {
                 entries: &entries,
             })
         };
-        let set = |now: &wgpu::Buffer, carried: &wgpu::Buffer, next: &wgpu::Buffer| Passes {
+        let set = |[now, carried, next]: [&wgpu::Buffer; 3], press| Passes {
             sources: group(&self.sources.0, &[(3, now), (9, &deposit)]),
-            curl: group(&self.curl.0, &[(0, now), (3, &curl)]),
-            confine: group(&self.confine.0, &[(1, &curl), (3, now)]),
+            curl: group(&self.curl.0, &[(0, now), (3, carried)]),
+            confine: group(&self.confine.0, &[(1, carried), (3, now)]),
             forward: group(&self.forward.0, &[(0, now), (1, now), (3, carried)]),
             back: group(&self.back.0, &[(0, now), (1, carried), (3, next)]),
             maccormack: group(&self.maccormack.0, &[(0, now), (1, carried), (3, next)]),
             divergence: group(&self.divergence.0, &[(0, next), (5, &divergence)]),
             gradient: group(&self.gradient.0, &[(4, &pressure), (3, next)]),
             obstacles: group(&self.obstacles.0, &[(3, next)]),
+            press,
         };
         let [a, b, c] = &air;
-        let sets = [set(a, b, c), set(c, b, a)];
-        let solver = Solver {
-            pack_pressure: group(&self.pack.0, &[(4, &pressure), (5, &packed_pressure)]),
-            pack_divergence: group(&self.pack.0, &[(4, &divergence), (5, &packed_divergence)]),
-            relax: group(
-                &self.relax.0,
-                &[(6, &packed_divergence), (5, &packed_pressure)],
-            ),
-            unpack: group(&self.unpack.0, &[(4, &packed_pressure), (5, &pressure)]),
-        };
+        let [even, odd] = self
+            .press
+            .cycles(ctx, &size, &pressure, &divergence, [a, c]);
+        let sets = [set([a, b, c], even), set([c, b, a], odd)];
         Some(AirWork {
             size,
             origin,
@@ -549,7 +520,6 @@ impl AirPipelines {
             deposit,
             front: 0,
             sets,
-            solver,
             _held: held,
         })
     }
@@ -617,37 +587,21 @@ impl AirPipelines {
         enc.copy_buffer_to_buffer(&work.pressure, 0, to, at + air, work.pressure.size());
     }
 
-    fn step_group(&self, ctx: &GpuContext, bytes: &[u8]) -> wgpu::BindGroup {
-        let uniforms = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-phys-grid-steps"),
-                contents: bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+    fn step_group(&self, ctx: &GpuContext, bytes: &[u8]) -> (wgpu::BindGroup, Lent) {
+        let uniforms = ctx.lend("fx-phys-grid-steps", bytes);
+        let one = wgpu::BufferSize::new(std::mem::size_of::<AirStep>() as u64);
+        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-phys-grid-steps"),
             layout: &self.step_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &uniforms,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(std::mem::size_of::<AirStep>() as u64),
-                }),
+                resource: uniforms.part(0, one),
             }],
-        })
+        });
+        (group, uniforms)
     }
 
-    fn scene_group(&self, ctx: &GpuContext, scene: &AirScene<'_>) -> wgpu::BindGroup {
-        let init = |label, contents: &[u8], usage| {
-            ctx.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(label),
-                    contents,
-                    usage,
-                })
-        };
+    fn scene_group(&self, ctx: &GpuContext, scene: &AirScene<'_>) -> (wgpu::BindGroup, [Lent; 3]) {
         let mut derived = scene.derived.to_vec();
         derived.resize(derived.len().max(FORCES_BYTES).next_multiple_of(16), 0);
         let mut cards = PhysColliders::default();
@@ -661,28 +615,31 @@ impl AirPipelines {
                 *w |= u32::from(*b) << ((i % 4) * 8);
             }
         }
-        use wgpu::BufferUsages as U;
-        let buffers = [
-            init("fx-phys-grid-forces", &derived, U::UNIFORM),
-            init("fx-phys-grid-cards", bytemuck::bytes_of(&cards), U::UNIFORM),
-            init(
-                "fx-phys-grid-masks",
-                bytemuck::cast_slice(&words),
-                U::STORAGE,
-            ),
+        let lent = [
+            ctx.lend("fx-phys-grid-forces", &derived),
+            ctx.lend("fx-phys-grid-cards", bytemuck::bytes_of(&cards)),
+            ctx.lend("fx-phys-grid-masks", bytemuck::cast_slice(&words)),
         ];
-        let entries: Vec<_> = (0u32..)
-            .zip(&buffers)
-            .map(|(binding, b)| wgpu::BindGroupEntry {
-                binding,
-                resource: b.as_entire_binding(),
-            })
-            .collect();
-        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let [forces, hit, masks] = &lent;
+        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-phys-grid-scene"),
             layout: &self.scene_layout,
-            entries: &entries,
-        })
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: forces.whole(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: hit.whole(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: masks.whole(),
+                },
+            ],
+        });
+        (group, lent)
     }
 
     pub fn steps(
@@ -696,37 +653,29 @@ impl AirPipelines {
         if steps.is_empty() {
             return;
         }
-        let rounds = match solve {
-            Solve::Fast => RELAX_ROUNDS,
-            Solve::Exact => RELAX_ROUNDS * 4,
+        let cycles = match solve {
+            Solve::Fast => PRESS_CYCLES,
+            Solve::Exact => PRESS_CYCLES * 2,
         };
-        let scene_group = self.scene_group(ctx, scene);
+        let (scene_group, _scene_out) = self.scene_group(ctx, scene);
         let hits = !scene.cards.is_empty();
-        let half = work.size.half();
-        let n = work.size.cell_count();
         let mut bytes = vec![0u8; steps.len() * UNIFORM_STEP as usize];
         for (slot, step) in bytes.chunks_exact_mut(UNIFORM_STEP as usize).zip(steps) {
-            let mut step = *step;
-            step.seeds[2] = half as u32;
-            step.seeds[3] = n as u32;
             if let Some(to) = slot.get_mut(..std::mem::size_of::<AirStep>()) {
-                to.copy_from_slice(bytemuck::bytes_of(&step));
+                to.copy_from_slice(bytemuck::bytes_of(step));
             }
         }
-        let step_group = self.step_group(ctx, &bytes);
+        let (step_group, _step_out) = self.step_group(ctx, &bytes);
         let [x, y, z] = [
             work.size.cells[0].div_ceil(8),
             work.size.cells[1].div_ceil(8),
             work.size.cells[2].div_ceil(4),
         ];
-        let lanes = u32::try_from(half.div_ceil(u64::from(LANES))).unwrap_or(u32::MAX);
-        let line = [lanes.min(MOST_GROUPS), lanes.div_ceil(MOST_GROUPS)];
         let swirl = steps.iter().map(|s| s.stir[3] > 0.0).collect::<Vec<_>>();
         let mut front = work.front;
         let mut enc = ctx.encoder("fx-phys-grid-steps");
         for (k, swirls) in swirl.into_iter().enumerate() {
             let set = &work.sets[usize::from(front != 0)];
-            let solver = &work.solver;
             let offset = [k as u32 * UNIFORM_STEP as u32];
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-phys-grid-step"),
@@ -751,19 +700,9 @@ impl AirPipelines {
                 grid(&self.obstacles.1[0], &set.obstacles);
             }
             grid(&self.divergence.1, &set.divergence);
-            let mut flat = |pipeline: &wgpu::ComputePipeline, bind: &wgpu::BindGroup| {
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, bind, &[]);
-                pass.dispatch_workgroups(line[0], line[1], 1);
-            };
-            flat(&self.pack.1, &solver.pack_pressure);
-            flat(&self.pack.1, &solver.pack_divergence);
-            for _ in 0..rounds {
-                for colour in &self.relax.1 {
-                    flat(colour, &solver.relax);
-                }
+            for _ in 0..cycles {
+                self.press.cycle(&mut pass, &set.press);
             }
-            flat(&self.unpack.1, &solver.unpack);
             pass.set_pipeline(&self.gradient.1);
             pass.set_bind_group(0, &set.gradient, &[]);
             pass.dispatch_workgroups(x, y, z);
@@ -833,6 +772,17 @@ mod tests {
         (moment / sum) as f32
     }
 
+    fn pressures(bytes: &[u8], size: &GridSize) -> Vec<f64> {
+        bytes[size.cell_count() as usize * 16..]
+            .chunks_exact(4)
+            .map(|p| f64::from(f32::from_le_bytes(p.try_into().unwrap())))
+            .collect()
+    }
+
+    fn rms(of: impl Iterator<Item = f64>) -> f64 {
+        of.map(|v| v * v).sum::<f64>().sqrt()
+    }
+
     #[test]
     fn the_same_steps_come_to_the_same_bytes_and_heat_rises() {
         let Some(ctx) = crate::test_support::lease() else {
@@ -846,7 +796,7 @@ mod tests {
         let mut work = pipes.work(&ctx, size, origin).unwrap();
         let air = settings();
         let emitter = [0.0, 0.3, 0.0];
-        let walk = |work: &mut AirWork, from: usize, to: usize| {
+        let walk_as = |work: &mut AirWork, from: usize, to: usize, solve: Solve| {
             for k in from..to {
                 let frame = AirFrame {
                     t: k as f32 / 30.0,
@@ -855,8 +805,11 @@ mod tests {
                     emitter: [emitter; 2],
                 };
                 let steps = air_steps(&size, origin, &air, &frame, |_, _| [0.05, 0.0, 0.0]);
-                pipes.steps(&ctx, work, &steps, &AirScene::default(), Solve::Fast);
+                pipes.steps(&ctx, work, &steps, &AirScene::default(), solve);
             }
+        };
+        let walk = |work: &mut AirWork, from: usize, to: usize| {
+            walk_as(work, from, to, Solve::Fast);
         };
         pipes.clear(&ctx, &mut work);
         walk(&mut work, 0, 12);
@@ -874,6 +827,15 @@ mod tests {
             first == pipes.read(&ctx, &work).unwrap(),
             "from a kept state"
         );
+        let [fast, exact] = [Solve::Fast, Solve::Exact].map(|solve| {
+            pipes.restore(&ctx, &mut work, kept.slice());
+            walk_as(&mut work, 12, 13, solve);
+            pressures(&pipes.read(&ctx, &work).unwrap(), &size)
+        });
+        let off = rms(fast.iter().zip(&exact).map(|(a, b)| a - b)) / rms(exact.iter().copied());
+        assert!(off < 0.01, "the quick solve is {off} off the exact one");
+        pipes.restore(&ctx, &mut work, kept.slice());
+        walk(&mut work, 12, 24);
 
         let low = [origin[0] - 0.3, 0.2, 0.0];
         let (wider, by) = size.fitted(origin, [1.0, 1.5, 1.0], [low, low]).unwrap();

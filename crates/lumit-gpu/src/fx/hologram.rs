@@ -1,9 +1,9 @@
 //! Hologram's passes: halved copies of the layer and of the Backdrop layer,
-//! then one dispatch of `fx_hologram.wgsl`, compiled after Holographic foil's
-//! kernel, whose sheet, lights and surface it shares. Its kernel comes lean
-//! (no wear, no Height or Environment map), which most frames need and which
-//! compiles faster, or full; once one is drawn, the other is built on a
-//! thread of its own.
+//! then a table of the replay's colours and the film's light at the panel's
+//! middle, then the panel itself. All but the copies come from
+//! `fx_hologram.wgsl`, compiled after Holographic foil's kernel, whose sheet it
+//! shares. The panel's kernel comes lean (no wear, no maps), which most frames
+//! need, or full; once one is drawn, the other is built on a thread of its own.
 
 use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
@@ -13,10 +13,15 @@ use crate::GpuContext;
 
 use super::holographic_foil::HOLOGRAPHIC_FOIL_ROWS;
 use super::lens_blur::{bind_layout, Slot};
-use super::{work_texture, FxEngine};
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// The format of the halved copies, whatever the project's depth.
 const MIP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+const CENTRE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+const BANDS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+const BANDS: [u32; 2] = [512, 128 * 5];
 
 /// At most this many halvings for Hologram: a blur of a few hundred pixels.
 const MIP_LEVELS: u32 = 8;
@@ -57,6 +62,9 @@ pub(super) struct HologramFx {
     module: wgpu::ShaderModule,
     /// Lean, then full.
     pipelines: [OnceLock<wgpu::ComputePipeline>; 2],
+    centre: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    bands: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    smooth: wgpu::Sampler,
     halver: Halver,
 }
 
@@ -102,7 +110,7 @@ fn pipeline_layout(
 }
 
 impl HologramFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
             source: wgpu::ShaderSource::Wgsl(
@@ -129,18 +137,56 @@ impl HologramFx {
             (3, Slot::Tex),
             (4, Slot::Tex),
         ];
-        slots.extend((8..13).map(|b| (b, Slot::Tex)));
+        slots.extend([8, 9, 10, 14].map(|b| (b, Slot::Tex)));
+        slots.extend([11, 12, 17].map(|b| (b, Slot::Filtered)));
+        slots.push((16, Slot::Smooth));
         let layout = bind_layout(device, "fx-hologram", &slots, wgpu::ShaderStages::COMPUTE);
         let pl = pipeline_layout(device, "fx-hologram", &layout);
+        let once = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
+            let layout = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
+            let pl = pipeline_layout(device, label, &layout);
+            let pipe = compute(device, label, &pl, &module, entry, &HashMap::new());
+            (layout, pipe)
+        };
+        let centre = once(
+            "fx-hologram-centre",
+            "hologram_centre",
+            &[
+                (1, Slot::Uniform),
+                (8, Slot::Tex),
+                (15, Slot::Store(CENTRE_FORMAT)),
+                (16, Slot::Smooth),
+                (17, Slot::Filtered),
+            ],
+        );
+        let bands = once(
+            "fx-hologram-bands",
+            "hologram_bands",
+            &[
+                (1, Slot::Uniform),
+                (16, Slot::Smooth),
+                (18, Slot::Store(BANDS_FORMAT)),
+            ],
+        );
         Self {
             device: device.clone(),
             layout,
             pl,
             module,
             pipelines: Default::default(),
+            centre,
+            bands,
+            smooth: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fx-hologram"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             halver: Halver::new(device),
         }
     }
+
+
 
     /// The lean (0) or full (1) kernel, built on first use with FULL fixed.
     /// A kernel another thread is building is waited for, never built twice.
@@ -351,6 +397,8 @@ impl FxEngine {
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
+        let centre = work_texture_as(ctx, 5, 1, CENTRE_FORMAT, "fx-hologram-centre");
+        let bands = work_texture_as(ctx, BANDS[0], BANDS[1], BANDS_FORMAT, "fx-hologram-bands");
         let out = work_texture(ctx, w, h, "fx-hologram-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         // An unset picture is bound to the input, and its flag stays clear.
@@ -364,11 +412,19 @@ impl FxEngine {
             (10, view(op.backdrop.unwrap_or(src))),
             (11, view(&subject_mips)),
             (12, view(backdrop_mips.as_ref().unwrap_or(&subject_mips))),
+            (14, view(&centre)),
+            (17, view(&bands)),
         ];
-        let mut entries = vec![wgpu::BindGroupEntry {
-            binding: 1,
-            resource: ubuf.as_entire_binding(),
-        }];
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: ubuf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 16,
+                resource: wgpu::BindingResource::Sampler(&fx.smooth),
+            },
+        ];
         entries.extend(views.iter().map(|(binding, v)| wgpu::BindGroupEntry {
             binding: *binding,
             resource: wgpu::BindingResource::TextureView(v),
@@ -379,6 +435,47 @@ impl FxEngine {
             entries: &entries,
         });
         let mut enc = ctx.encoder("fx-hologram");
+        let environment = view(op.environment.unwrap_or(src));
+        let once = [
+            (
+                &fx.bands,
+                vec![(18, view(&bands))],
+                BANDS.map(|n| n.div_ceil(8)),
+            ),
+            (
+                &fx.centre,
+                vec![(8, environment), (15, view(&centre)), (17, view(&bands))],
+                [1, 1],
+            ),
+        ];
+        for ((layout, pipeline), views, [across, down]) in &once {
+            let mut entries = vec![
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: wgpu::BindingResource::Sampler(&fx.smooth),
+                },
+            ];
+            entries.extend(views.iter().map(|(binding, v)| wgpu::BindGroupEntry {
+                binding: *binding,
+                resource: wgpu::BindingResource::TextureView(v),
+            }));
+            let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-hologram-once"),
+                layout,
+                entries: &entries,
+            });
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("fx-hologram-once"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(*across, *down, 1);
+        }
         {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-hologram"),

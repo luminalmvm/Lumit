@@ -71,7 +71,7 @@ struct Params {
     defocus_bins: u32,
     az_bins: u32,
     kernel_res: u32,
-    atlas_cols: u32,
+    atlas_rows: u32,
     depth_bound: u32,
     focus_range: f32,
     near_blur: f32,
@@ -119,7 +119,7 @@ const SPRITE_LEVELS: u32 = 8;
 /// the sprites in runs of instances.
 pub(super) const GATHER_SAMPLES_PER_SUBMIT: u64 = 400_000_000;
 /// The gather's most samples a pixel, as `fx_lens_blur.wgsl` caps them.
-pub(super) const GATHER_MAX_SAMPLES: u64 = 768;
+pub(super) const GATHER_MAX_SAMPLES: u64 = 384;
 const SPRITES_PER_SUBMIT: u32 = 1 << 20;
 /// Tables kept on the card. One is about 12 MB.
 pub(super) const CACHE_CAP: usize = 4;
@@ -144,7 +144,7 @@ pub(super) struct LensBlurFx {
     pub(super) gather_half: wgpu::ComputePipeline,
     pub(super) smooth: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) sprite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    pub(super) sprite_half: wgpu::RenderPipeline,
+    pub(super) smoothly: wgpu::Sampler,
     pub(super) sprite_mask: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) finish: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) half_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
@@ -166,6 +166,8 @@ pub(super) struct LensBlurFx {
 #[derive(Clone, Copy)]
 pub(super) enum Slot {
     Tex,
+    Filtered,
+    Smooth,
     Store(wgpu::TextureFormat),
     Uniform,
     Spans,
@@ -335,8 +337,11 @@ pub(super) fn bind_layout(
             binding,
             visibility: vis,
             ty: match slot {
-                Slot::Tex => wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                Slot::Smooth => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Slot::Tex | Slot::Filtered => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float {
+                        filterable: matches!(slot, Slot::Filtered),
+                    },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
@@ -421,7 +426,7 @@ impl FxEngine {
             defocus_bins: b.defocus_bins,
             az_bins: b.azimuth_bins,
             kernel_res: b.kernel_res,
-            atlas_cols: ATLAS_COLS,
+            atlas_rows: (b.field_bins * b.defocus_bins * b.azimuth_bins).div_ceil(ATLAS_COLS),
             depth_bound: u32::from(op.depth_bound && depth.is_some()),
             focus_range: op.prep.focus_range,
             near_blur: op.prep.near_blur,
@@ -441,7 +446,7 @@ impl FxEngine {
             focus_y: op.focus_point[1],
             rotation: op.rotation_deg.to_radians(),
             threshold: op.threshold,
-            boost: op.boost,
+            boost: op.boost.max(1.0),
             mix_amt: op.mix,
             max_span: op.max_span_px,
             zebra: if op.zebra { 1.0 } else { 0.0 },
@@ -471,7 +476,7 @@ impl FxEngine {
             ctx,
             w,
             h,
-            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureFormat::Rgba16Float,
             U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-info",
         );
@@ -581,6 +586,7 @@ impl FxEngine {
                     (3, u.clone()),
                     (12, part.as_entire_binding()),
                     (44, T(&v_aperture)),
+                    (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 ],
             )
         };
@@ -595,6 +601,7 @@ impl FxEngine {
                     (12, part.as_entire_binding()),
                     (42, T(mask)),
                     (44, T(&v_aperture)),
+                    (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 ],
             )
         };
@@ -648,11 +655,10 @@ impl FxEngine {
         // The Depth view only needs what prep worked out. Ray traced reads
         // the reach too, for how far behind a pixel to look.
         if !op.display_depth && !half && (ray.is_none() || scene.is_none()) {
-            run(&mut enc, &fx.tiles.1, &tile, tw, th);
+            run(&mut enc, &fx.tiles.1, &tile, tw * 8, th * 8);
             run(&mut enc, &fx.dilate.1, &dilate, tw, th);
         }
         drop(enc);
-        let mut mask = None;
         if let Some(rl) = &ray {
             super::lens_blur_rays::trace(
                 fx,
@@ -678,7 +684,7 @@ impl FxEngine {
                 px_per_mm: params.px_per_mm * 0.5,
                 ..params
             });
-            mask = Some(super::lens_blur_half::gather(
+            super::lens_blur_half::gather(
                 fx,
                 ctx,
                 w,
@@ -696,7 +702,7 @@ impl FxEngine {
                 ],
                 &bind,
                 &run,
-            ));
+            );
         } else if !op.display_depth {
             // Bands of rows, a whole number of workgroups tall.
             let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(w) * GATHER_MAX_SAMPLES).max(1);
@@ -715,12 +721,16 @@ impl FxEngine {
             drop(enc);
         }
         // Highlights go on after, so the smoothing leaves their edges sharp.
+        let mut mask = None;
         if ray.is_none() && !op.display_depth {
             let blocks: u32 = (0..SPRITE_LEVELS)
                 .take_while(|&l| l == 0 || (8 << l) as f32 <= op.max_span_px.ceil())
                 .map(|l| w.div_ceil(1 << l) * h.div_ceil(1 << l))
                 .sum();
-            let v_mask = view(mask.as_ref().unwrap_or(&info));
+            let seen = [&v_src, &v_info];
+            let lit = super::lens_blur_half::highlights(fx, ctx, (w, h), &ubuf, seen, &bind);
+            let v_mask = view(&lit);
+            mask = Some(lit);
             for start in (0..blocks).step_by(SPRITES_PER_SUBMIT as usize) {
                 let at = part(start);
                 let group = sprite(&at, &v_mask);
@@ -737,7 +747,7 @@ impl FxEngine {
                     })],
                     ..Default::default()
                 });
-                rp.set_pipeline(if half { &fx.sprite_half } else { &fx.sprite.1 });
+                rp.set_pipeline(&fx.sprite.1);
                 rp.set_bind_group(0, &group, &[]);
                 rp.draw(0..6, 0..SPRITES_PER_SUBMIT.min(blocks - start));
                 drop(rp);

@@ -16,6 +16,7 @@ use crate::api::{
     },
     footage::FootageReference,
     project_item::ItemReference,
+    scene_layers::bridge_kind,
     state::LumitBridgeState,
     BridgeError,
 };
@@ -927,36 +928,9 @@ pub enum BridgeLayerKind {
     Model,
     /// A 3D shape Lumit makes itself: a cube, a sphere and so on.
     Mesh,
-}
-
-/// How the frontend should draw this layer: the model's kind, except
-/// that a footage layer carrying only sound reads as [`BridgeLayerKind::Audio`].
-///
-/// One function rather than a `match` at each call site, so the read model and
-/// `get_kind` can never disagree about what a layer is.
-#[frb(ignore)]
-pub(crate) fn bridge_kind(layer: &lumit_core::model::Layer) -> BridgeLayerKind {
-    use lumit_core::model::LayerKind as K;
-    if layer.is_bus() {
-        return BridgeLayerKind::Bus;
-    }
-    if layer.audio_only {
-        return BridgeLayerKind::Audio;
-    }
-    match &layer.kind {
-        K::Footage { .. } => BridgeLayerKind::Footage,
-        K::Solid { .. } => BridgeLayerKind::Solid,
-        K::Precomp { .. } => BridgeLayerKind::Precomp,
-        K::Text { .. } => BridgeLayerKind::Text,
-        K::Camera { .. } => BridgeLayerKind::Camera,
-        K::Sequence { .. } => BridgeLayerKind::Sequence,
-        K::Adjustment => BridgeLayerKind::Adjustment,
-        K::Shape { .. } => BridgeLayerKind::Shape,
-        K::Null => BridgeLayerKind::NullLayer,
-        K::Light { .. } => BridgeLayerKind::Light,
-        K::Model { .. } => BridgeLayerKind::Model,
-        K::Mesh { .. } => BridgeLayerKind::Mesh,
-    }
+    Particles,
+    Smoke,
+    Cloud,
 }
 
 /// A layer's switches as the frontend reads them.

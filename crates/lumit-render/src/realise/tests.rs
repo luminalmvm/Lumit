@@ -345,3 +345,34 @@ fn a_stack_on_a_layers_own_pixels_is_multiplied_out_once() {
         );
     }
 }
+
+#[test]
+fn a_frame_drawn_again_measures_its_motion_once() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let flow = std::cell::RefCell::new(CompositeFlow::default());
+    let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    realiser.flow = Some(&flow);
+    let (now, then) = (
+        plate(),
+        std::sync::Arc::new(vec![90u8; (W * H * 4) as usize]),
+    );
+    let mut l = draw(&now);
+    l.neighbours = vec![(1, then, W, H)];
+    let motion = crate::decode::FlowFieldData::From(now);
+    let comp = uuid::Uuid::now_v7();
+    let drawn = |frame: u64| {
+        flow.borrow_mut().next_frame((comp, frame));
+        realiser.decoded_field(&l, 1, &motion).expect("a field")
+    };
+    let first = drawn(4);
+    assert_eq!(first, drawn(4), "the same frame reads the same field");
+    for frame in 5..8 {
+        flow.borrow_mut().next_frame((comp, frame));
+    }
+    assert_ne!(first, drawn(8), "a field nothing read is let go");
+}

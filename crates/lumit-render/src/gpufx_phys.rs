@@ -8,11 +8,12 @@ use lumit_core::fx::phys::prepared::Prepared;
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::phys::{blackbody, emit_plan, timeline};
 use lumit_core::fx::registry::EffectMetadata;
+use lumit_gpu::fx::phys_draw::glow::Glow;
 use lumit_gpu::fx::phys_draw::{
     exposure_gain, DrawCamera, DrawLight, DrawPipelines, Iris, LightSum, Pose, StatePick,
     DEPTH_COVERED, DEPTH_SUM, DEPTH_VIEW, EXPOSURE_FSTOP, EXPOSURE_ISO, MOTION_VIEW,
 };
-use lumit_gpu::fx::phys_map::StackBase;
+use lumit_gpu::fx::phys_map::{OwnLight, StackBase};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -77,7 +78,8 @@ fn iris(s: &Settings) -> Iris {
 }
 
 fn own_lens(inst: &P, s: &Settings, pose: &Pose, f_px: f32, w: u32) -> (f32, f32) {
-    let to = [0, 1, 2].map(|i| s.origin[i] - pose.pos[i]);
+    let at = s.emitter();
+    let to = [0, 1, 2].map(|i| at[i] - pose.pos[i]);
     let depth = to[0] * pose.fwd[0] + to[1] * pose.fwd[1] + to[2] * pose.fwd[2];
     let focus = (depth * inst.physical_lens.lens_focus / 100.0).max(0.05);
     let fm = f_px / w.max(1) as f32 * (lumit_core::camera::FILM_MM / 1000.0) as f32;
@@ -134,17 +136,18 @@ pub(crate) fn stacked(
     ctx: &GpuContext,
     input: &Tex,
     (to_frame, keep, mode): ([[f32; 4]; 3], bool, u32),
-    (out, depth): (Tex, Tex),
-) -> (Tex, Tex) {
+    (out, depth, own): (Tex, Tex, OwnLight),
+) -> (Tex, Tex, OwnLight) {
     let Some(map) = crate::sim::phys::map_pipe(ctx) else {
-        return (out, depth);
+        return (out, depth, own);
     };
-    let joined = if let Some((before, _, _)) = crate::realise::scene::earlier() {
+    let joined = if let Some((before, _, _, lit)) = crate::realise::scene::earlier() {
         map.stack(
             ctx,
             (input, StackBase::Scene(&before)),
             mode,
             (&out, &depth),
+            [&lit, &own],
         )
     } else if keep {
         placed(fx, ctx, &map, input, to_frame, (out.width(), out.height())).and_then(
@@ -154,6 +157,7 @@ pub(crate) fn stacked(
                     (&under, StackBase::Original(plane)),
                     mode,
                     (&out, &depth),
+                    [&OwnLight::None, &own],
                 );
                 ctx.recycle(under);
                 joined
@@ -167,7 +171,7 @@ pub(crate) fn stacked(
             ctx.recycle(out);
             joined
         }
-        None => (out, depth),
+        None => (out, depth, own),
     }
 }
 
@@ -273,7 +277,11 @@ pub(crate) fn draw(
     let sprite = sprites::prepare(fx, ctx, p, aux)?;
     let rows = Rows {
         inst,
-        s: inst.physical_settings(px_scale),
+        s: {
+            let mut s = inst.physical_settings(px_scale);
+            crate::sim::phys::carry(src, t, &mut s);
+            s
+        },
         ppm: inst.physical_time.pixels_per_metre,
         px_scale,
         projection: aux
@@ -301,7 +309,7 @@ pub(crate) fn draw_with(
     let work = &*walked.work;
     let Rows {
         inst,
-        s,
+        mut s,
         ppm,
         px_scale,
         projection,
@@ -362,14 +370,18 @@ pub(crate) fn draw_with(
         (0.0, 0.0, STILL_SHUTTER, gain)
     };
 
-    let at_raster = [s.origin[0], -s.origin[1], -s.origin[2]].map(|v| v * ppm);
+    if s.carried != 0 {
+        s.carried_over(at, fd * speed);
+    }
+    let at_raster = s.emitter();
+    let at_raster = [at_raster[0], -at_raster[1], -at_raster[2]].map(|v| v * ppm);
     let scene = projection
         .filter(|_| inst.in_scene)
         .and_then(|m| crate::realise::scene::physical(m, px_scale, at_raster));
     let shown = show != SHOW_DEPTH && show != SHOW_MOTION;
     let onto = crate::realise::scene::earlier()
         .filter(|_| shown && scene.is_none())
-        .and_then(|(before, middle, plane)| Some((before, middle, plane?)));
+        .and_then(|(before, middle, plane, own)| Some((before, middle, plane?, own)));
     let (w, h) = scene
         .as_ref()
         .map_or_else(|| onto.as_ref().map_or((w, h), |o| o.2 .1), |sc| sc.target);
@@ -399,9 +411,14 @@ pub(crate) fn draw_with(
         _ => None,
     };
     let (focus, coc_k) = lens.unwrap_or((1.0, 0.0));
+    let ends = scene
+        .as_ref()
+        .and_then(|sc| sc.swept.filter(|_| moving))
+        .and_then(|[a, b]| Some([seen_camera(a, ppm)?.0, seen_camera(b, ppm)?.0]))
+        .unwrap_or([pose; 2]);
     let camera = DrawCamera {
-        open: pose,
-        close: pose,
+        open: ends[0],
+        close: ends[1],
         shutter: [open, close],
         f_px,
         centre,
@@ -448,6 +465,12 @@ pub(crate) fn draw_with(
         blur_quality: s.blur_quality,
         mix: (inst.mix / 100.0).clamp(0.0, 1.0),
         blend: inst.render.particle_blend,
+        glow: Glow {
+            amount: inst.physical_colour.glow * 0.004,
+            spread: 0.6 + 0.0055 * inst.physical_colour.glow_size,
+            white: inst.physical_colour.white_hot * 0.01,
+            px: src.comp.height as f32 / (1080.0 * camera.out[2]),
+        },
     };
 
     let mut kept = fx.take_kept::<Kept>().unwrap_or_else(|| {
@@ -486,6 +509,7 @@ pub(crate) fn draw_with(
     let out = kept.sum.as_ref().and_then(|sum| {
         let pipes = &kept.pipes;
         pipes.begin(ctx, sum);
+        let slots = walked.most_alive().0.max(1);
         if s.show_flow != 2 {
             let pick = StatePick {
                 t: at as f32,
@@ -497,6 +521,11 @@ pub(crate) fn draw_with(
                 ..StatePick::default()
             };
             let occluder = scene.as_ref().and_then(|sc| sc.occluder.as_ref());
+            let from_comp = scene
+                .as_ref()
+                .map(|sc| sc.from_comp)
+                .filter(|m| m.is_finite())
+                .unwrap_or_else(|| glam::Mat4::from_scale(glam::Vec3::splat(px_scale)));
             let lights = lit::scene(
                 src,
                 &s,
@@ -504,15 +533,15 @@ pub(crate) fn draw_with(
                 look.albedo_luma,
                 &pose,
                 (t, at),
-                crate::sim::maps::ppm_at(src, t) as f32,
-                inst.physical_lit.composition_lights,
+                ppm,
+                inst.physical_lit.composition_lights.then_some(from_comp),
             );
             let lit = lights.buffer(ctx);
             if lights.volumes() > 0 {
                 let dust = fx
                     .take_kept::<lumit_gpu::fx::phys_lit::HazeShadow>()
                     .unwrap_or_else(|| Box::new(lumit_gpu::fx::phys_lit::HazeShadow::new(ctx)));
-                dust.build(ctx, &lit, lights.volumes(), &work.state, work.cap);
+                dust.build(ctx, &lit, lights.volumes(), &work.state, slots);
                 fx.keep(dust);
             }
             let flaked = s.drawn_as != 0 || sprite.is_some();
@@ -538,7 +567,7 @@ pub(crate) fn draw_with(
                 look: look.bytes(),
                 heat,
                 state: &work.state,
-                slots: work.cap,
+                slots,
                 pick,
                 lit: &lit,
             };
@@ -563,7 +592,7 @@ pub(crate) fn draw_with(
                     look.bytes(),
                     heat,
                     &work.state,
-                    work.cap,
+                    slots,
                     pick,
                     occluder,
                     &lit,
@@ -582,7 +611,7 @@ pub(crate) fn draw_with(
                     );
             }
             if show != SHOW_MOTION && s.shape == 7 && inst.strands.strand_count > 0 {
-                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t)?;
+                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t, &s)?;
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;
@@ -598,7 +627,7 @@ pub(crate) fn draw_with(
                         look: look.bytes(),
                         heat,
                         state: &work.state,
-                        slots: work.cap,
+                        slots,
                         pick,
                         lit: &lit,
                     },
@@ -612,9 +641,9 @@ pub(crate) fn draw_with(
         if s.show_flow != 0 {
             let flow = crate::sim::phys_air::FlowTarget {
                 light: sum.light(),
-                view: &pipes.view_buffer(ctx, sum, &camera, &light),
+                view: &pipes.view_buffer(ctx, sum, &camera, &light, Default::default()),
                 particles: &work.state,
-                cap: work.cap,
+                cap: slots,
                 t,
                 sim_t: (at + f64::from(open + close) * 0.5) as f32,
             };
@@ -628,16 +657,17 @@ pub(crate) fn draw_with(
             let size = (input.width(), input.height());
             let picture = crate::realise::scene::layer_plane(size, px_scale).unwrap_or(sc.to_frame);
             let plane = crate::realise::scene::earlier().map_or(Some((picture, size)), |e| e.2);
-            let (out, depth) = match out {
+            let own = crate::realise::scene::own_light(src.inst);
+            let (out, depth, own) = match out {
                 Some(out) => {
                     let keep = inst.composite_on_original || drawn_before(src);
-                    let (out, depth) =
-                        stacked(fx, ctx, input, (picture, keep, light.blend), (out, depth));
-                    (Some(out), depth)
+                    let onto = (picture, keep, light.blend);
+                    let (out, depth, own) = stacked(fx, ctx, input, onto, (out, depth, own));
+                    (Some(out), depth, own)
                 }
-                None => (None, depth),
+                None => (None, depth, own),
             };
-            crate::realise::scene::join(depth, sc.middle, plane);
+            crate::realise::scene::join(depth, sc.middle, plane, own);
             out
         } else {
             let base = if inst.composite_on_original && shown && onto.is_none() {
@@ -673,16 +703,22 @@ pub(crate) fn draw_with(
                 .chain(drawn)
                 .for_each(|done| ctx.recycle(done));
             match onto {
-                Some((before, middle, (to_frame, raster))) => {
+                Some((before, middle, (to_frame, raster), lit)) => {
                     let out = out?;
                     let map = crate::sim::phys::map_pipe(ctx)?;
                     let size = (input.width(), input.height());
                     let (flat, plane) = placed(fx, ctx, &map, &out, to_frame, size)?;
                     ctx.recycle(out);
-                    let (joined, depth) =
-                        map.stack(ctx, (&flat, StackBase::Plane(plane)), 0, (input, &before))?;
+                    let own = crate::realise::scene::own_light(src.inst);
+                    let (joined, depth, own) = map.stack(
+                        ctx,
+                        (&flat, StackBase::Plane(plane)),
+                        0,
+                        (input, &before),
+                        [&own, &lit],
+                    )?;
                     ctx.recycle(flat);
-                    crate::realise::scene::join(depth, middle, Some((to_frame, raster)));
+                    crate::realise::scene::join(depth, middle, Some((to_frame, raster)), own);
                     Some(joined)
                 }
                 None => out,

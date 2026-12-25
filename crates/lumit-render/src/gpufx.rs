@@ -95,6 +95,7 @@ pub struct AuxSlot<'a> {
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
+    corner: [u32; 2],
 }
 
 /// The borrowed slot itself, as [`crate::fxops::run_ops`] resolved it.
@@ -151,7 +152,13 @@ impl<'a> AuxSlot<'a> {
             paths,
             schedule,
             op: (instance, lt),
+            corner: [0, 0],
         }
+    }
+
+    #[must_use]
+    pub fn from_corner(self, corner: [u32; 2]) -> Self {
+        Self { corner, ..self }
     }
 
     /// **Which effect instance this op is**, and the layer time its
@@ -349,6 +356,21 @@ pub trait GpuEffect: Sync + 'static {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex;
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_in_room(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        _room: [u32; 2],
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        aux: AuxSlot<'_>,
+    ) -> Tex {
+        self.run(fx, ctx, tex, w, h, p, aux)
+    }
 }
 
 static GPU_EFFECTS: &[&dyn GpuEffect] = &[
@@ -636,7 +658,6 @@ impl GpuEffect for DirectionalBlur {
                 dx,
                 dy,
                 length_px,
-                taps: lumit_core::fx::cpu::dir_blur_taps(length_px),
                 edge,
                 mix,
             },
@@ -670,7 +691,6 @@ impl GpuEffect for RadialBlur {
             &lumit_gpu::fx::blur::RadialBlurOp {
                 centre_px,
                 amount_px,
-                taps: lumit_core::fx::cpu::radial_blur_taps(amount_px),
                 kind,
                 edge,
                 mix,
@@ -715,7 +735,6 @@ impl GpuEffect for VectorBlur {
                 softness_px: v.softness,
                 edge: v.edge,
                 mix: v.mix,
-                taps: v.taps,
                 matte_invert: p.bool(lumit_core::fx::schema::MATTE_INVERT_ID, false),
             },
         )
@@ -3266,7 +3285,7 @@ impl GpuEffect for Glow {
             h,
             aux.matte(),
             &lumit_gpu::fx::blur::GlowOp {
-                shape: glow_shape(halo.radius_px, halo.falloff, w, h),
+                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, [w, h], aux.corner),
                 fringe,
                 threshold,
                 knee,
@@ -3275,6 +3294,7 @@ impl GpuEffect for Glow {
                 mix,
                 rolloff: halo.rolloff,
                 halo_only: halo.halo_only,
+                whole_colour: halo.whole_colour,
             },
         )
     }
@@ -3286,27 +3306,39 @@ impl GpuEffect for Glow {
 pub(crate) fn glow_shape(
     radius_px: f32,
     falloff: f32,
-    w: u32,
-    h: u32,
+    core: f32,
+    [w, h]: [u32; 2],
+    corner: [u32; 2],
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
+    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid_from, glow_spread};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
-    if falloff > 0.0 {
-        GlowShape::Exponential(
-            glow_octaves(radius_px, falloff, w, h).map(|o| GlowOctaveOp {
+    let laid = |step: f32| {
+        let across = glow_grid_from(w, step, corner[0]);
+        let down = glow_grid_from(h, step, corner[1]);
+        ([across.0, down.0], [across.1, down.1])
+    };
+    if falloff > 0.0 || core > 0.0 {
+        let octaves = glow_spread(radius_px, falloff, core, w, h);
+        let op = |o: lumit_core::fx::cpu::glow::GlowOctave| {
+            let (grid, start) = laid(o.step);
+            GlowOctaveOp {
                 step: o.step,
-                grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+                grid,
+                start,
                 lambda: o.lambda,
-                reach: GLOW_REACH * o.lambda,
+                reach: o.reach,
                 taps: o.taps,
                 weight: o.weight,
-            }),
-        )
+            }
+        };
+        GlowShape::Exponential(octaves.into_iter().map(op).collect())
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
+        let (grid, start) = laid(g.step);
         GlowShape::Gaussian(GlowGaussianOp {
             step: g.step,
-            grid: [glow_grid(w, g.step), glow_grid(h, g.step)],
+            grid,
+            start,
             sigma: g.sigma,
             reach: g.reach,
         })
@@ -4236,7 +4268,10 @@ fn draw_points_tailed(
     s: &lumit_core::fx::points::PointsStream,
     tails: &[[f32; 3]],
 ) -> Vec<lumit_gpu::fx::points_draw::DrawPoint> {
+    use rayon::prelude::*;
     (0..s.len())
+        .into_par_iter()
+        .with_min_len(2048)
         .map(|i| {
             let position = s.position.get(i).copied().unwrap_or([0.0; 3]);
             lumit_gpu::fx::points_draw::DrawPoint {
@@ -4306,6 +4341,9 @@ impl GpuEffect for Grid {
             return crate::grid_lines::draw(fx, ctx, tex, w, h, &inst, G::px_scale_of(p));
         }
         let style = inst.draw_style();
+        if style.mix <= 0.0 {
+            return tex.clone();
+        }
         let projection = aux
             .schedule()
             .and_then(|s| s.projection)
@@ -4401,10 +4439,10 @@ impl GpuEffect for PointsModifier {
         use lumit_core::fx::params::ParamId;
         let px_scale = p.float(ParamId::new("derived.px_scale"), 1.0);
         let mix = (p.float(ParamId::new("mix"), 100.0) / 100.0).clamp(0.0, 1.0);
-        if mix <= 0.0 {
-            return tex.clone();
-        }
-        let Some(stream) = self.modified(fx, ctx, tex, w, h, p, aux, px_scale) else {
+        let drawn = (mix > 0.0)
+            .then(|| self.modified(fx, ctx, tex, w, h, p, aux, px_scale))
+            .flatten();
+        let Some(stream) = drawn else {
             return tex.clone();
         };
         let points = draw_points_of(&stream);
@@ -4537,6 +4575,9 @@ impl GpuEffect for Scatter {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::scatter::Scatter::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::scatter(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(
@@ -4676,6 +4717,9 @@ impl GpuEffect for EmitFromImage {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::emit_from_image::EmitFromImage::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::emit_from_image(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(

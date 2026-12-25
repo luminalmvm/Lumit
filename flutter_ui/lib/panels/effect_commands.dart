@@ -255,6 +255,7 @@ class EffectCommands {
       if (e.getInfo().name != info.name) return;
       try {
         layer.applySavedPreset(effect: e, text: text, atFrame: at);
+        layer.standOnEmitter(atFrame: at);
       } catch (_) {}
     });
     onStackChanged();

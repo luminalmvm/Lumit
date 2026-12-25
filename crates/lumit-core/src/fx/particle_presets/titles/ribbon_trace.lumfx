@@ -7,7 +7,9 @@
         {"id": "in_scene", "value": {"Bool": true}},
         {"id": "material", "value": {"Choice": 0}},
         {"id": "emitter_shape", "value": {"Choice": 5}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 700.0}}}},
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "particle_size_jitter", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 1400.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 40.0}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
         {"id": "particle_life", "value": {"Float": {"animation": {"Static": 1.8}}}},
@@ -25,6 +27,8 @@
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.6}}, {"animation": {"Static": 0.5}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.5}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 1.0}}]}},
         {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.8}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 50.0}}}},
         {"id": "composite_on_original", "value": {"Bool": false}},
         {"id": "seed", "value": {"Seed": 29}}
       ]}

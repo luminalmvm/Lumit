@@ -41,7 +41,7 @@ fn a_decoded_frame_weighs_its_neighbours_and_moments_as_well_as_itself() {
     );
 
     let field = Arc::new(lumit_flow::chain::Leg::from_planes(&[], &[], &[], 10, 1));
-    layer.flow_fields = vec![(1, field)];
+    layer.flow_fields = vec![(1, FlowFieldData::Measured(field))];
     assert_eq!(
         weigh(std::slice::from_ref(&layer)),
         300 + 160,

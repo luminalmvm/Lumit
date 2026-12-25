@@ -1,16 +1,3 @@
-// Lens dirt: dust, grit, hairs, smudges, haze, scratches and droplets on
-// curved glass, coloured, and lit by the bright parts of the picture and by
-// Ambient. Prepended with fx_noise_core.wgsl.
-//
-//   ld_bright  the highlights at a quarter of the size
-//   ld_blur_h  ...spread wide, across
-//   ld_blur_v  ...and down: the light that reaches each part of the glass
-//   ld_dirt    the dirt, out of focus by the f-stop, lit, and the picture
-//              bent through the droplets
-//
-// Sizes are in units of a thousandth of the frame's diagonal, so a preview at
-// any resolution shows the same dirt.
-
 struct P {
     w: u32,
     h: u32,
@@ -18,16 +5,10 @@ struct P {
     qh: u32,
     seed: u32,
     blades: u32,
-    // Always 0, the noise's "never wraps". Read from here rather than written
-    // as a literal: FXC folds a literal 0 into the noise's modulo and refuses
-    // to compile the branch that guards it.
     no_cycle: i32,
-    // 1 draws the lit dirt alone, over black.
     alone: u32,
-    // Pixels per unit.
     k: f32,
     scale: f32,
-    // How far out of focus the glass is, in pattern units.
     rd: f32,
     rotation: f32,
     roundness: f32,
@@ -39,23 +20,20 @@ struct P {
     refraction: f32,
     intensity: f32,
     threshold: f32,
-    // The spread of the light, quarter-size pixels.
-    sigma_q: f32,
+    sigma: f32,
     mix_amt: f32,
     ambient: f32,
     grit: f32,
     hairs: f32,
-    // How far the glass bulges, -1..1.
     curvature: f32,
-    // How far each speck's hue and brightness stray, 0..1.
     variation: f32,
     tint: vec4<f32>,
     tint_2: vec4<f32>,
-    // 1 picks each speck's colour between the two tints.
     gradient: u32,
     pattern: u32,
-    _g2: u32,
-    _g3: u32,
+    listed: u32,
+    soft_pattern: u32,
+    norm: vec4<f32>,
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -65,8 +43,24 @@ struct P {
 @group(0) @binding(4) var light_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var pattern_tex: texture_2d<f32>;
+@group(0) @binding(7) var wide_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var mid_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(9) var tight_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(10) var wide: texture_2d<f32>;
+@group(0) @binding(11) var mid: texture_2d<f32>;
+@group(0) @binding(12) var tight: texture_2d<f32>;
+@group(0) @binding(13) var film_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(14) var film: texture_2d<f32>;
+@group(0) @binding(15) var smooth_at: sampler;
 
 const TAU: f32 = 6.2831853;
+const PI: f32 = 3.14159265;
+const DUST_CELL: f32 = 24.0;
+const GRIT_CELL: f32 = 5.0;
+const HAIR_CELL: f32 = 260.0;
+const HAIR_STEPS: i32 = 18;
+const SCRATCH_CELL: f32 = 120.0;
+const FULL_DEFOCUS: f32 = 40.0;
 
 fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -74,74 +68,99 @@ fn luma(c: vec3<f32>) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn ld_bright(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= p.qw || gid.y >= p.qh) {
+    let size = textureDimensions(bright_out);
+    if (gid.x >= size.x || gid.y >= size.y) {
         return;
     }
+    let last = vec2<u32>(p.w - 1u, p.h - 1u);
     var sum = vec3<f32>(0.0);
-    var n = 0.0;
-    for (var y = 0u; y < 4u; y++) {
-        for (var x = 0u; x < 4u; x++) {
-            let at = vec2<i32>(i32(min(gid.x * 4u + x, p.w - 1u)), i32(min(gid.y * 4u + y, p.h - 1u)));
-            let c = textureLoad(src, at, 0).rgb;
-            let l = luma(c);
-            if (l > p.threshold) {
-                sum += c * ((l - p.threshold) / l);
-            }
-            n += 1.0;
+    for (var i = 0u; i < 64u; i++) {
+        let c = textureLoad(src, vec2<i32>(min(gid.xy * 8u + vec2<u32>(i & 7u, i >> 3u), last)), 0).rgb;
+        let l = luma(c);
+        if (l > p.threshold) {
+            sum += c * ((l - p.threshold) / l);
         }
     }
-    textureStore(bright_out, vec2<i32>(gid.xy), vec4<f32>(sum / n, 1.0));
+    textureStore(bright_out, vec2<i32>(gid.xy), vec4<f32>(sum / 64.0, 1.0));
 }
 
-// One direction of a wide falloff, its weights summing to 1 over the whole
-// reach, in the frame or not, so the glass at the frame's edge is not lit by
-// light from past it.
-fn blur(gid: vec2<u32>, dir: vec2<i32>) {
-    if (gid.x >= p.qw || gid.y >= p.qh) {
-        return;
-    }
-    // Every texel, never a stride: skipping them shows as a grid. At a quarter
-    // of the size even the widest spread is a few hundred reads.
-    // Four sigmas: the light is raised before it is seen, so at three it can
-    // still be bright enough to end in a line.
-    let reach = min(i32(ceil(p.sigma_q * 4.0)), 768);
-    let size = vec2<i32>(i32(p.qw), i32(p.qh));
-    var sum = vec3<f32>(0.0);
-    var total = 0.0;
-    for (var i = -reach; i <= reach; i++) {
-        let t = f32(i) / max(p.sigma_q, 0.5);
-        // Eased to nothing at the reach, so it ends without a line.
-        let e = 1.0 - (f32(i) / f32(reach + 1)) * (f32(i) / f32(reach + 1));
-        let w = exp(-0.5 * t * t) * e * e;
-        total += w;
-        // Past the frame is dark. Clamping to the edge would read its light
-        // over and over and draw a line a reach in from it.
-        let at = vec2<i32>(gid) + dir * i;
-        if (any(at < vec2<i32>(0)) || any(at >= size)) {
-            continue;
-        }
-        sum += textureLoad(light, at, 0).rgb * w;
-    }
-    textureStore(light_out, vec2<i32>(gid), vec4<f32>(sum / total, 1.0));
+const SPREADS: vec3<f32> = vec3<f32>(1.0, 0.2857143, 0.0833333);
+
+fn spread_weight(i: i32) -> vec3<f32> {
+    let sigma = max(p.sigma * SPREADS, vec3<f32>(0.5));
+    let reach = floor(sigma * 4.0) + 1.0;
+    let x = f32(i);
+    let e = max(1.0 - (x / reach) * (x / reach), vec3<f32>(0.0));
+    let t = x / sigma;
+    return exp(-0.5 * t * t) * e * e * p.norm.xyz;
+}
+
+fn spread_reach(which: f32) -> i32 {
+    return i32(floor(max(p.sigma * which, 0.5) * 4.0));
 }
 
 @compute @workgroup_size(8, 8)
-fn ld_blur_h(@builtin(global_invocation_id) gid: vec3<u32>) {
-    blur(gid.xy, vec2<i32>(1, 0));
+fn ld_spread_h(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(light));
+    let xy = vec2<i32>(gid.xy);
+    if (any(xy >= size)) {
+        return;
+    }
+    let reach = spread_reach(1.0);
+    var a = vec3<f32>(0.0);
+    var b = vec3<f32>(0.0);
+    var c = vec3<f32>(0.0);
+    for (var x = max(xy.x - reach, 0); x <= min(xy.x + reach, size.x - 1); x++) {
+        let v = textureLoad(light, vec2<i32>(x, xy.y), 0).rgb;
+        let w = spread_weight(x - xy.x);
+        a += v * w.x;
+        b += v * w.y;
+        c += v * w.z;
+    }
+    textureStore(wide_out, xy, vec4<f32>(a, 1.0));
+    textureStore(mid_out, xy, vec4<f32>(b, 1.0));
+    textureStore(tight_out, xy, vec4<f32>(c, 1.0));
 }
 
 @compute @workgroup_size(8, 8)
-fn ld_blur_v(@builtin(global_invocation_id) gid: vec3<u32>) {
-    blur(gid.xy, vec2<i32>(0, 1));
+fn ld_spread_v(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(wide));
+    let xy = vec2<i32>(gid.xy);
+    if (any(xy >= size)) {
+        return;
+    }
+    let reach = spread_reach(1.0);
+    let reach_mid = spread_reach(SPREADS.y);
+    let reach_tight = spread_reach(SPREADS.z);
+    var sum = vec3<f32>(0.0);
+    for (var y = max(xy.y - reach, 0); y <= min(xy.y + reach, size.y - 1); y++) {
+        let away = abs(y - xy.y);
+        let w = spread_weight(y - xy.y);
+        let at = vec2<i32>(xy.x, y);
+        sum += textureLoad(wide, at, 0).rgb * (w.x * 0.35);
+        if (away <= reach_mid) {
+            sum += textureLoad(mid, at, 0).rgb * (w.y * 0.4);
+        }
+        if (away <= reach_tight) {
+            sum += textureLoad(tight, at, 0).rgb * (w.z * 0.25);
+        }
+    }
+    textureStore(light_out, xy, vec4<f32>(sum, 1.0));
+}
+
+fn reached(l: vec3<f32>) -> vec3<f32> {
+    let raw = 22.0 * pow(max(l, vec3<f32>(0.0)), vec3<f32>(0.9));
+    return 3.5 * (vec3<f32>(1.0) - exp(-raw / 3.5)) + vec3<f32>(p.ambient);
 }
 
 fn h01(c: vec2<i32>, channel: u32, i: i32) -> f32 {
     return nc_hash01(p.seed, channel, c.x, c.y, i);
 }
 
-// A colour from four draws in 0..1: where it sits between the tints, which
-// way its hue strays and how far, and its brightness. White has no hue to
-// turn, so it also takes on a little of the stray hue.
+fn field(channel: u32, at: vec2<f32>) -> f32 {
+    return nc_perlin3(p.seed, channel, at.x, at.y, 0.0, p.no_cycle);
+}
+
 fn tinted(d: vec4<f32>) -> vec3<f32> {
     var col = p.tint.rgb;
     if (p.gradient == 1u) {
@@ -151,8 +170,7 @@ fn tinted(d: vec4<f32>) -> vec3<f32> {
         return col;
     }
     let amount = p.variation * d.z;
-    // Turned about the grey axis, so the brightness holds.
-    let turn = (d.y - 0.5) * 2.0 * amount * 3.14159265;
+    let turn = (d.y - 0.5) * 2.0 * amount * PI;
     let g = vec3<f32>(0.57735027);
     let ct = cos(turn);
     col = col * ct + cross(g, col) * sin(turn) + g * dot(g, col) * (1.0 - ct);
@@ -162,6 +180,9 @@ fn tinted(d: vec4<f32>) -> vec3<f32> {
 }
 
 fn speck_colour(c: vec2<i32>, channel: u32, i: i32) -> vec3<f32> {
+    if (p.variation <= 0.0 && p.gradient == 0u) {
+        return p.tint.rgb;
+    }
     return tinted(vec4<f32>(
         h01(c, channel, i),
         h01(c, channel + 1u, i),
@@ -176,246 +197,369 @@ fn colour_at(q: vec2<f32>, channel: u32) -> vec3<f32> {
     }
     let f = q / 300.0;
     let draw = vec4<f32>(
-        nc_perlin3(p.seed, channel, f.x, f.y, 0.0, p.no_cycle),
-        nc_perlin3(p.seed, channel + 1u, f.x, f.y, 0.0, p.no_cycle),
-        nc_perlin3(p.seed, channel + 2u, f.x, f.y, 0.0, p.no_cycle),
-        nc_perlin3(p.seed, channel + 3u, f.x, f.y, 0.0, p.no_cycle),
+        field(channel, f),
+        field(channel + 1u, f),
+        field(channel + 2u, f),
+        field(channel + 3u, f),
     );
     return tinted(clamp(vec4<f32>(0.5) + 0.6 * draw, vec4<f32>(0.0), vec4<f32>(1.0)));
 }
 
-// Where a point of the frame, in units from its middle (500 at the corners),
-// sits on the glass. A bulging front element turns away towards its rim, so
-// more of it, and more dirt, crowds into each step out across the frame; a
-// dished one spreads it out. Up to 1 that is a sphere seen from in front;
-// beyond it bends harder still, the way a fisheye's front glass does.
-fn on_glass(v: vec2<f32>) -> vec2<f32> {
+fn glass_stretch(r: f32) -> f32 {
     let c = abs(p.curvature);
-    let r = min(length(v) / 500.0, 1.0);
     let x = min(c, 0.999) * r;
     if (x < 1e-4) {
-        return v;
+        return 1.0;
     }
-    let stretch = asin(x) / x * (1.0 + max(c - 1.0, 0.0) * 1.5 * r * r);
-    if (p.curvature > 0.0) {
-        return v * stretch;
-    }
-    return v / stretch;
+    let s = asin(x) / x * (1.0 + max(c - 1.0, 0.0) * 1.5 * r * r);
+    return select(1.0 / s, s, p.curvature > 0.0);
 }
 
-// How far inside the iris a point is, as a fraction of its radius: the blade
-// polygon blended to a circle, as lumit_core's pupil_mask draws it.
+fn on_glass(v: vec2<f32>) -> vec2<f32> {
+    return v * glass_stretch(min(length(v) / 500.0, 1.0));
+}
+
+fn off_glass(v: vec2<f32>) -> vec2<f32> {
+    var u = v;
+    for (var i = 0; i < 4; i++) {
+        u = v / glass_stretch(min(length(u) / 500.0, 1.0));
+    }
+    return u;
+}
+
+fn half_frame() -> vec2<f32> {
+    return vec2<f32>(f32(p.w), f32(p.h)) * 0.5;
+}
+
+fn glass_at(px: vec2<f32>) -> vec2<f32> {
+    return (on_glass((px - half_frame()) / p.k) + half_frame() / p.k) / p.scale;
+}
+
+fn frame_of(q: vec2<f32>) -> vec2<f32> {
+    return off_glass(q * p.scale - half_frame() / p.k);
+}
+
+fn light_at(px: vec2<f32>) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(light)) * 8.0;
+    return textureSampleLevel(light, smooth_at, px / size, 0.0).rgb;
+}
+
 fn iris_bound(d: vec2<f32>) -> f32 {
-    let blades = f32(max(p.blades, 3u));
-    let sector = TAU / blades;
-    let apothem = cos(3.14159265 / blades);
+    if (p.roundness >= 1.0) {
+        return 1.0;
+    }
+    let sector = TAU / f32(max(p.blades, 3u));
     var a = (atan2(d.y, d.x) - p.rotation) % sector;
     if (a < 0.0) {
         a += sector;
     }
-    let poly = apothem / cos(a - sector * 0.5);
+    let poly = cos(sector * 0.5) / cos(a - sector * 0.5);
     return poly + (1.0 - poly) * p.roundness;
 }
 
-// Dust: specks on the lens's several surfaces, each out of focus by how far its
-// surface sits from the iris, so they come in many sizes. A disc is faint
-// inside with a thin bright rim, the rim split a little by colour, and it
-// fades by its width rather than its area so wide open it still reads. Near
-// the frame's edge the iris is clipped into a cat's eye.
-fn disc(t: f32, rr: f32, eye: f32) -> f32 {
-    let inside = clamp((1.0 - t) * rr / 0.6, 0.0, 1.0) * clamp((1.0 - eye) * rr / 0.6, 0.0, 1.0);
-    return inside * (0.55 + 0.5 * smoothstep(0.85, 0.98, t));
+struct Speck {
+    at: vec2<f32>,
+    rr: f32,
+    soft: f32,
+    eye: vec2<f32>,
+    rim: f32,
+    split: f32,
+    colour: vec3<f32>,
 }
 
-fn dust(q: vec2<f32>, frame_q: vec2<f32>) -> vec3<f32> {
-    if (p.dust <= 0.0) {
-        return vec3<f32>(0.0);
-    }
-    let cell = 24.0;
-    let base = vec2<i32>(floor(q / cell));
-    let reach = i32(ceil((p.rd + 4.0) / cell));
-    var sum = vec3<f32>(0.0);
-    for (var cy = -reach; cy <= reach; cy++) {
-        for (var cx = -reach; cx <= reach; cx++) {
-            let c = base + vec2<i32>(cx, cy);
-            for (var i = 0; i < 4; i++) {
-                if (h01(c, 1u, i) > p.dust) {
-                    continue;
-                }
-                let at = (vec2<f32>(c) + vec2<f32>(h01(c, 2u, i), h01(c, 3u, i))) * cell;
-                let size = 0.3 + 2.4 * pow(h01(c, 4u, i), 3.0);
-                // Most specks sit on the far glass and blur alike; a few sit
-                // near the sensor and stay small and bright.
-                let near = h01(c, 8u, i) < 0.12;
-                let far = select(0.7 + 0.3 * h01(c, 6u, i), 0.04 + 0.1 * h01(c, 6u, i), near);
-                let rr = max(size, p.rd * far);
-                let d = q - at;
-                if (dot(d, d) > rr * rr * 1.1) {
-                    continue;
-                }
-                let bound = iris_bound(d) * rr;
-                // The cat's eye: a second circle the size of the iris, pushed
-                // out towards the frame's edge.
-                let out_dir = frame_q / max(length(frame_q), 1e-3);
-                let lean = clamp(length(frame_q) / 500.0, 0.0, 1.0);
-                let eye = length(d + out_dir * rr * 0.8 * lean) / (rr * (1.0 + 0.8 * lean));
-                let l = length(d);
-                let col = vec3<f32>(
-                    disc(l / (bound * 0.985), rr, eye),
-                    disc(l / bound, rr, eye),
-                    disc(l / (bound * 1.015), rr, eye),
-                );
-                let strength = clamp(size / rr * 2.0, 0.08, 1.0) * (0.06 + 0.94 * pow(h01(c, 5u, i), 3.0));
-                sum += col * strength * speck_colour(c, 80u, i);
-            }
-        }
-    }
-    return sum;
+fn pixel_units() -> f32 {
+    return 1.0 / (p.k * p.scale);
 }
 
-// Grit: fine sharp specks, dust near the back of the lens where it is almost
-// in focus.
-fn grit(q: vec2<f32>) -> vec3<f32> {
-    if (p.grit <= 0.0) {
-        return vec3<f32>(0.0);
+fn speck_there(c: vec2<i32>, i: i32) -> bool {
+    let thin = min(1.0, (FULL_DEFOCUS / max(p.rd, 1.0)) * (FULL_DEFOCUS / max(p.rd, 1.0)));
+    let draw = h01(c, 1u, i);
+    if (draw > p.dust * thin * 1.5) {
+        return false;
     }
-    let cell = 5.0;
-    let base = vec2<i32>(floor(q / cell));
-    let gather = 0.5 + nc_perlin3(p.seed, 55u, q.x / 200.0, q.y / 200.0, 0.0, p.no_cycle);
-    // At least half a pixel across, so a speck never shimmers away.
-    let soft = max(0.12, 0.5 / (p.k * p.scale));
-    var sum = vec3<f32>(0.0);
-    for (var cy = -1; cy <= 1; cy++) {
-        for (var cx = -1; cx <= 1; cx++) {
-            let c = base + vec2<i32>(cx, cy);
-            if (h01(c, 50u, 0) > p.grit * gather) {
-                continue;
-            }
-            let at = (vec2<f32>(c) + vec2<f32>(h01(c, 51u, 0), h01(c, 52u, 0))) * cell;
-            let r = 0.1 + 0.35 * h01(c, 53u, 0) * h01(c, 53u, 0);
-            let d = length(q - at);
-            sum += clamp((r + soft - d) / soft, 0.0, 1.0) * (0.15 + 0.85 * h01(c, 54u, 0))
-                * speck_colour(c, 84u, 0);
-        }
-    }
-    return sum;
+    let gather = clamp(0.75 + 1.5 * field(70u, (vec2<f32>(c) + 0.5) * DUST_CELL / 210.0), 0.15, 1.5);
+    return draw <= p.dust * thin * gather;
 }
 
-// Hairs: a few curling fibres, sharp, each a short walk that keeps turning.
-fn hairs(q: vec2<f32>) -> vec3<f32> {
-    if (p.hairs <= 0.0) {
+fn speck_size(c: vec2<i32>, i: i32) -> f32 {
+    let s = h01(c, 4u, i);
+    return 0.25 + 3.2 * s * s * s * s;
+}
+
+fn speck_place(c: vec2<i32>, i: i32) -> vec3<f32> {
+    let at = (vec2<f32>(c) + vec2<f32>(h01(c, 2u, i), h01(c, 3u, i))) * DUST_CELL;
+    let glass = h01(c, 8u, i);
+    let a = h01(c, 6u, i);
+    var far = 1.08 + 0.27 * a;
+    if (glass < 0.22) {
+        far = 0.03 + 0.1 * a;
+    } else if (glass < 0.5) {
+        far = 0.22 + 0.36 * a;
+    } else if (glass < 0.93) {
+        far = 0.66 + 0.34 * a;
+    }
+    return vec3<f32>(at, length(vec2<f32>(speck_size(c, i), p.rd * far)));
+}
+
+fn speck(c: vec2<i32>, i: i32) -> Speck {
+    let place = speck_place(c, i);
+    let size = speck_size(c, i);
+    let there = frame_of(place.xy);
+    let out = length(there);
+    let lean = clamp(out / 500.0, 0.0, 1.0);
+    var s: Speck;
+    s.at = place.xy;
+    s.rr = place.z;
+    s.soft = clamp(size * 0.7, 0.75 * pixel_units(), max(place.z * 0.6, 0.75 * pixel_units()));
+    s.eye = there / max(out, 1e-3) * (0.75 * lean * lean * min(p.rd / 4.0, 1.0));
+    s.rim = 0.25 + 0.75 * h01(c, 9u, i);
+    s.split = 0.018 * min(p.rd / 4.0, 1.0);
+    let caught = h01(c, 5u, i);
+    let gain = clamp(3.0 * size / place.z, 0.1, 1.6) * (0.07 + 0.93 * caught * caught * caught);
+    s.colour = speck_colour(c, 80u, i) * gain * reached(light_at(there * p.k + half_frame()));
+    return s;
+}
+
+fn disc(t: vec3<f32>, eye: f32, s: Speck) -> vec3<f32> {
+    let edge = clamp((vec3<f32>(1.0) - t) * s.rr / s.soft, vec3<f32>(0.0), vec3<f32>(1.0));
+    let cut = clamp((1.0 - eye) * s.rr / s.soft, 0.0, 1.0);
+    let ring = smoothstep(vec3<f32>(0.72), vec3<f32>(0.97), t);
+    return edge * edge * (3.0 - 2.0 * edge) * cut * (vec3<f32>(1.0 - 0.35 * s.rim) + 0.6 * s.rim * ring);
+}
+
+fn draw_speck(q: vec2<f32>, s: Speck) -> vec3<f32> {
+    let d = q - s.at;
+    let l2 = dot(d, d);
+    if (l2 >= s.rr * s.rr) {
         return vec3<f32>(0.0);
     }
-    let cell = 260.0;
-    let base = vec2<i32>(floor(q / cell));
-    let width = max(1.2, 0.8 / (p.k * p.scale));
-    var best = 1e9;
-    var nearest = vec2<i32>(0);
-    for (var cy = -1; cy <= 1; cy++) {
-        for (var cx = -1; cx <= 1; cx++) {
-            let c = base + vec2<i32>(cx, cy);
-            if (h01(c, 60u, 0) > p.hairs) {
-                continue;
-            }
-            var a = (vec2<f32>(c) + vec2<f32>(h01(c, 61u, 0), h01(c, 62u, 0))) * cell;
-            var turn = h01(c, 63u, 0) * TAU;
-            let bend = (h01(c, 64u, 0) - 0.5) * 0.5;
-            for (var s = 0; s < 18; s++) {
-                turn += bend + (h01(c, 65u, s) - 0.5) * 1.1;
-                let b = a + vec2<f32>(cos(turn), sin(turn)) * 3.0;
-                let ab = b - a;
-                let t = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
-                let d = length(q - a - ab * t);
-                if (d < best) {
-                    best = d;
-                    nearest = c;
-                }
-                a = b;
-            }
-        }
-    }
-    return exp(-(best * best) / (width * width))
-        * speck_colour(nearest, 88u, 0);
+    let bound = iris_bound(d) * s.rr;
+    let t = sqrt(l2) / bound;
+    let eye = length(d / s.rr + s.eye);
+    return disc(t * vec3<f32>(1.0 + s.split, 1.0, 1.0 - s.split), eye, s) * s.colour;
 }
-// Smudges: streaks that follow a slowly turning direction, and fingerprint
-// ridges inside some of them. Detail finer than the defocus is left out, the
-// way the glass being out of focus leaves it out.
-fn smudges(q: vec2<f32>) -> f32 {
-    if (p.smudges <= 0.0) {
-        return 0.0;
+
+struct Grain {
+    at: vec2<f32>,
+    r: f32,
+    colour: vec3<f32>,
+}
+
+fn grain(c: vec2<i32>) -> Grain {
+    var g: Grain;
+    let draw = h01(c, 50u, 0);
+    if (draw > p.grit * 0.9) {
+        return g;
     }
-    let turn = nc_perlin3(p.seed, 10u, q.x / 400.0, q.y / 400.0, 0.0, p.no_cycle) * 3.14159265;
-    let along = vec2<f32>(cos(turn), sin(turn));
-    let s = vec2<f32>(dot(q, along) * 0.5, dot(q, vec2<f32>(-along.y, along.x)));
+    let at = (vec2<f32>(c) + vec2<f32>(h01(c, 51u, 0), h01(c, 52u, 0))) * GRIT_CELL;
+    if (draw > p.grit * clamp(0.3 + 1.6 * field(55u, at / 160.0), 0.02, 0.9)) {
+        return g;
+    }
+    let s = h01(c, 53u, 0);
+    let b = h01(c, 54u, 0);
+    g.at = at;
+    g.r = 0.1 + 0.55 * s * s * s;
+    g.colour = speck_colour(c, 84u, 0) * (0.1 + 1.1 * b * b * b);
+    return g;
+}
+
+fn grain_soft() -> f32 {
+    return max(0.14, 0.6 * pixel_units());
+}
+
+fn draw_grain(q: vec2<f32>, g: Grain) -> vec3<f32> {
+    let soft = grain_soft();
+    return g.colour * clamp((g.r + soft - length(q - g.at)) / soft, 0.0, 1.0);
+}
+
+fn hair_there(c: vec2<i32>) -> bool {
+    return h01(c, 60u, 0) <= p.hairs;
+}
+
+fn hair_start(c: vec2<i32>) -> vec2<f32> {
+    return (vec2<f32>(c) + vec2<f32>(h01(c, 61u, 0), h01(c, 62u, 0))) * HAIR_CELL;
+}
+
+fn hair_step(c: vec2<i32>, s: i32, turn: f32) -> f32 {
+    return turn + (h01(c, 64u, 0) - 0.5) * 0.5 + (h01(c, 65u, s) - 0.5) * 0.8;
+}
+
+fn hair_width(c: vec2<i32>) -> f32 {
+    return length(vec3<f32>(0.55, 0.7 * pixel_units(), p.rd * (0.03 + 0.2 * h01(c, 66u, 0))));
+}
+
+fn hair_gain(c: vec2<i32>) -> vec3<f32> {
+    return speck_colour(c, 88u, 0) * clamp(1.1 / hair_width(c), 0.0, 1.0);
+}
+
+fn to_segment(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let ab = b - a;
+    let t = clamp(dot(q - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+    return length(q - a - ab * t);
+}
+
+fn fibre(best: f32, width: f32) -> f32 {
+    let t = best / width;
+    return exp(-t * t);
+}
+
+struct Scratch {
+    a: vec2<f32>,
+    b: vec2<f32>,
+    colour: vec3<f32>,
+}
+
+fn scratch_width() -> f32 {
+    return max(max(0.15, 0.5 * pixel_units()), p.rd * 0.4);
+}
+
+fn scratch(c: vec2<i32>) -> Scratch {
+    var s: Scratch;
+    if (h01(c, 30u, 0) > p.scratches) {
+        return s;
+    }
+    let a = (vec2<f32>(c) + vec2<f32>(h01(c, 31u, 0), h01(c, 32u, 0))) * SCRATCH_CELL;
+    let turn = h01(c, 33u, 0) * TAU;
+    s.a = a;
+    s.b = a + vec2<f32>(cos(turn), sin(turn)) * (12.0 + 90.0 * h01(c, 34u, 0) * h01(c, 34u, 0));
+    s.colour = speck_colour(c, 92u, 0) * (0.3 + 1.2 * h01(c, 35u, 0)) * min(0.3 / scratch_width(), 1.0);
+    return s;
+}
+
+fn draw_scratch(q: vec2<f32>, s: Scratch) -> vec3<f32> {
+    let d = to_segment(q, s.a, s.b);
+    let along = length(q - s.a) / max(length(s.b - s.a), 1e-3);
+    return s.colour * fibre(d, scratch_width()) * (1.0 - 0.7 * clamp(along, 0.0, 1.0));
+}
+
+fn scratches_show() -> bool {
+    return p.scratches > 0.0 && scratch_width() < 14.0;
+}
+
+fn waves(channel: u32, at: vec2<f32>, stretch: vec2<f32>, longest: f32, octaves: u32) -> f32 {
     var n = 0.0;
-    var amp = 0.6;
-    var wave = 90.0;
-    for (var o = 0u; o < 4u; o++) {
-        if (wave < p.rd * 1.5) {
+    var amp = 0.62;
+    var wave = longest;
+    for (var o = 0u; o < octaves; o++) {
+        if (wave < max(p.rd * 0.8, 4.0 * pixel_units())) {
             break;
         }
-        n += amp * nc_perlin3(p.seed, 11u + o, s.x / wave, s.y / wave, 0.0, p.no_cycle);
-        amp *= 0.5;
+        n += amp * field(channel + o, at / (wave * stretch));
+        amp *= 0.6;
         wave *= 0.5;
     }
-    let blob = smoothstep(0.15, 0.65, n);
-    // Ridges about 2.5 units apart, only where the glass is near enough in
-    // focus to show them.
-    let period = 2.5;
-    var ridges = 0.0;
-    if (p.rd < period) {
-        let centre = floor(q / 160.0);
-        let c = (centre + vec2<f32>(0.5)) * 160.0;
-        let ring = length(q - c) + 3.0 * nc_perlin3(p.seed, 16u, q.x / 30.0, q.y / 30.0, 0.0, p.no_cycle);
-        ridges = (0.5 + 0.5 * sin(ring * TAU / period)) * (1.0 - p.rd / period)
-            * smoothstep(0.3, 0.7, nc_perlin3(p.seed, 17u, q.x / 120.0, q.y / 120.0, 0.0, p.no_cycle));
-    }
-    return p.smudges * blob * (0.6 + 0.4 * ridges) + p.smudges * ridges * 0.3;
+    return n;
 }
 
-// Haze: a thin film over the whole glass, cast cool and purple in places the
-// way coated glass is.
+fn smears(q: vec2<f32>) -> f32 {
+    let cell = 190.0;
+    let base = vec2<i32>(floor(q / cell));
+    var sum = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let c = base + vec2<i32>(i % 3 - 1, i / 3 - 1);
+        if (h01(c, 10u, 0) > p.smudges * 0.85) {
+            continue;
+        }
+        let at = (vec2<f32>(c) + vec2<f32>(h01(c, 11u, 0), h01(c, 12u, 0))) * cell;
+        let long = 38.0 + 85.0 * h01(c, 14u, 0);
+        let across = 13.0 + 24.0 * h01(c, 15u, 0);
+        let d = q - at;
+        if (dot(d, d) > long * long * 1.7) {
+            continue;
+        }
+        let turn = h01(c, 13u, 0) * TAU;
+        let bow = (h01(c, 18u, 0) - 0.5) * 0.012;
+        let u = dot(d, vec2<f32>(cos(turn), sin(turn)));
+        let v = dot(d, vec2<f32>(-sin(turn), cos(turn))) + bow * u * u;
+        let edge = 0.35 * field(19u, q / 34.0);
+        let e = 1.0 - (u * u) / (long * long) - (v * v) / (across * across) + edge;
+        if (e <= 0.0) {
+            continue;
+        }
+        let drag = waves(23u, vec2<f32>(u, v) + at, vec2<f32>(7.0, 1.0), 15.0, 3u);
+        let fade = 0.45 + 0.55 * smoothstep(-long, long, u);
+        sum += smoothstep(0.0, 1.15, e) * clamp(0.62 + 1.3 * drag, 0.0, 1.3) * fade
+            * (0.35 + 0.65 * h01(c, 17u, 0));
+    }
+    return p.smudges * (1.0 - exp(-1.4 * sum));
+}
+
+fn wiped(q: vec2<f32>) -> f32 {
+    let hub = vec2<f32>(h01(vec2<i32>(0), 26u, 0) * 900.0 - 20.0, 760.0 + 500.0 * h01(vec2<i32>(0), 27u, 0));
+    let d = q - hub;
+    let arc = vec2<f32>(length(d), atan2(d.x, -d.y) * 600.0);
+    let n = waves(28u, arc, vec2<f32>(1.0, 9.0), 34.0, 3u);
+    let where_ = clamp(0.5 + 1.2 * field(32u, q / 330.0), 0.0, 1.0);
+    return p.smudges * clamp(0.22 + 0.7 * n, 0.0, 1.0) * where_ * 0.22;
+}
+
+fn ridges(q: vec2<f32>) -> f32 {
+    let period = 2.5;
+    if (p.rd >= period || pixel_units() > 0.8) {
+        return 1.0;
+    }
+    let c = (floor(q / 160.0) + vec2<f32>(0.5)) * 160.0;
+    let ring = length(q - c) + 3.0 * field(16u, q / 30.0);
+    return 1.0 + (0.8 * sin(ring * TAU / period)) * (1.0 - p.rd / period);
+}
+
 fn haze(q: vec2<f32>, tint: vec3<f32>) -> vec3<f32> {
     if (p.haze <= 0.0) {
         return vec3<f32>(0.0);
     }
-    let n = nc_perlin3(p.seed, 20u, q.x / 500.0, q.y / 500.0, 0.0, p.no_cycle)
-        + 0.5 * nc_perlin3(p.seed, 21u, q.x / 250.0, q.y / 250.0, 0.0, p.no_cycle);
-    let coat = 0.5 + 0.5 * nc_perlin3(p.seed, 22u, q.x / 700.0, q.y / 700.0, 0.0, p.no_cycle);
+    let n = field(20u, q / 500.0) + 0.5 * field(21u, q / 250.0);
+    let coat = 0.5 + 0.5 * field(22u, q / 700.0);
     let colour = mix(vec3<f32>(1.0), vec3<f32>(0.78, 0.8, 1.18), coat);
-    return p.haze * clamp(0.5 + 0.5 * n, 0.0, 1.0) * colour * tint;
-}
-// Scratches: fine straight lines, widened and dimmed by the defocus.
-fn scratches(q: vec2<f32>) -> vec3<f32> {
-    if (p.scratches <= 0.0) {
-        return vec3<f32>(0.0);
-    }
-    let cell = 120.0;
-    let base = vec2<i32>(floor(q / cell));
-    let width = 0.15;
-    let wide = max(width, p.rd * 0.5);
-    var sum = vec3<f32>(0.0);
-    for (var cy = -1; cy <= 1; cy++) {
-        for (var cx = -1; cx <= 1; cx++) {
-            let c = base + vec2<i32>(cx, cy);
-            if (h01(c, 30u, 0) > p.scratches) {
-                continue;
-            }
-            let a = (vec2<f32>(c) + vec2<f32>(h01(c, 31u, 0), h01(c, 32u, 0))) * cell;
-            let turn = h01(c, 33u, 0) * TAU;
-            let b = a + vec2<f32>(cos(turn), sin(turn)) * (20.0 + 90.0 * h01(c, 34u, 0));
-            let ab = b - a;
-            let t = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
-            let d = length(q - a - ab * t);
-            sum += exp(-(d * d) / (wide * wide)) * (width / wide)
-                * speck_colour(c, 92u, 0);
-        }
-    }
-    return sum;
+    return p.haze * 0.55 * clamp(0.5 + 0.5 * n, 0.0, 1.0) * colour * tint;
 }
 
-// Droplets: how much of this point is under one, and which way its surface
-// leans there (pointing out from its middle, 1 at the edge).
+fn picture(frame_q: vec2<f32>) -> vec3<f32> {
+    let dims = vec2<f32>(textureDimensions(pattern_tex));
+    let frame = vec2<f32>(f32(p.w), f32(p.h));
+    let at = frame * 0.5 + on_glass(frame_q) / p.scale * p.k;
+    let reach = p.rd * p.k;
+    var sum = vec3<f32>(0.0);
+    var n = 0.0;
+    let taps = clamp(i32(ceil(reach * reach * 2.0)), 8, 64);
+    for (var i = 0; i < taps; i++) {
+        let r = sqrt((f32(i) + 0.5) / f32(taps));
+        let a = f32(i) * 2.39996323;
+        let d = vec2<f32>(cos(a), sin(a)) * r;
+        if (r > iris_bound(d)) {
+            continue;
+        }
+        n += 1.0;
+        let uv = (at + d * reach) / frame;
+        if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
+            continue;
+        }
+        sum += textureLoad(pattern_tex, vec2<i32>(uv * dims), 0).rgb;
+    }
+    return max(sum, vec3<f32>(0.0)) / max(n, 1.0) * p.tint.rgb;
+}
+
+@compute @workgroup_size(8, 8)
+fn ld_film(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= p.qw || gid.y >= p.qh) {
+        return;
+    }
+    let px = (vec2<f32>(gid.xy) + 0.5) * 4.0;
+    var out = vec4<f32>(0.0);
+    if (p.pattern == 1u) {
+        if (p.soft_pattern == 1u) {
+            out = vec4<f32>(picture((px - half_frame()) / p.k), 0.0);
+        }
+    } else {
+        let q = glass_at(px);
+        let tint = colour_at(q, 96u);
+        out = vec4<f32>(haze(q, tint), 0.0);
+        if (p.smudges > 0.0) {
+            out = vec4<f32>(out.rgb + tint * wiped(q), smears(q));
+        }
+    }
+    textureStore(film_out, vec2<i32>(gid.xy), out);
+}
+
 fn droplet(q: vec2<f32>) -> vec3<f32> {
     if (p.droplets <= 0.0) {
         return vec3<f32>(0.0);
@@ -443,42 +587,6 @@ fn droplet(q: vec2<f32>) -> vec3<f32> {
     return best;
 }
 
-fn picture(frame_q: vec2<f32>) -> vec3<f32> {
-    let dims = vec2<f32>(textureDimensions(pattern_tex));
-    let frame = vec2<f32>(f32(p.w), f32(p.h));
-    let at = frame * 0.5 + on_glass(frame_q) / p.scale * p.k;
-    let reach = p.rd * p.k;
-    var sum = vec3<f32>(0.0);
-    var n = 0.0;
-    for (var i = 0; i < 64; i++) {
-        let r = sqrt((f32(i) + 0.5) / 64.0);
-        let a = f32(i) * 2.39996323;
-        let d = vec2<f32>(cos(a), sin(a)) * r;
-        if (r > iris_bound(d)) {
-            continue;
-        }
-        n += 1.0;
-        let uv = (at + d * reach) / frame;
-        if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
-            continue;
-        }
-        sum += textureLoad(pattern_tex, vec2<i32>(uv * dims), 0).rgb;
-    }
-    return max(sum, vec3<f32>(0.0)) / max(n, 1.0) * p.tint.rgb;
-}
-
-fn bilinear_light(at: vec2<f32>) -> vec3<f32> {
-    let q = at / 4.0 - 0.5;
-    let f = fract(q);
-    let i = vec2<i32>(floor(q));
-    let last = vec2<i32>(i32(p.qw) - 1, i32(p.qh) - 1);
-    let a = textureLoad(light, clamp(i, vec2<i32>(0), last), 0).rgb;
-    let b = textureLoad(light, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), last), 0).rgb;
-    let c = textureLoad(light, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), last), 0).rgb;
-    let d = textureLoad(light, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), last), 0).rgb;
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
 fn bilinear_src(at: vec2<f32>) -> vec4<f32> {
     let q = at - 0.5;
     let f = fract(q);
@@ -491,48 +599,337 @@ fn bilinear_src(at: vec2<f32>) -> vec4<f32> {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+const SPECKS: u32 = 128u;
+const WORDS: u32 = 192u;
+const LIST_DUST: u32 = 1u;
+const LIST_REST: u32 = 2u;
+const GRAINS: u32 = 64u;
+const HAIRS: u32 = 4u;
+const SCRATCHES: u32 = 32u;
+
+var<workgroup> marks: array<atomic<u32>, WORDS>;
+var<workgroup> specks: array<Speck, SPECKS>;
+var<workgroup> speck_n: atomic<u32>;
+var<workgroup> grains: array<Grain, GRAINS>;
+var<workgroup> grain_marks: array<atomic<u32>, 2>;
+var<workgroup> hair_at: array<array<vec2<f32>, 19>, HAIRS>;
+var<workgroup> hair_marks: array<u32, HAIRS>;
+var<workgroup> hair_look: array<vec4<f32>, HAIRS>;
+var<workgroup> marked: array<Scratch, SCRATCHES>;
+var<workgroup> scratch_marks: atomic<u32>;
+
+struct Cells {
+    first: vec2<i32>,
+    size: vec2<i32>,
+}
+
+fn cells(lo: vec2<f32>, hi: vec2<f32>, reach: f32, cell: f32) -> Cells {
+    let a = vec2<i32>(floor((lo - reach) / cell));
+    let b = vec2<i32>(floor((hi + reach) / cell));
+    return Cells(a, b - a + vec2<i32>(1));
+}
+
+fn speck_cells(lo: vec2<f32>, hi: vec2<f32>) -> Cells {
+    return cells(lo, hi, p.rd * 1.35 + 3.5, DUST_CELL);
+}
+
+fn grain_cells(lo: vec2<f32>, hi: vec2<f32>) -> Cells {
+    return cells(lo, hi, 0.65 + grain_soft(), GRIT_CELL);
+}
+
+fn hair_cells(lo: vec2<f32>, hi: vec2<f32>) -> Cells {
+    return cells(lo, hi, 0.5 * HAIR_CELL - 40.0, HAIR_CELL);
+}
+
+fn scratch_cells(lo: vec2<f32>, hi: vec2<f32>) -> Cells {
+    return cells(lo, hi, 102.0 + scratch_width() * 2.6, SCRATCH_CELL);
+}
+
+fn fits(g: Cells, most: u32) -> bool {
+    return u32(g.size.x * g.size.y) <= most;
+}
+
+fn lists_for(lo: vec2<f32>, hi: vec2<f32>) -> u32 {
+    var listed = p.listed;
+    if (!fits(speck_cells(lo, hi), WORDS * 8u)) {
+        listed &= ~LIST_DUST;
+    }
+    if ((p.grit > 0.0 && !fits(grain_cells(lo, hi), GRAINS))
+        || (p.hairs > 0.0 && !fits(hair_cells(lo, hi), HAIRS))
+        || (scratches_show() && !fits(scratch_cells(lo, hi), SCRATCHES))) {
+        listed &= ~LIST_REST;
+    }
+    return listed;
+}
+
+fn outside(at: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> f32 {
+    return length(at - clamp(at, lo, hi));
+}
+
+fn clear(li: u32) {
+    atomicStore(&marks[li], 0u);
+    atomicStore(&marks[li + 64u], 0u);
+    atomicStore(&marks[li + 128u], 0u);
+    if (li < 4u) {
+        hair_marks[li] = 0u;
+    }
+    if (li < 2u) {
+        atomicStore(&grain_marks[li], 0u);
+    }
+    if (li == 0u) {
+        atomicStore(&scratch_marks, 0u);
+        atomicStore(&speck_n, 0u);
+    }
+}
+
+fn collect(li: u32, lo: vec2<f32>, hi: vec2<f32>, listed: u32) {
+    if (p.dust > 0.0 && (listed & LIST_DUST) != 0u) {
+        let g = speck_cells(lo, hi);
+        let total = u32(g.size.x * g.size.y) * 4u;
+        for (var n = li; n < total; n += 64u) {
+            let at = i32(n >> 2u);
+            let c = g.first + vec2<i32>(at % g.size.x, at / g.size.x);
+            let i = i32(n & 3u);
+            if (speck_there(c, i)) {
+                let s = speck_place(c, i);
+                if (outside(s.xy, lo, hi) < s.z) {
+                    atomicOr(&marks[n >> 5u], 1u << (n & 31u));
+                }
+            }
+        }
+    }
+    if ((listed & LIST_REST) == 0u) {
+        return;
+    }
+    if (p.grit > 0.0) {
+        let g = grain_cells(lo, hi);
+        if (li < u32(g.size.x * g.size.y)) {
+            let s = grain(g.first + vec2<i32>(i32(li) % g.size.x, i32(li) / g.size.x));
+            if (s.r > 0.0 && outside(s.at, lo, hi) < s.r + grain_soft()) {
+                grains[li] = s;
+                atomicOr(&grain_marks[li >> 5u], 1u << (li & 31u));
+            }
+        }
+    }
+    if (p.hairs > 0.0 && li < HAIRS) {
+        let g = hair_cells(lo, hi);
+        if (li < u32(g.size.x * g.size.y)) {
+            let c = g.first + vec2<i32>(i32(li) % g.size.x, i32(li) / g.size.x);
+            if (hair_there(c)) {
+                let width = hair_width(c);
+                var a = hair_start(c);
+                var turn = h01(c, 63u, 0) * TAU;
+                var bits = 0u;
+                hair_at[li][0] = a;
+                for (var s = 0; s < HAIR_STEPS; s++) {
+                    turn = hair_step(c, s, turn);
+                    let b = a + vec2<f32>(cos(turn), sin(turn)) * 3.0;
+                    hair_at[li][s + 1] = b;
+                    if (outside((a + b) * 0.5, lo, hi) < 1.5 + width * 2.6) {
+                        bits |= 1u << u32(s);
+                    }
+                    a = b;
+                }
+                hair_marks[li] = bits;
+                hair_look[li] = vec4<f32>(hair_gain(c), width);
+            }
+        }
+    }
+    if (scratches_show() && li < SCRATCHES) {
+        let reach = scratch_width() * 2.6;
+        let g = scratch_cells(lo, hi);
+        if (li < u32(g.size.x * g.size.y)) {
+            let s = scratch(g.first + vec2<i32>(i32(li) % g.size.x, i32(li) / g.size.x));
+            let half = length(hi - lo) * 0.5;
+            if (s.colour.g > 0.0 && to_segment((lo + hi) * 0.5, s.a, s.b) < half + reach) {
+                marked[li] = s;
+                atomicOr(&scratch_marks, 1u << li);
+            }
+        }
+    }
+}
+
+fn place_specks(li: u32, lo: vec2<f32>, hi: vec2<f32>) {
+    let g = speck_cells(lo, hi);
+    let words = (u32(g.size.x * g.size.y) * 4u + 31u) / 32u;
+    var before = 0u;
+    for (var w = 0u; w < words; w++) {
+        var bits = atomicLoad(&marks[w]);
+        let n = countOneBits(bits);
+        for (var slot = li + (((before + 63u - li) / 64u) * 64u); slot < min(before + n, SPECKS); slot += 64u) {
+            var left = bits;
+            for (var skip = before; skip < slot; skip++) {
+                left &= left - 1u;
+            }
+            let id = w * 32u + firstTrailingBit(left);
+            let at = i32(id >> 2u);
+            specks[slot] = speck(g.first + vec2<i32>(at % g.size.x, at / g.size.x), i32(id & 3u));
+        }
+        before += n;
+    }
+    if (li == 0u) {
+        atomicStore(&speck_n, before);
+    }
+}
+
+fn listed_rest(q: vec2<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < 2u; i++) {
+        for (var bits = atomicLoad(&grain_marks[i]); bits != 0u; bits &= bits - 1u) {
+            sum += draw_grain(q, grains[i * 32u + firstTrailingBit(bits)]);
+        }
+    }
+    for (var i = 0u; i < 4u; i++) {
+        var best = 1e9;
+        for (var bits = hair_marks[i]; bits != 0u; bits &= bits - 1u) {
+            let s = firstTrailingBit(bits);
+            best = min(best, to_segment(q, hair_at[i][s], hair_at[i][s + 1u]));
+        }
+        if (best < 1e8) {
+            sum += hair_look[i].rgb * fibre(best, hair_look[i].w);
+        }
+    }
+    for (var bits = atomicLoad(&scratch_marks); bits != 0u; bits &= bits - 1u) {
+        sum += draw_scratch(q, marked[firstTrailingBit(bits)]);
+    }
+    return sum;
+}
+
+fn listed_dust(q: vec2<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    let n = atomicLoad(&speck_n);
+    for (var i = 0u; i < n; i++) {
+        sum += draw_speck(q, specks[i]);
+    }
+    return sum;
+}
+
+fn near_cell(q: vec2<f32>, cell: f32, i: i32) -> vec2<i32> {
+    return vec2<i32>(floor(q / cell)) + vec2<i32>(i % 3 - 1, i / 3 - 1);
+}
+
+fn searched_rest(q: vec2<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 9; i++) {
+        if (p.grit > 0.0) {
+            let g = grain(near_cell(q, GRIT_CELL, i));
+            if (g.r > 0.0) {
+                sum += draw_grain(q, g);
+            }
+        }
+        if (scratches_show()) {
+            let s = scratch(near_cell(q, SCRATCH_CELL, i));
+            if (s.colour.g > 0.0) {
+                sum += draw_scratch(q, s);
+            }
+        }
+        let c = near_cell(q, HAIR_CELL, i);
+        if (p.hairs > 0.0 && hair_there(c)) {
+            var a = hair_start(c);
+            var turn = h01(c, 63u, 0) * TAU;
+            var best = 1e9;
+            for (var s = 0; s < HAIR_STEPS; s++) {
+                turn = hair_step(c, s, turn);
+                let b = a + vec2<f32>(cos(turn), sin(turn)) * 3.0;
+                best = min(best, to_segment(q, a, b));
+                a = b;
+            }
+            sum += hair_gain(c) * fibre(best, hair_width(c));
+        }
+    }
+    return sum;
+}
+
+fn searched_dust(q: vec2<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    if (p.dust > 0.0) {
+        let g = speck_cells(q, q);
+        for (var n = 0; n < g.size.x * g.size.y * 4; n++) {
+            let c = g.first + vec2<i32>((n >> 2u) % g.size.x, (n >> 2u) / g.size.x);
+            if (speck_there(c, n & 3)) {
+                let s = speck_place(c, n & 3);
+                if (distance(q, s.xy) < s.z) {
+                    sum += draw_speck(q, speck(c, n & 3));
+                }
+            }
+        }
+    }
+    return sum;
+}
+
 @compute @workgroup_size(8, 8)
-fn ld_dirt(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn ld_dirt(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    let painted = p.pattern == 1u;
+    var listed = 0u;
+    if (p.listed != 0u && !painted) {
+        let corner = vec2<f32>(wid.xy * 8u);
+        let a = glass_at(corner);
+        let b = glass_at(corner + vec2<f32>(8.0, 0.0));
+        let c = glass_at(corner + vec2<f32>(0.0, 8.0));
+        let d = glass_at(corner + 8.0);
+        let pad = 0.25 * pixel_units();
+        let lo = min(min(a, b), min(c, d)) - pad;
+        let hi = max(max(a, b), max(c, d)) + pad;
+        listed = lists_for(lo, hi);
+        clear(li);
+        workgroupBarrier();
+        collect(li, lo, hi, listed);
+        workgroupBarrier();
+        if (p.dust > 0.0 && (listed & LIST_DUST) != 0u) {
+            place_specks(li, lo, hi);
+        }
+    }
+    workgroupBarrier();
     if (gid.x >= p.w || gid.y >= p.h) {
         return;
     }
     let xy = vec2<i32>(gid.xy);
     let px = vec2<f32>(xy) + 0.5;
-    let centre = vec2<f32>(f32(p.w), f32(p.h)) * 0.5;
-    let frame_q = (px - centre) / p.k;
-    let q = (on_glass(frame_q) + centre / p.k) / p.scale;
+    let frame_q = (px - half_frame()) / p.k;
+    let q = glass_at(px);
     let o = textureLoad(src, xy, 0);
 
-    // Through a droplet the picture is bent the other way round, as through a
-    // small lens.
     let drop = droplet(q);
     var base = o;
     if (drop.z > 0.0) {
         let bent = bilinear_src(px - drop.xy * p.refraction * 14.0 * p.k * p.scale);
         base = mix(o, bent, drop.z * min(p.refraction * 2.0, 1.0));
     }
-
-    let rim = drop.z * pow(clamp(length(drop.xy), 0.0, 1.0), 4.0);
-    let spread = colour_at(q, 96u);
-    var scatter: vec3<f32>;
-    if (p.pattern == 1u) {
-        scatter = picture(frame_q);
+    let here = reached(light_at(px));
+    let soft = textureSampleLevel(film, smooth_at, px / (vec2<f32>(textureDimensions(film)) * 4.0), 0.0);
+    var lit = soft.rgb;
+    if (painted) {
+        if (p.soft_pattern == 0u) {
+            lit = picture(frame_q);
+        }
+        lit *= here;
     } else {
-        scatter = dust(q, frame_q) + grit(q) + hairs(q) + scratches(q) + haze(q, spread)
-            + (smudges(q) + rim * 0.6) * spread;
+        lit += soft.a * p.tint.rgb * ridges(q) * 0.7;
+        if (drop.z > 0.0) {
+            let l = clamp(length(drop.xy), 0.0, 1.0);
+            lit += drop.z * l * l * l * l * 0.6 * p.tint.rgb;
+        }
+        if ((listed & LIST_REST) != 0u) {
+            lit += listed_rest(q);
+        } else {
+            lit += searched_rest(q);
+        }
+        lit *= here;
+        if ((listed & LIST_DUST) != 0u && atomicLoad(&speck_n) <= SPECKS) {
+            lit += listed_dust(q);
+        } else {
+            lit += searched_dust(q);
+        }
     }
-    // The spread light is the average over a wide patch, so a lamp is a small
-    // share of it: raised by a square root, which lifts a little light a long
-    // way yet still fades to nothing at the spread's edge, then rolled off
-    // towards a ceiling, so a lamp lights the glass round it while a whole
-    // bright wall cannot blow it out. Ambient lights it all.
-    let raw = 8.0 * sqrt(max(bilinear_light(px), vec3<f32>(0.0)));
-    let reached = 1.5 * (vec3<f32>(1.0) - exp(-raw / 1.5)) + vec3<f32>(p.ambient);
-    let add = scatter * reached * p.intensity;
+    let add = lit * p.intensity;
     if (p.alone == 1u) {
         textureStore(dst, xy, vec4<f32>(add, 1.0));
         return;
     }
-    let lit = vec4<f32>(base.rgb + add, min(base.a + luma(add), 1.0));
-    textureStore(dst, xy, mix(o, lit, p.mix_amt));
+    let shown = vec4<f32>(base.rgb + add, min(base.a + luma(add), 1.0));
+    textureStore(dst, xy, mix(o, shown, p.mix_amt));
 }

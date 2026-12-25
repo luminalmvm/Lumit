@@ -7,6 +7,7 @@ mod gpu_trace;
 mod image_views;
 mod scratch;
 mod uniforms;
+pub mod lent;
 mod upload;
 
 use crate::pipeline_cache::DevicePipelines as _;
@@ -85,6 +86,7 @@ pub struct GpuContext {
     working: std::cell::Cell<wgpu::TextureFormat>,
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
     frame_uniforms: uniforms::Frame,
+    lending: std::cell::RefCell<lent::Lending>,
     uniform_pool: std::sync::Arc<uniforms::Pool>,
     image_views: image_views::Views,
     /// How many [`Self::begin_frame`] calls are open. The realise walk recurses
@@ -694,6 +696,7 @@ impl GpuContext {
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            lending: Default::default(),
             uniform_pool: Default::default(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
@@ -821,6 +824,7 @@ impl GpuContext {
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            lending: Default::default(),
             uniform_pool: self.uniform_pool.clone(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
@@ -1461,6 +1465,7 @@ impl GpuContext {
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            lending: Default::default(),
             uniform_pool: Default::default(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),

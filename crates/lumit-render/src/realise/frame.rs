@@ -42,6 +42,7 @@ impl Realiser<'_> {
         // later remember to clear. Rung two is this.
         self.fx_cache.borrow_mut().trim_under_pressure();
         self.let_go_of_kept();
+        crate::sim::room::free_up(&self.ctx, estimate);
         if self.ctx.try_begin_frame(estimate).is_ok()
             || (!self.ctx.yields_to_export()
                 && self

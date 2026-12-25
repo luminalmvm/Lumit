@@ -51,6 +51,31 @@ pub fn map_size(w: u32, h: u32, resolution: u32) -> (u32, u32) {
     (side(w), side(h))
 }
 
+#[derive(Clone)]
+pub enum OwnLight {
+    None,
+    All,
+    Part(wgpu::Texture),
+}
+
+impl OwnLight {
+    fn code(&self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::All => 1,
+            Self::Part(_) => 2,
+        }
+    }
+
+    #[must_use]
+    pub fn part(&self) -> Option<&wgpu::Texture> {
+        match self {
+            Self::Part(share) => Some(share),
+            Self::None | Self::All => None,
+        }
+    }
+}
+
 pub enum StackBase<'a> {
     Original([f32; 3]),
     Plane([f32; 3]),
@@ -140,6 +165,16 @@ impl PhysMap {
                 ),
                 entry(
                     13,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::R32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                ),
+                entry(14, picture),
+                entry(15, picture),
+                entry(
+                    16,
                     wgpu::BindingType::StorageTexture {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: wgpu::TextureFormat::R32Float,
@@ -237,7 +272,8 @@ impl PhysMap {
         (under, base): (&wgpu::Texture, StackBase<'_>),
         mode: u32,
         (over, over_depth): (&wgpu::Texture, &wgpu::Texture),
-    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        own: [&OwnLight; 2],
+    ) -> Option<(wgpu::Texture, wgpu::Texture, OwnLight)> {
         let (plane, under_depth, original) = match base {
             StackBase::Original(plane) => (plane, None, true),
             StackBase::Plane(plane) => (plane, None, false),
@@ -249,6 +285,7 @@ impl PhysMap {
             || !size(under)
             || !size(over_depth)
             || !under_depth.is_none_or(size)
+            || !own.iter().all(|o| o.part().is_none_or(size))
         {
             return None;
         }
@@ -263,13 +300,20 @@ impl PhysMap {
                 f32::to_bits(flat),
                 mode,
                 u32::from(original),
-                0,
-                0,
+                own[0].code(),
+                own[1].code(),
             ]),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let out = super::work_texture(ctx, w, h, "fx-phys-stack");
         let depth = super::phys_draw::depth_texture(ctx, w, h);
+        let same = match own {
+            [OwnLight::None, OwnLight::None] => Some(OwnLight::None),
+            [OwnLight::All, OwnLight::All] => Some(OwnLight::All),
+            _ => None,
+        };
+        let (sw, sh) = if same.is_some() { (1, 1) } else { (w, h) };
+        let share = super::phys_draw::depth_texture(ctx, sw, sh);
         let views = [
             under,
             under_depth.unwrap_or(over_depth),
@@ -277,6 +321,9 @@ impl PhysMap {
             over_depth,
             &out,
             &depth,
+            own[0].part().unwrap_or(over_depth),
+            own[1].part().unwrap_or(over_depth),
+            &share,
         ]
         .map(|t| t.create_view(&Default::default()));
         let entries: Vec<_> = views
@@ -306,7 +353,7 @@ impl PhysMap {
         cp.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         drop(cp);
         drop(enc);
-        Some((out, depth))
+        Some((out, depth, same.unwrap_or(OwnLight::Part(share))))
     }
 
     #[must_use]

@@ -1,6 +1,10 @@
+pub mod glow;
+pub mod queue;
+
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
+use self::queue::Queue;
 use super::work_texture;
 use crate::GpuContext;
 
@@ -19,12 +23,12 @@ pub const DEPTH_COVERED: f32 = 2.0;
 pub const DEPTH_VIEW: f32 = 4.0;
 pub const MOTION_VIEW: f32 = 8.0;
 const TAIL_WORDS: u64 = 16;
-const QUEUE_SLOT: u64 = 8;
 const BINS_HEAD: u64 = 16;
-const PAIRS_PER_JOB: u64 = 8;
+const PAIRS_PER_JOB: u64 = 16;
 const TILE_PX: u32 = 16;
 const LANES: u32 = 64;
 const MOST_GROUPS: u32 = 65_535;
+const ARGS_BYTES: u64 = 48;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -99,6 +103,14 @@ impl Iris {
         fringe: 0.0,
         swirl: 0.0,
     };
+
+    fn shaped(&self) -> bool {
+        (self.blades > 2 && self.round < 0.999)
+            || self.aspect != 1.0
+            || [self.cat_eye, self.rim, self.rings, self.fringe, self.swirl]
+                .iter()
+                .any(|v| *v != 0.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,6 +137,7 @@ pub struct DrawLight {
     pub blur_quality: u32,
     pub mix: f32,
     pub blend: u32,
+    pub glow: glow::Glow,
 }
 
 #[repr(C)]
@@ -327,7 +340,12 @@ fn with(v: [f32; 3], w: f32) -> [f32; 4] {
 }
 
 impl View {
-    fn new(cam: &DrawCamera, light: &DrawLight, w: u32, h: u32, first: u32, count: u32) -> Self {
+    fn new(
+        (cam, light): (&DrawCamera, &DrawLight),
+        (w, h): (u32, u32),
+        (first, count): (u32, u32),
+        queue: Queue,
+    ) -> Self {
         let (spacing, cap) = blur_step(light.blur_quality);
         let (a, b) = (&cam.open, &cam.close);
         Self {
@@ -350,7 +368,12 @@ impl View {
                 if light.soft { 1.0 } else { -light.feather },
                 light.mix,
             ],
-            shutter: [cam.shutter[0], cam.shutter[1], 0.0, 0.0],
+            shutter: [
+                cam.shutter[0],
+                cam.shutter[1],
+                queue.each as f32,
+                queue.hold as f32,
+            ],
             size: [w, h, LEVELS, tiles(w, h)],
             jobs: [first, count, QUEUE_JOBS, PART_JOBS],
             iris: [
@@ -365,7 +388,12 @@ impl View {
                 cam.iris.rings,
                 cam.iris.fringe,
             ],
-            swirl: [cam.iris.swirl, light.blend as f32, 0.0, 0.0],
+            swirl: [
+                cam.iris.swirl,
+                light.blend as f32,
+                light.glow.amount,
+                light.glow.white,
+            ],
             depth: cam.depth,
             out: cam.out,
         }
@@ -379,6 +407,7 @@ pub struct LightSum {
     buffer: wgpu::Buffer,
     bins: wgpu::Buffer,
     queue: wgpu::Buffer,
+    args: wgpu::Buffer,
     _held: Reservation,
 }
 
@@ -394,17 +423,23 @@ impl LightSum {
     }
 }
 
+struct Lay {
+    count: wgpu::ComputePipeline,
+    tile: wgpu::ComputePipeline,
+    direct: wgpu::ComputePipeline,
+}
+
 pub struct DrawPipelines {
     format: wgpu::TextureFormat,
     layout: wgpu::BindGroupLayout,
-    count: wgpu::ComputePipeline,
+    args: (wgpu::BindGroupLayout, [wgpu::ComputePipeline; 2]),
     scan: wgpu::ComputePipeline,
     place: wgpu::ComputePipeline,
-    tile: wgpu::ComputePipeline,
-    direct: wgpu::ComputePipeline,
-    bokeh: wgpu::ComputePipeline,
+    round: Lay,
+    shaped: Lay,
     state: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     resolve: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    glow: glow::GlowPipes,
     blank: wgpu::Texture,
 }
 
@@ -519,30 +554,29 @@ impl DrawPipelines {
                 entry(18, PICTURE),
             ],
         );
-        let resolve = layout(
-            "phys_resolve",
+        let args = layout(
+            "phys_lay_args",
             &[
                 entry(9, STORAGE),
                 entry(10, UNIFORM),
-                entry(
-                    12,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
-                entry(17, PICTURE),
-                entry(
-                    19,
-                    wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: DEPTH_FORMAT,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                ),
+                entry(11, STORAGE),
+                entry(21, STORAGE),
             ],
         );
+        let written = |format| wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format,
+            view_dimension: wgpu::TextureViewDimension::D2,
+        };
+        let resolving = [
+            entry(20, READ),
+            entry(10, UNIFORM),
+            entry(12, written(format)),
+            entry(17, PICTURE),
+            entry(19, written(DEPTH_FORMAT)),
+        ];
+        let resolve = layout("phys_resolve", &resolving);
+        let glow = glow::Starting::new(device, &module, &resolving);
         let state = layout(
             "phys_from_state",
             &[
@@ -556,22 +590,39 @@ impl DrawPipelines {
         );
         let state_pipeline = pipeline("phys_from_state", &state);
         let resolve_pipeline = pipeline("phys_resolve", &resolve);
-        let count = pipeline("phys_bin_count", &splat);
+        let args_pipelines = ["phys_lay_args", "phys_lay_done"].map(|name| pipeline(name, &args));
+        let lay = |shaped: bool| {
+            let tile = if shaped {
+                "phys_tile"
+            } else {
+                "phys_tile_round"
+            };
+            ["phys_bin_count", tile, "phys_lay_direct"].map(|name| {
+                let set = std::iter::once(("PHYS_SHAPED".to_owned(), f64::from(shaped)));
+                super::phys_pipes::compile_with(device, &module, &[&splat], name, set.collect())
+            })
+        };
+        let (round, shaped) = (lay(false), lay(true));
         let scan = pipeline("phys_bin_scan", &splat);
         let place = pipeline("phys_bin_place", &splat);
-        let tile = pipeline("phys_tile", &splat);
-        let direct = pipeline("phys_lay_direct", &splat);
-        let bokeh = pipeline("phys_splat_bokeh", &splat);
+        let built = |parts: [crate::compiling::Compiling<wgpu::ComputePipeline>; 3]| {
+            let [count, tile, direct] = parts.map(|part| part.wait());
+            Lay {
+                count,
+                tile,
+                direct,
+            }
+        };
         Self {
             format,
-            count: count.wait(),
+            args: (args, args_pipelines.map(|p| p.wait())),
             scan: scan.wait(),
             place: place.wait(),
-            tile: tile.wait(),
-            direct: direct.wait(),
-            bokeh: bokeh.wait(),
+            round: built(round),
+            shaped: built(shaped),
             state: (state, state_pipeline.wait()),
             resolve: (resolve, resolve_pipeline.wait()),
+            glow: glow.wait(),
             layout: splat,
             blank: depth_like(ctx, 1, 1),
         }
@@ -601,11 +652,11 @@ impl DrawPipelines {
             .ledger()
             .reserve(Tier::Vram, light_bytes(w, h, depth))
             .ok()?;
-        let buffer = |label, size| {
+        let buffer = |label, size, more| {
             ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE | more,
                 mapped_at_creation: false,
             })
         };
@@ -613,9 +664,10 @@ impl DrawPipelines {
             w,
             h,
             depth,
-            buffer: buffer("fx-phys-light", light),
-            bins: buffer("fx-phys-bins", bins),
-            queue: buffer("fx-phys-queue", queue_bytes()),
+            buffer: buffer("fx-phys-light", light, wgpu::BufferUsages::COPY_DST),
+            bins: buffer("fx-phys-bins", bins, wgpu::BufferUsages::COPY_DST),
+            queue: buffer("fx-phys-queue", queue_bytes(), wgpu::BufferUsages::COPY_DST),
+            args: buffer("fx-phys-lay-args", ARGS_BYTES, wgpu::BufferUsages::INDIRECT),
             _held: held,
         })
     }
@@ -644,20 +696,20 @@ impl DrawPipelines {
         sum: &LightSum,
         camera: &DrawCamera,
         light: &DrawLight,
+        queue: Queue,
     ) -> wgpu::Buffer {
-        self.view(ctx, sum, camera, light, 0, 0)
+        self.view(ctx, sum, (camera, light), (0, 0), queue)
     }
 
     fn view(
         &self,
         ctx: &GpuContext,
         sum: &LightSum,
-        camera: &DrawCamera,
-        light: &DrawLight,
-        first: u32,
-        count: u32,
+        seen: (&DrawCamera, &DrawLight),
+        jobs: (u32, u32),
+        queue: Queue,
     ) -> wgpu::Buffer {
-        let view = View::new(camera, light, sum.w, sum.h, first, count);
+        let view = View::new(seen, (sum.w, sum.h), jobs, queue);
         ctx.device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("fx-phys-view"),
@@ -666,17 +718,19 @@ impl DrawPipelines {
             })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn lay_part(
         &self,
         ctx: &GpuContext,
         sum: &LightSum,
-        view: &wgpu::Buffer,
+        (view, camera): (&wgpu::Buffer, &DrawCamera),
         jobs: &wgpu::Buffer,
-        threads: u32,
         occluder: Option<&wgpu::Texture>,
-        defocus: bool,
     ) {
+        let lay = if camera.coc_k > 0.0 && camera.iris.shaped() {
+            &self.shaped
+        } else {
+            &self.round
+        };
         let occluder = occluder
             .unwrap_or(&self.blank)
             .create_view(&Default::default());
@@ -691,29 +745,42 @@ impl DrawPipelines {
                 bind(18, wgpu::BindingResource::TextureView(&occluder)),
             ],
         });
+        let args = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fx-phys-lay-args"),
+            layout: &self.args.0,
+            entries: &[
+                bind(9, sum.buffer.as_entire_binding()),
+                bind(10, view.as_entire_binding()),
+                bind(11, sum.bins.as_entire_binding()),
+                bind(21, sum.args.as_entire_binding()),
+            ],
+        });
         let mut enc = ctx.encoder("fx-phys-lay");
         enc.clear_buffer(&sum.bins, 0, Some(bins_head_words(sum.w, sum.h) * 4));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("fx-phys-lay"),
             timestamp_writes: None,
         });
-        pass.set_bind_group(0, &group, &[]);
-        let (jx, jy) = spread(threads.div_ceil(LANES));
-        pass.set_pipeline(&self.count);
-        pass.dispatch_workgroups(jx, jy, 1);
+        let [sizes, done] = &self.args.1;
+        let measure = |pass: &mut wgpu::ComputePass<'_>, pipe: &wgpu::ComputePipeline| {
+            pass.set_bind_group(0, &args, &[]);
+            pass.set_pipeline(pipe);
+            pass.dispatch_workgroups(1, 1, 1);
+            pass.set_bind_group(0, &group, &[]);
+        };
+        let sized = |pass: &mut wgpu::ComputePass<'_>, pipe: &wgpu::ComputePipeline, slot: u64| {
+            pass.set_pipeline(pipe);
+            pass.dispatch_workgroups_indirect(&sum.args, slot * 12);
+        };
+        measure(&mut pass, sizes);
+        sized(&mut pass, &lay.count, 0);
         pass.set_pipeline(&self.scan);
         pass.dispatch_workgroups(1, 1, 1);
-        pass.set_pipeline(&self.place);
-        pass.dispatch_workgroups(jx, jy, 1);
-        let (tx, ty) = spread(tiles(sum.w, sum.h));
-        pass.set_pipeline(&self.tile);
-        pass.dispatch_workgroups(tx, ty, 1);
-        pass.set_pipeline(&self.direct);
-        pass.dispatch_workgroups(jx, jy, 1);
-        if defocus {
-            pass.set_pipeline(&self.bokeh);
-            pass.dispatch_workgroups(jx, jy, 1);
-        }
+        measure(&mut pass, sizes);
+        sized(&mut pass, &self.place, 1);
+        sized(&mut pass, &lay.tile, 2);
+        sized(&mut pass, &lay.direct, 3);
+        measure(&mut pass, done);
     }
 
     pub fn lay(
@@ -742,8 +809,8 @@ impl DrawPipelines {
         let mut first = 0;
         while first < count {
             let part = (count - first).min(PART_JOBS);
-            let view = self.view(ctx, sum, camera, light, first, part);
-            self.lay_part(ctx, sum, &view, jobs, part, occluder, camera.coc_k > 0.0);
+            let view = self.view(ctx, sum, (camera, light), (first, part), Queue::default());
+            self.lay_part(ctx, sum, (&view, camera), jobs, occluder);
             first += part;
         }
     }
@@ -755,20 +822,11 @@ impl DrawPipelines {
         camera: &DrawCamera,
         light: &DrawLight,
         occluder: Option<&wgpu::Texture>,
+        hold: u32,
     ) {
-        let view = self.view(ctx, sum, camera, light, 0, 0);
-        self.lay_part(
-            ctx,
-            sum,
-            &view,
-            &sum.queue,
-            QUEUE_JOBS,
-            occluder,
-            camera.coc_k > 0.0,
-        );
-        let slot = (pixels(sum.w, sum.h) * WORDS_PER_PIXEL + QUEUE_SLOT) * 4;
-        ctx.encoder("fx-phys-queue")
-            .clear_buffer(&sum.buffer, slot, Some(4));
+        let queue = Queue { each: 0, hold };
+        let view = self.view(ctx, sum, (camera, light), (0, 0), queue);
+        self.lay_part(ctx, sum, (&view, camera), &sum.queue, occluder);
     }
 
     #[must_use]
@@ -785,34 +843,48 @@ impl DrawPipelines {
             return None;
         }
         let (w, h) = (sum.w, sum.h);
-        let view = self.view(ctx, sum, camera, light, 0, 0);
+        let view = self.view(ctx, sum, (camera, light), (0, 0), Queue::default());
         let out = work_texture(ctx, w, h, "fx-phys-draw");
         let out_view = out.create_view(&Default::default());
         let base_view = base.create_view(&Default::default());
         let depth_view = depth
             .unwrap_or(&self.blank)
             .create_view(&Default::default());
+        let glow = light.glow.shows(camera.depth);
+        let glow = glow.then(|| self.glow.lit(ctx, sum, &view, &light.glow));
+        let glow_view = glow.as_ref().map(|t| t.create_view(&Default::default()));
+        let mut entries = vec![
+            bind(20, sum.buffer.as_entire_binding()),
+            bind(10, view.as_entire_binding()),
+            bind(12, wgpu::BindingResource::TextureView(&out_view)),
+            bind(17, wgpu::BindingResource::TextureView(&base_view)),
+            bind(19, wgpu::BindingResource::TextureView(&depth_view)),
+        ];
+        let (layout, pipe) = if let Some(wide) = &glow_view {
+            entries.push(bind(23, wgpu::BindingResource::TextureView(wide)));
+            entries.push(bind(24, wgpu::BindingResource::Sampler(&self.glow.smooth)));
+            &self.glow.finish
+        } else {
+            &self.resolve
+        };
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-phys-resolve"),
-            layout: &self.resolve.0,
-            entries: &[
-                bind(9, sum.buffer.as_entire_binding()),
-                bind(10, view.as_entire_binding()),
-                bind(12, wgpu::BindingResource::TextureView(&out_view)),
-                bind(17, wgpu::BindingResource::TextureView(&base_view)),
-                bind(19, wgpu::BindingResource::TextureView(&depth_view)),
-            ],
+            layout,
+            entries: &entries,
         });
         let mut enc = ctx.encoder("fx-phys-resolve");
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("fx-phys-resolve"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.resolve.1);
+        pass.set_pipeline(pipe);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         drop(pass);
         drop(enc);
+        if let Some(done) = glow {
+            ctx.recycle(done);
+        }
         Some(out)
     }
 
@@ -897,16 +969,8 @@ impl DrawPipelines {
                 let (x, y) = spread(part.div_ceil(LANES));
                 pass.dispatch_workgroups(x, y, 1);
             }
-            let view = self.view(ctx, sum, camera, light, 0, part);
-            self.lay_part(
-                ctx,
-                sum,
-                &view,
-                &sum.queue,
-                part,
-                occluder,
-                camera.coc_k > 0.0,
-            );
+            let view = self.view(ctx, sum, (camera, light), (0, part), Queue::default());
+            self.lay_part(ctx, sum, (&view, camera), &sum.queue, occluder);
             first += part;
         }
     }

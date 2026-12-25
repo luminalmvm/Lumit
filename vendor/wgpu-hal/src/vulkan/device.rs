@@ -2071,10 +2071,8 @@ impl crate::Device for super::Device {
                 .render_pass(raw_pass)
         }];
 
-        let pipeline_cache = desc
-            .cache
-            .map(|it| it.raw)
-            .unwrap_or(vk::PipelineCache::null());
+        let shared_cache = self.shared.pipeline_cache.read();
+        let pipeline_cache = desc.cache.map_or(*shared_cache, |it| it.raw);
 
         let mut raw_vec = {
             profiling::scope!("vkCreateGraphicsPipelines");
@@ -2133,10 +2131,8 @@ impl crate::Device for super::Device {
                 .stage(compiled.create_info)
         }];
 
-        let pipeline_cache = desc
-            .cache
-            .map(|it| it.raw)
-            .unwrap_or(vk::PipelineCache::null());
+        let shared_cache = self.shared.pipeline_cache.read();
+        let pipeline_cache = desc.cache.map_or(*shared_cache, |it| it.raw);
 
         let mut raw_vec = {
             profiling::scope!("vkCreateComputePipelines");
@@ -2179,6 +2175,10 @@ impl crate::Device for super::Device {
         profiling::scope!("vkCreatePipelineCache");
         let raw = unsafe { self.shared.raw.create_pipeline_cache(&info, None) }
             .map_err(super::map_host_device_oom_err)?;
+        let mut shared_cache = self.shared.pipeline_cache.write();
+        if *shared_cache == vk::PipelineCache::null() {
+            *shared_cache = raw;
+        }
 
         Ok(super::PipelineCache { raw })
     }
@@ -2186,6 +2186,10 @@ impl crate::Device for super::Device {
         Some(self.shared.pipeline_cache_validation_key)
     }
     unsafe fn destroy_pipeline_cache(&self, cache: super::PipelineCache) {
+        let mut shared_cache = self.shared.pipeline_cache.write();
+        if *shared_cache == cache.raw {
+            *shared_cache = vk::PipelineCache::null();
+        }
         unsafe { self.shared.raw.destroy_pipeline_cache(cache.raw, None) }
     }
     unsafe fn create_query_set(

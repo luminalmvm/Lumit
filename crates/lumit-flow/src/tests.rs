@@ -277,12 +277,8 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some(_flow) = gpu_flow_on(&lease) else {
-        return;
-    };
-    let Ok(gs) = synth::GpuSynth::new(&lease) else {
-        return;
-    };
+    let mut on_card = FlowEngine::with_context(&lease);
+    assert_eq!(on_card.backend(), "dis-gpu");
     let (w, h) = (128, 96);
     let to_rgba = |g: &Gray| -> Vec<u8> {
         let mut f = vec![0u8; w * h * 4];
@@ -299,12 +295,8 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
     let gb = render(w, h, |x, y| perlin(x - 4.0, y - 2.0, 51));
     let (a, b) = (to_rgba(&ga), to_rgba(&gb));
     let set = FlowSettings::default();
-    let (fwd, bwd) = flow_pair_with(&ga, &gb, &set);
-    let gpu = gs
-        .synthesize(&a, &b, w, h, &fwd, &bwd, 0.5, &set)
-        .expect("gpu synthesis");
-    let hud = hud_weights(&ga, &fwd);
-    let cpu = synthesize_with(&a, &b, w, h, &fwd, &bwd, 0.5, &set, Some(&hud));
+    let gpu = on_card.interpolate_at(&a, &b, w, h, 0.5, &set);
+    let cpu = FlowEngine::cpu().interpolate_at(&a, &b, w, h, 0.5, &set);
     let (mut worst, mut sum) = (0i32, 0i64);
     for (g, c) in gpu.iter().zip(&cpu) {
         let d = (i32::from(*g) - i32::from(*c)).abs();
@@ -583,8 +575,8 @@ fn gpu_texture_entry_matches_the_gray_entry() {
     let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
     assert_eq!((small.w, small.h), (w / 2, h / 2));
     let (u, v, c) = field_to_size(&small, &confidence(&small, &back), w, h);
-    let tex = g
-        .field_texture(&ta, &tb, &half, true)
+    let tex = FlowEngine::with_context(&ctx)
+        .field_texture(&ctx, &ta, &tb, &half, true)
         .expect("resident field");
     let pixels = lumit_gpu::ColourEngine::new(&ctx)
         .readback_linear_f32(&ctx, &tex)

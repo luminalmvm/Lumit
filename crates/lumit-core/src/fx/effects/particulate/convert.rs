@@ -115,6 +115,7 @@ pub const ROWS: &[(&str, Rule)] = &[
 
 const KEEP: &[&str] = &[
     "in_scene",
+    super::rows::STAY_BEHIND,
     "seed",
     "composite_on_original",
     "mix",
@@ -144,6 +145,8 @@ const SET: &[(&str, Set)] = &[
     ("floor_bounce_jitter", Set::F(0.0)),
     ("floor_roughness", Set::F(0.0)),
     ("shatter", Set::F(0.0)),
+    ("white_hot", Set::F(0.0)),
+    ("glow", Set::F(0.0)),
 ];
 
 const SLOTS: [[&str; 4]; 3] = [

@@ -14,6 +14,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../state/expression_language.dart' show PropertyRef;
+import '../state/scene_layers.dart' show isPlace;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -721,7 +722,7 @@ class _OutlineRowState extends State<OutlineRow> {
   static bool _canAdjust(BridgeLayerKind kind) =>
       kind != BridgeLayerKind.camera &&
       kind != BridgeLayerKind.light &&
-      kind != BridgeLayerKind.nullLayer &&
+      !isPlace(kind) &&
       kind != BridgeLayerKind.audio &&
       kind != BridgeLayerKind.bus;
 

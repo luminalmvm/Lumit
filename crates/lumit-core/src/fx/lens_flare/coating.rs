@@ -456,6 +456,36 @@ pub fn apply_element_coatings(surfaces: &mut [FlareSurface], choices: &[u32]) {
     }
 }
 
+pub const MIXED_COATINGS: [u32; 4] = [3, 4, 6, 5];
+
+pub fn mix_file_coatings(surfaces: &mut [FlareSurface]) {
+    let elements = surface_elements(surfaces);
+    let mut column = vec![0.0_f32; surfaces.len()];
+    for (s, &element) in surfaces.iter().zip(&elements) {
+        let Ok(element) = usize::try_from(element) else {
+            continue;
+        };
+        if let Some(c) = column.get_mut(element) {
+            *c = c.max(s.coating_layers);
+        }
+    }
+    let mut glass_before = false;
+    for (s, &element) in surfaces.iter_mut().zip(&elements) {
+        let glass_after = s.cauchy_a > 1.0001;
+        let join = glass_before && glass_after;
+        glass_before = glass_after;
+        let Ok(element) = usize::try_from(element) else {
+            continue;
+        };
+        let single = column
+            .get(element)
+            .is_some_and(|&c| (0.5..1.5).contains(&c));
+        if single && !join && s.coating_design < 0.5 {
+            s.coating_design = MIXED_COATINGS[element % MIXED_COATINGS.len()] as f32;
+        }
+    }
+}
+
 /// Complex multiply, as `(re, im)` — the whole of the complex arithmetic the
 /// transfer matrix needs, spelled out rather than pulled in as a dependency.
 #[inline]

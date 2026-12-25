@@ -25,6 +25,7 @@ pub(crate) struct Region {
     pub(crate) part: Part,
     pub(crate) size: (u32, u32),
     pub(crate) scale: f64,
+    pub(crate) corner: [u32; 2],
 }
 
 pub(super) fn reach(
@@ -198,6 +199,7 @@ fn on_grid(k: f64, corner: [f64; 2], part: Option<Part>, natural: (f64, f64)) ->
         part: [(x0 - fx) / k, (y0 - fy) / k, (x1 - fx) / k, (y1 - fy) / k],
         size: ((x1 - x0) as u32, (y1 - y0) as u32),
         scale: k,
+        corner: [x0 as u32, y0 as u32],
     };
     if fits(ends.0, ends.1) {
         return Some(landed(0.0, 0.0, ends.0, ends.1));
@@ -246,6 +248,7 @@ fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
                 part: [x0 / k, y0 / k, x1 / k, y1 / k],
                 size: ((x1 - x0) as u32, (y1 - y0) as u32),
                 scale: k,
+                corner: [x0 as u32, y0 as u32],
             });
         }
     }
@@ -266,6 +269,7 @@ fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
         part: [x0 / k, y0 / k, x1 / k, y1 / k],
         size: ((x1 - x0) as u32, (y1 - y0) as u32),
         scale: k,
+        corner: [x0 as u32, y0 as u32],
     })
 }
 

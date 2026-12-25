@@ -21,14 +21,16 @@ Turns a 3D layer into a box of gas. The layer's transform is the box, as wide an
 Solid layer's picture or the comp for any other layer, and as deep as the shorter of the two.
 The layer's own picture does not show.
 
-Adding it turns the layer's 3D switch on. The gas is drawn with the comp's volumetric light, in
+**Layer ▸ New ▸ Smoke and fire** makes a layer that is only this. Adding the effect to
+another layer turns that layer's 3D switch on. The gas is drawn with the comp's volumetric light, in
 every 3D view. It is lit by the comp's lights, cut by the shadows of 3D layers and models, stops
 at whatever is in front of it, and shadows what is under it where a light reaches. With no lights
-in the comp it is lit from above.
+in the comp it is lit from above and behind, with a softer light from the other side. The
+camera's depth of field blurs the gas and turns its embers into soft discs.
 
 Each frame is worked out from the frame before, from the layer's in point. Moving the box or
-changing the **Look** rows draws again without working it out again. The box's floor is solid. Gas
-fades out at its other faces.
+changing the **Smoke look** and **Fire look** rows draws again without working it out again. The
+box's floor is solid. Gas fades out at its other faces.
 
 Moving the box carries the gas with it. With **Trail** on the gas stays where it is in the comp
 and the box moves through it. Rotating the box tilts up with it. Flames light their own smoke
@@ -39,15 +41,18 @@ it as a flat card.
 and no smoke is drawn when the grid does not fit on the graphics card.
 
 A `.vdb` file imports as a Model layer with no faces and this effect with **Simulate** off, and
-draws its own density and heat through the **Look** rows, with **Density** thickening it. A
-numbered file reads the numbered files after it as its next frames. Its **Up axis** starts on Z,
-and it and **Units** are set in Model settings. On a Model layer with faces the effect draws
-nothing.
+draws its own density and heat through the **Smoke look** and **Fire look** rows, with
+**Density** thickening it. A numbered file reads the numbered files after it as its next frames.
+Its **Up axis** starts on Z, and it and **Units** are set in Model settings. On a Model layer
+with faces the effect draws nothing.
 
-**Fire**, **Candle**, **Torch**, **Explosion** and **Smoke** are in the effect's presets. The effect starts as a small fire.
+Its presets are **Fire**, **Campfire**, **Bonfire**, **Candle**, **Torch**, **Gas burner**,
+**Ring of fire**, **Wall of fire**, **Flamethrower**, **Smoke**, **Black smoke**, **Wisp**,
+**Steam**, **Ground fog**, **Smoke bomb**, **Explosion**, **Fireball** and **Dust burst**. The
+effect starts as **Fire**.
 
 :::note[Not built yet]
-Motion blur and camera depth of field on the gas. A Retime reads the nearest whole frame. VDB
+Motion blur on the gas, though embers streak. A Retime reads the nearest whole frame. VDB
 files in the browser build, and writing them. A **Scene pass** shows no gas.
 :::
 
@@ -61,55 +66,124 @@ files in the browser build, and writing them. A **Scene pass** shows no gas.
 | **Sub-steps** | Slider, whole numbers | 1 to 8 | 1 | - |
 | **Bake** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **Resolution** | Dropdown | 64 · 96 · 128 | 128 | - |
+| **Resolution** | Dropdown | 64 · 96 · 128 · 192 · 256 · 384 | 192 | - |
+| **Speed** | Slider | 0 to 200; up to 1000 | 100 | Per cent |
+| **Pre-run** | Slider | 0 to 5; up to 30 | 0 | Seconds |
+| **Seed** | Slider, whole numbers | 0 to 9999; higher | 0 | - |
 | **Emit from** | Dropdown | Layer's box · Particles from a layer · Model layer | Layer's box | - |
 | **Emit layer** | Layer | Any layer in the composition | None | - |
+| **Emitter shape** | Dropdown | Disc · Ring · Line | Disc | - |
 | **Emitter size** | Slider | 0 to 100 | 40 | Per cent |
-| **Density** | Slider | 0 to 200; higher | 4 | Per cent |
-| **Temperature** | Slider | 0 to 100; higher | 70 | Per cent |
-| **Fuel** | Slider | 0 to 100; higher | 60 | Per cent |
-| **Expansion** | Slider | 0 to 400; higher | 100 | Per cent |
-| **Buoyancy** | Slider | -100 to 200; any value by typing | 100 | Per cent |
-| **Turbulence** | Slider | 0 to 100; higher | 30 | Per cent |
-| **Vorticity** | Slider | 0 to 100; higher | 30 | Per cent |
-| **Dissipation** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Emitter height** | Slider | 0 to 100 | 0 | Per cent |
+| **Density** | Slider | 0 to 300; higher | 0 | Per cent |
+| **Temperature** | Slider | 0 to 100; higher | 90 | Per cent |
+| **Breakup** | Slider | 0 to 100 | 100 | Per cent |
+| **Breakup size** | Slider | 1 to 50; down to 0.5 and higher | 7 | Per cent |
+| **Launch speed** | Slider | 0 to 10000; any value by typing | 0 | - |
+| **Launch angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Inherit speed** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Fuel** | Slider | 0 to 400; higher | 90 | Per cent |
+| **Flame length** | Slider | 5 to 400; down to 0 and higher | 70 | Per cent |
+| **Burn speed** | Slider | 0 to 300; higher | 100 | Per cent |
+| **Expansion** | Slider | 0 to 600; higher | 60 | Per cent |
+| **Soot** | Slider | 0 to 200; higher | 2 | Per cent |
+| **Buoyancy** | Slider | -100 to 200; any value by typing | 130 | Per cent |
+| **Smoke weight** | Slider | -100 to 400; any value by typing | 5 | Per cent |
+| **Turbulence** | Slider | 0 to 100; higher | 45 | Per cent |
+| **Turbulence size** | Slider | 2 to 60; down to 1 and higher | 14 | Per cent |
+| **Turbulence speed** | Slider | 0 to 300; higher | 100 | Per cent |
+| **Fine swirls** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Vorticity** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Dissipation** | Slider | 0 to 100; higher | 40 | Per cent |
 | **Wind x** | Slider | -1000 to 1000; any value by typing | 0 | - |
 | **Wind y** | Slider | -1000 to 1000; any value by typing | 0 | - |
 | **Wind z** | Slider | -1000 to 1000; any value by typing | 0 | - |
+| **Gusts** | Slider | 0 to 1000; higher | 0 | - |
 | **Trail** | Checkbox | On or off | Off | - |
 | **Collide with** | Layer | Any layer in the composition | None | - |
 | **All 3D layers** | Checkbox | On or off | Off | - |
 | **Smoke colour** | Colour | Each channel 0 to 4, scene-linear | 0.18, 0.18, 0.19, 1 | - |
-| **Fire brightness** | Slider | 0 to 400; higher | 100 | Per cent |
-| **Fire colour** | Colour | Each channel 0 to 16, scene-linear | 1, 0.15, 0.008, 1 | - |
-| **Fire core** | Colour | Each channel 0 to 16, scene-linear | 3, 1.3, 0.12, 1 | - |
+| **Thickness** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Detail** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Detail size** | Slider | 20 to 300; down to 5 and higher | 100 | Per cent |
 | **Shadow strength** | Slider | 0 to 100 | 100 | Per cent |
+| **Forward scatter** | Slider | 0 to 90; down to -90 | 55 | Per cent |
+| **Light bleed** | Slider | 0 to 100 | 60 | Per cent |
+| **Fill light** | Slider | 0 to 100; higher | 15 | Per cent |
+| **Fire brightness** | Slider | 0 to 500; higher | 100 | Per cent |
+| **Fire colour** | Colour | Each channel 0 to 16, scene-linear | 1, 0.13, 0.006, 1 | - |
+| **Fire core** | Colour | Each channel 0 to 16, scene-linear | 1, 0.3, 0.05, 1 | - |
+| **Flame start** | Slider | 0 to 100; higher | 30 | Per cent |
+| **Flame contrast** | Slider | 20 to 200; down to 10 and up to 400 | 100 | Per cent |
+| **White-hot cores** | Slider | 0 to 100 | 100 | Per cent |
+| **Light from fire** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Base glow** | Slider | 0 to 200; higher | 0 | Per cent |
+| **Base colour** | Colour | Each channel 0 to 16, scene-linear | 0.05, 0.2, 1, 1 | - |
+| **Embers** | Slider | 0 to 1000; up to 5000 | 70 | - |
+| **Ember life** | Slider | 0.1 to 6; down to 0.05 and up to 30 | 2 | Seconds |
+| **Ember size** | Slider | 1 to 20; down to 0 and higher | 4 | Pixels at composition size |
+| **Ember brightness** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Ember flutter** | Slider | 0 to 200; higher | 50 | Per cent |
 
 In the Effect Controls panel:
 
-- **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**, **Resolution**.
-- **Emitter** groups **Emit from**, **Emit layer**, **Emitter size**, **Density**, **Temperature**, **Fuel**, **Expansion**.
-- **Motion** groups **Buoyancy**, **Turbulence**, **Vorticity**, **Dissipation**, **Wind x**, **Wind y**, **Wind z**, **Trail**.
+- **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**, **Resolution**, **Speed**, **Pre-run**, **Seed**.
+- **Emitter** groups **Emit from**, **Emit layer**, **Emitter shape**, **Emitter size**, **Emitter height**, **Density**, **Temperature**, **Breakup**, **Breakup size**, **Launch speed**, **Launch angle**, **Inherit speed**.
+- **Burning** groups **Fuel**, **Flame length**, **Burn speed**, **Expansion**, **Soot**.
+- **Motion** groups **Buoyancy**, **Smoke weight**, **Turbulence**, **Turbulence size**, **Turbulence speed**, **Fine swirls**, **Vorticity**, **Dissipation**, **Wind x**, **Wind y**, **Wind z**, **Gusts**, **Trail**.
 - **Collision** groups **Collide with**, **All 3D layers**, and starts closed.
-- **Look** groups **Smoke colour**, **Fire brightness**, **Fire colour**, **Fire core**, **Shadow strength**.
+- **Smoke look** groups **Smoke colour**, **Thickness**, **Detail**, **Detail size**, **Shadow strength**, **Forward scatter**, **Light bleed**, **Fill light**.
+- **Fire look** groups **Fire brightness**, **Fire colour**, **Fire core**, **Flame start**, **Flame contrast**, **White-hot cores**, **Light from fire**, **Base glow**, **Base colour**.
+- **Embers** groups **Embers**, **Ember life**, **Ember size**, **Ember brightness**, **Ember flutter**.
 - **Emit layer** is editable while **Emit from** is anything but Layer's box.
+- **Emitter shape** is editable while **Emit from** is set to Layer's box.
 - **Emitter size** is editable while **Emit from** is set to Layer's box.
+- **Emitter height** is editable while **Emit from** is set to Layer's box.
+- **Inherit speed** is editable while **Emit from** is set to Particles from a layer.
+- **Breakup size** is editable while **Breakup** is not 0.
+- **Launch angle** is editable while **Launch speed** is not 0.
+- **Base colour** is editable while **Base glow** is not 0.
+- **Ember life** is editable while **Embers** is not 0.
+- **Ember size** is editable while **Embers** is not 0.
+- **Ember brightness** is editable while **Embers** is not 0.
+- **Ember flutter** is editable while **Embers** is not 0.
 - **Sub-steps** is editable while **Simulate** is on.
 - **Resolution** is editable while **Simulate** is on.
+- **Speed** is editable while **Simulate** is on.
+- **Pre-run** is editable while **Simulate** is on.
+- **Seed** is editable while **Simulate** is on.
 - **Emit from** is editable while **Simulate** is on.
 - **Emit layer** is editable while **Simulate** is on.
+- **Emitter shape** is editable while **Simulate** is on.
 - **Emitter size** is editable while **Simulate** is on.
+- **Emitter height** is editable while **Simulate** is on.
 - **Temperature** is editable while **Simulate** is on.
+- **Breakup** is editable while **Simulate** is on.
+- **Breakup size** is editable while **Simulate** is on.
+- **Launch speed** is editable while **Simulate** is on.
+- **Launch angle** is editable while **Simulate** is on.
+- **Inherit speed** is editable while **Simulate** is on.
 - **Fuel** is editable while **Simulate** is on.
+- **Flame length** is editable while **Simulate** is on.
+- **Burn speed** is editable while **Simulate** is on.
 - **Expansion** is editable while **Simulate** is on.
+- **Soot** is editable while **Simulate** is on.
 - **Buoyancy** is editable while **Simulate** is on.
-- **Vorticity** is editable while **Simulate** is on.
+- **Smoke weight** is editable while **Simulate** is on.
 - **Turbulence** is editable while **Simulate** is on.
+- **Turbulence size** is editable while **Simulate** is on.
+- **Turbulence speed** is editable while **Simulate** is on.
+- **Fine swirls** is editable while **Simulate** is on.
+- **Vorticity** is editable while **Simulate** is on.
 - **Dissipation** is editable while **Simulate** is on.
 - **Wind x** is editable while **Simulate** is on.
 - **Wind y** is editable while **Simulate** is on.
 - **Wind z** is editable while **Simulate** is on.
+- **Gusts** is editable while **Simulate** is on.
 - **Trail** is editable while **Simulate** is on.
+- **Embers** is editable while **Simulate** is on.
+- **Ember life** is editable while **Simulate** is on.
+- **Ember flutter** is editable while **Simulate** is on.
 - **Collide with** is editable while **Simulate** is on.
 - **All 3D layers** is editable while **Simulate** is on.
 - **Bake** is editable while **Simulate** is on.
@@ -125,22 +199,42 @@ In the Effect Controls panel:
 - **Bake**: write the simulation to the project's cache.
 - **Cancel**: stop a bake and keep the frames written.
 - **Resolution**: cells along the box's longest side.
-- **Emit from**: a patch on the box's floor, the particles of the Particulate on **Emit layer**,
-  or the surface of the Model layer on **Emit layer**. The first Particulate on that layer
-  that is switched on is the one read, with every one of its systems that is on.
+- **Speed**: how fast time runs for the gas.
+- **Pre-run**: how many seconds the gas has already run at the layer's first frame, so a fire is
+  alight from the start.
+- **Seed**: a different run of the same fire.
+- **Emit from**: a patch in the box, the particles of the Particulate on **Emit layer**, or the
+  surface of the Model layer on **Emit layer**. The first Particulate on that layer that is
+  switched on is the one read, with every one of its systems that is on.
 - **Emit layer**: the layer the gas comes from.
+- **Emitter shape**: a disc, a ring or a line.
 - **Emitter size**: how wide the patch is, as a share of the floor.
+- **Emitter height**: how far up the box it sits.
 - **Density**: how much smoke it gives off.
-- **Temperature**: how hot the gas is where it starts. Hot gas rises, and glows past a third.
+- **Temperature**: how hot the gas is where it starts. Hot gas rises.
+- **Breakup** and **Breakup size**: how patchy the gas is where it starts, and how big the
+  patches are. This is what splits a fire into tongues. Patches stay smaller than a small emitter,
+  so a torch never goes out.
+- **Launch speed** and **Launch angle**: throw the gas out, in comp pixels a second. Nought
+  degrees is straight up.
+- **Inherit speed**: how much of the particles' own movement the gas takes on.
 - **Fuel**: how much there is to burn where the gas starts. Fuel that is hot burns, which heats
   the gas, swells it and gives off smoke.
-- **Expansion**: how hard burning swells the gas.
+- **Flame length**: how far flames reach before they go out.
+- **Burn speed**: how fast fuel is used up.
+- **Expansion**: how hard burning swells the gas. A short burst of **Fuel** with this high makes
+  a blast.
+- **Soot**: how much smoke burning gives off.
 - **Buoyancy**: how hard heat pushes the gas up. Below nought it sinks.
-- **Turbulence**: how much the gas is broken up into small swirls.
+- **Smoke weight**: how hard smoke itself sinks. Below nought it rises.
+- **Turbulence**, **Turbulence size** and **Turbulence speed**: how much the gas is stirred, how
+  big the swirls are, and how fast they change.
+- **Fine swirls**: small swirls finer than the grid.
 - **Vorticity**: how much curls are kept alive.
 - **Dissipation**: how fast smoke thins and heat fades.
 - **Wind x**, **Wind y** and **Wind z**: the speed the air moves at along the box's sides, in
   comp pixels a second.
+- **Gusts**: how much the wind comes and goes, in comp pixels a second.
 - **Trail**: moving the box leaves the gas behind in the comp.
 - **Collide with**: a 3D layer or Model layer the gas goes round. A Model layer is gone round
   at its surface. Any other layer is a thin flat slab, the rectangle round its shapes and
@@ -148,10 +242,26 @@ In the Effect Controls panel:
 - **All 3D layers**: the gas goes round every 3D layer and Model layer showing in the comp
   too, up to 32.
 - **Smoke colour**: the smoke's colour, as light falling on it shows it.
+- **Thickness**: how hard the smoke is to see through.
+- **Detail** and **Detail size**: fine structure carried along by the gas, and how big it is.
+- **Shadow strength**: how dark the smoke's shadows are, on itself and on what is under it.
+- **Forward scatter**: how much light carries on towards the camera, which gives smoke bright
+  edges with a light behind it.
+- **Light bleed**: how far light carries through thick smoke.
+- **Fill light**: soft light from all round.
 - **Fire brightness**: how much light hot gas gives.
 - **Fire colour**: the fire at its coolest.
 - **Fire core**: the fire at its hottest.
-- **Shadow strength**: how dark the smoke's shadows are, on itself and on what is under it.
+- **Flame start**: how hot gas has to be before it glows.
+- **Flame contrast**: how sharply flames go from dim to bright.
+- **White-hot cores**: how far the brightest fire burns towards white, as it does on film.
+- **Light from fire**: how strongly the flames light the smoke round them.
+- **Base glow** and **Base colour**: the blue glow at the root of a clean flame.
+- **Embers**: how many a second fly off the hottest gas. They ride the air, take the fire's
+  colours, cool as they go and are hidden by the smoke in front of them.
+- **Ember life**: about how many seconds one glows for.
+- **Ember size** and **Ember brightness**: how big and how bright they are.
+- **Ember flutter**: how much they dart about as they fly.
 
 ## Related
 

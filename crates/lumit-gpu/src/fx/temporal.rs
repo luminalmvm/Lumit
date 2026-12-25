@@ -648,7 +648,7 @@ impl FxEngine {
             });
             cpass.set_pipeline(&self.mb_tilemax);
             cpass.set_bind_group(0, &tile_bind, &[]);
-            cpass.dispatch_workgroups(tw.div_ceil(8), th.div_ceil(8), 1);
+            cpass.dispatch_workgroups(tw, th, 1);
         }
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

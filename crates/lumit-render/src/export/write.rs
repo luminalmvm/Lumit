@@ -327,7 +327,12 @@ pub(super) fn frames(
             match renderer.faults() {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
                 Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
-                None => frame.map(Ok),
+                None => match (frame, over) {
+                    (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
+                        Ok(Err(over.to_string()))
+                    }
+                    (frame, _) => frame.map(Ok),
+                },
             }
         };
         let reopened = std::cell::Cell::new(false);

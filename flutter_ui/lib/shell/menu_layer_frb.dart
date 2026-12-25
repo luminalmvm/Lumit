@@ -1208,6 +1208,8 @@ bool _gates(BridgeLayerEntry entry) => switch (entry.info.kind) {
       BridgeLayerKind.camera ||
       BridgeLayerKind.light ||
       BridgeLayerKind.nullLayer ||
+      BridgeLayerKind.smoke ||
+      BridgeLayerKind.cloud ||
       BridgeLayerKind.audio ||
       BridgeLayerKind.bus =>
         false,

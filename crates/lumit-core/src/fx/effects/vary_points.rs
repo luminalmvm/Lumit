@@ -8,6 +8,7 @@ use crate::fx::{
     schema::EnabledWhen, schema::ParamGroup, schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use rayon::prelude::*;
 
 pub const POINTS_PORT: &str = "points";
 
@@ -496,6 +497,15 @@ pub struct VaryPoints {
     pub mix: f32,
 }
 
+struct Varied {
+    position: [f32; 3],
+    size: f32,
+    stretch: [f32; 2],
+    rotation: f32,
+    colour: [f32; 4],
+    stored: [f32; 4],
+}
+
 impl VaryPoints {
     /// The raster factor, since a stream off a wire arrives in px@comp.
     pub const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
@@ -578,14 +588,22 @@ impl VaryPoints {
             _ => self.number_store,
         };
         let units = in_stream.units();
-        let mut stored: Vec<(usize, [f32; 4])> = Vec::new();
         // Under Both ways a Random or Noise pattern rolls again for each axis.
         let own_rolls =
             self.both_ways && matches!(pattern.kind, PatternKind::Random | PatternKind::Noise);
-        for i in 0..out.len() {
+        let varied = |i: usize| -> Option<Varied> {
             if !in_stream.applies(self.apply_to, group, self.apply_threshold, i) {
-                continue;
+                return None;
             }
+            let was = out.position.get(i).copied().unwrap_or([0.0; 3]);
+            let mut to = Varied {
+                position: was,
+                size: out.size.get(i).copied().unwrap_or(0.0),
+                stretch: out.stretch.get(i).copied().unwrap_or([1.0; 2]),
+                rotation: out.rotation.get(i).copied().unwrap_or(0.0),
+                colour: out.colour.get(i).copied().unwrap_or([0.0; 4]),
+                stored: [0.0; 4],
+            };
             let shaped = |axis: u32| {
                 let v = pattern.value(in_stream, i, t, sampled, axis);
                 cpu::curve_at(v, &table).clamp(0.0, 1.0)
@@ -602,17 +620,12 @@ impl VaryPoints {
                 let v = if own { shaped(axis) } else { v };
                 amount * (v * 2.0 - 1.0)
             };
-            if let Some(s) = out.size.get_mut(i) {
-                *s *= towards(size);
-            }
-            if let Some(s) = out.stretch.get_mut(i) {
-                s[0] *= towards(stretch[0]);
-                s[1] *= towards(stretch[1]);
-            }
-            if let Some(r) = out.rotation.get_mut(i) {
-                *r += signed(turn, 0);
-            }
-            if let Some(c) = out.colour.get_mut(i) {
+            to.size *= towards(size);
+            to.stretch[0] *= towards(stretch[0]);
+            to.stretch[1] *= towards(stretch[1]);
+            to.rotation += signed(turn, 0);
+            {
+                let c = &mut to.colour;
                 let under = sampled.filter(|_| self.image_colour);
                 if let Some(under) = under.and_then(|s| s.get(i)) {
                     let alpha = c[3];
@@ -627,21 +640,21 @@ impl VaryPoints {
                     }
                     c[3] *= fade;
                 } else {
-                    let (from, to, v) = if !self.use_colour_mid {
+                    let (from, end, v) = if !self.use_colour_mid {
                         (tint_from, tint_to, v)
                     } else if v < 0.5 {
                         (tint_from, tint_mid, v * 2.0)
                     } else {
                         (tint_mid, tint_to, v * 2.0 - 1.0)
                     };
-                    for (ch, t) in c.iter_mut().zip(tint(from, to, v)) {
+                    for (ch, t) in c.iter_mut().zip(tint(from, end, v)) {
                         *ch *= t * fade;
                     }
                 }
             }
-            let facing = out.rotation.get(i).copied().unwrap_or(0.0);
-            let was = out.position.get(i).copied().unwrap_or([0.0; 3]);
-            if let Some(p) = out.position.get_mut(i) {
+            let facing = to.rotation;
+            {
+                let p = &mut to.position;
                 p[0] += signed(self.offset_x, 0);
                 p[1] += signed(self.offset_y, 1);
                 p[2] += signed(self.offset_z, 2);
@@ -654,27 +667,53 @@ impl VaryPoints {
                 }
             }
             if self.set_number {
-                let now = out.position.get(i).copied().unwrap_or(was);
-                stored.push((
-                    i,
-                    match store {
-                        // In px@comp, so it reads the same at any preview
-                        // size.
-                        1 => [
-                            (now[0] - was[0]) / units,
-                            (now[1] - was[1]) / units,
-                            0.0,
-                            0.0,
-                        ],
-                        2 => out.colour.get(i).copied().unwrap_or([0.0; 4]),
-                        _ => [
-                            self.number_from + (self.number_to - self.number_from) * v,
-                            0.0,
-                            0.0,
-                            0.0,
-                        ],
-                    },
-                ));
+                let now = to.position;
+                to.stored = match store {
+                    // In px@comp, so it reads the same at any preview size.
+                    1 => [
+                        (now[0] - was[0]) / units,
+                        (now[1] - was[1]) / units,
+                        0.0,
+                        0.0,
+                    ],
+                    2 => to.colour,
+                    _ => [
+                        self.number_from + (self.number_to - self.number_from) * v,
+                        0.0,
+                        0.0,
+                        0.0,
+                    ],
+                };
+            }
+            Some(to)
+        };
+        let made: Vec<Option<Varied>> = (0..out.len())
+            .into_par_iter()
+            .with_min_len(256)
+            .map(varied)
+            .collect();
+        let mut stored: Vec<(usize, [f32; 4])> = Vec::new();
+        for (i, to) in made.into_iter().enumerate() {
+            let Some(to) = to else {
+                continue;
+            };
+            if let Some(p) = out.position.get_mut(i) {
+                *p = to.position;
+            }
+            if let Some(s) = out.size.get_mut(i) {
+                *s = to.size;
+            }
+            if let Some(s) = out.stretch.get_mut(i) {
+                *s = to.stretch;
+            }
+            if let Some(r) = out.rotation.get_mut(i) {
+                *r = to.rotation;
+            }
+            if let Some(c) = out.colour.get_mut(i) {
+                *c = to.colour;
+            }
+            if self.set_number {
+                stored.push((i, to.stored));
             }
         }
         if self.set_number && number_name.is_empty() {

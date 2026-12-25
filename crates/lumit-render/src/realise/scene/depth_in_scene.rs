@@ -3,6 +3,7 @@ use crate::gpufx::{AuxSlot, GpuEffect};
 use lumit_core::fx::effects::depth_in_scene::{DepthInScene, DEPTH_IN_SCENE, KIND_METRES};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
+use lumit_gpu::fx::phys_map::OwnLight;
 
 const FAR_PX: f64 = 1e7;
 
@@ -65,7 +66,7 @@ impl GpuEffect for Plate {
             (eye.1 + ahead.1 * FAR_PX) as f32,
             (eye.2 + ahead.2 * FAR_PX) as f32,
         );
-        join(inv_w, middle, None);
+        join(inv_w, middle, None, OwnLight::None);
         colour
     }
 }

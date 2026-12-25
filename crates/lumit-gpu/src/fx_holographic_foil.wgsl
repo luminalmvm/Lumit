@@ -221,18 +221,9 @@ fn eta_at(e: vec4<f32>, lam: f32) -> vec2<f32> {
 // to the mirror.
 fn mirror_rgb(spec: u32, sn: f32, w: f32, eta: vec4<f32>) -> vec3<f32> {
     let depth = p.b[R_CENTRE].w;
-    let ph = min(vec4<f32>(HC_PI * depth * sn) / vec4<f32>(430.0, 510.0, 590.0, 670.0),
-                 vec4<f32>(5.5));
-    let j0 = holo_bessel0(ph);
-    let mw = vec4<f32>(1.0 - w) + w * j0 * j0 * eta;
+    let mw = vec4<f32>(1.0 - w) + w * mirrored(HC_PI * depth * sn) * eta;
     let at = R_SPECTRA + 4u * spec;
     return vec3<f32>(dot(p.b[at + 1u], mw), dot(p.b[at + 2u], mw), dot(p.b[at + 3u], mw));
-}
-
-// The band colour of spectrum `spec`.
-fn band(lam: f32, sig: f32, spec: u32) -> vec3<f32> {
-    let h = p.b[R_SPECTRA + 4u * spec];
-    return holo_band(lam, sig, u32(h.x), u32(h.y), h.zw, p.b[R_TINT]);
 }
 
 // The grating's orders 1 to 3 for light `slot`, whose half-vector sum is q on
@@ -276,14 +267,14 @@ fn orders(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, slot: u32) -> 
         }
         let raw_ph = HC_PI * depth * sn / max(lam, 1.0);
         let ph = min(raw_ph, 5.5);
-        let jm = holo_bessel(m, ph);
+        let two = bessels(m, ph, raw_ph < 5.5);
+        let jm = two.x;
         let e = eta_at(eta, lam);
         // How fast ln(efficiency) changes with wavelength, which moves the
         // band's centre by that slope times its variance.
         var slope = e.y;
         if (raw_ph < 5.5) {
-            let jn = holo_bessel(m + 1u, ph);
-            let ratio = jn / select(jm, 1e-6, abs(jm) < 1e-6);
+            let ratio = two.y / select(jm, 1e-6, abs(jm) < 1e-6);
             slope = slope - 2.0 * (mf - ph * ratio) / max(lam, 1.0);
         }
         let sh = clamp(slope * sig_l * sig_l, -0.5 * sig_l, 0.5 * sig_l);
@@ -659,10 +650,17 @@ fn panel(px: Px, acc: ptr<function, Acc>) {
 }
 
 // The studio's grey radiance toward d, blurred by `blur` radians.
-fn studio(d: vec3<f32>, blur: f32) -> f32 {
-    let levels = p.b[R_STUDIO_LEVELS];
-    var e = levels.w * smoothstep(-0.15, 0.15, d.z);
+fn studio(d: vec3<f32>, blur: f32, crisp: bool) -> f32 {
+    let e = p.b[R_STUDIO_LEVELS].w * smoothstep(-0.15, 0.15, d.z);
     let sg = sqrt(EDGE * EDGE + blur * blur);
+    if (crisp) {
+        return e + softboxes(d, sg);
+    }
+    return e + softboxes_far(d, sg);
+}
+
+fn softboxes(d: vec3<f32>, sg: f32) -> f32 {
+    var e = 0.0;
     for (var i = 0u; i < holo_four(); i = i + 1u) {
         let c = p.b[R_STUDIO + 3u * i];
         if (c.w <= 0.0) {
@@ -675,7 +673,13 @@ fn studio(d: vec3<f32>, blur: f32) -> f32 {
         let er = p.b[R_STUDIO + 3u * i + 1u];
         let et = p.b[R_STUDIO + 3u * i + 2u];
         let ax = atan(dot(d, er.xyz) / dc);
+        if (abs(ax) > er.w + 5.5 * sg) {
+            continue;
+        }
         let ay = atan(dot(d, et.xyz) / dc);
+        if (abs(ay) > et.w + 5.5 * sg) {
+            continue;
+        }
         e = e + c.w * holo_box(ax, er.w, sg) * holo_box(ay, et.w, sg);
     }
     return e;
@@ -724,13 +728,17 @@ fn env_picture(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
 
 // Everything around the sheet toward d: the studio, the Environment layer in
 // its place as far as its Amount says.
-fn surround(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
-    let st = vec3<f32>(studio(d, blur));
+fn seen_around(d: vec3<f32>, blur: f32, taps: u32, crisp: bool) -> vec3<f32> {
+    let st = vec3<f32>(studio(d, blur, crisp));
     if (!has(F_ENVIRONMENT)) {
         return st;
     }
     let amount = p.b[R_MAPS].z;
     return st * max(1.0 - amount, 0.0) + amount * env_picture(d, blur, taps);
+}
+
+fn surround(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
+    return seen_around(d, blur, taps, true);
 }
 
 // The studio in the mirror, in the coat, and split into colour by the
@@ -801,13 +809,13 @@ fn surroundings(px: Px, acc: ptr<function, Acc>) {
             let sg = sqrt(iso + (rho * px.sig_f) * (rho * px.sig_f));
             let st = sqrt(iso + spread.x * spread.x + (rho * px.sig_th) * (rho * px.sig_th));
             blur = max(sqrt(sg * st), 25.0 * inv_d) / sqrt(max(ci, 0.05));
-            let j1 = holo_bessel(1u, min(HC_PI * depth * sn / lam, 5.5));
+            let j1 = bessels(1u, min(HC_PI * depth * sn / lam, 5.5), false).x;
             let tc = (1.0 - holo_fresnel(ci, 1.5)) * tv;
             let e = eta_at(eta_env, lam).x;
             taps = 4u;
             gain = px.w * tc * j1 * j1 * e;
         }
-        let seen = surround(d, blur, taps);
+        let seen = seen_around(d, blur, taps, i < 2u && !px.lite);
         if (i == 0u) {
             (*acc).lz = (*acc).lz + (tv * tv) * seen * mirror;
         } else if (i == 1u) {

@@ -501,10 +501,6 @@ fn mosaic(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "horizontal_blocks", Unit::Direct);
     fx.carry(2, "vertical_blocks", Unit::Direct);
     fx.toggle(3, "sharp_colours");
-    fx.differs(
-        "a block's colour is sampled on an at-most-8×8 grid rather than read pixel by pixel — the \
-         same flat colour on any block worth mosaicking",
-    );
 }
 
 fn find_edges(fx: &mut Fx<'_, '_>) {

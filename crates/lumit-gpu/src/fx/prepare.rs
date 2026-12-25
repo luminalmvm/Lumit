@@ -51,8 +51,10 @@ impl FxEngine {
             self.lens_dirt
                 .get_or_init(|| super::lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
             self.lens_flare.get(),
-            self.light_rays
-                .get_or_init(|| super::light_rays::LightRaysFx::new(ctx, &self.layout)),
+            super::sampled::build(self.sampled(ctx)),
+            super::median_net::build(ctx, self.median_net.get_or_init(|| super::median_net::MedianNet::new(ctx, &self.layout))),
+            super::pixel_sort::build(ctx),
+            super::clone_deformer::CloneDeformerKernels::new(ctx),
             self.minimax
                 .get_or_init(|| super::minimax::MinimaxFx::new(ctx, &self.layout)),
             LazyLock::force(&self.particulate),
@@ -61,7 +63,7 @@ impl FxEngine {
             self.particulate_sim
                 .get_or_init(|| super::particulate_sim::SimPipelines::new(self, ctx)),
             LazyLock::force(&self.points_field),
-            self.smoke_pipes(ctx),
+            super::smoke::pipes::build(ctx),
             self.sprite_flare
                 .get_or_init(|| super::sprite_flare::SpriteFlareFx::new(
                     &ctx.device,
@@ -69,7 +71,7 @@ impl FxEngine {
                 )),
             self.turbiniu
                 .get_or_init(|| super::turbiniu::TurbiniuPipelines::new(ctx)),
-            LazyLock::force(&self.haze),
+            super::volumetric::build(ctx, &self.haze),
         );
         true
     }

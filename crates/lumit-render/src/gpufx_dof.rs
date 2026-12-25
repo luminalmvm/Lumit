@@ -138,7 +138,7 @@ impl GpuEffect for DofPro {
                 blades: optics.blades,
                 rotation_deg: e.rotation,
                 threshold: e.threshold.max(0.0),
-                boost: e.boost.max(0.0),
+                boost: e.boost,
                 mix: (e.mix / 100.0).clamp(0.0, 1.0),
                 max_span_px: e.max_blur.clamp(0.0, lens_blur::MAX_SPAN_PX),
                 zebra: e.zebra,

@@ -5,8 +5,9 @@ use super::tables::{
     BLEND_COUNT, MAX_SOURCES, NO_BOUNCE,
 };
 use super::trace::{
-    barrel_grid_of, combo_deposit_cost, flare_pad_dims_of, frame_optics, ghost_fresnel_of,
-    pair_grid_of, plan_batches, plan_flushes, Batch, FrameOptics, TraceParams, SENSOR_MM,
+    barrel_grid_of, combo_deposit_cost, flare_pad_dims_of, frame_optics, frame_params,
+    ghost_fresnel_of, ghost_grid_of, plan_batches, plan_flushes, plan_probes, Batch, TraceParams,
+    PROBE_SIDE, STEPS_PER_SUBMIT, WINDOW_BYTES,
 };
 use crate::fx::{work_texture, FxEngine};
 use crate::GpuContext;
@@ -55,7 +56,7 @@ impl FxEngine {
     /// rendered layer (the DoF layer-input shape) — read only when
     /// `op.source == 1`; an absent matte there means no sources, the
     /// labelled-no-op convention. The whole frame — source detection, trace,
-    /// energy, splat build, the additive ghost raster in batches, and the
+    /// energy, the ghost trace and deposit in batches, and the
     /// combine — encodes into ONE encoder and submits once.
     #[allow(clippy::too_many_arguments)]
     pub fn lens_flare(
@@ -353,39 +354,26 @@ impl FxEngine {
             // only known GPU-side in Matte mode).
             let ghost_count = (ghost_count_max as usize).min(baked.ghosts.len());
             let gain = baked.energy_gain;
-            // Manual mode's frame-time grid probe: ask the caller
-            // (who owns the lumit-core maths) for the frame's final per-pair
-            // grids — each pair's rung floor raised toward its need under
-            // the frame's bounded ray headroom. Matte lights exist GPU-side
-            // only, so Matte mode keeps the bake grids; the CPU reference
-            // gates the same way and parity holds.
-            let (frame_grids, walls) = if !matte_mode {
+            // Matte lights are only known on the card, so every wall is traced
+            // there. The caller names the walls that matter for placed ones.
+            let walls = if !matte_mode {
                 probe(&FlareProbeBake {
                     surfaces: &baked.surface_rows,
-                    ghosts: &baked.ghosts,
                     sensor_z_mm: baked.sensor_z_mm,
                     focal_mm: baked.focal_mm,
                     native_fstop: baked.native_fstop,
                     pupil_mm: baked.pupil_mm,
                     start_z_mm: baked.start_z_mm,
-                    spreads: &baked.spreads,
-                    pair_count: ghost_count,
                 })
             } else if op.barrel_traced > 0.0 {
                 let rows = &baked.surface_rows;
-                (
-                    Vec::new(),
-                    (0..rows.len() as u32)
-                        .filter(|&k| rows[k as usize][6] < 0.5)
-                        .collect(),
-                )
+                (0..rows.len() as u32)
+                    .filter(|&k| rows[k as usize][6] < 0.5)
+                    .collect()
             } else {
-                (Vec::new(), Vec::new())
+                Vec::new()
             };
-            // Each pair gets its own pupil grid by its measured image spread
-            // (mirroring `lumit_core::fx::lens_flare::grid::pair_grid`), so
-            // combos are sorted grid-major: a run of equal-grid combos is one
-            // dispatch batch, and the scratch is sized for the widest grid.
+            let ghost_grid = ghost_grid_of(op.grid);
             // The working stop shrinks the pupil, and with it every ghost —
             // which is what each path's rim-fringe scale is derived from.
             let stop_scale = frame_optics(
@@ -403,12 +391,10 @@ impl FxEngine {
                 Vec::with_capacity(ghost_count * op.bands.len());
             for (gi, ghost) in baked.ghosts.iter().take(ghost_count).enumerate() {
                 let spread = baked.spreads.get(gi).copied().unwrap_or(1.0);
-                let rung = pair_grid_of(op.grid, spread);
-                let pg = frame_grids.get(gi).copied().unwrap_or(rung);
                 for (bi, band) in op.bands.iter().enumerate() {
                     tagged.push((
-                        pg,
-                        combo_deposit_cost(spread * stop_scale, diag_px, pg),
+                        ghost_grid,
+                        combo_deposit_cost(spread * stop_scale, diag_px, ghost_grid),
                         GpuCombo {
                             bounce1: ghost[0],
                             bounce2: ghost[1],
@@ -426,9 +412,6 @@ impl FxEngine {
                     ));
                 }
             }
-            // Stable sort: equal grids become contiguous runs and ties keep
-            // the ranked pair order (determinism, §2.4).
-            tagged.sort_by_key(|&(g, _, _)| g);
             let ghost_combos = tagged.len() as u32;
             let bg = barrel_grid_of(op.grid);
             for &k in &walls {
@@ -453,19 +436,16 @@ impl FxEngine {
             let combo_costs: Vec<u64> = tagged.iter().map(|&(_, c, _)| c).collect();
             let combos: Vec<GpuCombo> = tagged.into_iter().map(|(_, _, c)| c).collect();
             if !combos.is_empty() {
-                // The frame's dispatch plan. Combos are sorted
-                // grid-major, so the table falls into runs of one grid; each
-                // run is cut into batches of combos and chunks of lights that
-                // fit the scratch budget, and every batch strides the scratch
-                // by ITS OWN grid. One stride once served the whole
-                // frame — the widest grid in it — so a single frame-filling
-                // ghost made every compact ghost dispatch and draw at that
-                // ghost's ray count, tens of times the rays they own.
+                // The frame's dispatch plan: the ghosts at one grid, then the
+                // walls at theirs, each cut into batches of combos and chunks
+                // of lights that fit the scratch budget.
                 let split = ghost_combos as usize;
-                let mut plan =
-                    plan_batches(&combo_grids[..split], light_count, &combo_costs[..split]);
+                let bands = op.bands.len().max(1) as u32;
+                let batches =
+                    |grids: &[u32], costs: &[u64]| plan_batches(grids, light_count, costs, bands);
+                let mut plan = batches(&combo_grids[..split], &combo_costs[..split]);
                 plan.extend(
-                    plan_batches(&combo_grids[split..], light_count, &combo_costs[split..])
+                    batches(&combo_grids[split..], &combo_costs[split..])
                         .into_iter()
                         .map(|b| Batch {
                             combo_offset: b.combo_offset + ghost_combos,
@@ -492,21 +472,104 @@ impl FxEngine {
                     });
                 // One scratch for the whole frame, big enough for its widest
                 // batch and pooled between frames (see [`Scratch`]).
-                let (need_rays, need_splats) = plan.iter().fold((16u64, 16u64), |(r, s), b| {
-                    (r.max(b.ray_bytes), s.max(b.splat_bytes))
-                });
+                let need_rays = plan.iter().fold(16u64, |r, b| r.max(b.ray_bytes));
+                let windows = (combos.len() as u32).div_ceil(bands);
+                let need_windows = u64::from(windows * light_count) * WINDOW_BYTES;
+                let frame = TraceParams {
+                    windows,
+                    ..frame_params(op, baked, w, h, (fpw, fph), div)
+                };
+                let reflectance = baked.reflectance_for(ctx, &op.bands);
                 // Three fixed-point channels a pixel, across every level of
                 // the deposit pyramid.
                 let (level_count, accum_px) = deposit_pyramid_of(fpw, fph);
                 let accum_bytes = accum_px * 3 * 4;
-                let scratch = lf.take_scratch(ctx, need_rays, need_splats, accum_bytes);
+                let scratch = lf.take_scratch(ctx, need_rays, need_windows, accum_bytes);
                 // Start from nothing: the accumulator is pooled, so last
                 // frame's sums are still in it.
                 encoder.clear_buffer(&scratch.accum, 0, Some(accum_bytes));
+                encoder.clear_buffer(&scratch.found, 0, Some(need_windows));
+                let trace_bind = |params: TraceParams| {
+                    let uniform =
+                        ctx.device
+                            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                                label: Some("fx-lens-flare-trace-params"),
+                                contents: bytemuck::bytes_of(&params),
+                                usage: wgpu::BufferUsages::UNIFORM,
+                            });
+                    let entries = [
+                        &baked.surfaces,
+                        &combos_buf,
+                        &scratch.rays,
+                        &scratch.found,
+                        &scratch.windows,
+                        &uniform,
+                        &lights_buf,
+                        &reflectance,
+                        &bands_buf,
+                    ];
+                    let entries: Vec<_> = entries
+                        .iter()
+                        .enumerate()
+                        .map(|(binding, buffer)| wgpu::BindGroupEntry {
+                            binding: binding as u32,
+                            resource: buffer.as_entire_binding(),
+                        })
+                        .collect();
+                    ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("fx-lens-flare-trace-bind"),
+                        layout: &lf.trace_layout,
+                        entries: &entries,
+                    })
+                };
+                let mut pending = 0u64;
+                for part in plan_probes(ghost_combos / bands, light_count, baked.surface_count) {
+                    let bind = trace_bind(TraceParams {
+                        combo_count: part.windows * bands,
+                        combo_offset: part.window_offset * bands,
+                        light_count: part.lights,
+                        light_offset: part.light_offset,
+                        ..frame
+                    });
+                    {
+                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some("fx-lens-flare-probe-pass"),
+                            timestamp_writes: None,
+                        });
+                        cpass.set_pipeline(&lf.probe);
+                        cpass.set_bind_group(0, &bind, &[]);
+                        cpass.dispatch_workgroups(
+                            (PROBE_SIDE * PROBE_SIDE).div_ceil(64),
+                            part.windows,
+                            part.lights,
+                        );
+                    }
+                    pending += part.steps(baked.surface_count);
+                    if pending >= STEPS_PER_SUBMIT {
+                        drop(encoder);
+                        ctx.flush();
+                        encoder = ctx.encoder("fx-lens-flare-enc");
+                        pending = 0;
+                    }
+                }
+                let bind = trace_bind(TraceParams {
+                    combo_count: combos.len() as u32,
+                    light_count,
+                    ..frame
+                });
+                {
+                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("fx-lens-flare-aim-pass"),
+                        timestamp_writes: None,
+                    });
+                    cpass.set_pipeline(&lf.aim);
+                    cpass.set_bind_group(0, &bind, &[]);
+                    cpass.dispatch_workgroups((windows * light_count).div_ceil(64), 1, 1);
+                }
 
                 // The resolve writes it once, at the end.
                 let flare_view = flare_tex.create_view(&Default::default());
-                let flushes = plan_flushes(&plan, baked.surface_count, &combo_costs);
+                let flushes = plan_flushes(&plan, baked.surface_count, &combo_costs, pending);
                 for (bi, job) in plan.iter().enumerate() {
                     let Batch {
                         grid,
@@ -517,104 +580,23 @@ impl FxEngine {
                         ..
                     } = *job;
                     let batch_rays = grid * grid;
-                    // Frame-time optics shared with the CPU reference,
-                    // plus the launch cell area in flare-buffer px².
-                    let FrameOptics {
-                        stop_scale,
-                        wide_open,
-                        sensor_shift_mm,
-                    } = frame_optics(
-                        baked.native_fstop,
-                        baked.focal_mm,
-                        op.fstop,
-                        op.focus_m,
-                        op.round_stops,
-                    );
-                    let st_flare = op.screen_transform / div as f32;
-                    let cell_mm = 2.0 * baked.pupil_mm * stop_scale / (grid.max(2) - 1) as f32;
-                    let params = ctx
-                        .device
-                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("fx-lens-flare-trace-params"),
-                            contents: bytemuck::bytes_of(&TraceParams {
-                                surface_count: baked.surface_count,
-                                combo_count: batch,
-                                grid,
-                                combo_offset: offset,
-                                coating: op.coating,
-                                aspect: h as f32 / w.max(1) as f32,
-                                focal_mm: baked.focal_mm * (SENSOR_MM[0] / op.sensor_w_mm),
-                                screen_transform: st_flare,
-                                raster_w: fpw as f32,
-                                raster_h: fph as f32,
-                                light_count: light_chunk,
-                                sensor_shift_mm,
-                                pupil_mm: baked.pupil_mm * stop_scale,
-                                start_z_mm: baked.start_z_mm,
-                                sensor_z_mm: baked.sensor_z_mm,
-                                stop_scale,
-                                cell_area_px: cell_mm * cell_mm * st_flare * st_flare,
-                                ray_stride: batch_rays,
-                                pupil_side: baked.pupil_side,
-                                blades: op.blades.clamp(3, 16),
-                                rot_rad: op.aperture_rotation_deg.to_radians(),
-                                roundness: op.roundness.max(wide_open),
-                                softness: op.aperture_softness,
-                                light_offset: light_from,
-                            }),
-                            usage: wgpu::BufferUsages::UNIFORM,
-                        });
-                    let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("fx-lens-flare-trace-bind"),
-                        layout: &lf.trace_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: baked.surfaces.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: combos_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: scratch.rays.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 4,
-                                resource: scratch.splats.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 5,
-                                resource: params.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 6,
-                                resource: lights_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 7,
-                                resource: baked.reflectance.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 8,
-                                resource: bands_buf.as_entire_binding(),
-                            },
-                        ],
+                    let bind = trace_bind(TraceParams {
+                        combo_count: batch,
+                        grid,
+                        combo_offset: offset,
+                        light_count: light_chunk,
+                        ray_stride: batch_rays,
+                        light_offset: light_from,
+                        ..frame
                     });
-                    // The deposit's own view of the frame: the flare
-                    // buffer's size, and EXACTLY how many splats this batch
-                    // filled. It has to be exact — the dispatch's last
-                    // workgroup runs a tail of up to 63 idle threads, and a
-                    // looser bound would have them deposit whatever the
-                    // previous batch left in those slots.
-                    let splats_here = light_chunk * batch * batch_rays;
                     let deposit_dims =
                         ctx.device
                             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                                 label: Some("fx-lens-flare-deposit-dims"),
                                 contents: bytemuck::bytes_of(&DepositDims {
-                                    head: [fpw, fph, splats_here, level_count],
+                                    head: [fpw, fph, light_count, level_count],
+                                    batch: [batch, offset, light_from, batch_rays],
+                                    table: [bands, windows, light_chunk, 0],
                                 }),
                                 usage: wgpu::BufferUsages::UNIFORM,
                             });
@@ -624,7 +606,7 @@ impl FxEngine {
                         entries: &[
                             wgpu::BindGroupEntry {
                                 binding: 0,
-                                resource: scratch.splats.as_entire_binding(),
+                                resource: scratch.rays.as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
                                 binding: 1,
@@ -635,49 +617,34 @@ impl FxEngine {
                                 resource: deposit_dims.as_entire_binding(),
                             },
                             wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: wgpu::BindingResource::TextureView(&flare_view),
+                                binding: 5,
+                                resource: scratch.windows.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 6,
+                                resource: lights_buf.as_entire_binding(),
                             },
                         ],
                     });
-                    // Each stage in its own pass: the pass boundary is the
-                    // write-then-read barrier between them. The splat stage
-                    // reads its NEIGHBOURS' landings for the footprint,
-                    // and a neighbour traced by another workgroup
-                    // needs a pass boundary to be visible.
-                    let stages: [(&wgpu::ComputePipeline, u32, &str); 2] = [
-                        (
-                            if offset >= ghost_combos {
-                                lf.barrel_trace(&ctx.device)
-                            } else {
-                                &lf.trace
-                            },
-                            batch_rays,
-                            "fx-lens-flare-trace-pass",
-                        ),
-                        (&lf.build_splats, batch_rays, "fx-lens-flare-splats-pass"),
-                    ];
-                    for (pipeline, x_items, label) in stages {
+                    // Each stage in its own pass: a patch reads the landings
+                    // its neighbours traced, and the pass boundary is what
+                    // makes those visible.
+                    let tracer = if offset >= ghost_combos {
+                        lf.barrel_trace(&ctx.device)
+                    } else {
+                        &lf.trace
+                    };
+                    for (pipeline, bind, label) in [
+                        (tracer, &bind, "fx-lens-flare-trace-pass"),
+                        (&lf.deposit, &deposit_bind, "fx-lens-flare-deposit-pass"),
+                    ] {
                         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                             label: Some(label),
                             timestamp_writes: None,
                         });
                         cpass.set_pipeline(pipeline);
-                        cpass.set_bind_group(0, &bind, &[]);
-                        cpass.dispatch_workgroups(x_items.div_ceil(64), batch, light_chunk);
-                    }
-                    {
-                        // The deposit: one thread per splat, scattering
-                        // into the f32 accumulator. This is where the raster
-                        // pass used to be, and the reason it is not one any
-                        // more is that the blender could only sum in fp16.
-                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                            label: Some("fx-lens-flare-deposit-pass"),
-                            timestamp_writes: None,
-                        });
-                        cpass.set_pipeline(&lf.deposit);
-                        cpass.set_bind_group(0, &deposit_bind, &[]);
-                        cpass.dispatch_workgroups(splats_here.div_ceil(64), 1, 1);
+                        cpass.set_bind_group(0, bind, &[]);
+                        cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), batch, light_chunk);
                     }
                     // Hand over what is encoded before it grows into a
                     // submission the operating system would kill (see
@@ -695,29 +662,22 @@ impl FxEngine {
                     }
                 }
                 // One write into the fp16 texture, now that every batch has
-                // added its light in f32. `splat_count` is nothing to
-                // the resolve, which walks the raster rather than the splats.
+                // added its light.
                 let resolve_dims =
                     ctx.device
                         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                             label: Some("fx-lens-flare-resolve-dims"),
                             contents: bytemuck::bytes_of(&DepositDims {
-                                head: [fpw, fph, 0, level_count],
+                                head: [fpw, fph, light_count, level_count],
+                                batch: [0; 4],
+                                table: [0; 4],
                             }),
                             usage: wgpu::BufferUsages::UNIFORM,
                         });
                 let resolve_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-lens-flare-resolve-bind"),
-                    layout: &lf.deposit_layout,
+                    layout: &lf.resolve_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: scratch.splats.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: scratch.accum.as_entire_binding(),
-                        },
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: resolve_dims.as_entire_binding(),
@@ -725,6 +685,14 @@ impl FxEngine {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: wgpu::BindingResource::TextureView(&flare_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: scratch.accum.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: lights_buf.as_entire_binding(),
                         },
                     ],
                 });

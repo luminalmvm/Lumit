@@ -20,8 +20,10 @@ fn stage(s: &Stage, w: u32, h: u32) -> FilmStageOp {
             .iter()
             .map(|(how, weight)| {
                 let shape = match *how {
-                    Spread::Gauss(sigma) => glow_shape(2.0 * sigma, 0.0, w, h),
-                    Spread::Exp { radius_px, falloff } => glow_shape(radius_px, falloff, w, h),
+                    Spread::Gauss(sigma) => glow_shape(2.0 * sigma, 0.0, 0.0, [w, h], [0; 2]),
+                    Spread::Exp { radius_px, falloff } => {
+                        glow_shape(radius_px, falloff, 0.0, [w, h], [0; 2])
+                    }
                 };
                 (shape, *weight)
             })

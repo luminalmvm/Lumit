@@ -1056,6 +1056,9 @@ class _LumitAppViewState extends State<LumitAppView> {
             'layer.new.camera' ||
             'layer.new.adjustment' ||
             'layer.new.null' ||
+            'layer.new.particles' ||
+            'layer.new.smoke' ||
+            'layer.new.cloud' ||
             'layer.new.card':
         if (comp == null) {
           handled = false;

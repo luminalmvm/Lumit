@@ -26,7 +26,12 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (crate::draw::PicturePixels, u32, u32, (f32, f32));
 
-pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat);
+pub(super) type Lifted = (
+    (LayerRaster, Option<u128>),
+    (f32, f32),
+    PixelFormat,
+    [u32; 2],
+);
 
 pub(super) fn depth(deep: bool) -> PixelFormat {
     if deep {
@@ -74,6 +79,13 @@ fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
 
 pub(crate) fn coverage(masks: &[Mask], w: u32, h: u32, t: f64) -> (Arc<Vec<u8>>, u32, u32) {
     (solid(LinearColour([1.0; 4]), w, h, masks, t), w, h)
+}
+
+pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
+    let factor = crate::plan::draft_scale().unwrap_or(1.0);
+    let scaled = |n: u32| (n as f32 * factor).ceil().max(1.0) as u32;
+    let (tw, th) = (scaled(w), scaled(h));
+    (solid(LinearColour([0.0; 4]), tw, th, &[], 0.0).into(), tw, th, (w as f32, h as f32))
 }
 
 pub(super) fn solid(
@@ -247,7 +259,7 @@ pub(super) fn shape(
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
         None => make().bytes().into(),
     };
-    Some((((rgba, w, h, natural), name), (origin.0 + shift.0, origin.1 + shift.1), depth(deep)))
+    Some((((rgba, w, h, natural), name), (origin.0 + shift.0, origin.1 + shift.1), depth(deep), region.map_or([0, 0], |r| r.corner)))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -371,7 +383,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), _, _) = super::super::text_raster::text(
+        let (((rgba, w, h, _), name), _, _, _) = super::super::text_raster::text(
             &doc,
             &comp,
             &layer,

@@ -52,6 +52,7 @@ composites over it.
 | **Sequence layer** | Clips cut back to back on one row, each with its own source, trim and Retime. The layer's own effects apply to the whole output |
 | **Precomp layer** | Another comp as a source. The verb is **precompose**. Has Retime |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, a transform-only rig |
+| **Particles**, **Smoke and fire**, **Cloud** layers | One of these effects in the comp's 3D space, with no picture behind it. In the file each is a Null layer carrying the effect. `SceneLayer` in code |
 | **Strands** | Lines Particulate draws along a mask, a Shape outline or a motion path |
 | **Vertical type** | A Text layer set in columns, top to bottom, the columns right to left. Chinese, Japanese and Korean letters stand upright, others lie on their side. `TextOrientation::Vertical` in code |
 | **Caption layer** | A Text layer that shows **captions**: a few timed words at a time, styled like any text. One made from a layer follows that layer's clips, trims and Retime, so its words stay on the speech through any edit. In code one caption is a `Cue` |

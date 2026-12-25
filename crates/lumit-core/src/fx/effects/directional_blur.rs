@@ -95,6 +95,10 @@ impl EffectDef for DirectionalBlurDef {
         cpu::blur_directional(rgba, w, h, length_px, angle_deg, edge, mix);
     }
 
+    fn spills(&self) -> bool {
+        true
+    }
+
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let (length_px, angle_deg, edge, mix) = DirectionalBlur::read(p).packed();
         if edge != 0 || mix <= 0.0 {

@@ -67,7 +67,7 @@ pub struct PhysicalColour {
         label = "Brightness",
         min = -6.0,
         max = 6.0,
-        default = 0.0,
+        default = -4.0,
         hard_min = -12.0,
         hard_max = 12.0,
         unit = Raw
@@ -84,6 +84,39 @@ pub struct PhysicalColour {
         unit = Percent
     )]
     pub hot_centre: f32,
+
+    #[slider(
+        label = "White-hot cores",
+        min = 0.0,
+        max = 100.0,
+        default = 30.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub white_hot: f32,
+
+    #[slider(
+        label = "Glow",
+        min = 0.0,
+        max = 100.0,
+        default = 30.0,
+        hard_min = 0.0,
+        hard_max = 1000.0,
+        unit = Percent
+    )]
+    pub glow: f32,
+
+    #[slider(
+        label = "Glow size",
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub glow_size: f32,
 
     #[toggle(label = "Automatic fade", default = true)]
     pub own_fade: bool,

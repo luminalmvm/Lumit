@@ -11,7 +11,7 @@
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 2159.472}}}},
         {"id": "box_height", "value": {"Float": {"animation": {"Static": 7.5}}}},
         {"id": "box_depth", "value": {"Float": {"animation": {"Static": 75.0}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 1170.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 3510.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 180.0}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 40.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 323.9208}}}},
@@ -42,7 +42,7 @@
         {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 1.19}}}},
         {"id": "grain_size_power", "value": {"Float": {"animation": {"Static": 2.2}}}},
         {"id": "grain_density", "value": {"Float": {"animation": {"Static": 120.0}}}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.1808517}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": -0.419148}}}},
         {"id": "temperature", "value": {"Float": {"animation": {"Static": 28.2727}}}},
         {"id": "burning_offset", "value": {"Float": {"animation": {"Static": 50.0}}}},
         {"id": "tumble_flash", "value": {"Float": {"animation": {"Static": 0.75}}}},
@@ -92,7 +92,10 @@
         {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.75}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.6}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.45}}, {"animation": {"Static": 0.1}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}}
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 12.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 45.0}}}}
       ]}
   ]
 }

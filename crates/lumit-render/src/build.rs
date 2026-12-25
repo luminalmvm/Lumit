@@ -480,6 +480,7 @@ pub fn points_input_at(
         &context,
         &audio,
         lumit_core::fx::drivers::NO_CLONE,
+        &Default::default(),
     );
     // A wire that names an effect in this stack and brought nothing is a
     // stream made on the card. Anything else that brought nothing is empty.
@@ -772,6 +773,14 @@ fn comp_walk(
     // How far up and left of its layer's corner each grown text raster starts.
     let raster_origins: std::cell::RefCell<HashMap<(Uuid, u64), (f32, f32)>> = Default::default();
     let origin_of = |id: Uuid, lt: f64| raster_origins.borrow().get(&(id, lt.to_bits())).copied();
+    let raster_corners: std::cell::RefCell<HashMap<(Uuid, u64), [u32; 2]>> = Default::default();
+    let corner_of = |id: Uuid, lt: f64| {
+        let corners = raster_corners.borrow();
+        corners
+            .get(&(id, lt.to_bits()))
+            .copied()
+            .unwrap_or_default()
+    };
     let named = |layer: &lumit_core::model::Layer,
                  lt: f64,
                  (raster, name): (kept_raster::LayerRaster, Option<u128>)| {
@@ -813,9 +822,9 @@ fn comp_walk(
             && !outlines_only();
         let drawn_as = std::cell::Cell::new(lumit_media::decode::PixelFormat::Srgb8);
         let raw = match &layer.kind {
-            // Neither kind has pixels of its own. An Adjustment layer is a
-            // pass-through until its effect stack exists; a Null never draws at
-            // all — it exists so other layers can be parented to it.
+            LayerKind::Null if lumit_core::scene_layer::draws_particles(layer) => {
+                in_span(layer).then(|| kept_raster::clear(comp.width, comp.height))
+            }
             LayerKind::Adjustment | LayerKind::Null => return None,
             // Footage and Sequence footage clips both arrive decoded, keyed by
             // the layer id (collect_comp_jobs pushes one job per layer/frame).
@@ -902,12 +911,15 @@ fn comp_walk(
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
-                let (made, at, format) =
+                let (made, at, format, corner) =
                     text_raster::text(doc, comp, layer, document, times, &context, &seen);
                 drawn_as.set(format);
                 raster_origins
                     .borrow_mut()
                     .insert((layer.id, lt.to_bits()), at);
+                raster_corners
+                    .borrow_mut()
+                    .insert((layer.id, lt.to_bits()), corner);
                 named(layer, lt, made)
             }),
             // Vector art: rasterised at the size the frame is being drawn at,
@@ -919,8 +931,11 @@ fn comp_walk(
                     kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
                 })
                 .flatten()
-                .map(|(made, at, format)| {
+                .map(|(made, at, format, corner)| {
                     drawn_as.set(format);
+                    raster_corners
+                        .borrow_mut()
+                        .insert((layer.id, lt.to_bits()), corner);
                     if at != (0.0, 0.0) {
                         raster_origins
                             .borrow_mut()
@@ -980,17 +995,9 @@ fn comp_walk(
 
     // The layer inputs of a stack's enabled built-in `dof` and `light_wrap`
     // effects (docs/08 §3.22, §3.28, docs/impl/layer-input.md), 1:1 and in order
-    // with the stack's layer-input-consuming ops — the same
-    // `enabled && Builtin && match_name` filter resolve_stack applies, and each
-    // of those effects always resolves to exactly one op. Each slot carries the
-    // referenced layer's SOURCE pixels (via the same
-    // `pixels_for` a matte uses, so effects are not applied and a depth
-    // reference can never recurse); an unset or dangling reference is None (a
-    // passthrough). The depth layer does NOT need to be visible — a depth map
-    // is usually hidden so it doesn't render — only in-span; the decode
-    // planner (app_state::collect_comp_jobs) decodes layer-input references
-    // exactly like matte sources, and export applies the same in-span-only
-    // gate.
+    // with the stack's layer-input-consuming ops. Each slot carries the
+    // referenced layer's SOURCE pixels, so a depth reference can never recurse;
+    // an unset or dangling reference is None (a passthrough).
     // A reference to a PRECOMP — as a layer input or as a track matte: its
     // picture exists only as a render, so package the nested comp's draw list
     // for realise to run recursively — the DrawSource::Nested shape, on the
@@ -1332,6 +1339,7 @@ fn comp_walk(
                 })
                 .collect()
         };
+        let kept = lumit_core::fx::drivers::memo::StreamMemo::default();
         carried
             .iter()
             .enumerate()
@@ -1361,6 +1369,7 @@ fn comp_walk(
                             &context,
                             &audio,
                             clone_number,
+                            &kept,
                         ),
                         // A group carries no graph, so no wire can bring a stream
                         // in: the consumer's documented empty input.
@@ -2097,6 +2106,7 @@ fn comp_walk(
                             &context,
                             &audio,
                             clone_number,
+                            &Default::default(),
                         )
                     })
                     .unwrap_or_default();
@@ -2659,7 +2669,7 @@ fn comp_walk(
             // px@comp radii stay honest under reduced-res preview), with the
             // same §1.4 markers and resolve export uses. Empty for None / Masks.
             let own: &[_] = if src.switches.fx { &src.effects } else { &[] };
-            let (fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
+            let (mut fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = m_w as f32 / m_nat.0.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -2683,6 +2693,7 @@ fn comp_walk(
             } else {
                 Default::default()
             };
+            fx.set_corner(corner_of(src.id, mlt));
             // The matte source's own baked pictures, on the same two
             // predicates and the same (instance, source frame) lookup the
             // layer-input path uses. Empty when its stack is not being folded
@@ -3171,6 +3182,16 @@ fn comp_walk(
                         || (plain_stack(layer, lt)
                             && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
                 });
+                // A template's copy is named by its document alone.
+                let inputs = layer
+                    .graph_inputs
+                    .as_ref()
+                    .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
+                let named_at = |t: f64| {
+                    let named = named.filter(|_| !nested::driven_inputs(layer));
+                    named.and_then(|k| k.draw_key(doc, nested, t, inputs, (group?, frame_st + t - st, gain)))
+                };
+                let key = named_at(st);
                 let nested_draws = comp_walk(
                     doc,
                     nested,
@@ -3298,9 +3319,11 @@ fn comp_walk(
                         None,
                     );
                     strip_temporal_inputs(&mut draws);
+                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, 0);
                     Box::new(crate::draw::NestedFlow {
                         draws,
                         camera: Some(crate::track::camera_pose(doc, nested, b)),
+                        key: named_at(b).filter(|_| whole),
                         phase,
                         params: params.clone(),
                     })
@@ -3324,15 +3347,7 @@ fn comp_walk(
                         // layer moved by whole frames keeps its names, and a
                         // placed graph's own Input values are folded in so
                         // two hosts of one graph name two pictures (§5.3).
-                        key: named
-                            .filter(|_| !nested::driven_inputs(layer))
-                            .and_then(|k| {
-                                // A template's copy is named by its document alone.
-                                let inputs = layer.graph_inputs.as_ref().filter(|i| {
-                                    lumit_core::fx::effects::template::comp_of(i).is_none()
-                                });
-                                k.draw_key(doc, nested, st, inputs, (group?, frame_st, gain))
-                            }),
+                        key,
                         // Paint on a Precomp: stamped into the nested
                         // picture by the realiser, because a comp has no
                         // pixels until it is rendered. Collapse is already
@@ -3777,6 +3792,7 @@ fn comp_walk(
         if let Some(r) = &effect_room {
             fx.set_room(r.texels);
         }
+        fx.set_corner(corner_of(layer.id, lt));
         let room = match (&layer.kind, &source) {
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
@@ -3893,7 +3909,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below: None,
             flow_below,
-            in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
+            in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame, || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through)),
         };
         if let Some(p) = picture.placement.filter(|_|picture.inner.is_none()) {
             p.apply(&mut draw);

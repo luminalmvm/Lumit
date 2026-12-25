@@ -42,8 +42,16 @@ pub(crate) fn carriage(
     inset: [f32; 2],
 ) -> Trails {
     use lumit_core::fx::points::stepped::{definition, target};
+    let src = crate::sim::Source {
+        doc,
+        comp,
+        layer,
+        inst: e,
+        clone: lumit_core::fx::drivers::NO_CLONE,
+        dt: 0.0,
+    };
     Trails {
-        key: definition(doc, comp, layer, e, target(comp, e)),
+        key: crate::sim::reads::key(&src, || definition(doc, comp, layer, e, target(comp, e))),
         doc: Arc::clone(doc),
         comp: comp.id,
         layer: layer.id,

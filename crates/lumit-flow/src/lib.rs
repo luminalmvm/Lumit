@@ -20,10 +20,12 @@
 //! synthesis step falls back to a plain crossfade wherever both frames lost
 //! sight of a pixel (the documented graceful degradation).
 
+pub mod between;
+mod card;
 pub mod chain;
 pub mod gpu;
+pub mod onto;
 mod rows;
-pub mod synth;
 
 pub(crate) const PATCH: usize = 8;
 pub(crate) const STRIDE: usize = 4;
@@ -99,6 +101,13 @@ pub(crate) const VR_RESIDUAL_FLOOR: f32 = 0.12;
 /// forward–backward test in §2 is the sharper instrument for whether it is
 /// right.
 pub(crate) const VR_RESIDUAL_REL: f32 = 3.0;
+pub(crate) const PICK_NEAR: f32 = 0.25;
+pub(crate) const PICK_SIGMA2: f32 = 0.0025;
+pub(crate) const PICK_CAP: f32 = 0.03;
+pub(crate) const PICK_GAIN: f32 = 0.9;
+pub(crate) const PICK_FLOOR: f32 = 0.0005;
+pub(crate) const PICK_ALONE: f32 = 0.015;
+pub(crate) const PICK_REACH: [i32; 2] = [2, 8];
 
 /// A single-channel image in 0..1 (encoded luma), row-major.
 #[derive(Clone)]
@@ -909,14 +918,10 @@ fn weights_to_size(g: &[f32], sw: usize, sh: usize, w: usize, h: usize) -> Vec<f
 /// speed, not the frame.
 pub struct FlowEngine {
     gpu: Option<gpu::GpuFlow>,
-    /// GPU synthesis. Independent of `gpu`: the field could come from
-    /// the CPU oracle and still be painted on the card, and losing one does not
-    /// have to cost the other.
-    synth: Option<synth::GpuSynth>,
+    between: between::Between,
 }
 
 mod engine;
-mod resident_field;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -929,3 +934,7 @@ mod tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod float_synth_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod card_tests;

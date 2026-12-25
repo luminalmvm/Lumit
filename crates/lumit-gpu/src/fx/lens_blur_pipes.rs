@@ -1,16 +1,18 @@
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::Mutex;
 
-use super::lens_blur::{LensBlurFx, Slot, bind_layout};
+use super::lens_blur::{bind_layout, LensBlurFx, Slot};
 use super::lens_blur_rays::SCENE_LAYERS_MAX;
+use crate::compiling::Compiling;
 
 impl LensBlurFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(working, include_str!("../fx_lens_blur.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                include_str!("../fx_lens_blur.wgsl"),
+            ).into()),
         });
         let layout = |label: &str, slots: &[(u32, Slot)], vis: wgpu::ShaderStages| {
             bind_layout(device, label, slots, vis)
@@ -22,13 +24,16 @@ impl LensBlurFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
+            let (device, module) = (device.clone(), module.clone());
+            let pipe = Compiling::start(move || {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pl),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
             });
             (bgl, pipe)
         };
@@ -39,7 +44,7 @@ impl LensBlurFx {
             &[
                 (0, Slot::Tex),
                 (1, Slot::Tex),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
                 (11, Slot::Spans),
             ],
@@ -70,11 +75,12 @@ impl LensBlurFx {
                 (1, Slot::Tex),
                 (4, Slot::Tex),
                 (6, Slot::Tex),
-                (7, Slot::Tex),
+                (7, Slot::Filtered),
                 (8, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
                 (12, Slot::Uniform),
                 (44, Slot::Tex),
+                (45, Slot::Smooth),
             ],
         );
         let gather_half = {
@@ -83,16 +89,19 @@ impl LensBlurFx {
                 bind_group_layouts: &[&gather.0],
                 push_constant_ranges: &[],
             });
-            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("fx-lens-blur-gather-half"),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some("lb_gather"),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &std::collections::HashMap::from([("HALVED".to_owned(), 1.0)]),
-                    ..Default::default()
-                },
-                cache: None,
+            let (device, module) = (device.clone(), module.clone());
+            Compiling::start(move || {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("fx-lens-blur-gather-half"),
+                    layout: Some(&pl),
+                    module: &module,
+                    entry_point: Some("lb_gather"),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &std::collections::HashMap::from([("HALVED".to_owned(), 1.0)]),
+                        ..Default::default()
+                    },
+                    cache: None,
+                })
             })
         };
         let smooth = compute(
@@ -123,7 +132,7 @@ impl LensBlurFx {
                 (0, Slot::Tex),
                 (4, Slot::Tex),
                 (8, Slot::Store(F::Rgba16Float)),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
             ],
         );
@@ -147,7 +156,7 @@ impl LensBlurFx {
                 (9, Slot::Tex),
                 (4, Slot::Tex),
                 (8, Slot::Store(F::Rgba16Float)),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
             ],
         );
         let sprite_mask = compute(
@@ -254,11 +263,12 @@ impl LensBlurFx {
             &[
                 (0, Slot::Tex),
                 (4, Slot::Tex),
-                (7, Slot::Tex),
+                (7, Slot::Filtered),
                 (3, Slot::Uniform),
                 (12, Slot::Uniform),
                 (42, Slot::Tex),
                 (44, Slot::Tex),
+                (45, Slot::Smooth),
             ],
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
@@ -272,7 +282,7 @@ impl LensBlurFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let sprite_pipe = |halved: f64| {
+        let sprite = {
             device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-lens-blur-sprite"),
                 layout: Some(&sprite_pl),
@@ -280,13 +290,7 @@ impl LensBlurFx {
                     module: &module,
                     entry_point: Some("lb_sprite_vs"),
                     buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &std::collections::HashMap::from([(
-                            "HALVED".to_owned(),
-                            halved,
-                        )]),
-                        ..Default::default()
-                    },
+                    compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
@@ -310,31 +314,37 @@ impl LensBlurFx {
                 cache: None,
             })
         };
-        let sprite = sprite_pipe(0.0);
-        let sprite_half = sprite_pipe(1.0);
         let depth = super::lens_blur_depth::DepthFx::new(device);
+        let done = |(bgl, pipe): (wgpu::BindGroupLayout, Compiling<wgpu::ComputePipeline>)| {
+            (bgl, pipe.wait())
+        };
         Self {
-            prep,
-            tiles,
-            dilate,
-            gather,
-            gather_half,
-            smooth,
+            prep: done(prep),
+            tiles: done(tiles),
+            dilate: done(dilate),
+            gather: done(gather),
+            gather_half: gather_half.wait(),
+            smooth: done(smooth),
             sprite: (sprite_bgl, sprite),
-            sprite_half,
-            sprite_mask,
-            finish,
-            half_down,
-            half_up,
-            half_mip,
-            ray_min1,
-            ray_min2,
-            ray_setup,
-            ray_invert,
-            ray_back,
-            ray_trace,
-            ray_scene,
-            ray_resolve,
+            smoothly: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fx-lens-blur-kernel"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            sprite_mask: done(sprite_mask),
+            finish: done(finish),
+            half_down: done(half_down),
+            half_up: done(half_up),
+            half_mip: done(half_mip),
+            ray_min1: done(ray_min1),
+            ray_min2: done(ray_min2),
+            ray_setup: done(ray_setup),
+            ray_invert: done(ray_invert),
+            ray_back: done(ray_back),
+            ray_trace: done(ray_trace),
+            ray_scene: done(ray_scene),
+            ray_resolve: done(ray_resolve),
             depth,
             cache: Mutex::new(Vec::new()),
             ray_cache: Mutex::new(Vec::new()),

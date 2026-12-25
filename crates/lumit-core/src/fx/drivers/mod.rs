@@ -63,6 +63,7 @@ pub mod expression;
 pub mod layer_points;
 pub mod math;
 pub mod measure;
+pub mod memo;
 pub mod per_copy;
 pub mod points_sample;
 pub mod remap;
@@ -502,26 +503,9 @@ pub fn effect_stream_in(
     stack: Option<&[EffectInstance]>,
     clone: (u32, u32),
 ) -> Option<PointsStream> {
-    // The `Eval` is dropped before the stream is unwrapped, so its own memo is
-    // not a second owner and the common case moves rather than copies eight
-    // vectors of up to the cap.
-    let stream = {
-        let ev = Eval {
-            graph,
-            context,
-            audio,
-            projection,
-            budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(Vec::new()),
-            arenas: RefCell::new(ArenaPool::default()),
-            cross: true,
-            stack,
-            clone,
-            point: None,
-            cloud: None,
-        };
-        ev.stream(effect, t, 0)
-    }?;
+    let kept = memo::StreamMemo::default();
+    let stream = kept.effect(graph, effect, t, context, audio, projection, stack, clone)?;
+    drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
 
@@ -570,26 +554,9 @@ pub fn driver_stream_in(
     stack: Option<&[EffectInstance]>,
     clone: (u32, u32),
 ) -> Option<PointsStream> {
-    // The `Eval` is dropped before the stream is unwrapped, as `effect_stream`
-    // does and for the same reason: the common case moves rather than copies
-    // eight vectors of up to the cap.
-    let stream = {
-        let ev = Eval {
-            graph,
-            context,
-            audio,
-            projection,
-            budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(Vec::new()),
-            arenas: RefCell::new(ArenaPool::default()),
-            cross: true,
-            stack,
-            clone,
-            point: None,
-            cloud: None,
-        };
-        ev.tap_stream(node, t, 0)
-    }?;
+    let kept = memo::StreamMemo::default();
+    let stream = kept.driver(graph, node, t, context, audio, projection, stack, clone)?;
+    drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
 

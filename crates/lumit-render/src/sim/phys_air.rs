@@ -17,9 +17,10 @@ use super::{state_name, Source, KEEP_EVERY};
 
 const KEPT_BYTES: u64 = 1 << 30;
 const LIVE_BYTES: u64 = 1 << 30;
-const MAGIC: &[u8; 8] = b"LUMAIR01";
+const MAGIC: &[u8; 8] = b"LUMAIR02";
 const HEAD: usize = 8 + 8 + 3 * 8 + 4 + 3 * 4;
 const STATE_BYTES_PER_CELL: u64 = 20;
+const DEPOSIT_BYTES_PER_CELL: u64 = 32;
 const CELL_STEP_COST: u64 = 8;
 
 struct Kept {
@@ -38,6 +39,7 @@ struct Live {
     name: [u8; 32],
     frame: i64,
     work: Option<AirWork>,
+    back: web_time::Instant,
 }
 
 struct Store {
@@ -155,7 +157,7 @@ pub(crate) fn flow(ctx: &GpuContext, src: &Source<'_>, to: &FlowTarget<'_>) -> O
 fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let lt = frame.max(0) as f64 * src.dt;
     Some(
-        src.inputs(lt)?
+        super::reads::inputs(src, lt)?
             .rows
             .physical_settings_with(1.0, &super::forces::placed(src, lt)),
     )
@@ -224,11 +226,11 @@ fn step_on(
     let settings = air_settings(plan);
     let steps = air_steps(&size, origin, &settings, &frame, gusty);
     let from = at.max(0) as f64 * src.dt;
-    let (cards, masks) = super::colliders::cards(src, from, from + src.dt, span);
+    let hit = super::reads::cards(src, [from, from + src.dt, span]);
     let scene = AirScene {
         derived: plan.derived_bytes(),
-        cards: &cards,
-        masks: &masks,
+        cards: &hit.0,
+        masks: &hit.1,
     };
     pipes.steps(ctx, work, &steps, &scene, settings.solve);
     work.size.cell_count() * steps.len() as u64 * CELL_STEP_COST
@@ -263,10 +265,8 @@ fn moved(
     else {
         return true;
     };
-    let next = pipes.grown(ctx, work, size, by).or_else(|| {
-        super::clear_kept_on(ctx);
-        pipes.grown(ctx, work, size, by)
-    });
+    let make = || pipes.grown(ctx, work, size, by);
+    let next = super::room::made(ctx, size.bytes(), true, make);
     let Some(next) = next else {
         return false;
     };
@@ -277,8 +277,9 @@ fn moved(
 fn first_box(first: &Settings) -> Option<(GridSize, [f32; 3])> {
     let cells = u32::try_from(first.atmos_cells.max(16)).unwrap_or(16);
     let size = GridSize::new(first.atmos_box, cells, 1.0)?;
-    let origin = [0, 1, 2]
-        .map(|i| first.origin[i] + first.atmos_shift[i] - size.cells[i] as f32 * size.h * 0.5);
+    let at = first.emitter();
+    let origin =
+        [0, 1, 2].map(|i| at[i] + first.atmos_shift[i] - size.cells[i] as f32 * size.h * 0.5);
     Some((size, origin))
 }
 
@@ -296,11 +297,7 @@ fn grid_at(
     size: GridSize,
     origin: [f32; 3],
 ) -> Option<AirWork> {
-    let make = || pipes.work(ctx, size, origin);
-    ctx.made(make).or_else(|| {
-        let _ = with_store(ctx, |s| s.kept.clear());
-        ctx.made(make)
-    })
+    super::room::made(ctx, size.bytes(), true, || pipes.work(ctx, size, origin))
 }
 
 fn placed(
@@ -403,8 +400,35 @@ pub(super) fn spill_one(ctx: &GpuContext) -> bool {
     }
 }
 
-pub(super) fn evict_cold_half(ctx: &GpuContext) {
-    let _ = with_store(ctx, |s| s.kept.evict_cold_half());
+pub(super) fn evict_cold_half(ctx: &GpuContext) -> bool {
+    with_store(ctx, |s| s.kept.evict_cold_half()).unwrap_or(false)
+}
+
+pub(super) fn clear_kept() {
+    if let Ok(mut stores) = STORES.lock() {
+        for s in stores.iter_mut() {
+            s.kept.clear();
+        }
+    }
+}
+
+pub(super) fn clear_kept_on(ctx: &GpuContext) {
+    let _ = with_store(ctx, |s| s.kept.clear());
+}
+
+pub(super) fn oldest(ctx: &GpuContext, newest: bool) -> Option<web_time::Instant> {
+    with_store(ctx, |s| {
+        let last = s.live.last()?;
+        (newest || s.live.len() > 1).then_some(last.back)
+    })
+    .flatten()
+}
+
+pub(super) fn drop_oldest(ctx: &GpuContext, newest: bool) -> bool {
+    with_store(ctx, |s| {
+        (newest || s.live.len() > 1) && s.live.pop().is_some()
+    })
+    .unwrap_or(false)
 }
 
 fn kept_at(ctx: &GpuContext, name: &[u8; 32], frame: i64) -> Option<Kept> {
@@ -471,14 +495,31 @@ pub(super) fn at(
         name: *name,
         frame: i64::MIN,
         work: None,
+        back: web_time::Instant::now(),
     });
     let found = seek(ctx, &pipes, src, &first, &mut live, frame, start).is_some();
-    if !found && frame == start {
-        live.work = None;
-        live.frame = frame;
+    if live.work.is_some() {
+        give_back(ctx, live);
     }
-    give_back(ctx, live);
-    found || frame == start
+    found
+}
+
+pub(super) fn refusal(ctx: &GpuContext, src: &Source<'_>) -> (u64, u64) {
+    let free = ctx.ledger().free(Tier::Vram);
+    let first = settings_at(src, 0).filter(|s| s.atmos_model != 0);
+    let Some((first, (size, _))) = first.and_then(|s| Some((s, first_box(&s)?))) else {
+        return (0, free);
+    };
+    let limits = ctx.device.limits();
+    let most = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
+    let widest = size.cell_count().saturating_mul(DEPOSIT_BYTES_PER_CELL);
+    if widest > most {
+        (widest, most)
+    } else if size.bytes() > free {
+        (size.bytes(), free)
+    } else {
+        (grown(&size, &first).bytes(), free)
+    }
 }
 
 pub(super) fn reach(ctx: &GpuContext, name: &[u8; 32], frame: i64) -> Option<[[f32; 3]; 2]> {
@@ -560,7 +601,7 @@ pub(super) fn step(
         {
             cost = step_on(&pipes, ctx, src, from, work, plan);
             if !moved(&pipes, ctx, work, plan, particles) {
-                live.work = None;
+                return cost;
             }
         }
         let easy = matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy);
@@ -595,15 +636,27 @@ fn take(ctx: &GpuContext, name: &[u8; 32]) -> Option<Live> {
     .flatten()
 }
 
-fn give_back(ctx: &GpuContext, live: Live) {
+fn give_back(ctx: &GpuContext, mut live: Live) {
+    live.back = web_time::Instant::now();
+    let _ = with_store(ctx, |s| s.live.insert(0, live));
+    let_go(ctx);
+}
+
+pub(super) fn let_go(ctx: &GpuContext) {
+    let easy = matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy);
+    thin(ctx, easy);
+}
+
+pub(super) fn thin(ctx: &GpuContext, easy: bool) {
+    let most = LIVE_BYTES.min(ctx.ledger().budget(Tier::Vram) / 4);
+    let exporting = crate::model::stop_flag().is_some();
     let _ = with_store(ctx, |s| {
-        s.live.insert(0, live);
-        let most = LIVE_BYTES.min(ctx.ledger().budget(Tier::Vram) / 4);
         let mut bytes = 0;
         let mut first = true;
         s.live.retain(|l| {
             bytes += l.work.as_ref().map_or(0, AirWork::bytes);
-            let stays = first || bytes <= most;
+            let fresh = exporting || l.back.elapsed() < super::room::UNUSED;
+            let stays = first || (fresh && (easy || bytes <= most));
             first = false;
             stays
         });
@@ -636,7 +689,7 @@ pub(super) fn bake(ctx: &GpuContext, dir: &std::path::Path, name: &[u8; 32], fra
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -667,7 +720,7 @@ mod tests {
         assert_eq!(unpack(&file, other), None);
     }
 
-    fn document() -> (
+    pub(in crate::sim) fn document() -> (
         Arc<lumit_core::model::Document>,
         uuid::Uuid,
         uuid::Uuid,
@@ -791,6 +844,32 @@ mod tests {
         (Arc::new(doc), comp_id, layer_id, effect)
     }
 
+    #[test]
+    fn air_with_no_room_fails_the_frame_and_is_there_once_it_fits() {
+        use crate::headless::HeadlessRenderer;
+        use lumit_core::model::{Document, EffectValue};
+        let (doc, comp, _, _) = document();
+        let mut doc = Document::clone(&doc);
+        let effects = &mut doc.comp_mut(comp).unwrap().layers[0].effects;
+        effects.truncate(1);
+        let detail = |p: &&mut lumit_core::model::EffectParam| p.id == "atmosphere_detail";
+        effects[0].params.iter_mut().find(detail).unwrap().value = EffectValue::Choice(1);
+        let doc = Arc::new(doc);
+        let (Ok(mut tight), Ok(mut roomy)) = (HeadlessRenderer::new(), HeadlessRenderer::new())
+        else {
+            return;
+        };
+        let quality = crate::plan::Quality::default();
+        let draw = |r: &mut HeadlessRenderer| r.render_preview_linear(&doc, comp, 3, quality);
+        const ROOM: u64 = 120 << 20;
+        tight.set_memory_budgets(ROOM, 8 << 30);
+        assert!(draw(&mut tight).is_err(), "never drawn without its air");
+        assert!(tight.over_budget().is_some_and(|o| o.wanted > ROOM));
+        tight.set_memory_budgets(2 << 30, 8 << 30);
+        let (after, first) = (draw(&mut tight).unwrap(), draw(&mut roomy).unwrap());
+        assert!(after.0 == first.0, "the refusal left nothing behind");
+    }
+
     fn air_of(ctx: &GpuContext, name: &[u8; 32]) -> (i64, Vec<u8>) {
         let pipes = pipes(ctx).unwrap();
         let live = take(ctx, name).unwrap();
@@ -849,14 +928,16 @@ mod tests {
         forget();
         assert!(walk(20) == played, "walked to spill");
         let began = std::time::Instant::now();
-        while (super::super::phys::spill_one(&ctx) | spill_one(&ctx) | super::super::spill::busy())
+        while (super::super::phys_kept::spill_one(&ctx)
+            | spill_one(&ctx)
+            | super::super::spill::busy())
             && began.elapsed().as_secs() < 60
         {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         forget();
         let me = super::super::joint::of(&src).unwrap().me().0;
-        let on_disk = super::super::phys::kept_frames(&ctx, &me, (20, 0), true);
+        let on_disk = super::super::phys_kept::kept_frames(&ctx, &me, (20, 0), true);
         assert_eq!(on_disk, vec![16, 8], "kept on disk");
         assert!(Some(walk(11)) == at_eleven, "read back from disk");
         assert!(walk(20) == played, "played on from disk");

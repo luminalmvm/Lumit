@@ -1,5 +1,6 @@
 use super::*;
 
+
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
 /// reads (docs/08 §3.2), empty when the layer carries no such effect.
 ///

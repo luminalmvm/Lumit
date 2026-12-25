@@ -42,6 +42,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart'
     show freshTransform, onSelection, transformRows;
 import '../state/comp_time.dart';
+import '../state/scene_layers.dart' show hasNoSurface;
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart' show ShapeTokens;
@@ -441,7 +442,7 @@ List<TransformGroup> transformGroups({
     // has no picture to light, and a model's or a 3D shape's materials have
     // their own rows.
     if (threeD &&
-        kind != BridgeLayerKind.nullLayer &&
+        !hasNoSurface(kind) &&
         kind != BridgeLayerKind.model &&
         kind != BridgeLayerKind.mesh) ...[
       for (final (label, prop) in [

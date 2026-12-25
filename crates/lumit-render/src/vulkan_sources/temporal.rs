@@ -122,7 +122,7 @@ impl VideoSources {
                 .flow_fields
                 .extend(offsets.into_iter().filter_map(|(offset, want)| {
                     let &(_, frame) = job.temporal.iter().find(|(o, _)| *o == offset)?;
-                    (seen.insert(frame) && want == FlowWant::Still).then(|| (offset, still.clone()))
+                    (seen.insert(frame) && want == FlowWant::Still).then(|| (offset, crate::decode::FlowFieldData::Measured(still.clone())))
                 }));
         }
         Some(pixels)

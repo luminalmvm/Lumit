@@ -180,6 +180,18 @@ pub fn glow_bright(x: f32, threshold: f32, knee: f32) -> f32 {
     d
 }
 
+pub fn glow_gate(brightest: f32, threshold: f32, knee: f32) -> f32 {
+    let from = threshold * (1.0 - knee);
+    if brightest >= threshold {
+        return 1.0;
+    }
+    if brightest <= from {
+        return 0.0;
+    }
+    let t = (brightest - from) / (threshold - from);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The SplitMix64 finaliser — the integer mixer behind the shake noise
 /// lattice. Chosen for its published avalanche quality and its five-line
 /// portability: any future twin (a WGSL noise, an expression binding)

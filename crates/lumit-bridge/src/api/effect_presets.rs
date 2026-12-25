@@ -85,6 +85,7 @@ impl LayerReference {
                 .map_err(|_| BridgeError::InvalidTime)?;
         lumit_core::preset::shift_keys(&mut systems, delta);
         lumit_core::fx::particle_presets::start_at(&mut systems, delta.to_f64());
+        lumit_core::scene_layer::suit(&layer, &mut systems, false);
         let home = self.instance_home(&effect.effect)?;
         if lumit_core::fx::effects::particulate::systems::one_effect(&systems) {
             return self.with_instances(home, move |effects| {
@@ -380,6 +381,7 @@ impl LayerReference {
             .checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
             .map_err(|_| BridgeError::InvalidTime)?;
         lumit_core::fx::particle_presets::start_at(&mut fresh, since.to_f64());
+        lumit_core::scene_layer::suit(&layer, &mut fresh, true);
         lumit_core::fx::effects::particulate::systems::name_copies(&layer.effects, &mut fresh);
         if let Some(wired) = &mut wired {
             lumit_core::fx::effects::particulate::systems::name_copies(

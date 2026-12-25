@@ -2,6 +2,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
+use super::engine::{deferred, Pipeline};
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{work_texture, FxEngine};
 
@@ -83,8 +84,8 @@ struct Params {
 }
 
 pub(super) struct EnergyLineFx {
-    core: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    combine: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    core: (wgpu::BindGroupLayout, [Pipeline; 2]),
+    combine: (wgpu::BindGroupLayout, [Pipeline; 2]),
 }
 
 /// What the core is written into before the halo spreads it: two channels
@@ -94,34 +95,43 @@ const CORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 impl EnergyLineFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let source = format!(
-            "{}{}",
+            "{}{}{}",
             include_str!("../fx_noise_core.wgsl"),
+            include_str!("../fx_noise_tiles.wgsl"),
             include_str!("../fx_energy_line.wgsl")
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-energy-line"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source).into()),
         });
-        let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
+        let compute = |label: &'static str, entries: [&'static str; 2], slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
+            let pipes = entries.map(|entry| {
+                let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+                deferred(move || {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pl),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: false,
+                            ..Default::default()
+                        },
+                        cache: None,
+                    })
+                })
             });
-            (bgl, pipe)
+            (bgl, pipes)
         };
         let core = compute(
             "fx-energy-line-core",
-            "el_core",
+            ["el_core", "el_core_warped"],
             &[
                 (0, Slot::Uniform),
                 (1, Slot::Spans),
@@ -131,7 +141,7 @@ impl EnergyLineFx {
         );
         let combine = compute(
             "fx-energy-line-combine",
-            "el_combine",
+            ["el_combine", "el_combine_warped"],
             &[
                 (0, Slot::Uniform),
                 (4, Slot::Tex),
@@ -274,7 +284,7 @@ impl FxEngine {
                 entry(3, R::TextureView(&v_core)),
             ],
         );
-        pass(&fx.core.1, &core_bind);
+        pass(&fx.core.1[usize::from(op.core_warp > 0.0)], &core_bind);
         let halo = if op.glow_gain > 0.0 && !op.pieces.is_empty() {
             self.glow_exponential(ctx, &core, w, h, op.octaves)
         } else {
@@ -292,7 +302,8 @@ impl FxEngine {
                 entry(7, R::TextureView(&v_out)),
             ],
         );
-        pass(&fx.combine.1, &combine_bind);
+        let warped = op.glow_warp > 0.0 && op.glow_gain > 0.0;
+        pass(&fx.combine.1[usize::from(warped)], &combine_bind);
         ctx.recycle(halo);
         out
     }

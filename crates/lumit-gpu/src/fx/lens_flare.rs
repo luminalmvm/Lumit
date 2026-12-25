@@ -1,7 +1,8 @@
 //! The Lens flare GPU pipeline (docs/08 §3.27, docs/impl/lens-flare.md):
-//! per-frame ray-trace compute, splat-build compute, an additive hardware
-//! raster of one small quad per ray, the Matte-mode source detection, and
-//! the combine kernel. The engine-pure maths and the bake live in
+//! a coarse probe that finds where in the pupil each ghost's light gets
+//! through, the ray trace over just that part, the deposit that sums the
+//! rays into the flare image, the Matte-mode source detection, and the
+//! combine kernel. The engine-pure maths and the bake live in
 //! `lumit_core::fx::lens_flare`; this module consumes pre-baked data
 //! through [`FlareBakeData`] (the caller converts, keeping this crate
 //! lumit-core-free in production, exactly as the effect op structs do).
@@ -13,28 +14,33 @@
 //! one last pass lays that (plus a baked starburst sprite per source) over
 //! the picture. In Matte mode the sources themselves are found on the card
 //! first: the matte layer's brightest points, detected by two small kernels.
-//! The slow maths — the Fourier transforms — never runs here; it arrives as
-//! textures baked on the CPU and cached by parameter hash.
+//! The slow maths — finding a lens's ghosts and weighing them — never runs here;
+//! it arrives as tables baked on the CPU and cached by the lens's own hash. The
+//! iris in front of that lens is quick, so its starburst is made here in the
+//! frame that first needs it.
 
 pub mod combine;
 pub mod deposit;
 pub mod detect;
+pub mod iris;
 pub mod tables;
 pub mod trace;
 
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use deposit::{accum_buffer, scratch_buffer, Scratch};
+use iris::{iris_key, GpuBaked, IrisFx};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tables::{upload_bake, FlareBake, FlareBakeData, GpuBaked, LensFlareOp};
+use tables::{upload_glass, FlareBake, FlareBakeData, GpuGlass, LensFlareOp};
 
 pub struct LensFlareFx {
     depth_pass: OnceLock<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
+    probe: wgpu::ComputePipeline,
+    aim: wgpu::ComputePipeline,
     trace: wgpu::ComputePipeline,
     barrel: OnceLock<wgpu::ComputePipeline>,
-    build_splats: wgpu::ComputePipeline,
     detect_tiles: wgpu::ComputePipeline,
     detect_pick: wgpu::ComputePipeline,
     /// The splat deposit and its resolve: the accumulation moved off
@@ -46,11 +52,14 @@ pub struct LensFlareFx {
     trace_layout: wgpu::BindGroupLayout,
     detect_layout: wgpu::BindGroupLayout,
     deposit_layout: wgpu::BindGroupLayout,
+    resolve_layout: wgpu::BindGroupLayout,
     blur_layout: wgpu::BindGroupLayout,
     combine_layout: wgpu::BindGroupLayout,
-    /// Baked resources keyed by `bake_key`. The mutex is held only for
+    /// Baked lenses keyed by `glass_key`. The mutex is held only for
     /// get/insert — never across an upload or a submit.
-    cache: Mutex<BakeCache<Arc<GpuBaked>>>,
+    cache: Mutex<BakeCache<Arc<GpuGlass>>>,
+    irises: Mutex<BakeCache<Arc<GpuBaked>>>,
+    iris: IrisFx,
     /// An idle [`Scratch`] waiting to be used again, at most one deep: two
     /// flares rendering at once (two open projects) is possible but not the
     /// case worth holding memory for, so a second render makes its own and
@@ -207,11 +216,12 @@ impl LazyFlare {
 }
 
 impl LensFlareFx {
-    /// See [`Self::cache`]. Raised from eight: a bake is a surface
-    /// buffer and one 256² sprite, about a megabyte, so holding a couple of
-    /// dozen costs less than one preview frame's working set and covers
-    /// trying lenses — the way the picker is actually used.
+    /// See [`Self::cache`]. A lens is a surface buffer and its vignettes, about
+    /// a megabyte, so holding a couple of dozen costs less than one preview
+    /// frame's working set and covers trying lenses — the way the picker is
+    /// actually used.
     const CACHE_CAP: usize = 24;
+    const IRIS_CAP: usize = 12;
 
     fn with_device(
         device: &wgpu::Device,
@@ -257,16 +267,12 @@ impl LensFlareFx {
                 storage_entry(0, true, c),
                 storage_entry(1, true, c),
                 storage_entry(2, false, c),
-                // Binding 3 held the per-cell landed areas once; the
-                // numbering is left alone so nothing else has to move.
+                storage_entry(3, false, c),
                 storage_entry(4, false, c),
                 uniform_entry(5, c),
                 storage_entry(6, true, c),
                 storage_entry(7, true, c),
                 storage_entry(8, true, c),
-                // Binding 9 held the ring masks until a closed form
-                // replaced them; the numbering is left alone so nothing
-                // else has to move.
             ],
         });
         let detect_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -278,22 +284,33 @@ impl LensFlareFx {
                 uniform_entry(3, c),
             ],
         });
+        let out_entry = wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: c,
+            ty: wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            },
+            count: None,
+        };
         let deposit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-lens-flare-deposit-layout"),
             entries: &[
                 storage_entry(0, true, c),
                 storage_entry(1, false, c),
                 uniform_entry(2, c),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: c,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
+                storage_entry(5, true, c),
+                storage_entry(6, true, c),
+            ],
+        });
+        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-lens-flare-resolve-layout"),
+            entries: &[
+                uniform_entry(2, c),
+                out_entry,
+                storage_entry(4, true, c),
+                storage_entry(6, true, c),
             ],
         });
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -388,12 +405,8 @@ impl LensFlareFx {
             })
         };
         let trace = compute("trace", "fx-lens-flare-trace", &trace_mod, &trace_pl);
-        let build_splats = compute(
-            "build_splats",
-            "fx-lens-flare-splats",
-            &trace_mod,
-            &trace_pl,
-        );
+        let probe = compute("probe", "fx-lens-flare-probe", &trace_mod, &trace_pl);
+        let aim = compute("aim", "fx-lens-flare-aim", &trace_mod, &trace_pl);
 
         let detect_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-lens-flare-detect-pl"),
@@ -427,11 +440,16 @@ impl LensFlareFx {
             &deposit_mod,
             &deposit_pl,
         );
+        let resolve_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-lens-flare-resolve-pl"),
+            bind_group_layouts: &[&resolve_layout],
+            push_constant_ranges: &[],
+        });
         let resolve = compute(
             "resolve",
             "fx-lens-flare-resolve",
             &deposit_mod,
-            &deposit_pl,
+            &resolve_pl,
         );
         let combine_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-lens-flare-combine-pl"),
@@ -454,7 +472,8 @@ impl LensFlareFx {
         Self {
             trace: trace.wait(),
             barrel: OnceLock::new(),
-            build_splats: build_splats.wait(),
+            probe: probe.wait(),
+            aim: aim.wait(),
             detect_tiles: detect_tiles.wait(),
             detect_pick: detect_pick.wait(),
             deposit: deposit.wait(),
@@ -464,9 +483,12 @@ impl LensFlareFx {
             trace_layout,
             detect_layout,
             deposit_layout,
+            resolve_layout,
             blur_layout,
             combine_layout,
             cache: Mutex::new(BakeCache::new(Self::CACHE_CAP)),
+            irises: Mutex::new(BakeCache::new(Self::IRIS_CAP)),
+            iris: IrisFx::new(device),
             scratch: Mutex::new(None),
             baker: OnceLock::new(),
             depth_pass: OnceLock::new(),
@@ -480,15 +502,15 @@ impl LensFlareFx {
         }
     }
 
-    /// The GPU bake for `op.bake_key`, or `None` when there is nothing to draw
-    /// with yet.
+    /// The lens `op` names, seen through its iris, or `None` when there is no
+    /// lens to draw with yet.
     ///
-    /// Two behaviours, chosen by [`FxEngine::set_deferred_flare_bakes`]:
+    /// The iris is always the frame's own. The glass has two behaviours, chosen
+    /// by [`FxEngine::set_deferred_flare_bakes`]:
     ///
     /// - **Exact** (the default, and what an export runs): a miss bakes here
-    ///   and now, outside the lock, exactly as it always did. A racing
-    ///   double-build is harmless — the bake is a pure function — and the
-    ///   insert keeps whichever landed first.
+    ///   and now, outside the lock. A racing double-build is harmless — the
+    ///   bake is a pure function — and the insert keeps whichever landed first.
     /// - **Deferred** (the Viewer): a miss hands the bake to the bake
     ///   thread and answers with the lens the last frame drew, so choosing a
     ///   lens is a wait you can watch rather than half a second of stopped
@@ -506,37 +528,50 @@ impl LensFlareFx {
         // touch the device.
         self.collect(ctx);
 
-        if let Ok(cache) = self.cache.lock() {
-            if let Some(hit) = cache.get(op.bake_key) {
-                drop(cache);
-                self.remember_drawn(op.bake_key);
-                return Some(hit);
-            }
+        if self.deferred.load(Ordering::Relaxed) && self.glass_held(op.glass_key).is_none() {
+            self.queue(op.glass_key, bake);
+
+            // From here the frame draws something its parameters do not name,
+            // so it is not a frame anybody may bank. Counted once, whether a
+            // previous lens stands in or nothing does.
+            self.substitutions.fetch_add(1, Ordering::Relaxed);
+
+            // The lens the last frame drew. Not "any cached bake": stepping
+            // back and forth through the picker must show the lens you just
+            // left, not whichever entry the map happens to hold.
+            let previous = self.last_drawn.lock().ok().and_then(|held| *held)?;
+            let glass = self.glass_held(previous)?;
+            return Some(self.through_iris(ctx, previous, op, glass, bake));
         }
 
-        if !self.deferred.load(Ordering::Relaxed) {
-            let data = bake();
-            let built = Arc::new(upload_bake(ctx, &data));
-            let stored = match self.cache.lock() {
-                Ok(mut cache) => cache.insert(op.bake_key, built),
-                Err(_) => built,
-            };
-            self.remember_drawn(op.bake_key);
-            return Some(stored);
+        let baked = self.baked_exact(ctx, op, bake);
+        self.remember_drawn(op.glass_key);
+        Some(baked)
+    }
+
+    fn glass_held(&self, key: u64) -> Option<Arc<GpuGlass>> {
+        self.cache.lock().ok().and_then(|cache| cache.get(key))
+    }
+
+    fn through_iris(
+        &self,
+        ctx: &GpuContext,
+        glass_key: u64,
+        op: &LensFlareOp,
+        glass: Arc<GpuGlass>,
+        bake: &FlareBake,
+    ) -> Arc<GpuBaked> {
+        let key = iris_key(glass_key, op.bake_key);
+        let held = self.irises.lock().ok().and_then(|irises| irises.get(key));
+        if let Some(hit) = held {
+            return hit;
         }
-
-        self.queue(op.bake_key, bake);
-
-        // From here the frame draws something its parameters do not name, so
-        // it is not a frame anybody may bank. Counted once, whether a
-        // previous lens stands in or nothing does.
-        self.substitutions.fetch_add(1, Ordering::Relaxed);
-
-        // The lens the last frame drew. Not "any cached bake": stepping back
-        // and forth through the picker must show the lens you just left, not
-        // whichever entry the map happens to hold.
-        let previous = self.last_drawn.lock().ok().and_then(|held| *held)?;
-        self.cache.lock().ok().and_then(|cache| cache.get(previous))
+        let iris = (bake.iris)(glass.native_fstop);
+        let built = Arc::new(self.iris.look_through(ctx, glass, iris));
+        match self.irises.lock() {
+            Ok(mut irises) => irises.insert(key, built),
+            Err(_) => built,
+        }
     }
 
     fn remember_drawn(&self, key: u64) {
@@ -566,7 +601,7 @@ impl LensFlareFx {
                     .jobs
                     .send(BakeJob {
                         key,
-                        bake: Arc::clone(bake),
+                        bake: Arc::clone(&bake.glass),
                     })
                     .is_ok()
             });
@@ -589,6 +624,9 @@ impl LensFlareFx {
         }
         if let Ok(mut cache) = self.cache.lock() {
             *cache = BakeCache::new(Self::CACHE_CAP);
+        }
+        if let Ok(mut irises) = self.irises.lock() {
+            *irises = BakeCache::new(Self::IRIS_CAP);
         }
         if let Ok(mut landed) = self.landed.lock() {
             landed.clear();
@@ -651,7 +689,7 @@ impl LensFlareFx {
             Err(_) => Vec::new(),
         };
         for (key, data) in parked {
-            let built = Arc::new(upload_bake(ctx, &data));
+            let built = Arc::new(upload_glass(ctx, data));
             if let Ok(mut cache) = self.cache.lock() {
                 cache.insert(key, built);
             }
@@ -682,23 +720,16 @@ impl LensFlareFx {
     /// The bake for this key, made here and now if it is not held — whatever
     /// the deferral policy. What the trace-debug path and any caller that
     /// needs *this* lens rather than a picture uses.
-    fn baked_exact(
-        &self,
-        ctx: &GpuContext,
-        op: &LensFlareOp,
-        bake: &FlareBake,
-    ) -> Option<Arc<GpuBaked>> {
+    fn baked_exact(&self, ctx: &GpuContext, op: &LensFlareOp, bake: &FlareBake) -> Arc<GpuBaked> {
         self.collect(ctx);
-        if let Ok(cache) = self.cache.lock() {
-            if let Some(hit) = cache.get(op.bake_key) {
-                return Some(hit);
+        let glass = self.glass_held(op.glass_key).unwrap_or_else(|| {
+            let built = Arc::new(upload_glass(ctx, (bake.glass)()));
+            match self.cache.lock() {
+                Ok(mut cache) => cache.insert(op.glass_key, built),
+                Err(_) => built,
             }
-        }
-        let built = Arc::new(upload_bake(ctx, &bake()));
-        Some(match self.cache.lock() {
-            Ok(mut cache) => cache.insert(op.bake_key, built),
-            Err(_) => built,
-        })
+        });
+        self.through_iris(ctx, op.glass_key, op, glass, bake)
     }
 
     /// Take the pooled scratch if it is free and big enough, else build one.
@@ -708,7 +739,7 @@ impl LensFlareFx {
         &self,
         ctx: &GpuContext,
         ray_bytes: u64,
-        splat_bytes: u64,
+        window_bytes: u64,
         accum_bytes: u64,
     ) -> Scratch {
         let held = self.scratch.lock().ok().and_then(|mut s| s.take());
@@ -719,21 +750,21 @@ impl LensFlareFx {
             // peak for the session.
             Some(s)
                 if s.ray_bytes >= ray_bytes
-                    && s.splat_bytes >= splat_bytes
+                    && s.window_bytes >= window_bytes
                     && s.accum_bytes >= accum_bytes
                     && s.ray_bytes <= ray_bytes.saturating_mul(4)
-                    && s.splat_bytes <= splat_bytes.saturating_mul(4)
                     && s.accum_bytes <= accum_bytes.saturating_mul(4) =>
             {
                 s
             }
             _ => Scratch {
                 rays: scratch_buffer(ctx, "fx-lens-flare-rays", ray_bytes),
-                splats: scratch_buffer(ctx, "fx-lens-flare-splats", splat_bytes),
+                found: scratch_buffer(ctx, "fx-lens-flare-found", window_bytes),
+                windows: scratch_buffer(ctx, "fx-lens-flare-windows", window_bytes),
                 accum: accum_buffer(ctx, accum_bytes),
                 accum_bytes,
                 ray_bytes,
-                splat_bytes,
+                window_bytes,
             },
         }
     }

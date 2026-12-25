@@ -645,6 +645,8 @@ struct DeviceShared {
     framebuffers: Mutex<rustc_hash::FxHashMap<FramebufferKey, vk::Framebuffer>>,
     sampler_cache: Mutex<sampler::SamplerCache>,
     memory_allocations_counter: InternalCounter,
+    kept_memory: Mutex<kept::KeptMemory>,
+    pipeline_cache: RwLock<vk::PipelineCache>,
 }
 
 impl Drop for DeviceShared {

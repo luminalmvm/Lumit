@@ -5,6 +5,11 @@ use super::{at_depth, EffectPipeline, FxEngine};
 
 type DeferredModule = std::sync::Arc<super::OnFirstUse<wgpu::ShaderModule>>;
 
+pub(super) type Pipeline = super::OnFirstUse<wgpu::ComputePipeline>;
+pub(super) fn deferred<T>(compile: impl FnOnce() -> T + Send + Sync + 'static) -> super::OnFirstUse<T> {
+    std::sync::LazyLock::new(Box::new(compile))
+}
+
 impl FxEngine {
     pub fn new(ctx: &GpuContext) -> Self {
         let layout = shared_layout(ctx);
@@ -288,9 +293,6 @@ impl FxEngine {
             pipeline_on(&pipeline_layout, shader, name, entry)
         };
         let blur_mod = module(include_str!("../fx_blur.wgsl"), "fx-blur");
-        let dir_blur_mod = module(include_str!("../fx_dirblur.wgsl"), "fx-dir-blur");
-        let vector_blur_mod = module(include_str!("../fx_vecblur.wgsl"), "fx-vector-blur");
-        let radial_blur_mod = module(include_str!("../fx_radialblur.wgsl"), "fx-radial-blur");
         let sharpen_mod = module(include_str!("../fx_sharpen.wgsl"), "fx-sharpen");
         let sharpen_simple_mod = module(
             include_str!("../fx_sharpen_simple.wgsl"),
@@ -346,6 +348,7 @@ impl FxEngine {
         let fractal_noise_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_fractal_noise.wgsl")
             ),
             "fx-fractal-noise",
@@ -376,6 +379,7 @@ impl FxEngine {
         let turbdisplace_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_turbdisplace.wgsl")
             ),
             "fx-turbulent-displace",
@@ -424,16 +428,10 @@ impl FxEngine {
         let mood_lighting_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_mood_lighting.wgsl")
             ),
             "fx-mood-lighting",
-        );
-        let pixel_sort_mod = module(
-            concat!(
-                include_str!("../fx_noise_core.wgsl"),
-                include_str!("../fx_pixelsort.wgsl")
-            ),
-            "fx-pixel-sort",
         );
         let broadcast_safe_mod = module(
             include_str!("../fx_broadcastsafe.wgsl"),
@@ -441,10 +439,6 @@ impl FxEngine {
         );
         let chan_blur_mod = module(include_str!("../fx_chanblur.wgsl"), "fx-channel-blur");
         let drop_shadow_mod = module(include_str!("../fx_dropshadow.wgsl"), "fx-drop-shadow");
-        let clone_mod = module(
-            include_str!("../fx_clone_deformer.wgsl"),
-            "fx-clone-deformer",
-        );
         let set_matte_mod = module(include_str!("../fx_setmatte.wgsl"), "fx-set-matte");
         let set_channels_mod = module(include_str!("../fx_setchannels.wgsl"), "fx-set-channels");
         let linear_wipe_mod = module(include_str!("../fx_linearwipe.wgsl"), "fx-linear-wipe");
@@ -493,7 +487,6 @@ impl FxEngine {
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
-        let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let block_glitch_mod = module(include_str!("../fx_block_glitch.wgsl"), "fx-block-glitch");
         let shatter_burst_mod =
             module(include_str!("../fx_shatter_burst.wgsl"), "fx-shatter-burst");
@@ -532,16 +525,6 @@ impl FxEngine {
         // stores all of it while the rest wait, and FXC takes seconds over it.
         // The blur writes every slot before it reads one.
         let blur = pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false);
-        let dir_blur = pipeline(&dir_blur_mod, "fx-dir-blur", "dir_blur");
-        let dir_line = pipeline_zeroed(
-            &pipeline_layout,
-            &dir_blur_mod,
-            "fx-dir-line",
-            "dir_line",
-            false,
-        );
-        let vector_blur = pipeline(&vector_blur_mod, "fx-vector-blur", "vector_blur");
-        let radial_blur = pipeline(&radial_blur_mod, "fx-radial-blur", "radial_blur");
         let sharpen_unpremultiply = pipeline(&sharpen_mod, "fx-sharpen-un", "unpremultiply");
         let sharpen_combine = pipeline(&sharpen_mod, "fx-sharpen", "sharpen_combine");
         let sharpen_simple = pipeline(&sharpen_simple_mod, "fx-sharpen-simple", "sharpen_simple");
@@ -601,10 +584,10 @@ impl FxEngine {
         let vegas = pipeline(&vegas_mod, "fx-vegas", "vegas");
         let path_draw = pipeline(&path_draw_mod, "fx-path-draw", "path_draw");
         let add_grain = pipeline(&add_grain_mod, "fx-add-grain", "add_grain");
-        let turbulent_displace = pipeline(
+        let turbulent_displace = pipeline_zeroed(&pipeline_layout,
             &turbdisplace_mod,
             "fx-turbulent-displace",
-            "turbulent_displace",
+            "turbulent_displace", false,
         );
         let tile = pipeline(&tile_mod, "fx-tile", "tile");
         let offset = pipeline(&offset_mod, "fx-offset", "offset");
@@ -628,8 +611,7 @@ impl FxEngine {
         let find_edges = pipeline(&find_edges_mod, "fx-find-edges", "find_edges");
         let emboss = pipeline(&emboss_mod, "fx-emboss", "emboss");
         let texturize = pipeline(&texturize_mod, "fx-texturize", "texturize");
-        let mood_lighting = pipeline(&mood_lighting_mod, "fx-mood-lighting", "mood_lighting");
-        let pixel_sort = pipeline(&pixel_sort_mod, "fx-pixel-sort", "pixel_sort");
+        let mood_lighting = pipeline_zeroed(&pipeline_layout, &mood_lighting_mod, "fx-mood-lighting", "mood_lighting", false);
         let broadcast_safe = pipeline(&broadcast_safe_mod, "fx-broadcast-safe", "broadcast_safe");
         let channel_blur = pipeline(&chan_blur_mod, "fx-channel-blur", "channel_blur");
         let drop_shadow = pipeline(&drop_shadow_mod, "fx-drop-shadow", "drop_shadow");
@@ -657,9 +639,6 @@ impl FxEngine {
         let slices = pipeline(&slices_mod, "fx-slices", "slices");
         let glow_bright = pipeline(&glow_mod, "fx-glow-bright", "glow_bright");
         let glow_combine = pipeline(&glow_mod, "fx-glow", "glow_combine");
-        let glow_exp_down = pipeline(&glow_exp_mod, "fx-glow-exp-down", "glow_exp_down");
-        let glow_exp_conv = pipeline(&glow_exp_mod, "fx-glow-exp-conv", "glow_exp_conv");
-        let glow_exp_up = pipeline(&glow_exp_mod, "fx-glow-exp-up", "glow_exp_up");
         let block_glitch = pipeline(&block_glitch_mod, "fx-block-glitch", "block_glitch");
         let shatter_burst = pipeline(&shatter_burst_mod, "fx-shatter-burst", "shatter_burst");
         let scanlines = pipeline(&scanlines_mod, "fx-scanlines", "scanlines");
@@ -696,10 +675,7 @@ impl FxEngine {
             lens_flare,
             kept: Default::default(),
             blur,
-            dir_blur,
-            dir_line,
-            vector_blur,
-            radial_blur,
+            sampled: Default::default(),
             sharpen_unpremultiply,
             sharpen_combine,
             sharpen_simple,
@@ -723,7 +699,7 @@ impl FxEngine {
             vignette,
             exposure,
             lighting: std::sync::Arc::new(super::lighting::LightingFx::deferred(ctx)),
-            haze: super::volumetric::HazeFx::deferred(ctx),
+            haze: Default::default(),
             cloud: Default::default(),
             ground,
             temperature,
@@ -746,6 +722,7 @@ impl FxEngine {
             gradient,
             noise,
             fractal_noise,
+            fractal_tiles: pipeline_zeroed(&pipeline_layout, &fractal_noise_mod, "fx-fractal-tiles", "fractal_tiles", false),
             beam,
             lightning,
             radio_waves,
@@ -777,16 +754,16 @@ impl FxEngine {
             warp,
             roughen_edges,
             median,
+            median_net: Default::default(),
             mosaic,
+            mosaic_lay: pipeline(&mosaic_mod, "fx-mosaic-lay", "mosaic_lay"),
             find_edges,
             emboss,
             texturize,
             mood_lighting,
-            pixel_sort,
             broadcast_safe,
             channel_blur,
             drop_shadow,
-            clone_deformer: pipeline(&clone_mod, "fx-clone-deformer", "clone_deformer"),
             set_matte,
             set_channels,
             linear_wipe,
@@ -807,9 +784,6 @@ impl FxEngine {
             slices,
             glow_bright,
             glow_combine,
-            glow_exp_down,
-            glow_exp_conv,
-            glow_exp_up,
             block_glitch,
             scanlines,
             echo_accumulate,
@@ -836,7 +810,6 @@ impl FxEngine {
             lens_warp: Default::default(),
             holographic_foil: Default::default(),
             shatter_burst,
-            light_rays: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
             film: Default::default(),

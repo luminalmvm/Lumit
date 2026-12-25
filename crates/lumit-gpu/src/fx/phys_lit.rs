@@ -98,6 +98,7 @@ impl LitScene {
 
 pub struct HazeShadow {
     layout: wgpu::BindGroupLayout,
+    reading: wgpu::BindGroupLayout,
     bounds: wgpu::ComputePipeline,
     frame: wgpu::ComputePipeline,
     deposit: wgpu::ComputePipeline,
@@ -150,14 +151,25 @@ impl HazeShadow {
                 entry(32, false),
             ],
         });
-        let pipeline =
-            |name: &'static str| super::phys_pipes::compile(device, &module, &[&layout], name);
+        let reading = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-phys-dust-read"),
+            entries: &[
+                entry(13, true),
+                entry(29, false),
+                entry(31, false),
+                entry(32, false),
+                entry(33, true),
+            ],
+        });
+        let pipeline = |name: &'static str, layout: &wgpu::BindGroupLayout| {
+            super::phys_pipes::compile(device, &module, &[layout], name)
+        };
         let (bounds, frame, deposit, blur, march) = (
-            pipeline("phys_dust_bounds_pass"),
-            pipeline("phys_dust_frame"),
-            pipeline("phys_haze_gather"),
-            pipeline("phys_dust_blur_pass"),
-            pipeline("phys_haze_trace"),
+            pipeline("phys_dust_bounds_pass", &layout),
+            pipeline("phys_dust_frame", &layout),
+            pipeline("phys_haze_gather", &layout),
+            pipeline("phys_dust_blur_pass", &reading),
+            pipeline("phys_haze_trace", &layout),
         );
         let storage = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -174,6 +186,7 @@ impl HazeShadow {
             blur: blur.wait(),
             march: march.wait(),
             layout,
+            reading,
             sigma: storage("fx-phys-dust-sigma", u64::from(CELLS) * 4),
             blurred: storage("fx-phys-dust-blur", u64::from(CELLS) * 4),
             extent: storage("fx-phys-dust-bounds", 32),
@@ -192,36 +205,45 @@ impl HazeShadow {
             return;
         }
         let start: [u32; 8] = [u32::MAX, u32::MAX, u32::MAX, 0, 0, 0, 0, 0];
-        ctx.queue
-            .write_buffer(&self.extent, 0, bytemuck::cast_slice(&start));
-        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-phys-dust"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 13,
-                    resource: state.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 29,
-                    resource: lit.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 30,
-                    resource: self.sigma.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 31,
-                    resource: self.blurred.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 32,
-                    resource: self.extent.as_entire_binding(),
-                },
-            ],
-        });
+        let start = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-phys-dust-start"),
+                contents: bytemuck::cast_slice(&start),
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+        let group = |layout: &wgpu::BindGroupLayout, sigma: u32| {
+            ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-phys-dust"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 13,
+                        resource: state.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 29,
+                        resource: lit.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: sigma,
+                        resource: self.sigma.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 31,
+                        resource: self.blurred.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 32,
+                        resource: self.extent.as_entire_binding(),
+                    },
+                ],
+            })
+        };
+        let (group, reading) = (group(&self.layout, 30), group(&self.reading, 33));
         let mut enc = ctx.encoder("fx-phys-dust");
         enc.clear_buffer(&self.sigma, 0, None);
+        enc.copy_buffer_to_buffer(&start, 0, &self.extent, 0, 32);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("fx-phys-dust"),
             timestamp_writes: None,
@@ -236,8 +258,10 @@ impl HazeShadow {
         pass.dispatch_workgroups(1, 1, 1);
         pass.set_pipeline(&self.deposit);
         pass.dispatch_workgroups(x, y, 1);
+        pass.set_bind_group(0, &reading, &[]);
         pass.set_pipeline(&self.blur);
         pass.dispatch_workgroups(cx, cy, 1);
+        pass.set_bind_group(0, &group, &[]);
         pass.set_pipeline(&self.march);
         pass.dispatch_workgroups(mx, my, 1);
     }

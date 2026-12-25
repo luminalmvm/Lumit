@@ -9,11 +9,12 @@ use crate::gpufx::{AuxSlot, GpuEffect};
 
 pub(crate) struct LightRaysFx;
 
-pub(crate) fn op(l: LightRaysParams) -> LightRaysOp {
+pub(crate) fn op(l: LightRaysParams, picture: [u32; 4]) -> LightRaysOp {
     let weights = std::array::from_fn(|k| std::array::from_fn(|j| LightRaysParams::weight(k, j)));
     let scales = std::array::from_fn(|k| LightRaysParams::step(k, 1.0));
     debug_assert_eq!((PASSES, TAPS), (4, 8));
     LightRaysOp {
+        picture,
         source: l.source,
         lengths: l.lengths,
         threshold: l.threshold,
@@ -47,12 +48,32 @@ impl GpuEffect for LightRaysFx {
         w: u32,
         h: u32,
         p: Params<'_>,
+        aux: AuxSlot<'_>,
+    ) -> wgpu::Texture {
+        self.run_in_room(fx, ctx, tex, [0, 0], w, h, p, aux)
+    }
+
+    fn run_in_room(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &wgpu::Texture,
+        [across, down]: [u32; 2],
+        w: u32,
+        h: u32,
+        p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
         let l = LightRays::read(p).packed(w, h);
         if l.is_identity() {
             return tex.clone();
         }
-        fx.light_rays(ctx, tex, w, h, &op(l))
+        let picture = [
+            across,
+            down,
+            w.saturating_sub(across),
+            h.saturating_sub(down),
+        ];
+        fx.light_rays(ctx, tex, w, h, &op(l, picture))
     }
 }

@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use super::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use super::markers::MarkerContext;
+use super::optics::state::LensRole;
 use super::params::{ParamId, Params, Value};
 use super::schema::EffectSchema;
 use crate::expression::ExpressionContext;
@@ -489,7 +490,7 @@ pub trait EffectDef: Sync + Send + 'static {
         false
     }
 
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(&self, _: &EffectInstance) -> &'static [(&'static str, LensRole)] {
         &[]
     }
 
@@ -718,6 +719,10 @@ pub trait EffectDef: Sync + Send + 'static {
         self.spread_px(p)
     }
 
+    fn spills(&self) -> bool {
+        false
+    }
+
     /// Where this op's picture can reach, given where the picture it is
     /// handed reaches: `[left, top, right, bottom]` in the raster pixels its
     /// places are measured in. A node graph box gives its picture that much
@@ -733,15 +738,12 @@ pub trait EffectDef: Sync + Send + 'static {
     /// frame, the picture-side twin of [`driver_window`](EffectDef::driver_window).
     ///
     /// `frame` is the layer's local time **in frames of the comp**, not in
-    /// seconds: a plugin is asked in the unit OFX counts in, and the answer it
-    /// gives is relative to the number it was asked at.
+    /// seconds, the unit OFX counts in.
     ///
-    /// `None` means "whatever the schema declares", which is every built-in:
-    /// Echo's window is a fact about the effect, not about the copy of it on
-    /// this layer. An **OFX plugin's** is not — a retimer answers
-    /// `getFramesNeeded` per instance and per frame (docs/12 §2.1), and the
-    /// frames it names have to reach the frame key and the neighbour decode or
-    /// a cached frame would outlive the frames it was sampled from.
+    /// `None` means "whatever the schema declares", which is every built-in.
+    /// An **OFX** retimer answers `getFramesNeeded` per instance and per frame
+    /// (docs/12 §2.1), and the frames it names have to reach the frame key and
+    /// the neighbour decode.
     ///
     /// It must stay cheap and pure: [`super::temporal::stack_temporal_window`] calls it
     /// once per live effect per frame, from the key walk.

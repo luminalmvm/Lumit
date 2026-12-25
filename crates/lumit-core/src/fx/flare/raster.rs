@@ -450,7 +450,8 @@ pub fn draw_with(
                 l.iter().map(move |v| v * k)
             })
             .collect();
-        crate::fx::cpu::blur_gaussian(&mut over, w, h, frame.defocus, 0, 1.0);
+        let shape = (frame.defocus.ceil() as i64, (0.5 * frame.defocus).max(1e-3));
+        crate::fx::cpu::blur_shaped(&mut over, w, h, shape, 0, 1.0);
         for ((px, l), o) in rgba[..n]
             .chunks_exact_mut(4)
             .zip(light.chunks_exact(4))

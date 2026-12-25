@@ -53,10 +53,12 @@ pub(super) fn note(ctx: &GpuContext, src: &Source<'_>, walked: &Walked, frame: i
 
 pub fn read_ahead(ctx: &GpuContext) -> bool {
     super::phys::let_go(ctx);
+    super::phys_air::let_go(ctx);
+    let counting = super::alive::landing(ctx);
     if !matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {
-        return false;
+        return counting;
     }
-    let spilling = super::phys::spill_one(ctx) | super::phys_air::spill_one(ctx);
+    let spilling = super::phys_kept::spill_one(ctx) | super::phys_air::spill_one(ctx);
     let picked = with_store(ctx, |s| {
         let notes = &mut s.phys.ahead;
         let first = notes.first()?;
@@ -68,7 +70,7 @@ pub fn read_ahead(ctx: &GpuContext) -> bool {
     })
     .flatten();
     let Some((at, mut note)) = picked else {
-        return spilling;
+        return spilling | counting;
     };
     let target = ((note.to.div_euclid(KEEP_EVERY) + 1) * KEEP_EVERY).min(note.end);
     let reached = Source::find(&note.doc, note.comp, note.layer, note.effect, note.clone)

@@ -182,6 +182,28 @@ impl Particulate {
 }
 
 impl EffectDef for ParticulateDef {
+    fn follows_lens(
+        &self,
+        inst: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        use crate::model::EffectValue as V;
+        let camera = matches!(
+            inst.param("depth_of_field"),
+            None | Some(V::Choice(super::rows_lens::DOF_CAMERA))
+        );
+        if !camera || !inst.bool_of("in_scene").unwrap_or(false) {
+            return &[];
+        }
+        &[
+            ("disc_blades", R::Blades),
+            ("disc_rotation", R::IrisRotation),
+            ("disc_roundness", R::RoundnessNow),
+            ("disc_squeeze", R::BokehSqueeze),
+            ("disc_cat_eye", R::EdgeSquash),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<Particulate as EffectMetadata>::SCHEMA
     }

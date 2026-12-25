@@ -8,14 +8,15 @@
 //! compositor uses. The engine takes plain numbers (a blur radius in pixels,
 //! an edge mode), so it neither knows nor cares about the project model.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
 pub mod blur;
-mod clone_deformer;
 pub mod camera_sensor;
+pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;
 pub mod common;
@@ -57,6 +58,7 @@ pub mod lens_warp;
 pub mod light_leak;
 pub mod light_rays;
 pub mod lighting;
+mod median_net;
 pub mod minimax;
 pub mod particulate;
 pub mod particulate_params;
@@ -73,10 +75,14 @@ pub mod phys_mirror;
 pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
+pub mod phys_scratch;
 pub mod phys_sim;
+pub mod phys_spare;
 pub mod phys_trace;
+mod pixel_sort;
 pub mod points_draw;
 pub mod points_field;
+mod sampled;
 pub mod shatter_burst;
 pub mod slices;
 pub mod smoke;
@@ -84,6 +90,7 @@ pub mod split;
 pub mod sprite_atlas;
 pub mod sprite_flare;
 pub mod stabilise;
+mod streaks;
 pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
@@ -97,6 +104,9 @@ mod warm;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod camera_sensor_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod clone_deformer_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod denoise_tests;
@@ -137,10 +147,7 @@ pub struct FxEngine {
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     builtins: Vec<EffectPipeline>,
     blur: EffectPipeline,
-    dir_blur: EffectPipeline,
-    dir_line: EffectPipeline,
-    vector_blur: EffectPipeline,
-    radial_blur: EffectPipeline,
+    sampled: sampled::LazySampled,
     sharpen_unpremultiply: EffectPipeline,
     sharpen_combine: EffectPipeline,
     sharpen_simple: EffectPipeline,
@@ -173,7 +180,7 @@ pub struct FxEngine {
     /// it directly, between a layer's effect stack and its composite. Its own
     /// layout, for the shadow casters it reads.
     pub(crate) lighting: std::sync::Arc<OnFirstUse<lighting::LightingFx>>,
-    haze: OnFirstUse<volumetric::HazeFx>,
+    haze: volumetric::HazeSlot,
     cloud: cloud::CloudSlot,
     ground: EffectPipeline,
     temperature: EffectPipeline,
@@ -221,6 +228,7 @@ pub struct FxEngine {
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the
     /// displacement family will reuse.
     fractal_noise: EffectPipeline,
+    fractal_tiles: EffectPipeline,
     beam: EffectPipeline,
     /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the
     /// catalogue whose *geometry* arrives in the uniform, already built — the
@@ -294,9 +302,11 @@ pub struct FxEngine {
     /// value and the four channels come out of one sweep. The catalogue's only
     /// `heavy` single-pass kernel.
     median: EffectPipeline,
+    median_net: std::sync::OnceLock<median_net::MedianNet>,
     /// Mosaic (docs/08 §3.65): the frame in flat blocks, every boundary an
     /// integer division.
     mosaic: EffectPipeline,
+    mosaic_lay: EffectPipeline,
     /// Find edges (docs/08 §3.66): a Sobel gradient per channel, taken on the
     /// perceptual value so the lines land where a person would draw them.
     find_edges: EffectPipeline,
@@ -312,7 +322,6 @@ pub struct FxEngine {
     /// Pixel sort (docs/08 §3.99): every pixel walks its own span and counts
     /// its way to its place in it. No workgroup memory, for the reason the
     /// kernel's own header gives.
-    pixel_sort: EffectPipeline,
     /// Broadcast safe (docs/08 §3.69): the composite signal's amplitude measured
     /// and clamped, or the pixels that fail keyed out.
     broadcast_safe: EffectPipeline,
@@ -331,7 +340,6 @@ pub struct FxEngine {
     /// and the only one for which the matte *is* the output rather than a
     /// modifier of it.
     set_matte: EffectPipeline,
-    clone_deformer: EffectPipeline,
     set_channels: EffectPipeline,
     linear_wipe: EffectPipeline,
     crop: EffectPipeline,
@@ -364,9 +372,6 @@ pub struct FxEngine {
     slices: EffectPipeline,
     glow_bright: EffectPipeline,
     glow_combine: EffectPipeline,
-    glow_exp_down: EffectPipeline,
-    glow_exp_conv: EffectPipeline,
-    glow_exp_up: EffectPipeline,
     block_glitch: EffectPipeline,
     scanlines: EffectPipeline,
     echo_accumulate: EffectPipeline,
@@ -440,7 +445,6 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: EffectPipeline,
-    light_rays: light_rays::LazyLightRays,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,
@@ -452,7 +456,7 @@ pub struct FxEngine {
     particulate: OnFirstUse<particulate::pipelines::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
-    smoke: std::sync::OnceLock<smoke::SmokePipelines>,
+    smoke: std::sync::OnceLock<smoke::pipes::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
     depth_in_scene: std::sync::OnceLock<depth_in_scene::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump
@@ -500,9 +504,7 @@ impl FxEngine {
     }
 
     pub fn drop_project_textures(&mut self) {
-        if let Some(haze) = std::sync::LazyLock::get_mut(&mut self.haze) {
-            haze.drop_textures();
-        }
+        self.haze.drop_textures();
         self.cloud.drop_grids();
     }
 
@@ -946,4 +948,45 @@ fn new_texture_as(
         usage: crate::WORK_USAGE,
         view_formats: &[],
     })
+}
+
+impl GpuContext {
+    fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
+        self.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source).into()),
+            })
+    }
+
+    fn effect_layout(
+        &self,
+        label: &str,
+        groups: &[&wgpu::BindGroupLayout],
+    ) -> wgpu::PipelineLayout {
+        self.device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: groups,
+                push_constant_ranges: &[],
+            })
+    }
+
+    fn compute_pipeline(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    }
 }

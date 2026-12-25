@@ -555,6 +555,7 @@ pub struct LayerPicture {
     /// Metres rather than a picture.
     pub depth: bool,
     pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
+    pub name: Option<u128>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -564,11 +565,7 @@ pub struct LayerPicture {
 /// each with its own counter inside [`run_ops`] because each is enumerated by
 /// its own predicate. `None` in a slot is the effect's documented passthrough -
 /// outside the analysed span there is nothing, and holding a neighbour's answer
-/// would be a wrong answer wearing a right one's face.
-///
-/// One struct rather than a parameter apiece, and one entry point rather than a
-/// wrapper per tier: the note this replaces asked for exactly that the moment a
-/// second such list wanted the same treatment, and the planes tier is it.
+/// would be a wrong one.
 #[derive(Default, Clone, Copy)]
 pub struct Side<'a> {
     pub(crate) auxiliary: Option<&'a crate::realise::auxiliary_cache::Picture<'a>>,
@@ -578,11 +575,11 @@ pub struct Side<'a> {
     /// One slot per planes-tier op (docs/impl/addons.md §6.1), holding the
     /// plane its analysis filed for this layer's source frame.
     pub planes: &'a [Option<Tex>],
-    /// Makes a [`LayerInput::Late`] list: handed which of the stack's
-    /// layer-input slots it is and how many points the op's stream holds, it
-    /// answers the rendered list. `None` leaves such a slot absent.
+    /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
+    /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub trimmed: bool,
 }
 
 impl Side<'static> {
@@ -592,6 +589,7 @@ impl Side<'static> {
         planes: &[],
         late: None,
         neighbour: None,
+        trimmed: false,
     };
 }
 
@@ -797,15 +795,14 @@ pub fn run_ops(
     // moved this far in to stay on the picture where they were.
     let mut moved = moved_by;
     let (mut spread_w, mut spread_h) = (w, h);
-    // The name of each op's output, before anything runs: the input's
-    // name, the raster, the flare substitution count, then op after op — so
-    // the k-th name covers ops 0..=k. `None` from the first op that binds
-    // something the name cannot cover (another layer's picture, the neighbour
-    // frames, the flow field) onwards: an output that depends on a picture
-    // nobody named must not be filed under a name that omits it.
+    // The name of each op's output: the input's name, the raster, the flare
+    // substitution count, then op after op. `None` from the first op that binds
+    // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
     let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
-    let keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
+    let refused_before = ctx.frames_undrawable();
+    let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
+    let mut keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
         keys::op_keys(
             input_key,
             w,
@@ -822,6 +819,11 @@ pub fn run_ops(
             side,
         )
     });
+    if let Some(key) = keys.last_mut().filter(|_| trims) {
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &[]));
+    }
+    // The longest held prefix, found from the *last* op backwards.
+
     // The longest held prefix, found from the *last* op backwards: an edit
     // to the last effect is the common case, and it is answered by the op
     // before it in one lookup.
@@ -861,6 +863,17 @@ pub fn run_ops(
     let own_at = crate::sim::maps::own_input_at(ops);
     let held_limit = own_at.map_or(held_limit, |at| held_limit.min(at));
     let mut own: Option<Tex> = None;
+    let mut own_name: Option<u128> = None;
+    let input_name = |i: usize, sides: [[u32; 2]; 3]| {
+        let (_, input_key) = cache.filter(|_| fx.flare_substitutions() == subs_before)?;
+        let key = match i.checked_sub(1) {
+            Some(before) => keys.get(before).copied().flatten()?,
+            None => input_key,
+        };
+        let sides = sides.as_flattened().iter().flat_map(|n| n.to_le_bytes());
+        let sides: Vec<u8> = sides.collect();
+        Some(crate::cache::folded(b"opinput/", key, &sides))
+    };
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
     if let Some((store, _)) = active_cache {
         let mut store = store.borrow_mut();
@@ -1168,7 +1181,11 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = spread_room(resolved.def, resolved.params, w, h, moved);
+        let [across, down] = if trims && i + 1 == ops.len() {
+            [0, 0]
+        } else {
+            spread_room(resolved.def, resolved.params, w, h, moved)
+        };
         if [across, down] != [0, 0] {
             w += across * 2;
             h += down * 2;
@@ -1244,6 +1261,7 @@ pub fn run_ops(
         if own_at == Some(i) {
             spent.take_if(|spent| *spent == tex);
             own = Some(tex.clone());
+            own_name = input_name(i, [stamps.into(), [w, h], moved]);
         }
         // Only a bound matte costs anything: the input texture is held (a
         // cheap handle clone) so the dissolve below has something to lerp
@@ -1339,6 +1357,7 @@ pub fn run_ops(
                         LayerInput::Depth(_, scene) => scene.clone(),
                         _ => None,
                     },
+                    name: None,
                 })
             };
             let late = match layer_input {
@@ -1365,7 +1384,11 @@ pub fn run_ops(
                 .filter(|slot| slot.is_none())
             {
                 let picture = LayerInput::Texture(own.clone().unwrap_or_else(|| tex.clone()));
-                *slot = fitted(&picture, None);
+                let name = match own {
+                    Some(_) => own_name,
+                    None => input_name(i, [stamps.into(), [w, h], moved]),
+                };
+                *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
             }
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
@@ -1408,7 +1431,8 @@ pub fn run_ops(
                 schedule,
                 resolved.instance,
                 resolved.lt,
-            );
+            )
+            .from_corner(ops.corner());
             // Asked before the op draws, because its points are read off the
             // picture it is handed.
             if let Some(slot) = slot.filter(|s| late_wanted.contains(s)) {
@@ -1416,7 +1440,7 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run(fx, ctx, &tex, w, h, params, aux);
+            tex = gpu.run_in_room(fx, ctx, &tex, [across, down], w, h, params, aux);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is
@@ -1709,7 +1733,10 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.files() && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
+        let whole = fx.flare_substitutions() == subs_before
+            && ctx.frames_undrawable() == refused_before
+            && !crate::cancel::requested();
+        if store.files() && whole {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,

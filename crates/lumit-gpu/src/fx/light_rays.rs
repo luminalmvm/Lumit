@@ -1,6 +1,3 @@
-use crate::pipeline_cache::DevicePipelines as _;
-use std::sync::OnceLock;
-
 use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
@@ -11,6 +8,7 @@ pub const TABLE: usize = 1024;
 
 #[derive(Debug, Clone)]
 pub struct LightRaysOp {
+    pub picture: [u32; 4],
     pub source: [f32; 2],
     pub lengths: Vec<f32>,
     pub threshold: f32,
@@ -47,55 +45,41 @@ struct Params {
     scale: f32,
     count: u32,
     total: f32,
+    inner: [f32; 2],
+    outer: [f32; 2],
     weights: [[f32; 4]; 2],
     stops: [[f32; 4]; 7],
     lengths: [[f32; 4]; TABLE / 4],
 }
 
-pub(super) struct LightRaysFx {
-    light: wgpu::ComputePipeline,
-    gather: wgpu::ComputePipeline,
-    combine: wgpu::ComputePipeline,
+#[derive(Clone, Copy)]
+struct Lit {
+    from: [u32; 2],
+    to: [u32; 2],
 }
 
-pub(super) type LazyLightRays = OnceLock<LightRaysFx>;
+impl Lit {
+    fn at(self) -> [f32; 2] {
+        self.from.map(|v| v as f32)
+    }
 
-impl LightRaysFx {
-    pub(super) fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
-        let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-light-rays"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    ctx.working(),
-                    concat!(
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_light_rays.wgsl")
-                    ),
-                )
-                .into(),
-            ),
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-light-rays"),
-            bind_group_layouts: &[layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = |entry: &str| {
-            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
-        Self {
-            light: pipeline("lr_light"),
-            gather: pipeline("lr_gather"),
-            combine: pipeline("lr_combine"),
+    fn texture(self, ctx: &GpuContext, label: &str) -> wgpu::Texture {
+        let side = |i: usize| self.to[i].saturating_sub(self.from[i]).max(1);
+        work_texture(ctx, side(0), side(1), label)
+    }
+
+    fn thrown(self, source: [f32; 2], times: f32, room: [u32; 2]) -> Self {
+        let mut out = self;
+        for i in 0..2 {
+            let lo = self.from[i] as f32 - 1.0 - source[i];
+            let hi = self.to[i] as f32 + 1.0 - source[i];
+            let lo = (source[i] + lo.min(lo * times)).floor() - 1.0;
+            let hi = (source[i] + hi.max(hi * times)).ceil() + 1.0;
+            let most = room[i] as f32;
+            out.from[i] = lo.clamp(0.0, most - 1.0) as u32;
+            out.to[i] = hi.clamp(1.0, most) as u32;
         }
+        out
     }
 }
 
@@ -108,9 +92,7 @@ impl FxEngine {
         h: u32,
         op: &LightRaysOp,
     ) -> wgpu::Texture {
-        let fx = self
-            .light_rays
-            .get_or_init(|| LightRaysFx::new(ctx, &self.layout));
+        let fx = self.sampled(ctx);
         let mut stops = [[0.0f32; 4]; 7];
         for (s, (c, at)) in stops.iter_mut().zip(op.stops.iter().zip(op.at)) {
             *s = [c[0], c[1], c[2], at];
@@ -134,53 +116,49 @@ impl FxEngine {
             scale: 0.0,
             count: op.count,
             total: 1.0,
+            inner: [0.0; 2],
+            outer: [0.0; 2],
             weights: [[0.0; 4]; 2],
             stops,
             lengths,
         };
-        let mut light = work_texture(ctx, w, h, "fx-light-rays-light");
-        self.dispatch(
-            ctx,
-            &fx.light,
-            src,
-            src,
-            &light,
-            w,
-            h,
-            bytemuck::bytes_of(&base),
-        );
+        let mut lit = Lit {
+            from: [op.picture[0].min(w - 1), op.picture[1].min(h - 1)],
+            to: [op.picture[2].min(w), op.picture[3].min(h)],
+        };
+        let longest = op.lengths.iter().copied().fold(0.0, f32::max);
+        let mut light = lit.texture(ctx, "fx-light-rays-light");
+        let start = Params {
+            outer: lit.at(),
+            ..base
+        };
+        let bytes = bytemuck::bytes_of(&start);
+        fx.run(ctx, &fx.rays_light, [src, src, src], &light, bytes);
         for k in 0..PASSES {
             let wt = op.weights[k];
+            let times = (longest * op.scales[k] * (TAPS - 1) as f32).exp();
+            let wider = lit.thrown(op.source, times, [w, h]);
             let pass = Params {
                 scale: op.scales[k],
                 total: wt.iter().sum(),
+                inner: lit.at(),
+                outer: wider.at(),
                 weights: [[wt[0], wt[1], wt[2], wt[3]], [wt[4], wt[5], wt[6], wt[7]]],
                 ..base
             };
-            let next = work_texture(ctx, w, h, "fx-light-rays-gather");
-            self.dispatch(
-                ctx,
-                &fx.gather,
-                &light,
-                &light,
-                &next,
-                w,
-                h,
-                bytemuck::bytes_of(&pass),
-            );
+            let next = wider.texture(ctx, "fx-light-rays-gather");
+            let from = [&light, &light, &light];
+            fx.run(ctx, &fx.rays_gather, from, &next, bytemuck::bytes_of(&pass));
             ctx.recycle(std::mem::replace(&mut light, next));
+            lit = wider;
         }
+        let end = Params {
+            inner: lit.at(),
+            ..base
+        };
         let out = work_texture(ctx, w, h, "fx-light-rays-out");
-        self.dispatch(
-            ctx,
-            &fx.combine,
-            &light,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&base),
-        );
+        let bytes = bytemuck::bytes_of(&end);
+        fx.run(ctx, &fx.rays_combine, [&light, src, &light], &out, bytes);
         ctx.recycle(light);
         out
     }

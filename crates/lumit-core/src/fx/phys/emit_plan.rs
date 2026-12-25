@@ -45,6 +45,7 @@ pub struct Pose {
 pub struct Plan {
     pub span: Span,
     pub poses: [Pose; 2],
+    pub births: [Pose; 2],
     pub launches: Vec<Launch>,
     pub bound: u32,
     pub settings: Settings,
@@ -205,6 +206,11 @@ pub fn shot_bursts(s: &Settings) -> [Burst; 2] {
 
 #[must_use]
 pub fn pose(s: &Settings, t: f64) -> Pose {
+    s.carried_pose(t, pose_on_layer(s, t))
+}
+
+#[must_use]
+pub fn pose_on_layer(s: &Settings, t: f64) -> Pose {
     let tc = if s.path_loop > 0.0 {
         t.rem_euclid(f64::from(s.path_loop))
     } else {
@@ -319,6 +325,94 @@ pub fn spawns(s: &Settings, hits: bool) -> bool {
     let events =
         (s.event_on != 0 && s.event_count > 0.0) || (s.event2_on != 0 && s.event2_count > 0.0);
     shatter || bursts || events || s.grain_trail_rate > 0.0
+}
+
+const SHATTERS_TO: u32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Splits {
+    pieces: u32,
+    deep: u32,
+    shards: u32,
+}
+
+fn most_pieces(count: f32, least: f64) -> Option<u32> {
+    let most = (f64::from(count) * 1.5 + 0.5).ceil().max(least);
+    (count.is_finite() && most <= 1e6).then_some(most as u32)
+}
+
+impl Splits {
+    #[must_use]
+    pub fn of(s: &Settings, hits: bool) -> Option<Self> {
+        let whole = Settings {
+            split_chance: 0.0,
+            ..*s
+        };
+        let uncracked = Settings { shatter: 0.0, ..*s };
+        let neither = Settings {
+            split_chance: 0.0,
+            ..uncracked
+        };
+        if spawns(&neither, hits) {
+            return None;
+        }
+        if !spawns(s, hits) {
+            return Some(Self::default());
+        }
+        let splitting = spawns(&uncracked, hits);
+        let shards = if spawns(&whole, hits) {
+            most_pieces(s.shatter_fragments, 1.0)?
+        } else {
+            0
+        };
+        Some(Self {
+            pieces: most_pieces(s.split_count, 2.0)?,
+            deep: if splitting {
+                s.split_generations.clamp(1, 8) as u32
+            } else {
+                1
+            },
+            shards,
+        })
+    }
+
+    #[must_use]
+    pub fn most(self, other: Self) -> Self {
+        Self {
+            pieces: self.pieces.max(other.pieces),
+            deep: self.deep.max(other.deep),
+            shards: self.shards.max(other.shards),
+        }
+    }
+
+    #[must_use]
+    pub fn generations(self) -> u32 {
+        if self.shards > 0 {
+            self.deep.max(SHATTERS_TO)
+        } else {
+            self.deep
+        }
+    }
+
+    #[must_use]
+    pub fn family(self) -> u64 {
+        let (mut whole, mut shard) = (1u64, 1u64);
+        for g in (0..self.generations()).rev() {
+            let shards = if g < SHATTERS_TO {
+                shard.saturating_mul(u64::from(self.shards))
+            } else {
+                0
+            };
+            let pieces = if g < self.deep {
+                whole.saturating_mul(u64::from(self.pieces))
+            } else {
+                0
+            };
+            whole = pieces.max(shards).saturating_add(1);
+            shard = shards.saturating_add(1);
+        }
+        whole
+    }
 }
 
 macro_rules! words {
@@ -450,6 +544,9 @@ pub fn kernel_words() -> String {
             contact,
             edge,
             edge_box,
+            carried,
+            carry_from,
+            carry_to,
         ]
     );
     words!(
@@ -486,24 +583,46 @@ impl Walk {
     }
 
     #[must_use]
-    pub fn next(&self, timing: &Timing, s: Settings, bursts: &[Burst], cap: u32) -> (Self, Plan) {
+    pub fn born(
+        &self,
+        timing: &Timing,
+        s: &Settings,
+        bursts: &[Burst],
+        cap: u32,
+    ) -> (Self, Span, Vec<Launch>) {
         let mut next = *self;
         let span = next.clock.step(timing, s.sim_speed);
         let mut all = bursts.to_vec();
         if s.shape == SHOT {
-            all.extend(shot_bursts(&s));
+            all.extend(shot_bursts(s));
         }
-        let launches = next.births.plan(&span, &s, &all, cap);
+        let launches = next.births.plan(&span, s, &all, cap);
         let born: u64 = launches.iter().map(|l| u64::from(l.count)).sum();
-        let grown = if spawns(&s, true) {
+        let grown = if spawns(s, true) {
             u64::from(cap)
         } else {
             u64::from(self.bound) + born
         };
         next.bound = grown.min(u64::from(cap)) as u32;
+        (next, span, launches)
+    }
+
+    #[must_use]
+    pub fn next(
+        &self,
+        timing: &Timing,
+        mut s: Settings,
+        bursts: &[Burst],
+        cap: u32,
+    ) -> (Self, Plan) {
+        let (next, span, launches) = self.born(timing, &s, bursts, cap);
+        if s.carried != 0 {
+            s.carried_over(span.begin, span.end - span.begin);
+        }
         let derived = Prepared::new(&s);
         let plan = Plan {
             poses: [pose(&s, span.begin), pose(&s, span.end)],
+            births: [span.begin, span.end].map(|t| pose_on_layer(&s, t)),
             span,
             launches,
             bound: next.bound,

@@ -420,6 +420,12 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="11" height="11"/><rect x="4.5" y="4.5" width="7" height="7" fill="currentColor" stroke="none"/></svg>';
   static const String nullLayer =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11M13.5 2.5l-11 11"/></svg>';
+  static const String particles =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12.5" r="1.5"/><path d="M5 9h.01M10.500 8.500h.01M7.500 6.500h.01M3 5.500h.01M12.750 5h.01M5.500 3h.01M9.750 3h.01"/></svg>';
+  static const String smoke =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.750c.6 2.600 4 4.250 4 7.750a4 4 0 0 1-8 .25c0-1.500.6-2.600 1.500-3.500.2 1.100.7 1.700 1.300 2C6.500 5.750 7 3.500 8 1.750z"/></svg>';
+  static const String cloud =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.750 12.500a2.750 2.750 0 0 1-.35-5.480 3.750 3.750 0 0 1 7.200-.02 2.750 2.750 0 0 1-.35 5.500z"/></svg>';
 
   static const String autoWire =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><path d="M8 3l1.5 1.5L8 6" opacity=".45"/><path d="M5 8h6" stroke-dasharray="2 1.5"/></svg>';
@@ -752,6 +758,9 @@ abstract final class LumitIcons {
     'Proxy off': proxyOff,
     'Solid': solid,
     'Null layer': nullLayer,
+    'Particles': particles,
+    'Smoke': smoke,
+    'Cloud': cloud,
     'Auto-wire': autoWire,
     'Auto-wire off': autoWireOff,
     'Heal': heal,

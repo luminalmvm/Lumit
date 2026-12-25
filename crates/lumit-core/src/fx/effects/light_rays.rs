@@ -970,6 +970,10 @@ impl EffectDef for LightRaysDef {
         push(LightRays::DERIVED_DIAG, Value::Float(cx.diag_px));
     }
 
+    fn spills(&self) -> bool {
+        true
+    }
+
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let reach = LightRays::read(p).reach(p.float(LightRays::DERIVED_DIAG, 0.0));
         [reach, reach]

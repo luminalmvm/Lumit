@@ -7,7 +7,7 @@
         {"id": "in_scene", "value": {"Bool": true}},
         {"id": "emitter_shape", "value": {"Choice": 3}},
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 16.87425}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 62500.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 312500.0}}}},
         {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 4000000.0}}}},
         {"id": "emitter_tilt", "value": {"Float": {"animation": {"Static": 90.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 3644.84}}}},
@@ -40,7 +40,7 @@
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": -0.5783937}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.221606}}}},
         {"id": "slow_speed", "value": {"Float": {"animation": {"Static": 168.7425}}}},
         {"id": "fast_speed", "value": {"Float": {"animation": {"Static": 1687.425}}}},
         {"id": "weight", "value": {"Float": {"animation": {"Static": 62.41212}}}},
@@ -83,7 +83,10 @@
         {"id": "seed", "value": {"Seed": 111}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
         {"id": "second_colour_at", "value": {"Float": {"animation": {"Static": 33.0}}}},
-        {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 66.0}}}}
+        {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 66.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 80.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 45.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 45.0}}}}
       ]}
   ]
 }

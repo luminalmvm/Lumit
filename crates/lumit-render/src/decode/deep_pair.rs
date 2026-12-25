@@ -18,7 +18,7 @@ pub(super) fn matching(
 pub(super) fn blend(a: &FramePixels, b: &FramePixels, w: f32) -> Arc<Vec<u8>> {
     let blend = match a.format {
         PixelFormat::Srgb8 => lumit_core::pixels::blend_rgba,
-        PixelFormat::Srgb16 => depth::blend,
+        PixelFormat::Srgb16 => lumit_core::pixels::blend_u16,
         PixelFormat::LinearF32 => lumit_core::pixels::blend_f32,
     };
     Arc::new(blend(&a.rgba, &b.rgba, w))

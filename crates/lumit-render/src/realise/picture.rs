@@ -14,6 +14,7 @@ fn fills_canvas(l: &CompLayerDraw, width: u32, height: u32) -> bool {
     };
     covers(0, l.natural_size.0, width) && covers(1, l.natural_size.1, height)
 }
+use lumit_gpu::fx::phys_map::OwnLight;
 
 impl Realiser<'_> {
     pub(super) fn linear_resident(
@@ -193,8 +194,8 @@ impl Realiser<'_> {
     fn flow_between(
         &self,
         layer: uuid::Uuid,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
+        (a, b): (&wgpu::Texture, &wgpu::Texture),
+        names: Option<[u128; 2]>,
         phase: f32,
         params: &lumit_core::retime::FlowParams,
     ) -> wgpu::Texture {
@@ -218,26 +219,7 @@ impl Realiser<'_> {
             let engine = held.engine.get_or_insert_with(|| {
                 lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
             });
-            // The solver and the reads run on encoders of their own.
-            self.ctx.flush();
-            let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-            let (fwd, bwd) = (
-                lumit_flow::borrow_uncertain(&fwd, &bwd),
-                lumit_flow::borrow_uncertain(&bwd, &fwd),
-            );
-            let bytes = |t: &wgpu::Texture| {
-                let transfer = Transfer::start();
-                let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
-                transfer.image("flow_read", t);
-                Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
-            };
-            let (pa, pb) = (bytes(a)?, bytes(b)?);
-            let px =
-                engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            let transfer = Transfer::start();
-            let texture = self.engine.upload_float_frame(&self.ctx, &px, w, h);
-            transfer.image("flow_upload", &texture);
-            Some(texture)
+            engine.between_pictures(&self.ctx, (a, b), names, phase, &set)
         };
         painted().unwrap_or_else(|| {
             self.compositor
@@ -458,11 +440,18 @@ impl Realiser<'_> {
                     source
                 } else {
                     let at = self.magnified(*scale);
-                    let mut nested =
-                        at.realise_nested(*key, *camera, *width, *height, *background, draws);
-                    if let Some(f) = flow {
-                        let then = at.realise(f.camera, *width, *height, *background, &f.draws);
-                        nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
+                let marks = self.nested_marks();
+                let mut nested =
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                if let Some(f) = flow {
+                    let then =
+                        at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
+                    let whole = !crate::cancel::requested() && self.nested_marks() == marks;
+                    let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
+                    let names = key.zip(f.key).filter(|_| whole);
+                    let names = names.map(|(a, b)| [name(a), name(b)]);
+                    nested =
+                        self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                     }
                     self.paint_over(
                         nested,
@@ -487,7 +476,12 @@ impl Realiser<'_> {
                 match self.model_picture(l, m, camera, (width, height), shadows) {
                     Some(p) => {
                         if super::scene::draws_in_scene(l) {
-                            super::scene::join(p.depth.clone(), glam::Vec3::ZERO, None);
+                            super::scene::join(
+                                p.depth.clone(),
+                                glam::Vec3::ZERO,
+                                None,
+                                OwnLight::None,
+                            );
                         }
                         model_depth = Some(p.depth);
                         p.colour
@@ -690,6 +684,7 @@ impl Realiser<'_> {
                 };
                 let side = crate::fxops::Side {
                     auxiliary: None,
+                    trimmed: false,
                     neighbour: one_by_one
                         .then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     roto: &roto_mattes,

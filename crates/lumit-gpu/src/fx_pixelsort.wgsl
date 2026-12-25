@@ -4,13 +4,15 @@
 // line offsets come from fx_noise_core.wgsl, which is prepended to this file at
 // compile time and is the one WGSL twin of lumit_core::fx::maths::lattice_hash.
 //
-// **One invocation per pixel, and it works out where its own pixel goes.** It
-// walks its own span outward from itself until the run of in-band pixels ends,
-// counting how many of them belong in front of it on the way. That count is its
-// rank, its rank is its place in the span, and it writes itself there. Nothing
-// is shared between invocations and nothing waits for anything.
+// **Three passes.** The first works out each pixel's sort key once and packs
+// four neighbours along the line into one texel. The second puts every 64 keys
+// of a line in order. The third has one invocation a pixel, and it works out
+// where its own pixel goes. It walks its own span outward from itself until the
+// run of in-band pixels ends, counting how many of them belong in front of it
+// on the way, a whole block of 64 for three reads. That count is its rank, its
+// rank is its place in the span, and it writes itself there.
 //
-// The obvious kernel is the other way round: load the span into workgroup
+// The obvious kernel is the other way round: load the whole span into workgroup
 // memory and run a sorting network over it. That is far cheaper on paper - a
 // span of a thousand costs ten passes rather than a thousand reads - and it is
 // what the first version of this file did. It is not what ships, because the
@@ -20,11 +22,10 @@
 // 95 ms to compile, 6 kB took twelve seconds, and 12 kB - what a span of a
 // thousand actually needs - never finished at all. A kernel that cannot be
 // compiled without a graphics card is a kernel that cannot be tested, so this
-// one reads more and always runs.
+// one reads more and always runs. Its blocks of 64 take two kilobytes.
 //
-// The walk is the whole cost: a pixel reads its own span once, so a frame costs
-// about width x height x Maximum span length reads. That is what makes Maximum
-// span length a dial worth having rather than an apology.
+// The walk is nearly the whole cost: a frame costs about width x height x
+// (Maximum span length x 3 / 64 + 16) reads.
 //
 // **The spans are kept apart by the walk, not by a sort key.** A pixel stops
 // the moment it meets one outside the band, so it can never see past its own
@@ -52,17 +53,22 @@ struct Params {
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var orig: texture_2d<f32>;
+@group(0) @binding(1) var keys: texture_2d<u32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
-// The Matte (docs/08 §2.6), bound for every kernel on this layout and read only
-// under `matte_on` - bound to `src` when there is none, since a texture binding
-// cannot be left empty.
+// The Matte (docs/08 §2.6), read only under `matte_on` - bound to `src` when
+// there is none, since a texture binding cannot be left empty.
 @group(0) @binding(4) var matte: texture_2d<f32>;
+@group(0) @binding(5) var keys_out: texture_storage_2d<rgba32uint, write>;
+@group(0) @binding(6) var blocks: texture_2d<u32>;
 
 // The value's share of a sort key == cpu::PIXEL_SORT_LEVELS.
 const PS_LEVELS: u32 = 0x003fffffu;
+const PS_IN: u32 = 0x80000000u;
+
+const PS_BLOCK: i32 = 64;
+const PS_BLOCK_TEXELS: i32 = 21;
 
 fn ps_unpremult(c: vec4<f32>) -> vec3<f32> {
     if (c.a > 0.0) {
@@ -147,35 +153,142 @@ fn ps_xy(line: i32, pos: i32) -> vec2<i32> {
     return vec2<i32>(pos, line);
 }
 
-struct Sample {
-    masked: bool,
-    key: u32,
-};
-
-fn ps_sample(line: i32, pos: i32) -> Sample {
-    let xy = ps_xy(line, pos);
+fn ps_key(xy: vec2<i32>) -> u32 {
     let v = ps_value(ps_unpremult(textureLoad(src, xy, 0)));
-    var m = false;
-    if (v >= p.min_v && v <= p.max_v && ps_matte_ok(xy)) {
-        m = true;
-    }
     var q = ps_quant(v);
     if (p.reverse != 0u) {
         // Reverse flips the value and nothing else, so a span turns round
         // without the comparison below knowing anything about it.
         q = PS_LEVELS - q;
     }
-    return Sample(m, q);
+    if (v >= p.min_v && v <= p.max_v && ps_matte_ok(xy)) {
+        q |= PS_IN;
+    }
+    return q;
 }
 
-// Does the pixel at `ja` belong in front of the one at `jb`. Equal values fall
-// back to the position, which is what keeps equal pixels in the order they
-// arrived in, on both paths.
-fn ps_before(ka: u32, ja: i32, kb: u32, jb: i32) -> bool {
-    if (ka != kb) {
-        return ka < kb;
+@compute @workgroup_size(8, 8)
+fn pixel_sort_keys(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    if (any(xy >= vec2<i32>(textureDimensions(keys_out)))) {
+        return;
     }
-    return ja < jb;
+    let along = ps_xy(0, 1);
+    var four = vec4<u32>(0u);
+    for (var i = 0; i < 4; i++) {
+        let at = xy + along * (3 * xy + i);
+        if (all(at < size)) {
+            four[i] = ps_key(at);
+        }
+    }
+    textureStore(keys_out, xy, four);
+}
+
+var<workgroup> ps_loose: array<vec4<u32>, 64>;
+var<workgroup> ps_ranked: array<u32, 256>;
+
+@compute @workgroup_size(64)
+fn pixel_sort_blocks(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) n: u32) {
+    let line = i32(group.y);
+    let at = ps_xy(line, i32(group.x) * PS_BLOCK + i32(n));
+    var mine = vec4<u32>(0u);
+    if (all(at < vec2<i32>(textureDimensions(keys)))) {
+        mine = textureLoad(keys, at, 0);
+    }
+    ps_loose[n] = mine;
+    workgroupBarrier();
+    let block = n & ~15u;
+    var rank = vec4<u32>(0u);
+    for (var i = block; i < block + 16u; i++) {
+        let four = ps_loose[i];
+        let under = mine + u32(i < n);
+        rank += vec4<u32>(vec4<u32>(four.x) < under) + vec4<u32>(vec4<u32>(four.y) < under)
+            + vec4<u32>(vec4<u32>(four.z) < under) + vec4<u32>(vec4<u32>(four.w) < under);
+    }
+    rank.y += u32(mine.x == mine.y);
+    rank.z += u32(mine.x == mine.z) + u32(mine.y == mine.z);
+    rank.w += u32(mine.x == mine.w) + u32(mine.y == mine.w) + u32(mine.z == mine.w);
+    for (var k = 0u; k < 4u; k++) {
+        ps_ranked[4u * block + rank[k]] = mine[k];
+    }
+    workgroupBarrier();
+    for (var i = n; i < 4u * u32(PS_BLOCK_TEXELS); i += 64u) {
+        let texel = i % u32(PS_BLOCK_TEXELS);
+        var step = 1u;
+        var first = (texel - 5u) * 4u;
+        if (texel == 0u) {
+            step = 16u;
+            first = 0u;
+        } else if (texel < 5u) {
+            step = 4u;
+            first = (texel - 1u) * 16u;
+        }
+        first += 64u * (i / u32(PS_BLOCK_TEXELS));
+        let out = vec4<u32>(ps_ranked[first], ps_ranked[first + step], ps_ranked[first + 2u * step], ps_ranked[first + 3u * step]);
+        textureStore(keys_out, ps_xy(line, i32(4u * group.x) * PS_BLOCK_TEXELS + i32(i)), out);
+    }
+}
+
+fn ps_first(line: i32, block: i32) -> vec4<u32> {
+    return textureLoad(blocks, ps_xy(line, block * PS_BLOCK_TEXELS), 0);
+}
+
+fn ps_under(four: vec4<u32>, me: u32) -> i32 {
+    return dot(vec4<i32>(four < vec4<u32>(me)), vec4<i32>(1));
+}
+
+fn ps_below(line: i32, block: i32, firsts: vec4<u32>, me: u32) -> i32 {
+    let a = ps_under(firsts, me) - 1;
+    if (a < 0) {
+        return 0;
+    }
+    let base = block * PS_BLOCK_TEXELS;
+    let b = ps_under(textureLoad(blocks, ps_xy(line, base + 1 + a), 0), me) - 1;
+    let c = ps_under(textureLoad(blocks, ps_xy(line, base + 5 + 4 * a + b), 0), me);
+    return 16 * a + 4 * b + c;
+}
+
+fn ps_bits(yes: vec4<bool>) -> u32 {
+    return dot(vec4<u32>(yes), vec4<u32>(1u, 2u, 4u, 8u));
+}
+
+struct Walk {
+    end: i32,
+    rank: i32,
+    on: bool,
+};
+
+fn ps_behind(w: Walk, line: i32, texel: i32, top: i32, lo: i32, me: u32) -> Walk {
+    let four = textureLoad(keys, ps_xy(line, texel), 0);
+    let low = max(lo - 4 * texel, 0);
+    let window = (2u << u32(top)) - (1u << u32(low));
+    let holes = window & ~ps_bits(four >= vec4<u32>(PS_IN));
+    let run = window & ~((2u << firstLeadingBit(holes)) - 1u);
+    let held = select(run, window, holes == 0u);
+    var o = w;
+    if (held != 0u) {
+        o.end = 4 * texel + i32(firstTrailingBit(held));
+    }
+    o.rank += i32(countOneBits(held & ps_bits(four <= vec4<u32>(me))));
+    o.on = holes == 0u && 4 * texel > lo;
+    return o;
+}
+
+fn ps_ahead(w: Walk, line: i32, texel: i32, low: i32, hi: i32, me: u32) -> Walk {
+    let four = textureLoad(keys, ps_xy(line, texel), 0);
+    let top = min(hi - 4 * texel, 3);
+    let window = (2u << u32(top)) - (1u << u32(low));
+    let holes = window & ~ps_bits(four >= vec4<u32>(PS_IN));
+    let run = window & ((1u << (firstTrailingBit(holes) & 31u)) - 1u);
+    let held = select(run, window, holes == 0u);
+    var o = w;
+    if (held != 0u) {
+        o.end = 4 * texel + i32(firstLeadingBit(held));
+    }
+    o.rank += i32(countOneBits(held & ps_bits(four < vec4<u32>(me))));
+    o.on = holes == 0u && 4 * texel + 3 < hi;
+    return o;
 }
 
 // Lay one pixel down, blended against whatever was already in that place by the
@@ -211,32 +324,55 @@ fn pixel_sort(@builtin(global_invocation_id) gid: vec3<u32>) {
     let lo = max(piece * stride - offset, 0);
     let hi = min(piece * stride - offset + stride - 1, len - 1);
 
-    let here = textureLoad(src, ps_xy(line, pos), 0);
-    let me = ps_sample(line, pos);
+    let here = textureLoad(src, xy, 0);
+    let me = textureLoad(keys, ps_xy(line, pos >> 2u), 0)[pos & 3];
 
-    var s = pos;
-    var e = pos;
-    var rank = 0;
-    if (me.masked) {
-        var j = pos - 1;
-        loop {
-            if (j < lo) { break; }
-            let o = ps_sample(line, j);
-            if (!o.masked) { break; }
-            if (ps_before(o.key, j, me.key, pos)) { rank = rank + 1; }
-            s = j;
-            j = j - 1;
-        }
-        j = pos + 1;
-        loop {
-            if (j > hi) { break; }
-            let o = ps_sample(line, j);
-            if (!o.masked) { break; }
-            if (ps_before(o.key, j, me.key, pos)) { rank = rank + 1; }
-            e = j;
-            j = j + 1;
-        }
+    // Equal values fall back to the position, which is what keeps equal pixels
+    // in the order they arrived in, on both paths: one behind counts at `<=`
+    // and one ahead at `<`.
+    var back = Walk(pos, 0, me >= PS_IN && pos > lo);
+    var ahead = Walk(pos, 0, me >= PS_IN && pos < hi);
+    var at = (pos - 1) >> 2u;
+    var slot = (pos - 1) & 3;
+    while (back.on && ((at & 15) != 15 || slot != 3)) {
+        back = ps_behind(back, line, at, slot, lo, me);
+        at -= 1;
+        slot = 3;
     }
+    while (back.on && 4 * at + 4 - PS_BLOCK >= lo) {
+        let firsts = ps_first(line, at / 16);
+        if (firsts.x < PS_IN) { break; }
+        back.rank += ps_below(line, at / 16, firsts, me + 1u);
+        at -= 16;
+        back.end = 4 * at + 4;
+        back.on = back.end > lo;
+    }
+    while (back.on) {
+        back = ps_behind(back, line, at, 3, lo, me);
+        at -= 1;
+    }
+    at = (pos + 1) >> 2u;
+    slot = (pos + 1) & 3;
+    while (ahead.on && ((at & 15) != 0 || slot != 0)) {
+        ahead = ps_ahead(ahead, line, at, slot, hi, me);
+        at += 1;
+        slot = 0;
+    }
+    while (ahead.on && 4 * at + PS_BLOCK - 1 <= hi) {
+        let firsts = ps_first(line, at / 16);
+        if (firsts.x < PS_IN) { break; }
+        ahead.rank += ps_below(line, at / 16, firsts, me);
+        at += 16;
+        ahead.end = 4 * at - 1;
+        ahead.on = ahead.end < hi;
+    }
+    while (ahead.on) {
+        ahead = ps_ahead(ahead, line, at, 0, hi, me);
+        at += 1;
+    }
+    let s = back.end;
+    let e = ahead.end;
+    let rank = back.rank + ahead.rank;
     let span = e - s + 1;
 
     // Stretch: the whole span takes the pixel the sort put at its far end, so

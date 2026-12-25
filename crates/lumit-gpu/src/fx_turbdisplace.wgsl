@@ -27,6 +27,8 @@ struct Params {
     bulge: f32,               // 1 = the vector is the x field's slope (Bulge)
 };
 
+const NT_ROWS: u32 = 20u;
+
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
@@ -68,8 +70,29 @@ fn bilinear_repeat(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     return top * (1.0 - ty) + bottom * ty;
 }
 
+fn field_at(t: NcTiles, o: u32, q: vec2<f32>) -> f32 {
+    let spot = nt_spot(0u, o, q);
+    return nt_blend(NC_NOISE_PERLIN, nt_four(t, 0u, o, spot), spot.f);
+}
+
 @compute @workgroup_size(8, 8)
-fn turbulent_displace(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn turbulent_displace(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let across = NcTiles(p.seed_x, NC_NOISE_PERLIN, p.octaves, p.cycle, p.z, p.lacunarity, vec2<f32>(0.0));
+    let down = NcTiles(p.seed_y, NC_NOISE_PERLIN, p.octaves, p.cycle, p.z, p.lacunarity, vec2<f32>(0.0));
+    let bulging = p.bulge > 0.5;
+    let e = 0.05;
+    let wide = select(0.0, e, bulging);
+    let low = (vec2<f32>(tile.xy * 8u) + 0.5 - p.offset_axes.xy) * p.inv_size;
+    let high = (vec2<f32>(tile.xy * 8u) + 7.5 - p.offset_axes.xy) * p.inv_size;
+    nt_fill(across, 0u, lane, min(low, high) - wide, max(low, high) + wide);
+    if (!bulging) {
+        nt_fill(down, 1u, lane, min(low, high), max(low, high));
+    }
+    workgroupBarrier();
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
     if (xy.x >= size.x || xy.y >= size.y) {
@@ -78,6 +101,38 @@ fn turbulent_displace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
+    let qx = (px - p.offset_axes.x) * p.inv_size;
+    let qy = (py - p.offset_axes.y) * p.inv_size;
+    let q = vec2<f32>(qx, qy);
+    var n = vec2<f32>(0.0);
+    var norm = 0.0;
+    var amp = 1.0;
+    var freq = 1.0;
+    let octaves = clamp(p.octaves, 1u, 10u);
+    for (var i = 0u; i < octaves; i = i + 1u) {
+        if (bulging) {
+            // == cpu::turbulent_bulge: the slope by central differences.
+            // The plain Perlin sum: a fold's crease would tear.
+            n = n + vec2<f32>(
+                field_at(across, i, (q + vec2<f32>(e, 0.0)) * freq) - field_at(across, i, (q - vec2<f32>(e, 0.0)) * freq),
+                field_at(across, i, (q + vec2<f32>(0.0, e)) * freq) - field_at(across, i, (q - vec2<f32>(0.0, e)) * freq)) * amp;
+        } else {
+            let spot = nt_spot(0u, i, q * freq);
+            let two = vec2<f32>(nt_blend(NC_NOISE_PERLIN, nt_four(across, 0u, i, spot), spot.f),
+                                nt_blend(NC_NOISE_PERLIN, nt_four(down, 1u, i, spot), spot.f));
+            n = n + (abs(two) * 2.0 - 1.0) * amp;
+        }
+        norm = norm + amp;
+        amp = amp * p.gain;
+        freq = freq * p.lacunarity;
+    }
+    n = n / max(norm, 1e-6);
+    if (bulging) {
+        n = n * (0.25 / (2.0 * e));
+    }
+    let nx = n.x;
+    let ny = n.y;
+
     // Pinning ramps the WHOLE vector to zero across the last |Amount| pixels
     // before a pinned edge, measured to the OUTERMOST PIXEL CENTRE so the border
     // row is exactly still. A lerp toward 1 rather than a branch, matching the
@@ -94,28 +149,8 @@ fn turbulent_displace(@builtin(global_invocation_id) gid: vec3<u32>) {
         k = matte_k(xy);
     }
     let s = p.pin_amount.z * pin_x * pin_y * k;
-    var displacement = vec2<f32>(0.0);
-    if (s != 0.0) {
-        let qx = (px - p.offset_axes.x) * p.inv_size;
-        let qy = (py - p.offset_axes.y) * p.inv_size;
-        var nx: f32;
-        var ny: f32;
-        if (p.bulge > 0.5) {
-            // == cpu::turbulent_bulge: the slope by central differences.
-            // The plain Perlin sum (flags 1): a fold's crease would tear.
-            let plain = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 1u, p.cycle);
-            let e = 0.05;
-            let slope = 0.25 / (2.0 * e);
-            nx = (nc_fractal(plain, qx + e, qy, p.z) - nc_fractal(plain, qx - e, qy, p.z)) * slope;
-            ny = (nc_fractal(plain, qx, qy + e, p.z) - nc_fractal(plain, qx, qy - e, p.z)) * slope;
-        } else {
-            let field_x = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
-            let field_y = FractalField(p.seed_y, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
-            nx = nc_fractal(field_x, qx, qy, p.z);
-            ny = nc_fractal(field_y, qx, qy, p.z);
-        }
-        displacement = vec2(nx, ny) * p.offset_axes.zw * s;
-    }
-    let v = bilinear_repeat(px + displacement.x, py + displacement.y, size);
+    let v = bilinear_repeat(px + nx * p.offset_axes.z * s,
+                            py + ny * p.offset_axes.w * s,
+                            size);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

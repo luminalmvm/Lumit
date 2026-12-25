@@ -340,9 +340,15 @@ impl FxEngine {
         // lane rather than three u32s and a pad.
         let flags =
             u32::from(op.perlin) | (u32::from(op.turbulent) << 1) | (u32::from(op.invert) << 2);
+        let warps = matches!(op.kind, 4..=6 | 8 | 9);
+        let tiled = op.distortion == 0.0 && op.base < 4 && !warps;
         self.dispatch(
             ctx,
-            &self.fractal_noise,
+            if tiled {
+                &self.fractal_tiles
+            } else {
+                &self.fractal_noise
+            },
             src,
             src,
             &out,

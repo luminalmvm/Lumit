@@ -8,6 +8,8 @@ use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use glam::Mat4;
 
+const SOLID: f32 = 0.99;
+
 impl Compositor {
     /// **Scene depth**: how far from the camera each pixel of the 3D layers is,
     /// metres, so an effect can read it. Each run of 3D layers keeps its
@@ -661,6 +663,8 @@ impl Compositor {
             Depth,
             Behind,
             Front,
+            Over,
+            Veil,
         }
         let by_depth = |j: usize| matches!(cut_of(j), Some(Cut::Depth(_)));
         let mut draws: Vec<(usize, Go, Option<usize>)> = Vec::with_capacity(layers.len());
@@ -674,8 +678,17 @@ impl Compositor {
                 i += 1;
                 continue;
             }
-            for go in [Go::Depth, Go::Behind, Go::Front] {
+            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil);
+            for go in [Go::Depth, Go::Behind] {
                 draws.extend((i..end).map(|j| (j, go, Some(i))));
+            }
+            draws.extend(
+                (i..end)
+                    .filter(|j| !veils(j))
+                    .map(|j| (j, Go::Front, Some(i))),
+            );
+            for go in [Go::Over, Go::Veil] {
+                draws.extend((i..end).filter(veils).map(|j| (j, go, Some(i))));
             }
             i = end;
         }
@@ -715,7 +728,8 @@ impl Compositor {
                     };
                     let params = [(l.opacity / 100.0).clamp(0.0, 1.0), z, 0.0, 0.0];
                     let matrix = self.full_frame_matrix(width, height, region);
-                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, 0.0];
+                    let laid = if model.veil { SOLID } else { 0.0 };
+                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, laid];
                     let under = plate.as_ref().filter(|_| model.holdout);
                     Some(self.join_group(ctx, model, matrix, params, flags, under))
                 })
@@ -820,6 +834,10 @@ impl Compositor {
                         rpass.set_pipeline(
                             &j[match (go, holdout) {
                                 (Go::Depth, _) => 0,
+                                (Go::Veil, _) if layers[idx].blend == Blend::Erase => 10,
+                                (Go::Veil, _) => 9,
+                                (Go::Over, _) if layers[idx].blend == Blend::Erase => 12,
+                                (Go::Over, _) => 11,
                                 (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
                                 _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
@@ -837,7 +855,7 @@ impl Compositor {
                     }
                     let which = match (go, &cut_depth) {
                         (Go::Behind, Some(_)) => 1,
-                        (Go::Depth | Go::Front, Some(_)) => 2,
+                        (Go::Depth | Go::Front | Go::Over | Go::Veil, Some(_)) => 2,
                         _ => 0,
                     };
                     let through = gassed

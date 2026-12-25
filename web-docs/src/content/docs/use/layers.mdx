@@ -29,6 +29,9 @@ of the composition and arrives selected.
 | **Camera** | `Ctrl+Alt+Shift+C` | A [camera](/use/camera/). |
 | **Light…** | `Ctrl+Alt+Shift+L` | Opens **Light settings**, then makes the [light](#light-layers). The window opens on a spot light, and after that on the last light made. |
 | **3D shape ▸** | | A [3D shape](#3d-shapes): **Cube**, **Sphere**, **Cylinder**, **Cone**, **Torus**, **Plane** or **Pyramid**. |
+| **Particles** | | A [Particles layer](/effects/generate/particulate/#as-its-own-layer) at the middle of the composition, in 3D. |
+| **Smoke and fire** | | A box of [smoke and fire](/effects/generate/smoke-and-fire/) as big as the composition, in 3D. |
+| **Cloud** | | A box of [cloud](/effects/generate/cloud/) as big as the composition, in 3D. |
 | **Adjustment** | `Ctrl+Alt+Y` | An [adjustment layer](#adjustment). |
 | **Null** | `Ctrl+Alt+Shift+Y` | A null layer at the middle of the composition. |
 | **Card** | | A flat [Model layer](/use/importing/#3d-models) with no file, filling the camera's frame at the playhead. |
@@ -41,8 +44,8 @@ at the playhead or across the marked region. **Insert solid** opens the solid se
 These commands are available in every workspace. See [Cutting](/use/cutting/).
 
 **New layer** on the Timeline's [right-click menu](/panels/timeline/#right-click-menus)
-holds **Solid…**, **Text**, **Camera**, **Light…**, **Adjustment**, **Null**,
-**Insert video track** and **Bus**.
+holds **Solid…**, **Text**, **Camera**, **Light…**, **Particles**, **Smoke and fire**,
+**Cloud**, **Adjustment**, **Null**, **Insert video track** and **Bus**.
 
 While a layer is soloed, a new layer that draws arrives soloed. A new Audio layer arrives
 soloed while another Audio layer is.
@@ -59,6 +62,9 @@ soloed while another Audio layer is.
 | **[Sequence layer](/use/sequence-layers/)** | Similar to Footage, but allows cutting within one layer. |
 | **Adjustment layer** | A comp-sized layer with nothing of its own to show, born with the adjustment switch on. |
 | **Null layer** | Invisible and transform-only. Used to drive other layers. |
+| **[Particles layer](/effects/generate/particulate/#as-its-own-layer)** | Particles in the comp's 3D space, with no picture behind them. |
+| **[Smoke and fire layer](/effects/generate/smoke-and-fire/)** | A box of simulated smoke and fire in the comp's 3D space. |
+| **[Cloud layer](/effects/generate/cloud/)** | A box of cloud in the comp's 3D space. |
 | **[Camera layer](/use/camera/)** | A 3D viewpoint. Affects layers with the 3D switch on. |
 | **[Light layer](#light-layers)** | A source of light: **Point**, **Spot**, **Area**, **Parallel**, **Ambient** or **Environment**. Shades layers with Accepts lights on. |
 | **[Model layer](/use/importing/#3d-models)** | A 3D model, or a Card, drawn in the comp's 3D space. Always 3D. |
@@ -281,7 +287,7 @@ Each new layer starts on its kind's colour:
 | Camera | Teal |
 | Sequence | Indigo |
 | Adjustment | Magenta |
-| Null and Bus | Coral |
+| Null, Bus, Particles, Smoke and fire, and Cloud | Coral |
 | Shape | Lime |
 | Light | Yellow |
 | Model and 3D shape | Rose |
@@ -387,8 +393,8 @@ mode other than Normal blends the composite below onto itself.
 **Layer ▸ New ▸ Adjustment** makes a comp-sized layer with the switch already on. Turn the
 switch off on one of those and it becomes an ordinary white solid.
 
-Camera, Light, Null, Audio and Bus layers cannot be adjustment layers, and the cell is left
-out on their rows.
+Camera, Light, Null, Particles, Smoke and fire, Cloud, Audio and Bus layers cannot be
+adjustment layers, and the cell is left out on their rows.
 
 ## Guide layers
 
@@ -511,7 +517,7 @@ The 3D layers and models in a collapsed precomp take the lights of the compositi
 
 Under an environment light, **Ambient** is how much of its light the layer takes.
 
-A Null layer has no Material options. A Model layer and a 3D shape have the four choice
+A Null, a Smoke and fire and a Cloud layer have no Material options. A Model layer and a 3D shape have the four choice
 rows, and their materials in place of the percentages. Extruded text and shapes take no
 Grazing.
 

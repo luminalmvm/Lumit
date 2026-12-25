@@ -58,7 +58,7 @@ const ROWS: &[(&str, Option<(f64, f64)>)] = &[
     ("overall_particle_size", Some((40.0, 250.0))),
     ("overall_heat", Some((-500.0, 800.0))),
     ("overall_brightness", Some((-1.5, 2.0))),
-    ("physical_rate", Some((20.0, 2000.0))),
+    ("physical_rate", Some((200.0, 12_000.0))),
     ("particle_life", Some((0.2, 6.0))),
     ("particle_size", Some((0.5, 30.0))),
     ("brightness", Some((-2.0, 3.0))),
@@ -72,7 +72,7 @@ const ROWS: &[(&str, Option<(f64, f64)>)] = &[
     ("fragments", Some((0.0, 4.0))),
 ];
 
-const MOST_LOAD: f64 = 60_000.0;
+const MOST_LOAD: f64 = 250_000.0;
 
 const SHRINKS: &[&str] = &["physical_rate", "overall_amount", "trail_grain_rate"];
 

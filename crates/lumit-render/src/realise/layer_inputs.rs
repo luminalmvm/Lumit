@@ -245,6 +245,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
+                    trimmed: false,
                 };
                 let px = if d.natural[0] > 0.0 {
                     d.tex_w as f32 / d.natural[0]
@@ -382,6 +383,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
+                    trimmed: false,
                 };
                 let px = if m.natural_size.0 > 0.0 {
                     lw as f32 / m.natural_size.0

@@ -408,6 +408,7 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
         migrate_dof_pro_depth(e);
         crate::fx::effects::wave_warp::migrate_v1(e);
         crate::fx::effects::gradient::migrate_v1(e);
+        crate::fx::effects::glow::keep_saved_look(e);
         crate::oklab::keep_rgb(e);
         keep_saved_edges(e);
         if e.effect.match_name == "turbiniu" {
@@ -444,6 +445,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             };
             if p.id == crate::fx::optics::state::IGNORE_ROW {
                 value = EffectValue::Bool(true);
+            } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
+                value = EffectValue::Float(Property::fixed(0.0));
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }

@@ -1,6 +1,7 @@
 use crate::GpuContext;
 
-use super::{blur::BlurOp, work_texture, FxEngine};
+use super::median_net::{MedianNet, NetParams};
+use super::{blur::BlurOp, work_texture, work_texture_as, FxEngine};
 
 /// One resolved matte key (docs/08 §3.21): a Keylight-style
 /// colour-difference keyer on straight (unpremultiplied) colour. Mirrors
@@ -499,20 +500,7 @@ impl FxEngine {
 
         // 1. The picture the key is judged from. The colour that comes out is
         // still `src`, sharp — only the judgement is softened.
-        let blurred = (op.pre_blur > 0.0).then(|| {
-            self.blur(
-                ctx,
-                src,
-                w,
-                h,
-                None,
-                &BlurOp {
-                    radius_px: op.pre_blur,
-                    edge: 1,
-                    mix: 1.0,
-                },
-            )
-        });
+        let blurred = (op.pre_blur > 0.0).then(|| self.gauss_exact(ctx, src, w, h, op.pre_blur));
         let key_src = blurred.as_ref().unwrap_or(src);
 
         // 2. The matte, as an ordinary working texture with the same number in
@@ -979,9 +967,9 @@ impl FxEngine {
     /// Apply one Median (docs/08 §3.64) to a linear working texture, returning a
     /// new texture of the same size.
     ///
-    /// One pass, and the catalogue's only `heavy` one: up to 1 225
-    /// compare-exchanges a pixel. Radius 0 short-circuits inside the kernel to
-    /// the bit-exact identity.
+    /// One pass. Without a matte the sorting network of `median_net` answers
+    /// four pixels at once; with one, each pixel sweeps its own window. Radius 0
+    /// short-circuits inside the kernel to the bit-exact identity.
     pub fn median(
         &self,
         ctx: &GpuContext,
@@ -992,6 +980,24 @@ impl FxEngine {
         op: &MedianOp,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-median-out");
+        let nets = self
+            .median_net
+            .get_or_init(|| MedianNet::new(ctx, &self.layout));
+        let net = match matte {
+            None => nets.of(ctx, op.radius, self.stands_in()),
+            Some(_) => None,
+        };
+        if let Some(net) = net {
+            let groups = [w.div_ceil(16), h.div_ceil(16)];
+            let p = NetParams {
+                alpha_on: op.alpha_on,
+                mix_amt: op.mix,
+                _pad: [0.0; 2],
+            };
+            let bytes = bytemuck::bytes_of(&p);
+            self.dispatch_groups(ctx, net, src, src, None, &out, groups, bytes);
+            return out;
+        }
         self.dispatch_matted(
             ctx,
             &self.median,
@@ -1016,8 +1022,8 @@ impl FxEngine {
     }
 
     /// Apply one Mosaic (docs/08 §3.65) to a linear working texture, returning a
-    /// new texture of the same size. One pass: one tap in the sharp mode, at
-    /// most 64 in the averaged one.
+    /// new texture of the same size. One tap in the sharp mode; the averaged
+    /// one reads every pixel of a block once, across and then down.
     pub fn mosaic(
         &self,
         ctx: &GpuContext,
@@ -1027,21 +1033,27 @@ impl FxEngine {
         op: &MosaicOp,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mosaic-out");
-        self.dispatch(
-            ctx,
-            &self.mosaic,
-            src,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&MosaicParams {
-                blocks_x: op.blocks[0],
-                blocks_y: op.blocks[1],
-                sharp: op.sharp,
-                mix_amt: op.mix,
-            }),
-        );
+        let [across, down] = op.blocks.map(|n| n.clamp(1, 2000));
+        let params = MosaicParams {
+            blocks_x: across,
+            blocks_y: down,
+            sharp: op.sharp,
+            mix_amt: op.mix,
+        };
+        let params = bytemuck::bytes_of(&params);
+        if op.sharp > 0.5 {
+            self.dispatch(ctx, &self.mosaic, src, src, &out, w, h, params);
+            return out;
+        }
+        let (across, down) = (across.unsigned_abs(), down.unsigned_abs());
+        let fx = self.sampled(ctx);
+        let rows = work_texture_as(ctx, across, h, fx.aside, "fx-mosaic-rows");
+        fx.run(ctx, &fx.mosaic_rows, [src; 3], &rows, params);
+        let cells = work_texture_as(ctx, across, down, fx.aside, "fx-mosaic-cells");
+        fx.run(ctx, &fx.mosaic_cells, [&rows; 3], &cells, params);
+        self.dispatch(ctx, &self.mosaic_lay, src, &cells, &out, w, h, params);
+        ctx.recycle(rows);
+        ctx.recycle(cells);
         out
     }
 
@@ -1150,49 +1162,6 @@ impl FxEngine {
                 block: op.block.max(1),
                 _pad0: 0.0,
                 _pad1: 0.0,
-            }),
-        );
-        out
-    }
-
-    /// Apply one Pixel sort (docs/08 §3.99) to a linear working texture,
-    /// returning a new texture of the same size.
-    ///
-    /// One pass, one invocation a pixel, and each one reads its own span to
-    /// find its place in it — so the cost is the span length a pixel, and
-    /// Maximum span length is the dial that sets it.
-    pub fn pixel_sort(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &PixelSortOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-pixel-sort-out");
-        self.dispatch_matted(
-            ctx,
-            &self.pixel_sort,
-            src,
-            src,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&PixelSortParams {
-                min_v: op.min,
-                max_v: op.max,
-                mix_amt: op.mix,
-                matte_on: f32::from(matte.is_some()),
-                sort_by: op.sort_by,
-                span_mode: op.span_mode,
-                stride: op.stride.clamp(1, PIXEL_SORT_MAX_SPAN),
-                offset_scale: op.offset_scale,
-                seed: op.seed,
-                vertical: u32::from(op.vertical),
-                reverse: u32::from(op.reverse),
-                pad0: 0,
             }),
         );
         out
@@ -1342,23 +1311,6 @@ pub struct PixelSortOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct PixelSortParams {
-    min_v: f32,
-    max_v: f32,
-    mix_amt: f32,
-    matte_on: f32,
-    sort_by: u32,
-    span_mode: u32,
-    stride: u32,
-    offset_scale: f32,
-    seed: u32,
-    vertical: u32,
-    reverse: u32,
-    pad0: u32,
 }
 
 /// One resolved Stroke **style**. Mirrors

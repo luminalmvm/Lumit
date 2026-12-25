@@ -59,6 +59,7 @@ const MIN_DET: f32 = 1e-9;
 // which scatters stray pixels across the empty part of the frame.
 const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
+const LAST_STEP_PX: f32 = 0.02;
 
 // == cpu::bilinear_edge with the Transparent policy (edge == 0); the tap never
 // loads out of bounds (docs/08 §3.50's note).
@@ -147,7 +148,8 @@ fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     let py = f32(xy.y) + 0.5;
     var u = (px - ox) / fw;
     var v = (py - oy) / fh;
-    for (var i = 0u; i < p.steps; i = i + 1u) {
+    var solved = false;
+    for (var i = 0u; i < p.steps && !solved; i = i + 1u) {
         let pt = coons(u, v);
         let fx = pt.s.x - px;
         let fy = pt.s.y - py;
@@ -158,9 +160,13 @@ fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         let inv = 1.0 / det;
         u = u - (fx * pt.sv.y - fy * pt.sv.x) * inv;
         v = v - (pt.su.x * fy - pt.su.y * fx) * inv;
+        solved = max(abs(fx), abs(fy)) < LAST_STEP_PX;
     }
-    let back = coons(u, v);
-    let miss = max(abs(back.s.x - px), abs(back.s.y - py));
+    var miss = 0.0;
+    if (!solved) {
+        let back = coons(u, v);
+        miss = max(abs(back.s.x - px), abs(back.s.y - py));
+    }
     var val = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     if (u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 && miss <= MAX_RESIDUAL_PX) {
         var sx = ox + u * fw;

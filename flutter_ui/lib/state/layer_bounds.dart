@@ -35,6 +35,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
+import 'scene_layers.dart';
 import 'text_documents.dart';
 
 const geometryOptionsNames = {
@@ -587,7 +588,10 @@ class LayerBoundsCache extends ChangeNotifier {
     // A Null never draws, so its box is the convention above rather than
     // anything read from the document. A Model layer borrows it until its box
     // comes from the model's own bounds.
-    if (entry.info.kind == BridgeLayerKind.nullLayer ||
+    final scene =
+        sceneKinds.contains(entry.info.kind) && entry.info.switches.threeD;
+    if (scene ||
+        entry.info.kind == BridgeLayerKind.nullLayer ||
         entry.info.kind == BridgeLayerKind.model ||
         entry.info.kind == BridgeLayerKind.mesh) {
       return nullLayerBounds;

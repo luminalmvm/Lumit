@@ -467,6 +467,7 @@ pub enum GraphStep {
 pub struct NestedFlow {
     pub draws: Vec<CompLayerDraw>,
     pub camera: Option<lumit_core::model::CameraPose>,
+    pub key: Option<u128>,
     pub phase: f32,
     pub params: lumit_core::retime::FlowParams,
 }

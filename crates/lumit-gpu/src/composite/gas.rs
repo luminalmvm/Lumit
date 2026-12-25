@@ -14,7 +14,7 @@ pub(super) struct Gases {
     modules: OnceLock<(wgpu::ShaderModule, wgpu::ShaderModule)>,
     sets: Mutex<HashMap<SetKey, Arc<PipelineSet>>>,
     #[allow(clippy::type_complexity)]
-    joins: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 9]>>>,
+    joins: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 13]>>>,
     base: Mutex<HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>>,
 }
 
@@ -97,7 +97,7 @@ impl Compositor {
         ctx: &GpuContext,
         samples: u32,
         gas: &Gas,
-    ) -> Arc<[wgpu::RenderPipeline; 9]> {
+    ) -> Arc<[wgpu::RenderPipeline; 13]> {
         let build = || {
             let layout = self.gas_layout(ctx, self.join_layout(ctx), gas);
             Self::join_pipelines(

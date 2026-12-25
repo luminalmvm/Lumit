@@ -19,7 +19,7 @@ struct Params {
     matte_on: f32,     // 1 = gate the bright pass by the matte
     rolloff: f32,      // 0..1, the top bends towards white; 0 is off
     halo_only: f32,
-    _pad: f32,
+    whole_colour: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -41,6 +41,18 @@ fn bright(x: f32) -> f32 {
         return d * w;
     }
     return d;
+}
+
+fn gate(brightest: f32) -> f32 {
+    let lo = p.threshold * (1.0 - p.knee);
+    if (brightest >= p.threshold) {
+        return 1.0;
+    }
+    if (brightest <= lo) {
+        return 0.0;
+    }
+    let t = (brightest - lo) / (p.threshold - lo);
+    return t * t * (3.0 - 2.0 * t);
 }
 
 // src premultiplied → dst, the light above the threshold.
@@ -71,6 +83,10 @@ fn glow_bright(@builtin(global_invocation_id) gid: vec3<u32>) {
         // fx_matte_prepare.wgsl.
         let k = clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
         c = c * k;
+    }
+    if (p.whole_colour != 0.0) {
+        textureStore(dst, xy, max(c, vec4<f32>(0.0)) * gate(max(max(c.r, c.g), c.b)));
+        return;
     }
     textureStore(dst, xy, vec4<f32>(bright(c.r), bright(c.g), bright(c.b), bright(c.a)));
 }

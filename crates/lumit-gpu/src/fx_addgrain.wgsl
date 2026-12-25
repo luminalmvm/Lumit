@@ -57,9 +57,14 @@ fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
 }
 
 fn grain_at(qx: f32, qy: f32, lane: u32) -> f32 {
-    let hard = nc_hash01(p.seed, lane, i32(floor(qx)), i32(floor(qy)), p.tick) * 2.0 - 1.0;
-    let soft = nc_value3(p.seed, lane, qx, qy, f32(p.tick), 0);
-    return hard + (soft - hard) * p.softness;
+    let q = floor(vec2<f32>(qx, qy));
+    let h = nc_columns(p.seed, lane, i32(q.x), i32(q.y));
+    let hard = nc_unit(nc_fold(h.x, p.tick));
+    let across = nc_smooth3(qx - q.x);
+    let soft = nc_lerp1(nc_lerp1(hard, nc_unit(nc_fold(h.y, p.tick)), across),
+                        nc_lerp1(nc_unit(nc_fold(h.z, p.tick)), nc_unit(nc_fold(h.w, p.tick)), across),
+                        nc_smooth3(qy - q.y));
+    return (hard + (soft - hard) * p.softness) * 2.0 - 1.0;
 }
 
 @compute @workgroup_size(8, 8)
@@ -81,6 +86,7 @@ fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
     let qx = (f32(xy.x) + 0.5) * p.inv_size;
     let qy = (f32(xy.y) + 0.5) * p.inv_size;
     var outv = o.rgb;
+    var g = 0.0;
     for (var c = 0u; c < 3u; c = c + 1u) {
         var v = sqrt(max(u[c], 0.0));
         if (p.display != 0.0) {
@@ -91,11 +97,9 @@ fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
         let h0 = clamp(1.0 - 2.0 * v, 0.0, 1.0);
         let h2 = clamp(2.0 * v - 1.0, 0.0, 1.0);
         let weight = p.tonal.x * h0 + p.tonal.y * (1.0 - h0 - h2) + p.tonal.z * h2;
-        var lane = c;
-        if (p.monochrome != 0u) {
-            lane = 0u;
+        if (c == 0u || p.monochrome == 0u) {
+            g = grain_at(qx, qy, c);
         }
-        let g = grain_at(qx, qy, lane);
         // The matte pulls Intensity toward 0 per pixel, before the grain is
         // added: half the Intensity is a finer grain, not a half-fade.
         var amp = p.amplitude[c];

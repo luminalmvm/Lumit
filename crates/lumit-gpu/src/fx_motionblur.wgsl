@@ -107,28 +107,49 @@ fn bilinear_flow3(sx: f32, sy: f32, size: vec2<i32>) -> vec3<f32> {
     return top * (1.0 - ty) + bottom * ty;
 }
 
-// The highest-scoring tile of the 3x3 neighbourhood, clamped at the frame edge
-// (a border tile simply reads itself more than once) — Guertin's neighbour-max.
+// The highest-scoring tile of the 3x3 neighbourhood — Guertin's neighbour-max.
 // A tile only knows about motion inside itself, and an object one tile away is
 // exactly the thing whose smear should reach in.
 //
-// This answers "which way might something have flown into me", and an extremum
-// is the right summary for that: the point is to catch the fast thing. It is
-// NOT what an uncertain pixel borrows — see tile_bilinear.
-fn neighbour_max(t: vec2<i32>, tdim: vec2<i32>) -> vec2<f32> {
-    var dom = vec2<f32>(0.0);
-    var best = -1.0;
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let n = clamp(t + vec2<i32>(dx, dy), vec2<i32>(0), tdim - vec2<i32>(1));
-            let c = textureLoad(tiles, n, 0);
+// Taken for the four nearest tiles and blended, so no tile edge shows, once they
+// point the same way: a streak reaches as far one way as the other. It is NOT
+// what an uncertain pixel borrows — see tile_bilinear.
+fn neighbour_max(pos: vec2<f32>, tdim: vec2<i32>) -> vec2<f32> {
+    let f = pos / f32(p.tile) - vec2<f32>(0.5);
+    let f0 = floor(f);
+    let t = f - f0;
+    let i0 = vec2<i32>(f0) - vec2<i32>(1);
+    let hi = tdim - vec2<i32>(1);
+    var near: array<vec3<f32>, 16>;
+    for (var n = 0; n < 16; n++) {
+        near[n] = textureLoad(tiles, clamp(i0 + vec2<i32>(n % 4, n / 4), vec2<i32>(0), hi), 0).xyz;
+    }
+    var most: array<vec2<f32>, 4>;
+    var lead = vec2<f32>(0.0);
+    var longest = -1.0;
+    for (var q = 0; q < 4; q++) {
+        var best = -1.0;
+        for (var n = 0; n < 9; n++) {
+            let c = near[(q / 2 + n / 3) * 4 + q % 2 + n % 3];
             if (c.z > best) {
                 best = c.z;
-                dom = c.xy;
+                most[q] = c.xy;
             }
         }
+        let long = most[q].x * most[q].x + most[q].y * most[q].y;
+        if (long > longest) {
+            longest = long;
+            lead = most[q];
+        }
     }
-    return dom;
+    for (var q = 0; q < 4; q++) {
+        if (most[q].x * lead.x + most[q].y * lead.y < 0.0) {
+            most[q] = -most[q];
+        }
+    }
+    let top = most[0] * (1.0 - t.x) + most[1] * t.x;
+    let bottom = most[2] * (1.0 - t.x) + most[3] * t.x;
+    return top * (1.0 - t.y) + bottom * t.y;
 }
 
 // The motion an uncertain pixel BORROWS: the tile field sampled bilinearly
@@ -205,7 +226,7 @@ fn motion_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Two summaries of the neighbourhood, for two different questions: the
     // fastest thing near me (where a smear could arrive from), and what the
     // neighbourhood agrees it is doing (what to borrow).
-    let dom = neighbour_max(xy / p.tile, tdim);
+    let dom = neighbour_max(pos, tdim);
     let lend = tile_bilinear(pos, tdim);
     if (p.view == 1) {
         // Motion vectors: red = +x, green = +y, mid-grey = still. Opaque.

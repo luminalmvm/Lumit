@@ -63,15 +63,11 @@ pub const MATTE_KEY_GROUPS: &[ParamGroup] = &[ParamGroup {
     category = Utility,
     // Every step is clamp/min/max/lerp — continuous, so the §1.6 ULP oracle
     // holds. It is no longer pointwise: the spatial stages judge a
-    // pixel's matte by its neighbours, so the cost is the multi-pass one and
-    // the region of interest is dilated by the sum of the three spatial
-    // controls' own hard maxima (100 px pre-blur + 50 px shrink/grow + 100 px
-    // softness + the despot's one pixel), exactly as the Gaussian blur sizes
-    // its padding from its Radius' hard maximum. At the defaults not
-    // one of those passes runs and the old single pointwise pass is what
-    // executes.
+    // pixel's matte by its neighbours, so the cost is the multi-pass one. At the
+    // defaults not one of those passes runs and the old single pointwise pass
+    // is what executes.
     cost = Moderate,
-    roi = PaddedPx(251.0),
+    roi = PaddedPx(376.0),
     // The owner's rule for mattes: a keyer carries no Matte row. Its
     // subject is the picture it keys, and a strength matte over a key is a
     // garbage matte — which is a mask's job, not this row's.

@@ -99,6 +99,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
+import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
@@ -1854,6 +1855,9 @@ List<MenuSection> lumitMenus(
                   MenuEntry(tool.label,
                       onComp((c) => addShape3d(ui, c, tool, row: row(c)))),
               ]),
+              newRow(l10n.menuParticles, 'layer.new.particles'),
+              newRow(l10n.menuSmoke, 'layer.new.smoke'),
+              newRow(l10n.menuCloud, 'layer.new.cloud'),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
@@ -2834,7 +2838,10 @@ LayerReference? insertEmptyLayer(
     'layer.new.sequence' => comp.addSequenceLayer(row: row),
     'layer.new.adjustment' => comp.addAdjustmentLayer(row: row),
     'layer.new.bus' => comp.addBusLayer(row: row ?? ui.model.layers.length),
-    _ => null,
+    _ => switch (sceneLayerActions[action]) {
+        final kind? => comp.addSceneLayer(kind: kind, row: row),
+        null => null,
+      },
   };
 }
 

@@ -4,6 +4,10 @@ use crate::GpuError;
 pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
     #[cfg(windows)]
     let _opening = opening();
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _starting = STARTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let power = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
     let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
     if cfg!(any(windows, target_os = "linux")) {

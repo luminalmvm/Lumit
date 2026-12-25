@@ -19,6 +19,102 @@ pub(super) struct Through<'a> {
     pub(super) out: Option<&'a Through<'a>>,
 }
 
+fn along(path: &[&Through<'_>], start: usize, moment: f64) -> (Option<Place>, f64, bool) {
+    let mut time = moment;
+    let mut pre = None;
+    let mut moving = false;
+    for (i, step) in path.iter().enumerate() {
+        let live = i >= start;
+        let place = if live && step.enabled() {
+            let ctx = timed(step.context, time);
+            super::world_placement(step.comp, step.layer, time, ctx)
+        } else {
+            step.parent
+        };
+        moving |= place != step.parent;
+        pre = Some(pre.map_or(place, |p| concat_place(p, place)));
+        if live {
+            let lt = step.clocks.local_time(step.layer, time);
+            time = lumit_core::model::nested_source_time(step.layer, step.nested, lt);
+        }
+    }
+    (pre, time, moving)
+}
+
+pub(super) fn swept(
+    comp: &Composition,
+    layer: &Layer,
+    t: f64,
+    context: &Arc<ExpressionContext>,
+    clocks: &GroupClocks<'_>,
+    through: Option<&Through<'_>>,
+) -> Option<[(CameraPose, Mat4); 2]> {
+    if !layer.switches.motion_blur || !active(comp.motion_blur) {
+        return None;
+    }
+    let path = through.map(Through::path).unwrap_or_default();
+    let start = path.iter().position(|step| step.enabled());
+    let (open, camera) = match (start, path.first()) {
+        (Some(i), Some(shot)) => (
+            (path[i].comp, path[i].t),
+            Camera::new(shot.comp, shot.t, shot.context),
+        ),
+        (None, Some(shot)) => ((comp, t), Camera::new(shot.comp, shot.t, shot.context)),
+        _ => ((comp, t), Camera::new(comp, t, context)),
+    };
+    let seen = path.is_empty() || start == Some(0);
+    let stays = lumit_core::fx::effects::particulate::stays::layer_stays(layer);
+    let at = |moment: f64| {
+        let (pre, time, _) = match start {
+            Some(i) => along(&path, i, moment),
+            None => along(&path, path.len(), moment),
+        };
+        let ctx = timed(context, time);
+        let own = super::drawn(layer, clocks.local_time(layer, time), &ctx);
+        let own = placed(&own);
+        let (own, parents) = if stays {
+            (Mat4::IDENTITY, None)
+        } else {
+            let parents = super::parent_world_placement(comp, layer, time, ctx);
+            (own, parents)
+        };
+        let place = [pre, parents]
+            .into_iter()
+            .flatten()
+            .fold(Mat4::IDENTITY, |m, p| m * Mat4::from_cols_array_2d(&p));
+        let pose = if seen {
+            camera.now(moment, !path.is_empty())
+        } else {
+            camera.frame
+        };
+        (pose, place * own)
+    };
+    let (pose, place) = at(open.1);
+    let ends = ends_of(open.0).map(|off| at(open.1 + off));
+    let still = ends.iter().all(|(c, p)| {
+        *p == place && c.position == pose.position && c.rotation_deg == pose.rotation_deg
+    });
+    let back = place.inverse();
+    (!still && back.is_finite()).then(|| {
+        ends.map(|(end, p)| {
+            let end = CameraPose {
+                position: end.position,
+                rotation_deg: end.rotation_deg,
+                ..camera.frame
+            };
+            (end, p * back)
+        })
+    })
+}
+
+impl<'a> Through<'a> {
+    fn path(&'a self) -> Vec<&'a Through<'a>> {
+        let mut path: Vec<_> = std::iter::successors(Some(self), |step| step.out).collect();
+        path.reverse();
+        path
+    }
+}
+
 impl Through<'_> {
     fn enabled(&self) -> bool {
         self.layer.switches.motion_blur && active(self.comp.motion_blur)
@@ -36,8 +132,7 @@ impl Through<'_> {
         if !eligible(layer) {
             return Vec::new();
         }
-        let mut path: Vec<_> = std::iter::successors(Some(self), |step| step.out).collect();
-        path.reverse();
+        let path = self.path();
         let own = active(comp.motion_blur);
         let inner = || {
             if !own {
@@ -72,25 +167,10 @@ impl Through<'_> {
         let camera = three_d.then(|| Camera::new(shot.comp, shot.t, shot.context));
         let mut moving = false;
         let copies = sample(path[start].comp, natural, |offset| {
-            let at = path[start].t;
-            let moment = at + offset;
-            let mut time = moment;
-            let mut pre = None;
-            for (i, step) in path.iter().enumerate() {
-                let live = i >= start;
-                let place = if live && step.enabled() {
-                    let ctx = timed(step.context, time);
-                    super::world_placement(step.comp, step.layer, time, ctx)
-                } else {
-                    step.parent
-                };
-                moving |= place != step.parent;
-                pre = Some(pre.map_or(place, |p| concat_place(p, place)));
-                if live {
-                    let lt = step.clocks.local_time(step.layer, time);
-                    time = lumit_core::model::nested_source_time(step.layer, step.nested, lt);
-                }
-            }
+            let moment = path[start].t + offset;
+            let (pre, inside, away) = along(&path, start, moment);
+            moving |= away;
+            let mut time = inside;
             if !own {
                 time = t;
             }
@@ -116,6 +196,15 @@ impl Through<'_> {
             inner()
         }
     }
+}
+
+fn ends_of(comp: &Composition) -> [f64; 2] {
+    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
+    [
+        opens,
+        opens + comp.motion_blur.shutter_angle / 360.0 * frame,
+    ]
 }
 
 fn active(blur: MotionBlur) -> bool {
@@ -156,10 +245,9 @@ impl<'a> Camera<'a> {
         }
     }
 
-    fn apply(&self, copy: &mut MbSample, t: f64, collapsed: bool) -> bool {
+    fn now(&self, t: f64, collapsed: bool) -> CameraPose {
         let doc = &self.context.document;
-        let now = self
-            .held
+        self.held
             .and_then(|cam| {
                 lumit_core::track::camera_pose_of(doc, self.comp, cam, t, &crate::track::Store)
             })
@@ -172,7 +260,11 @@ impl<'a> Camera<'a> {
                     }
                 },
                 |linked| linked.pose,
-            );
+            )
+    }
+
+    fn apply(&self, copy: &mut MbSample, t: f64, collapsed: bool) -> bool {
+        let now = self.now(t, collapsed);
         if !moved(&self.frame, &now) {
             return false;
         }
@@ -259,16 +351,7 @@ fn sample(
                 if let Some(pre) = copy.pre {
                     seen *= Mat4::from_cols_array_2d(&pre);
                 }
-                let place = place_matrix(
-                    copy.position,
-                    copy.anchor,
-                    copy.scale,
-                    copy.rotation_deg,
-                    copy.z,
-                    copy.rotation_x_deg,
-                    copy.rotation_y_deg,
-                );
-                (copy, seen * Mat4::from_cols_array_2d(&place))
+                (copy, seen * placed(&copy))
             })
             .collect()
     };
@@ -286,6 +369,18 @@ fn sample(
         copies_at(&blur.offsets(wanted))
     };
     copies.into_iter().map(|(copy, _)| copy).collect()
+}
+
+fn placed(copy: &MbSample) -> Mat4 {
+    Mat4::from_cols_array_2d(&place_matrix(
+        copy.position,
+        copy.anchor,
+        copy.scale,
+        copy.rotation_deg,
+        copy.z,
+        copy.rotation_x_deg,
+        copy.rotation_y_deg,
+    ))
 }
 
 fn vec3(v: (f64, f64, f64)) -> (f32, f32, f32) {

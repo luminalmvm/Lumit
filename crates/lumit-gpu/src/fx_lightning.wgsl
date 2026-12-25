@@ -67,8 +67,23 @@ fn seg_dist(pt: vec2<f32>, s: vec4<f32>) -> f32 {
     return sqrt(dot(o, o));
 }
 
+var<workgroup> near: array<atomic<u32>, 6>;
+
 @compute @workgroup_size(8, 8)
-fn lightning(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn lightning(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let n = min(p.count, MAX_SEGMENTS);
+    let middle = vec2<f32>(tile.xy * 8u) + 4.0;
+    let reach = max(p.core_radius + 0.5, p.glow_radius) + 5.0;
+    for (var i = lane; i < n; i = i + 64u) {
+        if (seg_dist(middle, p.segs[i]) <= reach) {
+            atomicOr(&near[i / 32u], 1u << (i % 32u));
+        }
+    }
+    workgroupBarrier();
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
     if (xy.x >= size.x || xy.y >= size.y) {
@@ -78,14 +93,18 @@ fn lightning(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pt = vec2<f32>(f32(xy.x) + 0.5, f32(xy.y) + 0.5);
     var core = 0.0;
     var glow = 0.0;
-    let n = min(p.count, MAX_SEGMENTS);
-    for (var i = 0u; i < n; i = i + 1u) {
-        let d = seg_dist(pt, p.segs[i]);
-        let fade = p.fades[i / 4u][i % 4u];
-        let c = clamp((p.core_radius + 0.5 - d) / max(p.core_radius, 0.5), 0.0, 1.0);
-        core = max(core, fade * c);
-        let g = clamp((p.glow_radius - d) / max(p.glow_radius, 1e-3), 0.0, 1.0);
-        glow = max(glow, fade * g * g);
+    for (var word = 0u; word < 6u; word = word + 1u) {
+        var bits = atomicLoad(&near[word]);
+        while (bits != 0u) {
+            let i = word * 32u + firstTrailingBit(bits);
+            bits = bits & (bits - 1u);
+            let d = seg_dist(pt, p.segs[i]);
+            let fade = p.fades[i / 4u][i % 4u];
+            let c = clamp((p.core_radius + 0.5 - d) / max(p.core_radius, 0.5), 0.0, 1.0);
+            core = max(core, fade * c);
+            let g = clamp((p.glow_radius - d) / max(p.glow_radius, 1e-3), 0.0, 1.0);
+            glow = max(glow, fade * g * g);
+        }
     }
     // The matte pulls the drawn bolt's opacity toward 0 per pixel, before the
     // composite: the core's own coverage and the Glow opacity together,

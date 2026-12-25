@@ -148,8 +148,8 @@ pub struct PhysicalEmitter {
     #[slider(
         label = "Birth rate",
         min = 0.0,
-        max = 2000.0,
-        default = 600.0,
+        max = 50_000.0,
+        default = 5000.0,
         hard_min = 0.0,
         hard_max = 10_000_000_000.0,
         unit = Raw
@@ -177,7 +177,7 @@ pub struct PhysicalEmitter {
         label = "Spread",
         min = 0.0,
         max = 180.0,
-        default = 40.0,
+        default = 60.0,
         hard_min = 0.0,
         hard_max = 180.0,
         unit = Degrees
@@ -199,7 +199,7 @@ pub struct PhysicalEmitter {
         label = "Speed",
         min = 0.0,
         max = 5000.0,
-        default = 240.0,
+        default = 360.0,
         hard_min = 0.0,
         hard_max = 10_000_000.0,
         unit = Px
@@ -210,7 +210,7 @@ pub struct PhysicalEmitter {
         label = "Speed jitter",
         min = 0.0,
         max = 100.0,
-        default = 25.0,
+        default = 80.0,
         hard_min = 0.0,
         hard_max = 300.0,
         unit = Percent

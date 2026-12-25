@@ -23,6 +23,10 @@ pub fn cut_short() {
     SHORT.with(|s| s.set(true));
 }
 
+pub(crate) fn is_short() -> bool {
+    SHORT.with(Cell::get)
+}
+
 #[must_use]
 pub fn drawn_short() -> bool {
     SHORT.with(|s| s.replace(false))

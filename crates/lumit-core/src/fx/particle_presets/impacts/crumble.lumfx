@@ -11,7 +11,7 @@
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1915.023}}}},
         {"id": "box_height", "value": {"Float": {"animation": {"Static": 56.2963}}}},
         {"id": "box_depth", "value": {"Float": {"animation": {"Static": 3.703704}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 13000.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 26000.0}}}},
         {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 3000000.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 65.77225}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 40.0}}}},
@@ -100,7 +100,10 @@
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.93333}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.825}}, {"animation": {"Static": 0.1}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.69583}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}}
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 50.0}}}}
       ]},
     {"id": "220271f4-5376-5c01-a6f3-7b005a3d36f2", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true, "part_of": "b828f9bd-21d4-5add-8506-769dc66488ef",
       "params": [
@@ -111,7 +114,7 @@
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1915.023}}}},
         {"id": "box_height", "value": {"Float": {"animation": {"Static": 56.2963}}}},
         {"id": "box_depth", "value": {"Float": {"animation": {"Static": 3.703704}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 117000.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 351000.0}}}},
         {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 3000000.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 65.77225}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 40.0}}}},
@@ -140,7 +143,7 @@
         {"id": "grain_size_power", "value": {"Float": {"animation": {"Static": 1.5}}}},
         {"id": "grain_density", "value": {"Float": {"animation": {"Static": 20.0}}}},
         {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 0.2}}, {"animation": {"Static": 0.19667}}, {"animation": {"Static": 0.16}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": 1.52351}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 1.22351}}}},
         {"id": "light_x", "value": {"Float": {"animation": {"Static": -0.6}}}},
         {"id": "light_y", "value": {"Float": {"animation": {"Static": 0.7}}}},
         {"id": "slow_speed", "value": {"Float": {"animation": {"Static": 354.6339}}}},
@@ -192,7 +195,10 @@
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.93333}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.825}}, {"animation": {"Static": 0.1}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.69583}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}}
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 50.0}}}}
       ]}
   ]
 }

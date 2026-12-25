@@ -6,13 +6,9 @@ use lumit_fx_macros::Effect;
 
 /// Radial blur's controls.
 ///
-/// Type is Spin / Zoom; both reduce to one linear scale of the pixel's own
-/// (position − centre) vector — Zoom along it (an exact ray sample), Spin along
-/// its perpendicular (the tangent approximation to the true arc) — so neither
-/// needs a division or a runtime trig call, and every tap collapses to exactly
-/// the pixel at Centre with no epsilon guard. This is the one blur to keep the
-/// shared Edges control (P3); its taps run through the same
-/// `bilinear_edge` sampler the others use.
+/// Type is Spin / Zoom / Rays: Spin turns the pixel's own (position − centre)
+/// vector about Centre, Zoom and Rays scale it. This is the one blur to keep
+/// the shared Edges control (P3).
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "radial_blur",
@@ -33,8 +29,7 @@ use lumit_fx_macros::Effect;
 )]
 pub struct RadialBlur {
     /// Peak tap spread, px@comp (§2.3), reached at the farthest corner from
-    /// Centre. Unbounded above; the tap count clamps in
-    /// [`cpu::radial_blur_taps`], so cost stays bounded.
+    /// Centre. Unbounded above.
     #[slider(
         min = 0.0,
         max = 2000.0,
@@ -117,21 +112,21 @@ pub fn rays(rgba: &mut [f32], w: u32, h: u32, centre: [f32; 2], amount: f32, edg
     } else {
         0.0
     };
-    let taps = cpu::radial_blur_taps(amount);
-    let weights: Vec<(f32, f32)> = (0..taps)
-        .map(|t| {
-            let u = (t as f32 + 0.5) / taps as f32;
-            (u, (1.0 - u) * (1.0 - u))
-        })
-        .collect();
-    let total: f32 = weights.iter().map(|(_, weight)| weight).sum();
+    if reach <= 0.0 {
+        return;
+    }
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
             let pos = (x as f32 + 0.5, y as f32 + 0.5);
             let d = (pos.0 - centre[0], pos.1 - centre[1]);
+            let taps = cpu::radial_blur_taps(reach * d.0.hypot(d.1));
             let mut sum = [0.0f32; 4];
-            for (u, weight) in &weights {
+            let mut total = 0.0f32;
+            for t in 0..taps {
+                let u = (t as f32 + 0.5) / taps as f32;
+                let weight = (1.0 - u) * (1.0 - u);
+                total += weight;
                 let at = cpu::bilinear_edge(
                     &original,
                     w,

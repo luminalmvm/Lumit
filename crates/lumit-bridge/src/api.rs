@@ -87,6 +87,7 @@ pub mod remote;
 pub mod retime;
 pub mod roto;
 pub mod routes;
+pub mod scene_layers;
 pub mod script;
 pub mod shader_fault;
 pub mod shape;

@@ -139,7 +139,10 @@ impl ChromaticAberration {
 pub struct ChromaticAberrationDef;
 
 impl EffectDef for ChromaticAberrationDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         &[("amount", crate::fx::optics::state::LensRole::Fringe)]
     }
 

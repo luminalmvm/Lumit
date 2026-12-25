@@ -27,7 +27,7 @@ impl Realiser<'_> {
         ),
         grow: (f32, f32),
         size: (u32, u32),
-        depth: Option<&wgpu::Texture>,
+        depth: Option<&super::scene::Laid>,
     ) -> (
         wgpu::Texture,
         (f32, f32),

@@ -77,11 +77,12 @@ impl GpuEffect for LensFlare {
         AuxKind::LensFile
     }
     /// The one wrapper that is not thin, and could not be: the flare needs a
-    /// **bake** — the prescription parsed, every ghost path ray-probed and ranked,
-    /// the starburst transformed — which is far too heavy to redo per frame, so it
-    /// is handed over as a closure the GPU side runs only when its parameter-hash
-    /// cache misses, and may run beside the frame rather than inside it
-    /// (`FxEngine::set_deferred_flare_bakes`).
+    /// **bake** — the prescription parsed, every ghost path ray-probed and
+    /// ranked — which is far too heavy to redo per frame, so it is handed over as
+    /// a closure the GPU side runs only when its lens-hash cache misses, and may
+    /// run beside the frame rather than inside it
+    /// (`FxEngine::set_deferred_flare_bakes`). What the iris decides is handed
+    /// over apart from it, and is quick enough to make inside the frame.
     ///
     /// Everything below the bake is still the registry's rule: no arithmetic of
     /// its own. Every frame-time number comes out of the one `lumit-core` module
@@ -205,6 +206,7 @@ impl GpuEffect for LensFlare {
             blend: p.blend,
             mix: p.mix,
             bake_key: lf::grid::bake_key_with(p, custom.map(|(h, _)| *h)),
+            glass_key: lf::grid::glass_key_with(p, custom.map(|(h, _)| *h)),
             max_lights: p.extras.max_lights,
             matte_hides: p.extras.matte_hides,
             glare: p.extras.glare,
@@ -219,31 +221,9 @@ impl GpuEffect for LensFlare {
             dust_depth,
         };
         let custom_text = custom.map(|(_, text)| text.clone());
-        // Manual mode's frame-time grid probe: the GPU hands back its
-        // cached bake's tables and this closure runs the one lumit-core probe
-        // both twins share, at the frame's actual light direction.
-        let light_frac = op.light_frac;
-        let aspect = h as f32 / w.max(1) as f32;
+        // Manual mode's wall probe: the GPU hands back its cached bake's tables
+        // and this closure asks lumit-core which walls the light reaches.
         let probe = move |pb: &lumit_gpu::fx::lens_flare::tables::FlareProbeBake| {
-            let needs = lf::grid::frame_grid_needs_from_rows(
-                pb.surfaces,
-                pb.ghosts,
-                pb.sensor_z_mm,
-                pb.focal_mm,
-                pb.pupil_mm,
-                pb.start_z_mm,
-                pb.pair_count,
-                lf::trace::light_direction(
-                    light_frac,
-                    aspect,
-                    pb.focal_mm,
-                    params.extras.sensor_w_mm,
-                ),
-                params.coating,
-                lf::coating::fstop_scale(pb.native_fstop, params.fstop),
-                lf::params::focus_shift_mm(params.focus_m, pb.focal_mm),
-                params.extras.sensor_w_mm,
-            );
             let view = lf::grid::baked_view(
                 pb.surfaces,
                 &[],
@@ -254,29 +234,17 @@ impl GpuEffect for LensFlare {
                 pb.start_z_mm,
             );
             let lights = lf::params::manual_light(&params, w, h);
-            (
-                lf::grid::plan_frame_grids(grid, pb.spreads, &needs),
-                lf::barrel::frame_walls(&view, &params, &lights, w, h)
-                    .iter()
-                    .map(|path| path[0])
-                    .collect(),
-            )
+            lf::barrel::frame_walls(&view, &params, &lights, w, h)
+                .iter()
+                .map(|path| path[0])
+                .collect()
         };
-        fx.lens_flare_at_depth(
-            ctx,
-            tex,
-            w,
-            h,
-            &op,
-            matte,
-            depth,
-            // The bake as something the bake thread can own and run: one
-            // small `Arc` a flare a frame, beside a pass that traces hundreds of
-            // thousands of rays. Whether it is actually run beside the frame or
-            // inside it is the engine's policy, not this call's — see
-            // `FxEngine::set_deferred_flare_bakes`.
-            &(std::sync::Arc::new(move || {
-                let b = lf::bake::bake_with(&params, custom_text.as_deref(), picture.as_deref());
+        // The bake as something the bake thread can own and run. Whether the glass
+        // is actually baked beside the frame or inside it is the engine's policy,
+        // not this call's — see `FxEngine::set_deferred_flare_bakes`.
+        let bake = lumit_gpu::fx::lens_flare::tables::FlareBake {
+            glass: std::sync::Arc::new(move || {
+                let b = lf::bake::bake_glass(&params, custom_text.as_deref());
                 lumit_gpu::fx::lens_flare::tables::FlareBakeData {
                     surfaces: b
                         .surfaces
@@ -294,22 +262,28 @@ impl GpuEffect for LensFlare {
                             ]
                         })
                         .collect(),
-                    ghosts: b.pairs.clone(),
-                    spreads: b.spreads.clone(),
+                    ghosts: b.pairs,
+                    spreads: b.spreads,
                     sensor_z_mm: b.sensor_z_mm,
                     focal_mm: b.focal_mm,
                     native_fstop: b.native_fstop,
                     pupil_mm: b.pupil_mm,
                     start_z_mm: b.start_z_mm,
                     energy_gain: b.energy_gain,
-                    reflectance: [b.reflectance.as_slice(), &b.pupil].concat(),
-                    pupil_side: (b.pupil.len() as f32).sqrt() as u32,
-                    starburst: b.starburst,
-                    sb_res: lf::params::STARBURST_RES,
-                    sb_fields: lf::params::STARBURST_FIELDS as u32,
+                    reflectance: b.reflectance,
+                    vignette: b.vignette,
                 }
-            }) as lumit_gpu::fx::lens_flare::tables::FlareBake),
-            &probe,
-        )
+            }),
+            iris: std::sync::Arc::new(move |native_fstop| {
+                let iris = lf::bake::bake_iris(&params, native_fstop, picture.as_deref());
+                lumit_gpu::fx::lens_flare::iris::FlareIrisData {
+                    mask: iris.mask,
+                    waves: lf::starburst::wave_tables(),
+                    pupil_side: (iris.pupil.len() as f32).sqrt() as u32,
+                    pupil: iris.pupil,
+                }
+            }),
+        };
+        fx.lens_flare_at_depth(ctx, tex, w, h, &op, matte, depth, &bake, &probe)
     }
 }

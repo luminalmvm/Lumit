@@ -152,6 +152,20 @@ impl Collider {
         }
     }
 
+    #[must_use]
+    pub fn carried(self, by: &Place) -> Self {
+        let put = |p: [f32; 2]| {
+            let (x, y, _) = by.point((f64::from(p[0]), f64::from(p[1]), 0.0));
+            [x as f32, y as f32]
+        };
+        let edges = if self.surface {
+            self.edges
+        } else {
+            self.edges.into_iter().map(|e| e.map(put)).collect()
+        };
+        Self::new(edges, self.to_layer.within(by), self.surface)
+    }
+
     /// The floor at height `y` in comp pixels, seen from `owner`'s pixels. In
     /// its own pixels the floor is where z is nought, and z grows upwards.
     #[must_use]

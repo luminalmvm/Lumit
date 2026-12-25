@@ -24,9 +24,11 @@ Parts of the image brighter than the threshold emit a glow.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Threshold** | Slider | 0 to 4; higher | 0.8 | - |
-| **Softness** | Slider | 0 to 1 | 0.5 | - |
+| **Threshold on** | Dropdown | Brightest channel · Each channel | Brightest channel | - |
+| **Softness** | Slider | 0 to 1 | 0.25 | - |
 | **Radius** | Slider | 0 to 200; higher | 24 | Pixels at composition size |
-| **Falloff** | Slider | 0 to 8; higher | 0 | - |
+| **Falloff** | Slider | 0 to 8; higher | 1 | - |
+| **Core** | Slider | 0 to 1 | 0.5 | - |
 | **Amount** | Slider | 0 to 100 | 0 | Per cent |
 | **Angle** | Slider | -180 to 180; down to -3600 and up to 3600 | 0 | Degrees |
 | **Wavelength** | Checkbox | On or off | Off | - |
@@ -36,7 +38,7 @@ Parts of the image brighter than the threshold emit a glow.
 | **Colour 3** | Colour | Each channel 0 to 1, scene-linear | 0, 0, 1, 1 | - |
 | **Intensity** | Slider | 0 to 10; higher | 1 | - |
 | **Tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
-| **Rolloff** | Slider | 0 to 1 | 0 | - |
+| **Rolloff** | Slider | 0 to 1 | 0.5 | - |
 | **Repeat edge pixels** | Checkbox | On or off | On | - |
 | **Halo only** | Checkbox | On or off | Off | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
@@ -55,9 +57,18 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Threshold**: how bright a pixel must be before it blooms.
-- **Softness**: how abruptly a pixel starts to bloom as it crosses the threshold.
+- **Threshold on** is what the Threshold is held against. **Brightest channel** judges a
+  pixel by the brightest of its red, green and blue, and one that passes blooms with all of
+  its light, in its own colour. **Each channel** holds red, green and blue against the
+  Threshold on their own and blooms only what is above it, so an orange light blooms red.
+- **Softness**: how gradually a pixel starts to bloom. At 0 it starts at the Threshold all
+  at once. Higher starts it further below. With **Each channel** it eases in above the
+  Threshold instead.
 - **Radius**: how far the bloom spreads.
-- **Falloff**: at 0 the bloom is a soft gaussian. Above 0 it falls away from a bright core and keeps going, and higher values send more of the light further out.
+- **Falloff**: how much of the light carries on past the Radius. Higher values send more of it further out.
+- **Core**: how much of the light stays close to where it came from. Higher values make a
+  tighter, brighter edge round each light. With **Core** and **Falloff** both at 0 the bloom
+  is a soft gaussian.
 - **Amount**: how far the bloom's colours are pulled apart.
 - **Angle**: the direction they are pulled apart in.
 - **Wavelength** spreads the bloom's colours as one gradient instead of three taps.
@@ -66,7 +77,8 @@ In the Effect Controls panel:
   Angle and the third the other.
 - **Intensity**: how intense the bloom is.
 - **Tint**: the colour of the bloom. Neutral keeps each highlight's own colour.
-- **Rolloff**: how much of the top of the bloom bends towards white instead of clipping.
+- **Rolloff**: how much of the top of the bloom bends towards white instead of clipping. At 0
+  bright areas that bloom can turn flat white.
 - **Repeat edge pixels**: on keeps the bloom inside the layer's edges. Off spreads it past
   them, and the layer grows to hold it.
 - **Halo only** leaves the bloom on a clear background at full **Mix**. At zero
@@ -75,6 +87,9 @@ In the Effect Controls panel:
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
+
+A Glow saved before **Threshold on** and **Core** were added keeps **Each channel** and a
+Core of 0, so it looks as it did.
 
 ## Related
 

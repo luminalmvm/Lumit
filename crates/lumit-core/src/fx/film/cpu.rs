@@ -3,7 +3,7 @@
 
 use super::tables::{self, cube_at, curve_at, grain_at};
 use super::{Spread, Stage};
-use crate::fx::cpu::{glow_exponential, glow_gaussian, glow_gaussian_plan};
+use crate::fx::cpu::glow::{glow_exponential, glow_gaussian, glow_gaussian_plan, glow_octaves};
 use crate::fx::effects::film::{FilmFrame, FilmKernel, Shown};
 use crate::fx::noise::hash01;
 use crate::fx::optics::sensor::dust_at;
@@ -98,7 +98,9 @@ pub fn spread(src: Vec<f32>, w: u32, h: u32, stage: &Stage) -> Vec<f32> {
             Spread::Gauss(sigma) => {
                 glow_gaussian(&src, w, h, &glow_gaussian_plan(2.0 * sigma, w, h))
             }
-            Spread::Exp { radius_px, falloff } => glow_exponential(&src, w, h, radius_px, falloff),
+            Spread::Exp { radius_px, falloff } => {
+                glow_exponential(&src, w, h, &glow_octaves(radius_px, falloff, w, h))
+            }
         };
         for (a, b) in acc.chunks_exact_mut(4).zip(blurred.chunks_exact(4)) {
             for c in 0..3 {

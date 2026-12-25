@@ -1,4 +1,5 @@
-use super::deposit::{SCRATCH_BYTE_BUDGET, SPLAT_BYTES};
+use super::deposit::SCRATCH_BYTE_BUDGET;
+use super::iris::GpuBaked;
 use super::tables::{band_subs_of, FlareBake, GpuCombo, GpuLight, LensFlareOp, MAX_SOURCES};
 use crate::fx::FxEngine;
 use crate::GpuContext;
@@ -50,7 +51,25 @@ pub(super) struct TraceParams {
     pub(super) roundness: f32,
     pub(super) softness: f32,
     pub(super) light_offset: u32,
+    pub(super) bands: u32,
+    pub(super) windows: u32,
+    pub(super) probe_side: u32,
+    pub(super) target_px: f32,
+    pub(super) barrel_side: u32,
+    pub(super) pad: [u32; 3],
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct GpuWindow {
+    origin: [f32; 2],
+    step: [f32; 2],
+    side: u32,
+    cell_area_px: f32,
+    pad: [f32; 2],
+}
+
+pub(super) const WINDOW_BYTES: u64 = 32;
 
 /// The frame-time optics both the production trace and the §8.5 debug hook
 /// derive before filling [`TraceParams`] — shared with the CPU reference:
@@ -90,20 +109,15 @@ pub(super) fn frame_optics(
     }
 }
 
-/// The pupil grid one pair gets, from the quality base and the pair's image
-/// spread — the exact twin of `lumit_core::fx::lens_flare::grid::pair_grid`
-/// (lumit-gpu stays lumit-core-free in production, so the formula is
-/// mirrored and a test pins the two together).
-pub fn pair_grid_of(base: u32, spread: f32) -> u32 {
-    let mult = if spread < 0.5 {
-        1.0
-    } else if spread < 1.5 {
-        1.75
-    } else {
-        2.5
-    };
-    ((base as f32 * mult).round() as u32).clamp(8, 512)
+pub fn ghost_grid_of(base: u32) -> u32 {
+    (base.saturating_mul(3).div_ceil(2).div_ceil(8) * 8).clamp(16, 512)
 }
+
+pub fn target_px_of(base: u32, w: u32, h: u32) -> f32 {
+    0.58 * (w as f32).hypot(h as f32) / base.max(8) as f32
+}
+
+pub const PROBE_SIDE: u32 = 64;
 
 pub fn barrel_grid_of(base: u32) -> u32 {
     base.saturating_mul(4).clamp(8, 512)
@@ -147,7 +161,61 @@ pub fn flare_pad_dims_of(fw: u32, fh: u32, squeeze: f32, scale: f32) -> (u32, u3
     )
 }
 
-/// One dispatch of the trace → splats → raster chain: a run of combos that
+pub(super) fn frame_params(
+    op: &LensFlareOp,
+    baked: &GpuBaked,
+    w: u32,
+    h: u32,
+    raster: (u32, u32),
+    div: u32,
+) -> TraceParams {
+    let FrameOptics {
+        stop_scale,
+        wide_open,
+        sensor_shift_mm,
+    } = frame_optics(
+        baked.native_fstop,
+        baked.focal_mm,
+        op.fstop,
+        op.focus_m,
+        op.round_stops,
+    );
+    let (base_w, base_h) = ((w / div).max(1), (h / div).max(1));
+    TraceParams {
+        surface_count: baked.surface_count,
+        combo_count: 0,
+        grid: ghost_grid_of(op.grid),
+        combo_offset: 0,
+        coating: op.coating,
+        aspect: h as f32 / w.max(1) as f32,
+        focal_mm: baked.focal_mm * (SENSOR_MM[0] / op.sensor_w_mm),
+        screen_transform: op.screen_transform / div as f32,
+        raster_w: raster.0 as f32,
+        raster_h: raster.1 as f32,
+        light_count: 0,
+        sensor_shift_mm,
+        pupil_mm: baked.pupil_mm * stop_scale,
+        start_z_mm: baked.start_z_mm,
+        sensor_z_mm: baked.sensor_z_mm,
+        stop_scale,
+        cell_area_px: 0.0,
+        ray_stride: 0,
+        pupil_side: baked.pupil_side,
+        blades: op.blades.clamp(3, 16),
+        rot_rad: op.aperture_rotation_deg.to_radians(),
+        roundness: op.roundness.max(wide_open),
+        softness: op.aperture_softness,
+        light_offset: 0,
+        bands: op.bands.len().max(1) as u32,
+        windows: 0,
+        probe_side: PROBE_SIDE,
+        target_px: target_px_of(op.grid, base_w, base_h),
+        barrel_side: barrel_grid_of(op.grid),
+        pad: [0; 3],
+    }
+}
+
+/// One dispatch of the trace and its deposit: a run of combos that
 /// share a pupil grid, and a chunk of the frame's lights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Batch {
@@ -157,7 +225,46 @@ pub(crate) struct Batch {
     pub(crate) light_offset: u32,
     pub(crate) lights: u32,
     pub(crate) ray_bytes: u64,
-    pub(crate) splat_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProbeBatch {
+    pub(crate) window_offset: u32,
+    pub(crate) windows: u32,
+    pub(crate) light_offset: u32,
+    pub(crate) lights: u32,
+}
+
+impl ProbeBatch {
+    pub(crate) fn steps(&self, surface_count: u32) -> u64 {
+        probe_steps(surface_count) * u64::from(self.windows) * u64::from(self.lights)
+    }
+}
+
+fn probe_steps(surface_count: u32) -> u64 {
+    u64::from(PROBE_SIDE * PROBE_SIDE) * u64::from(surface_count.max(1)) * 3
+}
+
+pub(crate) fn plan_probes(windows: u32, light_count: u32, surface_count: u32) -> Vec<ProbeBatch> {
+    let mut plan = Vec::new();
+    if windows == 0 {
+        return plan;
+    }
+    let slots =
+        (STEPS_PER_SUBMIT / probe_steps(surface_count)).clamp(1, u64::from(u32::MAX)) as u32;
+    let light_chunk = (slots / windows).max(1);
+    let window_chunk = slots.min(windows);
+    for light_offset in (0..light_count).step_by(light_chunk as usize) {
+        for window_offset in (0..windows).step_by(window_chunk as usize) {
+            plan.push(ProbeBatch {
+                window_offset,
+                windows: window_chunk.min(windows - window_offset),
+                light_offset,
+                lights: light_chunk.min(light_count - light_offset),
+            });
+        }
+    }
+    plan
 }
 
 impl Batch {
@@ -201,7 +308,7 @@ impl Batch {
 /// over-counts elongated ghosts, which errs the safe way.
 pub(crate) fn combo_deposit_cost(spread: f32, diag_px: f32, grid: u32) -> u64 {
     let extent = (spread.clamp(0.0, 4.0) * diag_px.max(0.0)).min(1.0e5);
-    ((9.0 * extent * extent) as u64).min(u64::from(grid).pow(2) * 17 * 17)
+    ((9.0 * extent * extent) as u64).min(u64::from(grid).pow(2) * 12 * 12)
 }
 
 /// Which batches of a plan end a command buffer: `true` at index `i`
@@ -219,9 +326,13 @@ pub(crate) fn combo_deposit_cost(spread: f32, diag_px: f32, grid: u32) -> u64 {
 /// unmetered, so a frame of big defocused ghosts packed *seconds* of scatter
 /// into one submission. That is the shape of submission the watchdog kills,
 /// and a killed submission takes the device (and the session) with it.
-pub(crate) fn plan_flushes(plan: &[Batch], surface_count: u32, combo_costs: &[u64]) -> Vec<bool> {
+pub(crate) fn plan_flushes(
+    plan: &[Batch],
+    surface_count: u32,
+    combo_costs: &[u64],
+    mut pending: u64,
+) -> Vec<bool> {
     let mut flushes = vec![false; plan.len()];
-    let mut pending = 0u64;
     for (i, batch) in plan.iter().enumerate() {
         pending = pending
             .saturating_add(batch.steps(surface_count))
@@ -257,6 +368,7 @@ pub(crate) fn plan_batches(
     combo_grids: &[u32],
     light_count: u32,
     combo_costs: &[u64],
+    bands: u32,
 ) -> Vec<Batch> {
     let mut plan = Vec::new();
     let lights_total = light_count.max(1);
@@ -269,8 +381,7 @@ pub(crate) fn plan_batches(
             .map(|n| offset + n)
             .unwrap_or(combo_grids.len());
         let rays = u64::from(grid) * u64::from(grid);
-        // One splat per RAY, not one drawn cell per quad.
-        let per_slot = rays * (RAY_BYTES + SPLAT_BYTES);
+        let per_slot = rays * RAY_BYTES;
         // At least one slot always runs: a single (light × combo) pair at the
         // widest grid is 27 MB, inside the budget, so this floor is a
         // formality that keeps the loop total rather than a silent overrun.
@@ -282,10 +393,12 @@ pub(crate) fn plan_batches(
             .and_then(|c| c.iter().max().copied())
             .unwrap_or(0);
         let slots = slots.min((STEPS_PER_SUBMIT / worst_cost.max(1)).max(1));
+        let ghost = u64::from(bands.max(1)).min(slots);
         let light_chunk = lights_total
-            .min(slots.min(u64::from(u32::MAX)) as u32)
+            .min((slots / ghost).min(u64::from(u32::MAX)) as u32)
             .max(1);
-        let combo_cap = (slots / u64::from(light_chunk)).clamp(1, 64) as u32;
+        let combo_cap = (slots / u64::from(light_chunk)).clamp(1, 64);
+        let combo_cap = (combo_cap - combo_cap % ghost.min(combo_cap)) as u32;
         let mut at = offset;
         while at < run_end {
             let combos = combo_cap.min((run_end - at) as u32);
@@ -300,7 +413,6 @@ pub(crate) fn plan_batches(
                     light_offset: light_at,
                     lights,
                     ray_bytes: slots_used * rays * RAY_BYTES,
-                    splat_bytes: slots_used * rays * SPLAT_BYTES,
                 });
                 light_at += lights;
             }
@@ -336,9 +448,7 @@ impl FxEngine {
         // The debug trace wants the real bake, whatever the policy: it is a
         // test and diagnostic path, and an answer for the previous lens would
         // be an answer to a question nobody asked.
-        let Some(baked) = lf.baked_exact(ctx, op, bake) else {
-            return Vec::new();
-        };
+        let baked = lf.baked_exact(ctx, op, bake);
         let ghost_count = (op.max_ghosts as usize).min(baked.ghosts.len());
         let stop_scale = frame_optics(
             baked.native_fstop,
@@ -420,57 +530,41 @@ impl FxEngine {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        // The layout requires every binding; the trace entry never touches
-        // the splat buffer, so a minimal stand-in satisfies it.
-        let splats_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-lens-flare-dbg-splats"),
-            size: SPLAT_BYTES,
+        let bands = op.bands.len().max(1) as u32;
+        let windows = (combos.len() as u32).div_ceil(bands);
+        let step = 2.0 / (grid - 1) as f32;
+        let full = GpuWindow {
+            origin: [-1.0; 2],
+            step: [step; 2],
+            side: grid,
+            cell_area_px: 0.0,
+            pad: [0.0; 2],
+        };
+        let windows_buf = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-lens-flare-dbg-windows"),
+                contents: bytemuck::cast_slice(&vec![full; windows as usize]),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        let found_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("fx-lens-flare-dbg-found"),
+            size: u64::from(windows) * WINDOW_BYTES,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        let reflectance = baked.reflectance_for(ctx, &op.bands);
         let params = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("fx-lens-flare-dbg-params"),
-                contents: bytemuck::bytes_of(&{
-                    let FrameOptics {
-                        stop_scale,
-                        wide_open,
-                        sensor_shift_mm,
-                    } = frame_optics(
-                        baked.native_fstop,
-                        baked.focal_mm,
-                        op.fstop,
-                        op.focus_m,
-                        op.round_stops,
-                    );
-                    let cell_mm = 2.0 * baked.pupil_mm * stop_scale / (grid.max(2) - 1) as f32;
-                    TraceParams {
-                        surface_count: baked.surface_count,
-                        combo_count: combos.len() as u32,
-                        grid,
-                        combo_offset: 0,
-                        coating: op.coating,
-                        aspect: h as f32 / w.max(1) as f32,
-                        focal_mm: baked.focal_mm * (SENSOR_MM[0] / op.sensor_w_mm),
-                        screen_transform: op.screen_transform,
-                        raster_w: w as f32,
-                        raster_h: h as f32,
-                        light_count: 1,
-                        sensor_shift_mm,
-                        pupil_mm: baked.pupil_mm * stop_scale,
-                        start_z_mm: baked.start_z_mm,
-                        sensor_z_mm: baked.sensor_z_mm,
-                        stop_scale,
-                        cell_area_px: cell_mm * cell_mm * op.screen_transform * op.screen_transform,
-                        ray_stride: grid * grid,
-                        pupil_side: baked.pupil_side,
-                        blades: op.blades.clamp(3, 16),
-                        rot_rad: op.aperture_rotation_deg.to_radians(),
-                        roundness: op.roundness.max(wide_open),
-                        softness: op.aperture_softness,
-                        light_offset: 0,
-                    }
+                contents: bytemuck::bytes_of(&TraceParams {
+                    combo_count: combos.len() as u32,
+                    grid,
+                    light_count: 1,
+                    ray_stride: ray_count,
+                    windows,
+                    ..frame_params(op, &baked, w, h, (w, h), 1)
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -491,8 +585,12 @@ impl FxEngine {
                     resource: rays_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: found_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: splats_buf.as_entire_binding(),
+                    resource: windows_buf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
@@ -504,7 +602,7 @@ impl FxEngine {
                 },
                 wgpu::BindGroupEntry {
                     binding: 7,
-                    resource: baked.reflectance.as_entire_binding(),
+                    resource: reflectance.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 8,
@@ -530,7 +628,7 @@ impl FxEngine {
             });
             cpass.set_pipeline(&lf.trace);
             cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(ray_count.div_ceil(64), combos.len() as u32, 1);
+            cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), combos.len() as u32, 1);
         }
         enc.copy_buffer_to_buffer(&rays_buf, 0, &read_buf, 0, rays_size);
         ctx.submit([enc.finish()]);

@@ -1956,10 +1956,7 @@ fn cpu_radial_blur_spins_and_zooms_from_centre() {
         "zoom bleeds far less off the ray than along it"
     );
 
-    // Spin steps along the perpendicular instead — energy spreads
-    // above/below the impulse. The exact proof mirrors the zoom one:
-    // row 8's own points have a purely *vertical* spin step there, so
-    // they never reach column 12 — no bleed along the ray at all.
+    // Spin steps along the perpendicular instead.
     let mut s = img.clone();
     cpu::blur_radial(&mut s, w, h, centre, 20.0, true, 1, 1.0);
     assert!(s[imp] < 1.0, "peak flattens");
@@ -1968,7 +1965,10 @@ fn cpu_radial_blur_spins_and_zooms_from_centre() {
         "spin streak spreads tangentially"
     );
     assert_eq!(s[at(11, 8)], 0.0, "spin: no bleed along the ray");
-    assert_eq!(s[at(13, 8)], 0.0, "spin: no bleed along the ray");
+    assert!(
+        s[at(13, 8)] < 0.03 * s[at(12, 7)],
+        "spin: the arc bends in by next to nothing along the ray"
+    );
 }
 
 #[test]
@@ -2088,7 +2088,7 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
     round(&exp, "exponential");
     let (near, far) = (exp[at(84, 64)], exp[at(99, 64)]);
     assert!(far > 0.0, "the light carries on past twice the Radius");
-    let lambda = 16.0 * cpu::GLOW_CORE;
+    let lambda = 16.0 * cpu::glow::GLOW_CORE;
     let measured = 15.0 / (near / far).ln();
     assert!(
         (measured / lambda - 1.0).abs() < 0.1,
@@ -3026,6 +3026,21 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
         bake_key(&stepped),
         "a step apart is a different iris"
     );
+    let other_iris = LensFlareParams {
+        blades: a.blades + 1,
+        aperture_rotation_deg: a.aperture_rotation_deg + 20.0,
+        roundness: 0.75,
+        aperture_softness: 0.5,
+        ..stepped
+    };
+    assert_eq!(
+        glass_key_with(&a, None),
+        glass_key_with(&other_iris, None),
+        "and the same glass behind it"
+    );
+    let bo = bake(&other_iris);
+    assert_eq!(ba.energy_gain, bo.energy_gain);
+    assert_eq!(ba.pairs, bo.pairs);
 
     assert_ne!(
         fstop_scale(ba.native_fstop, a.fstop),
@@ -3059,6 +3074,19 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
         }),
         "a step of softness is still a different iris"
     );
+}
+
+#[test]
+fn a_lens_file_is_coated_like_the_library_lens_it_names() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [17, 18] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let file = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        assert_eq!(bake_glass(&picked, None).reflectance, file.reflectance);
+    }
 }
 
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
@@ -3122,7 +3150,7 @@ fn splat_flat(
 ) {
     use crate::fx::lens_flare::deposit::{splat_ray, DepositLevels};
     let mut levels = DepositLevels::new(w, h);
-    splat_ray(&mut levels, centre, a1, a2, rgb, cell_area);
+    splat_ray(&mut levels, centre, a1, a2, [0.0; 2], rgb, cell_area);
     levels.resolve(out);
 }
 
@@ -3545,34 +3573,19 @@ fn lens_flare_four_bounce_ghosts_rank_and_render() {
     let baked = bake(&p);
     let dir = light_direction([0.33, 0.30], 9.0 / 16.0, baked.focal_mm, 36.0);
     let two = baked.pairs[0];
-    let origin = [baked.pupil_mm * 0.3, 0.0, baked.start_z_mm];
-    let hit = trace_splat(
-        &baked,
-        [two[0], two[1], NO_BOUNCE, NO_BOUNCE],
-        550.0,
-        origin,
-        dir,
-        0.75,
-        1.0,
-        0.0,
-    );
-    let Some((pos, w)) = hit else {
+    let path = [two[0], two[1], NO_BOUNCE, NO_BOUNCE];
+    let land = |u: f32| {
+        let origin = [baked.pupil_mm * u, 0.0, baked.start_z_mm];
+        trace_splat(&baked, path, 550.0, origin, dir, 0.75, 1.0, 0.0)
+    };
+    let hit = [0.3, 0.0, -0.3, 0.6, -0.6, 0.9, -0.9]
+        .into_iter()
+        .find_map(|u| land(u).map(|hit| (u, hit)));
+    let Some((u, (pos, w))) = hit else {
         panic!("the brightest ranked path traced nothing at the default light")
     };
     assert!(pos[0].is_finite() && pos[1].is_finite() && w.is_finite());
-    assert_eq!(
-        hit,
-        trace_splat(
-            &baked,
-            [two[0], two[1], NO_BOUNCE, NO_BOUNCE],
-            550.0,
-            origin,
-            dir,
-            0.75,
-            1.0,
-            0.0
-        )
-    );
+    assert_eq!(Some((pos, w)), land(u));
 
     // Vintage glass shows its double ghosts. The Biotar is a 1927 design and
     // every surface of it is bare or single-coated, so a four-bounce path
@@ -4177,92 +4190,74 @@ fn flare_blend_matches_its_formulas() {
     assert!(z.iter().all(|v| v.is_finite()), "Divide must stay finite");
 }
 
-// Frame-time grid probe: the bake spread is a bounding-box measure
-// and misses folds — a pair the same overall size can stretch several-fold
-// locally at a corner light, and those cells were the owner's choppy
-// polyline edges on the 7Artisans. The probe must see the local stretch
-// and raise the grid, the boost must respect its floor and caps, and the
-// raw-rows entry the GPU seam uses must agree with the typed one exactly.
+// Each ghost's rays go only to the part of the pupil its light comes through,
+// found by a coarse spray. A finer spray must find next to nothing outside.
 #[test]
-fn lens_flare_frame_probe_sees_corner_stretch() {
-    use crate::fx::lens_flare::{bake::*, coating::*, grid::*, params::*, trace::*};
+fn lens_flare_windows_hold_the_light_that_lands() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*, spectral::*, trace::*, window::*};
+    const G: usize = 101;
     let p = crate::fx::lens_flare::params::LensFlareParams {
         lens: 0,
         ..default_flare_params()
     };
     let baked = bake(&p);
-    let pair_count = baked.pairs.len().min(p.max_ghosts as usize);
     let stop_scale = fstop_scale(baked.native_fstop, p.fstop);
     let shift = focus_shift_mm(p.focus_m, baked.focal_mm);
+    let (w, h) = (960u32, 540u32);
     let corner = light_direction([0.85, 0.78], 9.0 / 16.0, baked.focal_mm, 36.0);
-    let sp = frame_grid_needs(
-        &baked, pair_count, corner, p.coating, stop_scale, shift, 36.0,
-    );
-    assert_eq!(sp.len(), pair_count);
-    assert!(sp.iter().all(|s| s.is_finite() && *s >= 1.0));
-    let grew = sp
-        .iter()
-        .zip(&baked.spreads)
-        .any(|(need, b)| boost_grid(pair_grid(64, *b), *need) > pair_grid(64, *b));
-    assert!(grew, "corner light must raise at least one pair's grid");
-    assert_eq!(boost_grid(64, 1.0), 64);
-    assert_eq!(boost_grid(64, 63.0), 64, "never below the bake floor");
-    assert_eq!(boost_grid(64, 100.4), 100);
-    assert_eq!(boost_grid(64, 4096.0), 192, "capped at 3x the rung grid");
-    assert_eq!(boost_grid(360, 4096.0), 512, "hard 512 dispatch clamp");
-    assert_eq!(boost_grid(4, 1.0), 8, "degenerate floor stays sane");
-    let plan = plan_frame_grids(64, &baked.spreads, &sp);
-    assert_eq!(plan.len(), pair_count);
-    let mut baseline = 0u64;
-    let mut spent = 0u64;
-    for (pi, &g) in plan.iter().enumerate() {
-        let rung = pair_grid(64, baked.spreads.get(pi).copied().unwrap_or(1.0));
-        assert!(g >= rung, "pair {pi}: planned {g} under rung {rung}");
-        assert!(g <= 512);
-        baseline += u64::from(rung) * u64::from(rung);
-        spent += u64::from(g) * u64::from(g);
-    }
-    assert!(
-        spent as f64 <= baseline as f64 * (1.0 + f64::from(FRAME_RAY_HEADROOM)) + 512.0 * 512.0,
-        "plan overspends: {spent} vs baseline {baseline}"
-    );
-    assert!(
-        plan.iter()
-            .enumerate()
-            .any(|(pi, &g)| g > pair_grid(64, baked.spreads.get(pi).copied().unwrap_or(1.0))),
-        "the corner frame must actually spend its headroom"
-    );
-    let rows: Vec<[f32; 8]> = baked
-        .surfaces
-        .iter()
-        .map(|s| {
-            [
-                s.radius_mm,
-                s.z_mm,
-                s.semi_ap_mm,
-                s.cauchy_a,
-                s.cauchy_b,
-                s.coating_layers,
-                s.is_stop,
-                0.0,
-            ]
+    let st = screen_transform(w, 36.0);
+    let pupil = baked.pupil_mm * stop_scale;
+    let land = |path: [u32; 4], u: f32, v: f32| {
+        trace_splat(
+            &baked,
+            path,
+            550.0,
+            [u * pupil, v * pupil, baked.start_z_mm],
+            corner,
+            p.coating,
+            stop_scale,
+            shift,
+        )
+        .filter(|(_, weight)| *weight > 0.0)
+        .map(|(pos, weight)| {
+            let px = [pos[0] * st + w as f32 / 2.0, h as f32 / 2.0 - pos[1] * st];
+            (px, weight)
         })
-        .collect();
-    let sp2 = frame_grid_needs_from_rows(
-        &rows,
-        &baked.pairs,
-        baked.sensor_z_mm,
-        baked.focal_mm,
-        baked.pupil_mm,
-        baked.start_z_mm,
-        pair_count,
-        corner,
-        p.coating,
-        stop_scale,
-        shift,
-        36.0,
+    };
+    let (mut kept, mut lost) = (0.0f32, 0.0f32);
+    for &path in baked.pairs.iter().take(24) {
+        let window = ghost_window(
+            |_, _, u, v| land(path, u, v).map(|(px, _)| px),
+            (w, h),
+            target_px(64, w, h),
+            ghost_grid(64),
+        );
+        for idx in 0..G * G {
+            let u = (idx % G) as f32 / (G - 1) as f32 * 2.0 - 1.0;
+            let v = (idx / G) as f32 / (G - 1) as f32 * 2.0 - 1.0;
+            let Some((px, weight)) = land(path, u, v) else {
+                continue;
+            };
+            let on_screen = (0.0..=w as f32).contains(&px[0]) && (0.0..=h as f32).contains(&px[1]);
+            if u * u + v * v > 1.0 || !on_screen {
+                continue;
+            }
+            let inside = window.is_some_and(|win| {
+                let last = win.at(win.side as usize - 1, win.side as usize - 1);
+                (win.origin[0]..=last.0).contains(&u) && (win.origin[1]..=last.1).contains(&v)
+            });
+            if inside {
+                kept += weight;
+            } else {
+                lost += weight;
+            }
+        }
+    }
+    assert!(kept > 0.0, "a corner light must land some ghost light");
+    assert!(
+        lost < kept * 0.01,
+        "{lost} of {kept} fell outside the windows"
     );
-    assert_eq!(sp, sp2, "seam entry must be bit-identical");
 }
 
 fn default_flare_params() -> crate::fx::lens_flare::params::LensFlareParams {
@@ -6239,6 +6234,7 @@ fn every_parameter_declares_a_unit() {
             ("planar_track", "point2_y"),
             ("planar_track", "region"),
             ("depth_points", "point_size"),
+            ("smoke", "ember_size"),
             ("cloud", "cloud_size"),
             ("cloud", "detail_size"),
             ("cloud", "wind_speed"),
@@ -6586,7 +6582,11 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &effects::glow::GlowDef,
         &[
             (effects::glow::Glow::THRESHOLD, Value::Float(0.2)),
+            (effects::glow::Glow::THRESHOLD_ON, Value::Choice(1)),
             (effects::glow::Glow::KNEE, Value::Float(0.5)),
+            (effects::glow::Glow::FALLOFF, Value::Float(0.0)),
+            (effects::glow::Glow::CORE, Value::Float(0.0)),
+            (effects::glow::Glow::ROLLOFF, Value::Float(0.0)),
             (effects::glow::Glow::RADIUS, Value::Float(2.0)),
             (effects::glow::Glow::INTENSITY, Value::Float(1.5)),
             (

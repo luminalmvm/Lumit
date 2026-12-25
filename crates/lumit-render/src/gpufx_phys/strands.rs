@@ -1,6 +1,7 @@
 use crate::sim::Source;
 use lumit_budget::Tier;
 use lumit_core::fx::effects::particulate::rows_strands::Strands;
+use lumit_core::fx::phys::settings::Settings;
 use lumit_core::oklab;
 use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightBatch, LightSum};
 use lumit_gpu::GpuContext;
@@ -188,6 +189,7 @@ pub(super) fn lay(
     light: &DrawLight,
     occluder: Option<&wgpu::Texture>,
     t: f64,
+    held: &Settings,
 ) -> Option<()> {
     let ppm = crate::sim::maps::ppm_at(src, t) as f32;
     let inputs = src.inputs(t)?;
@@ -204,6 +206,7 @@ pub(super) fn lay(
     if path.len() < 2 || path[path.len() - 1][3] <= 0. {
         return Some(());
     }
+    let path = held.carried_line(&path).unwrap_or(path);
     let steps = (path.len() * 2)
         .clamp(1024, 8192)
         .next_power_of_two()

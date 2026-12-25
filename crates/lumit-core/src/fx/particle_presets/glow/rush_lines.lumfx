@@ -7,13 +7,13 @@
         {"id": "in_scene", "value": {"Bool": true}},
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 449.9799}}}},
         {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 4000000.0}}}},
-        {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 3000000.0}}}},
+        {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 4000000.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 5692.25}}}},
         {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 10.0}}}},
         {"id": "target_x", "value": {"Float": {"animation": {"Static": 1409.98}}}},
         {"id": "target_y", "value": {"Float": {"animation": {"Static": 674.994}}}},
         {"id": "begin_at", "value": {"Float": {"animation": {"Static": 0.2}}}},
-        {"id": "duration", "value": {"Float": {"animation": {"Static": 0.06}}}},
+        {"id": "duration", "value": {"Float": {"animation": {"Static": 0.08}}}},
         {"id": "converge_distance", "value": {"Float": {"animation": {"Static": 674.9699}}}},
         {"id": "converge_sheet_size", "value": {"Float": {"animation": {"Static": 179.992}}}},
         {"id": "ragged_size", "value": {"Float": {"animation": {"Static": 134.994}}}},
@@ -36,7 +36,7 @@
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": -4.626063}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": -5.126063}}}},
         {"id": "hot_centre", "value": {"Float": {"animation": {"Static": 50.0}}}},
         {"id": "own_fade", "value": {"Bool": false}},
         {"id": "speed_tint_amount", "value": {"Float": {"animation": {"Static": 100.0}}}},
@@ -79,7 +79,10 @@
         {"id": "seed", "value": {"Seed": 110}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
         {"id": "second_colour_at", "value": {"Float": {"animation": {"Static": 33.0}}}},
-        {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 66.0}}}}
+        {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 66.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 20.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 50.0}}}}
       ]}
   ]
 }

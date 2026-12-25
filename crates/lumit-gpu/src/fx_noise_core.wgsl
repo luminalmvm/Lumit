@@ -96,26 +96,34 @@ fn nc_value3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32
     let w = nc_smooth3(z - zf);
     let z0 = nc_wrap_z(iz, cycle);
     let z1 = nc_wrap_z(iz + 1, cycle);
-    let x00 = nc_lerp1(nc_hash01(seed, channel, ix, iy, z0),
-                       nc_hash01(seed, channel, ix + 1, iy, z0), u);
-    let x10 = nc_lerp1(nc_hash01(seed, channel, ix, iy + 1, z0),
-                       nc_hash01(seed, channel, ix + 1, iy + 1, z0), u);
-    let x01 = nc_lerp1(nc_hash01(seed, channel, ix, iy, z1),
-                       nc_hash01(seed, channel, ix + 1, iy, z1), u);
-    let x11 = nc_lerp1(nc_hash01(seed, channel, ix, iy + 1, z1),
-                       nc_hash01(seed, channel, ix + 1, iy + 1, z1), u);
-    let y0 = nc_lerp1(x00, x10, v);
-    let y1 = nc_lerp1(x01, x11, v);
+    let h = nc_columns(seed, channel, ix, iy);
+    let y0 = nc_lerp1(nc_lerp1(nc_unit(nc_fold(h.x, z0)), nc_unit(nc_fold(h.y, z0)), u),
+                      nc_lerp1(nc_unit(nc_fold(h.z, z0)), nc_unit(nc_fold(h.w, z0)), u), v);
+    if (w == 0.0) {
+        return y0 * 2.0 - 1.0;
+    }
+    let y1 = nc_lerp1(nc_lerp1(nc_unit(nc_fold(h.x, z1)), nc_unit(nc_fold(h.y, z1)), u),
+                      nc_lerp1(nc_unit(nc_fold(h.z, z1)), nc_unit(nc_fold(h.w, z1)), u), v);
     return nc_lerp1(y0, y1, w) * 2.0 - 1.0;
+}
+
+fn nc_columns(seed: u32, channel: u32, ix: i32, iy: i32) -> vec4<u32> {
+    let h0 = nc_splitmix32(seed ^ channel);
+    let a = nc_fold(h0, ix);
+    let b = nc_fold(h0, ix + 1);
+    return vec4<u32>(nc_fold(a, iy), nc_fold(b, iy), nc_fold(a, iy + 1), nc_fold(b, iy + 1));
+}
+
+fn nc_perlin_layer(h: vec4<u32>, zz: i32, fx: f32, fy: f32, fz: f32, u: f32, v: f32) -> f32 {
+    let x0 = nc_lerp1(nc_grad_dot(nc_fold(h.x, zz) % 12u, fx, fy, fz),
+                      nc_grad_dot(nc_fold(h.y, zz) % 12u, fx - 1.0, fy, fz), u);
+    let x1 = nc_lerp1(nc_grad_dot(nc_fold(h.z, zz) % 12u, fx, fy - 1.0, fz),
+                      nc_grad_dot(nc_fold(h.w, zz) % 12u, fx - 1.0, fy - 1.0, fz), u);
+    return nc_lerp1(x0, x1, v);
 }
 
 // == lumit_core::fx::noise::perlin3. The normalisation is the literal the CPU
 // reference multiplies by, not a computed reciprocal.
-fn nc_perlin_corner(hxy: u32, z: i32, dx: f32, dy: f32, dz: f32) -> f32 {
-    let idx = nc_fold(hxy, z) % 12u;
-    return nc_grad_dot(idx, dx, dy, dz);
-}
-
 fn nc_perlin3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32 {
     let xf = floor(x);
     let yf = floor(y);
@@ -131,23 +139,12 @@ fn nc_perlin3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f3
     let w = nc_fade5(fz);
     let z0 = nc_wrap_z(iz, cycle);
     let z1 = nc_wrap_z(iz + 1, cycle);
-    let h = nc_splitmix32(seed ^ channel);
-    let hx0 = nc_fold(h, ix);
-    let hx1 = nc_fold(h, ix + 1);
-    let h00 = nc_fold(hx0, iy);
-    let h10 = nc_fold(hx1, iy);
-    let h01 = nc_fold(hx0, iy + 1);
-    let h11 = nc_fold(hx1, iy + 1);
-    let x00 = nc_lerp1(nc_perlin_corner(h00, z0, fx, fy, fz),
-                       nc_perlin_corner(h10, z0, fx - 1.0, fy, fz), u);
-    let x10 = nc_lerp1(nc_perlin_corner(h01, z0, fx, fy - 1.0, fz),
-                       nc_perlin_corner(h11, z0, fx - 1.0, fy - 1.0, fz), u);
-    let x01 = nc_lerp1(nc_perlin_corner(h00, z1, fx, fy, fz - 1.0),
-                       nc_perlin_corner(h10, z1, fx - 1.0, fy, fz - 1.0), u);
-    let x11 = nc_lerp1(nc_perlin_corner(h01, z1, fx, fy - 1.0, fz - 1.0),
-                       nc_perlin_corner(h11, z1, fx - 1.0, fy - 1.0, fz - 1.0), u);
-    let y0 = nc_lerp1(x00, x10, v);
-    let y1 = nc_lerp1(x01, x11, v);
+    let h = nc_columns(seed, channel, ix, iy);
+    let y0 = nc_perlin_layer(h, z0, fx, fy, fz, u, v);
+    if (w == 0.0) {
+        return y0 * 1.1547005;
+    }
+    let y1 = nc_perlin_layer(h, z1, fx, fy, fz - 1.0, u, v);
     return nc_lerp1(y0, y1, w) * 1.1547005;
 }
 
@@ -719,13 +716,70 @@ fn nc_octave(base: u32, seed: u32, channel: u32, x: f32, y: f32, z: f32,
     return vec3<f32>(n, 2.0 * du * ex, 2.0 * dv * ey);
 }
 
+struct NcSum {
+    sum: f32,
+    norm: f32,
+    peak: f32,
+    weight: f32,
+};
+
+fn nc_add(s: ptr<function, NcSum>, kind: u32, n: f32, amp: f32) {
+    let t = abs(n);
+    var shaped = t * 2.0 - 1.0;
+    if (kind == NC_BASIC || kind == NC_DYNAMIC_TWIST) {
+        shaped = n;
+    } else if (kind == NC_TURBULENT_SMOOTH) {
+        shaped = t * t * 2.0 - 1.0;
+    } else if (kind == NC_DYNAMIC || kind == NC_DYNAMIC_PROGRESSIVE || kind == NC_SMEARY) {
+        let c = max(1.0 - t, 0.0);
+        shaped = (1.0 - c * c) * 2.0 - 1.0;
+    } else if (kind == NC_TURBULENT_SHARP) {
+        let c = max(1.0 - t, 0.0);
+        shaped = (1.0 - c * c * c) * 2.0 - 1.0;
+    } else if (kind == NC_ROCKY) {
+        shaped = clamp(n * 2.5, -1.0, 1.0);
+    } else if (kind == NC_CLOUDY) {
+        let c = clamp(0.5 - n * 0.5, 0.0, 1.0);
+        shaped = (1.0 - c * c) * 2.0 - 1.0;
+    } else if (kind == NC_TERRAIN) {
+        let r0 = max(1.0 - t, 0.0);
+        let r = r0 * r0 * (*s).weight;
+        (*s).weight = clamp(r * 2.0, 0.0, 1.0);
+        shaped = r * 2.0 - 1.0;
+    } else if (kind == NC_SUBSCALE) {
+        var lift = 1.0;
+        if ((*s).norm > 0.0) {
+            lift = ((*s).sum / (*s).norm) * 0.5 + 0.5;
+        }
+        shaped = n * (0.4 + 1.2 * lift);
+    } else if (kind == NC_STRINGS) {
+        let r = max(1.0 - t, 0.0);
+        let r2 = r * r;
+        shaped = r2 * r2 * 2.0 - 1.0;
+    }
+    var a = amp;
+    if (kind == NC_STRINGS) {
+        a = amp * amp;
+    }
+    if (kind == NC_MAX) {
+        (*s).peak = max((*s).peak, t * a);
+    } else {
+        (*s).sum = (*s).sum + shaped * a;
+    }
+    (*s).norm = (*s).norm + a;
+}
+
+fn nc_total(s: NcSum, kind: u32) -> f32 {
+    if (kind == NC_MAX) {
+        return s.peak * 2.0 - 1.0;
+    }
+    return s.sum / max(s.norm, 1e-6);
+}
+
 fn nc_fractal_typed(f: FractalField, base: u32, kind: u32, x: f32, y: f32, z: f32) -> f32 {
     var amp = 1.0;
     var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    var peak = 0.0;
-    var weight = 1.0;
+    var sum = NcSum(0.0, 0.0, 0.0, 1.0);
     var wx = 0.0;
     var wy = 0.0;
     let warping = nc_warps(kind);
@@ -748,50 +802,7 @@ fn nc_fractal_typed(f: FractalField, base: u32, kind: u32, x: f32, y: f32, z: f3
             cycle = f.cycle * m;
         }
         let ng = nc_octave(base, f.seed, o, sx, sy, zz, cycle, warping);
-        let n = ng.x;
-        let t = abs(n);
-        var shaped = t * 2.0 - 1.0;
-        if (kind == NC_BASIC || kind == NC_DYNAMIC_TWIST) {
-            shaped = n;
-        } else if (kind == NC_TURBULENT_SMOOTH) {
-            shaped = t * t * 2.0 - 1.0;
-        } else if (kind == NC_DYNAMIC || kind == NC_DYNAMIC_PROGRESSIVE || kind == NC_SMEARY) {
-            let c = max(1.0 - t, 0.0);
-            shaped = (1.0 - c * c) * 2.0 - 1.0;
-        } else if (kind == NC_TURBULENT_SHARP) {
-            let c = max(1.0 - t, 0.0);
-            shaped = (1.0 - c * c * c) * 2.0 - 1.0;
-        } else if (kind == NC_ROCKY) {
-            shaped = clamp(n * 2.5, -1.0, 1.0);
-        } else if (kind == NC_CLOUDY) {
-            let c = clamp(0.5 - n * 0.5, 0.0, 1.0);
-            shaped = (1.0 - c * c) * 2.0 - 1.0;
-        } else if (kind == NC_TERRAIN) {
-            let r0 = max(1.0 - t, 0.0);
-            let r = r0 * r0 * weight;
-            weight = clamp(r * 2.0, 0.0, 1.0);
-            shaped = r * 2.0 - 1.0;
-        } else if (kind == NC_SUBSCALE) {
-            var lift = 1.0;
-            if (norm > 0.0) {
-                lift = (sum / norm) * 0.5 + 0.5;
-            }
-            shaped = n * (0.4 + 1.2 * lift);
-        } else if (kind == NC_STRINGS) {
-            let r = max(1.0 - t, 0.0);
-            let r2 = r * r;
-            shaped = r2 * r2 * 2.0 - 1.0;
-        }
-        var a = amp;
-        if (kind == NC_STRINGS) {
-            a = amp * amp;
-        }
-        if (kind == NC_MAX) {
-            peak = max(peak, t * a);
-        } else {
-            sum = sum + shaped * a;
-        }
-        norm = norm + a;
+        nc_add(&sum, kind, ng.x, amp);
         if (warping) {
             let s = amp / freq;
             let gx = ng.y;
@@ -815,8 +826,5 @@ fn nc_fractal_typed(f: FractalField, base: u32, kind: u32, x: f32, y: f32, z: f3
         amp = amp * f.gain;
         freq = freq * f.lacunarity;
     }
-    if (kind == NC_MAX) {
-        return peak * 2.0 - 1.0;
-    }
-    return sum / max(norm, 1e-6);
+    return nc_total(sum, kind);
 }

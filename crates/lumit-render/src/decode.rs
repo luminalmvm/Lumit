@@ -136,11 +136,15 @@ pub struct ShutterSample {
     pub blend: Option<(usize, f32)>,
 }
 
-/// One measured motion field: per-pixel `u` and `v` in its own pixels and the
-/// confidence in 0..1 (FX-19), packed as its texture holds them and shared, not
-/// copied, on the way there. At the layer's decoded size for a consumer that
-/// wants it there, otherwise at the size it was measured at.
-pub type FlowFieldData = Arc<lumit_flow::chain::Leg>;
+#[derive(Clone)]
+pub enum FlowFieldData {
+    /// Per-pixel `u` and `v` in its own pixels and the confidence in 0..1
+    /// (FX-19), packed as its texture holds them and shared, not copied, on the
+    /// way there. At the layer's decoded size for a consumer that wants it
+    /// there, otherwise at the size it was measured at.
+    Measured(Arc<lumit_flow::chain::Leg>),
+    From(Arc<Vec<u8>>),
+}
 
 pub struct CompLayerPixels {
     pub layer: Uuid,
@@ -255,30 +259,32 @@ pub struct CompFrame {
 /// from the dimensions — a raster that decoded short weighs what it is.
 #[must_use]
 fn weigh(layers: &[CompLayerPixels]) -> u64 {
-    layers
-        .iter()
-        .map(|l| {
-            let rgba = l.source.host().map_or(0, |rgba| rgba.len() as u64);
-            let temporal: u64 = l.temporal.iter().map(|(_, t)| t.len() as u64).sum();
-            let flow: u64 = l
-                .flow_fields
-                .iter()
-                .map(|(_, f)| (f.texels.len() * 4) as u64)
-                .sum();
-            // A moment is a whole layer-pixels of its own, so it is weighed by
-            // the same rule rather than a second one that could drift.
-            let shutter: u64 = l
-                .shutter
-                .iter()
-                .filter_map(|(_, m)| m.as_deref())
-                .map(|m| weigh(std::slice::from_ref(m)))
-                .sum();
-            rgba.saturating_add(temporal)
-                .saturating_add(flow)
-                .saturating_add(shutter)
-                .saturating_add(weigh(&l.elsewhere))
-        })
-        .fold(0u64, u64::saturating_add)
+    fn count(layer: &CompLayerPixels, seen: &mut std::collections::HashSet<*const ()>) -> u64 {
+        let mut total = 0u64;
+        for rgba in layer.source.host().into_iter().chain(layer.temporal.iter().map(|(_, t)| t)) {
+            if seen.insert(Arc::as_ptr(rgba).cast()) {
+                total = total.saturating_add(rgba.len() as u64);
+            }
+        }
+        for (_, field) in &layer.flow_fields {
+            let (at, bytes) = match field {
+                FlowFieldData::Measured(leg) => (Arc::as_ptr(leg).cast(), leg.texels.len() * 4),
+                FlowFieldData::From(rgba) => (Arc::as_ptr(rgba).cast(), rgba.len()),
+            };
+            if seen.insert(at) {
+                total = total.saturating_add(bytes as u64);
+            }
+        }
+        let moments = layer.shutter.iter().filter_map(|(_, m)| m.as_deref());
+        for next in moments.chain(&layer.elsewhere) {
+            total = total.saturating_add(count(next, seen));
+        }
+        total
+    }
+    let mut seen = std::collections::HashSet::new();
+    layers.iter().fold(0u64, |sum, layer| {
+        sum.saturating_add(count(layer, &mut seen))
+    })
 }
 
 /// What names one decoded source frame: the item, the source frame, the decode
@@ -988,11 +994,12 @@ pub(crate) fn opened(
     door.as_mut().map_err(|why| synthesis_refusal_of(why))
 }
 
+mod card_pairs;
 mod deep_pair;
 mod flow_engine;
 mod flow_store;
 mod held;
-mod neighbour_fields;
+pub(crate) mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
 pub(crate) mod source;

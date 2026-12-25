@@ -32,9 +32,11 @@
 //! **Nothing wired draws nothing** — the picture passes through, and the box
 //! wears the family's "no stream" mark.
 
-use std::collections::HashMap;
+use std::sync::Mutex;
 
-use crate::fx::points::{self, PointsStream};
+use rayon::prelude::*;
+
+use crate::fx::points::{self, cells::Cells, PointsStream};
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
@@ -46,6 +48,20 @@ use lumit_fx_macros::Effect;
 /// frame, as Relax has for its own. A frame is drawn on a thread nobody can
 /// stop part-way through this.
 const MAX_TESTS: u64 = 50_000_000;
+
+const FIRST_BLOCK: usize = 64;
+const MOST_BLOCK: usize = 4096;
+const HELD_PAIRS: usize = 2_000_000;
+
+struct Mesh {
+    outline: bool,
+    seen: Vec<[u32; 2]>,
+    pairs: Vec<(u32, u32)>,
+}
+
+const KEPT_MESHES: usize = 4;
+
+static MESHES: Mutex<Vec<Mesh>> = Mutex::new(Vec::new());
 
 pub const POINTS_PORT: &str = "points";
 
@@ -473,9 +489,9 @@ impl ConnectPoints {
                     pairs.extend(ends.map(|(first, last)| (*last, *first)));
                     pairs
                 }
-                ConnectMode::Triangles => Self::mesh(&seen, false),
+                ConnectMode::Triangles => Self::kept_mesh(&seen, false),
                 ConnectMode::Nearest => Self::nearest(&flat, links as usize, &apart, &allowed),
-                _ => Self::mesh(&seen, true),
+                _ => Self::kept_mesh(&seen, true),
             };
             pairs.retain(|(i, j)| allowed(*i, *j));
             let lengths: Vec<f32> = pairs.iter().map(|(i, j)| apart(*i, *j)).collect();
@@ -494,57 +510,66 @@ impl ConnectPoints {
             return (out, tails);
         }
 
-        let cells = Self::buckets(&flat, reach);
+        let cells = Cells::new(&flat, reach);
         let mut degree = vec![0u32; n];
         // Bounded by the pairing rule itself: every segment spends one of the
         // two ends' allowance, so there can never be more than `n · links / 2`
         // of them (14-ENGINEERING-RULES §6).
         let budget = (n as u64 * u64::from(links) / 2).min(u32::MAX as u64) as usize;
         let mut made = 0usize;
-        let mut near: Vec<(f32, usize)> = Vec::new();
+        let mut from = 0usize;
+        let mut block = FIRST_BLOCK;
 
-        for i in 0..n {
-            if degree[i] >= links {
-                continue;
-            }
-            near.clear();
-            let (cx, cy) = Self::cell_of(flat[i], reach);
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let Some(bucket) = cells.get(&(cx.saturating_add(dx), cy.saturating_add(dy)))
-                    else {
-                        continue;
-                    };
-                    for &j in bucket {
+        while from < n && made < budget {
+            let to = (from + block).min(n);
+            let near_of = |i: usize| -> Vec<(f32, u32)> {
+                let mut near = Vec::new();
+                if degree[i] >= links {
+                    return near;
+                }
+                for run in cells.around(flat[i], reach) {
+                    for &other in &cells.order()[run] {
                         // Each pair once, and never a point with itself: the
                         // walk is ascending, so the later index owns the pair.
-                        let j = j as usize;
-                        if j <= i || !allowed(i, j) {
+                        let j = other as usize;
+                        if j <= i || degree[j] >= links || !allowed(i, j) {
                             continue;
                         }
                         let d = apart(i, j);
                         if d <= reach {
-                            near.push((d, j));
+                            near.push((d, other));
                         }
                     }
                 }
-            }
-            // Nearest first, and the lower `id` first at equal distance —
-            // `total_cmp` rather than `partial_cmp`, so a NaN orders rather
-            // than making the sort's answer depend on the comparison order.
-            near.sort_unstable_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
-            for &(d, j) in &near {
-                if degree[i] >= links {
-                    break;
+                // Nearest first, and the lower `id` first at equal distance —
+                // `total_cmp` rather than `partial_cmp`, so a NaN orders rather
+                // than making the sort's answer depend on the comparison order.
+                near.sort_unstable_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+                near
+            };
+            let found: Vec<Vec<(f32, u32)>> = (from..to)
+                .into_par_iter()
+                .with_min_len(16)
+                .map(near_of)
+                .collect();
+            for (i, near) in (from..to).zip(&found) {
+                for &(d, j) in near {
+                    let j = j as usize;
+                    if degree[i] >= links {
+                        break;
+                    }
+                    if degree[j] >= links || made >= budget {
+                        continue;
+                    }
+                    degree[i] += 1;
+                    degree[j] += 1;
+                    made += 1;
+                    join(i, j, d, reach);
                 }
-                if degree[j] >= links || made >= budget {
-                    continue;
-                }
-                degree[i] += 1;
-                degree[j] += 1;
-                made += 1;
-                join(i, j, d, reach);
             }
+            let held: usize = found.iter().map(Vec::len).sum();
+            block = (HELD_PAIRS / (held / (to - from)).max(1)).clamp(FIRST_BLOCK, MOST_BLOCK);
+            from = to;
         }
         (out, tails)
     }
@@ -558,20 +583,17 @@ impl ConnectPoints {
     fn nearest(
         flat: &[[f32; 2]],
         k: usize,
-        apart: &dyn Fn(usize, usize) -> f32,
-        allowed: &dyn Fn(usize, usize) -> bool,
+        apart: &(dyn Fn(usize, usize) -> f32 + Sync),
+        allowed: &(dyn Fn(usize, usize) -> bool + Sync),
     ) -> Vec<(usize, usize)> {
         let x = |i: usize| flat.get(i).map_or(0.0, |p| p[0]);
         let mut tests = 0u64;
         let mut by_x: Vec<usize> = (0..flat.len()).collect();
-        by_x.sort_by(|a, b| x(*a).total_cmp(&x(*b)).then(a.cmp(b)));
+        by_x.par_sort_unstable_by(|a, b| x(*a).total_cmp(&x(*b)).then(a.cmp(b)));
         let mut pairs: Vec<(usize, usize)> = Vec::new();
-        let mut best: Vec<(f32, usize)> = Vec::with_capacity(k + 1);
-        for (at, &i) in by_x.iter().enumerate() {
-            if pairs.len() >= points::CAP_HARD as usize || tests >= MAX_TESTS {
-                break;
-            }
-            best.clear();
+        let closest = |at: usize, i: usize| -> (Vec<(f32, usize)>, u64) {
+            let mut best: Vec<(f32, usize)> = Vec::with_capacity(k + 1);
+            let mut tests = 0u64;
             let mut consider = |j: usize| {
                 let kth = best.get(k.saturating_sub(1)).map_or(f32::INFINITY, |b| b.0);
                 if (x(j) - x(i)).abs() > kth {
@@ -601,11 +623,59 @@ impl ConnectPoints {
                     break;
                 }
             }
-            pairs.extend(best.iter().map(|b| (i.min(b.1), i.max(b.1))));
+            (best, tests)
+        };
+        let full =
+            |pairs: usize, tests: u64| pairs >= points::CAP_HARD as usize || tests >= MAX_TESTS;
+        for (n, block) in by_x.chunks(MOST_BLOCK).enumerate() {
+            if full(pairs.len(), tests) {
+                break;
+            }
+            let found: Vec<(Vec<(f32, usize)>, u64)> = block
+                .par_iter()
+                .with_min_len(16)
+                .enumerate()
+                .map(|(m, &i)| closest(n * MOST_BLOCK + m, i))
+                .collect();
+            for (&i, (best, took)) in block.iter().zip(found) {
+                if full(pairs.len(), tests) {
+                    break;
+                }
+                tests += took;
+                pairs.extend(best.iter().map(|b| (i.min(b.1), i.max(b.1))));
+            }
         }
         // Two points that chose each other are one line.
         pairs.sort_unstable();
         pairs.dedup();
+        pairs
+    }
+
+    fn kept_mesh(seen: &[[f32; 2]], outline: bool) -> Vec<(usize, usize)> {
+        let bits: Vec<[u32; 2]> = seen.iter().map(|p| p.map(f32::to_bits)).collect();
+        if let Ok(mut meshes) = MESHES.lock() {
+            let same = |m: &Mesh| m.outline == outline && m.seen == bits;
+            if let Some(at) = meshes.iter().position(same) {
+                let mesh = meshes.remove(at);
+                let whole = |&(a, b): &(u32, u32)| (a as usize, b as usize);
+                let pairs = mesh.pairs.iter().map(whole).collect();
+                meshes.insert(0, mesh);
+                return pairs;
+            }
+        }
+        let pairs = Self::mesh(seen, outline);
+        if let Ok(mut meshes) = MESHES.lock() {
+            let half = |&(a, b): &(usize, usize)| (a as u32, b as u32);
+            meshes.insert(
+                0,
+                Mesh {
+                    outline,
+                    seen: bits,
+                    pairs: pairs.iter().map(half).collect(),
+                },
+            );
+            meshes.truncate(KEPT_MESHES);
+        }
         pairs
     }
 
@@ -644,35 +714,6 @@ impl ConnectPoints {
         };
         pairs.sort_unstable();
         pairs
-    }
-
-    /// Which square of the projected plane a point falls in, at a grid pitch of
-    /// one `reach`.
-    ///
-    /// A point whose coordinates are not finite — a producer handed a nonsense
-    /// number — lands in the origin cell and is simply too far from everything
-    /// to be joined, which is a degrade rather than a fault
-    /// (14-ENGINEERING-RULES §4).
-    fn cell_of(p: [f32; 2], reach: f32) -> (i32, i32) {
-        let axis = |v: f32| {
-            let c = (v / reach).floor();
-            if c.is_finite() {
-                c.clamp(i32::MIN as f32, i32::MAX as f32) as i32
-            } else {
-                0
-            }
-        };
-        (axis(p[0]), axis(p[1]))
-    }
-
-    #[must_use]
-    fn buckets(seen: &[[f32; 2]], reach: f32) -> HashMap<(i32, i32), Vec<u32>> {
-        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::with_capacity(seen.len());
-        for (i, p) in seen.iter().enumerate() {
-            let Ok(i) = u32::try_from(i) else { break };
-            cells.entry(Self::cell_of(*p, reach)).or_default().push(i);
-        }
-        cells
     }
 
     #[must_use]

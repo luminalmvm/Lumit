@@ -619,6 +619,7 @@ impl LightingFx {
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
             tex(6, false, D::D2),
+            tex(7, false, D::D2),
         ];
         entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
         entries.extend(environment::layout(11, wgpu::ShaderStages::COMPUTE));
@@ -851,12 +852,12 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
-        depth: &wgpu::Texture,
+        (depth, own): (&wgpu::Texture, Option<&wgpu::Texture>),
         op: &LightingOp,
         casters: Option<&ShadowCasters>,
     ) -> wgpu::Texture {
-        let size = (src.width(), src.height());
-        self.lighting_at(ctx, src, size, op, (casters, None, None), Some(depth))
+        let (size, scene) = ((src.width(), src.height()), Some((depth, own)));
+        self.lighting_at(ctx, src, size, op, (casters, None, None), scene)
     }
 
     fn lighting_at(
@@ -870,9 +871,10 @@ impl FxEngine {
             Option<&ShadowMaps>,
             Option<&EnvironmentLight>,
         ),
-        depth: Option<&wgpu::Texture>,
+        scene: Option<(&wgpu::Texture, Option<&wgpu::Texture>)>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
+        let (depth, share) = (scene.map(|s| s.0), scene.and_then(|s| s.1));
         let fx = &self.lighting;
         let out = work_texture(ctx, w, h, "fx-lighting-out");
         let mut lights = [GpuLight::default(); MAX_LIT_LIGHTS];
@@ -899,7 +901,7 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&LightingParams {
                     origin: v4(op.origin, m.reflection),
                     du: v4(op.du, 0.0),
-                    dv: v4(op.dv, 0.0),
+                    dv: v4(op.dv, f32::from(u8::from(share.is_some()))),
                     normal: v4(op.normal, live as f32),
                     material: [m.ambient, m.diffuse, m.specular, m.exponent],
                     eye: v4(m.eye, m.metal),
@@ -932,6 +934,7 @@ impl FxEngine {
         });
         let v_maps = fx.map_view(maps);
         let v_depth = depth.unwrap_or(&fx.empty).create_view(&Default::default());
+        let v_share = share.unwrap_or(&fx.empty).create_view(&Default::default());
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -956,6 +959,10 @@ impl FxEngine {
             wgpu::BindGroupEntry {
                 binding: 6,
                 resource: wgpu::BindingResource::TextureView(&v_depth),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&v_share),
             },
         ];
         entries.extend(fx.map_entries(8, &v_maps, maps));

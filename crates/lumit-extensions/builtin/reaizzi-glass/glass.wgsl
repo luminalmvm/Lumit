@@ -6,9 +6,7 @@
 // adjustment layer the silhouette is the layer picked in "Shape layer"; with
 // none, a built-in rounded rectangle or ellipse.
 //
-// `@enabled_if` greys the rows that do nothing as things stand: the built-in
-// shape's when a layer gives the shape, the channel when none does, Corner
-// radius on an ellipse, Rim width with Edge highlight off. Lumit builds
+// `@enabled_if` greys the rows that do nothing as things stand. Lumit builds
 // without it ignore the annotation and leave every row live.
 //
 // The glass is a height field: 0 on the edge, rising to 1 at Depth inside.
@@ -16,10 +14,11 @@
 // A layer's silhouette has none, so it is blurred at quarter size and the
 // blur, read as 2b - 1, stands in for the distance from the edge.
 //
-//   down     1/2  the shape's coverage, averaged 2x2
+//   down     1/4  the shape's coverage, averaged 4x4
 //   blur_h   1/4  horizontal Gaussian: r = Depth (height), g = wide (centre)
 //   blur_v   1/4  vertical Gaussian of both
-//   frost_h  1/2  horizontal blur of the picture below, for Frost
+//   below    1/2  the picture below, averaged 2x2, for Frost and the edge
+//   frost_h  1/2  horizontal blur of it
 //   frost_v  1/2  vertical blur of it
 //   shade    1    refraction, dispersion, frost, magnify, light, tint
 //
@@ -52,6 +51,10 @@ struct Params {
     depth: f32,
     /// @slider(0, 100) @default(25) Dispersion
     dispersion: f32,
+    /// @toggle @default(false) Wavelength
+    wavelength: u32,
+    /// @bounded(3, 64) @default(16) @enabled_if(wavelength = 1) Samples
+    samples: f32,
     /// @slider(0, 100) @default(0) @unit(px) Frost
     frost: f32,
     /// @slider(-100, 100) @default(0) Splay
@@ -76,7 +79,9 @@ struct Params {
     tint_amount: f32,
 };
 
-const RG_TAPS: i32 = 24;
+const RG_REACH: i32 = 128;
+const RG_SPLIT: f32 = 0.8;
+const RG_MIRROR: f32 = 0.3;
 const RG_RING: i32 = 12;
 
 // The frame in raster pixels: every length below is measured in these.
@@ -158,44 +163,39 @@ fn rg_sdf(px: vec2<f32>) -> f32 {
     return length(max(d, vec2<f32>(0.0, 0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
-// One channel of a pass, Gaussian-blurred along `dir`. Sigma is half the
-// radius and the taps reach three sigma.
-fn rg_blur1(t: texture_2d<f32>, uv: vec2<f32>, dir: vec2<f32>, radius: f32, chan: i32) -> f32 {
-    if (radius < 0.75) {
-        return lumit_read(t, uv)[chan];
-    }
-    let sigma = radius * 0.5;
-    let spacing = 3.0 * sigma / f32(RG_TAPS);
-    let stride = dir * spacing / rg_frame();
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var i = -RG_TAPS; i <= RG_TAPS; i += 1) {
-        let x = f32(i) * spacing;
-        let w = exp(-0.5 * x * x / (sigma * sigma));
-        sum += lumit_read(t, uv + stride * f32(i))[chan] * w;
+// A pass Gaussian-blurred along `dir`. The first channel takes `sigma.x`, the
+// rest `sigma.y`, both in texels.
+fn rg_blur(t: texture_2d<f32>, uv: vec2<f32>, dir: vec2<i32>, sigma: vec2<f32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1, 1);
+    let at = vec2<i32>(floor(uv * vec2<f32>(textureDimensions(t))));
+    let wide = max(sigma, vec2<f32>(0.3));
+    let far = 3.0 * max(wide.x, wide.y);
+    let stride = max(i32(ceil(far / f32(RG_REACH))), 1);
+    let reach = i32(ceil(far / f32(stride)));
+    var sum = vec4<f32>(0.0);
+    var weight = vec2<f32>(0.0);
+    for (var i = -reach; i <= reach; i += 1) {
+        let x = f32(i * stride) / wide;
+        let w = exp(-0.5 * x * x);
+        let c = textureLoad(t, clamp(at + dir * i * stride, vec2<i32>(0, 0), last), 0);
+        sum += c * w.xyyy;
         weight += w;
     }
-    return sum / weight;
+    return sum / weight.xyyy;
 }
 
-fn rg_blur_below(uv: vec2<f32>, dir: vec2<f32>, radius: f32, horizontal: bool) -> vec4<f32> {
-    let sigma = max(radius * 0.5, 0.5);
-    let spacing = 3.0 * sigma / f32(RG_TAPS);
-    let stride = dir * spacing / rg_frame();
-    var sum = vec4<f32>(0.0);
-    var weight = 0.0;
-    for (var i = -RG_TAPS; i <= RG_TAPS; i += 1) {
-        let x = f32(i) * spacing;
-        let w = exp(-0.5 * x * x / (sigma * sigma));
-        let at = uv + stride * f32(i);
-        if (horizontal) {
-            sum += lumit_sample(at) * w;
-        } else {
-            sum += lumit_read(pass_frost_h, at) * w;
-        }
-        weight += w;
-    }
-    return sum / weight;
+fn rg_shape_sigma() -> vec2<f32> {
+    let texel = rg_frame().x / f32(textureDimensions(pass_down).x);
+    return vec2<f32>(rg_depth(), rg_wide()) * 0.5 / texel;
+}
+
+fn rg_frost_radius_used() -> f32 {
+    return select(min(rg_depth() * 0.35, 0.02 * rg_frame().y), rg_frost_radius(), p.frost > 0.0);
+}
+
+fn rg_frost_sigma() -> vec2<f32> {
+    let texel = rg_frame().x / f32(textureDimensions(pass_below).x);
+    return vec2<f32>(max(rg_frost_radius_used() * 0.5, 0.5) / texel);
 }
 
 // How much of the rim band a layer pixel sits in: 1 on the silhouette's edge,
@@ -215,55 +215,78 @@ fn down(uv: vec2<f32>) -> vec4<f32> {
     if (!rg_uses_layer()) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(rg_layer_alpha(uv), 0.0, 0.0, 1.0);
+    let e = 1.0 / rg_frame();
+    let a = 0.25 * (rg_layer_alpha(uv - e) + rg_layer_alpha(uv + e)
+        + rg_layer_alpha(uv + vec2<f32>(e.x, -e.y)) + rg_layer_alpha(uv + vec2<f32>(-e.x, e.y)));
+    return vec4<f32>(a, a, 0.0, 1.0);
 }
 
 fn blur_h(uv: vec2<f32>) -> vec4<f32> {
     if (!rg_uses_layer()) {
         return vec4<f32>(0.0);
     }
-    let x = vec2<f32>(1.0, 0.0);
-    return vec4<f32>(
-        rg_blur1(pass_down, uv, x, rg_depth(), 0),
-        rg_blur1(pass_down, uv, x, rg_wide(), 0),
-        0.0,
-        1.0
-    );
+    return rg_blur(pass_down, uv, vec2<i32>(1, 0), rg_shape_sigma());
 }
 
 fn blur_v(uv: vec2<f32>) -> vec4<f32> {
     if (!rg_uses_layer()) {
         return vec4<f32>(0.0);
     }
-    let y = vec2<f32>(0.0, 1.0);
-    return vec4<f32>(
-        rg_blur1(pass_blur_h, uv, y, rg_depth(), 0),
-        rg_blur1(pass_blur_h, uv, y, rg_wide(), 1),
-        0.0,
-        1.0
-    );
+    return rg_blur(pass_blur_h, uv, vec2<i32>(0, 1), rg_shape_sigma());
+}
+
+fn below(uv: vec2<f32>) -> vec4<f32> {
+    if (p.frost <= 0.0 && p.edge == 0u) {
+        return vec4<f32>(0.0);
+    }
+    return lumit_sample(uv);
 }
 
 fn frost_h(uv: vec2<f32>) -> vec4<f32> {
-    if (p.frost <= 0.0) {
+    if (p.frost <= 0.0 && p.edge == 0u) {
         return vec4<f32>(0.0);
     }
-    return rg_blur_below(uv, vec2<f32>(1.0, 0.0), rg_frost_radius(), true);
+    return rg_blur(pass_below, uv, vec2<i32>(1, 0), rg_frost_sigma());
 }
 
 fn frost_v(uv: vec2<f32>) -> vec4<f32> {
-    if (p.frost <= 0.0) {
+    if (p.frost <= 0.0 && p.edge == 0u) {
         return vec4<f32>(0.0);
     }
-    return rg_blur_below(uv, vec2<f32>(0.0, 1.0), rg_frost_radius(), false);
+    return rg_blur(pass_frost_h, uv, vec2<i32>(0, 1), rg_frost_sigma());
 }
 
-fn rg_below(px: vec2<f32>) -> vec4<f32> {
+fn rg_read(px: vec2<f32>, blurred: bool) -> vec4<f32> {
     let uv = px / rg_frame();
-    if (p.frost <= 0.0) {
-        return lumit_sample(uv);
+    if (blurred) {
+        return lumit_read(pass_frost_v, uv);
     }
-    return lumit_read(pass_frost_v, uv);
+    return lumit_sample(uv);
+}
+
+fn rg_split(origin: vec2<f32>, reach: vec2<f32>, spread: f32, blurred: bool) -> vec4<f32> {
+    let middle = rg_read(origin + reach, blurred);
+    let span = 2.0 * spread * length(reach);
+    if (span < 0.2) {
+        return middle;
+    }
+    if (p.wavelength == 0u) {
+        let red = rg_read(origin + reach * (1.0 - spread), blurred).r;
+        let blue = rg_read(origin + reach * (1.0 + spread), blurred).b;
+        return vec4<f32>(red, middle.g, blue, middle.a);
+    }
+    let grain = select(1.0, max(0.5 * rg_frost_radius_used(), 1.0), blurred);
+    let most = clamp(i32(round(p.samples)), 3, 64);
+    let count = clamp(i32(ceil(2.0 * span / grain)) + 1, 3, most);
+    var sum = vec3<f32>(0.0);
+    var weight = vec3<f32>(0.0);
+    for (var i = 0; i < count; i += 1) {
+        let x = 2.0 * f32(i) / f32(count - 1) - 1.0;
+        let w = vec3<f32>(max(-x, 0.0), 1.0 - abs(x), max(x, 0.0));
+        sum += rg_read(origin + reach * (1.0 + spread * x), blurred).rgb * w;
+        weight += w;
+    }
+    return vec4<f32>(sum / weight, middle.a);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
@@ -293,7 +316,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         // d(2b - 1) = 2 db, over two steps of 4 px.
         grad = vec2<f32>(hx1.r - hx0.r, hy1.r - hy0.r) / 4.0;
         to_mid = vec2<f32>(hx1.g - hx0.g, hy1.g - hy0.g);
-        if (p.edge != 0u) {
+        if (p.edge != 0u && (t < 1.0 || rim > 1.5 * depth)) {
             band = rg_layer_band(uv, rim);
         }
     } else {
@@ -316,9 +339,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         }
     }
 
-    // A rounded lens profile: steep at the rim, flat in the middle.
+    // A rounded edge: steepest at the rim, easing to flat at Depth inside.
     let z = 1.0 - (1.0 - t) * (1.0 - t);
-    let slope = grad * (2.0 * (1.0 - t)) * depth;
+    let steep = min(length(grad) * depth, 1.4) * pow(1.0 - t, 1.5);
     var outward = vec2<f32>(0.0);
     if (length(grad) > 1e-6) {
         outward = -normalize(grad);
@@ -330,7 +353,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
 
     // Refraction reads from outside the rim inwards; Splay pushes the
     // distortion away from the middle.
-    var bend = -slope * (p.refraction / 100.0) * depth * 0.75;
+    var bend = outward * steep * (p.refraction / 100.0) * depth * 1.8;
     bend -= mid_dir * (p.splay / 100.0) * depth * 1.5 * (1.0 - z);
 
     // Magnify: read towards the middle (bulge) or away from it (curve in).
@@ -342,29 +365,38 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         lens = mid_dir * (p.magnify / 100.0) * depth * 2.0 * weight;
     }
 
-    // Dispersion: blue bends more than red, as in real glass.
-    let disp = clamp(p.dispersion / 100.0, 0.0, 1.0) * 0.8;
-    let green = rg_below(px + bend + lens);
-    let red = rg_below(px + bend * (1.0 - disp) + lens).r;
-    let blue = rg_below(px + bend * (1.0 + disp) + lens).b;
-    var glass = vec4<f32>(red, green.g, blue, green.a);
+    // Dispersion: each colour bends by its own amount, blue the most.
+    let spread = clamp(p.dispersion / 100.0, 0.0, 1.0) * RG_SPLIT;
+    var glass = rg_split(px + lens, bend, spread, p.frost > 0.0);
+
+    let tilt = steep * 1.7;
+    let normal = normalize(vec3<f32>(outward * tilt, 1.0));
+    if (p.edge != 0u && steep > 0.01) {
+        let away = outward * depth * (1.0 + 1.5 * (1.0 - t));
+        let mirrored = 0.5 * rg_split(px, away, spread * RG_MIRROR, true)
+            + 0.3 * rg_split(px, away * 2.0, spread * RG_MIRROR, true)
+            + 0.2 * rg_split(px, away * 3.2, spread * RG_MIRROR, true);
+        let share = 0.55 * (1.0 - normal.z) * (1.0 - normal.z) * 4.0;
+        glass = vec4<f32>(mix(glass.rgb * (1.0 - 0.3 * min(steep, 1.0)), mirrored.rgb, min(share, 0.6)), glass.a);
+    }
 
     // Tint multiplies the glass by its colour.
     let ta = clamp(p.tint_amount / 100.0, 0.0, 1.0);
     glass = vec4<f32>(mix(glass.rgb, glass.rgb * p.tint.rgb, ta), glass.a);
 
     // Light. A soft glow near the edge always; with Edge highlight on, a lit
-    // outline all round (brightest facing the light, fainter opposite, where
-    // light is reflected inside the glass) and a highlight on the bevel.
+    // outline, a gleam on the rounded edge and light gathered on the far side.
     let a = radians(p.light_angle);
     let towards = vec2<f32>(sin(a), -cos(a));
     let facing = dot(outward, towards);
-    let lit = pow(max(facing, 0.0), 1.5) + 0.35 * pow(max(-facing, 0.0), 1.5);
+    let lit = pow(max(facing, 0.0), 1.5) + 0.4 * pow(max(-facing, 0.0), 2.0);
     let glow = pow(1.0 - z, 3.0) * 0.25;
     var edge_light = 0.0;
     if (p.edge != 0u) {
-        let bevel = exp(-(t * depth) / rim) * lit;
-        edge_light = 1.2 * bevel + band * (0.45 + 0.55 * lit);
+        let halfway = normalize(vec3<f32>(towards * 0.8, 1.6));
+        let gleam = pow(max(dot(normal, halfway), 0.0), 60.0) * smoothstep(0.05, 0.3, steep);
+        let gathered = pow(max(-facing, 0.0), 2.0) * smoothstep(0.0, 0.3, t) * (1.0 - smoothstep(0.3, 1.0, t));
+        edge_light = 0.7 * gleam + 0.09 * gathered + band * (0.14 + 1.0 * lit);
     }
     let light = (edge_light + 0.5 * glow) * max(p.light_intensity, 0.0) / 100.0;
     glass = vec4<f32>(glass.rgb + vec3<f32>(light), max(glass.a, clamp(light, 0.0, 1.0)));

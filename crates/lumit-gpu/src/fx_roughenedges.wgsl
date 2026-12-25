@@ -58,16 +58,19 @@ fn roughen_edges(@builtin(global_invocation_id) gid: vec3<u32>) {
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
     let bar = s.a;
-    let field = FractalField(p.seed, p.octaves, p.gain, p.lacunarity, p.flags, p.cycle);
-    let n = nc_fractal(field,
-                       (px - p.offset.x) * p.inv_scale,
-                       (py - p.offset.y) * p.inv_scale,
-                       p.z);
     // 1 on the outline, 0 well inside or well outside it. It weights the noise
     // as well as the edge colour, and that is what confines the chewing to the
     // band: deep inside the shape the shift is exactly zero, so no amount of
     // Fractal influence can punch a hole in the middle of a solid layer.
     let band = 1.0 - abs(2.0 * bar - 1.0);
+    var n = 0.0;
+    if (band != 0.0) {
+        let field = FractalField(p.seed, p.octaves, p.gain, p.lacunarity, p.flags, p.cycle);
+        n = nc_fractal(field,
+                       (px - p.offset.x) * p.inv_scale,
+                       (py - p.offset.y) * p.inv_scale,
+                       p.z);
+    }
     let t = bar + n * p.influence * 0.5 * band - 0.5;
     let k = smoothstep_between(-p.half_width, p.half_width, t);
     // The colour is carried STRAIGHT (§2.2): the pixel keeps its own colour and

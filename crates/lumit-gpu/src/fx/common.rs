@@ -126,6 +126,16 @@ pub fn upload_flow_field(
     upload_flow_texels(ctx, &interleaved, w, h)
 }
 
+#[must_use]
+pub fn flow_texture(ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
+    super::work_texture_as(ctx, w, h, wgpu::TextureFormat::Rgba32Float, "fx-flow-field")
+}
+
+#[must_use]
+pub fn work_picture(ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
+    super::work_texture(ctx, w, h, "fx-flow-between")
+}
+
 /// [`upload_flow_field`] for a field already interleaved `[u, v, conf, 0]` per
 /// texel, which goes to the card as it is. A short slice is padded with no
 /// motion at full confidence rather than refused. Charged to the frame, as a

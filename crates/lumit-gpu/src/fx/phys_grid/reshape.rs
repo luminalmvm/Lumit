@@ -19,7 +19,7 @@ impl AirPipelines {
             seeds: [was[0], was[1], was[2], 0],
             ..bytemuck::Zeroable::zeroed()
         };
-        let step_group = self.step_group(ctx, bytemuck::bytes_of(&step));
+        let (step_group, _step_out) = self.step_group(ctx, bytemuck::bytes_of(&step));
         let entries = [(0, from[0]), (4, from[1]), (3, to[0]), (5, to[1])].map(|(binding, b)| {
             wgpu::BindGroupEntry {
                 binding,

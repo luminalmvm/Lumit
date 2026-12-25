@@ -132,7 +132,7 @@ impl HeadlessRenderer {
             };
             if let Some(parts) = self.parts.as_ref() {
                 parts.fx_cache.borrow_mut().unpin_nested();
-                parts.flow.borrow_mut().next_frame();
+                parts.flow.borrow_mut().next_frame((comp_id, frame));
             }
             let held: Option<crate::plan::HeldNested<'_>> = stores_pictures.then_some(&held);
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)

@@ -129,7 +129,7 @@ impl super::Realiser<'_> {
         (neighbours, fields)
     }
 
-    fn measure_flow(
+    pub(super) fn measure_flow(
         &self,
         a: &wgpu::Texture,
         b: &wgpu::Texture,
@@ -148,18 +148,10 @@ impl super::Realiser<'_> {
         engine.field_texture(&self.ctx, a, b, &set, turned)
     }
 
-    pub(super) fn decoded_fields(&self, layer: &crate::draw::CompLayerDraw) -> TextureSamples {
-        layer
-            .flow_fields
-            .iter()
-            .filter(|(_, f)| f.w > 0 && f.h > 0)
-            .map(|(offset, f)| {
-                let picture = lumit_gpu::fx::common::upload_flow_texels(
-                    &self.ctx, &f.texels, f.w as u32, f.h as u32,
-                );
-                (*offset, picture)
-            })
-            .collect()
+    pub(super) fn decoded_fields(&self, layer: &CompLayerDraw) -> TextureSamples {
+        layer.flow_fields.iter().filter_map(|(offset, field)| {
+            Some((*offset, self.decoded_field(layer, *offset, field)?))
+        }).collect()
     }
 
     pub(super) fn resident_neighbours(
@@ -323,6 +315,7 @@ impl super::Realiser<'_> {
             flow.auxiliary_textures.clear();
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
+        lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
     }
 }
@@ -347,6 +340,13 @@ struct KeptResident {
     used: u64,
 }
 
+struct KeptField {
+    between: [wgpu::Texture; 2],
+    field: wgpu::Texture,
+    _held: lumit_budget::Reservation,
+    used: u64,
+}
+
 type Read = (
     u32,
     u32,
@@ -362,6 +362,8 @@ type Read = (
 pub struct NeighbourTextures {
     kept: Vec<Kept>,
     resident: Vec<KeptResident>,
+    fields: Vec<KeptField>,
+    last: Option<(uuid::Uuid, u64)>,
     frame: u64,
     /// The colour config and the working format the pictures were made under.
     /// When either changes, nothing kept is the picture it would make now.
@@ -369,7 +371,8 @@ pub struct NeighbourTextures {
 }
 
 impl super::CompositeFlow {
-    pub fn next_frame(&mut self) {
+    pub fn next_frame(&mut self, now: (uuid::Uuid, u64)) {
+        if self.neighbours.last.replace(now) == Some(now) { return; }
         self.neighbours.next_frame();
         self.auxiliary_textures.next_frame();
     }
@@ -389,6 +392,12 @@ impl super::CompositeFlow {
             engine.let_go_of_scratch();
         }
     }
+
+    pub fn let_go_of_pictures(&mut self) {
+        self.neighbours.resident.clear();
+        self.neighbours.kept.clear();
+        self.neighbours.fields.clear();
+    }
 }
 
 impl NeighbourTextures {
@@ -398,6 +407,39 @@ impl NeighbourTextures {
         self.kept
             .retain(|k| k.used + 1 >= frame && (k.name.is_some() || k.pixels.strong_count() > 0));
         self.resident.retain(|k| k.used + 1 >= frame);
+        self.fields.retain(|f| f.used + 1 >= frame);
+    }
+
+    pub(super) fn field(
+        &mut self,
+        now: &wgpu::Texture,
+        then: &wgpu::Texture,
+    ) -> Option<wgpu::Texture> {
+        let mut fields = self.fields.iter_mut();
+        let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
+        f.used = self.frame;
+        Some(f.field.clone())
+    }
+
+    pub(super) fn keep_field(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        between: [&wgpu::Texture; 2],
+        field: &wgpu::Texture,
+    ) {
+        let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
+        if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
+        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            self.fields.push(KeptField {
+                between: between.map(Clone::clone),
+                field: field.clone(),
+                _held: held,
+                used: self.frame,
+            });
+        }
     }
 
     fn sync_config(
@@ -413,6 +455,7 @@ impl NeighbourTextures {
         if !same {
             self.kept.clear();
             self.resident.clear();
+            self.fields.clear();
             self.made_under = Some(under);
         }
     }

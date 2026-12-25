@@ -349,12 +349,19 @@ impl Realiser<'_> {
         };
         let lots = lumit_gpu::fx::volumetric::MAX_VOLUMES;
         let extra = boxes.len().saturating_sub(1) / lots;
+        let zoom = pose.zoom.max(1.0);
+        let lens = pose
+            .dof
+            .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
+                reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
+                focus: (dof.focus_distance / zoom) as f32,
+            });
         let base = lumit_gpu::fx::volumetric::HazeOp {
             eye: v(pose.position),
             right: v(right),
             up: v(up),
             forward: v(forward),
-            zoom: pose.zoom.max(1.0) as f32,
+            zoom: zoom as f32,
             comp: (w, h),
             scale: frame.width() as f32 / width.max(1) as f32,
             near,
@@ -362,6 +369,7 @@ impl Realiser<'_> {
             radius,
             lights: lights.clone(),
             volumes: Vec::new(),
+            lens,
             no_shadow,
         };
         let mut picture = frame;

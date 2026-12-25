@@ -6,6 +6,8 @@
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
+use rayon::join;
+
 use crate::GpuContext;
 
 use super::blur::BlurParams;
@@ -133,9 +135,10 @@ impl SpriteFlareFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                include_str!("../fx_sprite_flare.wgsl"),
+            ).into()),
         });
         let draw_bgl = bind_layout(
             device,
@@ -161,36 +164,39 @@ impl SpriteFlareFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let draw = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("fx-sprite-flare-draw"),
-            layout: Some(&layout(&draw_bgl)),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("sf_vs"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("sf_fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: LIGHT_FORMAT,
-                    blend: Some(wgpu::BlendState {
-                        color: add,
-                        alpha: add,
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            // Never multisampled: draw order alone fixes the sum, so a frame
-            // adds up the same every time.
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let draw_layout = layout(&draw_bgl);
+        let draw = || {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("fx-sprite-flare-draw"),
+                layout: Some(&draw_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("sf_vs"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("sf_fs"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: LIGHT_FORMAT,
+                        blend: Some(wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                // Never multisampled: draw order alone fixes the sum, so a frame
+                // adds up the same every time.
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
         let compute = |bgl: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
             device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -214,14 +220,14 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let add_pipe = compute(&add_bgl, &module, "sf_add");
+        let add_pipe = || compute(&add_bgl, &module, "sf_add");
         let over_bgl = bind_layout(
             device,
             "fx-sprite-flare-over",
             &[(4, Slot::Tex), (15, Slot::Store(LIGHT_FORMAT))],
             c,
         );
-        let over_pipe = compute(&over_bgl, &module, "sf_over");
+        let over_pipe = || compute(&over_bgl, &module, "sf_over");
         let soft_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-soft"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_blur.wgsl").into()),
@@ -238,17 +244,19 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let soft_pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("blur_pass"),
-            layout: Some(&layout(&soft_bgl)),
-            module: &soft_module,
-            entry_point: Some("blur_pass"),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                zero_initialize_workgroup_memory: false,
-                ..Default::default()
-            },
-            cache: None,
-        });
+        let soft_pipe = || {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("blur_pass"),
+                layout: Some(&layout(&soft_bgl)),
+                module: &soft_module,
+                entry_point: Some("blur_pass"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        };
         let lights_bgl = bind_layout(
             device,
             "fx-sprite-flare-lights",
@@ -262,7 +270,7 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let lights_pipe = compute(&lights_bgl, &module, "sf_lights");
+        let lights_pipe = || compute(&lights_bgl, &module, "sf_lights");
         let detect_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-detect"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_detect.wgsl").into()),
@@ -278,8 +286,12 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let tiles = compute(&detect_bgl, &detect_module, "detect_tiles");
-        let pick = compute(&detect_bgl, &detect_module, "detect_pick");
+        let tiles = || compute(&detect_bgl, &detect_module, "detect_tiles");
+        let pick = || compute(&detect_bgl, &detect_module, "detect_pick");
+        let ((draw, (add_pipe, over_pipe)), ((soft_pipe, lights_pipe), (tiles, pick))) = join(
+            || join(draw, || join(add_pipe, over_pipe)),
+            || join(|| join(soft_pipe, lights_pipe), || join(tiles, pick)),
+        );
         Self {
             draw: (draw_bgl, draw),
             add: (add_bgl, add_pipe),

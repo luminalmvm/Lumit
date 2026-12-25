@@ -24,9 +24,9 @@ const HEAD: usize = 8 + 8 + 8 + 8 + 8;
 const MAGIC_PHYS: &[u8; 8] = b"LUMSIM02";
 const HEAD_PHYS: usize = 8 + 8 + 8 + 8 + 8 + 8;
 
-/// The most a baked state says it unpacks to: a million particles, or smoke at
+/// The most a baked state says it unpacks to: millions of particles, or smoke at
 /// the finest grid there is.
-const MOST: usize = 16 * 256 * 256 * 256;
+const MOST: usize = 1 << 30;
 
 /// The most one bake writes, in bytes. Past it the bake stops where it got to.
 const MOST_ON_DISK: u64 = 64 << 30;

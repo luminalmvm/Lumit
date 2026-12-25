@@ -190,6 +190,7 @@ impl FilmFx {
                 (4, Slot::Tex),
                 (5, Slot::Tex),
                 (6, Slot::Spans),
+                (7, Slot::Spans),
             ],
             wgpu::ShaderStages::COMPUTE,
         );
@@ -272,6 +273,20 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(op.tables),
                 usage: wgpu::BufferUsages::STORAGE,
             });
+        let cube = |at: u32| {
+            let side = op.sizes[2] as usize;
+            let whole = op.tables.get(at as usize..).unwrap_or(&[]);
+            let nodes = whole.chunks_exact(3).take(side * side * side);
+            nodes.map(|c| [c[0], c[1], c[2], 0.0])
+        };
+        let nodes: Vec<[f32; 4]> = cube(op.at[4]).chain(cube(op.at[5])).collect();
+        let cubes = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-film-cubes"),
+                contents: bytemuck::cast_slice(&nodes),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
         let base = op.params();
         let run = |pipe: &wgpu::ComputePipeline, reads: Reads<'_>, params: &Params| {
             let out = work_texture(ctx, w, h, "fx-film");
@@ -306,6 +321,10 @@ impl FxEngine {
                     wgpu::BindGroupEntry {
                         binding: 6,
                         resource: tables.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: cubes.as_entire_binding(),
                     },
                 ],
             });

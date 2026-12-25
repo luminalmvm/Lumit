@@ -53,7 +53,9 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
     var dir = dir_of(light.pos_x + jit.x, light.pos_y + jit.y);
     let front = surfaces[0].semi_ap_mm;
     var pos = vec3<f32>(u * front, v * front, tp.start_z_mm);
-    var thru = array<f32, 8u>(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    var thru: Thru;
+    thru.lo = vec4<f32>(1.0);
+    thru.hi = vec4<f32>(1.0);
     var current = 1.0;
     var rrel2 = 0.0;
     let lambda = combo.lambda_nm;
@@ -81,9 +83,8 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
                 * (WALL_R0 + (1.0 - WALL_R0) * m * m * m * m * m);
             pos = at;
             dir = reflect_dir(dir, n);
-            for (var k = 0u; k < SPECTRAL_SUB; k = k + 1u) {
-                thru[k] = thru[k] * r;
-            }
+            thru.lo = thru.lo * r;
+            thru.hi = thru.hi * r;
         }
         let hit = intersect(pos, dir, s.radius_mm, s.z_mm);
         if (!hit.ok) {
@@ -94,15 +95,12 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (hit.missed) {
             rrel2 = max(rrel2, 4.0);
         }
-        var semi_r = max(semi_of(s), 1e-6);
-        if (abs(s.radius_mm) >= 1e-6) {
-            semi_r = max(min(semi_r, abs(s.radius_mm)), 1e-6);
-        }
+        let semi_r = clear_radius(s);
         rrel2 = max(rrel2, (pos.x * pos.x + pos.y * pos.y) / (semi_r * semi_r));
         let n2 = cauchy_ior(s.cauchy_a, s.cauchy_b, lambda);
         let cos_i = abs(dot(hit.normal, dir));
         let plain = fresnel_cos(cos_i, current, n2);
-        surface_event(&thru, combo.band, s_idx, 0u, cos_i, plain, false);
+        thru = surface_event(thru, combo.band, s_idx, 0u, cos_i, plain, false);
         let refr = refract_dir(dir, hit.normal, current / n2);
         if (refr.w < 0.5) {
             rrel2 = max(rrel2, 4.0);
@@ -111,37 +109,17 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         current = n2;
     }
-    if (abs(dir.z) < 1e-12) {
+    let land = landing(pos, dir);
+    let rgb = band_rgb(thru, combo.band);
+    if (land.z < 0.5 || rgb.w < 0.5) {
         rays[slot] = dead;
         return;
     }
-    let t = (tp.sensor_z_mm + tp.sensor_shift_mm - pos.z) / dir.z;
-    if (!(t > -1e-3)) {
-        rays[slot] = dead;
-        return;
-    }
-    let land = pos + dir * t;
-    let px = land.x * tp.screen_transform + tp.raster_w / 2.0;
-    let py = tp.raster_h / 2.0 - land.y * tp.screen_transform;
-    if (!(abs(px) < 1e9) || !(abs(py) < 1e9)) {
-        rays[slot] = dead;
-        return;
-    }
-    var rgb = vec3<f32>(0.0);
-    for (var k = 0u; k < SPECTRAL_SUB; k = k + 1u) {
-        if (!(abs(thru[k]) < 3.4e38)) {
-            rays[slot] = dead;
-            return;
-        }
-        let sub = band_subs[combo.band * SPECTRAL_SUB + k];
-        rgb = rgb + thru[k] * vec3<f32>(sub.r, sub.g, sub.b);
-    }
-    let ft = clamp((1.0 - sqrt(rrel2)) / 0.05, 0.0, 1.0);
     let ratio = front / tp.pupil_mm;
     var out: Ray;
-    out.pos_x = px;
-    out.pos_y = py;
-    out.weight = ft * ft * (3.0 - 2.0 * ft) * (combo.barrel * ratio * ratio);
+    out.pos_x = land.x;
+    out.pos_y = land.y;
+    out.weight = feather(rrel2) * (combo.barrel * ratio * ratio);
     out.r = rgb.x;
     out.g = rgb.y;
     out.b = rgb.z;

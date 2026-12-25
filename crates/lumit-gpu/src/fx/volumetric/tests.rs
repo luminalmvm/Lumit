@@ -11,26 +11,8 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
     };
     let fx = ctx.fx();
     let (w, h) = (64u32, 64u32);
-    let fields = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        ..super::field_descriptor("test-field", [8; 3])
-    });
-    let density = vec![[half::f16::from_f32(0.5).to_bits(), 0u16, 0, 0]; 512];
-    ctx.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &fields,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytemuck::cast_slice(&density),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(8 * 8),
-            rows_per_image: Some(8),
-        },
-        fields.size(),
-    );
+    let density = [half::f16::from_f32(0.5).to_bits(), 0].repeat(512);
+    let fields = crate::fx::smoke::field_from(&ctx, [8; 3], 8, &density);
     let look = super::VolumeLook {
         from_box: [
             [24.0, 0.0, 0.0],
@@ -41,14 +23,26 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
         thickness: 0.1,
         smoke: [0.8, 0.4, 0.2],
         shadow: 1.0,
+        detail: 0.0,
+        detail_cells: 26.0,
+        forward: 0.0,
+        bleed: 1.0,
+        fill: 0.5,
         fire_low: [0.0; 3],
         fire_high: [0.0; 3],
         fire_gain: 0.0,
         fire_start: 0.5,
-        fire_glow: 0.0,
-        fade: 0.0,
-        detail: 0.0,
+        fire_contrast: 3.0,
+        fire_opacity: 1.0,
+        white_hot: 0.0,
+        fire_light: 0.0,
+        base: [0.0; 3],
+        base_gain: 0.0,
+        ember_size: 0.0,
+        ember_gain: 0.0,
+        ember_trail: 0.0,
         clock: 0.0,
+        fade: 0.0,
     };
     let op = super::HazeOp {
         eye: [32.0, 32.0, -100.0],
@@ -62,14 +56,20 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
         centre: [32.0, 32.0, 100.0],
         radius: 1.0,
         lights: Vec::new(),
-        volumes: vec![super::VolumeOp { fields, look }],
+        volumes: vec![super::VolumeOp {
+            fields,
+            flow: None,
+            look,
+        }],
+        lens: None,
         no_shadow: None,
     };
-    let walk = |at: f32| {
+    let walk_of = |op: &super::HazeOp, at: f32| {
         let depth = upload_linear_f32(&ctx, &[at, 0.0, 0.0, 1.0].repeat((w * h) as usize), w, h);
-        let s = fx.haze_scatter(&ctx, &depth, &op, None, None);
+        let s = fx.haze_scatter(&ctx, &depth, op, None, None);
         readback_linear_f32(&ctx, &s, w, h).unwrap()
     };
+    let walk = |at: f32| walk_of(&op, at);
     let pixel = |img: &[f32], x: u32, y: u32| {
         let i = ((y * w + x) * 4) as usize;
         [img[i], img[i + 1], img[i + 2], img[i + 3]]
@@ -86,6 +86,20 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
     let half_in = pixel(&walk(2.0), 32, 32)[3];
     let want = (-0.5f32 * 0.1 * 12.0).exp();
     assert!((half_in - want).abs() < 0.03, "left {half_in}, want {want}");
+    let lens = super::HazeLens {
+        reach: 12.0,
+        focus: 1.0,
+    };
+    let soft = super::HazeOp {
+        lens: Some(lens),
+        ..op.clone()
+    };
+    let blurred = walk_of(&soft, far);
+    assert!(pixel(&open, 22, 32)[3] > 0.999 && pixel(&blurred, 22, 32)[3] < 0.99);
+    let dims = |img: &[f32]| img.chunks_exact(4).map(|p| 1.0 - p[3]).sum::<f32>();
+    let (sharp, spread) = (dims(&open), dims(&blurred));
+    assert!((spread / sharp - 1.0).abs() < 0.15, "{sharp} to {spread}");
+    assert_eq!(pixel(&walk_of(&soft, 1.0), 32, 32), [0.0, 0.0, 0.0, 1.0]);
 }
 
 #[test]
@@ -94,15 +108,15 @@ fn closing_the_viewer_releases_haze_textures_without_rebuilding_the_pipelines() 
         crate::no_adapter();
         return;
     };
-    let mut slot = super::HazeFx::deferred(&ctx);
-    let compiled = std::ptr::from_ref(&*slot);
+    let mut slot = super::HazeSlot::default();
+    let compiled = std::ptr::from_ref(slot.get(&ctx));
     assert!(slot.textures.get().is_none());
     let _ = slot.textures(&ctx);
     assert!(slot.textures.get().is_some());
-    std::sync::LazyLock::force_mut(&mut slot).drop_textures();
+    slot.drop_textures();
     ctx.settle();
     assert!(slot.textures.get().is_none());
-    assert_eq!(std::ptr::from_ref(&*slot), compiled);
+    assert_eq!(std::ptr::from_ref(slot.get(&ctx)), compiled);
     let _ = slot.textures(&ctx);
     assert!(slot.textures.get().is_some());
 }
@@ -193,6 +207,7 @@ fn haze_matches_the_oracle_and_a_caster_cuts_the_beam() {
             },
         )],
         volumes: Vec::new(),
+        lens: None,
         no_shadow: None,
     };
     let far = 60000.0;

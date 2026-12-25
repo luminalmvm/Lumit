@@ -29,6 +29,7 @@ import '../state/layer_bounds.dart'
 import '../shell/settings_window_frb.dart'
     show SettingsPage, showSettingsWindowFrb;
 import '../shell/tool_bar_frb.dart';
+import '../state/scene_layers.dart';
 import '../state/share.dart';
 import '../state/view_projection.dart' show flatView;
 import '../state/tools.dart';
@@ -1985,6 +1986,7 @@ BridgeLayerEntry? layerAtCompPoint(
     BridgeLayerKind.camera,
     BridgeLayerKind.adjustment,
     BridgeLayerKind.nullLayer,
+    ...sceneKinds,
     BridgeLayerKind.light,
     BridgeLayerKind.audio,
     BridgeLayerKind.bus,

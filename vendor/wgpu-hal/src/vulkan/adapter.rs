@@ -1972,6 +1972,8 @@ impl super::Adapter {
                 self.private_caps.maximum_samplers,
             )),
             memory_allocations_counter: Default::default(),
+            kept_memory: Mutex::new(super::kept::KeptMemory::new(kept_memory_types)),
+            pipeline_cache: parking_lot::RwLock::new(vk::PipelineCache::null()),
         });
 
         let relay_semaphores = super::RelaySemaphores::new(&shared)?;

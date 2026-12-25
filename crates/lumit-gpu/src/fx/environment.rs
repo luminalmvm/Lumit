@@ -237,7 +237,7 @@ pub(crate) struct EnvironmentFx {
 }
 
 impl EnvironmentFx {
-    fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
