@@ -1,0 +1,157 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use super::*;
+use crate::export::tests::{solid_doc, spec};
+use lumit_core::time::{CompTime, Rational};
+use lumit_media::encode::{ImageFormat, VideoCodec};
+
+#[test]
+#[ignore = "requires desktop video encoders and a GPU"]
+fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
+    use VideoCodec::*;
+    for (codec, extension) in [
+        (H264, "mp4"),
+        (Hevc, "mp4"),
+        (Vp9, "webm"),
+        (QtAnimation, "mov"),
+        (ProRes422Proxy, "mov"),
+        (ProRes422Lt, "mov"),
+        (ProRes422, "mov"),
+        (ProRes422Hq, "mov"),
+        (ProRes4444, "mov"),
+        (ProRes4444Xq, "mov"),
+    ] {
+        check(ExportFormat::Video(codec), extension);
+    }
+    for format in [ImageFormat::Png, ImageFormat::Tiff, ImageFormat::Exr] {
+        check(ExportFormat::Images(format), format.extension());
+    }
+}
+
+fn check(format: ExportFormat, ext: &str) {
+    use lumit_core::model::{FootageItem, LayerKind, MediaRef};
+    let (mut doc, child) = solid_doc(320, 240);
+    let mut parent = doc.comp(child).unwrap().clone();
+    let id = Uuid::now_v7();
+    parent.id = id;
+    parent.layers[0].id = Uuid::now_v7();
+    parent.layers[0].kind = LayerKind::Precomp { comp: child };
+    let dir = tempfile::tempdir().unwrap();
+    let sound = matches!(
+        format,
+        ExportFormat::Video(VideoCodec::H264 | VideoCodec::Vp9 | VideoCodec::ProRes422)
+    );
+    if sound {
+        let file = lumit_media::index::tests_support::tone(dir.path()).unwrap();
+        let item = Uuid::now_v7();
+        Arc::make_mut(&mut doc)
+            .items
+            .push(ProjectItem::Footage(FootageItem {
+                id: item,
+                sequence: None,
+                name: "test.flac".into(),
+                media: MediaRef {
+                    relative_path: String::new(),
+                    absolute_path: file.to_string_lossy().into_owned(),
+                    fingerprint: None,
+                    extra: Default::default(),
+                },
+                extra: Default::default(),
+                colour_space: None,
+                source_layer: None,
+                interpretation: Default::default(),
+            }));
+        let mut audio = parent.layers[0].clone();
+        audio.id = Uuid::now_v7();
+        audio.audio_only = true;
+        audio.kind = LayerKind::Footage { item };
+        audio.audio_gain_db = -60.0;
+        parent.layers.push(audio);
+    }
+    Arc::make_mut(&mut doc)
+        .items
+        .push(ProjectItem::Composition(parent.into()));
+    let mut revision = doc.clone();
+    if let Some(ProjectItem::Composition(c)) = Arc::make_mut(&mut revision).item_mut(child) {
+        Arc::make_mut(c).layers[0].out_point = CompTime(Rational::new(47, 30).unwrap());
+    }
+    if sound {
+        if let Some(ProjectItem::Composition(c)) = Arc::make_mut(&mut revision).item_mut(id) {
+            Arc::make_mut(c).layers[1].audio_gain_db = 0.0;
+        }
+    }
+    let path = dir.path().join(format!("test.{ext}"));
+    let mut setup = spec(format, 320, 240);
+    setup.range = Some((0, 100));
+    if format == ExportFormat::Images(ImageFormat::Exr) {
+        setup.depth = BitDepth::Half;
+    }
+    setup.include_audio = sound;
+    let jobs = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, doc.comp(id).unwrap());
+    let handle = start(doc, id, jobs, path.clone(), setup);
+    let mut revision = Some(revision);
+    let mut previous = 0;
+    let mut rewind = None;
+    loop {
+        match handle
+            .events
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .unwrap()
+        {
+            ExportEvent::Failed(msg) => panic!("{format:?}: {msg}"),
+            ExportEvent::Done(_) => break,
+            ExportEvent::Encoder(_) => {}
+            ExportEvent::Progress { frame, total } => {
+                if total == 0 {
+                    continue;
+                }
+                if frame >= 65 {
+                    if let Some(doc) = revision.take() {
+                        handle.hold(true);
+                        assert!(handle.resume_with(doc));
+                    }
+                }
+                if frame < previous && rewind.is_none() {
+                    rewind = Some(frame);
+                }
+                previous = frame;
+            }
+        }
+    }
+    assert!(
+        matches!(rewind, Some(1..=47)),
+        "{format:?} rewind {rewind:?}"
+    );
+    assert_eq!(previous, 100);
+    if matches!(format, ExportFormat::Images(_)) {
+        assert_eq!(rewind, Some(47));
+        for n in 1..=100 {
+            assert!(sequence_frame_path(&path, n).is_file());
+        }
+    } else {
+        if sound {
+            let buffer = lumit_media::audio::decode_all(&path, 48000).unwrap();
+            assert!(
+                buffer.frames().abs_diff(160000) < 2048,
+                "{format:?} frames {}",
+                buffer.frames()
+            );
+            assert!(
+                buffer.samples[..48000].iter().any(|v| v.abs() > 0.005),
+                "{format:?} missing audio edit in prefix"
+            );
+        }
+        let index = lumit_media::index::build_frame_index(&path).unwrap();
+        assert_eq!(index.frame_count(), 100);
+        let mut decoder =
+            lumit_media::decode::VideoDecoder::open_with(&path, index, false).unwrap();
+        for n in 0..100 {
+            let frame = decoder.frame_rgba(n, None).unwrap();
+            assert_eq!(
+                frame.rgba[4 * (120 * 320 + 160)] > 128,
+                n < 47,
+                "{format:?} at {n}"
+            );
+        }
+    }
+}

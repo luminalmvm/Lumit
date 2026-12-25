@@ -14,6 +14,7 @@
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
 pub mod preview;
+pub mod session;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 
@@ -655,6 +656,9 @@ pub fn export_cancel() {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeExportQueueItem {
     #[frb(default = false)]
+    pub armed: bool,
+    pub activity: Option<session::BridgeExportActivity>,
+    #[frb(default = false)]
     pub held: bool,
     pub id: u32,
     /// The run of a graphics template's rows this item was queued with, and
@@ -761,7 +765,7 @@ impl CompositionReference {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::update_snapshot(
-            id, self.id, document,
+            id, self.id, document, false,
         ))
     }
 
@@ -813,6 +817,8 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
         .into_iter()
         .map(|row| BridgeExportQueueItem {
             held: row.held,
+            armed: row.armed,
+            activity: row.activity,
             id: row.id,
             group: row.group,
             group_name: row.group_name,

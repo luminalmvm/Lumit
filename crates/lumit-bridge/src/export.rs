@@ -694,6 +694,8 @@ pub(crate) fn export_cancel() -> String {
 /// comp's name included, which is why it is stored rather than looked up.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueueRow {
+    pub armed: bool,
+    pub activity: Option<crate::api::export::session::BridgeExportActivity>,
     pub held: bool,
     pub id: u32,
     pub group: Option<u32>,
@@ -792,16 +794,8 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     if !path.exists() {
         return false;
     }
-    // Quoted by hand. Explorer splits its switch on commas, and an argument is
-    // only quoted for it when it holds a space, so a comma in a name with no
-    // space in it opened the wrong folder. A Windows path cannot hold a quote.
     #[cfg(target_os = "windows")]
-    let launched = {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
-            .spawn()
-    };
+    let launched = reveal_windows(path);
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
         .arg("-R")
@@ -814,6 +808,38 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
         .arg(path.parent().unwrap_or(path))
         .spawn();
     launched.is_ok()
+}
+
+#[cfg(target_os = "windows")]
+fn reveal_windows(path: &std::path::Path) -> windows::core::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName};
+    let absolute = std::path::absolute(path).map_err(windows::core::Error::from)?;
+    let normal = absolute.to_string_lossy().replace('/', "\\");
+    let shell_path = if let Some(remote) = normal.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{remote}")
+    } else {
+        normal.strip_prefix(r"\\?\").unwrap_or(&normal).to_owned()
+    };
+    let name = HSTRING::from(shell_path);
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if init.is_err() && init != RPC_E_CHANGED_MODE {
+            return init.ok();
+        }
+        let mut item = std::ptr::null_mut();
+        let result = SHParseDisplayName(&name, None, &mut item, 0, None)
+            .and_then(|()| SHOpenFolderAndSelectItems(item, None, 0));
+        if !item.is_null() {
+            ILFree(Some(item));
+        }
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        result
+    }
 }
 
 /// Every queued item, oldest first — and the pump that starts the next one

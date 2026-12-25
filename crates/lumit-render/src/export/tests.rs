@@ -143,6 +143,7 @@ pub(super) fn run_now(
         &cancel,
         &AtomicBool::new(false),
         &mut Vec::new(),
+        None,
     ) {
         Err(e) if e.starts_with("export renderer:") => {
             lumit_gpu::no_adapter();
@@ -190,6 +191,7 @@ fn rendered_vulkan_frames_round_trip_through_export() {
             &AtomicBool::new(false),
             &AtomicBool::new(false),
             &mut Vec::new(),
+            None,
         )
         .unwrap();
         assert!(rx
@@ -493,6 +495,7 @@ fn the_audio_options_reach_the_written_file() {
                         &cancel,
                         &AtomicBool::new(false),
                         &mut Vec::new(),
+                        None,
                     )
                     .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
 

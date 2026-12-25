@@ -130,6 +130,11 @@ const PCM_DEPTHS: &[AudioDepth] = &[AudioDepth::Sixteen, AudioDepth::TwentyFour]
 const STILL_COLOUR_SPACES: &[ColourSpace] = UNTAGGED_COLOUR_SPACE;
 
 impl ExportFormat {
+    #[must_use]
+    pub fn resumable(self) -> bool {
+        matches!(self, Self::Video(_) | Self::Images(_))
+    }
+
     pub fn caps(self) -> FormatCaps {
         match self {
             ExportFormat::Video(lumit_media::encode::VideoCodec::QtAnimation) => FormatCaps {

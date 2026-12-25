@@ -10,6 +10,7 @@ pub(super) fn open(
     subtitles: &captions::Embedded,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
+    skip: usize,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))] renderer: Option<
         &crate::headless::HeadlessRenderer,
     >,
@@ -88,7 +89,11 @@ pub(super) fn open(
         }
         ExportFormat::Images(format) => {
             let (tw, th) = (delivered.0.max(1), delivered.1.max(1));
-            let encoder = lumit_media::encode::ImageSequenceEncoder::open(
+            #[cfg(target_arch = "wasm32")]
+            let open_sequence = lumit_media::encode::ImageSequenceEncoder::open;
+            #[cfg(not(target_arch = "wasm32"))]
+            let open_sequence = lumit_media::encode::ImageSequenceEncoder::open_at;
+            let encoder = open_sequence(
                 out_path,
                 format,
                 tw,
@@ -97,13 +102,15 @@ pub(super) fn open(
                 out_den,
                 spec.depth,
                 spec.colour_space.tags(),
+                #[cfg(not(target_arch = "wasm32"))]
+                skip,
             )
             .map_err(|e| e.to_string())?;
             let _ = tx.send(ExportEvent::Encoder(format.label()));
             Sink::Images {
                 encoder,
                 size: (tw, th),
-                written: 0,
+                written: skip,
             }
         }
         ExportFormat::Gif => {

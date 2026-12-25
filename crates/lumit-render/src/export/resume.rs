@@ -1,0 +1,432 @@
+use super::*;
+use lumit_core::model::Composition;
+use lumit_media::encode::{
+    prefix::{Prefix, Settings},
+    sequence_frame_path,
+};
+use std::path::Path;
+use std::sync::Mutex;
+use tempfile::TempDir;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phase {
+    #[default]
+    Preparing,
+    Checking,
+    Mixing,
+    Reusing,
+    Exporting,
+    Finalising,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Activity {
+    pub phase: Phase,
+    pub first: usize,
+    pub end: usize,
+    pub rate: f64,
+    pub previous: usize,
+    pub kept: usize,
+    pub revision: u32,
+    pub mixing: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Control {
+    state: Mutex<Request>,
+    pending: AtomicBool,
+}
+
+#[derive(Default)]
+struct Request {
+    done: bool,
+    restart: bool,
+    activity: Activity,
+    doc: Option<Arc<Document>>,
+}
+
+impl Control {
+    fn update(&self, change: impl FnOnce(&mut Activity)) {
+        if let Ok(mut state) = self.state.lock() {
+            if state.doc.is_none() {
+                change(&mut state.activity);
+            }
+        }
+    }
+}
+
+impl ExportHandle {
+    pub fn activity(&self) -> Activity {
+        self.control
+            .state
+            .lock()
+            .map(|state| state.activity)
+            .unwrap_or_default()
+    }
+
+    pub fn restart_with(&self, doc: Arc<Document>) -> bool {
+        self.revise(doc, true)
+    }
+
+    pub fn resume_with(&self, doc: Arc<Document>) -> bool {
+        self.revise(doc, false)
+    }
+
+    fn revise(&self, doc: Arc<Document>, restart: bool) -> bool {
+        let Ok(mut state) = self.control.state.lock() else {
+            return false;
+        };
+        if state.done || state.doc.is_some() || self.cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        state.restart = restart;
+        state.activity.phase = if restart {
+            Phase::Preparing
+        } else {
+            Phase::Checking
+        };
+        state.doc = Some(doc);
+        self.control.pending.store(true, Ordering::Release);
+        drop(state);
+        self.hold(false);
+        true
+    }
+}
+
+struct Completed {
+    folder: TempDir,
+    document: Arc<Document>,
+    span: frame::Span,
+    written: usize,
+    settings: Vec<Option<Settings>>,
+    sources: Sources,
+}
+
+pub(super) struct Pass<'a> {
+    control: &'a Control,
+    old: Option<Completed>,
+    current: Option<Completed>,
+    folder: Option<TempDir>,
+    path: PathBuf,
+    stills: Vec<PathBuf>,
+    incompatible: bool,
+    pub(super) skip: usize,
+    pub(super) written: usize,
+}
+
+type Sources = Vec<(PathBuf, Option<(u64, std::time::SystemTime)>)>;
+
+fn sources(doc: &Document, comp: &Composition) -> Sources {
+    let mut list = Vec::new();
+    for id in lumit_core::model::comp_footage_items(doc, comp) {
+        if let Some(ProjectItem::Footage(f)) = doc.item(id) {
+            let src = crate::headless::footage_source(f);
+            list.push((crate::headless::footage_path(f), src.stamp));
+            if let Some(proxy) = doc.proxy_in_use(id) {
+                let path = crate::headless::media_path(proxy);
+                list.push((path.clone(), file_stamp(&path)));
+            }
+        }
+    }
+    list
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+fn probes(doc: &Document, comp: &Composition) -> HashMap<Uuid, crate::source::SourceProbe> {
+    use crate::headless::{footage_source, probe_item, seen};
+    let mut map = HashMap::new();
+    for id in lumit_core::model::comp_footage_items(doc, comp) {
+        if let Some(ProjectItem::Footage(f)) = doc.item(id) {
+            let src = footage_source(f);
+            map.insert(id, seen(Some(&probe_item(&src))));
+        }
+    }
+    map
+}
+
+impl Completed {
+    fn unchanged(
+        &self,
+        doc: &Arc<Document>,
+        comp: &Composition,
+        span: &frame::Span,
+        spec: &ExportSpec,
+        stop: &dyn Fn() -> bool,
+    ) -> usize {
+        let Some(old) = self.document.comp(comp.id) else {
+            return 0;
+        };
+        if self.span.first != span.first
+            || self.span.out_fps != span.out_fps
+            || self.span.fps != span.fps
+            || (old.width, old.height) != (comp.width, comp.height)
+            || self.document.colour != doc.colour
+            || self.document.proxies != doc.proxies
+            || self
+                .sources
+                .iter()
+                .any(|(path, before)| before.is_none() || file_stamp(path) != *before)
+        {
+            return 0;
+        }
+        let limit = self.written.min(span.total);
+        if limit == 0 || stop() {
+            return 0;
+        }
+        let a = probes(&self.document, old);
+        let b = probes(doc, comp);
+        let q = spec.render.quality;
+        for i in 0..limit {
+            if stop() {
+                return 0;
+            }
+            let key = crate::cache::frame_key(&self.document, old, self.span.source(i), q, &a);
+            if key.is_none() || key != crate::cache::frame_key(doc, comp, span.source(i), q, &b) {
+                return i;
+            }
+        }
+        limit
+    }
+
+    fn checkpoints(
+        &self,
+        limit: usize,
+        primary: &Path,
+        spec: &ExportSpec,
+        stop: &dyn Fn() -> bool,
+    ) -> usize {
+        if limit == 0 {
+            return 0;
+        }
+        let mut common: Option<Vec<usize>> = None;
+        let paths = std::iter::once(primary.to_path_buf())
+            .chain(spec.also.iter().map(|o| outputs::path_for(primary, o)));
+        for (path, settings) in paths.zip(&self.settings) {
+            let Some(name) = path.file_name() else {
+                return 0;
+            };
+            let file = self.folder.path().join(name);
+            if let Some(settings) = settings {
+                let Ok(points) = Prefix::open(&file, settings)
+                    .and_then(|p| p.checkpoints(settings, limit, stop))
+                else {
+                    return 0;
+                };
+                if let Some(existing) = common.as_mut() {
+                    existing.retain(|i| points.binary_search(i).is_ok());
+                } else {
+                    common = Some(points);
+                }
+            }
+        }
+        common.map_or(limit, |v| v.last().copied().unwrap_or(0))
+    }
+}
+
+impl Pass<'_> {
+    pub(super) fn phase(&self, phase: Phase, mixing: bool) {
+        self.control.update(|a| {
+            a.phase = phase;
+            a.mixing = mixing;
+        });
+    }
+
+    pub(super) fn changing(&self) -> bool {
+        self.control.pending.load(Ordering::Acquire)
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        doc: &Arc<Document>,
+        comp: &Composition,
+        span: &frame::Span,
+        spec: &ExportSpec,
+        cancel: &AtomicBool,
+    ) -> Result<usize, String> {
+        let folder = self.folder.take().ok_or("missing export folder")?;
+        self.current = Some(Completed {
+            folder,
+            document: doc.clone(),
+            span: frame::Span::of(comp, spec),
+            written: 0,
+            settings: Vec::new(),
+            sources: sources(doc, comp),
+        });
+        if let Some(old) = &self.old {
+            let stop = || cancel.load(Ordering::Relaxed);
+            let limit = old.unchanged(doc, comp, span, spec, &stop);
+            self.skip = old.checkpoints(limit, &self.path, spec, &stop);
+        }
+        self.control.update(|a| {
+            a.first = span.first;
+            a.end = span.end;
+            a.rate = span.out_fps;
+            a.kept = self.skip;
+            a.phase = Phase::Preparing;
+        });
+        Ok(self.skip)
+    }
+
+    pub(super) fn attach(
+        &mut self,
+        outs: &mut [write::Out],
+    ) -> Result<Vec<Option<Prefix>>, String> {
+        let current = self.current.as_mut().ok_or("missing export pass")?;
+        for out in outs.iter() {
+            current.settings.push(match &out.sink {
+                write::Sink::Video { encoder, .. } => Some(
+                    encoder
+                        .prefix_settings()
+                        .ok_or("missing encoder configuration")?,
+                ),
+                _ => None,
+            });
+        }
+        if self.skip == 0 {
+            return Ok(Vec::new());
+        }
+        let old = self.old.as_ref().ok_or("missing paused export")?;
+        if old.settings != current.settings {
+            self.incompatible = true;
+            return Err("encoder configuration changed".into());
+        }
+        outs.iter()
+            .zip(&old.settings)
+            .map(|(out, settings)| {
+                let path = old
+                    .folder
+                    .path()
+                    .join(out.path.file_name().ok_or("missing export filename")?);
+                match settings {
+                    Some(settings) => Prefix::open(&path, settings)
+                        .map(Some)
+                        .map_err(|e| e.to_string()),
+                    None => {
+                        self.stills.push(out.path.clone());
+                        Ok(None)
+                    }
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn copy_stills(&self, frame: usize) -> Result<(), String> {
+        for path in &self.stills {
+            let old = self.old.as_ref().ok_or("missing paused sequence")?;
+            let source = old
+                .folder
+                .path()
+                .join(path.file_name().ok_or("missing sequence filename")?);
+            std::fs::rename(
+                sequence_frame_path(&source, frame),
+                sequence_frame_path(path, frame),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run(
+    mut doc: Arc<Document>,
+    comp_id: Uuid,
+    mut audio: Vec<AudioJob>,
+    path: &Path,
+    spec: &ExportSpec,
+    tx: &Sender<ExportEvent>,
+    cancel: &AtomicBool,
+    control: &Control,
+) -> Result<(), String> {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path.file_name().ok_or("missing export filename")?;
+    let mut old = None;
+    let stop = || cancel.load(Ordering::Relaxed);
+    loop {
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let folder = tempfile::Builder::new()
+            .prefix(".lumit-export-")
+            .tempdir_in(dir)
+            .map_err(|e| e.to_string())?;
+        let staged = folder.path().join(name);
+        let mut pass = Pass {
+            control,
+            old,
+            current: None,
+            folder: Some(folder),
+            path: staged.clone(),
+            stills: vec![],
+            incompatible: false,
+            skip: 0,
+            written: 0,
+        };
+        captions::write_files(&doc, comp_id, &staged, spec, &stop)?;
+        sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, cancel)?;
+        let delivered = deliver::run(
+            &doc,
+            comp_id,
+            &audio,
+            &staged,
+            spec,
+            tx,
+            cancel,
+            &AtomicBool::new(false),
+            &mut Vec::new(),
+            Some(&mut pass),
+        );
+        if pass.incompatible {
+            old = None;
+            continue;
+        }
+        delivered?;
+        if stop() {
+            return Err("cancelled".into());
+        }
+        let mut result = pass.current.take().ok_or("missing export pass")?;
+        result.written = pass.written;
+        let next = {
+            let mut request = control.state.lock().map_err(|_| "export closed")?;
+            control.pending.store(false, Ordering::Release);
+            request.done = request.doc.is_none();
+            let restart = request.restart;
+            if !request.done {
+                request.activity.previous = result.written;
+                request.activity.revision = request.activity.revision.wrapping_add(1);
+                request.activity.mixing = false;
+                request.activity.kept = 0;
+            }
+            request.doc.take().map(|doc| (doc, restart))
+        };
+        if let Some((latest, restart)) = next {
+            let _ = tx.send(ExportEvent::Progress { frame: 0, total: 0 });
+            old = (!restart).then_some(result);
+            doc = apply_render_overrides(&latest, &spec.render_options()).unwrap_or(latest);
+            let comp = doc.comp(comp_id).ok_or("composition missing")?;
+            audio = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
+        } else {
+            for entry in std::fs::read_dir(result.folder.path()).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                if entry.path() != staged {
+                    std::fs::rename(entry.path(), dir.join(entry.file_name()))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            if staged.is_file() {
+                std::fs::rename(staged, path).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

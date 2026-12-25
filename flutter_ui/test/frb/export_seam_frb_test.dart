@@ -92,6 +92,81 @@ void main() {
     expect(job.state, isA<BridgeExportQueueState_Waiting>());
   });
 
+  test('resuming a paused picture takes new sound from the start', () async {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Deliver');
+    comp.addSolidLayer();
+    final dir = await Directory.systemTemp.createTemp('lumit-revise-');
+    final path = '${dir.path}/revised.mp4';
+    final id = comp.queueExport(spec: plainSpec(end: 120), path: path, start: false);
+    addTearDown(() async {
+      exportQueueRemove(id: id);
+      await dir.delete(recursive: true);
+    });
+    exportQueueStart();
+    var changed = false;
+    for (var i = 0; i < 1200; i++) {
+      final item = exportQueueList().singleWhere((row) => row.id == id);
+      final state = item.state;
+      if (state is BridgeExportQueueState_Failed) fail(state.toString());
+      if (state is BridgeExportQueueState_Done) {
+        expect(changed, isTrue);
+        final media = await project.importFootage(path: path).mediaInfo();
+        expect(media?.audioCodec, 'aac');
+        return;
+      }
+      if (!changed && state is BridgeExportQueueState_Running && state.frame >= 40) {
+        exportQueuePause(id: id, paused: true);
+        expect(item.activity?.canRevise, isTrue);
+        expect(comp.exportHasEdits(id: id), isFalse);
+        comp.addFootageLayer(footage: project.importFootage(path: toneWavFile()));
+        expect(comp.exportHasEdits(id: id), isTrue);
+        expect(comp.updateExportSnapshot(id: id), isTrue);
+        changed = true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    exportQueueCancel(id: id);
+    fail('The revised export did not finish');
+  });
+
+  test('cancelling after a revision preserves the prior delivery', () async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Deliver');
+    comp.addSolidLayer();
+    final dir = await Directory.systemTemp.createTemp('lumit-revise-stop-');
+    final file = File('${dir.path}/deliver.mp4');
+    await file.writeAsString('previous delivery');
+    final id = comp.queueExport(spec: plainSpec(end: 120), path: file.path, start: false);
+    addTearDown(() async {
+      exportQueueRemove(id: id);
+      await dir.delete(recursive: true);
+    });
+    exportQueueStart();
+    var changed = false;
+    for (var i = 0; i < 1200; i++) {
+      final item = exportQueueList().singleWhere((row) => row.id == id);
+      final state = item.state;
+      if (state is BridgeExportQueueState_Failed) {
+        expect(changed, isTrue);
+        expect(await file.readAsString(), 'previous delivery');
+        expect(await dir.list().length, 1);
+        return;
+      }
+      if (!changed && state is BridgeExportQueueState_Running && state.frame >= 35) {
+        exportQueuePause(id: id, paused: true);
+        comp.addSolidLayer();
+        expect(comp.restartExport(id: id), isTrue);
+        changed = true;
+        exportQueueCancel(id: id);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    exportQueueCancel(id: id);
+    fail('The revised export did not stop');
+  });
+
   test('a queue start never authorises later additions to write files', () async {
     final session = freshProject();
     final comp = session.state.project!.newComposition(name: 'Deliver');

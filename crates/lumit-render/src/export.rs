@@ -1,13 +1,3 @@
-//! Export (docs/06-RENDER-PIPELINE.md §7): render every work-area frame
-//! through the compositor at full resolution and encode to H.264/mp4.
-//!
-//! In plain terms: the same pixels the Viewer shows, written to a file — the
-//! preview-equals-export promise holds because this path reuses the
-//! identical colour engine and compositor. Precomp layers render recursively:
-//! the nested comp becomes a texture the parent composites like any other
-//! source. Runs on its own thread with its own decoders; progress
-//! streams back; cancel is checked every frame.
-
 use crate::mix::jobs::AudioJob;
 use format::ExportFormat;
 use lumit_core::model::{Document, ProjectItem};
@@ -25,9 +15,11 @@ mod deliver;
 pub mod format;
 mod frame;
 mod held;
-pub mod preview;
 mod options;
 pub mod outputs;
+pub mod preview;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod resume;
 mod sound_only;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -48,6 +40,8 @@ pub enum ExportEvent {
 pub struct ExportHandle {
     pub events: Receiver<ExportEvent>,
     cancel: Arc<AtomicBool>,
+    #[cfg(not(target_arch = "wasm32"))]
+    control: Arc<resume::Control>,
 }
 
 impl ExportHandle {
@@ -812,8 +806,6 @@ pub fn fps_rational(fps: f64) -> (i32, i32) {
     (num as i32, den as i32)
 }
 
-/// One export waiting its turn. The document and audio jobs are snapshotted
-/// at queue time (docs/06 §7.1): later edits never alter a queued item.
 pub struct QueuedExport {
     pub doc: Arc<Document>,
     pub comp_id: Uuid,
@@ -833,20 +825,33 @@ pub fn start(
     let (tx, events) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    let control = Arc::new(resume::Control::default());
+    #[cfg(not(target_arch = "wasm32"))]
+    let edits = control.clone();
     held::set(false);
     std::thread::spawn(move || {
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
-        let opened = AtomicBool::new(false);
         if let Some(dir) = out_path.parent() {
             let _ = lumit_ingress::files::create_dir_all(dir);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if spec.format.resumable() {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                resume::run(doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits)
+            }))
+            .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
+            let _ = tx.send(match result {
+                Ok(()) => ExportEvent::Done(out_path),
+                Err(message) => ExportEvent::Failed(message),
+            });
+            return;
+        }
+        let opened = AtomicBool::new(false);
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();
-        // The caption files go beside the file, and go first: one that
-        // cannot be written stops the export before the picture starts, not
-        // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
@@ -866,6 +871,8 @@ pub fn start(
                         &flag,
                         &opened,
                         &mut beside,
+                        #[cfg(not(target_arch = "wasm32"))]
+                        None,
                     )
                 })
         }))
@@ -894,7 +901,12 @@ pub fn start(
             }
         };
     });
-    ExportHandle { events, cancel }
+    ExportHandle {
+        events,
+        cancel,
+        #[cfg(not(target_arch = "wasm32"))]
+        control,
+    }
 }
 
 mod sink;

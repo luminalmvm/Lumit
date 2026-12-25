@@ -7,14 +7,14 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-**Export** writes a composition out as a file. One dialogue collects the settings, and a
-queue does the writing. A composition written as shapes and keys rather than pixels is
+**Export** writes a composition out as a file. The Export page keeps the settings,
+Viewer, queue and timeline together. A composition written as shapes and keys rather than pixels is
 [Lottie and SVG](/use/lottie-and-svg/).
 
 ## Export workspace
 
-Switch to **Export** to keep the picture, timeline and queue beside the settings.
-You can still use the export dialogue from any workspace.
+Switch to **Export** or use an Export command from any workspace. Both open the
+same page. Choosing **Export region** brings the selected range with you.
 
 Drag a range with the right mouse button on the NLE timeline. Drag either end to
 adjust it. **Mark selected clips** covers the earliest selected start to the latest
@@ -30,10 +30,19 @@ If the encoder falls behind, the original stays visible. Pause to inspect the
 current frame in more detail. Changing a setting refreshes the comparison.
 A short sample can compress differently from a long file.
 
-While a picture export runs, the Viewer monitors frames going to the encoder.
-The playhead follows the export when the same composition is open and playback
-is stopped. When the export runs faster than the display, the Viewer shows the
-latest frame. The queue sits to the right of the Viewer, above the timeline.
+When a queued composition starts, the Export page opens its timeline and Viewer.
+For local picture exports the playhead follows the frame being written. If the
+export runs faster than the display, the Viewer shows the latest frame.
+You can switch to another workspace to keep editing while the queue runs.
+Return to **Export** to follow the current composition again.
+
+Under the Viewer, click the composition name to return to the job in progress.
+The strip shows its place in the queue, the timecode within the export range,
+elapsed time and, once the speed settles, frames per second and estimated time
+left. **Mixing audio** can appear alongside the picture export. **Finalising**
+means Lumit is finishing the files. Wait for **Export complete** before opening
+the result. Choose **Open file** for a movie or **Show in folder** to find the
+output. **Dismiss** clears the strip and keeps the finished rows.
 
 Choose **Schedule queue** for a delayed start. Set the local hour and minute
 and check the date before applying. Keep Lumit open. **Cancel schedule** leaves
@@ -41,22 +50,22 @@ the jobs waiting. Changing which jobs are waiting cancels the schedule.
 
 ## Export a composition
 
-<Shot file="export.png" caption="The export dialogue." eager/>
+<Shot file="export.png" caption="Export settings." eager/>
 
 1. Front the composition, or select it in the Project panel.
 2. Choose **File ▸ Export…**, or press `Ctrl+Alt+M`.
 3. Pick a preset, or set the fields yourself.
-4. Press **Export**, or `Enter`. If you have not chosen where to write with **Browse…**,
+4. Press **Export**. If you have not chosen where to write with **Browse…**,
    it asks.
 
-**Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-that item running. **Add to queue** leaves it waiting for **Start**, even if another
+**Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same page. **Export** sets
+that item running. **Add to queue** leaves it waiting for **Start queue**, even if another
 export is running.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
 
-When the file is already there, or the first frame of a sequence is, the dialogue asks
+When the file is already there, or the first frame of a sequence is, Lumit asks
 first: **Overwrite**, **Keep both**, which writes `name_2`, `name_3` and so on, or
 **Cancel**. It asks too for a caption file or an **Also write** file that is already there.
 
@@ -65,9 +74,9 @@ another of your computers. See [Export on another computer](/use/remote-export/)
 
 Lumit writes the mix in small blocks, even when you export a long programme or separate stems. For a short range it starts close to the first frame when it can. Effects, ducking and the master limiter can require earlier sound, so you still hear a reverb tail or a gain change that began before the range.
 
-## The dialogue
+## Export settings
 
-The top of the dialogue holds the preset, the format (video, image sequence or audio only),
+The top of the Settings panel holds the preset, the format (video, image sequence or audio only),
 where to write, and whether to make a noise or open the folder when it finishes. The rest
 folds away under it. A shut section reads out what it is set to, and one you open stays open
 until you close Lumit.
@@ -122,7 +131,7 @@ application rather than with the project.
 A preset does not hold the span, **Use region of interest**, where to write, the metadata
 or **When done**.
 
-**Set as default** remembers the preset and format showing as what the dialogue opens on
+**Set as default** remembers the preset and format showing as what the page opens on
 next time. Where exports are written lives in **Edit ▸ Settings ▸ Export**: ask each time,
 beside the project, or always the same folder, with a filename template. The template
 takes `{comp}`, `{preset}` and `{date}`, the date as `YYYY-MM-DD` in UTC, and names the
@@ -235,7 +244,7 @@ choice: `name.srt` for one caption layer, and `name.<language>.srt` for each of 
 times count from the export's first frame. A hidden caption layer, or one that solo switches
 hide, is left out. A caption layer inside a precomp stays in the picture.
 
-<Shot file="export-composition-section.webp" caption="The export dialogue with Composition open."/>
+<Shot file="export-composition-section.webp" caption="Export settings with Composition open."/>
 
 ### Time
 
@@ -327,7 +336,7 @@ The Colour section names the space the file is written and tagged in: sRGB / Rec
 Linear, Rec. 709, Rec. 2020 or Display P3. An image sequence, a GIF and a WebP are offered
 sRGB / Rec. 709 only.
 
-<Shot file="export-colour-section.webp" caption="The export dialogue with Colour open, and the Colour space list."/>
+<Shot file="export-colour-section.webp" caption="Export settings with Colour open, and the Colour space list."/>
 
 **sRGB / Rec. 709**, the default, writes the picture as the Viewer shows it. A video is
 tagged Rec. 709, which is what YouTube and most players expect.
@@ -338,7 +347,7 @@ appear under a heading of their own. A file written through one of those is left
 
 ## Missing footage
 
-In a [shared project](/use/projects/#shared-projects), the dialogue shows **Missing
+In a [shared project](/use/projects/#shared-projects), the page shows **Missing
 footage** when the composition uses footage the computer has no original of. See
 [Exporting without the originals](/use/projects/#exporting-without-the-originals).
 
@@ -351,17 +360,12 @@ missing footage too, does not run.
 <Shot file="export-queue.png" caption="The export queue, with one composition waiting."/>
 
 The Export workspace shows the queue beside the Viewer. **Window ▸
-Export queue…** (`Ctrl+Alt+0`) reopens it later.
+Export queue…** (`Ctrl+Alt+0`) opens the Export page and brings the queue to the front.
 
 One export runs at a time and the rest wait. Each row says which composition it came
-from, its preset or format, the file it writes, and how it is getting on: *Waiting*,
-*Preparing…* while it reads its captions and waits for any
-[Stabilise](/effects/distortion/stabilise/) analysis, a bar with how much is done and about
-how long is left,
-*Paused*, *Done* with how long it took and the size of its files, or the failure. A row
-that writes other files beside its own shows how many after the file's name, and pointing
-at the name lists them all. Pointing at the bar
-names the encoder, and pointing at a failure shows the whole of it. The footer counts the rows waiting and done.
+from, its filename, format and progress. Point at the filename to see the full
+path and any additional outputs. Point at a failure to read the error. The footer
+counts the rows waiting and done.
 
 <Shot file="export-queue-running.webp" caption="One export running, with its bar and how long is left."/>
 
@@ -373,17 +377,20 @@ sizes. A frame the card rejects for any other reason fails the export too.
 A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
 caption files and its **Also write** files.
 
-- **Start** runs the waiting rows in order. Paused rows stay put. Rows added or
-  duplicated during a run wait for the next **Start**. A duplicate keeps the
+- **Start queue** runs the waiting rows in order. Paused rows stay put. Rows added or
+  duplicated during a run wait for the next **Start queue**. A duplicate keeps the
   original job's copy of the edit and gets a free filename.
 - **Add compositions…** queues several compositions at once. See
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
   failed cannot be picked up.
-- **The cog on a waiting or failed row** opens its settings in the export dialogue, where
-  **Save** keeps the changes. It shows while the pointer is on the row. If the row has
-  started meanwhile, the footer reads **No longer waiting** and nothing is saved.
-- **The × on a row** cancels it while it is writing, and removes it otherwise.
+- **The cog on a waiting or failed row** opens the composition and loads that row
+  into **Settings**. Choose **Save** to update a waiting row or **Cancel** to
+  leave it alone. When the row starts, its settings can no longer be changed.
+- **Stop after this one** finishes the current file and holds the rest of the queue.
+  **Continue queue** includes all waiting jobs that are ready.
+- **Cancel export** under the Viewer stops the current job. The cross on an
+  inactive row removes it from the queue.
 - **Click a finished row** to open the folder its file was written to.
 - **Right-click a row** for **Show in folder**, **Settings…**, **Duplicate**, **Queue again**,
   **Move to top**, **Move to bottom** and **Remove**, as far as they apply to it. **Duplicate**
@@ -392,7 +399,7 @@ caption files and its **Also write** files.
   row, **Settings…** queues it again with the changes, and its button reads **Queue
   again**. On the running row, **Remove** reads **Cancel export**, **Stop after this one**
   lets that export finish and starts nothing after it, and **Pause** holds it between two
-  frames until **Go on**. **Stop after this one** is ticked while it is on, and choosing it
+  frames. **Stop after this one** is ticked while it is on, and choosing it
   again lets the queue go on. On a row reached with `Tab`, `Shift+F10` or the menu key
   opens the same menu.
 - **Right-click around the rows**, or the count under them, for **Start**, **Stop after
@@ -412,8 +419,34 @@ caption files and its **Also write** files.
 
 <Shot file="export-queue-template-runs.webp" caption="Two runs from Export rows, the first shut and the second open."/>
 
-An item's settings are captured the moment it is queued, so working on the project 
-afterwards does not impact the export. On desktop the first open instance saves local
+### Pause to make an edit
+
+Click **Pause** under the Viewer. Make your changes on any page, including in
+a nested composition. Click **Export paused** beside the workspaces to return.
+Choose **Resume** to continue, or **Resume with edits** after making changes.
+The menu beside Resume also offers **Resume original export** to ignore those
+changes and **Restart from beginning** to use the current edit without reusing
+any frames.
+
+While **Checking edits** is visible, the timeline ruler keeps the previous
+progress. Once the check finishes, the bar moves back to the reusable portion.
+The marked section ahead of it shows how much of the previous export remains
+to be replaced.
+
+Lumit checks the frames already written. It reuses the unchanged beginning up to
+a safe cut in the encoded video and draws the rest again. That cut can be a little
+earlier than your change. For numbered stills it can start at the changed frame
+itself. When Lumit cannot verify the beginning, it starts again from the first
+frame. It mixes the sound continuously from the start of the export range with
+your edits, so a change halfway through a reverb keeps the sound leading into it.
+
+This works on desktop for local video files and numbered stills while the job is
+open. Leave space beside the destination for temporary files. GIF, animated WebP,
+audio-only, remote and template exports can resume the original edit only.
+Cancelling discards the unfinished job.
+
+An item's settings are captured when it is queued. Edits made while it runs are
+only included when you choose **Resume with edits** or **Restart from beginning**. On desktop the first open instance saves local
 jobs on this computer separately from the project. Right-click a waiting job
 and choose **Update from current edit** to replace its saved composition with your
 latest edit. Its output path, range and encoding settings stay the same. An interrupted job comes back

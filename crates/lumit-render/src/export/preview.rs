@@ -176,6 +176,7 @@ pub fn sample(
         &subtitles,
         &tx,
         &AtomicBool::new(false),
+        0,
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         Some(renderer),
     )?;
@@ -192,6 +193,8 @@ pub fn sample(
         &tx,
         cancel,
         false,
+        #[cfg(not(target_arch = "wasm32"))]
+        None,
     );
     renderer.set_colour_output(None);
     result.map(|()| (0..span.total).map(|n| span.source(n) as u64).collect())

@@ -92,6 +92,7 @@ pub(super) fn frames(
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
     monitor: bool,
+    #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
 ) -> Result<(), String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
     let Some(first) = outs.first() else {
@@ -109,6 +110,28 @@ pub(super) fn frames(
         },
         _ => None,
     };
+    #[cfg(target_arch = "wasm32")]
+    let skip = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let skip = pass.as_ref().map_or(0, |p| p.skip);
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut prefixes = match pass.as_deref_mut() {
+        Some(p) => p.attach(outs)?,
+        None => Vec::new(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let mixing = audio_mix.is_some();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(p) = pass.as_ref() {
+        p.phase(
+            if skip > 0 {
+                super::resume::Phase::Reusing
+            } else {
+                super::resume::Phase::Exporting
+            },
+            mixing,
+        );
+    }
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -125,15 +148,29 @@ pub(super) fn frames(
         let mut writers = writers;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
-            .spawn_scoped(s, move || -> Result<(), String> {
+            .spawn_scoped(s, move || -> Result<usize, String> {
+                let mut count = 0;
                 for (frame_n, packed) in queued.iter().enumerate() {
                     if monitor {
                         if let Some(Picture::Bytes(bytes)) = packed.first() {
                             super::preview::packed(span.source(frame_n), size, bytes, depth);
                         }
                     }
-                    for ((sink, subtitles, _), rgba) in writers.iter_mut().zip(packed) {
+                    for (n, ((sink, subtitles, _), rgba)) in
+                        writers.iter_mut().zip(packed).enumerate()
+                    {
                         match rgba {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Picture::Reuse => {
+                                if let Sink::Video { encoder, .. } = &mut **sink {
+                                    prefixes
+                                        .get_mut(n)
+                                        .and_then(Option::as_mut)
+                                        .ok_or("missing video checkpoint")?
+                                        .copy_one(encoder)
+                                        .map_err(|e| e.to_string())?;
+                                }
+                            }
                             Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
                             #[cfg(all(
                                 feature = "desktop-vulkan",
@@ -166,12 +203,15 @@ pub(super) fn frames(
                             Ok(())
                         })?;
                     }
-                    let _ = tx.send(ExportEvent::Progress {
-                        frame: frame_n + 1,
-                        total,
-                    });
+                    count = frame_n + 1;
+                    if count > skip {
+                        let _ = tx.send(ExportEvent::Progress {
+                            frame: count,
+                            total,
+                        });
+                    }
                 }
-                Ok(())
+                Ok(count)
             })
             .map_err(|e| format!("export writer: {e}"))?;
         // Crop in composition pixels first, then letterbox into each file's
@@ -343,7 +383,7 @@ pub(super) fn frames(
         const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         let mut ahead = Some(crate::prefetch::Prefetcher::default());
         let mut asked = std::collections::VecDeque::new();
-        let mut asked_to = 0usize;
+        let mut asked_to = skip;
         let mut rendered = Ok(());
         let mut waiting: Option<(usize, Rendered)> = None;
         // Once a frame has faulted, the card is let finish each frame before
@@ -353,6 +393,29 @@ pub(super) fn frames(
             held::wait(cancel);
             if cancel.load(Ordering::Relaxed) {
                 break;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if pass.as_ref().is_some_and(|p| p.changing()) {
+                break;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if frame_n < skip {
+                if let Some(p) = pass.as_ref() {
+                    p.copy_stills(frame_n + 1)?;
+                }
+                if frames
+                    .send((0..packs.len()).map(|_| Picture::Reuse).collect())
+                    .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if frame_n == skip && skip > 0 {
+                if let Some(p) = pass.as_ref() {
+                    p.phase(super::resume::Phase::Exporting, mixing);
+                }
             }
             let src = src_of(frame_n);
             let mut stop = false;
@@ -523,9 +586,18 @@ pub(super) fn frames(
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    written?;
+    let count = written?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(p) = pass {
+        p.written = count;
+        if count == total {
+            p.phase(super::resume::Phase::Finalising, false);
+        }
+    }
     for out in outs.iter_mut() {
-        out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
+        if count == total {
+            out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
+        }
         out.sink.finish()?;
     }
     Ok(())
@@ -554,6 +626,8 @@ fn pack_all<T: Clone>(
 }
 
 enum Picture {
+    #[cfg(not(target_arch = "wasm32"))]
+    Reuse,
     Bytes(Vec<u8>),
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     Vulkan(

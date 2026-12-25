@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
+mod activity;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod history;
 
@@ -377,6 +378,8 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .iter()
         .map(|item| super::QueueRow {
             held: item.paused,
+            armed: item.armed,
+            activity: activity::read(&guard, item),
             id: item.id,
             group: item.group,
             group_name: item
@@ -547,26 +550,62 @@ pub(super) fn queue_spec(id: u32) -> Option<BridgeExportSpec> {
         .map(|item| item.spec.clone())
 }
 
+pub(crate) fn has_edits(
+    id: u32,
+    comp: Uuid,
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+) -> bool {
+    let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    guard.queue.iter().any(|item| item.id == id && item.comp == comp &&
+        matches!(&item.source,Source::Document(before) if !std::sync::Arc::ptr_eq(before,doc)))
+}
+
 pub(crate) fn update_snapshot(
     id: u32,
     comp: Uuid,
     doc: std::sync::Arc<lumit_core::model::Document>,
+    restart: bool,
 ) -> bool {
     let Some(source) = doc.comp(comp) else {
         return false;
     };
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-    let Some(item) = guard.queue.iter_mut().find(|item| item.id == id) else {
+    let Some(index) = guard.queue.iter().position(|item| item.id == id) else {
         return false;
     };
-    if item.comp != comp
-        || !matches!(item.source, Source::Document(_))
-        || !matches!(item.state, ItemState::Waiting)
-        || item.group.is_some()
-        || !item.version.is_empty()
-    {
+    let item = &guard.queue[index];
+    let Source::Document(previous) = &item.source else {
+        return false;
+    };
+    if item.comp != comp || item.group.is_some() || !item.version.is_empty() {
         return false;
     }
+    match item.state {
+        ItemState::Waiting if !restart => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        ItemState::Running
+            if guard.current == Some(id)
+                && item.paused
+                && super::export_format(&item.spec.codec)
+                    .is_ok_and(|format| format.resumable()) =>
+        {
+            let Some(handle) = &guard.handle else {
+                return false;
+            };
+            if restart {
+                if !handle.restart_with(doc.clone()) {
+                    return false;
+                }
+            } else if std::sync::Arc::ptr_eq(previous, &doc) {
+                handle.hold(false);
+            } else if !handle.resume_with(doc.clone()) {
+                return false;
+            }
+            guard.queue[index].paused = false;
+        }
+        _ => return false,
+    }
+    let item = &mut guard.queue[index];
     item.comp_name.clone_from(&source.name);
     item.source = Source::Document(doc);
     changed();

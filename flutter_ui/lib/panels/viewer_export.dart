@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export/preview.dart';
-import '../src/rust/api/state.dart';
+import '../state/export_session.dart';
 import '../state/ui_state.dart';
 import '../widgets/panel_visibility.dart';
 import '../widgets/controls.dart';
@@ -70,11 +70,9 @@ class _ExportViewerState extends State<ExportViewer> {
   }
 
   Timer? _timer;
-  Timer? _poll;
   double _split = .5;
   int _revision = 0;
   bool _encoding = false, _running = false;
-  bool _hidden = false;
   ui.Image? _image;
 
   @override
@@ -85,14 +83,14 @@ class _ExportViewerState extends State<ExportViewer> {
     widget.ui.playheadFrame.addListener(_position);
     _last = widget.ui.playheadFrame.value;
     _playing = widget.ui.playing.value;
-    _poll = Timer(Duration.zero, _monitor);
-    _refresh();
+    widget.ui.exportSession.addListener(_syncMonitor);
+    _syncMonitor(reset: true);
   }
 
   @override
   void didUpdateWidget(ExportViewer old) {
     super.didUpdateWidget(old);
-    if (old.comp != widget.comp) _refresh();
+    if (old.comp != widget.comp) _syncMonitor(reset: true);
   }
 
   @override
@@ -102,7 +100,7 @@ class _ExportViewerState extends State<ExportViewer> {
     widget.ui.playheadFrame.removeListener(_position);
     _clearAhead();
     _timer?.cancel();
-    _poll?.cancel();
+    widget.ui.exportSession.removeListener(_syncMonitor);
     if (_encoding) cancelEncodedPreview();
     _image?.dispose();
     super.dispose();
@@ -127,16 +125,10 @@ class _ExportViewerState extends State<ExportViewer> {
     }
   }
 
-  Future<ui.Image> _decode(BridgeRenderedFrame frame) {
-    final image = Completer<ui.Image>();
-    ui.decodeImageFromPixels(frame.rgba, frame.width, frame.height,
-        ui.PixelFormat.rgba8888, image.complete);
-    return image.future;
-  }
-
   Future<void> _compare({bool playback = false}) async {
     if (!panelOnStage(context)) {
-      _hidden = true;
+      _timer?.cancel();
+      _timer = Timer(const Duration(milliseconds: 250), _compare);
       return;
     }
     final source = widget.ui.exportSource.value;
@@ -158,7 +150,7 @@ class _ExportViewerState extends State<ExportViewer> {
       for (final frame in result) {
         final index = frame.frame.toInt();
         if (index < widget.ui.playheadFrame.value) continue;
-        final image = await _decode(frame);
+        final image = await decodeExportFrame(frame);
         if (!mounted || generation != _revision) {
           image.dispose();
           return;
@@ -194,43 +186,15 @@ class _ExportViewerState extends State<ExportViewer> {
     }
   }
 
-  Future<void> _monitor() async {
-    var delay = const Duration(milliseconds: 100);
-    try {
-      if (!panelOnStage(context)) {
-        _hidden = true;
-        return;
-      }
-      if (_hidden) {
-        _hidden = false;
-        _refresh();
-      }
-      final state = await exportMonitor();
-      if (!mounted || !panelOnStage(context)) return;
-      final active = state.comp != null;
-      if (active != _running) {
-        _running = active;
-        _replace(null);
-        _refresh();
-        if (!active) widget.ui.requestFrame();
-      }
-      if (state.image case final frame?) {
-        final image = await _decode(frame);
-        if (!mounted || !panelOnStage(context)) {
-          image.dispose();
-          return;
-        }
-        if (state.comp == widget.comp.internalid) {
-          widget.ui.followExportFrame(widget.comp, frame.frame.toInt());
-        }
-        _replace(image);
-      }
-      if (active) delay = Duration.zero;
-    } catch (e) {
-      debugPrint('Export monitor: $e');
-    } finally {
-      if (mounted) _poll = Timer(delay, _monitor);
+  void _syncMonitor({bool reset = false}) {
+    final session = widget.ui.exportSession;
+    final active = session.running == widget.comp;
+    if (reset || active != _running) {
+      _running = active;
+      _replace(null);
+      _refresh();
     }
+    if (active) _replace(session.image?.clone());
   }
 
   @override

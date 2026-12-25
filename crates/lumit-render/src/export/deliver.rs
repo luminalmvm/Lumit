@@ -15,6 +15,7 @@ pub(super) fn run(
     // Given every file finished beside the chosen one, for the caller to
     // remove if what comes after fails.
     beside: &mut Vec<PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut resume::Pass<'_>>,
 ) -> Result<(), String> {
     // The render settings that change the document do it on this export's own
     // throwaway snapshot, never on the project (docs/06 §7.2).
@@ -39,7 +40,14 @@ pub(super) fn run(
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
-    let _ = tx.send(ExportEvent::Progress { frame: 0, total });
+    #[cfg(not(target_arch = "wasm32"))]
+    let skip = match pass.as_deref_mut() {
+        Some(p) => p.prepare(doc, comp, &span, spec, cancel)?,
+        None => 0,
+    };
+    #[cfg(target_arch = "wasm32")]
+    let skip = 0;
+    let _ = tx.send(ExportEvent::Progress { frame: skip, total });
 
     let alone = matches!(spec.format, ExportFormat::Audio(_));
     let mixed = if spec.loudness.is_some() {
@@ -53,6 +61,12 @@ pub(super) fn run(
         .iter()
         .find(|s| frame::carries_sound(s))
         .unwrap_or(spec);
+    #[cfg(not(target_arch = "wasm32"))]
+    if spec.loudness.is_some() && frame::carries_sound(sounding) && !audio_jobs.is_empty() {
+        if let Some(p) = pass.as_ref() {
+            p.phase(super::resume::Phase::Mixing, true);
+        }
+    }
     let audio_mix = frame::sound(sounding, doc, comp, audio_jobs, &span, cancel, &mut |f| {
         if alone {
             let frame = (f * mixed as f64) as usize;
@@ -105,6 +119,7 @@ pub(super) fn run(
             &subtitles,
             events,
             flag,
+            skip,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             (spec.also.is_empty()).then_some(&renderer),
         ) {
@@ -127,6 +142,8 @@ pub(super) fn run(
             tx,
             cancel,
             true,
+            #[cfg(not(target_arch = "wasm32"))]
+            pass,
         );
     }
     renderer.ledger().end_export();

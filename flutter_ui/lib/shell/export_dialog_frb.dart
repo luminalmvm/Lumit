@@ -18,13 +18,6 @@
 // settings dialog where the same file's picture and sound are on different
 // pages hides half of what an export is from the person deciding it.
 //
-// **Nothing here polls.** The old dialog started an export and then watched it
-// from this window; the drawing has no progress line, because progress belongs
-// to the queue window and to the status strip. Both buttons queue the export —
-// *Add to queue* leaves it waiting, EXPORT sets the queue running — and the
-// queue window opens on top so the work is never started somewhere you cannot
-// see it.
-//
 // **Every field defaults to the truth rather than to a number.** The frame rate
 // starts as the composition's own; the span starts as the work area when one is
 // set and the whole comp when not — the values a user would have typed anyway,
@@ -83,7 +76,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
-import 'export_queue_frb.dart';
+import '../state/export_session.dart';
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
 
@@ -265,60 +258,6 @@ List<(String, String)> get _standardMetadata => [
       ('creation_time', l10n.metadataCreated),
     ];
 
-Future<void> showExportDialogFrb({
-  required BuildContext context,
-  required CompositionReference comp,
-  Future<String?> Function()? picker,
-  List<double>? region,
-  int? queued,
-  ({int start, int end})? timeRange,
-  String? on,
-}) {
-  // The Viewer's region of interest, read here rather than inside the dialog:
-  // the modal is an overlay, and what is above it in the tree is not what is
-  // above the window that opened it.
-  List<double>? roi = region;
-  BridgeColourSummary colour = noColourConfig;
-  ProjectReference? project;
-  bool cut = false;
-  ({int start, int end})? selection;
-  try {
-    final ui = context.read<LumitUiState>();
-    roi ??= ui.regionOfInterest;
-    cut = ui.isCutEditing;
-    final time = ui.activeCutTimeSelection;
-    if (time != null && time.comp == comp.internalid) {
-      selection = (start: time.start, end: time.end);
-    }
-    // The project's colour config, off the held summary rather than the file:
-    // its space names fill the Colour section's dropdown.
-    colour = ui.colourSummary;
-  } catch (_) {
-    roi = region;
-  }
-  try {
-    project = context.read<LumitState>().project;
-  } catch (_) {
-    project = null;
-  }
-  return showLumitModal<void>(
-    context: context,
-    id: 'export',
-    builder: (close) => _ExportDialog(
-      comp: comp,
-      project: project,
-      colour: colour,
-      picker: picker,
-      region: roi,
-      cut: cut,
-      selection: timeRange ?? selection,
-      queued: queued,
-      on: on,
-      onClose: () => close(null),
-    ),
-  );
-}
-
 class ExportSettingsPanel extends StatelessWidget {
   const ExportSettingsPanel({super.key});
 
@@ -328,22 +267,35 @@ class ExportSettingsPanel extends StatelessWidget {
     if (comp == null) return const SizedBox.shrink();
     final ui = context.read<LumitUiState>();
     final range = ui.activeCutTimeSelection;
-    return _ExportDialog(
-      key: ValueKey(comp),
-      host: ui,
-      comp: comp,
-      project: context.read<LumitState>().project,
-      colour: ui.colourSummary,
-      picker: null,
-      region: ui.regionOfInterest,
-      cut: false,
-      selection: range == null ? null : (start: range.start, end: range.end),
-      onClose: () {},
+    return ValueListenableBuilder<ExportTarget?>(
+      valueListenable: ui.exportSession.target,
+      builder: (context, target, _) {
+        final request = target?.comp == comp ? target : null;
+        return ExportSettingsBody(
+          key: ValueKey((comp, request?.queued, request?.on, request?.timeRange)),
+          host: ui,
+          comp: comp,
+          project: context.read<LumitState>().project,
+          colour: ui.colourSummary,
+          picker: null,
+          region: ui.regionOfInterest,
+          cut: request?.cut ?? false,
+          selection: request?.timeRange ??
+              (range == null ? null : (start: range.start, end: range.end)),
+          queued: request?.queued,
+          on: request?.on,
+          onClose: () {
+            if (request?.queued != null && ui.exportSession.target.value == request) {
+              ui.exportSession.target.value = null;
+            }
+          },
+        );
+      },
     );
   }
 }
 
-class _ExportDialog extends StatefulWidget {
+class ExportSettingsBody extends StatefulWidget {
   final LumitUiState? host;
   final CompositionReference comp;
 
@@ -367,7 +319,7 @@ class _ExportDialog extends StatefulWidget {
   final String? on;
   final VoidCallback onClose;
 
-  const _ExportDialog({
+  const ExportSettingsBody({
     super.key,
     this.host,
     required this.comp,
@@ -383,10 +335,10 @@ class _ExportDialog extends StatefulWidget {
   });
 
   @override
-  State<_ExportDialog> createState() => _ExportDialogState();
+  State<ExportSettingsBody> createState() => _ExportDialogState();
 }
 
-class _ExportDialogState extends State<_ExportDialog> {
+class _ExportDialogState extends State<ExportSettingsBody> {
   final ScrollController _scroll = ScrollController();
 
   String _preset = '';
@@ -854,6 +806,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// Open on a queued item's settings. Its footage was settled when it was
   /// queued, so that group goes.
   void _reopen(BridgeExportSpec spec, String path) {
+    _queuedRegion = spec.region;
     _lacking = const [];
     _takeSpec(spec, exact: true);
     _edit(() {
@@ -889,6 +842,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     });
   }
 
+  Float64List? _queuedRegion;
   String? _queuedPath;
 
   @override
@@ -1044,7 +998,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       cropBottom: _cropBottom,
       cropRight: _cropRight,
       useRegionOfInterest: _useRegion,
-      region: Float64List.fromList(widget.region ?? const []),
+      region: _queuedRegion ?? Float64List.fromList(widget.region ?? const []),
       metadata: [
         for (final field in _metadata)
           // Both halves, or neither: a value under no name has nowhere to go,
@@ -1196,6 +1150,12 @@ class _ExportDialogState extends State<_ExportDialog> {
               ),
             if (widget.queued != null)
               HouseButton(
+                onPressed: widget.onClose,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(l10n.cancel),
+              ),
+            if (widget.queued != null)
+              HouseButton(
                 key: const ValueKey('export-save-queued'),
                 primary: true,
                 autofocus: true,
@@ -1213,7 +1173,11 @@ class _ExportDialogState extends State<_ExportDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(l10n.exportAddToQueue),
                 ),
-              HouseButton(
+              ListenableBuilder(
+                listenable: widget.host?.exportSession.delivery ?? const AlwaysStoppedAnimation(0),
+                builder: (context, button) => _on.isEmpty && widget.host?.exportSession.delivery.active != null
+                    ? const SizedBox.shrink() : button!,
+                child: HouseButton(
                 key: const ValueKey('export-start'),
                 primary: true,
                 autofocus: widget.host == null,
@@ -1224,7 +1188,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                         ? () => _queue(start: true)
                         : _send,
                 child: Text(l10n.exportAction),
-              ),
+              )),
             ],
           ],
         ),
@@ -2885,6 +2849,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         case BridgeShareAsking_Done(:final path):
           _waitTimer?.cancel();
           app.postNotice(l10n.exportRemoteDone(_leaf(path)), done: true);
+          setState(() => _waiting = null);
           return widget.onClose();
         case BridgeShareAsking_Failed(:final why):
           return failed(switch (why) {
@@ -2904,7 +2869,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         case BridgeShareFetching_Queued():
           _waitTimer?.cancel();
           if (start) statusLineExportStarted.value++;
-          if (widget.host == null) showExportQueueFrb(context: context);
+          setState(() => _waiting = null);
           return widget.onClose();
         case BridgeShareFetching_Failed():
           return failed(l10n.exportFootageFailed);
@@ -3233,12 +3198,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       });
       return;
     }
-    // Wake the status line, which polls only while an export is live.
     if (start) statusLineExportStarted.value++;
-    // The queue goes up **before** this dialogue comes down. Closing first
-    // deactivates this element, and looking the Overlay up off a deactivated
-    // context is the error that filled the screen after an export.
-    if (widget.host == null) showExportQueueFrb(context: context);
     widget.onClose();
   }
 
@@ -3300,7 +3260,6 @@ class _ExportDialogState extends State<_ExportDialog> {
     exportLastComputer = _on;
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
-    if (widget.host == null) showExportQueueFrb(context: context);
     widget.onClose();
   }
 

@@ -1,3 +1,4 @@
+import '../state/dock.dart' show WorkspacePreset;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -120,13 +121,18 @@ class _ActivityHostState extends State<ActivityHost> {
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
     _app.transcription.addListener(_heard);
     _sent = _sentUnderWay();
-    statusLineExportStarted.addListener(_tick);
+    statusLineExportStarted.addListener(_starting);
     proxyJobChanged.addListener(_tick);
     _ui.playing.addListener(_tick);
     _ui.multicam.working.addListener(_list);
     _questions = pluginQuestions().listen(_pluginAsks, onError: (_) {});
     _list();
     _syncTimer();
+  }
+
+  void _starting() {
+    if (widget.poll == null) _ui.exportSession.refresh();
+    _tick();
   }
 
   void _tick() {
@@ -152,6 +158,11 @@ class _ActivityHostState extends State<ActivityHost> {
 
   void _exportSaid(BridgeExportState was) {
     const slot = 'job-export';
+    if (widget.poll == null && _ui.workspace.activePreset == WorkspacePreset.export &&
+        (_ui.exportSession.delivery.active != null || _ui.exportSession.delivery.finished.isNotEmpty) &&
+        (_export is BridgeExportState_Running || _export is BridgeExportState_Done)) {
+      return;
+    }
     switch (_export) {
       case BridgeExportState_Running():
         if (was is! BridgeExportState_Running) {
@@ -460,7 +471,7 @@ class _ActivityHostState extends State<ActivityHost> {
         ..show = null
         ..tell = null;
     }
-    statusLineExportStarted.removeListener(_tick);
+    statusLineExportStarted.removeListener(_starting);
     proxyJobChanged.removeListener(_tick);
     _app.transcription.removeListener(_heard);
     _ui.playing.removeListener(_tick);
