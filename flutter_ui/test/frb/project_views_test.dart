@@ -175,7 +175,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settleFrb(tester);
-    expect(find.text('take.wav'), findsOneWidget,
+    expect(_key('project-row-${p.clip.internalid}'), findsOneWidget,
         reason: 'the arrow keys pick and Enter opens');
   });
 
@@ -274,9 +274,9 @@ void main() {
     final home = Directory.systemTemp.createTempSync('lumit-lib');
     Workspace.libraryHome = home.path;
     addTearDown(() => Workspace.libraryHome = null);
-    final lib = MediaLibrary.current;
     final path = _sound('music.wav');
     await tester.runAsync(() async {
+      final lib = MediaLibrary.current;
       await lib.ready;
       await lib.add([
         LibraryAsset('b', 'Bravo', AssetKind.media, path: path),

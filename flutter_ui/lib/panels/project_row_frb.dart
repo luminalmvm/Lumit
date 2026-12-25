@@ -190,6 +190,7 @@ class ProjectRowFrb extends StatefulWidget {
   final bool multicam;
 
   final bool model;
+  final bool still;
 
   /// Whether any composition places this item. A file or solid nothing uses
   /// reads a step quieter than one that is, so the unused stand out as such.
@@ -294,6 +295,7 @@ class ProjectRowFrb extends StatefulWidget {
     this.nodeGraph = false,
     this.multicam = false,
     this.model = false,
+    this.still = false,
     required this.inUse,
     required this.proxy,
     this.standIn = false,
@@ -1058,7 +1060,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
               ? LumitIcon.cube3d
               : widget.audio
                   ? LumitIcon.audioFile
-                  : LumitIcon.footage,
+                  : widget.still
+                      ? LumitIcon.cachedFrames
+                      : LumitIcon.footage,
           t.labelColour(fallback),
         ),
       ItemReference_Folder() => (

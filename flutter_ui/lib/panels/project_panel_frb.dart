@@ -56,7 +56,7 @@ import 'dart:ui' as ui;
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, listEquals, mapEquals, mergeSort, setEquals;
-import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1729,6 +1729,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         nodeGraph: kind?.nodeGraph ?? false,
         multicam: kind?.multicam ?? false,
         model: _models[id] ??= _isModel(item),
+        still: _mediaInfo[id]?.isStill ?? false,
         inUse: _used.contains(id),
         proxy: _proxies.putIfAbsent(
             id,
