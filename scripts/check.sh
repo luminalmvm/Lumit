@@ -43,9 +43,11 @@ print(any(p and p in ENGINE and not p.startswith("crates/") for p in paths))
       tests=all
     else
       while read -r folder; do
-        if [ -f "$folder/Cargo.toml" ]; then
-          crates+=(-p "$(sed -n 's/^name = "\(.*\)"/\1/p' "$folder/Cargo.toml" | head -1)")
-        fi
+        for each in "$folder" "$folder-broker"; do
+          if [ -f "$each/Cargo.toml" ]; then
+            crates+=(-p "$(sed -n 's/^name = "\(.*\)"/\1/p' "$each/Cargo.toml" | head -1)")
+          fi
+        done
       done < <(sed -nE -e 's|^crates/lumit-fx-macros/.*|crates/lumit-core|p' -e 's|^(crates/[^/]+)/.*|\1|p' <<< "$changed" | sort -u)
     fi
   else
