@@ -40,7 +40,7 @@ impl AudioReader {
             }
         }
         match self.damage.met.take() {
-            Some(e) if packet.is_none() && self.origin.is_none() => Err(e),
+            Some(e) if packet.is_none() && self.first.is_none() => Err(e),
             met => {
                 self.damage.met = met;
                 Ok(())
@@ -74,7 +74,7 @@ impl AudioReader {
                     return Ok(());
                 }
             };
-            self.lands &= self.origin.is_none();
+            self.lands &= self.first.is_none();
             self.push(None, 0)?;
             (self.swr, self.fed) = (swr, fed);
             self.in_rate = u64::try_from(frame.sample_rate).unwrap_or(0);

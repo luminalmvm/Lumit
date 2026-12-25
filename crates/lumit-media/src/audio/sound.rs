@@ -184,8 +184,11 @@ impl AudioReader {
         let Some(picture) = self.picture_starts else {
             return 0.0;
         };
-        while self.origin.is_none() && matches!(self.step(), Ok(true)) {}
-        let Some(origin) = self.origin.filter(|at| *at != ffi::AV_NOPTS_VALUE) else {
+        while (self.first.is_none() || self.lands && self.origin.is_none())
+            && matches!(self.step(), Ok(true))
+        {}
+        let start = self.origin.or(self.first);
+        let Some(origin) = start.filter(|at| *at != ffi::AV_NOPTS_VALUE) else {
             return 0.0;
         };
         let (num, den) = self.time_base;
