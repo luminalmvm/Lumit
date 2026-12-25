@@ -103,27 +103,8 @@ pub(crate) fn neighbours(
         return Vec::new();
     };
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
-    let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
-        Shown::Nothing => [None, None],
-        Shown::One { clip, .. } => [Some(clip.id), None],
-        Shown::Two {
-            outgoing, incoming, ..
-        } => [Some(outgoing.id), Some(incoming.id)],
-    };
-    let crosses = |o| {
-        let (now, then) = (lt(0), lt(o));
-        ids(now) != ids(then)
-            || lumit_core::sequence::active_clip(clips, now)
-                .is_some_and(|clip| cut_inside(doc, clip, now, then))
-    };
+    let crosses = |o| lumit_core::multicam::shot_changes(doc, clips, lt(0), lt(o));
     crate::plan::rebuild_offsets(layer, lt(0), dt, crosses)
-}
-
-fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
-    lumit_core::multicam::nested_for(doc, clip).is_some_and(|nested| {
-        let at = |lt| clip.nested_time(&nested, lt);
-        lumit_core::fx::temporal::cut_between(&nested.layers, at(a), at(b))
-    })
 }
 
 pub(crate) fn own_neighbours(
@@ -137,7 +118,8 @@ pub(crate) fn own_neighbours(
     let mut own = layer.clone();
     (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
-    let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
+    let crosses =
+        |o| !clip.contains(lt(o)) || lumit_core::multicam::cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets

@@ -98,9 +98,11 @@ impl Spliced {
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let lt = clocks.local_time(layer, t);
                 let tail = follow::tail(layer, at, how);
-                let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
+                let own = clocks.comp_time(layer.id, t);
+                let _on = lumit_core::expression::OnLayer::of(&tail, lt);
+                let reads = follow::neighbour_times(&tail.effects, own, lt, dt, |_| false);
                 Self {
-                    echoes: reads.into_iter().map(|(o, m, _)| (o, m.time)).collect(),
+                    echoes: reads.into_iter().map(|(o, at, _)| (o, at)).collect(),
                     ..Self::default()
                 }
             }
@@ -282,14 +284,14 @@ pub(super) fn wrap(
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
         let frame = with.on.map_or(frame_t, |on| on.frame);
-        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
+        follow::neighbour_moments(doc, &clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 (
                     offset,
                     then(tau, false, false, None),
                     Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
-                    measure.into_iter().collect(),
+                    measure,
                 )
             })
             .collect()

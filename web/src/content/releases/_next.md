@@ -112,3 +112,4 @@ section below, and when the release note is written the lines move into it.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
 - Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
+- Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.

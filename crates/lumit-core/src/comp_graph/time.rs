@@ -259,15 +259,15 @@ pub fn box_times(
     }
     if !at.still() {
         let bounded = matches!(inst.effect.match_name.as_str(), "echo" | "motion_blur");
-        out.neighbours = crate::fx::follow::neighbour_times(one, at.t, at.t, clock.dt)
+        out.neighbours = crate::fx::follow::neighbour_times(one, at.t, at.t, clock.dt, |_| false)
             .into_iter()
             .map(|(o, t, measure)| {
                 let at = At {
                     bounded,
-                    measured: matches!(measure, Some((_, FlowWant::Full))),
+                    measured: measure.iter().any(|(_, want)| *want == FlowWant::Full),
                     ..at.to(t)
                 };
-                (o, at, measure)
+                (o, at, measure.first().copied())
             })
             .collect();
     }

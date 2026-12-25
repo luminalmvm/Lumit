@@ -829,7 +829,8 @@ fn a_box_reads_its_input_at_the_times_its_effect_needs() {
     );
     let trail = of(&echo, 4.0).neighbours;
     assert_eq!(trail.len(), 16);
-    let stack = crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5);
+    let stack =
+        crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5, |_| false);
     assert!(trail.iter().map(|n| n.1.t).eq(stack.iter().map(|n| n.1)));
     assert!(box_times(&echo, &At::new(3.5, 4.0), &clock, &markers).plain());
     echo.enabled = false;

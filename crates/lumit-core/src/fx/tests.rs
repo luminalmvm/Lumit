@@ -725,7 +725,7 @@ fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     times.sort_by(f64::total_cmp);
     let dt = 1.0 / comp.frame_rate.fps();
     let one = [instantiate("echo").unwrap()];
-    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt);
+    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt, |_| false);
     let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
     want.sort_by(f64::total_cmp);
     assert_eq!(times, want, "one for each echo the Echo in the graph shows");
