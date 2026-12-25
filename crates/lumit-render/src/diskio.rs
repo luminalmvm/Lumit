@@ -360,9 +360,7 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
                     } => {
                         if let Some(c) = &mut cache {
                             let write = crate::profile::viewer::Transfer::start();
-                            let before = c.len();
-                            let present = c.contains(hash);
-                            c.store(lumit_cache::disk::Parked {
+                            let gone = c.store(lumit_cache::disk::Parked {
                                 hash,
                                 width,
                                 height,
@@ -371,12 +369,13 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
                                 cost_ms,
                                 scale_q,
                             });
-                            if c.len() > before {
-                                if let Ok(mut mirror) = known_worker.lock() {
+                            if let Ok(mut mirror) = known_worker.lock() {
+                                if c.contains(hash) {
                                     mirror.insert(hash);
                                 }
-                            } else if c.len() < before || (!present && c.contains(hash)) {
-                                update_mirror(&known_worker, Some(c));
+                                for hash in &gone {
+                                    mirror.remove(hash);
+                                }
                             }
                             write.record("disk_store", bytes.len() as u64, 0);
                         }
