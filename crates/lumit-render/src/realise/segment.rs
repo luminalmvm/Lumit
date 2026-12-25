@@ -280,9 +280,8 @@ impl Realiser<'_> {
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .map(|l| {
-                l.matte
-                    .as_ref()
-                    .map(|m| self.matte_texture(width, height, cam_mat, m, region))
+                let matte = l.matte.as_ref().filter(|_| l.opacity > 0.0);
+                matte.map(|m| self.matte_texture(width, height, cam_mat, m, region))
             })
             .collect();
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> = linear_textures

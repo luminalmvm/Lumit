@@ -259,6 +259,7 @@ bool Win32Window::Create(const std::wstring& title,
   WINDOWPLACEMENT saved{};
   const bool restoring = LoadWindowPlacement(&saved);
   if (restoring) {
+    saved.rcNormalPosition = WorkspaceOffset(saved.rcNormalPosition, true);
     left = saved.rcNormalPosition.left;
     top = saved.rcNormalPosition.top;
     width = saved.rcNormalPosition.right - saved.rcNormalPosition.left;

@@ -57,6 +57,9 @@ pub(crate) fn parent_placement(
     solves: Solves<'_>,
 ) -> Placement {
     let mut p = crate::orient::placed_in(comp, layer, t, read, solves);
+    let (dx, dy) = art_shift(layer, crate::time::layer_time(t, layer.start_offset.0));
+    p.anchor.0 += dx;
+    p.anchor.1 += dy;
     let solved = matches!(
         layer.kind,
         LayerKind::Camera {

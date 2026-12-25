@@ -223,16 +223,22 @@ const AUTH = {
           store = {};
         }
       }
+      function saveNow() {
+        clearTimeout(saveTimer);
+        saveTimer = 0;
+        try {
+          localStorage.setItem(storeKey(), JSON.stringify(store));
+        } catch {
+          /* private window, or full: the page keeps working, it just forgets */
+        }
+      }
       function save() {
         clearTimeout(saveTimer);
-        saveTimer = window.setTimeout(() => {
-          try {
-            localStorage.setItem(storeKey(), JSON.stringify(store));
-          } catch {
-            /* private window, or full: the page keeps working, it just forgets */
-          }
-        }, 400);
+        saveTimer = window.setTimeout(saveNow, 400);
       }
+      window.addEventListener("pagehide", () => {
+        if (saveTimer) saveNow();
+      });
 
       // What a row sends: what was typed, unless it is the translation already there.
       function sent(i: number) {
@@ -291,6 +297,7 @@ const AUTH = {
       }
 
       function show(code: string) {
+        if (saveTimer) saveNow();
         locale = code;
         const loc = data.loc[code];
         need = loc.need;

@@ -27,6 +27,8 @@ use std::path::{Path, PathBuf};
 mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod resample;
 mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{

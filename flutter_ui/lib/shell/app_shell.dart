@@ -984,10 +984,9 @@ class _LumitAppViewState extends State<LumitAppView> {
                       (at + 1e-6).floor(),
                 ]
               : [
-                  for (final clip in entry.layer.getClips()) ...[
-                    clip.startFrame,
-                    clip.endFrame,
-                  ],
+                  for (final clip in entry.layer.getClips())
+                    for (final edge in [clip.startFrame, clip.endFrame])
+                      compFrameOf(entry.layer, edge, near: at),
                 ];
           for (final frame in frames) {
             if (frame < 0 || frame >= ui.model.durationFrames) continue;

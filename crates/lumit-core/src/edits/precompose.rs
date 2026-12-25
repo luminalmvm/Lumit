@@ -168,10 +168,9 @@ pub(super) fn precompose_ops(
     // nought and runs the whole of the new comp, which is made long enough to
     // hold all that shows. `lead` is what shows from before nought.
     let kept = packed.first().filter(|_| leave_attributes);
-    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
     let mut lead = Rational::ZERO;
     let mut duration = duration;
-    if let Some(src) = kept.filter(|_| own_clock) {
+    if let Some(src) = kept {
         let needed = if src.retime.is_some() {
             source_length(src).unwrap_or(duration)
         } else {
@@ -235,7 +234,7 @@ pub(super) fn precompose_ops(
             layer.audio_routes = Default::default();
             layer.duck = None;
         }
-        if own_clock {
+        if leave_attributes {
             layer.in_point = CompTime::ZERO;
             layer.out_point = CompTime(duration.0);
             layer.start_offset = CompTime(lead);
@@ -279,11 +278,6 @@ pub(super) fn precompose_ops(
     for layer in &mut inner_layers {
         if let Some(copy) = layer.parent.and_then(|p| copies.inside_ids.get(&p)) {
             layer.parent = Some(*copy);
-        }
-        if let Some(matte) = &mut layer.matte {
-            if let Some(copy) = copies.inside_ids.get(&matte.layer) {
-                matte.layer = *copy;
-            }
         }
         repoint_effects(layer, &copies.inside_ids);
     }
@@ -421,11 +415,9 @@ pub(super) fn precompose_ops(
         layer.adjustment = src.is_adjustment();
         layer.audio_routes = src.audio_routes.clone();
         layer.duck = src.duck;
-        if own_clock {
-            layer.in_point = src.in_point;
-            layer.out_point = src.out_point;
-            layer.start_offset = src.start_offset;
-        }
+        layer.in_point = src.in_point;
+        layer.out_point = src.out_point;
+        layer.start_offset = src.start_offset;
         if !lead.is_zero() {
             let mut map =
                 Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);

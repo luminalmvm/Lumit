@@ -11,8 +11,9 @@ use crate::{
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     let bytes = r.read_file(r.path)?;
-    let gltf::Gltf { document, mut blob } =
-        gltf::Gltf::from_slice(&bytes).map_err(|e| r.fail(e))?;
+    let gltf::Gltf { document, mut blob } = gltf::Gltf::from_slice(&bytes)
+        .or_else(|e| without_pointers(&bytes).ok_or(e))
+        .map_err(|e| r.fail(e))?;
     drop(bytes);
 
     let mut buffers = Vec::new();
@@ -143,7 +144,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 (None, r.fetch(uri)?)
             }
             gltf::image::Source::Uri { uri, .. } => {
-                let file = crate::files::find(&r.dir, &crate::files::unescape(uri));
+                let file = crate::files::find(&r.dir, &lumit_ingress::unescape(uri));
                 (file, r.fetch(uri)?)
             }
         };
@@ -433,16 +434,14 @@ fn material(m: gltf::Material) -> Material {
         metallic: pbr.metallic_factor(),
         roughness: pbr.roughness_factor(),
         metallic_roughness_texture: pbr.metallic_roughness_texture().map(|t| info(&t)),
-        normal_texture: m.normal_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        normal_texture: m.normal_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         normal_scale: m.normal_texture().map_or(1.0, |t| t.scale()),
-        occlusion_texture: m.occlusion_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        occlusion_texture: m.occlusion_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         occlusion_strength: m.occlusion_texture().map_or(1.0, |t| t.strength()),
         emissive: m.emissive_factor(),
@@ -482,8 +481,37 @@ fn info(t: &gltf::texture::Info) -> TextureRef {
     }
 }
 
+fn without_pointers(bytes: &[u8]) -> Option<gltf::Gltf> {
+    use serde_json::{from_slice, from_value, Value};
+    let (json, blob) = match bytes.starts_with(b"glTF") {
+        true => {
+            let glb = gltf::Glb::from_slice(bytes).ok()?;
+            (glb.json, glb.bin.map(|b| b.into_owned()))
+        }
+        false => (bytes.into(), None),
+    };
+    let mut root: Value = from_slice(&json).ok()?;
+    for clip in root.get_mut("animations")?.as_array_mut()? {
+        clip.get_mut("channels")?.as_array_mut()?.retain(|c| {
+            let target = &c["target"];
+            target["node"].is_u64() && target["path"] != "pointer"
+        });
+    }
+    let document = gltf::Document::from_json(from_value(root).ok()?).ok()?;
+    Some(gltf::Gltf { document, blob })
+}
+
 /// KHR_texture_transform on the normal and occlusion slots, which the gltf
 /// crate only hands over as JSON.
+fn moved_info(texture: usize, set: u32, moved: Option<&serde_json::Value>) -> TextureRef {
+    let own = moved.and_then(|v| v.get("texCoord")?.as_u64());
+    TextureRef {
+        texture,
+        uv_set: own.map_or(set, |n| n as u32),
+        transform: transform_json(moved),
+    }
+}
+
 fn transform_json(value: Option<&serde_json::Value>) -> Option<UvTransform> {
     let value = value?;
     let pair = |key: &str, default: [f32; 2]| {
@@ -521,6 +549,6 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
     buffers
         .chain(images)
         .filter(|uri| !uri.starts_with("data:"))
-        .filter_map(|uri| crate::files::find(&r.dir, &crate::files::unescape(uri)))
+        .filter_map(|uri| crate::files::find(&r.dir, &lumit_ingress::unescape(uri)))
         .collect()
 }

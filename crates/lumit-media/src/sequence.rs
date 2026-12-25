@@ -744,6 +744,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_run_of_pngs_lasts_as_long_as_its_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        head.extend([0, 0, 0, 4, 0, 0, 0, 2]);
+        for n in 1..=24 {
+            std::fs::write(dir.path().join(format!("shot{n:04}.png")), &head).unwrap();
+        }
+        let src = MediaSource {
+            path: dir.path().join("shot0001.png"),
+            sequence_fps: Some((30, 1)),
+            ..Default::default()
+        };
+        let probe = crate::probe::probe(&src).unwrap();
+        assert!((probe.duration_seconds - 0.8).abs() < 1e-6 && probe.runs_as_video());
+        assert!(!crate::probe::probe(&src.path).unwrap().runs_as_video());
+    }
+
     /// The clamp is not merely a detection rule: the run that decodes is the
     /// run that was detected, so the frames past the hole are unreachable
     /// rather than silently shifted into place.

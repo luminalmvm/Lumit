@@ -252,7 +252,10 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
           if (!mounted) return;
           setState(() => _trackAt = p);
           if (p.lostAt case final frame?) {
-            app.postNotice(l10n.gradeTrackLost(frame));
+            app.postNotice(l10n.gradeTrackLost(compFrameOf(shot.layer, frame,
+                near: ui.playheadFrame.value)));
+          } else if (p.failed) {
+            app.postNotice(l10n.actionNotStarted, error: true);
           }
         },
         onDone: _trackDone,

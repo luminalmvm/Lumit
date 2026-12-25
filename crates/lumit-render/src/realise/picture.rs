@@ -160,6 +160,10 @@ impl Realiser<'_> {
         fx_ms: &mut Option<Vec<f32>>,
         seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
+        let model = matches!(l.source, DrawSource::Model(_));
+        if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
+            return (self.transparent(1, 1), (1.0, 1.0), None);
+        }
         let mut model_depth = None;
         let stood_in = self.stood_in();
         let tex = match &l.source {
@@ -318,7 +322,10 @@ impl Realiser<'_> {
                         .neighbours
                         .iter()
                         .map(|(offset, rgba, nw, nh)| {
-                            let rgba = std::sync::Arc::clone(rgba).into();
+                            let rgba = match &l.before {
+                                Some(before) if *offset == -1 => before.clone(),
+                                _ => std::sync::Arc::clone(rgba).into(),
+                            };
                             (*offset, self.kept_source(l, (&rgba, None), *nw, *nh, false))
                         })
                         .collect();

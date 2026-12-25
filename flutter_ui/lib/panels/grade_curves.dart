@@ -191,8 +191,8 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IgnorePointer(
-            ignoring: !enabled,
+          Inert(
+            inert: !enabled,
             child: Opacity(
               opacity: enabled ? 1 : 0.5,
               child: CurveEditor(

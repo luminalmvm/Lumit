@@ -178,8 +178,8 @@ Future<void> showTemplateRange(
           void send() => onSet(ranged, low, high);
           Widget end(String key, double value, ValueChanged<double> take) =>
               Expanded(
-                child: IgnorePointer(
-                  ignoring: !ranged,
+                child: Inert(
+                  inert: !ranged,
                   child: Opacity(
                     opacity: ranged ? 1 : 0.5,
                     child: DragValueField(

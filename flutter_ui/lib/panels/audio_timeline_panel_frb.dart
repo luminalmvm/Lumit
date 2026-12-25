@@ -388,9 +388,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _hLane.dispose();
     _searchField.dispose();
     _laneKeys.dispose();
-    _keyStretch.dispose();
     _laneMarquee.dispose();
-    _workPreview.dispose();
     for (final drag in _clipDrag.values) {
       drag.dispose();
     }
@@ -697,9 +695,21 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         (picked.isEmpty
             ? ui.selectedLayers.value.firstOrNull
             : picked.first.$1.entry.layer);
-    final BridgeCutPaste paste;
+    final app = Provider.of<LumitState>(context, listen: false);
+    final info = target == null ? null : ui.model.byId(target.internallayerId)?.info;
+    if (info?.kind == BridgeLayerKind.bus) {
+      cutRefuseOnBus(app);
+      return true;
+    }
+    late final BridgeCutPaste paste;
     try {
-      paste = comp.cutPaste(atFrame: ui.playheadFrame.value, target: target);
+      asOneUndoStep(app.project, () {
+        if (info != null && info.clips.isEmpty && audioTrackTakesClips(info)) {
+          _makeSequenced(target!);
+        }
+        paste =
+            comp.cutPaste(atFrame: ui.playheadFrame.value, target: target);
+      });
     } catch (_) {
       return false;
     }
@@ -710,7 +720,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       final layer = target?.internallayerId == null ? null : target;
       ui.scrubTo(layer == null
           ? paste.endFrame
-          : compFrameOf(layer, paste.endFrame));
+          : compFrameOf(layer, paste.endFrame,
+              near: ui.playheadFrame.value));
     }
     return true;
   }

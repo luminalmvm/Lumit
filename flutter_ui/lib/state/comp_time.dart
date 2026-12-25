@@ -182,7 +182,11 @@ BridgeRational? _hotTime;
 /// Prefer this to `sampleScalar` anywhere a row shows the value under the
 /// playhead. `sampleScalarWithContext` is a different question — an expression
 /// needs the layer it runs on — and stays as it is.
-double sampledScalar(BridgeScalar scalar, BridgeRational time) {
+double sampledScalar(BridgeScalar scalar, BridgeRational time,
+    {LayerReference? on}) {
+  if (on != null && scalar is BridgeScalar_Expression) {
+    return sampledExpression(scalar, time, on, _expressionRevision);
+  }
   if (_scalarSamples.length >= 8192) _scalarSamples.clear();
   final held = _scalarSamples[(scalar, time)];
   if (held == null) _sampleHot(time, scalar: scalar);
@@ -303,6 +307,7 @@ void clearCompTimeCache({bool rate = true}) {
   _markers.clear();
   _beatGrids.clear();
   _scalarSamples.clear();
+  _expressionSamples.clear();
   _orientationSamples.clear();
   // [_hot] deliberately survives: it is not an answer that can go stale, only
   // the list of curves something drew last. Emptying it would cost the next
@@ -313,8 +318,7 @@ void clearCompTimeCache({bool rate = true}) {
 List<double> sampledColour(
     BridgeColour colour, BridgeRational time, LayerReference layer) {
   final channels = [colour.r, colour.g, colour.b, colour.a];
-  if (!channels.any((s) => s is BridgeScalar_Keyframed) ||
-      channels.any((s) => s is BridgeScalar_Expression)) {
+  if (channels.every((s) => s is BridgeScalar_Static)) {
     return [for (final s in channels) sampledScalar(s, time)];
   }
   return sampleColourWithContext(
