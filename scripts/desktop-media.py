@@ -27,6 +27,8 @@ PATCH = (ROOT / PIN["patch"]).read_bytes().replace(b"\r\n", b"\n")
 RECIPE = r"""
 cd /ffbuild/source
 grep -q "NVENCAPI_MINOR_VERSION 0\b" "$FFBUILD_PREFIX/include/ffnvcodec/nvEncodeAPI.h"
+# The newest Vulkan headers no longer name this extension.
+sed -i 's/VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME/"VK_KHR_portability_subset"/' libavutil/hwcontext_vulkan.c
 ./configure --prefix=/ffbuild/prefix --pkg-config-flags=--static \
     $FFBUILD_TARGET_FLAGS $FF_CONFIGURE --extra-version="$STAMP" \
     --extra-libs="$FF_LIBS" --extra-ldflags="$FF_LDFLAGS" \

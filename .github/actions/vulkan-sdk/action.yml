@@ -49,7 +49,7 @@ runs:
           echo "${{ steps.version.outputs.sha }}  $RUNNER_TEMP/$name" | sha256sum -c
           mkdir -p "$root"
           tar -xf "$RUNNER_TEMP/$name" -C "$root" --strip-components=1 --wildcards \
-            '*/x86_64/bin/glslc' '*/x86_64/include/*' '*/x86_64/lib/libvulkan.so*' \
+            '*/x86_64/bin/glslc' '*/x86_64/include/*' \
             '*/x86_64/lib/libVkLayer_khronos_validation.so' '*/x86_64/share/vulkan/*'
         fi
         test -x "$root/x86_64/bin/glslc"
