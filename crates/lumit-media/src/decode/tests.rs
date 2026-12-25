@@ -502,12 +502,12 @@ fn hevc_seek_preroll_preserves_reordered_pictures() {
     );
     let index = build_frame_index(&path).unwrap();
     let mut reference = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
-    reference.skip_nonref_preroll = false;
+    reference.passes_over = false;
     let expected: Vec<_> = (0..96)
         .map(|n| frame_hash(&reference.frame_rgba(n, None).unwrap()))
         .collect();
     let mut reader = VideoDecoder::open_with(&path, index, false).unwrap();
-    assert!(reader.skip_nonref_preroll);
+    assert!(reader.passes_over);
     let packets = std::cell::Cell::new(0);
     assert!(matches!(
         reader.decode_exact_until(89, || {

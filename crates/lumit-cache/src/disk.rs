@@ -692,11 +692,11 @@ mod tests {
         for hash in [1, 2] {
             c.store(parked(hash, 8, 8, &frame(8, 8, 1), 20));
         }
-        let shard = c.path_for(1).parent().unwrap().to_path_buf();
+        let shard = path_for(&c.root, 1).parent().unwrap().to_path_buf();
         fs::write(shard.join("mine.txt"), b"mine").unwrap();
         c.clear();
         assert!(c.is_empty() && c.used_bytes() == 0);
-        assert!(!c.path_for(1).exists() && !c.path_for(2).exists());
+        assert!(!path_for(&c.root, 1).exists() && !path_for(&c.root, 2).exists());
         assert!(shard.join("mine.txt").exists());
         c.store(parked(1, 8, 8, &frame(8, 8, 1), 20));
         assert!(c.load(1).is_some(), "the cache still works");
