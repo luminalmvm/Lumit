@@ -306,7 +306,9 @@ fn what_an_svg_loses_is_in_the_report() {
             {art}</svg>"##
         );
         let rows = read(&svg).report;
-        rows.iter().map(|r| r.reason.to_string()).collect::<String>()
+        rows.iter()
+            .map(|r| r.reason.to_string())
+            .collect::<String>()
     };
     let missing = said(r#"<image href="not here.png" width="5" height="5"/>"#);
     assert!(missing.contains("Picture"), "{missing}");
@@ -315,4 +317,16 @@ fn what_an_svg_loses_is_in_the_report() {
     let mirrored =
         r##"<rect width="5" height="5" y="-5" fill="url(#r)" transform="scale(1 -1)"/>"##;
     assert_eq!(said(mirrored), "");
+}
+
+#[test]
+fn a_linked_picture_with_a_space_in_its_name_is_found() {
+    let dir = std::env::temp_dir().join(format!("lumit-svg-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("my logo.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <image href="my%20logo.gif" width="5" height="5"/></svg>"#;
+    let got = import(svg.as_bytes(), &dir.join("art.svg")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((comp(&got).layers.len(), got.report.len()), (1, 0));
 }

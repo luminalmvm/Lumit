@@ -1707,7 +1707,7 @@
   "crates/lumit-roto/src/warp.rs": 52,
   "crates/lumit-scene/src/blender.rs": 63,
   "crates/lumit-scene/src/fbx_file.rs": 35,
-  "crates/lumit-scene/src/files.rs": 15,
+  "crates/lumit-scene/src/files.rs": 14,
   "crates/lumit-scene/src/fixtures.rs": 5,
   "crates/lumit-scene/src/gltf_file.rs": 11,
   "crates/lumit-scene/src/lib.rs": 63,

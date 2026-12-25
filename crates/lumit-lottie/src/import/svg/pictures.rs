@@ -38,7 +38,12 @@ pub(super) fn pictures(beside: PathBuf, lost: Arc<AtomicBool>) -> usvg::ImageHre
         resolve_data: Box::new(move |_: &str, data: Arc<Vec<u8>>, _: &usvg::Options| {
             tell(raster(data), &lost)
         }),
-        resolve_string: Box::new(move |href: &str, _: &usvg::Options| tell(linked(href), &told)),
+        resolve_string: Box::new(move |href: &str, _: &usvg::Options| {
+            tell(
+                linked(&lumit_ingress::unescape(href)).or_else(|| linked(href)),
+                &told,
+            )
+        }),
     }
 }
 
