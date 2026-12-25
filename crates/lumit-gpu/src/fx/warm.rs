@@ -108,16 +108,16 @@ impl super::FxEngine {
     }
 
     #[must_use]
-    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 19] {
+    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 23] {
         use super::*;
         [
             |ctx| {
                 std::sync::LazyLock::force(&lighting::LightingFx::deferred(ctx));
             },
+            |ctx| drop(crate::frame_pack::FramePacker::new(ctx)),
+            |ctx| drop(crate::yuv_pack::YuvPacker::new(ctx)),
             |ctx| drop(environment::EnvironmentFx::new(&ctx.device)),
             |ctx| drop(sprite_flare::SpriteFlareFx::new(&ctx.device, ctx.working())),
-            |ctx| hologram::HologramFx::new(&ctx.device, ctx.working()).build(),
-            |ctx| holographic_foil::HolographicFoilFx::new(&ctx.device, ctx.working()).build(),
             |ctx| drop(energy_line::EnergyLineFx::new(&ctx.device, ctx.working())),
             |ctx| drop(minimax::MinimaxFx::new(ctx, &engine::shared_layout(ctx))),
             |ctx| drop(grade_fx::GradeFx::new(ctx, &engine::shared_layout(ctx))),
@@ -132,6 +132,21 @@ impl super::FxEngine {
             |ctx| median_net::build(ctx),
             |ctx| drop(clone_cover::Kernel::new(ctx)),
             |ctx| drop(clone_deformer::CloneDeformerKernels::new(ctx)),
+            |ctx| drop(tv_signal::TvSignalFx::new(ctx)),
+            |ctx| drop(shatter_burst::build(ctx, &engine::shared_layout(ctx))),
+            |ctx| drop(points_field::PointsFieldPipelines::new(ctx)),
+            |ctx| {
+                audio_spectrum::LazyAudioSpectrum::default().get(ctx);
+            },
+        ]
+    }
+
+    #[must_use]
+    pub fn slowest_kernels() -> [fn(&crate::GpuContext); 2] {
+        use super::*;
+        [
+            |ctx| hologram::HologramFx::new(&ctx.device, ctx.working()).build(),
+            |ctx| holographic_foil::HolographicFoilFx::new(&ctx.device, ctx.working()).build(),
         ]
     }
 

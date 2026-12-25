@@ -5,6 +5,7 @@ use crate::fx::{
     schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use std::sync::Arc;
 
 pub const RING_WAVE_ORIGINS: &[&str] = &["Anywhere", "Edges", "Centre", "Away from points"];
 
@@ -215,6 +216,7 @@ pub struct RingWaveAt {
 /// One ring: where it starts, how fast it grows, how thick it is, the turn
 /// it gives (a direction offset and how fast that offset spins) and how
 /// much it makes things grow, 0 to 1.
+#[derive(Debug)]
 struct Ring {
     origin: [f32; 2],
     speed: f32,
@@ -275,6 +277,41 @@ fn ring(
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Rings {
+    passed: f32,
+    alive: Vec<(Ring, f32)>,
+}
+
+fn rings(p: &RingWave, frame: [f32; 2], lt: f64, cloud: Option<&points::schedule::Cloud>) -> Rings {
+    let interval = f64::from(p.interval.max(0.01));
+    let lt = lt.max(0.0);
+    let thick = p.thickness_max.max(p.thickness_min).max(1.0);
+    let thin = p.thickness_min.min(p.thickness_max).max(1.0);
+    let reach = frame[0].hypot(frame[1]) + thick;
+    let slowest = (p.speed - p.speed_variance).max(1.0);
+    let life = f64::from(reach / slowest);
+    #[allow(clippy::cast_possible_truncation)]
+    let newest = (lt / interval).floor() as i64;
+    #[allow(clippy::cast_possible_truncation)]
+    let oldest = ((lt - life) / interval).ceil().max(0.0) as i64;
+    #[allow(clippy::cast_precision_loss)]
+    let mut passed = oldest as f32;
+    let mut alive = Vec::new();
+    for k in oldest..=newest {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+        let age = (lt - k as f64 * interval) as f32;
+        #[allow(clippy::cast_sign_loss)]
+        let r = ring(p, k as u64, frame, thin, thick, cloud);
+        if age * r.speed > reach {
+            passed += 1.0;
+        } else {
+            alive.push((r, age));
+        }
+    }
+    Rings { passed, alive }
+}
+
 /// Ring wave at `at` (px@comp) on a frame of `frame` px, at layer time `lt`,
 /// with `cloud` the points it keeps its rings away from on Away from points.
 ///
@@ -292,30 +329,15 @@ pub fn ring_wave(
     lt: f64,
     cloud: Option<&points::schedule::Cloud>,
 ) -> RingWaveAt {
-    let interval = f64::from(p.interval.max(0.01));
-    let lt = lt.max(0.0);
-    let thick = p.thickness_max.max(p.thickness_min).max(1.0);
-    let thin = p.thickness_min.min(p.thickness_max).max(1.0);
-    let reach = frame[0].hypot(frame[1]) + thick;
-    let slowest = (p.speed - p.speed_variance).max(1.0);
-    let life = f64::from(reach / slowest);
-    #[allow(clippy::cast_possible_truncation)]
-    let newest = (lt / interval).floor() as i64;
-    #[allow(clippy::cast_possible_truncation)]
-    let oldest = ((lt - life) / interval).ceil().max(0.0) as i64;
-    #[allow(clippy::cast_precision_loss)]
-    let mut passes = oldest as f32;
+    let made = || rings(p, frame, lt, cloud);
+    let rings = match cloud {
+        Some(c) => c.rings(p, frame, lt, made),
+        None => Arc::new(made()),
+    };
+    let mut passes = rings.passed;
     let (mut strength, mut turn, mut grow) = (0.0f32, 0.0f32, 0.0f32);
-    for k in oldest..=newest {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-        let age = (lt - k as f64 * interval) as f32;
-        #[allow(clippy::cast_sign_loss)]
-        let r = ring(p, k as u64, frame, thin, thick, cloud);
+    for (r, age) in &rings.alive {
         let radius = age * r.speed;
-        if radius > reach {
-            passes += 1.0;
-            continue;
-        }
         let (dx, dy) = (at[0] - r.origin[0], at[1] - r.origin[1]);
         let d = dx.hypot(dy);
         if radius >= d - 0.2 * r.thickness {
@@ -418,7 +440,7 @@ mod tests {
         let block: Vec<[f32; 2]> = (0..25)
             .flat_map(|x| (0..50).map(move |y| [x as f32 * 20.0, y as f32 * 20.0]))
             .collect();
-        let cloud = points::schedule::Cloud::new(block);
+        let cloud = points::schedule::Cloud::new(block.clone());
         let away = RingWave {
             origin: 3,
             clearance: 30.0,
@@ -427,6 +449,19 @@ mod tests {
         for k in 0..64 {
             let r = ring(&away, k, frame, 60.0, 60.0, Some(&cloud));
             assert!(r.origin[0] >= 500.0, "ring {k} starts at {:?}", r.origin);
+        }
+        for (p, lt) in [
+            (away, 2.0),
+            (away, 3.0),
+            (anywhere, 2.0),
+            (added, 2.0),
+            (busy, 2.0),
+        ] {
+            for at in [point, [100.0, 40.0]] {
+                let shared = ring_wave(&p, at, frame, lt, Some(&cloud));
+                let fresh = points::schedule::Cloud::new(block.clone());
+                assert_eq!(shared, ring_wave(&p, at, frame, lt, Some(&fresh)));
+            }
         }
         assert!(cloud.near([105.0, 105.0], 10.0) && !cloud.near([600.0, 100.0], 30.0));
     }

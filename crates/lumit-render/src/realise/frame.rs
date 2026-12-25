@@ -172,7 +172,7 @@ impl Realiser<'_> {
         let shutter = l.accumulation_below.as_ref().map_or(0, |ab| {
             ab.samples
                 .iter()
-                .map(|(draws, _)| nested(draws))
+                .map(|s| nested(&s.draws))
                 .max()
                 .unwrap_or(0)
                 .saturating_add(held(2, one))
@@ -201,5 +201,5 @@ fn blurs(l: &CompLayerDraw) -> bool {
         || l.temporal_below.as_ref().is_some_and(|tb| inner(&tb.draws))
         || l.accumulation_below
             .as_ref()
-            .is_some_and(|ab| ab.samples.iter().any(|(draws, _)| inner(draws)))
+            .is_some_and(|ab| ab.samples.iter().any(|s| inner(&s.draws)))
 }

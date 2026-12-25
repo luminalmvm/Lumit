@@ -4481,6 +4481,7 @@ pub(crate) mod motion_blur;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;
+pub(crate) mod shared_moments;
 pub(crate) mod walk;
 
 #[cfg(test)]
