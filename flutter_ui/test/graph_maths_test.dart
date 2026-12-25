@@ -25,7 +25,6 @@ BridgeKeyframe key(
 
 void main() {
   envelopeTests();
-  envelopeShapeTests();
   tangentModeTests();
 
   test('reversed keys draw the same curve backwards', () {
@@ -529,7 +528,4 @@ void envelopeTests() {
       expect(evaluateKeys(thinned, 50 / 30), closeTo(1.25, 0.05));
     });
   });
-}
-
-void envelopeShapeTests() {
 }

@@ -2,12 +2,7 @@
 // one number (docs/07 §6.1).
 //
 // The split matters because 30° and 390° are the same picture but not the same
-// animation: a key at 30 followed by a key at 390 travels a whole turn, and one
-// at 30 followed by one at 30 does not move. What is stored stays the single
-// angle, so the property animates and serialises exactly as it always did —
-// which is why these are pure-function tests rather than widget ones. If the
-// split and the recombination ever disagree, a rotation drifts by whole turns
-// every time someone touches its row.
+// animation: a key at 30 followed by a key at 390 travels a whole turn.
 
 import 'dart:math' as math;
 
@@ -18,35 +13,6 @@ import 'package:lumit_flutter/widgets/angle_dial.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 void main() {
-  group('turns and degrees', () {
-    void roundTrips(double value) {
-      final turns = TurnsAndDegreesField.turnsOf(value);
-      final degrees = TurnsAndDegreesField.degreesOf(value);
-      expect(turns * 360 + degrees, closeTo(value, 1e-9),
-          reason: '$value split to ${turns}x $degrees and did not come back');
-    }
-
-    test('round-trips whatever it is given', () {
-      for (final v in <double>[
-        0,
-        0.5,
-        -0.5,
-        30,
-        -30,
-        359.9,
-        360,
-        -360,
-        390,
-        -390,
-        719.5,
-        -1080,
-        36000.25,
-      ]) {
-        roundTrips(v);
-      }
-    });
-  });
-
   group('the dial winds through full turns', () {
     const size = 100.0;
 

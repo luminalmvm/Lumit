@@ -391,15 +391,6 @@ Future<void> _settleProgress(WidgetTester tester, Duration slice) async {
 /// ceiling, so that a stall in one still fails.
 const int coldWorkerRounds = 500;
 
-/// A second tap, far enough after the first to read as two singles rather than a
-/// double-tap — the click-then-click-again rename gesture.
-Future<void> tapAgain(WidgetTester tester, Finder target) async {
-  await tester.tap(target);
-  await tester.pump(const Duration(milliseconds: 350));
-  await tester.tap(target);
-  await tester.pump(const Duration(milliseconds: 350));
-}
-
 /// The number a **still** scalar holds — for asserting on a value that a test
 /// never keyed. A keyed one has no single number, so asking for it here is a
 /// test bug rather than a value of zero, and it says so.
@@ -407,30 +398,6 @@ double stillValue(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
       _ => throw StateError('expected a still scalar, got $scalar'),
     };
-
-/// The Viewer bottom bar's controls, left to right, by key.
-///
-/// The bar's arrangement is a decision rather than a look, so what asserts it
-/// is the order of the keys and not a picture. Only the keys that name a
-/// control are collected — a slot standing empty has nothing to name, and the
-/// wrappers between them are not the point. Element traversal is depth-first
-/// from the bar's own `ValueKey`, which for a `Row` is left to right.
-List<String> barKeys(WidgetTester tester) => _keysUnder(tester, 'viewer-bar');
-
-List<String> deckKeys(WidgetTester tester) => _keysUnder(tester, 'viewer-deck');
-
-List<String> headerKeys(WidgetTester tester) =>
-    _keysUnder(tester, 'viewer-header');
-
-List<String> _keysUnder(WidgetTester tester, String key) => [
-      for (final element in find
-          .descendant(
-            of: find.byKey(ValueKey<String>(key)),
-            matching: find.byWidgetPredicate((w) => w.key is ValueKey<String>),
-          )
-          .evaluate())
-        (element.widget.key! as ValueKey<String>).value,
-    ];
 
 String silentWavFile() {
   final file = File(
