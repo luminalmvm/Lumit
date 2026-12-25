@@ -641,26 +641,12 @@ fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(windows, feature = "desktop-vulkan"))]
 fn engine_instance() -> wgpu::Instance {
-    #[cfg(any(windows, target_os = "linux"))]
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+    wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::from_env_or_default()
-    });
-    #[cfg(target_os = "macos")]
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::METAL,
-        ..wgpu::InstanceDescriptor::from_env_or_default()
-    });
-    #[cfg(not(any(
-        windows,
-        target_os = "linux",
-        target_os = "macos",
-        target_arch = "wasm32"
-    )))]
-    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
-    instance
+    })
 }
 
 /// Whether the adapter a new engine device would be made on is real hardware
@@ -1395,36 +1381,32 @@ impl GpuContext {
         //
         // The widest texture is the card's own, so the largest picture setting
         // can reach it. Every other limit stays what every card guarantees.
-        #[cfg(not(target_arch = "wasm32"))]
-        let descriptor = device::descriptor(&adapter);
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let ((device, queue), video_queues) = match desktop_vulkan::open(&adapter, &descriptor) {
-            Ok((device, queues)) => (device, Some(queues)),
-            Err(reason) => {
-                note!("lumit-gpu: Vulkan Video unavailable: {reason}");
-                (
-                    pollster::block_on(adapter.request_device(&descriptor, None))
-                        .map_err(|e| GpuError::Device(e.to_string()))?,
-                    None,
-                )
+        let ((device, queue), video_queues) = device::open(&adapter, |descriptor| {
+            match desktop_vulkan::open(&adapter, descriptor) {
+                Ok((device, queues)) => Ok((device, Some(queues))),
+                Err(reason) => {
+                    note!("lumit-gpu: Vulkan Video unavailable: {reason}");
+                    device::request(&adapter, descriptor).map(|device| (device, None))
+                }
             }
-        };
+        })?;
         #[cfg(all(
             target_os = "linux",
             feature = "shared-texture-linux",
             not(feature = "desktop-vulkan")
         ))]
-        let (device, queue) = match shared_linux::open_device(&adapter, &descriptor) {
-            Ok(dq) => dq,
-            Err(why) => shared_linux::plain_device(&adapter, &descriptor, why)?,
-        };
+        let (device, queue) = device::open(&adapter, |descriptor| {
+            shared_linux::open_device(&adapter, descriptor)
+                .or_else(|why| shared_linux::plain_device(&adapter, descriptor, why))
+        })?;
         #[cfg(not(any(
             all(feature = "desktop-vulkan", any(windows, target_os = "linux")),
             all(target_os = "linux", feature = "shared-texture-linux"),
             target_arch = "wasm32"
         )))]
-        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor, None))
-            .map_err(|e| GpuError::Device(e.to_string()))?;
+        let (device, queue) =
+            device::open(&adapter, |descriptor| device::request(&adapter, descriptor))?;
 
         // Which adapter was picked is the first thing anyone asks when the
         // Viewer is black or a hybrid-GPU machine chose the wrong card, so the
