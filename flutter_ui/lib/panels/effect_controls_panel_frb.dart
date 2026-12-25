@@ -277,16 +277,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       accepts: effectFilter,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 16),
-                    child: Text(l10n.addEffect),
-                  ),
+                  child: MenuLabel(l10n.addEffect),
                 ),
                 if (layer != null)
                   row(
                     'paste',
                     MenuLabel(l10n.menuPaste,
-                        action: 'edit.paste', ticked: false, enabled: pastable),
+                        action: 'edit.paste', enabled: pastable),
                     () => _pastePickedEffects(ui),
                     enabled: pastable,
                   ),
@@ -294,18 +291,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'select-all',
                     MenuLabel(l10n.fxMenuSelectAll,
-                        action: 'edit.select.all', ticked: false),
+                        action: 'edit.select.all'),
                     () => ui.setEffectSelection(
                         layer, [for (final e in effects) e.id]),
                   ),
               ],
               [
                 if (effects.isNotEmpty) ...[
-                  row('expand', MenuLabel(l10n.fxMenuExpandAll, ticked: false),
+                  row('expand', MenuLabel(l10n.fxMenuExpandAll),
                       () => _foldAll(effects, true)),
                   row(
                       'collapse',
-                      MenuLabel(l10n.fxMenuCollapseAll, ticked: false),
+                      MenuLabel(l10n.fxMenuCollapseAll),
                       () => _foldAll(effects, false)),
                 ],
                 // The filter reaches Transform too, so it is there with no
@@ -314,7 +311,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'filter',
                     MenuLabel(l10n.filterRows,
-                        action: 'panel.search.focus', ticked: false),
+                        action: 'panel.search.focus'),
                     _filter.show,
                   ),
                 if (effects.any((e) => e.hideDisabledRows))
@@ -333,10 +330,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ],
               [
                 if (layer != null && effects.isNotEmpty)
-                  row('save', MenuLabel(l10n.savePresetEllipsis, ticked: false),
+                  row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => _saveStackPreset(ui, layer)),
                 if (layer != null)
-                  row('load', MenuLabel(l10n.loadPresetEllipsis, ticked: false),
+                  row('load', MenuLabel(l10n.loadPresetEllipsis),
                       () async {
                     final path = await pickPresetToOpen();
                     if (path == null) return;
@@ -356,7 +353,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                       'remove-all',
                       MenuLabel(l10n.fxMenuRemoveAll,
-                          action: 'effect.remove.all', ticked: false), () {
+                          action: 'effect.remove.all'), () {
                     removeAllEffects(app, [layer]);
                     ui.clearEffectSelection();
                     changed();

@@ -3261,15 +3261,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
-              action: 'layer.rename', ticked: false),
+              action: 'layer.rename'),
           if (isFootage)
             _row(close, 'ctl-head-to-sequence', l10n.menuConvertToSequenceLayer,
-                () => convert(layer.convertToSequenced),
-                ticked: false),
+                () => convert(layer.convertToSequenced)),
           if (isSequence)
             _row(close, 'ctl-head-to-footage', l10n.menuConvertToFootageLayer,
-                () => convert(layer.convertFromSequenced),
-                ticked: false),
+                () => convert(layer.convertFromSequenced)),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
@@ -3306,26 +3304,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             _afterWrite();
           },
               enabled:
-                  opacity is BridgeScalar_Expression || level != 100,
-              ticked: false),
+                  opacity is BridgeScalar_Expression || level != 100),
         const MenuDivider(),
         if (own) ...[
           _row(close, 'ctl-head-select', l10n.cutSelectTrack,
               () => _selectTrack(track),
-              enabled: track.clips.isNotEmpty, ticked: false),
+              enabled: track.clips.isNotEmpty),
           _row(close, 'ctl-head-up', l10n.moveUp, () => _moveTrack(at, at - 1),
-              enabled: _canLand(at, at - 1), ticked: false),
+              enabled: _canLand(at, at - 1)),
           _row(close, 'ctl-head-down', l10n.moveDown,
               () => _moveTrack(at, at + 1),
-              enabled: _canLand(at, at + 1), ticked: false),
+              enabled: _canLand(at, at + 1)),
         ],
         _row(close, 'ctl-head-minimise', l10n.cutMinimiseTracks,
             _minimiseTracks,
-            action: 'cut.tracks.minimise', ticked: false),
+            action: 'cut.tracks.minimise'),
         if (tall)
           _row(close, 'ctl-head-height', l10n.cutResetHeight,
-              () => _resetTrack(track),
-              ticked: false),
+              () => _resetTrack(track)),
         if (own) ...[
           const MenuDivider(),
           _row(close, 'ctl-head-duplicate', l10n.menuDuplicate, () {
@@ -3333,7 +3329,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               layer.duplicate();
             } catch (_) {}
             _afterCut(BridgeCutResult.done);
-          }, ticked: false),
+          }),
           SubmenuRow(
             key: const ValueKey('ctl-head-label'),
             closeParent: () => close(null),
@@ -3350,7 +3346,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 _afterWrite();
               }),
             ),
-            child: MenuLabel(l10n.tipLabelColour, ticked: false),
+            child: MenuLabel(l10n.tipLabelColour),
           ),
           const MenuDivider(),
           _row(close, 'ctl-head-delete', l10n.delete, () {
@@ -3358,7 +3354,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               layer.delete();
             } catch (_) {}
             _afterCut(BridgeCutResult.done);
-          }, action: 'edit.delete.selection', ticked: false),
+          }, action: 'edit.delete.selection'),
         ],
       ],
     );
@@ -3514,12 +3510,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         const MenuDivider(),
         if (kinds && incoming?.transition != null)
           _row((_) => close(null), 'ctl-fade-rows', l10n.effectControls,
-              () => _showOverlap(track, incoming),
-              ticked: false),
+              () => _showOverlap(track, incoming)),
         MenuRow(
           key: const ValueKey('ctl-fade-length'),
           onPressed: () => close('length'),
-          child: MenuLabel(l10n.cutFadeLengthMenu, ticked: false),
+          child: MenuLabel(l10n.cutFadeLengthMenu),
         ),
         MenuRow(
           key: const ValueKey('ctl-fade-remove'),
@@ -3531,8 +3526,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   ? l10n.cutRemoveDissolve
                   : into
                       ? l10n.cutRemoveFadeIn
-                      : l10n.cutRemoveFadeOut,
-              ticked: false),
+                      : l10n.cutRemoveFadeOut),
         ),
       ],
     );

@@ -597,16 +597,15 @@ Future<void> showProjectMenuFrb({
                 submenu: (dismiss) => _flyout([
                   row(_ProjectMenuAction.setProxy, l10n.setProxyEllipsis,
                       key: 'set-proxy',
-                      enabled: !several,
-                      ticked: proxy == null ? null : false),
+                      enabled: !several),
                   row(_ProjectMenuAction.makeProxy, l10n.makeProxy,
-                      key: 'make-proxy', ticked: proxy == null ? null : false),
+                      key: 'make-proxy'),
                   if (proxy != null) ...[
                     const MenuDivider(),
                     row(_ProjectMenuAction.useProxy, l10n.useProxy,
                         key: 'use-proxy', ticked: proxy.enabled),
                     row(_ProjectMenuAction.clearProxy, l10n.clearProxy,
-                        key: 'clear-proxy', ticked: false),
+                        key: 'clear-proxy'),
                   ],
                 ]),
                 child: Text(l10n.projectProxy),
@@ -1076,7 +1075,7 @@ void showProjectGroundMenu({
                 dismiss();
                 onSort(c);
               })),
-              child: Text(l10n.projectSortBy),
+              child: MenuLabel(l10n.projectSortBy),
             ),
             if (onExpandAll != null)
               row('expand-all', l10n.expandAll, onExpandAll),
@@ -1166,10 +1165,7 @@ void showProjectColumnMenu({
               dismiss();
               onSort(c);
             })),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16),
-              child: Text(l10n.projectSortBy),
-            ),
+            child: MenuLabel(l10n.projectSortBy),
           ),
           MenuRow(
             key: const ValueKey('project-column-reset'),
@@ -1177,7 +1173,7 @@ void showProjectColumnMenu({
               close(null);
               onReset();
             },
-            child: MenuLabel(l10n.projectResetColumns, ticked: false),
+            child: MenuLabel(l10n.projectResetColumns),
           ),
         ],
       ),

@@ -4363,13 +4363,18 @@ class _MenuListState extends State<_MenuList> {
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;
-    // A tick column only where something in this menu is a toggle, so an
-    // ordinary menu is not indented for a mark it never shows.
-    final ticks = items.any((i) => i.checked != null);
+    // Counted off the entries, as a live row is built out of the box's sight.
+    var inGroup = 0;
+    var ticks = false;
+    for (final item in items) {
+      if (item.isDivider) inGroup = 0;
+      if (item.checked != null && ++inGroup > 1) ticks = true;
+    }
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
       width: widget.width,
+      tickColumn: ticks,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4471,7 +4476,8 @@ class _MenuListState extends State<_MenuList> {
         style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     return Row(
       children: [
-        if (ticks) menuTick(item.checked == true, colour: style?.color),
+        if (ticks || item.checked != null)
+          MenuTick(item.checked == true, colour: style?.color),
         if (item.icon case final icon?) ...[
           lumitIcon(icon,
               size: iconSize,
