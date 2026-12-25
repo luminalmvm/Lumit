@@ -1363,14 +1363,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (comp == null) return;
     final at = ui.playheadFrame.value;
     final clip = _underPlayhead(at);
-    if (clip == null) {
+    final row = clip == null ? null : _trackOfClip[clip.id.toString()];
+    if (clip == null || row == null) {
       ui.reportCut(BridgeCutResult.nothing);
       return;
     }
     _editSelection(BridgeSelectionEdit.roll(
           clip: clip.id,
           endEdge: next,
-          toFrame: at,
+          toFrame: ownFrameOf(_tracks[row].entry.layer, at).floorNear,
           linked: linkedForClip(clip.id.toString()),
         ));
   }
