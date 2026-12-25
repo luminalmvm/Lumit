@@ -361,7 +361,13 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
             continue;
         }
         let rack = if l.is_bus() {
-            crate::headless::bus_chain_of(doc, comp, l, l.start_offset.0.to_f64(), 0.0)
+            crate::headless::audio_jobs::audio_chain_of(
+                doc,
+                comp,
+                l,
+                l.start_offset.0.to_f64(),
+                0.0,
+            )
         } else {
             None
         };
@@ -475,8 +481,6 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
             if spec.driven.is_none() {
                 spec.driven = job.driven.clone();
             }
-            // A stack of picture effects is no rack, and leaving it on the
-            // job costs nothing: it opens nothing as audio.
             job.chain = None;
             job.driven = None;
             job.volume = gain;

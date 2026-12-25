@@ -2165,7 +2165,7 @@ abstract class BridgeLibApi extends BaseApi {
   String crateApiFootageFootageReferenceProxyPath(
       {required FootageReference that});
 
-  void crateApiFootageFootageReferenceRelink(
+  Future<void> crateApiFootageFootageReferenceRelink(
       {required FootageReference that, required String path});
 
   void crateApiFootageFootageReferenceReload({required FootageReference that});
@@ -3877,8 +3877,9 @@ abstract class BridgeLibApi extends BaseApi {
 
   String crateApiProjectProjectReferenceNotes({required ProjectReference that});
 
-  List<BridgeOnlineFootage> crateApiProjectProjectReferenceOnlineFootage(
-      {required ProjectReference that});
+  Future<List<BridgeOnlineFootage>>
+      crateApiProjectProjectReferenceOnlineFootage(
+          {required ProjectReference that});
 
   Future<bool> crateApiProjectProjectReferenceOnlineOpen(
       {required ProjectReference that,
@@ -18968,14 +18969,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  void crateApiFootageFootageReferenceRelink(
+  Future<void> crateApiFootageFootageReferenceRelink(
       {required FootageReference that, required String path}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_footage_reference(that, serializer);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 481)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 481, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -31998,13 +32000,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  List<BridgeOnlineFootage> crateApiProjectProjectReferenceOnlineFootage(
-      {required ProjectReference that}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<List<BridgeOnlineFootage>>
+      crateApiProjectProjectReferenceOnlineFootage(
+          {required ProjectReference that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_project_reference(that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 949)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 949, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_bridge_online_footage,
@@ -43418,12 +43422,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeParamPair dco_decode_bridge_param_pair(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeParamPair(
       stem: dco_decode_String(arr[0]),
       x: dco_decode_String(arr[1]),
       y: dco_decode_String(arr[2]),
+      isPoint: dco_decode_bool(arr[3]),
     );
   }
 
@@ -55145,7 +55150,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_stem = sse_decode_String(deserializer);
     var var_x = sse_decode_String(deserializer);
     var var_y = sse_decode_String(deserializer);
-    return BridgeParamPair(stem: var_stem, x: var_x, y: var_y);
+    var var_isPoint = sse_decode_bool(deserializer);
+    return BridgeParamPair(
+        stem: var_stem, x: var_x, y: var_y, isPoint: var_isPoint);
   }
 
   @protected
@@ -67785,6 +67792,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.stem, serializer);
     sse_encode_String(self.x, serializer);
     sse_encode_String(self.y, serializer);
+    sse_encode_bool(self.isPoint, serializer);
   }
 
   @protected

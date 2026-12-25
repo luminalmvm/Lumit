@@ -19,7 +19,7 @@ pub(crate) fn add_above(
     apart: bool,
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
-    let layer = source.item()?;
+    let mut layer = source.item()?;
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
@@ -32,6 +32,9 @@ pub(crate) fn add_above(
     } else {
         vec![contents]
     };
+    if let LayerKind::Shape { contents } = &mut layer.kind {
+        contents.clear();
+    }
 
     let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
