@@ -41,10 +41,15 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
             .name("lumit-warm".into())
             .spawn(move || {
                 let done = pool.install(move || {
-                    let quit = || stop.load(Ordering::Relaxed) || ctx.device_lost();
+                    let quit = || {
+                        stop.load(Ordering::Relaxed)
+                            || ctx.device_lost()
+                            || lumit_gpu::device::quitting()
+                    };
                     kernels.into_iter().all(|kernel| {
                         let go = lumit_gpu::pipeline_cache::background_ready(&ctx, &quit);
                         if go {
+                            let _opening = lumit_gpu::device::opening();
                             kernel(&quit);
                         }
                         go
