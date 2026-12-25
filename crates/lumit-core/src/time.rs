@@ -162,7 +162,12 @@ pub fn layer_time(t: f64, start_offset: Rational) -> f64 {
 /// outgoing shot held, and not the incoming one.
 #[inline]
 pub fn frames_on(t: f64, frames: i32, dt: f64) -> f64 {
-    layer_time(t + f64::from(frames) * dt, Rational::ZERO)
+    on_grid(t + f64::from(frames) * dt)
+}
+
+#[inline]
+pub fn on_grid(t: f64) -> f64 {
+    layer_time(t, Rational::ZERO)
 }
 
 fn round_ties_even(x: f64) -> f64 {

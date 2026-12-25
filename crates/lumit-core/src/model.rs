@@ -2014,7 +2014,8 @@ impl Default for Switches {
 /// nothing past the nested duration.
 #[must_use]
 pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
-    let last = (nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
+    let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
+    let last = crate::time::on_grid(last).max(0.0);
     if layer.retime.is_none() {
         // A template with an intro or an outro fits the layer's span: its
         // ends keep their speed and the stretch between them takes what is
@@ -3151,7 +3152,9 @@ impl Layer {
     /// because this is asked from places that hold only the layer.
     pub fn source_time_at(&self, lt: f64) -> f64 {
         match &self.retime {
-            Some(retime) => retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            Some(retime) => crate::time::on_grid(
+                retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            ),
             None => lt,
         }
     }
