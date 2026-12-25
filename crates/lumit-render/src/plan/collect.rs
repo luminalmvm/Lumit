@@ -69,8 +69,10 @@ pub(super) fn walk(
     // at, as the layer and the comp time. It is the list the builder renders,
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
-    let mut between = ctx.between.to_vec();
-    let mut measured = ctx.ahead.to_vec();
+    let mut tagged = graph_time::Tagged {
+        between: ctx.between.to_vec(),
+        ahead: ctx.ahead.to_vec(),
+    };
     let mut clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
@@ -80,7 +82,7 @@ pub(super) fn walk(
         .collect();
     for (_, l) in comp.layers.iter().enumerate().filter(|(i, l)| drawn(*i, l)) {
         let times = (t, moments);
-        let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
+        let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut tagged);
         clone_moments.extend(read);
     }
     let comp_dt = comp.frame_seconds();
@@ -112,7 +114,7 @@ pub(super) fn walk(
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
             let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
             let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
-            between.extend(hosted.between);
+            tagged.extend(hosted.tagged);
             if !l.is_adjustment() {
                 hosted_on[idx].clone_from(&hosted.own);
             }
@@ -139,7 +141,8 @@ pub(super) fn walk(
         if l.is_adjustment() {
             rebuilt.extend(own);
         } else if l.switches.visible && !l.audio_only {
-            measured.extend(lumit_core::fx::follow::measured_times(
+            let ahead = &mut tagged.ahead;
+            ahead.extend(lumit_core::fx::follow::measured_times(
                 doc, comp, &clocks, dressed, t,
             ));
         }
@@ -160,7 +163,8 @@ pub(super) fn walk(
             };
             let offsets = rebuild_offsets(dressed, lt, comp_dt, crosses);
             let at = |o: &(i32, _)| Moment::plain(lumit_core::time::frames_on(t, o.0, comp_dt));
-            measured.extend(offsets.iter().filter(|o| ahead::measures(o)).map(at));
+            let measured = offsets.iter().filter(|o| ahead::measures(o));
+            tagged.ahead.extend(measured.map(at));
             rebuilt.extend(offsets.iter().map(at));
         }
     }
@@ -187,13 +191,13 @@ pub(super) fn walk(
     let shown = (&sample_times[..], &opened[..], &under[..]);
     let mut across = moments::read_across(doc, comp, &clocks, t, shown);
     let held = (&sample_times[..], &opened[..]);
-    graph_time::under_adjustments(ctx, comp, &clocks, t, held, (&mut across, &mut between));
+    graph_time::under_adjustments(ctx, comp, &clocks, t, held, (&mut across, &mut tagged));
     for (into, across) in layer_moments.iter_mut().zip(&across) {
         into.extend(across);
     }
     let ctx = &PlanContext {
-        between: &between,
-        ahead: &measured,
+        between: &tagged.between,
+        ahead: &tagged.ahead,
         ..*ctx
     };
     for (idx, l) in comp.layers.iter().enumerate() {
@@ -287,6 +291,12 @@ pub(super) fn walk(
         {
             batch.add_effects(&layer.effects);
         }
+        let then_filed = |m: &Moment| {
+            (
+                moment_filed(m, filed, comp_dt),
+                clocks.local_time_at(layer, m),
+            )
+        };
         let needs_host = crate::build::needs_host_pixels(layer)
             || !opened[idx].is_empty()
                 && lumit_core::fx::temporal::stack_accumulation_mb(
@@ -488,12 +498,7 @@ pub(super) fn walk(
                 let own_filed = |o: i32| clocks.filed_at(layer.id, t, o);
                 moments.extend(own.iter().map(|&(o, _)| (own_filed(o), lt_of(o), whole)));
                 let theirs = others.iter().filter(|m| ctx.ahead.contains(m));
-                let theirs = theirs.map(|m| {
-                    (
-                        moment_filed(m, filed, comp_dt),
-                        clocks.local_time_at(layer, m),
-                    )
-                });
+                let theirs = theirs.map(then_filed);
                 let ours = own.iter().filter(|o| ahead::measures(o));
                 let ours = ours.map(|&(o, _)| (own_filed(o), lt_of(o)));
                 let (ahead_at, ahead_lt): (Vec<f64>, Vec<f64>) = theirs.chain(ours).unzip();
@@ -921,12 +926,7 @@ pub(super) fn walk(
                 let measured = others
                     .iter()
                     .filter(|m| flow.is_none() && ctx.ahead.contains(m));
-                let measured = measured.map(|m| {
-                    (
-                        moment_filed(m, filed, comp_dt),
-                        clocks.local_time_at(layer, m),
-                    )
-                });
+                let measured = measured.map(then_filed);
                 ahead::push_moments(&mut shutter, (layer, lt), measured, (fps, src_frames));
                 let above = others.iter().map(|m| {
                     let at = clocks.local_time_at(layer, m);
