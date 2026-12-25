@@ -108,12 +108,6 @@ class RazorOverlay extends StatefulWidget {
   final bool active;
 
   /// Where a cut at screen x would actually land, in this overlay's own pixels.
-  ///
-  /// The cut has always been quantised — `TimelineAxis.frameAt` rounds — while
-  /// the line drawn under the blade followed the pointer continuously, so the
-  /// two disagreed by up to half a frame and the mark was not where the edge
-  /// bit. Given the same function the cut uses, the line says the truth (and,
-  /// with the magnet on, says it about markers and edit points too).
   final double Function(double x) snapX;
 
   final Color mark;
@@ -223,13 +217,6 @@ class _RazorOverlayState extends State<RazorOverlay> {
 }
 
 /// The line down the lanes that says where the cut lands.
-///
-/// **This is the mark that matters**, and it is now the only one drawn here:
-/// the pointer itself is the application's own scissors, placed as a widget
-/// above. A hand-drawn blade leaning off the point it cuts at needed a second
-/// mark to say where the edge actually bit — and once the line says that, the
-/// pointer only has to say *which tool is in hand*, which the toolbar's own
-/// icon already says better than a bespoke drawing of one.
 class _RazorCutLinePainter extends CustomPainter {
   final double? lineX;
   final Color mark;

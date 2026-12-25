@@ -8,11 +8,6 @@
 // every letter is moved in its turn. That is the cascade, and nothing in this
 // file knows it: the weights, the composition of two animators and the drawing
 // are all the engine's (the thin-view rule).
-//
-// Every animator carries all five property groups, defaulted to values that
-// change nothing, which is why there is no menu of properties to add them
-// from one at a time. So Add animator gives the rows, and four of them are
-// usually left alone.
 
 import 'dart:typed_data';
 
@@ -900,7 +895,6 @@ double textAnimatorValueMax(TextAnimatorValue v) => switch (v) {
       _ => 100000,
     };
 
-/// How many decimals one of an animator's numbers shows.
 int textAnimatorValueDecimals(TextAnimatorValue v) => switch (v) {
       TextAnimatorValue.staggerDelay ||
       TextAnimatorValue.staggerBounceAmplitude ||
@@ -998,9 +992,6 @@ BridgeTextAnimator freshTextAnimator(String name) => BridgeTextAnimator(
 
 bool animatorHasKeys(BridgeTextAnimator a) => firstKeySeconds([a]) != null;
 
-/// [animator] with one channel replaced — the generated struct is immutable and
-/// every field required, so there is one copy helper rather than eleven
-/// constructor calls spread through the rows.
 BridgeTextAnimator animatorWith(
   BridgeTextAnimator a, {
   String? name,
@@ -1071,10 +1062,6 @@ BridgeTextAnimator animatorWith(
     );
 
 /// Which of an animator's animatable numbers a row carries.
-///
-/// The three range numbers first, because they decide *which letters* the rest
-/// reach, then the five property groups in the order they read: where the
-/// letter is, how it is turned, how big, how faded, what colour.
 enum TextAnimatorValue {
   rangeStart,
   rangeEnd,
@@ -1413,7 +1400,6 @@ BridgeScalar selectorScalarOf(
       _ => const BridgeScalar.static_(0),
     };
 
-/// [s] with the number [value] names replaced.
 BridgeRangeSelector selectorWithScalar(
         BridgeRangeSelector s, TextAnimatorValue value, BridgeScalar to) =>
     switch (value) {
@@ -1625,7 +1611,6 @@ BridgeRangeSelector selectorWith(
       bounceDecay: bounceDecay ?? s.bounceDecay,
     );
 
-/// What a Stagger selector's order is called.
 String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
       BridgeStaggerOrder.forward => l10n.textAnimatorOrderForward,
       BridgeStaggerOrder.backward => l10n.textAnimatorOrderBackward,

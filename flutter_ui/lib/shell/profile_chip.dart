@@ -1,13 +1,3 @@
-// The profile button on the bottom strip, and the card it opens.
-//
-// The button says whose settings these are: a picture or an initial, and a
-// name. The card is everything about that in one place. Who this is and
-// whether they are signed in, what Lumit Pro is doing for them or would,
-// the other profiles on this machine, and the way to Settings.
-//
-// Nothing here asks the server anything. It reads what [AccountState] and
-// [ProfilesState] already hold, and is redrawn when they change.
-
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -226,7 +216,6 @@ class _ProfileCard extends StatelessWidget {
   const _ProfileCard(
       {required this.ui, required this.close, required this.host});
 
-  /// Close the card, then do [then] from the strip's own place in the tree.
   void _leave(void Function(BuildContext context) then) {
     close();
     if (host.mounted) then(host);

@@ -4,8 +4,7 @@
 // lanes — and the row opens *in place* rather than swapping the Timeline for
 // another tab. Cutting is the reason: you cut against the beat you can see, so
 // the music, the other layers and the ruler all have to stay on screen while
-// you do it. The spec originally put this in a tab of its own; that clause no
-// longer stands.
+// you do it.
 //
 // **Six rows, three and three.** The clips get three rows' worth of height —
 // enough to take hold of, cut, drag along the row and trim by the edges — and
@@ -48,10 +47,8 @@ import 'waveform_frb.dart';
 /// One row of the view's **own** grid — the rows opening a layer adds, which
 /// are the view's to size and are the same at either density.
 ///
-/// The layer's own row is not one of these: that one belongs to the table, and
-/// so measures `t.density.laneRow`. Counting it here as well is what
-/// used to leave the view a pixel shorter than the room the outline reserved
-/// for it under Regular, and the halves went out of step below an open view.
+/// The layer's own row is not one of these and is not counted here: that one
+/// belongs to the table, and so measures `t.density.laneRow`.
 const double sequenceRow = 22;
 
 /// What opening actually adds to the layer's row: the two clip rows under the
@@ -93,9 +90,7 @@ class SequenceViewFrb extends StatefulWidget {
   ///
   /// The strip is as wide as the whole composition and lives inside the
   /// Timeline's horizontal scroll, so canvas x 0 is the *start of time*, not
-  /// the left of the window — the axis labels were painted there and scrolled
-  /// out of sight the moment the Timeline moved, leaving the reference lines
-  /// with nothing naming them. The graph editor solved this the same way.
+  /// the left of the window.
   final ScrollController? hScroll;
 
   /// How waveforms draw. Passed in rather than read here: the
@@ -729,13 +724,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   ),
                 // The frame this clip opens on, so a row of cuts can be told
                 // apart at a glance rather than by their timings.
-                //
-                // **And nothing beside it** (§6.27). The thumbnail used to
-                // share its row with the clip's speed, printed as a percentage
-                // or as the word "ramp" — a second reading of the very thing
-                // the envelope draws directly underneath, in the space a
-                // picture of the shot was meant to fill. The envelope is
-                // untouched: it is where a clip's speed is read.
+                // Nothing beside it (§6.27): the envelope directly underneath
+                // is where a clip's speed is read.
                 if (_thumbs[clip.id.toString()] case final image?)
                   Padding(
                     padding: const EdgeInsets.all(1),
@@ -1057,10 +1047,8 @@ class _GraphDividerState extends State<_GraphDivider> {
           final wanted =
               (from + _travelled).clamp(sequenceGraphMin, sequenceGraphMax);
           // **A whole number of rows, divider included.** The divider lives
-          // inside the graph's height rather than on top of it: adding its
-          // five pixels to a row multiple made the layer's whole block five
-          // pixels off the table's grid, so every row below an open view sat
-          // slightly out of its own seams.
+          // inside the graph's height rather than on top of it, which keeps the
+          // rows below an open view on the table's grid.
           final rows = (wanted / sequenceRow).round().clamp(1, 16);
           widget.onHeight(rows * sequenceRow);
         },

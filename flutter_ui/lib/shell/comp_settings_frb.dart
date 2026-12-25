@@ -7,12 +7,6 @@
 // (including when footage is dropped on it, which prefills the fields from the
 // media — docs/07 §3.1).
 //
-// **The shape is the approved drawing's**, and it is the *same* popup the
-// export dialog is built from: a kicker title strip, label-left rows in a
-// 110px column with 12 after it, kicker-titled sections separated by a rule,
-// and a footer carrying Cancel and the single filled action.
-// `dialog_frame.dart` holds the pieces; this file holds the questions.
-//
 // **The frame rate is one number, and the duration is a length of time.** Both
 // are deliberate:
 //
@@ -23,12 +17,9 @@
 //   Presets list, so nobody has to know that 1001 exists.
 // * The duration reads and edits as `HH:MM:SS:FF` timecode — the same clock
 //   face the Viewer shows — but what is *written* is still a length in seconds,
-//   converted at the rate typed above it. Seconds in the document is what fixes
-//   the old "changing the rate retimes the comp" bug: a frame count means
-//   nothing without the rate it was counted at, so storing yesterday's count
-//   back at a new rate changed how long the comp really was while every layer
-//   kept its own seconds — which looked exactly like the layers speeding up or
-//   slowing down.
+//   converted at the rate typed above it. A frame count means nothing without
+//   the rate it was counted at, so a stored count would change how long the
+//   comp really is at a new rate.
 
 import 'dart:math' as math;
 import 'dart:async';
@@ -720,11 +711,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           ),
           // The drawing's chain link between the two sides: the shape is kept
           // while it is joined, and each side is its own while it is not.
-          //
-          // **A link, not a padlock.** The drawing puts a chain here, and a
-          // chain is what the gesture means — these two numbers move together
-          // — where a padlock says the numbers cannot be changed at all, which
-          // is the opposite of true.
           LumitTooltip(
             message: _locked ? l10n.tipAspectLocked : l10n.tipAspectUnlocked,
             child: HoverMark(
@@ -1051,9 +1037,9 @@ String formatDurationHms(BridgeRational seconds) {
 
 /// `HH:MM:SS.mmm` back to exact seconds, or null when it is not a time.
 ///
-/// Forgiving about the separator before the milliseconds (a colon is what other
-/// editors show, a full stop is what this dialog prints) and about missing
-/// leading fields, so `11.892` and `1:30` both read as what they obviously mean.
+/// Forgiving about the separator before the milliseconds (a colon or a full
+/// stop) and about missing leading fields, so `11.892` and `1:30` both read as
+/// what they obviously mean.
 BridgeRational? parseDurationHms(String text) {
   final match = RegExp(r'^(?:(\d+):)?(?:(\d+):)?(\d+)(?:[.:](\d{1,3}))?$')
       .firstMatch(text.trim());

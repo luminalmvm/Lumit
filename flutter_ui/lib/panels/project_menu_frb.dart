@@ -1,10 +1,5 @@
 // The Project panel's context menus: a row's, the blank ground's and the column
 // headings'.
-//
-// **In plain terms**: the lists that appear when you right-click something in
-// the Project panel, and the code that carries out whichever line was picked.
-// Each is one function because a menu is one gesture: the rows it draws and the
-// work it does after the click are two halves of the same answer.
 
 import 'dart:async';
 
@@ -276,9 +271,6 @@ List<LayerReference> placeProjectItems(
 }
 
 /// The project context menu.
-///
-/// The item's own commands, then the clipboard, then where it is filed and its
-/// colour, with Delete last.
 Future<void> showProjectMenuFrb({
   required BuildContext context,
   required ItemReference item,
@@ -319,10 +311,8 @@ Future<void> showProjectMenuFrb({
 
   void Function(List<ItemReference> items)? onPick,
 
-  /// **What the commands act on**: the whole selection when [item] is
-  /// part of it, and [item] alone when it is not — the panel's `_targets`,
-  /// which **Move to folder** already took while Delete, Move to root and the
-  /// two proxy switches beside it read the clicked row alone.
+  /// **What the commands act on**: the whole selection when [item] is part of
+  /// it, and [item] alone when it is not — the panel's `_targets`.
   ///
   /// **Make proxy stays singular** whatever is passed: a transcode is one at a
   /// time by the engine's own design, and starting four would be refused three

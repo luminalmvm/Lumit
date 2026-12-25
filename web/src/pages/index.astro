@@ -27,7 +27,6 @@ import Closing from "../components/home/Closing.astro";
 
   <Stage />
 
-  {/* ---------- the page below the hero, a section to a component ---------- */}
   <Showcase />
   <Features />
   <Workspaces />
@@ -37,7 +36,6 @@ import Closing from "../components/home/Closing.astro";
   <Reel />
   <Closing />
 
-  {/* ---------- a screenshot, brought forward ---------- */}
   <dialog class="lightbox" data-lightbox aria-label="Screenshot, enlarged">
     <div class="veil" data-veil></div>
   </dialog>
@@ -161,10 +159,6 @@ import Closing from "../components/home/Closing.astro";
   // platform. Pure enhancement: each ships pointing at /download, and every
   // failure here leaves it be. A button's *words* are set inline beside it
   // instead, because changing them after this module loads would move the layout.
-  //
-  // No platform is "coming": release.yml builds a Windows .exe, a macOS .dmg
-  // and a Linux .flatpak on every tag and every job gates the release,
-  // so all three exist whenever any of them does.
   const ASSET: Record<string, RegExp> = {
     Windows: /windows.*\.exe$/i,
     Linux: /linux.*\.flatpak$/i,

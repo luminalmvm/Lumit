@@ -258,17 +258,9 @@ class _RetimeRowState extends State<RetimeRow> {
                       parse: (text) =>
                           framesOfTimecodeSigned(text, fpsNum, fpsDen),
                       widthChars: timecodeChars(fpsNum, fpsDen) + 1,
-                      // A value in a property row, so the value well's own
-                      // 11px mono (§12A.6) — `t.mono` bare is 12, a size no
-                      // mockup draws anywhere and the one number in the
-                      // Timeline that still read a step larger than the rest.
+                      // A value in a property row, so the value well's own 11px
+                      // mono (§12A.6).
                       style: t.mono.copyWith(fontSize: wellTextSize),
-                      // **In a well, like every other property row's value**:
-                      // the clock face is dragged and typed into exactly as
-                      // the seconds face beside it is, and that face has
-                      // always been a `DragValueField` with a recess round it.
-                      // This one was bare text that happened to answer a drag,
-                      // which is the one thing a value must never be.
                       well: true,
                       minFrame: -100000,
                       maxFrame: 100000,

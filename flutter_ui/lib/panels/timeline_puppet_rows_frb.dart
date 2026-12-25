@@ -9,11 +9,10 @@
 // ordinary animated property and never needed one.
 //
 // A pin is renamed inline like a mask, and deleted from the same right-click
-// menu. The **extent** — how far a starch, overlap or bend pin reaches — sits in
-// the value column on the pin's own row, where a mask keeps its opacity, because
-// it is the one number on a pin that cannot be animated: which vertices a pin
-// reaches is a fact about the mesh at rest, and that is what lets the solver
-// factor its matrices once.
+// menu. The **extent** — how far a starch, overlap or bend pin reaches — is the
+// one number on a pin that cannot be animated: which vertices a pin reaches is
+// a fact about the mesh at rest, and that is what lets the solver factor its
+// matrices once.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -131,11 +130,6 @@ class _ExtentFieldState extends State<_ExtentField> {
 
 /// One of a pin's animatable numbers — where it stands, how much it stiffens,
 /// the turn and the size it makes.
-///
-/// The same shape as the mask and stroke value rows beside it, and for the same
-/// reasons: the value is staged while it is dragged, the release commits one op,
-/// and an edit on an animated one lands on the key under the playhead rather
-/// than flattening the curve.
 ///
 /// **No live preview while it drags**, like the text animator rows: a puppet has
 /// no preview call of its own, so the picture catches up when the drag is let

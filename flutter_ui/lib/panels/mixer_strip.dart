@@ -1,8 +1,3 @@
-// One Mixer strip, a layer's or a bus's: the name, the Gain and Pan pots, the
-// rack, the automation mode, the fader beside its meters, the dB well, the
-// switches and where its sound goes. Every part answers a right-click, and
-// every strip's sections stand the same height, so the faders stay level.
-
 import '../state/os_keys.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';

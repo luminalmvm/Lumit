@@ -605,8 +605,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       Provider.of<LumitState>(context, listen: false).postNotice(
           on ? l10n.cutSwitchOn(name) : l10n.cutSwitchOff(name));
 
-  /// The fronted composition's row heights, which the session keeps.
-  /// How wide the heads stand this build.
   double _outlineWidth = cutTimelineOutlineWidth;
 
   /// Every track at its least height, as Vegas's Minimize All Tracks, or
@@ -2306,9 +2304,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
   }
 
-  /// The drag as it stands, published for the lanes: the frames, what it
-  /// snapped to, and the readout beside the pointer, which says how far a
-  /// clip has gone, or how long a fade in hand now is.
   /// A trim's edge frame is asked of the Viewer once a frame, the newest
   /// edge, as Vegas shows it while an edge is dragged.
   bool _edgeDue = false;
@@ -2341,6 +2336,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     });
   }
 
+  /// The drag as it stands, published for the lanes: the frames, what it
+  /// snapped to, and the readout beside the pointer, which says how far a
+  /// clip has gone, or how long a fade in hand now is.
   void _showDrag(_Press held) {
     final drag = _dragOf(held);
     final was = _drag.value;
@@ -3034,9 +3032,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _afterCut(result);
   }
 
-  /// The Cut ruler's own rows under its marker and work area: the work area
-  /// lifted or extracted, as `;` and `'` do, and every track split at the
-  /// playhead.
   List<Widget> _rulerRows(
       LumitUiState ui, CompositionReference comp, VoidCallback close) {
     final set = !(_workArea?.whole ?? true);
@@ -3579,10 +3574,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     return box is RenderBox ? box.globalToLocal(global) : null;
   }
 
-  /// Where [data] held at [global] would land: on the track under the
-  /// pointer when it can go there and on a new one below the rest when it
-  /// cannot, at the frame under the pointer, its start or its end caught by
-  /// what a clip move catches. Null for anything else.
   int _itemFrames(LumitUiState ui, ItemReference item) {
     final still = (5 * ui.model.fps).round();
     return switch (item) {
@@ -3594,6 +3585,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     };
   }
 
+  /// Where [data] held at [global] would land: on the track under the
+  /// pointer when it can go there and on a new one below the rest when it
+  /// cannot, at the frame under the pointer, its start or its end caught by
+  /// what a clip move catches. Null for anything else.
   CutLanding? _landingOf(Object? data, Offset global) {
     final ui = _ui;
     final at = _pointOnLanes(global);
@@ -3693,7 +3688,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
-  /// Files from outside Lumit can be let go anywhere on the lanes too.
   /// Files from outside Lumit have no length until they are read, so they
   /// are shown as the point they will land at rather than as a clip.
   Widget _filesTarget(CompositionReference comp, Widget child) => DropTarget(

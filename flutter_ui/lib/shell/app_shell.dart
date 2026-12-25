@@ -112,10 +112,8 @@ class LumitAppNew extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // WidgetsApp-level infrastructure only — no Material chrome
-    // (docs/archive/flutter-port/04 "Why not Material chrome"). `ThemeData.dark()`
-    // was doing real damage here: Material's own greys showed through wherever a
-    // panel did not paint, so the shell read as a Material app with Lumit panels
-    // in it rather than as Lumit. The backdrop is `surface0` from the theme.
+    // (docs/archive/flutter-port/04 "Why not Material chrome"): Material's own
+    // greys show through wherever a panel does not paint.
     //
     // Told the language again whenever the settings change, so the interface
     // turns to read right to left, or back, as the language is picked.
@@ -417,13 +415,11 @@ class _LumitAppViewState extends State<LumitAppView> {
       }
       return ui.switchToLastView();
     });
-    // The pointer is tracked the same way — globally, not through the widget
-    // tree. The Ctrl+Space console opens its ring at the mouse, and a
-    // key event carries no position; a widget `Listener` missed everywhere no
-    // widget claims the hit (the Viewer's texture, above all), so the console
-    // kept opening at wherever the pointer had last crossed a panel. A global
-    // route sees every pointer event regardless. One field write per event —
-    // no setState, no bridge.
+    // The pointer is tracked globally too, not through the widget tree: the
+    // Ctrl+Space console opens at the mouse, a key event carries no position,
+    // and a widget `Listener` misses everywhere no widget claims the hit (the
+    // Viewer's texture, above all). One field write per event — no setState, no
+    // bridge.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_trackPointer);
     // A Lumit document copied while this window was away — in another Lumit
     // window, most of all — is picked up when the window comes back, so
@@ -828,7 +824,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // A field with focus keeps its keys, or typing a layer name would also run
     // commands. The focused context's own widget is the `Focus` that
     // `EditableText` builds, not the `EditableText` — so the check has to look
-    // up the tree, which is what the previous shell's version missed.
+    // up the tree.
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused != null &&
         (focused.widget is EditableText ||
@@ -1321,9 +1317,6 @@ class _LumitAppViewState extends State<LumitAppView> {
             workspace: ui.workspace,
           );
         }
-      // The rest of the menu bar's own commands. Each calls the very
-      // function its menu row calls, so there is one implementation of "open a
-      // project" rather than a keyboard's copy of one.
       case 'file.new':
         state.newProject();
       case 'file.open':
@@ -1370,9 +1363,6 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else {
           compSettingsFrb(context, state);
         }
-      // Cut, copy and paste. The same three functions the Edit menu's
-      // rows call — the chords had no handler at all before, which is why
-      // `Ctrl+C` on a selected layer did nothing while the menu row worked.
       case 'edit.copy':
         handled = copySelectionFrb(ui);
       case 'grade.copy':
@@ -1407,15 +1397,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           showProjectSettingsFrb(context, project);
         }
       case 'file.save':
-        // Ctrl+S goes through exactly the same call the File menu's Save does —
-        // a shortcut with its own path to disk is a second save to keep honest.
-        // Without a path yet it opens the picker, which is what Save has always
-        // meant on a document that has never been written.
         saveProjectFrb(state, ui);
-      // The work area is the span the Viewer previews and the export writes, so
-      // setting its ends from the playhead is a two-key job, not a trip to a
-      // menu. A comp that has never had one set reads as the whole comp, so B
-      // and N always have something to move.
       case 'workarea.set.start' || 'workarea.set.end':
         handled = _setWorkAreaEnd(state, ui, comp,
             isStart: action == 'workarea.set.start');

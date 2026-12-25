@@ -482,10 +482,6 @@ class LayerArea extends StatelessWidget {
   }
 
   /// One key picked: alone, or toggled in and out when [additive].
-  ///
-  /// One implementation, because a click has more than one way in now: the
-  /// diamond's own gesture, and a click on the block handle standing over it
-  /// (§2.1's carve-out, closed here).
   void _selectKey(String id, bool additive) {
     // A copy, never the live set: `onKeysSelected` clears it before it reads
     // what it was handed.
@@ -664,17 +660,11 @@ class LayerArea extends StatelessWidget {
               children: [
                 // The toolbar and column header stay inside the outline
                 // (docs/07 §4.1), so the lane side gives their whole height to
-                // the ruler — which is exactly what `density.ruler` is: the
-                // token carries that derivation now, rather than this file
-                // adding two constants up (docs/15 §12A.6). The cache
-                // bar is drawn *inside* it, on the ruler's floor over the
-                // work-area band, rather than taking three pixels of its own
-                // beneath it. That is what makes the ruler **double height**
-                // (docs/15 §12A.1): the upper half is the clock, carrying the
-                // labels, the ticks and the playhead's head, and the lower
-                // half carries the markers, the work-area band and the cache.
-                // A taller bar is an easier playhead grab as well, but the two
-                // rows are the point.
+                // the ruler — which is exactly what `density.ruler` is (docs/15
+                // §12A.6). The cache bar is drawn *inside* it, on the ruler's
+                // floor over the work-area band, rather than taking three
+                // pixels of its own beneath it. That is what makes the ruler
+                // **double height** (docs/15 §12A.1).
                 TimelineRuler(
                   comp: comp,
                   axis: axis,
@@ -757,13 +747,9 @@ class LayerArea extends StatelessWidget {
                           onZoom: onSwipeZoom,
                           child: Stack(
                           children: [
-                            // The ground, in two shades: the work area keeps
-                            // the panel's own surface, and everything outside it is
-                            // washed a step darker. Without it the lane area was one
-                            // long strip at a single value, which left a selected
-                            // row almost nothing to stand out against — and left the
-                            // span you are actually delivering invisible below the
-                            // ruler.
+                            // The ground, in two shades: the work area keeps the
+                            // panel's own surface, and everything outside it is
+                            // washed a step darker.
                             WorkAreaGround(
                               key: const ValueKey<String>('tl-lane-ground'),
                               preview: workPreview,
@@ -785,13 +771,10 @@ class LayerArea extends StatelessWidget {
                               child: MarqueeSelect(
                                 key: const ValueKey('tl-lane-marquee'),
                                 box: marquee,
-                                // **Additive with `Shift` or `Ctrl`** held when
-                                // the drag began: the box adds to what was
-                                // already in hand rather than replacing it,
-                                // which is how a selection is built up out of
-                                // rows that are not next to each other. The
-                                // graph's box has always done this; the lanes
-                                // were replace-only.
+                                // **Additive with `Shift` or `Ctrl`** held when the drag
+                                // began: the box adds to what was already in hand rather
+                                // than replacing it, which is how a selection is built up
+                                // out of rows that are not next to each other.
                                 onSelect: (rect, additive) => onKeysSelected(
                                     additive
                                         ? {
@@ -1086,11 +1069,6 @@ class LayerArea extends StatelessWidget {
                                       // from the same list it builds: keyframe rows
                                       // draw their diamonds, the waveform row its
                                       // peaks, the rest leave their room.
-                                      // **The key selection is listened
-                                      // to here, one layer at a time** —
-                                      // the seam that keeps a click on a
-                                      // property's name off the layers it
-                                      // did not touch.
                                       if (rows[i].open)
                                         _LayerKeys(
                                           keys: selectedKeys,
@@ -1151,13 +1129,10 @@ class LayerArea extends StatelessWidget {
                             // which would eat the marquee underneath.
                             //
                             // Anchored on the **panel's** pixel grid, not the
-                            // content's: this painter rides the scrolled
-                            // content, so it hands `rowSeamOffsets` the scroll
-                            // offset as its rounding origin and listens to the
-                            // scroll for the fractional part — a fractional
-                            // offset used to slide these lines up to half a
-                            // pixel off the outline overlay's, which rounds
-                            // where it is pinned (owner, 2026-08-31).
+                            // content's: this painter rides the scrolled content, so
+                            // it hands `rowSeamOffsets` the scroll offset as its
+                            // rounding origin and listens to the scroll for the
+                            // fractional part.
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: AnimatedBuilder(

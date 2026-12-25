@@ -44,14 +44,7 @@ const double _blockHandleGrab = 11;
 /// In plain terms: pick several keyframes and they stop being several things
 /// and become one. The box says where they reach, the badge counts them and
 /// says how many frames they span, and the handles at its ends let the whole
-/// run be squeezed or spread in time — the end you did not touch stays put,
-/// and every key keeps its share of the span. The badge is also the way in to
-/// the Ease popover, because the drawing anchors that popover to the selection
-/// and the badge is the only part of the box that is a control.
-///
-/// **Shared, not Keys-only.** It is drawn by the lane area, which is the same
-/// widget in Layers mode and in Keys mode, so Layers gains the block tools by
-/// the same code rather than by a second copy of it.
+/// run be squeezed or spread in time.
 class KeyBlockOverlay extends StatefulWidget {
   /// The selected keys, top to bottom, from the area's one walk.
   final List<SelectedKey> places;
@@ -60,9 +53,7 @@ class KeyBlockOverlay extends StatefulWidget {
   final bool magnet;
 
   /// Everything the stretched end can land on — the area's one gathered list,
-  /// the same one a lane key's drag snaps against (§4.3, docs/07 §4.5). A
-  /// handle used to reach whole frames and nothing else, so a block could not
-  /// be pulled onto the marker or the playhead it was being aligned to.
+  /// the same one a lane key's drag snaps against (§4.3, docs/07 §4.5).
   final List<SnapTarget> snapTargets;
   final ProjectReference? project;
   final ValueChanged<Offset> onEase;
@@ -249,9 +240,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               _handle(t,
                   x: right, top: boxTop, bottom: boxBottom, start: false),
             ],
-            // Measured from where the box is *now*, so the span it reports is
-            // the one the release will write rather than the one the gesture
-            // started from.
             _badge(t, KeyBlock(first: first, last: last, count: block.count),
                 right: right, top: boxTop),
             // The stretch's own live readout, under the hand and gone on
@@ -326,7 +314,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final anchor = start ? block.last : block.first;
               _rawTo = from;
               _draggingStart = start;
-              // Every key in hand moves, so none of them is a place to land.
               _moving = {for (final p in widget.places) p.frame};
               widget.stretch.value = KeyStretch(
                 keys: {for (final p in widget.places) '${p.rowId}#${p.index}'},
@@ -371,9 +358,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final held = widget.stretch.value;
               widget.stretch.value = null;
               if (mounted) setState(() => _caught = null);
-              // Nothing to commit when `Escape` already took the gesture: it
-              // put the block back, and put back is put back whatever the
-              // pointer did afterwards.
               if (_escape.end() && held != null) {
                 widget.onMove(held);
                 _tick.cancel();

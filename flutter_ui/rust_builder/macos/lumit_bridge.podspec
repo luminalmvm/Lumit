@@ -1,7 +1,3 @@
-#
-# To learn more about a Podspec see http://guides.cocoapods.org/syntax/podspec.html.
-# Run `pod lib lint lumit_bridge.podspec` to validate before publishing.
-#
 Pod::Spec.new do |s|
   s.name             = 'lumit_bridge'
   s.version          = '0.0.1'
@@ -13,10 +9,6 @@ A new Flutter FFI plugin project.
   s.license          = { :file => '../LICENSE' }
   s.author           = { 'Your Company' => 'email@example.com' }
 
-  # This will ensure the source files in Classes/ are included in the native
-  # builds of apps using this FFI plugin. Podspec does not support relative
-  # paths, so Classes contains a forwarder C file that relatively imports
-  # `../src/*` so that the C sources can be shared among all target platforms.
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
   s.dependency 'FlutterMacOS'
@@ -27,10 +19,7 @@ A new Flutter FFI plugin project.
   s.script_phase = {
     :name => 'Build Rust library',
     # First argument is relative path to the crate, second is the name of the Rust
-    # library. The frb template ships `../../rust rust_lib_lumit_flutter`, which
-    # assumes its own layout; our crate is a workspace member at
-    # crates/lumit-bridge and its cdylib is `lumit_bridge`. Untested — the macOS
-    # pass is still to come — but the template values are certainly wrong.
+    # library.
     :script => 'sh "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../../../crates/lumit-bridge lumit_bridge',
     :execution_position => :before_compile,
     :input_files => ['${BUILT_PRODUCTS_DIR}/cargokit_phony'],
@@ -51,12 +40,6 @@ A new Flutter FFI plugin project.
     # be named outright. Homebrew's prefix differs by architecture — /opt/homebrew
     # on Apple Silicon, /usr/local on Intel — and ld ignores a -L directory that
     # does not exist, so naming both covers either machine.
-    #
-    # Caveat for notarisation and distribution: those dylibs are linked by
-    # absolute path, so the produced .app is not relocatable — it runs only on a
-    # machine that has the same Homebrew keg installed. Shipping needs the FFmpeg
-    # libraries vendored into the bundle and their install names rewritten
-    # (@rpath/@executable_path). Recorded here, not solved here.
     #
     # The -framework list below is hand-maintained, and it rots silently: those
     # are the transitive `cargo:rustc-link-lib` directives the Rust crates emit,

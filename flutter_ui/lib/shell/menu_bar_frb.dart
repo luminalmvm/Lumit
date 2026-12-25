@@ -1523,9 +1523,7 @@ List<MenuSection> lumitMenus(
                       : () => unpackProjectFrb(app, ui)),
             ]),
             MenuEntry.divider(),
-            // Import footage stands in the menu proper (owner, 2026-08-25,
-            // superseding the one-Import-home grouping of 2026-08-21): it is the
-            // everyday act, and a submenu hop for it earned its promotion.
+            // Import footage stands in the menu proper: it is the everyday act.
             MenuEntry(
                 l10n.menuImportFootage,
                 project == null
@@ -1549,12 +1547,9 @@ List<MenuSection> lumitMenus(
                   comp == null
                       ? null
                       : () => unawaited(importCaptionsFrb(context))),
-              // The After Effects route. The Bridge-bundle entry is gone
-              // (owner, repeatedly): the bundle format itself remains
-              // supported for anything that already produced one, just not
-              // offered here. Not gated on a project: an import *replaces*
-              // whatever is loaded, the way opening a `.lum` does, so it is
-              // offered with none.
+              // Not gated on a project: an import *replaces* whatever is
+              // loaded, the way opening a `.lum` does, so it is offered with
+              // none.
               MenuEntry(
                   l10n.menuImportAe,
                   () => importAeBundleFrb(context, app,
@@ -1749,8 +1744,7 @@ List<MenuSection> lumitMenus(
                 action: 'comp.new'),
             // Beside it, because the two make the same kind of thing by the
             // same dialogue and differ only in what is inside
-            // (docs/impl/node-graph-comp.md §4.4). No chord: the keymap has
-            // none to teach.
+            // (docs/impl/node-graph-comp.md §4.4).
             MenuEntry(l10n.menuNewNodeGraph,
                 project == null ? null : () => app.newNodeGraph(context)),
             MenuEntry(l10n.multicamNew, newMulticamAction(context, ui)),
@@ -3033,8 +3027,6 @@ String _retimeLabel(LayerReference? layer) {
 // Free functions, not methods, because the keyboard runs the same commands the
 // menu does (dispatch lives in main.dart) and a shortcut that took a different
 // path than its menu item would be two implementations to keep honest.
-// [saveProjectFrb] was the first of these; the rest followed when the menu
-// grew shortcuts.
 
 /// Follow a Help-menu link, and say so in the status line when the desktop
 /// would not take it — a machine with no browser registered leaves a menu row
@@ -3115,9 +3107,8 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
 
 /// Import an After Effects project, then show its report (docs/11 §9).
 ///
-/// One function for both File ▸ Import rows: the `.aep` picker and the Bridge
-/// bundle folder picker hand it a path, and which route the path takes is the
-/// engine's decision from the bytes.
+/// The path is an `.aep` or a Lumit Bridge bundle, and which route it takes is
+/// the engine's decision from the bytes.
 ///
 /// The report is shown whatever it says — an import that adjusted nothing still
 /// opens the window, because "everything came across untouched" is the answer
@@ -3318,10 +3309,6 @@ bool _somethingSelected(LumitUiState ui) =>
 /// else the picked effects, else the selected layer. Returns whether anything
 /// was copied, so the keyboard can leave the chord unhandled when there was
 /// nothing to take.
-///
-/// One function for the Edit menu and the `Mod+C` chord, because a menu row and
-/// a shortcut that disagreed about what "the selection" is would be the bug
-/// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
   if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
@@ -3399,13 +3386,6 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   return true;
 }
 
-/// What Paste does with whatever is on the clipboard, or `null` when there is
-/// nothing to paste — or nowhere to put it.
-///
-/// A layer goes into the composition on screen: at the playhead by default, or
-/// at the time it was copied from when Settings → Interface says so. An effect
-/// goes onto the selected layer, always with its first keyframe at the
-/// playhead.
 /// Paste for the `Mod+V` chord: a panel holding keyframes takes it first
 /// (the same claim Delete uses), else the clipboard's layer or effects go in.
 /// Returns whether anything was pasted.
@@ -3584,11 +3564,9 @@ Future<Uint8List?> Function() projectThumbnailCapture = captureViewerPicturePng;
 ///
 /// **The Viewer first, the engine after.** A Viewer that is up has already
 /// painted the frame, so photographing it costs nothing and shows exactly what
-/// the user was looking at. A Viewer that is not — a headless save, an After
-/// Effects conversion, the welcome screen's own New project card before the
-/// shell exists, a workspace with the panel closed — used to end here with no
-/// picture at all, which is what made the feature read as removed. [comp] is
-/// what the engine draws instead, at [frame].
+/// the user was looking at. Where there is none (a headless save, an After
+/// Effects conversion, a workspace with the panel closed), [comp] is what the
+/// engine draws instead, at [frame].
 Future<void> fileProjectThumbnail(String path,
     {CompositionReference? comp, int frame = 0}) async {
   Uint8List? png;
@@ -3789,14 +3767,6 @@ MenuEntry updateMenuEntry(
 /// a leading mark in the label, since Flutter's platform-menu API has no
 /// checked state of its own. For the same reason a row for Lumit Pro, which
 /// the in-app menu marks with the Pro badge, says "(Pro)" after its name.
-///
-/// **The tick is a character here and only here.** Flutter's platform-menu API
-/// hands macOS a label and nothing else — [PlatformMenuItem] has no checked
-/// state and no leading widget — so there is no channel to put a glyph down.
-/// The in-app renderer below draws the set's tick like every other menu; this
-/// one prefixes `✓ ` to the label and pads the untick to match. The ceiling is
-/// exactly that API: when `PlatformMenuItem` gains a checked state, or when
-/// Lumit draws its own bar on macOS, this branch loses its reason to exist.
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;

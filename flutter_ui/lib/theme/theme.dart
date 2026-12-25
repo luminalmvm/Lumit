@@ -219,13 +219,11 @@ class ShapeTokens {
   /// in the mono face. Only a style file turns it on.
   final bool tabularNumbers;
 
-  /// The kicker's tracking in logical pixels: 1.08 for Lantern's caps label
-  /// (+0.12em), 0.2 for Studio's.
+  /// The kicker's tracking in logical pixels.
   final double kickerTracking;
 
-  /// Whether a container label is set in the mono face, the way Lantern's
-  /// tracked caps are. Off, a label is a word and takes the sans, and the
-  /// mono is kept for numbers.
+  /// Whether a container label is set in the mono face. Off, a label is a word
+  /// and takes the sans, and the mono is kept for numbers.
   final bool kickerMono;
 
   /// The kicker's size. Studio's sans label is a point bigger than the mono
@@ -321,11 +319,10 @@ class ShapeTokens {
 /// there will not be a third — a slider would let a user land on a half-pixel
 /// row and misalign the Timeline's two halves.
 ///
-/// [regular] is the default, and it is what the approved mockups actually
-/// render: their *effective* heights, meaning the content plus the seams and
-/// borders painted around it. [compact] is a pixel or two tighter per row,
-/// for someone who would rather see more layers at once than have the room —
-/// it is the set of values the app shipped before this dial existed.
+/// [regular] is the default: the approved mockups' *effective* heights, meaning
+/// the content plus the seams and borders painted around it. [compact] is a
+/// pixel or two tighter per row, for someone who would rather see more layers at
+/// once than have the room.
 ///
 /// Only the rows that genuinely differ are listed. A panel header strip, a
 /// clip bar, a value well and an effect heading measure the same under both
@@ -341,18 +338,13 @@ class DensityTokens {
   /// panel's bottom bar, the graph's key readout. 18 of content; Regular
   /// counts the hairline beneath it in, as §12A.6 already does for the
   /// Project panel's column header.
-  ///
-  /// **The Timeline's own chrome is no longer one of these**: its two rows are
-  /// [timelineChromeRow] and [timelineHeaderRow], which under Regular stand
-  /// taller than a secondary row anywhere else.
   final double secondaryRow;
 
   /// The Timeline's first chrome row — the timecode and frame readouts, the
   /// layer search, and the Layers / Keys / Graph tabs.
   ///
-  /// **24 under Regular**, where every other secondary row is 19: the owner's
-  /// ruling from desktop testing is that this row is aimed at constantly and
-  /// was too small to hit comfortably. Compact keeps the 18 it always drew.
+  /// **24 under Regular**, where every other secondary row is 19: this row is
+  /// aimed at constantly.
   final double timelineChromeRow;
 
   /// The Timeline's second chrome row — the column-group headers in Layers
@@ -411,16 +403,10 @@ class DensityTokens {
   /// The Timeline ruler, which is **derived and not declared**: the lane side
   /// gives the ruler exactly the height the outline side spends on its two
   /// chrome rows, and that is the whole reason the two halves of the panel
-  /// line up row for row. Grow either row and the ruler grows with it, which is
-  /// how Regular's ruler reached **47** from 38 while Compact keeps its 36.
-  ///
-  /// The extra room goes to the clock: the ruler's two halves are no longer
-  /// ruled apart, so what the reader sees is one taller band with the labels
-  /// near its top and the markers and work area on its floor.
+  /// line up row for row. Grow either row and the ruler grows with it.
   double get ruler => timelineChromeRow + timelineHeaderRow;
 
-  /// What the mockups render, with the Timeline's chrome at the height the
-  /// owner asked for after desktop testing. The default.
+  /// What the mockups render, with a taller Timeline chrome. The default.
   static const regular = DensityTokens(
     laneRow: 23,
     secondaryRow: 19,
@@ -437,9 +423,7 @@ class DensityTokens {
     menuBar: 26,
   );
 
-  /// A pixel or two off each row, for more visible at once. What the app drew
-  /// before the setting existed — **including the Timeline's chrome**, which
-  /// grew under Regular alone.
+  /// A pixel or two off each row, for more visible at once.
   static const compact = DensityTokens(
     laneRow: 22,
     secondaryRow: 18,
@@ -576,12 +560,9 @@ class PortColours {
   );
 }
 
-/// The colours a waveform draws in (docs/15-DESIGN.md §6.4). Split out of the
-/// roles the lanes used to borrow when the waveform lane learned to follow the
-/// zoom and to stack its bands — §6.4's standing direction is that each
-/// grouping becomes a token of its own as its area is next touched, and this is
-/// that touch. Waveforms are **content, not state**, so none of these is the
-/// accent: a wave says what the sound is, never that something is selected.
+/// The colours a waveform draws in (docs/15-DESIGN.md §6.4). Waveforms are
+/// **content, not state**, so none of these is the accent: a wave says what the
+/// sound is, never that something is selected.
 class WaveformColours {
   /// The single full-range wave, and the envelope a multiwave stack is read
   /// against — the muted steel-cyan §6.4 names.
@@ -651,11 +632,8 @@ class LumitTheme {
   final List<Color> curve;
   final LayerColours layer;
 
-  /// The Timeline's ground *outside* the work area. The lane, layer and graph
-  /// areas are read as one long strip, and until this existed there was nothing
-  /// to tell "the part you are delivering" from the rest — so the whole strip
-  /// sat at one value and a selected row had only `surface2` to stand out
-  /// against. Inside the work area the strip keeps `surface1`; this is the wash
+  /// The Timeline's ground *outside* the work area. Inside the work area the
+  /// strip keeps `surface1`; this is the wash
   /// either side of it.
   final Color timelineOutOfRange;
 
@@ -829,8 +807,8 @@ class LumitTheme {
     return Color.fromARGB(0xff, ch(c.r), ch(c.g), ch(c.b));
   }
 
-  /// **Spruce** — THE default accent (after the brand went green with it; clay
-  /// is one click away). The stock dark scheme builds its accent pair from it.
+  /// **Spruce**, THE default accent. The stock dark scheme builds its accent
+  /// pair from it.
   /// Hover derives by the same ±0x12 step [withAccent] gives a user-picked
   /// accent, so `withAccent(defaultAccent)` reproduces the dark pair exactly.
   /// Light takes a step darker spruce, so it holds against the off-white panel.
@@ -2231,8 +2209,7 @@ class LumitTheme {
   /// headers, column headers, tab labels, dialog titles, attribution.
   ///
   /// In plain terms, a kicker is the small quiet word above a thing that says
-  /// what the thing is. The shape says how it is set: Lantern in tracked mono
-  /// capitals, Studio in the sans, so the mono is for numbers there.
+  /// what the thing is.
   /// Everything the application names still reads apart from everything the
   /// user names, which is body size and bright.
   ///

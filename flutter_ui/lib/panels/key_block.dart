@@ -2,14 +2,6 @@
 // where a stretch handle puts each of them, and where Reverse and Stagger do
 // (docs/15 §12A.1a).
 //
-// In plain terms: select several keyframes and they become one *block* — a box
-// with a handle at each end and a badge saying how many keys it holds and how
-// many frames it spans. Drag a handle and the block stretches: the end you did
-// not touch stays put, the end you dragged goes where you put it, and every key
-// between them slides to keep its share of the span. Reverse turns the block
-// back to front in time, values travelling with their keys. Stagger fans them
-// out by a fixed number of frames.
-//
 // Pure, so all of it unit-tests without a widget tree and none of it crosses
 // the bridge — the same bargain `graph_maths.dart` and `easing_curve.dart`
 // strike. Everything here speaks in **frames**, fractional, because a key may
@@ -221,11 +213,7 @@ enum StaggerOrder {
 /// after another rather than together.
 ///
 /// [rank] is the row's place in the block, counted from the top; [rows] is how
-/// many rows the block covers. Bottom-up counts the same ranks from the other
-/// end, so the two orders are one arithmetic and not two.
-///
-/// A [step] of zero is the identity, which is what makes zero the resting value
-/// of the popover's field rather than a special case anywhere else.
+/// many rows the block covers.
 double staggeredFrame(
   double frame, {
   required int rank,

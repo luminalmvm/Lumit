@@ -6,11 +6,6 @@
 // the window over to the editor, and the page is not shown again until the next
 // launch.
 //
-// **It renders in this window**, not in one of its own. A separate welcome
-// window is where docs/impl/multi-window.md ends up; Flutter's windowing is not
-// shippable yet, so the page takes the main window after the boot splash and
-// gives it up to the shell — the same handover the splash makes.
-//
 // Nothing here decides anything. Every card runs the very function its File
 // menu row runs (`openProjectFrb`, `saveProjectFrb`, `LumitState.newProject`),
 // so there is one implementation of "open a project" and the welcome is a
@@ -99,17 +94,10 @@ const double welcomeThumbGap = 12;
 
 /// The recents' fixed columns: the date, and the button that forgets the row.
 /// The name column takes whatever is left.
-///
-/// **There is no format column**. It was drawn holding a project's size and
-/// rate and reserved 120px against an engine call that could report them
-/// without opening the file — but that is per-composition data and a project
-/// has as many of those as it likes, so the question the column asked was the
-/// wrong one. Its room went to the picture and to the name.
 const double welcomeDateColumnWidth = 70;
 const double welcomeForgetColumnWidth = 12;
 
-/// The air after the name column. The format column used to hold the name and
-/// the date apart; with it gone this is what keeps an elided path off the date.
+/// The air after the name column, which keeps an elided path off the date.
 const double welcomeNameGap = 16;
 
 /// The gap between the date and the forget button. The drawing has no forget
@@ -593,11 +581,6 @@ Future<void> startOpenProject(
 
 /// The **two** start cards, in a row that gives each of them half of whatever
 /// width it is handed: *New project* and *Open*, and nothing else.
-///
-/// One widget for the two places they appear — the welcome screen and the empty
-/// shell behind it — so the ways to start work cannot drift apart. [onStarted]
-/// is what a card does once it has put a document up: on the welcome that hands
-/// the window to the shell, and in the shell there is nothing left to do.
 ///
 /// In the shell a project is already open, so [inShell] swaps New project for
 /// Import footage. A second New project there looked like it did nothing.

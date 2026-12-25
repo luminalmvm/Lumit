@@ -1,15 +1,8 @@
 // The Viewer's grid and safe-area overlays, and the bar menu that turns them
 // on (docs/07 §2.2 items 5–6).
 //
-// **In plain terms.** Two sets of thin lines drawn on top of the picture to
-// help you place things: a grid that divides the frame into eighths, and the
-// two rectangles broadcast has always used — 90 % of the frame for anything
-// that matters, 80 % for anything with words in it. Neither is in the picture:
-// they are drawn by the display, over it, and no export has ever seen them.
-//
-// Everything here works in **comp space**: the marks are worked out from the
-// rectangle the picture is drawn in, so they zoom and pan with it rather than
-// sitting still on the panel while the shot moves underneath.
+// They are drawn by the display, over the picture, and no export has ever seen
+// them.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -34,23 +27,6 @@ import 'viewer_panel_frb.dart'
 
 /// The bar's **view menu**: one mark, and everything that is
 /// drawn over the picture behind it.
-///
-/// It is a *menu* rather than a row of toggles because the approved drawing
-/// gives the bottom bar one overlay glyph, and because §2.2 items 5–6 have more
-/// to come — rulers, draggable guides, snapping — which land as entries here
-/// rather than as more chrome on a bar that is one row. What it governs:
-///
-/// * the **grid** and the **safe areas**, the two marks the display
-///   draws over the shot;
-/// * the **layer controls** — the wireframe boxes, the handles and the
-///   hover highlight, which are marks over the picture like any other;
-/// * the **region of interest**, armed or cleared from the same place;
-/// * the composition's own **background**, which is the same question
-///   asked from behind the picture rather than in front of it.
-///
-/// The face reads in the accent while anything it governs is drawn, which is
-/// the promise every toggle on this bar makes: a mark over the picture is never
-/// a state you can be in without being told.
 class ViewerGuidesMenu extends StatelessWidget {
   /// The fronted composition, and its background off the held read model —
   /// what the background row shows and edits.
@@ -287,11 +263,9 @@ class ViewerOverlayPainter extends CustomPainter {
   /// How many parts the grid cuts the frame into, each way.
   ///
   /// **Eight, and proportional** — the frame's own eighths, not a spacing in
-  /// pixels. docs/07 §2.2 item 6 asks for "grid" and no more; a proportional
-  /// grid is the one After Effects draws and the only kind that means the same
-  /// thing on a 4K comp as on a 720p one. Eight includes the halves and the
-  /// quarters, which are the lines anyone actually places against, and stays
-  /// legible at the size a Viewer is usually docked at.
+  /// pixels, so it means the same thing on a 4K comp as on a 720p one. Eight
+  /// includes the halves and the quarters, which are the lines anyone actually
+  /// places against.
   static const int divisions = 8;
 
   @override

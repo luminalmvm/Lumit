@@ -1,12 +1,3 @@
-// The Mixer panel (docs/09 §3.1): one strip per sounding layer of the
-// fronted comp, in layer order, then the buses on a raised ground, and the
-// Master strip at the right-hand edge.
-//
-// A strip is drawn in `mixer_strip.dart`, its rack in `mixer_rack.dart`, the
-// Master in `mixer_master.dart` and the small controls in `mixer_meter.dart`.
-// This file lays out the desk, keeps every strip's sections level, answers
-// the desk's own right-click and the Mixer's keys.
-//
 // **The meters run off the feed.** One [AudioMeterFeed] polls the engine's
 // tap and the meter painters listen to its frame directly, each inside its own
 // RepaintBoundary: a tick repaints the bars and rebuilds no widget at all,

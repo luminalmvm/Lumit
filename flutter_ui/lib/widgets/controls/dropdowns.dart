@@ -73,9 +73,8 @@ const double inRowDropdownTextSize = 10;
 /// and centres there with room for the tails on p, q and g. Horizontal is the
 /// button's own, so nothing moves sideways.
 ///
-/// **Both heights are stated rather than left to the text**, because the
-/// mockups' measurements are measurements and not consequences: a face that
-/// grew out of its own font drifted every time the type did. [dense] is the
+/// **Both heights are stated rather than left to the text**: a face that grew
+/// out of its own font drifts every time the type does. [dense] is the
 /// in-row face — the pickers inside a Timeline row — and the other is every
 /// dropdown in a panel row or a bar. Both come from the density tokens, so the
 /// Compact setting moves them together.
@@ -359,15 +358,7 @@ class BareSearchDropdown extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final label = value >= 0 && value < options.length ? options[value] : '—';
     return HouseButton(
-      // Vertical 1 rather than the button default's 3, so a label's descenders
-      // are not clipped in a property row. The sum is tighter than it looks: a
-      // row gives the button 18, the decoration's border insets the child by 1
-      // top and bottom, and body text at 11 carries a line box of about 13.3 —
-      // so the padding has 3.4 to spend and 3 does not fit. At 1 the label has
-      // 14 to sit in and centres there with room for the tails on p, q and g.
-      // Shrinking the text instead would not have done it: 10 still asks for
-      // 12.1, which clears 3 by nothing at all. Horizontal is the button's own,
-      // so nothing moves sideways.
+      // Vertical 1 for the reason [dropdownButton] gives.
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       onPressed: () async {
         final box = context.findRenderObject()! as RenderBox;

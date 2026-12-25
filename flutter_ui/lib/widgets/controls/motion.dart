@@ -280,11 +280,9 @@ class _HoverFillState extends State<HoverFill> {
 /// kept apart from any one widget so a scrollbar's thumb and a mark move
 /// alike.
 ///
-/// In plain terms: [light] runs from 0 to 1 as the pointer arrives and back as
-/// it leaves, and whatever holds it mixes its lit colour in by that much. Every
-/// animation level keeps the light, because it is what says a thing can be
-/// pressed, and with motion off it is simply there. [swell] is the growing
-/// that goes with it, which only Full plays.
+/// [light] runs from 0 to 1. Every animation level keeps it, because it is what
+/// says a thing can be pressed. [swell] is the growing that goes with it, which
+/// only Full plays.
 ///
 /// Nothing is made until the pointer first arrives, so a Timeline full of
 /// switches nobody has pointed at holds no controllers.
@@ -379,10 +377,8 @@ class HoverGlow {
 /// Says a thing can be pressed: it lights under the pointer and takes the
 /// click cursor, and where [swells] is set it grows a little as well.
 ///
-/// In plain terms, a glyph or a readout that does something looks like a
-/// label until the pointer finds it. This wraps one. [builder] is handed how
-/// lit it is, 0 to 1, and mixes its own brighter colour in by that much (see
-/// [HoverGlow]). The growing is paint only, so nothing beside it moves.
+/// [builder] is handed how lit it is, 0 to 1 (see [HoverGlow]). The growing is
+/// paint only, so nothing beside it moves.
 ///
 /// Swelling is for a mark that stands alone and opens something: a tag, a
 /// close mark, a swatch. A column of switches or a list of names only lights,
@@ -478,11 +474,8 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
 
 /// What a twirl opens, coming up into place as it is opened.
 ///
-/// In plain terms: the rows under a heading used to be there the instant the
-/// triangle was pressed. They now arrive the way a settings page does, a
-/// short rise and a fade. Only on being opened while on screen: a panel full
-/// of open sections that comes forward is simply there, as it always was.
-/// Shutting is immediate, as every leaving is.
+/// Only on being opened while on screen: a panel full of open sections that
+/// comes forward is simply there.
 class OpenReveal extends StatefulWidget {
   final bool open;
   final Widget child;
@@ -516,12 +509,6 @@ class _OpenRevealState extends State<OpenReveal> {
 }
 
 /// A twirl's triangle, turned a quarter as it opens or shuts.
-///
-/// In plain terms: the little triangle beside a layer or an effect points
-/// right when shut and down when open. The set draws those as two glyphs, one
-/// a quarter turn of the other, so swapping them cut from one to the other.
-/// This draws the new glyph a quarter turn back and lets it come round, which
-/// reads as the one triangle turning.
 ///
 /// [child] is the glyph for the state [open] says, exactly as the caller drew
 /// it before. At rest nothing is rotated, so the glyph sits on the same pixels

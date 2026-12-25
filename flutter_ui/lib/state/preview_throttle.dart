@@ -1,20 +1,11 @@
 // How often a live drag is allowed to ask the engine for a preview frame, and
 // — the part that matters — what happens to the ticks in between.
 //
-// In plain terms: a mouse drag produces far more positions than any renderer
-// can draw. Something has to decide which ones to ask for. The obvious way is
-// "ignore anything that arrives too soon after the last one", and that is what
-// this replaces, because it throws away the one tick that matters most: the
-// last one before you let go. The pointer stops, the final delta is dropped
-// because it came 3 ms after its predecessor, and the picture sits one step
-// behind the mouse until the release commits and a fresh frame is asked for.
-// That is the stutter — the preview always showing where the pointer *was*.
-//
-// So: send the first tick at once, and while the interval is running hold the
-// newest tick and send *that* when it is up. Nothing is dropped without a
-// replacement already in hand, and the request rate stays bounded. The engine
-// coalesces its side too (`drain_to_newest` in the worker), so at most one
-// superseded render is ever in flight.
+// Ignoring anything that arrives too soon after the last one throws away the
+// one tick that matters most: the last one before you let go. So the newest
+// tick is held and sent when the interval is up. The engine coalesces its side
+// too (`drain_to_newest` in the worker), so at most one superseded render is
+// ever in flight.
 
 import 'dart:async';
 

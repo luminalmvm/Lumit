@@ -128,7 +128,6 @@ class AudioPanelFrb extends StatefulWidget {
 class _AudioPanelFrbState extends State<AudioPanelFrb> {
   late final AudioMeterFeed _feed = widget.feed ?? AudioMeterFeed();
 
-  // --- The Beats section's own settings, panel state until Generate runs.
   /// Empty string is the comp's own mix, else a layer id — the same two
   /// shapes the engine's Source takes.
   String _source = '';
@@ -913,10 +912,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   }
 }
 
-/// The output's two bars and their scale, painted as one inside one
-/// RepaintBoundary, the limiter's lamp, which shows only while lit and is its
-/// own tiny widget under the clip listenable, and the loudness under them
-/// with its last half minute drawn.
 class _LevelsBlock extends StatelessWidget {
   final AudioMeterFeed feed;
   final LumitUiState ui;
@@ -1004,8 +999,7 @@ class _LevelsBlock extends StatelessWidget {
   }
 }
 
-/// The two horizontal bars with their dB numbers and the scale under them,
-/// painted as one so a tick repaints one boundary and rebuilds nothing.
+/// Painted as one so a tick repaints one boundary and rebuilds nothing.
 class LevelBarsPainter extends CustomPainter {
   static const double height = 36;
   static const double _barHeight = 6;
@@ -1137,8 +1131,7 @@ class _SelectedLayerBlock extends StatefulWidget {
 class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
   static const double _newFadeSeconds = 0.5;
 
-  /// The pot's live reading while it is being turned, or null at rest — the
-  /// Mixer strip's own shape: the drag shows here and commits once on release.
+  /// Null at rest: the drag shows here and commits once on release.
   double? _dragPan;
 
   double? _dragVolume;

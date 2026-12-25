@@ -1,12 +1,4 @@
-// The Lumit Pro window: what Pro is, what it costs, and the way to it.
-//
-// One window that reads the account and shows whichever of these is true.
-// Nobody is signed in. Somebody is, without Pro. They have been sent to the
-// shop and Lumit is waiting to hear. They have Pro.
-//
-// Buying happens in the browser, at the shop. Lumit never sees a card. It
-// opens the shop's page for this account, then asks the server every few
-// seconds whether Pro has arrived, and says thank you when it has.
+// Buying happens in the browser, at the shop. Lumit never sees a card.
 //
 // The window is Lumit's own surfaces and type. What sets it apart is the
 // sweep, the brand's two keys run together, which is drawn nowhere else in
@@ -172,8 +164,6 @@ String writtenBytes(int bytes) {
   return '$neat $unit';
 }
 
-/// A price as the shop gave it, with its currency's own sign where there is
-/// one.
 String writtenPrice(CloudPrice price) {
   final amount = double.tryParse(price.amount);
   if (amount == null) return '${price.amount} ${price.currency}';
@@ -184,8 +174,6 @@ String writtenPrice(CloudPrice price) {
   }
 }
 
-/// What a subscription has to say for itself, or null when it has nothing
-/// that needs saying.
 (String, bool)? subscriptionLine(CloudAccount account) {
   final plan = account.subscription;
   if (plan == null) return null;

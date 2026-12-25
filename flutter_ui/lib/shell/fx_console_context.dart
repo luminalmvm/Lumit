@@ -1,14 +1,5 @@
 // The Ctrl+Space console's snapshot: what the camera button writes, and where
 // it lands.
-//
-// The radial ring the console once raised — and everything this file built
-// for it — went with the owner's ruling: the console is the search popover
-// now, and every slice the ring offered lives on in the menus, the palette
-// and the panels it was drawn from.
-//
-// This file is kept apart from `fx_console_frb.dart` so the console widget
-// stays a thing that draws what it is given: the widget knows nothing about
-// the document, and this is where the document knowledge lives.
 
 import 'dart:io' show File;
 import 'dart:typed_data';
@@ -42,10 +33,6 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
   );
   try {
     comp.startExport(
-      // Every field of the spec, because a snapshot is an export like any
-      // other and the seam carries the whole of one: the composition's own
-      // frame and rate, one frame of range, no sound, and every picture and
-      // render setting at what an ordinary export takes.
       spec: BridgeExportSpec(
         preset: '',
         codec: 'png',

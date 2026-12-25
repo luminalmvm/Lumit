@@ -21,12 +21,6 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 
-// ---------------------------------------------------------------------------
-// The mockups' own metrics. Every constant below is a measured value from
-// `ProjectPanel` (the panel's own artboard, 360 wide) or `Main` (the same panel
-// docked at 260), and the two agree everywhere they overlap.
-// ---------------------------------------------------------------------------
-
 /// The column-header row: a **secondary row**, and so a density token — 19
 /// under Regular, where the hairline beneath it is counted in, and 18 under
 /// Compact.
@@ -69,20 +63,14 @@ const double projectRowThumbWidth = 39;
 /// and the one that elides rather than clipping.
 const double projectPathColumn = 40;
 
-/// The width the Name column settles at. **Name no longer stretches** (owner,
-/// desk test) — it was the flexible column and Path the fixed one, which is
-/// backwards: a name with room to spare gains nothing by having more, while a
-/// path is cut short at every width. So Name keeps this size and Path takes
-/// the slack.
+/// The width the Name column settles at. Name keeps this size and Path takes
+/// the slack: a name with room to spare gains nothing by having more, while a
+/// path is cut short at every width.
 ///
-/// **Why 220 rather than the 148 the mockup's 360 artboard resolves to.** That
-/// 148 is what a *flexible* Name was left with once the columns had taken
-/// theirs — it was never a width anybody chose, and it was measured on a
-/// drawing whose rows wear no badges. A row does: `in use`, `proxy` and
-/// `missing` all sit between the name and the columns, and the whole badge run
-/// comes to about 150. Freezing Name at 148 and handing every spare pixel to
-/// Path left a badged row with no name at all and a row that overflowed its
-/// panel. 220 is the mockup's own column with a badge run's room added to it.
+/// **Why 220 rather than the 148 the mockup's 360 artboard resolves to.** The
+/// artboard's rows wear no badges. `in use`, `proxy` and `missing` all sit
+/// between the name and the columns, and 220 is the mockup's own column with a
+/// badge run's room added to it.
 ///
 /// Below the width this arrangement asks for, Name is still the one that
 /// gives — it is the row's flexible slot — so the 360 artboard draws exactly
@@ -173,18 +161,12 @@ const double projectMinWidth = 180;
 /// columns hide, least essential first). The two mockups are the two ends of
 /// this ladder — the 360-wide artboard shows everything, the 260-wide docked
 /// panel has already dropped the preview card and the Items column.
-/// The preview card and the Items column leave **together**, at the first
-/// step down from the 360 artboard. Path left with them until it was given a
-/// step of its own above theirs, see [_widthForPath].
+/// The Items column leaves at the first step down from the 360 artboard. Path
+/// has a step of its own above it, see [_widthForPath].
 ///
-/// §12A.3a lists them one after the other, but the two mockups are the only
-/// measurements there are — 360 wide shows all three, 260 shows none — so
-/// nothing renders a width between them and a third step would be a drawing
-/// nobody approved. The number inside that gap is set by what a *row* can
-/// carry rather than by what the header can: a row wears badges as well as
-/// columns, and four columns plus an `in use` pill need more room than the
-/// header alone does. Below this the row keeps its badges and sheds the two
-/// least essential columns, which is §12A.6's ladder in the order it asks for.
+/// The number is set by what a *row* can carry rather than by what the header
+/// can: a row wears badges as well as columns, and four columns plus an
+/// `in use` pill need more room than the header alone does.
 const double _widthForItems = 340;
 
 /// **Duration arrives one step above the 360 artboard**, at that arrangement
@@ -229,8 +211,7 @@ class ProjectColumns {
   /// only has to carry what somebody actually moved.
   final Map<ProjectColumn, double> widths;
 
-  /// The panel width these were worked out for. Kept because the Name column
-  /// is capped by what the metadata columns leave — see [nameWidth].
+  /// The panel width these were worked out for.
   final double panelWidth;
 
   const ProjectColumns({
@@ -319,9 +300,7 @@ class ProjectColumns {
   }
 
   /// The trailing cells of a row or of the header — the same widths, the same
-  /// gaps, the same right edge, so a value lands under its heading. The owner
-  /// corrected this alignment twice in the mockup rounds; building both sides
-  /// from one function is what stops it drifting again.
+  /// gaps, the same right edge, so a value lands under its heading.
   ///
   /// [pathStyle] is separate because the Path column is quieter than the rest
   /// (§12A.3a: `text_disabled`), and because it is the one column that elides
@@ -387,16 +366,10 @@ class ProjectColumns {
             ? null
             : Text(text,
                 style: style,
-                // **Path reads from its own left edge; every other column
-                // reads from its right** (owner, desk test). The metadata
-                // columns are fixed boxes whose values are numbers, and a
-                // number belongs against the column's right edge. Path is the
-                // one box that grows with the panel, and a value anchored to
-                // the right of a growing box travels with it — which is
-                // exactly the "Path's column still shifts" the owner kept
-                // reading as the panel was widened. Anchored left, its heading
-                // and its values stand still and only the room after them
-                // grows, which is what "only Path stretches" has to look like.
+                // Path reads from its own left edge; every other column reads
+                // from its right. Path is the one box that grows with the
+                // panel, and a value anchored to the right of a growing box
+                // travels with it.
                 textAlign: column == ProjectColumn.path
                     ? TextAlign.left
                     : TextAlign.right,

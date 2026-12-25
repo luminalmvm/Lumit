@@ -12,8 +12,7 @@
 // button, the lane picture's switch, the twirl on to Volume and the track's audio
 // effects, the layer's own wave or spectrogram, and the clips on a converted
 // track with their gain lines, trims, slides, cross-track moves, drops, razor
-// and menu. Fades and clip effects come after this, in the
-// packages the note orders.
+// and menu.
 //
 // Everything drawn rides in on the read model; the bridge is crossed from
 // gestures and from the claimed-key peaks fetch alone.
@@ -429,12 +428,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     return true;
   }
 
-  /// This panel's one keyboard command: **Enter names the picked track**, the
-  /// binding the keymap already carries for a layer.
-  ///
   /// Registered on the hardware keyboard, because a panel holds no focus, and
   /// answered only while this is the focused panel - the layer Timeline and the
-  /// Project panel answer the same key for their own selections, and two
+  /// Project panel answer the same keys for their own selections, and two
   /// renames on one press is a mess. A dialogue, or a field already being
   /// typed into, keeps its keys.
   bool _onKey(KeyEvent event) {
@@ -3479,13 +3475,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         ],
       );
 
-  /// A track's own lane: its wave or spectrogram across its bar, with the level
-  /// as a number at the right.
-  ///
-  /// A **converted** track - one that holds clips - draws the clips instead,
-  /// each with its own picture and its own gain line. The track's Volume is not
-  /// on the lane at all: it keeps the row under the twirl, and the gain line on
-  /// each clip took the band's place (docs/impl/audio-timeline.md §5).
   Widget _withBusMix(LumitTheme t, AudioTrackRow track, TimelineAxis axis,
       double fps, Widget lane) {
     if (!_isBus(track) || fps <= 0 || clockOf(track.entry.layer) == null) {

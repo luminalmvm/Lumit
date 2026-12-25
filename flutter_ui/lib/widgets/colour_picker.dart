@@ -1,12 +1,6 @@
-// A house HSV colour picker, in the shape the egui build had: the red, green
+// A house HSV colour picker: the red, green
 // and blue numbers across the top, then the saturation/value square, the hue
 // strip, and a hex field, all kept in sync.
-//
-// **In plain terms.** The three numbers at the top are the colour written out
-// as red, green and blue; each can be dragged sideways or typed into, and the
-// square and strip below follow. The big square chooses how vivid and how
-// bright the colour is, the rainbow strip chooses the hue, and the hex box
-// lets you type or read the exact value.
 //
 // **The numbers are the parameter's own.** A display colour — a theme colour, a
 // solid's swatch — is 8-bit, so its channels read 0–255 and a hex is exact. A
@@ -14,14 +8,6 @@
 // and a channel is free to go **above** 1 (an HDR tint, a glow overshoot) or
 // below 0 (a lift) as far as the parameter's own declared range allows. So the
 // picker is told which scale it is editing on, and shows the numbers in it.
-//
-// **It applies as you go.** Whatever the picker is showing is what the thing
-// being coloured shows — there is no dialogue standing between choosing a
-// colour and seeing it. A drag previews continuously and settles into one
-// undoable edit when you let go, exactly as dragging a number in Effect
-// controls does; clicking away from the picker closes it and keeps what is
-// applied. Cancel is the way back: it puts the colour the picker opened with
-// back and closes.
 //
 // Nothing here carries a fixed colour of its own — every swatch is built from
 // the numbers the user is choosing, so the theme rule (only theme.dart may hold
@@ -598,9 +584,7 @@ class _ColourPickerTapState extends State<ColourPickerTap> {
 /// A colour chip that opens the picker above.
 ///
 /// The chip itself, not the row it sits on: a caller supplies the label and the
-/// width. Panels that need one had each drawn their own before this existed;
-/// this is here so the next one does not, and so the picker is opened the same
-/// way everywhere.
+/// width.
 class ColourSwatchButton extends StatelessWidget {
   final Color colour;
 

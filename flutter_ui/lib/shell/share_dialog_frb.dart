@@ -3073,9 +3073,6 @@ Widget _tag(LumitTheme t, String word) => Text(
 class _PersonRow extends StatefulWidget {
   final BridgeSharePerson person;
 
-  /// They keep the project, they are only what was last heard, this machine
-  /// is following them, they are being taken out, and something else is
-  /// being asked of the server just now.
   /// What their disc carries, which is two letters when someone else has
   /// their initial.
   final String letters;

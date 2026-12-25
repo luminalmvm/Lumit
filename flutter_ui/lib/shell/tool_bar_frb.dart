@@ -8,14 +8,6 @@
 // the same thing without the flyout, and pressing it again steps through the
 // group.
 //
-// **What it does not do.** It arms a tool; it does not perform one. The armed
-// tool is one value on [ToolsState] that panels read — today the Viewer changes
-// its cursor from it and nothing else, because the drawing, painting and puppet
-// behaviours are not built. That is deliberate: the whole tool set is specified
-// (docs/07 §1.7) and shipping the strip with the unbuilt ones missing would
-// leave no place to put them and no way to see what is coming. A tool that
-// changes nothing yet says so in its tooltip.
-//
 // The right-hand end carries what the shell has nowhere else to put: the
 // workspace strip §1.4 asks for.
 //
@@ -28,13 +20,6 @@
 // room for a number field or six words, and a strip kept above the dock for
 // those two alone would add a row to the column the rail already adds. Every
 // key, flyout and chord stays in one widget tree.
-//
-// **The magnet is back**. It sat here once, was taken off when nothing
-// in the application read it — a toggle that changes nothing is worse
-// than a missing one — and returns now that the Viewer's layer drags reach for
-// the guides and the grid with it. Docs/07 §4.5 puts the switch that governs a
-// gesture on the toolbar; the Viewer's own guides menu shows the same switch
-// under its own name.
 
 import 'dart:math' show max, min;
 
@@ -2033,11 +2018,6 @@ class _WorkspaceFold extends StatelessWidget {
 ///
 /// Studio: words, the one in force on a fill. Lantern: the one in force is
 /// a raised chip in the pill tray.
-///
-/// The padding is what fits the name into the strip, and the strip is 14px
-/// shorter than it was: at 12 above and below, 24px of padding in a
-/// 30px band left the words with five and they were squeezed out of sight,
-/// leaving a button that could be pressed and not read.
 class _StripEntry extends StatelessWidget {
   final String label;
 
@@ -2118,6 +2098,9 @@ class _StripEntry extends StatelessWidget {
       ThemeShape.studio => HouseButton(
           frameless: true,
           current: active,
+          // The padding is what fits the name into the 30px strip: 12 above and
+          // below squeezed the words out of sight, leaving a button that could
+          // be pressed and not read.
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           onPressed: onPressed,
           child:

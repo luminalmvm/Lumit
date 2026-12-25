@@ -343,20 +343,9 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   if (!self->start_hidden) {
     gtk_widget_show(window);
   }
-  // **Maximise here, not before the view exists**.
-  //
-  // Lumit opens maximised on all three platforms, but asking for it during
-  // `activate` asked an unrealised window with no surface behind it. What the
-  // window manager then did with the request and what the engine had been told
-  // to render did not have to agree, and on at least one compositor they did
-  // not: a 0.3.0 Flatpak log shows the renderer waiting for a 1920x1080 frame
-  // against a 958x1078 surface — a half-tiled window — and timing out.
-  //
-  // By here the view is realised and the window is on screen, so the maximise
-  // is an ordinary resize: the window manager grants a size, the engine is told
-  // that size, and there is only one answer in play. The cost is that the
-  // window is briefly its default size on the way up, which is what the Windows
-  // runner's own SW_MAXIMIZE-at-show does too.
+  // Maximise here, not before the view exists: asking for it during `activate`
+  // asked an unrealised window with no surface behind it, and on at least one
+  // compositor the renderer waited for a frame of another size and timed out.
   if (self->start_maximised) {
     gtk_window_maximize(GTK_WINDOW(window));
   }
@@ -1205,22 +1194,10 @@ static void my_application_activate(GApplication* application) {
                            "keys-changed", G_CALLBACK(layout_changed_cb), self);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
-  // Pin the renderer to Skia, as the Windows runner does with its typed
-  // `set_impeller_switch`.
-  //
-  // In plain terms: Flutter has two renderers, and the newer one — Impeller —
-  // is measurably slower for the way Lumit draws (docs/impl/ui-performance.md
-  // 2.4/4.1/7.2), and on Linux it never draws the Viewer's external texture at
-  // all (issue #104). This says so on the project, which is a property the
-  // embedder reads unconditionally.
-  //
-  // **Not the environment variables `flutter run` uses.** The earlier pin
-  // appended to FLUTTER_ENGINE_SWITCHES, which is how the tool does it — and
-  // the engine reads those only under `#ifndef FLUTTER_RELEASE`
-  // (shell/platform/common/engine_switches.cc). A release build ignores them
-  // entirely, so that pin held in `flutter run` and did nothing in the
-  // shipped Flatpak. Flip this to TRUE the day a Flutter upgrade's re-run of
-  // ui-performance 2.4's A/B shows Impeller clearing the mandate.
+  // Pin the renderer to Skia. Impeller is measurably slower for the way Lumit
+  // draws, and on Linux it never draws the Viewer's external texture at all
+  // (issue #104). Not through FLUTTER_ENGINE_SWITCHES, which a release build
+  // ignores.
   fl_dart_project_set_enable_impeller(project, FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
@@ -1254,14 +1231,8 @@ static void my_application_activate(GApplication* application) {
   gtk_drag_dest_set_target_list(GTK_WIDGET(view), drop_targets);
   gtk_target_list_unref(drop_targets);
 
-  // The zero-copy Viewer bridge: register the 'lumit/viewer_texture' channel
-  // on the main engine so Dart can hand it engine-drawn DMA-BUF frames to
-  // show as GL external textures — the Linux twin of the Windows runner's
-  // ViewerTextureBridge (flutter_window.cpp OnCreate). Every window's
-  // views draw from the one engine, so the bridge is registered here once,
-  // exactly as on Windows. A build of the engine `.so` without the
-  // `shared-texture-linux` feature simply never calls the channel (Dart keeps the
-  // read-back path), so this registration is inert then.
+  // Every window's views draw from the one engine, so the zero-copy Viewer
+  // bridge is registered here once.
   FlEngine* engine = fl_view_get_engine(view);
   viewer_texture_bridge_register(fl_engine_get_binary_messenger(engine),
                                  fl_engine_get_texture_registrar(engine));

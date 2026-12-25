@@ -6,18 +6,9 @@
 // they are exactly what redo would put back — and they only go when a fresh
 // edit clears the forward history, which is what redo has always done.
 //
-// **The engine names the rows and the engine does the walking.** A row's phrase
-// is `Op::name` on the far side, translated on arrival like every other engine
-// word (`engine_labels.dart`); a jump is `jump_history`, which presses
-// the ordinary undo or redo in a loop, so nothing here can reach a state the
-// keyboard could not. This file holds the list and nothing else — no idea of
-// what an op is, no arithmetic about what a jump would do.
-//
 // **The list is read when it opens and after each jump, never in a build.**
 // Rebuilds are hot (docs/13): the rows live in state and are refreshed
 // on purpose, so opening a menu over the window costs no bridge call.
-//
-// The frame is the dialog pattern's: title strip, body, footer.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -31,13 +22,9 @@ import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 import 'settings_account.dart' show askBefore;
 
-/// The window's width and the height of its list.
-///
-/// Wide enough for the longest phrase the engine sends ("Set footage colour
-/// space" at 11 sets to 176) with room for a translation to run half as long
-/// again, and tall enough for a dozen rows — which is more than a Ctrl-Z run
-/// anybody counts. The window is resizable from its corner and remembers where
-/// it was left, so a long session can make it as tall as the screen.
+/// The window's width and the height of its list. Wide enough for the longest
+/// phrase the engine sends ("Set footage colour space" at 11 sets to 176) with
+/// room for a translation to run half as long again.
 const double historyDialogWidth = 320;
 const double historyListHeight = 320;
 const double _rowExtent = 24;
@@ -73,8 +60,6 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   @override
   void initState() {
     super.initState();
-    // Straight into the fields rather than through `setState`: the first build
-    // has not happened yet, so there is nothing to schedule.
     _read();
     _scroll = ScrollController(
         initialScrollOffset: (_applied - 6).clamp(0, 1 << 20) * _rowExtent);

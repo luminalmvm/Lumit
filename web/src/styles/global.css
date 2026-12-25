@@ -1,10 +1,7 @@
 @import "tailwindcss";
 
-/* The site's tokens ARE the application's tokens (docs/15-DESIGN.md §2.1-§2.3, §3.1):
-   the same three greys, the same four text tiers, the same two hairlines, the same
-   spruce accent. Nothing here is a website-only colour. The wordmark carries its
-   own gradient inside its SVG - green too, now, rather than the cyan-to-pink it kept
-   before - and that is the only place a saturated hue appears at size. */
+/* The site's tokens ARE the application's tokens: the same greys, text tiers,
+   hairlines and spruce accent. */
 @theme {
   --color-ink:      #0b0c0e;  /* surface_0 - the page */
   --color-ink-2:    #131517;  /* surface_1 - cards, media wells */
@@ -86,22 +83,13 @@
 }
 
 @layer components {
-  /* 1200 of content inside a 1440 page - the drawing's own measure, which is
-     what makes the two-up 580 wide and the three-up 384 to the pixel. */
   .wrap {
     @apply mx-auto w-full max-w-[2400px] px-[var(--gutter)];
   }
-  /* A section's label: sentence case and muted, so the heading under it leads.
-     Every container label on the site is one of these. */
+  /* A section's label: sentence case and muted, so the heading under it leads. */
   .kicker {
     @apply flex items-center gap-2 text-[14px] leading-none text-fg-3;
   }
-  /* REMOVED THIS PART FOR NOW Prefer text just sitting by itself on the left
-  .kicker::before {
-    content: "";
-    @apply block h-2 w-3.5 shrink-0 rounded-ctl border border-current;
-  }
-  */
   /* One button shape: a resting outline. The download is the one filled
      button, so it is the first thing found on a page. */
   .btn {
@@ -510,11 +498,6 @@
   }
 }
 
-/* Nothing marked for reveal is drawn until a script releases it - the wordmark
-   coming home for the hero, scrolling into view for the rest. --i staggers the
-   pieces of one group against each other, 70ms apart, and --blur is softer on
-   the large pictures. Only a page that sets `anim` on <html> hides anything,
-   so without script the page is simply there. */
 /* The home page shows nothing until its film is ready to play, as if the browser
    had not drawn it yet. Then it comes up as one piece, and the page comes up
    as one piece. */
@@ -612,6 +595,9 @@ html.anim [data-rise].shown {
   }
 }
 
+/* --i staggers the pieces of one group against each other, 70ms apart. Only a
+   page that sets `anim` on <html> hides anything, so without script the page is
+   simply there. */
 html.anim [data-reveal] {
   /* Opacity and a lift, with no blur: a blur that is still being undone when
      the page is looked at leaves text soft, and in some browsers for a long time. */

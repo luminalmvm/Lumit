@@ -870,8 +870,6 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
 
   /// The toolbar's group and note buttons, shared so both canvases word them
   /// alike.
-  /// The toolbar's three group buttons, as items of the row that folds them
-  /// into the overflow mark when the panel is narrow.
   List<FoldItem> groupFoldItems(LumitTheme t) => [
         FoldItem(
           label: l10n.tipGraphGroup,

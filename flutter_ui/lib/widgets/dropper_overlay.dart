@@ -1,17 +1,6 @@
 // The dropper's magnifier: the viewfinder that follows the pointer over the
 // Viewer while a pick is armed.
 //
-// **In plain terms.** It is a little window showing the nine-by-nine block of
-// pixels under the pointer, each one blown up to a square you can actually aim
-// at, with dashed lines between them so you can tell one pixel from the next.
-// A solid border rings the pixels that will actually be taken — just the middle
-// one to start with, and Shift+scroll grows it to 3×3, 5×5, 7×7, 9×9 so a noisy
-// patch averages out instead of grabbing one grainy pixel. Under the grid sits
-// a strip saying what would be picked: the colour and its numbers for a colour
-// pick, or — when the dropper is being used to read something else, like a
-// depth-of-field focal point — the layer those numbers are coming from and the
-// value read off it.
-//
 // Every colour and corner here comes from the theme; the only colours not from
 // it are the sampled pixels themselves, which are the document's (docs/15 §11).
 
@@ -28,10 +17,8 @@ const double _pad = 6;
 const double _barHeight = 20;
 
 /// The corner of the outline round the region about to be averaged. Its own
-/// number rather than the control radius it used to borrow: under Round a
-/// control is a capsule, and this is a **mark** drawn over pixels, not a
-/// surface — a square region ringed at half its own width would be a circle.
-/// The value is the one Sharp always drew it at, so Sharp is untouched.
+/// number rather than the control radius: under Round a control is a capsule,
+/// and a square region ringed at half its own width would be a circle.
 const double _regionRadius = 4;
 
 /// The hairline round the whole viewfinder. Counted in the size below because
@@ -52,30 +39,12 @@ const Size dropperPartTagSize = Size(200, 30);
 
 const Offset dropperViewfinderOffset = Offset(18, 18);
 
-/// Where the viewfinder goes for a pointer at [cursor], within [bounds].
+/// Where the viewfinder goes for a pointer at [cursor], within [bounds], the
+/// window's content area. It is drawn in the application's overlay, so the
+/// panel's edges mean nothing to it.
 ///
-/// **The same offset wherever the pointer is on the picture.** It used to be
-/// pulled back to stay inside the *Viewer*, which meant that near the
-/// bottom-right corner — where a pick is as likely as anywhere else — it crept
-/// over the very pixels being aimed at and then stopped following the pointer
-/// at all. It is drawn in the application's overlay instead, so it can hang
-/// over whatever sits beside the Viewer and the panel's edges mean nothing
-/// to it.
-///
-/// **The one edge that does mean something is the window's**, and it is
-/// answered the way a tooltip answers it: rather than sliding, the viewfinder
-/// **flips to the other side of the pointer** on whichever axis would run off —
-/// above instead of below, left instead of right, each axis on its own. The
-/// distance from the pointer is the same either way, so it never creeps over
-/// the pixel being read. Only if flipping does not fit either (a window
-/// narrower than the viewfinder) is it finally clamped, because a magnifier
-/// half off screen is still better than none.
-///
-/// [bounds] is the window's content area, not the display's: an application
-/// cannot paint outside its own window, so a magnifier "off the screen edge"
-/// is one the window would have clipped anyway. Where the window sits on the
-/// display is not something Flutter tells us without a windowing plugin, and
-/// knowing it would not buy a pixel more room.
+/// It **flips to the other side of the pointer** on whichever axis would run
+/// off, so it never creeps over the pixel being read.
 Offset dropperViewfinderOrigin(Offset cursor, Rect bounds,
     {Size size = dropperViewfinderSize}) {
   double place(double at, double offset, double size, double low, double high) {
@@ -164,10 +133,7 @@ class DropperViewfinder extends StatelessWidget {
   }
 
   /// What is about to be picked, said in the terms of whatever armed the
-  /// dropper. A colour pick shows the colour and its numbers; a pick that is
-  /// reading something else names the layer it is reading and the value it
-  /// found there, because a swatch of the composite would be a colour nobody is
-  /// choosing (docs/07 §6.1).
+  /// dropper (docs/07 §6.1).
   Widget _infoBar(LumitTheme t) {
     final held = window;
     // Only read when the window actually holds every pixel the region needs.
@@ -221,13 +187,9 @@ class DropperViewfinder extends StatelessWidget {
     );
   }
 
-  /// The line a non-colour pick shows: where the number came from, and what it
-  /// is. Named rather than swatched, so "why is that grey?" never arises.
-  ///
-  /// The source is taken from the *patch* rather than from what was asked for:
-  /// the reply says whether it is of one layer alone or of the composite, and a
-  /// caption that named a layer the pixels did not come from would be worse
-  /// than no caption at all.
+  /// The line a non-colour pick shows. The source is taken from the *patch*
+  /// rather than from what was asked for: the reply says whether it is of one
+  /// layer alone or of the composite.
   String _readingLabel(DropperSample sample, BridgeSampledPixels window) {
     final from = window.layerAlone
         ? (arm.sampleLayerName ?? l10n.dropperThatLayer)

@@ -32,14 +32,9 @@ import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'stagger.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 
-/// The same on a **shut layer's** row: smaller than the keys you take hold
-/// of, because these are a summary of everything keyed inside the layer.
-///
-/// **8 point to point, measured off the drawing** (2026-08-24). The mockup's
-/// summary mark is a 4px square with a 1px border stood on its corner, which
-/// renders 8×8 — not the 5.7 the square's own side had been read as, and not
-/// the 5 the outline drew. Half of 8 is the number here. Twirl the layer open
-/// and each property draws its own at full size, where they can be dragged.
+/// The same on a **shut layer's** row: smaller than the keys you take hold of,
+/// because these are a summary of everything keyed inside the layer. 8 point to
+/// point, measured off the drawing, and half of 8 is the number here.
 const double _summaryKeyHalf = 4;
 
 const double _trimGrab = 8;
@@ -783,24 +778,17 @@ class _BarState extends State<Bar> {
           ]
         : const <(double, double)>[];
 
-    // **16 inside the row, whatever the row measures** (§12A.6's table): the
-    // bar is one of the few heights the table gives the same under both
-    // densities, so what changes with the setting is the lane ground above and
-    // below it — three pixels under Compact, three and a half under Regular.
-    // That ground is the point: a stack of bars reads as a stack rather than
-    // as one continuous slab, and the row seams the lane overlay draws fall on
-    // it instead of through a bar's edge. The bar used to fill the row's whole
-    // height.
+    // **16 inside the row, whatever the row measures** (§12A.6's table), so a
+    // stack of bars reads as a stack rather than as one continuous slab, and
+    // the row seams the lane overlay draws fall on the ground round it instead
+    // of through a bar's edge.
     return SizedBox(
       height: t.density.laneRow,
       // **Both children are keyed.** The ghost comes and goes as the bar is
-      // trimmed, and without keys the children were matched by position: the
-      // ghost appearing took the bar's slot, so the bar's element — and with it
-      // the gesture recogniser holding the drag — was rebuilt from scratch
-      // mid-gesture. The bar moved by the first update's frames and then went
-      // dead, which is what "dragging a footage edge only moves one frame"
-      // was. Keys keep each child matched to its own element however many
-      // there are.
+      // trimmed, and without keys the children are matched by position: the
+      // ghost appearing would take the bar's slot, and the bar's element — with
+      // the gesture recogniser holding the drag — would be rebuilt from scratch
+      // mid-gesture.
       child: Stack(
         children: [
           // Lantern's selected row: accent_soft behind the bar, rounded as
@@ -997,14 +985,11 @@ class _BarState extends State<Bar> {
                 onPointerDown: (event) {
                   if (event.buttons != kPrimaryButton) return;
                   // A plain press on a bar **already in the selection** leaves
-                  // the selection standing: the gesture may be a move
-                  // drag of the whole set, and collapsing on the way down
-                  // threw the set away before the drag could carry it. A
-                  // press that turns out to be only a click still collapses —
-                  // in `onTap` below, which a won drag never reaches — so a
-                  // click on a selected bar means what it always has. A
-                  // modified press keeps its old manners (Ctrl toggles on the
-                  // down), and so does the razor, whose click is a cut.
+                  // the selection standing: the gesture may be a move drag of
+                  // the whole set. Not a modified press (Ctrl toggles on the
+                  // down), nor the razor, whose click is a cut. A press that
+                  // turns out to be only a click still collapses — in `onTap`
+                  // below, which a won drag never reaches.
                   final keys = HardwareKeyboard.instance;
                   // The stagger keys keep it too: that press is the start of
                   // a stagger, not a toggle.
@@ -1049,12 +1034,10 @@ class _BarState extends State<Bar> {
                                 .round(),
                           )
                       : null,
-                  // Selection usually happened on the down; registering the tap
-                  // keeps the click out of any parent recogniser's hands either
-                  // way. When the down kept a multi-selection standing
-                  // and no drag claimed the gesture, the tap is the click it
-                  // turned out to be, and selects now — on the way up, exactly
-                  // what the down used to do.
+                  // Registering the tap keeps the click out of any parent
+                  // recogniser's hands. When the down kept a multi-selection
+                  // standing and no drag claimed the gesture, the tap is the
+                  // click it turned out to be, and selects now.
                   onTap: widget.razor && !held
                       ? null
                       : () {
@@ -1215,12 +1198,11 @@ class _BarState extends State<Bar> {
                               ),
                             ),
                           ),
-                        // A Sequence layer's bar stays a plain bar: the clips and
-                        // their edit points are the sequence view's to draw, and
-                        // split lines up here only said the same thing twice.
-                        // What the bar does show is where its clips are
-                        // *not* — the gaps, faint, the way a trimmed footage
-                        // layer shows the source it is not using.
+                        // A Sequence layer's bar stays a plain bar: the clips
+                        // and their edit points are the sequence view's to draw.
+                        // What the bar does show is where its clips are *not* —
+                        // the gaps, faint, the way a trimmed footage layer
+                        // shows the source it is not using.
                         if (info.kind == BridgeLayerKind.sequence)
                           Positioned.fill(
                             child: IgnorePointer(

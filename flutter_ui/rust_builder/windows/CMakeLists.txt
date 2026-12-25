@@ -4,22 +4,15 @@
 # customers of the plugin.
 cmake_minimum_required(VERSION 3.14)
 
-# Project-level configuration.
+# The name must be `lumit_bridge` — the plugin's pubspec name, which
+# `windows/flutter/generated_plugins.cmake` expects the `_bundled_libraries`
+# variable below to be prefixed with.
 #
-# The name must be `lumit_bridge` — the plugin's pubspec name, which is what
-# `windows/flutter/generated_plugins.cmake` iterates over and what it expects the
-# `_bundled_libraries` variable below to be prefixed with. The frb template ships
-# `rust_lib_lumit_flutter`, so the built `.dll` was never bundled into the app.
-#
-# The crate path needs care, and is *not* the same as the Linux sibling's.
-# cargokit builds it as `${CMAKE_CURRENT_SOURCE_DIR}/<path>`, and this file is
-# reached through the generated symlink
-# `windows/flutter/ephemeral/.plugin_symlinks/lumit_bridge` → `rust_builder`.
-# Win32 canonicalises `..` *lexically*, before the filesystem sees it, so `..`
-# walks back up that symlink path rather than out of `rust_builder` as it would
-# on Linux. Counting from the symlink: 6 levels reaches `flutter_ui` (which is
-# where the frb template's own `rust/` would sit) and 7 reaches the repository
-# root, where `crates/` is. Hence seven — verified, not guessed.
+# The crate path is *not* the same as the Linux sibling's. This file is reached
+# through the generated symlink
+# `windows/flutter/ephemeral/.plugin_symlinks/lumit_bridge`, and Win32
+# canonicalises `..` *lexically*, so `..` walks back up that symlink path: 7
+# levels reach the repository root, where `crates/` is.
 set(PROJECT_NAME "lumit_bridge")
 project(${PROJECT_NAME} LANGUAGES CXX)
 

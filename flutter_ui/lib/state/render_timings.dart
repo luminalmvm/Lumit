@@ -7,14 +7,8 @@
 // things they are about.
 //
 // **Measuring is on by default, and the switch is in the bottom strip.** It is
-// not free — the engine waits for the graphics card at every node, so a
-// millisecond means the work rather than the paperwork, and a measured frame is
-// composited rather than served from a cache — but numbers are what the column
-// is *for*, and the first arrangement (off by default, switched on by a glyph in
-// the column header) meant the honest answer to "why is my column empty" was
-// "you have to find the switch". So it starts on, the clock in the bottom strip
-// beside the cache meters turns it off for the session, and everything that
-// shows a number reads the same one set.
+// not free: the engine waits for the graphics card at every node, and a measured
+// frame is composited rather than served from a cache.
 
 import 'package:flutter/foundation.dart';
 
@@ -33,15 +27,12 @@ class RenderTimings extends ChangeNotifier {
   /// would stay empty until something else happened to want a render.
   final void Function()? _onMeasuringStarted;
 
-  /// Called when the engine refuses the switch. Nothing about a failed call
-  /// used to be visible: the flag went on, the interface lit its stopwatch, and
-  /// nothing was ever measured — a switch that looks on and does nothing is the
-  /// hardest kind of fault to report, so this says so out loud instead.
+  /// Called when the engine refuses the switch: a switch that looks on and does
+  /// nothing is the hardest kind of fault to report.
   final void Function(Object error)? _onEngineError;
 
-  /// [measuring] starts **on**, matching the engine's own default, so the
-  /// column fills by itself and no call is needed at startup to put the two
-  /// sides in step. The switch that turns it off lives in the bottom strip.
+  /// [measuring] starts **on**, matching the engine's own default, so no call is
+  /// needed at startup to put the two sides in step.
   RenderTimings({
     bool measuring = true,
     void Function(bool on)? askEngine,
@@ -151,10 +142,7 @@ class RenderStageMs {
   const RenderStageMs(this.kind, this.ms);
 }
 
-/// A measured cost as the indicators write it: milliseconds to one decimal
-/// place while that is readable, whole milliseconds once the number is large,
-/// and seconds past a thousand — so a column of them stays the same width and
-/// a slow layer is obvious without arithmetic.
+/// A measured cost as the indicators write it.
 String formatRenderMs(double ms) {
   if (!ms.isFinite || ms < 0) return '—';
   if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(2)} s';

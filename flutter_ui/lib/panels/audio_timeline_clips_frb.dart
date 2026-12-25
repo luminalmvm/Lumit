@@ -126,12 +126,9 @@ bool audioBelowTracks(List<AudioTrackRow> tracks, double y) =>
 /// pixels in, and the clip with the part of it the press has hold of out, or
 /// null on empty ground.
 ///
-/// **Every clip's edges are hit before any clip's body**
-/// (docs/impl/audio-timeline.md §5), which is what keeps the earlier clip's
-/// tail reachable under the later clip of a crossfade: each box carries its own
-/// pointer, and the topmost one was taking the whole press, so the join under it
-/// could not be moved at all. Both passes run from the top of the stack down,
-/// which is the order the boxes are drawn in.
+/// **Every clip's edges are hit before any clip's body**, which is what keeps
+/// the earlier clip's tail reachable under the later clip of a crossfade. Both
+/// passes run from the top of the stack down, the order the boxes are drawn in.
 ({BridgeClip clip, BarGrab grab})? audioClipGrabAt(
     List<BridgeClip> clips, TimelineAxis axis, double x) {
   (double, double) box(BridgeClip clip) =>
@@ -274,11 +271,8 @@ class AudioClipStrip extends StatefulWidget {
 
   final void Function(BridgeClip clip, double frame)? onPlantGain;
 
-  /// The header's three controls.
-  ///
-  /// Each is handed the **button's own** context, because the add-effect menu
-  /// drops from the control it was pressed on rather than from the corner of
-  /// the panel; the other two are given it too, so the three read alike.
+  /// The header's three controls. Each is handed the **button's own** context,
+  /// because the add-effect menu drops from the control it was pressed on.
   final void Function(BridgeClip clip, BuildContext at) onToggleFx;
   final void Function(BridgeClip clip, BuildContext at) onAddEffect;
   final void Function(BridgeClip clip, BuildContext at) onToggleOpen;
@@ -892,8 +886,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           // anywhere else on the clip is a drag or a click on the clip itself.
           Positioned.fill(
             child: MouseRegion(
-              // The razor's own blade is drawn over the lanes, and the innermost
-              // cursor is the one shown - so this stands down while it is armed.
               cursor: _cursor(),
               onEnter: (_) => _over.value = clip.id.toString(),
               onHover: (e) => _hoverAt(audioClipGrabAt(
@@ -1005,8 +997,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // The whole box: a name laid over the wave costs the wave nothing, and a
     // short track has none of its height to spare.
     final height = math.max(1.0, widget.height - 4);
-    // The box's own left, which the mark below is measured back from: it is a
-    // comp frame and this is drawn in the box's pixels.
     final boxLeft = _place(clip).$1;
     final (start, end) = _ownSpan(clip);
     final pieces = widget.fps <= 0

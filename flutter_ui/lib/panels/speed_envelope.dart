@@ -37,8 +37,6 @@ import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
-/// The speed envelope: every clip's map drawn as points and straight lines,
-/// against an axis that grows to hold whatever the curves reach.
 /// The speed line Copy speed took, in its clip's own time. For this run of
 /// the app only.
 List<BridgeKeyframe>? speedLineClipboard;
@@ -237,11 +235,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// A clip's envelope keys — the map it actually plays by, which the engine
   /// hands over whether or not the clip has one of its own.
   ///
-  /// Nothing is constructed here on purpose. This used to fabricate the flat
-  /// line for an un-retimed clip and started it at source **zero**, which is
-  /// true only of a clip nobody has cut: every clip after a cut begins part
-  /// way into its media, so ramping one sent it back to the top of the file
-  /// and it played the same frame or two throughout.
+  /// Nothing is constructed here on purpose: every clip after a cut begins part
+  /// way into its media, so a flat line from source **zero** is wrong for it.
   List<BridgeKeyframe> _keysOf(BridgeClip clip) => keysOf(clip.retime);
 
   /// The axis as it was when the drag began, held for the whole gesture.
@@ -301,12 +296,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         if (widget.onClip && height < 30) return const SizedBox.shrink();
         final dragged = _drag;
         final draggedKeys = dragged == null ? null : _shown(dragged.clip);
-        // **Every child keyed.** Flutter matches a Stack's children by
-        // position when they are not, so the readout appearing mid-drag took
-        // the slot before the gesture detector and rebuilt its element from
-        // scratch — taking with it the recogniser holding the drag, which
-        // ended the gesture the instant the readout showed up. The same trap
-        // that caught the trimmed-layer ghost.
+        // **Every child keyed.** Flutter matches a Stack's children by position
+        // when they are not, so the readout appearing mid-drag would take the
+        // slot before the gesture detector and rebuild its element from scratch
+        // — taking with it the recogniser holding the drag.
         return Stack(
           children: [
             Positioned.fill(

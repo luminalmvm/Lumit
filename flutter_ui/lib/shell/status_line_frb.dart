@@ -529,19 +529,12 @@ Widget _live(LumitTheme t, String name) => Row(
 /// **Why one bar each.** The three tiers hold different things and fill at
 /// different rates: the card's cache fills first and fastest, memory takes what
 /// the card evicts, and disk takes what memory does — so a merged number cannot
-/// answer "what is cached" for any of them, and does not try to. (Before the
-/// demotion ladder the RAM tier was only the Scopes' own, and a Viewer busily
-/// banking frames on the card reported "nothing held" here and looked broken.)
+/// answer "what is cached" for any of them, and does not try to.
 ///
 /// Lives on the top line rather than under the Timeline: it measures the
 /// whole store, not one comp's frames. Redrawn on its own half-second
 /// tick rather than per paint — the lock `cacheStats` takes is the one a
 /// render holds.
-///
-/// Named a *meter*, not a bar: the **cache bar** is the stripe under the time
-/// ruler showing which frames are held (`TimelineCacheBar`, and the glossary's
-/// own definition). This measures how full the store is, which is a different
-/// question.
 class CacheMeterFrb extends StatefulWidget {
   final bool number;
   const CacheMeterFrb({super.key, this.number = true});

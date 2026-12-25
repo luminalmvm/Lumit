@@ -26,10 +26,8 @@ Color scrollThumbColour(BuildContext context, LumitTheme t, double lit,
 /// The scrollbar a scrolling list wears: Flutter's own, in the theme's
 /// colours, with a thumb that answers the pointer.
 ///
-/// In plain terms: the thumb brightens when the pointer is on the bar and
-/// brightens again while it is dragged, at every animation level, because
-/// that is what says it can be grabbed. At Full it also grows a few pixels
-/// with a small spring.
+/// The thumb brightens at every animation level, because that is what says it
+/// can be grabbed.
 class HouseScrollbar extends RawScrollbar {
   const HouseScrollbar({
     super.key,
@@ -104,11 +102,6 @@ class _HouseScrollbarState extends RawScrollbarState<HouseScrollbar> {
 
 /// Lets a notch of the wheel carry a list to where it lands, where Flutter
 /// puts it there at once.
-///
-/// In plain terms: a mouse wheel moves a list a hundred pixels a notch, and
-/// drawn as a jump that loses the eye its place. This plays the same move as
-/// a short glide. A second notch while one is running adds to where it was
-/// heading, so a spun wheel lands where it always would have.
 ///
 /// **How, since a list takes the wheel itself.** The scroll view under
 /// [child] has already claimed the event by the time it reaches here, and

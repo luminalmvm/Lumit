@@ -952,7 +952,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             instances: _instancesWith(node, values), wiring: _wiringNow()));
   }
 
-
   String _fromKey(BridgeCompEdge e) => compNodeKey(e.from);
   String _toKey(BridgeCompEdge e) => compNodeKey(e.to);
 
@@ -1434,8 +1433,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
   }
 
-  /// Bypass, on the staged instance: one `setNodeGraph`, one undo step
-  /// however many boxes the press acts on.
   void _toggleBypass(String key, bool enabled) {
     if (_graph == null) return;
     final on = !enabled;
@@ -1844,8 +1841,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _reload();
   }
 
-  /// The search, its pick landing in front of the Output: on the wire into it
-  /// where there is one, wired straight in where there isn't.
   void _feedOutput(String key) {
     final box = _layout().byKey[key];
     final socket = box?.inputs.firstOrNull;
@@ -1857,8 +1852,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _openSearch(at, wire: into, insertOn: edge);
   }
 
-  /// Add node… after a box: on the wire leaving it, as the wire's Insert
-  /// node… does, or wired from its output when nothing leaves it.
   void _addAfter(String key) {
     final layout = _layout();
     final box = layout.byKey[key];
@@ -1970,7 +1963,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     );
   }
 
-  /// Fold or open every box, as one undo step.
   void _foldAll(bool collapsed) {
     try {
       widget.comp.setNodeGraphBoxCollapsed(
@@ -1982,7 +1974,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _reload();
   }
 
-  /// Every wire off the picked boxes, in one write.
   void _disconnectPicked() {
     final picked = _selection.keys.toSet();
     _commit(_wiringNow(edges: [
@@ -2041,8 +2032,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return true;
   }
 
-  /// Paste the copied boxes at the pointer, or beside where they were copied
-  /// from when the pointer is off this canvas. One op, and they become the pick.
   bool _pasteBoxes(LumitUiState ui) {
     final held = ui.clipboard.boxes;
     if (_graph == null || held == null) return false;

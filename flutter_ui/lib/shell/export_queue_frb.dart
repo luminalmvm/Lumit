@@ -6,27 +6,8 @@
 // when it was added (docs/06 §7.1), so a row goes on writing what you queued
 // however much the project changes afterwards.
 //
-// It is built to the shared dialog pattern like every other popup — the same
-// title strip, rows and footer — because the approved mockups draw the export
-// *dialog* and leave the queue to the pattern.
-//
-// **Nothing here decides anything.** The engine holds the queue and turns it
-// over; this window asks what is in it a few times a second and draws the
-// answer. The one bridge call in a rebuild path would be that ask, so it is not
-// in one: the timer reads, and `build` draws what was read.
-//
-// **A waiting row is dragged to move it.** The order of the queue is the order
-// the exports run in, and dragging the row is the gesture the rest of the
-// application already uses to reorder a list — layers in the Timeline, items
-// in the Project panel, effects in a stack. Only what is still waiting can be
-// picked up: the engine refuses a row that is running, has run, or has gone,
-// in its own words, and the refusal is nothing to draw because the next poll
-// shows the list unchanged.
-//
-// **Several comps at once.** *Add compositions…* opens on the comp in front,
-// and its + adds any other, each with its own preset, to queue together.
-// A waiting row's settings mark opens the export dialogue on that item, so
-// each one can have its own settings before it runs.
+// The one bridge call in a rebuild path would be asking for the queue, so it is
+// not in one: the timer reads, and `build` draws what was read.
 //
 // **A graphics template's rows fold.** The rows queued together from one
 // template share a group, and are drawn under one heading, shut until it is
@@ -91,9 +72,8 @@ class _Line {
   String get key => item != null ? 'item-${item!.id}' : 'run-$group';
 }
 
-/// How often the window asks the engine how the queue is getting on. The same
-/// cadence the export dialog used to poll at: fast enough to feel live, slow
-/// enough that asking is not itself work.
+/// How often the window asks the engine how the queue is getting on: fast
+/// enough to feel live, slow enough that asking is not itself work.
 const Duration _pollInterval = Duration(milliseconds: 250);
 
 Future<void> showExportQueueFrb({
@@ -484,12 +464,9 @@ class _ExportQueueState extends State<_ExportQueue> {
 
   /// One item's row, and — while it is waiting — the grip that moves it.
   ///
-  /// The lift is Flutter's own reorderable machinery rather than a bare
-  /// `Draggable`: a plain draggable inside a scrolling list loses the gesture
-  /// to the list itself, and this is the mechanism that both wins it and
-  /// scrolls the list when the row is carried past its edge. A row that is not
-  /// waiting has no listener at all, so it can be read and dropped past but
-  /// never picked up.
+  /// Not a bare `Draggable`: inside a scrolling list that loses the gesture to
+  /// the list itself, and this also scrolls the list when the row is carried
+  /// past its edge.
   Widget _row(LumitTheme t, _Line line, int index) {
     final row = _lineFace(t, line);
     return KeyedSubtree(

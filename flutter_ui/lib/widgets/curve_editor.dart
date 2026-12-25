@@ -1,22 +1,12 @@
 // The tone-curve editor (docs/08 §3.30) — the control a `Curve`
 // parameter asks for.
 //
-// **In plain terms.** A curve parameter is a handful of points in a square. The
-// bottom-left corner is black, the top-right is white; the line through the
-// points says what an input brightness comes out as. Dragging a point up in the
-// middle brightens the mid-tones, dragging it down darkens them, and the line
-// bends smoothly rather than kinking because the points are joined by a spline.
-//
 // **The spline drawn here is for display only, and that is deliberate.** The
 // engine fits the same clamped cubic once per resolve and bakes it into a
-// 257-entry table, and *that* table is the picture. Re-implementing the
-// fit in Dart is a divergence with its eyes open: what the user sees while
-// dragging is a drawing of the curve, never the thing that grades the frame, so
-// a last-bit disagreement between the two costs nothing and asking the engine
-// for a table per pointer move would cost a bridge call per frame. The maths
-// below is the same algorithm — end slopes clamped to the end secants, interior
-// slopes from the C² tridiagonal system, samples clamped into the square — so
-// the drawing and the grade agree to well within a pixel of the plot.
+// 257-entry table, and *that* table is the picture. Asking the engine for a
+// table per pointer move would cost a bridge call per frame. The maths below is
+// the same algorithm: end slopes clamped to the end secants, interior slopes
+// from the C² tridiagonal system, samples clamped into the square.
 //
 // Bridge-free on purpose: it takes and returns plain `[x, y]` lists, so the
 // panel row owns every crossing and this owns the gesture.
@@ -641,10 +631,8 @@ class _CurvePainter extends CustomPainter {
 }
 
 /// The three plot sides the graph-size control steps through, in logical
-/// pixels — After Effects' small, medium and large, which is the shape of the
-/// option people already know (item 6.32). A pixel height rather than an enum
-/// on the wire, so the preference file keeps a number and a fourth step can be
-/// added later without a migration.
+/// pixels. A pixel height rather than an enum on the wire, so a fourth step can
+/// be added later without a migration.
 const List<double> curvePlotSizes = [110, 150, 210];
 
 const double curvePlotSizeDefault = 150;
@@ -652,8 +640,7 @@ const double curvePlotSizeDefault = 150;
 const double _channelButton = 16;
 
 /// How wide the column gets when the labels are not single words and the
-/// button has to carry the phrase instead of an initial — Particulate's two
-/// over-life curves, which fold into this editor as well.
+/// button has to carry the phrase instead of an initial.
 const double _channelPhrase = 84;
 
 const double channelColumnGap = 4;
@@ -679,15 +666,9 @@ double channelColumnWidth(List<String> labels, [TextStyle? style]) {
 /// The column of channel buttons that sits against a graph's edge — Curves'
 /// five, and Levels' four.
 ///
-/// **The channels sit beside the graph, not above it** (item 6.32). A strip of
-/// tabs over the plot pushed the graph down the panel and read as five words
-/// competing with the effect's own rows; a column of one-letter kicker buttons
-/// against the plot's edge belongs to the graph it switches.
-///
-/// A channel named by one word is its initial on an icon square — R is red, and
-/// the word rides on the tooltip. Curve parameters that are not channels come
-/// through the same fold, though (Particulate's two over-life curves), and "S"
-/// for "Size over life" would be a riddle: those keep the phrase, on a wider
+/// A channel named by one word is its initial on an icon square. Curve
+/// parameters that are not channels come through the same fold, though
+/// (Particulate's two over-life curves), and those keep the phrase, on a wider
 /// column.
 class ChannelButtons extends StatelessWidget {
   final List<String> labels;
@@ -699,10 +680,9 @@ class ChannelButtons extends StatelessWidget {
   final String keyPrefix;
 
   /// What each channel draws in while it is the one showing, parallel to
-  /// [labels]. A null entry — or no list at all — leaves it on the theme's own
-  /// colour, which is what Master and Alpha want; Red, Green and Blue pass
-  /// theirs, because a channel graph that is not its own colour is a picture
-  /// you have to read the buttons to understand (owner, desk test).
+  /// [labels]. A null entry, or no list at all, leaves it on the theme's own
+  /// colour. Red, Green and Blue pass theirs, because a channel graph that is
+  /// not its own colour is a picture you have to read the buttons to understand.
   final List<Color?>? colours;
 
   const ChannelButtons({
@@ -714,10 +694,8 @@ class ChannelButtons extends StatelessWidget {
     this.colours,
   });
 
-  /// The letter on a button: the label's own initial, so a translated label is
-  /// still its own word's initial rather than an English one. The full label
-  /// rides on the tooltip, so the letter is never the only thing the user has
-  /// to go on.
+  /// The label's own initial, so a translated label is still its own word's
+  /// initial rather than an English one.
   static String _initial(String label) =>
       label.isEmpty ? '?' : label.characters.first.toUpperCase();
 
@@ -783,8 +761,7 @@ class CurveChannelEditor extends StatefulWidget {
 
   final String keyPrefix;
 
-  /// The plot's side in logical pixels — one of [curvePlotSizes], read back
-  /// from the workspace so the choice survives a restart.
+  /// The plot's side in logical pixels, one of [curvePlotSizes].
   final double plotSize;
 
   /// The user stepped the graph size: persist it. Null leaves the control
@@ -794,11 +771,7 @@ class CurveChannelEditor extends StatefulWidget {
 
   final String resetTip;
 
-  /// What each channel's curve draws in, parallel to [labels]. A null entry —
-  /// or no list at all — leaves that channel on the theme's own colour, which
-  /// is what Master and Alpha want; Red, Green and Blue pass theirs, because a
-  /// channel curve that is not its own colour is a graph you have to read the
-  /// tab strip to understand (owner, desk test).
+  /// What each channel's curve draws in, as [ChannelButtons.colours] has it.
   final List<Color?>? channelColours;
 
   /// Where Reset takes each channel back to, parallel to [labels]. Null is
@@ -853,8 +826,7 @@ class _CurveChannelEditorState extends State<CurveChannelEditor> {
     }
   }
 
-  /// The three sizes, for the plot's right-click menu. Ticked rows rather than
-  /// a button that cycles, whose word sat over every plot.
+  /// The three sizes, for the plot's right-click menu.
   List<Widget> _sizeRows(VoidCallback close) => [
         for (final (i, word) in [
           l10n.curveGraphSizeSmall,

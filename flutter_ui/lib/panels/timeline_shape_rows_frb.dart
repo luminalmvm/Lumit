@@ -78,14 +78,10 @@ class ShapeItemRow extends StatelessWidget {
     writeShapeEntries(layer, onChanged, change);
   }
 
-  /// The menu's Add and Remove, each a list of what it can act on and left
-  /// off where that list is empty, then the moves. A taper narrows an
-  /// outline, so an item with none is not offered one, and an item combined
-  /// into the one above lends its path and nothing else, so it is not either.
-  /// A fill or an outline is offered where the item has none, and taken away
-  /// where it has one.
-  /// What can be added to this item: everything but a fill, outline or taper
-  /// it already has, or one it is not offered.
+  /// What can be added to this item: everything but a fill, outline or taper it
+  /// already has, or one it is not offered. A taper narrows an outline, so an
+  /// item with none is not offered one, and an item combined into the one above
+  /// lends its path and nothing else, so it is not either.
   List<ShapeAdd> get _adds {
     final paints = item.combine == 0;
     final tapers = item.stroke != null && paints;
@@ -735,11 +731,6 @@ class _StrokeBlendPicker extends StatelessWidget {
 }
 
 /// A stroke's Start or End — the pair that draws a stroke on.
-///
-/// The same shape as [MaskValueRow], and for the same reasons: the value is
-/// staged and previewed through the paint preview while it is dragged, the
-/// release commits one op, and an edit on an animated one lands on the key
-/// under the playhead rather than flattening the curve.
 class StrokeValueRow extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
@@ -1187,10 +1178,10 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     );
   }
 
-  /// The trim's two ends are a per cent of the path's own length; its offset is
-  /// degrees, because degrees go round; the dashes are lengths in layer pixels.
   bool get _isPath => widget.value == ShapeValue.path;
 
+  /// The trim's two ends are a per cent of the path's own length; its offset is
+  /// degrees, because degrees go round; the dashes are lengths in layer pixels.
   (double, double, String) get _units => switch (widget.value) {
         ShapeValue.path ||
         ShapeValue.fillColour ||

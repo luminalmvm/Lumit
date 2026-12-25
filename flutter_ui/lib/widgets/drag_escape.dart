@@ -1,19 +1,9 @@
 // Escape abandons the drag in flight (docs/impl/timeline-interaction.md P3).
 //
-// In plain terms: every drag in this application stages its work in Dart and
-// writes it once, when the button comes up — which is what makes a drag one
-// undo step. That same arrangement gives the drag a way out: if nothing has
-// been written yet, pressing `Escape` half way through can put everything back
-// and write nothing at all, and the release that follows has nothing left to
-// do. This little object is that way out, kept in one place so a drag gains it
-// by holding one field rather than by copying a key handler.
-//
-// Used from a `State`: [begin] when the gesture starts, handing it the code
-// that puts things back; [running] guards the update handler, because the
-// pointer carries on moving after `Escape` and an abandoned drag must not
-// follow it; [end] on release, which says whether there is anything to commit.
-// [dispose] in the state's own `dispose`, so a widget torn down mid-drag does
-// not leave a key handler behind.
+// Every drag stages its work in Dart and writes it once, when the button comes
+// up, so a drag abandoned half way writes nothing. Call [dispose] in the state's
+// own `dispose`, so a widget torn down mid-drag does not leave a key handler
+// behind.
 
 import 'package:flutter/foundation.dart';
 

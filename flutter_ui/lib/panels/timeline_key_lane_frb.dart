@@ -137,12 +137,9 @@ class KeyLane extends StatefulWidget {
 }
 
 /// Past this many keys a lane stops building a widget per key and takes the
-/// hit-strip below instead. An imported After Effects camera arrives with a
-/// baked key per frame — thousands per property — and a `Positioned` +
-/// `MouseRegion` + `GestureDetector` per key made every rebuild, layout and
-/// hit-test of the panel pay for all of them (the ~10 fps "camera twirled
-/// open" report). Hand-keyed lanes stay under this and keep the per-key
-/// widgets, whose keys the tests drive by name.
+/// hit-strip below instead: an imported After Effects camera arrives with a
+/// baked key per frame — thousands per property. Hand-keyed lanes stay under
+/// this and keep the per-key widgets, whose keys the tests drive by name.
 const int keyLaneSlotBudget = 64;
 
 class _KeyLaneState extends State<KeyLane> {
@@ -520,16 +517,10 @@ class _KeyLaneState extends State<KeyLane> {
     // **Every child of this Stack carries a key**, and the keys stay the same
     // whether or not a snap has been caught.
     //
-    // Without them the drag died the moment a snap first took it, which read as
-    // "a lane key can only be dragged one frame, and dragging again puts it
-    // back". A child appearing part-way down an unkeyed list makes Flutter pair
-    // each new child with the *old* child in that slot — the indicator was
-    // matched to the first diamond, the first diamond to the second, and so on —
-    // so the diamonds' gesture detectors were torn down and rebuilt mid-gesture.
-    // A recogniser destroyed while it holds a pointer ends its drag, which
-    // committed the two or three pixels travelled so far and left the rest of
-    // the gesture doing nothing. Keyed, each child is matched to itself, the
-    // detector holding the pointer lives, and the drag runs to the release.
+    // A child appearing part-way down an unkeyed list makes Flutter pair each
+    // new child with the *old* child in that slot, so the diamonds' gesture
+    // detectors would be torn down and rebuilt mid-gesture, and a recogniser
+    // destroyed while it holds a pointer ends its drag.
     return Stack(
       children: [
         Positioned.fill(
@@ -582,11 +573,8 @@ class _KeyLaneState extends State<KeyLane> {
         if (dense)
           // One widget for the whole lane past the slot budget: the strip's
           // render object claims only the pixels a per-key slot would have
-          // (twelve around each mark, so the marquee keeps the ground), and
-          // the handlers resolve which key from the pointer instead of from a
-          // widget per key. Same grabs, same menu, same drag — minus the
-          // thousands of widgets an imported camera lane was paying to hold
-          // them.
+          // (twelve around each mark, so the marquee keeps the ground), and the
+          // handlers resolve which key from the pointer.
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
             child: MouseRegion(
@@ -647,10 +635,7 @@ class _KeyLaneState extends State<KeyLane> {
                   // it wins on release even when the pointer never moved: one
                   // callback covers the click and the drag, and no second
                   // recognizer competes for the sub-pixel-per-frame movements a
-                  // lane drag is made of. Without a per-key selection only the
-                  // marquee could fill the lane catch, so easing one key from
-                  // the lanes (F9, the bottom bar's buttons) had nothing to act
-                  // on and looked like it did nothing.
+                  // lane drag is made of.
                   supportedDevices: dragDevices,
                   onSecondaryTapUp: (d) =>
                       widget.onKeyMenu(p.index, d.globalPosition),
@@ -769,11 +754,8 @@ class _RenderKeyStripHit extends RenderBox {
 /// scrolled content (so its seams land on multiples of the row height, whole
 /// numbers) while the outline side draws on an overlay pinned to the panel and
 /// carries the scroll in [phase] instead. A scroll offset is very rarely a
-/// whole number — a wheel flings through physics that lands wherever it lands
-/// — so the outline's seams were coming out at fractions of a pixel, and a
-/// 1px line drawn at, say, y = 21.8 is painted as two neighbouring rows of
-/// grey rather than one row of hairline. That is what "the outline's dividers
-/// look 2px and faint where the lanes' look crisp" was, reported from desktop.
+/// whole number, and a 1px line drawn at, say, y = 21.8 is painted as two
+/// neighbouring rows of grey rather than one row of hairline.
 ///
 /// Rounding each seam to the nearest whole pixel first, and *then* offsetting
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
@@ -824,15 +806,11 @@ List<double> rowSeamOffsets({
     if (y == base && (base < first - 0.5 || base > height)) continue;
     if (y < 0 || y > height) continue;
     if (lifted != null && y > lifted.$1 + 0.5 && y < lifted.$2 - 0.5) continue;
-    // Rounded **where the seam will be seen**, not where it is drawn.
-    // [origin] is the painter's own top edge in the panel's pixels — the
-    // negated scroll offset for a painter riding the scrolled content, zero
-    // for one pinned to the panel. Both halves of the Timeline then put a
-    // seam on the same physical pixel for any offset: the lane side used to
-    // round in content space, so a fractional scroll offset — which is what
-    // clamping to a fractional maxScrollExtent after a panel-height drag
-    // leaves behind — slid its lines up to half a pixel off the outline's
-    // (owner, 2026-08-31: "the divider lines ... not match up").
+    // Rounded **where the seam will be seen**, not where it is drawn. [origin]
+    // is the painter's own top edge in the panel's pixels — the negated scroll
+    // offset for a painter riding the scrolled content, zero for one pinned to
+    // the panel. Both halves of the Timeline then put a seam on the same
+    // physical pixel for any offset.
     ys.add((y + origin).roundToDouble() - origin - 0.5);
   }
   return ys;
@@ -850,10 +828,6 @@ class RowDividerPainter extends CustomPainter {
   final Color colour;
 
   /// Vertical stretches to leave alone, as (top, bottom) pairs.
-  ///
-  /// An open sequence view is one table cell, not six rows of one — ruling it
-  /// into rows drew lines through the clips and straight across the middle of
-  /// the speed envelope, which read as the graph having been chopped up.
   final List<(double, double)> blanks;
 
   /// How far the first seam sits above the top edge — the outline's overlay
@@ -900,9 +874,7 @@ class RowDividerPainter extends CustomPainter {
   }
 
   /// The blanks are compared **by value**, not by identity: they are rebuilt
-  /// fresh on every build, so an identity test said "changed" every time and
-  /// both overlays repainted whatever had actually moved. The list is
-  /// two entries a row at most, so comparing it is nothing.
+  /// fresh on every build.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
       old.step != step ||

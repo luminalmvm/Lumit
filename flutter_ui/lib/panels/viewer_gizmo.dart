@@ -2,28 +2,12 @@
 // rotate, the click that selects, the drag that moves, and the marquee that
 // selects several at once (docs/07 §2.3).
 //
-// **In plain terms.** Everything you can do to a layer with the mouse *on the
-// picture* is here. A box is drawn round each selected layer, turned the way
-// the layer is turned; eight small squares on its edges resize it; a short bar
-// standing off its top rotates it; dragging inside it moves it; dragging from
-// empty space rubber-bands a rectangle and takes everything wholly inside it.
-// Hovering an unselected layer shows its box faintly, so a click never selects
-// something you could not see coming.
-//
-// **What is geometry and what is a widget.** The arithmetic — where a handle
-// sits, which layer a point is inside, whether a box is wholly within a
-// rectangle, what scale a dragged handle implies — is plain functions at the
-// top of this file, tested without a widget tree. [ViewerGizmoLayer] below is
-// the part that listens to a pointer and commits ops; it holds no maths of its
-// own beyond routing a gesture to one of those functions.
-//
 // **Whose transform is whose.** Every box is built from the comp read model,
 // so drawing costs no bridge calls. Edits go through the layer's own
-// reference handle, as everywhere else. A layer whose position is animated has
-// no single point to drag, so its body does not drag; instead its **motion
-// path** is drawn over the picture (docs/07 §2.4) — the line the engine
-// sampled, a dot per frame, a box per key — and dragging a key's box moves
-// that key.
+// reference handle, as everywhere else. A layer whose position is animated also
+// has its **motion path** drawn over the picture (docs/07 §2.4) — the line the
+// engine sampled, a dot per frame, a box per key — and dragging a key's box
+// moves that key.
 
 import '../state/os_keys.dart';
 import 'dart:async';
@@ -165,8 +149,6 @@ enum GizmoHandle {
 
 /// One layer as the Viewer sees it: its transform, how big its content is, and
 /// everything that follows from those two.
-///
-/// Built per paint from the read model, so it is cheap and always current.
 class LayerBox {
   final LayerReference layer;
   final UuidValue id;
@@ -175,13 +157,11 @@ class LayerBox {
   /// The content's size in layer pixels (see state/layer_bounds.dart).
   final Size bounds;
 
-  /// Whether the layer's position is a single point rather than a curve. False
-  /// means the box is drawn and nothing on it can be dragged: a keyframed
-  /// position has no one value for a drag to add to.
+  /// Whether the layer can be dragged. False where an expression drives the
+  /// position, which leaves it no value for a drag to set.
   final bool draggable;
 
-  /// The same for scale and rotation, which is what the handles write. A layer
-  /// with a keyframed scale still moves; it just grows no handles.
+  /// The same for scale and rotation, which is what the handles write.
   final bool scalable;
 
   /// The layer's masks, so the Viewer can outline them. Read from the
@@ -301,9 +281,7 @@ class LayerBox {
 
   /// The same box with some of its view-state replaced — what the in-flight
   /// gestures below are built from. Everything not named is carried, so a copy
-  /// can never silently drop a field the way the hand-rolled rebuilds did: a
-  /// shape layer's art vanished from the overlay during every scale, turn and
-  /// pivot, because [shapeContents] and [artOrigin] were never copied.
+  /// can never silently drop a field.
   LayerBox copyWith(
           {ViewerLayerMap? map,
           double? rotationDegrees,
@@ -672,9 +650,6 @@ typedef PathPoint = ({
 
 /// Every vertex of [box] that can be aimed at — its masks' and, for a shape
 /// layer, its own art's.
-///
-/// Masks and shape items hold the same path type, so this is one walk over two
-/// lists rather than two kinds of point.
 ///
 /// With [only], the layer and path whose Path row is picked, that layer offers
 /// that path's points alone, so a layer of many paths shows just the one being
@@ -2675,7 +2650,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// The arrow keys nudge the selected layers by one composition pixel, ten
   /// with Shift, one undo step a press. Only with the Selection tool in hand
   /// and the Viewer the active panel, and never while something is being typed.
-  /// A layer with a keyed position stays put, as it does under a drag.
   bool _onKey(KeyEvent event) {
     if (!mounted) return false;
     if (event is! KeyUpEvent &&
@@ -2744,15 +2718,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// property row belongs to.
   ///
   /// Picking a property is saying which layer is being worked on, so the
-  /// picture should say so too — before this, keying a mask's opacity left the
-  /// Viewer showing nothing at all, and there was no way to see which layer
-  /// the curve on screen belonged to. Drawing only: what can be *dragged*
-  /// stays the layer selection proper, so an outline never turns into a handle
-  /// nobody asked for.
-  /// The set itself lives on [LumitUiState.outlinedLayerIds], because the
-  /// stage now decides from the same set whether to ask the engine where these
-  /// layers' animated masks are — two readers of one rule rather than
-  /// two copies of it.
+  /// picture should say so too. Drawing only: what can be *dragged* stays the
+  /// layer selection proper, so an outline never turns into a handle nobody
+  /// asked for.
   List<LayerBox> get _outlined {
     final ids = widget.uiState.outlinedLayerIds;
     if (ids.isEmpty) return const [];
@@ -2925,10 +2893,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   ///
   /// The picture underneath is previewed at the value being dragged towards
   /// while the document still holds the old one, so a box built from the
-  /// document lags the picture and only catches up on release. Three gestures
-  /// can be in flight, never at once: this gizmo's own rotation knob and its
-  /// scale handles, both local, and the Rotation tool's turn, which arrives on
-  /// [LumitUiState.liveRotations] from another layer of the Viewer's stack.
+  /// document lags the picture and only catches up on release. The Rotation
+  /// tool's turn arrives on [LumitUiState.liveRotations] from another layer of
+  /// the Viewer's stack.
   LayerBox _live(LayerBox box) {
     // A move seen through a camera is drawn where it puts the layer, not slid
     // across the screen with the pointer.
@@ -4426,8 +4393,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!widget.uiState.selectedLayerIds.contains(hit.id)) {
       widget.uiState.setSelection([hit.layer]);
     }
-    // A keyed position has no one value for the drag to add to: the press
-    // has picked the layer, and its keys are dragged on the path instead.
+    // An expression leaves the position no value for the drag to set: the press
+    // has picked the layer.
     if (!hit.draggable) {
       _setHover(null);
       return;
@@ -4924,8 +4891,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   ///
   /// The drag is a screen delta; each point is moved in its **own layer's**
   /// space, so a selection spanning two layers with different transforms still
-  /// moves together on screen. One `set_mask` per mask, which is one undo step
-  /// per mask — the same rule the razor follows for a multi-layer cut.
+  /// moves together on screen.
   void _commitPoints() {
     if (_delta == Offset.zero || _points.isEmpty) return;
     final d = _move.delta;
@@ -4978,18 +4944,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // The mask went away mid-drag; the rest still move.
         }
       }
-      // A shape layer's own art moves the same way, and by the same maths — the
-      // one difference is where it is written back. Masks are set one at a time
-      // by id; shape contents are a whole list (`SetShapeContents`), so a
-      // layer's items are rebuilt together and committed once. That is still
-      // one undo step per layer. The engine moves the layer with the art's box
-      // in that same op, so the points nobody dragged stay where they are.
+      // Shape contents are a whole list (`SetShapeContents`), so a layer's
+      // items are rebuilt together and committed once. The engine moves the
+      // layer with the art's box in that same op, so the points nobody dragged
+      // stay where they are.
       final contents = shapeContentsEdited(box, edit);
       if (contents != null) {
         try {
-          // The playhead goes with it, for the mask's reason above: on an item
-          // whose shape is keyed, the drag belongs to the key sitting there
-          // rather than to the still path.
           box.layer.setShapeContents(
             contents: contents,
             at: _keyTime(box),
@@ -5804,10 +5765,6 @@ class _GizmoPainter extends CustomPainter {
   /// One path over the picture, in the layer's own space put through its
   /// transform — so the outline sits on the pixels it belongs to however the
   /// layer is moved or turned.
-  ///
-  /// Serves a mask and a shape layer's own art alike: the two
-  /// hold the same path type, and only the key that names a vertex — and so
-  /// where an edit is written back — differs.
   void _pathOutline(
     Canvas canvas,
     LayerBox box,

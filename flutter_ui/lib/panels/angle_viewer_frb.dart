@@ -11,11 +11,6 @@
 // program's. Off a multicam clip it stands on its own frame, with the strip,
 // the marks and Insert and Overwrite as the footage view has them, and a
 // click picks the angle to place.
-//
-// **What a frame costs.** While playing, the clip under the playhead is read
-// again every frame, so the marks move every frame. Only the overlay painter
-// and the two small layers over it listen for that; the stage itself is
-// rebuilt when what it is made of changes, which is rarely.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -557,7 +552,6 @@ class _AngleStageFrbState extends State<AngleStageFrb>
               ),
               // The pointer: where it is, which cell it is on, and the blade
               // where a click would cut, as the Cut timeline draws its razor.
-              // Its own layer, rebuilt as the pointer moves and nothing else.
               Positioned.fill(
                 child: ListenableBuilder(
                   listenable: Listenable.merge(
@@ -743,9 +737,6 @@ Rect _letterbox(Rect cell, int width, int height) {
 /// under its picture, its timecode when asked, the outline on the picture
 /// angle, the mark on the sound angle, the wash under the pointer and the
 /// flash of a cut.
-///
-/// Repaints on its own when the clip under the playhead, the pointer or the
-/// flash moves: the stage above is not rebuilt for any of them.
 class _AngleGridPainter extends CustomPainter {
   final List<Rect> cells;
   final List<Rect> pictures;

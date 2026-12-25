@@ -3,10 +3,8 @@
 // **In plain terms.** One box, three bands, top to bottom: a search row (the
 // magnifier, the query, and a kicker naming the key that opened it), a strip
 // of category kickers to browse by, and the matching rows, grouped under small
-// inline kicker headings, the Settings-nav grammar. The radial ring the
-// console used to raise, and the hush it drew over the work, are gone by the
-// owner's ruling: the list is the offer, open from the first frame, and typing
-// narrows it.
+// inline kicker headings, the Settings-nav grammar. The list is open from the
+// first frame, and typing narrows it.
 //
 // The console opens **where the mouse is**, so the eye never travels: type
 // "gau", press Enter, and Gaussian blur is on every selected layer. The search
@@ -338,9 +336,6 @@ class _FxConsoleState extends State<_FxConsole> {
     return [for (final bucket in buckets.values) ...bucket];
   }
 
-  /// Every group the entries carry, in first-appearance order — the browse
-  /// groupings the strip offers after All (the drivers are filed under
-  /// Controls before they ever get here).
   List<String> get _groups {
     final seen = <String>[];
     for (final entry in widget.model.entries) {
@@ -474,9 +469,7 @@ class _FxConsoleState extends State<_FxConsole> {
               _stripHeight;
           return Stack(
             children: [
-              // Invisible, not a scrim (owner's ruling: the hush went with the
-              // ring): the work stays untouched underneath, and this only
-              // catches the click that means "never mind".
+              // Invisible: this only catches the click that means "never mind".
               Positioned.fill(
                 key: const ValueKey('fx-console-away'),
                 child: GestureDetector(
@@ -557,10 +550,6 @@ class _FxConsoleState extends State<_FxConsole> {
                   key: const ValueKey('fx-console-key'),
                   style: t.kicker.copyWith(letterSpacing: 0.54)),
             ],
-            // The snapshot button, folded in from the old bar: one press
-            // writes the frame on screen to a PNG, so two versions of a look
-            // can be compared without setting an export up. The board draws no
-            // home for it; the row's end is where FX Console keeps its own.
             const SizedBox(width: 8),
             LumitTooltip(
               message: l10n.fxConsoleSnapshotTip,
@@ -583,11 +572,6 @@ class _FxConsoleState extends State<_FxConsole> {
         ),
       );
 
-  /// The strip of category kickers: All, then every group the entries carry.
-  /// The chosen one reads at full strength; choosing narrows the list to that
-  /// group, and All lets everything back in. The popover is sized so the whole
-  /// strip fits ([_width]); the scroll view is the ceiling for a plugin
-  /// catalogue past the cap, never a truncation.
   Widget _categoryStrip(LumitTheme t) => Container(
         height: _stripHeight,
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -659,12 +643,8 @@ class _FxConsoleState extends State<_FxConsole> {
             style: t.small.copyWith(color: t.textMuted)),
       );
     }
-    // The rows under their inline headings (the Settings-nav grammar): a
-    // heading wherever the group changes — [_matches] has already gathered
-    // each group's rows together — and none at all for a headingless caller.
     // Only entry rows are keyboard-reachable: [_highlighted] indexes
-    // [matches], which the headings are not in, so the arrows skip them by
-    // construction.
+    // [matches], which the headings are not in.
     final rows = <Widget>[];
     String? last;
     for (var i = 0; i < matches.length; i++) {

@@ -44,13 +44,6 @@ import 'layer_link.dart';
 import 'timeline_snap.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 
-/// The Timeline's **panel header strip** (§12A.1, §12A.6: 22 tall): the panel's
-/// own kicker, then the open compositions as tabs running the full width, then
-/// the single filled Export action at the far right.
-///
-/// Clicking a tab fronts it; its × closes the tab (docs/07 §4: one tab per
-/// *open* comp — the comp itself stays in the project, and fronting it from the
-/// Project panel opens it again).
 /// A composition tab under Studio: the height of a project row,
 /// centred in the strip, so the tab is a chip and not the strip itself.
 const double compTabHeight = 18;
@@ -590,13 +583,6 @@ Future<T?> showMenuAt<T>({
       },
     );
 
-/// The eight-colour **label picker** at [position], resolving to the colour
-/// picked or null when it is dismissed.
-///
-/// One row of chips, in the theme's own label palette — so no colour literal
-/// lives at either call site. Opened by a layer's label dot and by a group's
-/// colour tick, which drew the same popup twice; [keyPrefix] keeps each
-/// surface's long-standing chip keys.
 /// The ring a colour chip wears under the pointer, [lit] of the way there. A
 /// chip cannot brighten, being a colour somebody chose, so it is outlined
 /// instead. Painted over the chip, so it insets nothing.
@@ -681,9 +667,8 @@ Widget clipColourMenu(
       ),
     );
 
-/// The right-click menu on a marker flag: edit what it says, take it away, or
-/// — for a layer's own markers — clear the lot. Shared by the ruler's comp
-/// markers and the bars' layer markers, which had grown one copy each.
+/// The right-click menu on a marker flag: edit what it says, take it away, or —
+/// for a layer's own markers — clear the lot.
 ///
 /// [markers] is read when a command is picked, not when the menu opens, so an
 /// edit made while the label dialog was up is not silently overwritten.
@@ -863,9 +848,6 @@ class MarkerColourChips extends StatelessWidget {
   }
 }
 
-/// A comp tab's context menu. Only one entry so far — the same Composition
-/// settings dialog the Project panel's menu opens, reached from the comp the
-/// user is actually working in rather than by hunting for its project row.
 Future<void> showCompTabMenuFrb({
   required BuildContext context,
   required CompositionReference comp,
@@ -1087,12 +1069,6 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // **16, the mockup's own well** (measured against the drawing, 2026-08-24
-    // — the artboard renders this field 16 tall inside its 19px row). It had
-    // been left to size itself to the 16px search glyph plus its hairline,
-    // which came out at 18 and filled the row edge to edge; the drawing keeps
-    // ground above and below, which is what makes the field read as a well
-    // sitting in a row rather than as the row itself.
     return SizedBox(
       height: layerSearchWellHeight,
       child: HouseTextField(
@@ -1126,9 +1102,8 @@ Widget _linked(double width, Widget mark, Widget picker) => SizedBox(
 /// refuses it anyway, but offering a choice that always fails is a worse way to
 /// say so than not offering it.
 ///
-/// Costs no bridge calls at all: the current parent's name and every
-/// other layer's name come from the read model. This used to be one name call
-/// per other layer per row per rebuild — O(layers²) across the outline.
+/// Costs no bridge calls at all: the current parent's name and every other
+/// layer's name come from the read model.
 class ParentPickerFrb extends StatelessWidget {
   final LayerReference layer;
   final BridgeLayerInfo info;
@@ -1504,17 +1479,13 @@ class _MarkerEditorState extends State<_MarkerEditor> {
 
 /// The work area as the Timeline draws it, in frames.
 ///
-/// The engine stores "no work area" as null, which is right — it means the
-/// comp has not been narrowed. The *interface* has no such state: a comp that
-/// has not been narrowed is one whose work area is the whole thing, which is
-/// what every editor shows and what makes the ends grabbable from the first
-/// frame. Without this the handles had nothing to hang on and B and N had
-/// nothing to move, so the work area read as unimplemented.
+/// The engine stores "no work area" as null, which is right — it means the comp
+/// has not been narrowed. The *interface* has no such state: a comp that has
+/// not been narrowed is one whose work area is the whole thing, which is what
+/// makes the ends grabbable from the first frame.
 ///
 /// Frames, not a [BridgeSpan], because frames are what everything drawing it
-/// actually wants — an x on the axis. Handing back a span meant every caller
-/// converted it straight back, four bridge calls at a time, on a widget that
-/// rebuilds with the panel (docs/13). `whole` says the span covers the comp,
+/// actually wants — an x on the axis. `whole` says the span covers the comp,
 /// which is when there is no out-of-range ground to wash.
 ///
 /// Two bridge calls when nothing is set, four when it is. Work it out once per
@@ -1589,10 +1560,6 @@ LumitIcon iconForKind(BridgeLayerKind kind) => switch (kind) {
       // node.
       BridgeLayerKind.bus => LumitIcon.nodes,
       BridgeLayerKind.solid => LumitIcon.solid,
-      // An adjustment layer is a comp-sized effect container, and the set has
-      // its own mark for one — a half-filled circle. It used to borrow the
-      // solid's fill-colour glyph, which said "one flat colour" over a layer
-      // that has no colour of its own at all.
       BridgeLayerKind.adjustment => LumitIcon.adjustment,
       BridgeLayerKind.nullLayer => LumitIcon.nullLayer,
       BridgeLayerKind.particles => LumitIcon.particles,
@@ -2124,11 +2091,8 @@ class TimelineRuler extends StatefulWidget {
 class _TimelineRulerState extends State<TimelineRuler> {
   /// The frame a work-area edge has been dragged to, and which edge it is.
   ///
-  /// Held here so the handle follows the pointer at once: committing a drag
-  /// goes through the engine and comes back out as a fresh `work`, and drawing
-  /// the edge from *that* left it visibly trailing the mouse. The commit still
-  /// happens on every frame the drag crosses — this only decides where the
-  /// edge is drawn while the button is down.
+  /// Held here so the handle follows the pointer at once: this decides where
+  /// the edge is drawn while the button is down.
   int? _dragFrame;
   bool _dragIsStart = false;
 
@@ -2384,11 +2348,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
 
   /// Follow the pointer. **Nothing is written while the button is down**: the
   /// flag draws from [_dragMarkerFrame] and the document hears about the move
-  /// once, on release. Committing per frame crossed — the way the work-area
-  /// edges do — cost a document write, a cache flush and a panel rebuild for
-  /// every frame of travel, which is what made the drag feel heavy. A
-  /// work-area edge can afford it because the Viewer preview range changes as
-  /// it moves; a marker has nothing to show until it lands.
+  /// once, on release. Committing per frame crossed would cost a document
+  /// write, a cache flush and a panel rebuild for every frame of travel.
   void _dragMarkerTo(BridgeMarker marker, double frame) {
     setState(() {
       // Snapped like every other drag on the timeline (docs/07 §4.5), and not
@@ -2589,13 +2550,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,
       // **The scrub begins where the button went down**, not where the
-      // recogniser finally admitted it was a drag. A drag's default is to take
-      // its origin from the point at which the pointer had travelled far
-      // enough to win the arena and to throw that travel away — so the first
-      // movement of every scrub moved the pointer and not the playhead, and
-      // the line only caught up on the second. A scrub is not a gesture that
-      // has to be told apart from a tap by how far it goes: the press already
-      // seeks, and from there the line is the pointer's.
+      // recogniser finally admitted it was a drag: the press already seeks, and
+      // from there the line is the pointer's.
       dragStartBehavior: DragStartBehavior.down,
       onTapDown: (d) {
         // **A press on a work-area handle is that handle's** (owner, desk
@@ -2631,13 +2587,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
         // **On the band**: the work area goes back to the whole comp
         // (docs/07 §4.1). Anywhere else: a marker is made at that frame.
         //
-        // **The waist divides this one gesture**, though nothing is drawn
-        // along it any more. It has to: a comp nobody has narrowed
-        // has a work area of the whole comp, so a ruler-wide double-click
-        // would clear a work area that is already whole and there would be
-        // nowhere left on the ruler to make a marker. The highlight is on the
-        // second row again, so the line this gesture reads by is now
-        // the line the highlight itself draws.
+        // **The waist divides this one gesture**, though nothing is drawn along
+        // it. It has to: a comp nobody has narrowed has a work area of the
+        // whole comp, so a ruler-wide double-click would clear a work area that
+        // is already whole and there would be nowhere left on the ruler to make
+        // a marker.
         final x = d.localPosition.dx;
         final onBand = d.localPosition.dy >= t.density.ruler / 2 &&
             x >= axis.xOf(work.start) &&
@@ -2700,15 +2654,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
               ),
             ),
             // The work area: the span the Viewer previews and the export
-            // writes. **The ruler's second row**, not the whole of it (the
-            // owner tried the full-height highlight on a real composition
-            // and asked for the lower row back). A wash over the clock made
-            // the numbers harder to read for no gain: the band's job is to
-            // say *which stretch of time*, and the row that carries the
-            // markers is the row that says where things sit in time. It is
-            // still the top of *one* highlight, carrying on behind the cache
-            // bar and down through the lanes (docs/15 §12A.1) — it simply
-            // starts at the waist again.
+            // writes. **The ruler's second row**, not the whole of it: a wash
+            // over the clock makes the numbers harder to read. It is still the
+            // top of *one* highlight, carrying on behind the cache bar and down
+            // through the lanes (docs/15 §12A.1).
             Positioned(
               left: axis.xOf(work.start),
               width:
@@ -2780,12 +2729,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // to take hold of. Each edge stops one frame short of the other,
             // so a drag can never invert the span.
             //
-            // **The full height of the ruler**, both rows (kept full where
-            // the highlight was not): the band says which stretch of time,
-            // and the handle is a *thing to take hold of* — so it stands up
-            // the whole ruler where the eye and the pointer are, rather than
-            // hiding in the lower row with the markers. The ten pixels either
-            // side of an edge are the edge's.
+            // **The full height of the ruler**, both rows: the handle is a
+            // *thing to take hold of*, so it stands where the eye and the
+            // pointer are.
             for (final isStart in const [true, false])
               Positioned(
                 left: axis.xOf(isStart ? work.start : work.end) -
@@ -4014,14 +3960,6 @@ extension MarkerEdit on BridgeMarker {
 
 /// Put a marker labelled [label] at [frame], replacing anything already on that
 /// frame and any marker already carrying that label.
-///
-/// Two replacement rules, each for its own reason. **One per frame**, because
-/// markers do not stack: two flags on the same moment are two things to click
-/// and one place, and the second would hide the first exactly. **One per
-/// number**, because `1` has to name one place — `Ctrl+1` pressed again *moves*
-/// marker 1 rather than leaving two for the bare `1` to choose between. An
-/// empty label never replaces by label; unlabelled cues are told apart by where
-/// they are, which the frame rule already keeps distinct.
 void addMarkerFrb(
   CompositionReference comp, {
   required int frame,
@@ -4245,14 +4183,10 @@ class PlayheadMarker extends StatelessWidget {
 /// The playhead, standing over a view and following [playhead] **on its own
 /// layer**.
 ///
-/// **Why it is not simply a `Positioned` that moves.** It was, and moving a
-/// `Positioned` child changes the parent `Stack`'s layout: the stack relaid out
-/// and repainted, and repainting a stack repaints every child of it that has no
-/// layer of its own. So one frame of a scrub — a frame the cache already held,
-/// with nothing on screen changed but a vertical line — redrew every bar and
-/// every lane under it, and the cost grew with the number of rows a `U` had
-/// opened. That is the whole of "scrubbing with many lanes open is laggy even
-/// over cached frames".
+/// **Why it is not simply a `Positioned` that moves.** Moving a `Positioned`
+/// child changes the parent `Stack`'s layout: the stack is relaid out and
+/// repainted, and repainting a stack repaints every child of it that has no
+/// layer of its own.
 ///
 /// Here the marker is laid out once, at the left edge, and *painted* at the
 /// frame through a transform: a transform is a paint-time property, so the
@@ -4569,16 +4503,10 @@ double rulerMinorStepSeconds({
   required double labelStep,
   required double fps,
 }) {
-  // **Thirty pixels, not six** (the approved mockup). The mockup's ruler
-  // at the resting zoom labels every two seconds 140px apart and puts three
-  // minor ticks between them — a half-second apart, at 35px. Six pixels was a
-  // floor on *legibility*, and at 70 pixels a second it let the ladder fall two
-  // rungs further, to a tick every fifth of a second: a comb rather than a
-  // ruler. Thirty is the density the mockup draws, and it is a floor rather
+  // **Thirty pixels** is the density the mockup draws, and it is a floor rather
   // than a fixed subdivision, so the ladder still refines as the zoom deepens —
   // full zoom shows twenty frames across the lanes (35px a frame), which clears
-  // this and lands the finest rung, one tick per frame, exactly where it was
-  // always meant to arrive.
+  // this and lands the finest rung, one tick per frame.
   const minPixels = 30.0;
   final frame = fps > 0 ? 1 / fps : 0.0;
   final ladder = <double>[
@@ -4678,15 +4606,8 @@ String rulerLabelOf(double seconds) {
 
 /// The ruler's ticks and time labels (docs/15 §12A.1).
 ///
-/// **One band, not two**. The ruler used to be ruled across its waist,
-/// with the clock above the line and the markers and work area below it; the
-/// owner's ruling after desktop testing is that it should read as a single
-/// ruler. So the seam is gone, and a **labelled** tick now crosses the waist
-/// and carries on into the lower half — [labelledTick] above it and the same
-/// again below — which is what ties the two readings together where the line
-/// used to hold them apart. Minor ticks are unchanged: they hang from the
-/// waist upward only, so a subdivided ruler still reads as a row of labels
-/// rather than as a comb.
+/// Minor ticks hang from the waist upward only, so a subdivided ruler still
+/// reads as a row of labels rather than as a comb.
 class _RulerTicksPainter extends CustomPainter {
   static const double minorTickLength = 4;
 
@@ -5025,12 +4946,7 @@ class WorkAreaGroundPainter extends CustomPainter {
   ///
   /// Everything else in this painter works in the area's pixels, and the area
   /// is [TimelineAxis.pad] wider than the comp at each end: six pixels of room
-  /// so a handle on the first or last frame can be grabbed. The ground used to
-  /// be painted across the whole of it, which put the wash — and, on a comp
-  /// with no work area set, the band itself — six pixels left of frame zero
-  /// and six past the end. The ruler's band has always been laid out from
-  /// `xOf(start)`, so the two disagreed by exactly that pad, and the lane
-  /// area read as a strip that began before the composition did.
+  /// so a handle on the first or last frame can be grabbed.
   ///
   /// Clipping here rather than clamping each rectangle keeps the edges honest
   /// too: a work-area edge dragged onto frame zero draws its line *on* frame
@@ -5121,13 +5037,8 @@ class WorkAreaGroundPainter extends CustomPainter {
 ///
 /// **Why the span is a listenable and not a field.** The band spans the ruler
 /// and every lane under it, so an edge drag has to move three washes at once —
-/// the lanes' ground, the wash over the bars and the graph's ground. The panel
-/// used to do that by holding the staged span in its own state and calling
-/// `setState` per pointer move, which rebuilt the whole Timeline: the outline,
-/// every row, the lanes, the snap targets, the key counts. Measured at ~2,950
-/// widgets a move on a twenty-layer comp twirled open, and it grows with the
-/// document — that is the whole of "dragging a work-area edge on a large
-/// timeline is incredibly laggy".
+/// the lanes' ground, the wash over the bars and the graph's ground. Calling
+/// `setState` per pointer move would rebuild the whole Timeline.
 ///
 /// Here the staged span is a `ValueListenable` the grounds listen to for
 /// themselves, behind a boundary each: a pointer move repaints three washes and
@@ -5191,10 +5102,9 @@ class WorkAreaGround extends StatelessWidget {
 ///
 /// A Sequence layer's bar runs from its first clip to its last, and the gaps
 /// in between render transparent — they are legal, and never closed for you.
-/// Shut, that used to be invisible: the bar read as solid footage all the way
-/// across. This washes the gaps out, the same idea as the faint outline a
-/// trimmed footage layer draws over the source it is not using: the
-/// bar says what is there, and what is only reserved.
+/// This washes the gaps out, the same idea as the faint outline a trimmed
+/// footage layer draws over the source it is not using: the bar says what is
+/// there, and what is only reserved.
 class SequenceGapsPainter extends CustomPainter {
   final List<BridgeClip> clips;
   final TimelineAxis axis;

@@ -1,34 +1,11 @@
 // The Viewer, on the flutter_rust_bridge API.
 //
-// A toolbar under the picture: magnification, channel view, the transparency
-// grid, the transport and the timecode. Sharp welds it to the panel's bottom
-// edge; Round parts it from the picture by a tile gap and draws it as a tile
-// of its own. The picture itself is whatever the
-// render worker last published — always a platform `Texture` on a zero-copy
-// path — drawn at the chosen zoom over a checkerboard, pannable when
-// it is larger than the panel.
-//
-// **What the overlay does.** The selected layer gets a bounding box with a
-// centre handle. Dragging the handle moves the layer: the drag stages the same
-// `set_transform` pair the release commits, shown and heard but never written,
-// and commits it once on release. So dragging in
-// the Viewer costs the same one undo step that dragging the number in Effect
-// controls does.
-//
-// **What the transport does, and does not, do.** It says play, stop and seek,
-// and it draws whichever frame last arrived. It runs no clock and schedules
-// nothing: the engine chooses frames, paces them against the audio, and stops
-// itself at the end, and every frame it publishes says which frame it is — so
-// the playhead follows the picture rather than predicting it, except that
-// adaptive playback counts it on between pictures at the comp's rate. This panel
-// used to hold a `Ticker` polling the audio clock, an every-frame pump two deep,
-// an in-flight counter and a staleness flag, which is a scheduler sitting on the
-// far side of an FFI boundary from everything it had to schedule against.
-//
-// **What is not here.** The scale and rotate gizmo handles, motion paths and
-// masks; rulers and draggable guides, and the wireframe/overlay menu. Recorded
-// in docs/TODO.md — none is blocked on the engine. The grid and the safe areas
-// *are* here (`viewer_overlays.dart`), as is the region of interest.
+// The composition's transport says play, stop and seek, and draws whichever
+// frame last arrived. It runs no clock and schedules nothing: the engine
+// chooses frames, paces them against the audio, and stops itself at the end,
+// and every frame it publishes says which frame it is — so the playhead follows
+// the picture rather than predicting it, except that adaptive playback counts
+// it on between pictures at the comp's rate.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -99,9 +76,8 @@ import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'project_menu_frb.dart' show placeProjectItems;
 import 'project_row_frb.dart' show droppedProjectItems;
 
-// The Viewer used to be one file, and every panel, test and tool that wanted a
-// piece of it imported this one. Re-exported rather than made to chase the
-// split: the pieces moved, the address did not.
+// Re-exported: every panel, test and tool that wants a piece of the Viewer
+// imports this file.
 export 'viewer_bar.dart';
 export 'viewer_dropper_layer.dart';
 export 'viewer_stage.dart';
@@ -115,17 +91,9 @@ export 'viewer_strips.dart';
 // already showing, inside the very [RepaintBoundary] the Snapshot button
 // photographs.
 //
-// **It is the first road, and no longer the only one.** A composition frame
-// never crosses the bridge as pixels on the Viewer's own path: zero-copy is the
-// only transport there, so a rendered frame reaches Dart as a texture
-// handle and the read-back was deleted. That is why photographing the boundary
-// came first — for a while it was the only place in the process where those
-// pixels were addressable at all. The engine has since grown a replacement:
-// `CompositionReference.thumbnail` draws a still off the playback path at a
-// size that is a reading rather than a picture transport. The photograph stays
-// because it is free when the Viewer is up — already painted, already the frame
-// the user is looking at — and `Workspace.compThumbnailPng` is what every save
-// falls back to when it is not.
+// **The photograph comes first** because it is free when the Viewer is up —
+// already painted, already the frame the user is looking at — and
+// `Workspace.compThumbnailPng` is what every save falls back to when it is not.
 
 /// The picture boundary of the Viewer currently on screen, or null when there
 /// is no Viewer up — the welcome screen's window, or a workspace with the panel
@@ -630,14 +598,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// every pointer movement of a Hand-tool pan crossed the bridge four times
   /// and more. A pan changes where the picture is drawn and nothing else; it
   /// must ask the engine nothing at all.
-  ///
-  /// **The third fact used to live here and no longer does**: which
-  /// layers have a file behind them was a `get_layers` plus a
-  /// `get_source_item` per layer, and while a *rebuild* never paid it, every
-  /// committed edit did — 65 sync crossings on the owner's project each time
-  /// any switch anywhere was clicked. The read model carries each layer's
-  /// source now, so the list below is a walk over data already in hand
-  /// (docs/impl/ui-performance.md §4.5).
   ({BridgeCompSettings settings, BridgeCompSize size, int start})? _facts;
 
   ({BridgeCompSettings settings, BridgeCompSize size, int start})? _factsOf(
@@ -886,12 +846,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             ? _viewportCanvas(ui, fitted, size, constraints)
             : null;
 
-        // Which layers might be missing their file. Off the held facts, not
-        // re-asked here: this used to live in the stage, which rebuilds per
-        // frame during playback, so `getLayers` plus a `getSourceItem` per
-        // layer crossed the bridge sixty times a second to re-answer a
-        // question edits change and playback never does.
-
         void applyZoom(ViewerZoom next) => _goToZoom(
               next.scale,
               next.pan,
@@ -1025,19 +979,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       },
     );
 
-    // The transport belongs under the picture, where a transport goes. Round
-    // makes that literal (docs/15 §12.1): the picture is one tile and
-    // the transport another, parted by the same tile gap that parts the panes
-    // themselves with the canvas showing through, so the bar sits
-    // *below* the picture instead of over it. It is still a child of this
-    // panel's own column, so docking or dragging the Viewer carries the
-    // transport with it. Sharp keeps the strip welded to the panel edge, and
-    // the two shapes read as two deliberate designs rather than one with a gap.
-    //
-    // The picture's own box shrinks by the bar and the gap under Round, which
-    // is the point: the layout builder above measures what is left, so fit,
-    // zoom and every hit-test are against a picture that no longer has a bar
-    // sitting on it.
     // The strips above and below the picture, in whichever arrangement is set:
     // the drawing's header above and bar below, or the one gathered strip at
     // the top or at the bottom.
@@ -1437,9 +1378,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 /// there, so it goes through an op and Ctrl+Z undoes it.
 ///
 /// The drawing gives it no seat on the bar, so it is a row in the view menu,
-/// beside the transparency board, because the two answer the same question
-/// from opposite sides and finding one without the other is what makes a black
-/// comp confusing.
+/// beside the transparency board, because the two answer the same question from
+/// opposite sides.
 ///
 /// [background] is the colour to show, off the held read model and never asked
 /// for here.

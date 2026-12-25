@@ -1,19 +1,11 @@
 // Lumit's icons, as the rest of the app still asks for them: a [LumitIcon]
 // enum with a size and a colour.
 //
-// **What it draws is now Lumit's own set** (docs/15-DESIGN.md §5):
-// every member that has a glyph in `lumit_icons.dart` renders that glyph
-// through [glyph.LumitIcon], exactly as a call site of the new set would. The
-// enum stays so the twenty-odd call sites need not change while the panels are
-// rebuilt one at a time — it is a name for a glyph, no longer a lookup into a
-// second icon family.
-//
-// **The set owes nothing now**: the deep tools (puppet, roto, vertex, camera
-// navigation), the star and solid marks, the label tag, the snap magnet, tone
-// map, the node panel's mark and the filled key were the last stand-ins, and
-// each is drawn. Iconoir is gone from the app with them.
-// One mark stays painter-drawn on purpose, the zoom slider's hills, and it
-// says below why a glyph would be the worse drawing.
+// Every member that has a glyph in `lumit_icons.dart` renders that glyph
+// through [glyph.LumitIcon] (docs/15-DESIGN.md §5), exactly as a call site of
+// the new set would. The enum stays so the call sites need not change while the
+// panels are rebuilt one at a time. One mark stays painter-drawn on purpose, the
+// zoom slider's hills.
 
 import 'package:flutter/widgets.dart';
 
@@ -61,9 +53,6 @@ enum LumitIcon {
   /// A Solid: a swatch — a frame with one flat block in it. Deliberately not
   /// `Still`, which is a photograph in a frame and would say "an image file"
   /// over a layer that is one flat colour.
-  ///
-  /// An Adjustment layer used to share this mark; it has its own now
-  /// ([adjustment]).
   solid,
   sequence,
   text,
@@ -228,30 +217,17 @@ enum LumitIcon {
   playOnce,
 
   /// An Adjustment layer: the set's half-filled circle, the mark for "this
-  /// changes what is under it". It had been drawn as [solid], because the set
-  /// was read as owing a drawing here — but the drawing was already in the
-  /// set, unused, and a solid colour is not what an adjustment layer is.
+  /// changes what is under it".
   adjustment,
 }
 
 /// The size an icon draws at (15-DESIGN §5: 16px for panels, 20px for the
 /// transport).
 ///
-/// **These are not free numbers.** A glyph is drawn on a grid with a 1.5-unit
-/// stroke, so on a 24-unit grid the stroke's width on screen is
-/// `size / 24 * 1.5` — at 16 that is exactly one pixel at 100% display
-/// scaling, and at 20 it is 1.25. The panel icons had been drawn at 10–13,
-/// where the stroke comes to 0.63–0.81 of a pixel: there is no such pixel, so
-/// the renderer spreads each line across two of them at partial strength and
-/// the whole set reads as smeared and unevenly weighted. That is the "crunch",
-/// and no amount of anti-aliasing fixes it — anti-aliasing is what is *doing*
-/// it. The cure is drawing at a size whose stroke a pixel can hold. Lumit's own
-/// set is drawn on a 16-unit grid instead, which is why this is the default.
-///
-/// **It is a default, not a law**: a panel whose approved mockup computes a
-/// smaller glyph renders it at the mockup's size and passes that size here —
-/// the Project panel's 13 in a row and 14 on its bottom bar. The stroke
-/// softens a little there, and that is the mockups' own look.
+/// **These are not free numbers.** Lumit's own set is drawn on a 16-unit grid,
+/// which is why this is the default. A panel whose approved mockup computes a
+/// smaller glyph passes that size here: the Project panel's 13 in a row and 14
+/// on its bottom bar.
 const double iconSize = 16;
 const double iconSizeTransport = 20;
 

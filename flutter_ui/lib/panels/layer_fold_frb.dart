@@ -4,17 +4,7 @@
 // **One list, two halves.** The Timeline is a table: names on the left, lanes on
 // the right, and a row of one has to be the same height as the row of the other
 // or every bar drifts away from its own layer. So the fold-out is worked out
-// *once*, as a list of rows, and each half walks the same list — the outline
-// drawing each row's controls, the lane side leaving each row's height. Nothing
-// has to be kept in step by hand because there is only one description of it.
-//
-// **The groups.** Transform always (every layer has one), Effects when the layer
-// has any, Audio only when the layer's source actually carries sound
-// (docs/07 §4.3), and Retime above them all when the layer has one. Masks are
-// not built yet. A group is a heading with
-// its own twirl, so opening a layer shows a tidy list of headings and you open
-// only the one you want — which is what the spec asks for and what keeps a busy
-// comp from becoming a wall of numbers.
+// *once*, as a list of rows, and each half walks the same list.
 
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
@@ -795,10 +785,6 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.lineJoin => l10n.shapeLineJoin,
     };
 
-/// One of a shape item's numbers, or one of a modifier entry's, on a row of
-/// its own under it. A row rather than another control on the entry's own
-/// row, for the reason [FoldMaskValueRow] gives: a property without a row has
-/// nowhere to put the stopwatch that animates it.
 final class FoldShapeValueRow extends LayerFoldRow {
   final BridgeShapeItem? item;
   final BridgeShapeModifier? modifier;
@@ -834,10 +820,6 @@ final class FoldPuppetPinRow extends LayerFoldRow {
 /// bend pin adds the turn and the size it makes. [puppetValuesFor] is the list.
 enum PuppetValue { positionX, positionY, rotation, scale, amount }
 
-/// One of a pin's numbers on a row of its own under it — a place, a
-/// turn, an amount. A row rather than a second number squeezed onto the pin's
-/// own row, for the reason [FoldMaskValueRow] gives: a property without a row
-/// has nowhere to put the stopwatch that animates it.
 final class FoldPuppetValueRow extends LayerFoldRow {
   final BridgePuppetPin pin;
   final PuppetValue value;
@@ -925,10 +907,6 @@ BridgePuppetPin puppetPinWithScalar(
 /// Both are a per cent of the stroke's own length.
 enum StrokeValue { start, end }
 
-/// A stroke's Start or End on a row of its own under it — the pair
-/// that makes a stroke draw itself on. A row rather than another number on the
-/// stroke's own row, for the reason [FoldMaskValueRow] gives: a property
-/// without a row has nowhere to put the stopwatch that animates it.
 final class FoldStrokeValueRow extends LayerFoldRow {
   final BridgeStroke stroke;
   final StrokeValue value;
@@ -936,11 +914,6 @@ final class FoldStrokeValueRow extends LayerFoldRow {
       : super(depth);
 }
 
-/// One of an animator's numbers on a row of its own under it — the
-/// three that say which letters are reached, then the five property groups. A
-/// row rather than another number squeezed onto the animator's own row, for
-/// the reason [FoldMaskValueRow] gives: a property without a row has nowhere to
-/// put the stopwatch that animates it.
 final class FoldAnimatorValueRow extends LayerFoldRow {
   final int index;
   final BridgeTextAnimator animator;
@@ -1607,11 +1580,7 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
 /// layer's rows as though every twirl in it were down.
 const Set<String> everyFoldPath = _EveryPath();
 
-/// The **Animated filter**'s answer for every layer there is: keyed rows only,
-/// whichever layer is asked about, so the filter is on for the whole comp
-/// rather than for the handful of layers a reveal opened. The
-/// same trick [everyFoldPath] plays, one map along: a reveal names the layers
-/// it filters, and the strip filters them all.
+/// The **Animated filter**'s answer for every layer there is: keyed rows only.
 const Map<String, RevealFilter> everyLayerKeyframed = _EveryLayer();
 
 class _EveryLayer extends MapBase<String, RevealFilter> {
@@ -1675,14 +1644,6 @@ BridgeMask maskWithScalar(BridgeMask mask, MaskValue value, BridgeScalar to,
       pathKeys: mask.pathKeys,
     );
 
-/// A set that holds every path there is.
-///
-/// [layerFoldRows] asks `open.contains(path)` to decide which twirls are down;
-/// handed this, it answers yes to all of them and builds the layer's rows as
-/// if the whole fold-out were open. That is what [layerKeys] wants — every
-/// keyed property, whatever the user has actually twirled — and it gets it
-/// without anyone having to enumerate a layer's paths first, so there stays
-/// one description of what a layer's rows are.
 class _EveryPath extends SetBase<String> {
   const _EveryPath();
   @override
@@ -1708,12 +1669,8 @@ class _EveryPath extends SetBase<String> {
 /// say the same thing on one row, so this walks the fold-out as though every
 /// twirl were down and gathers what each lane would have drawn.
 ///
-/// **One key per time.** Two properties keyed on the same frame drew one
-/// diamond exactly on top of another, so the second was never seen; a baked
-/// import, where all seven of a camera's curves are keyed on every frame, paid
-/// for seventeen thousand of them to show two thousand. The first key on a
-/// time is kept and the rest dropped, which leaves the row looking as it
-/// always did.
+/// **One key per time.** Two properties keyed on the same frame would draw one
+/// diamond exactly on top of another.
 List<BridgeKeyframe> layerKeys({
   required BridgeLayerEntry entry,
   required bool hasAudio,
@@ -3109,14 +3066,7 @@ List<LayerFoldRow> effectFoldRows(
   return rows;
 }
 
-/// The rows a clip's twirl shows (docs/impl/audio-timeline.md §5): a heading
-/// with the clip's name, then one heading per effect on the clip and the
-/// ordinary [FoldEffectParamRow]s under whichever of those are open.
-///
-/// [groupHeaderFoldRows]'s own shape, rooted under [clipFoldPrefix] and drawn
-/// inside the row's block. Nothing while the clip is shut, which is what
-/// makes the clip's own twirl the switch: several clips may stand open at once,
-/// so each answers for itself.
+/// The rows a clip's twirl shows. Nothing while the clip is shut.
 List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
@@ -3178,11 +3128,6 @@ String driversPath(String layerId) => '$layerId/drivers';
 String driverPath(String layerId, String driverId) =>
     '${driversPath(layerId)}/$driverId';
 
-/// The effect instance a fold path names, or null when the path is not one
-/// effect's heading (it is the Effects group itself, one parameter under an
-/// effect, or something else entirely). Used by the render-time indicator to
-/// put an effect's measured cost on its own row (docs/13 §7.1), and by the
-/// Timeline's heading menu to know which rows can be copied from.
 /// Whether a click is carrying one of the selection modifiers — Ctrl (Cmd) or
 /// Shift. A heading twirls on a plain click and only *picks* on a modified one:
 /// a Shift-click running over a stack of effects must not open every
@@ -3192,6 +3137,9 @@ bool get isModifiedClick =>
     HardwareKeyboard.instance.isMetaPressed ||
     HardwareKeyboard.instance.isShiftPressed;
 
+/// The effect instance a fold path names, or null when the path is not one
+/// effect's heading (it is the Effects group itself, one parameter under an
+/// effect, or something else entirely).
 String? effectIdOfPath(String path) {
   final parts = path.split('/');
   if (parts.length != 3 || parts[1] != 'effects') return null;
@@ -3965,10 +3913,7 @@ List<LayerFoldRow> layerFoldRows({
   //
   // One subgroup per style in §2's pinned painting order, which is the order
   // the engine hands them over in — the fold does not sort, because there is
-  // nothing here for a user to reorder. The rows underneath are the ordinary
-  // [FoldEffectParamRow]s: a style is an effect instance, so its stopwatches,
-  // lane diamonds, value wells, drivers and expressions all arrive with it and
-  // no new row type was needed.
+  // nothing here for a user to reorder.
   if (info.styles.isNotEmpty) {
     final stylesOpen = open.contains(stylesPath(id));
     rows.add(FoldGroupRow(

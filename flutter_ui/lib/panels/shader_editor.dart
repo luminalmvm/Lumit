@@ -418,13 +418,9 @@ Future<bool> showShaderEditor({
   final applied = await showLumitModal<String>(
     context: context,
     id: 'shader-editor',
-    // **Resizable** (Airyz, 2026-09-01: "writing the shader in this tiny view
-    // is pretty annoying"). The window carries the size, the grip changes it,
-    // and the placement is remembered per id - all of which showLumitModal
-    // already does; this window simply never asked. The floor is a well worth
-    // typing in, not the modal's own 320x240.
     dimBackground: false,
     initialSize: const Size(shaderEditorWidth, shaderEditorHeight),
+    // The floor is a well worth typing in, not the modal's own 320x240.
     minSize: const Size(360, 280),
     builder: (close) => _ShaderEditor(
       source: source,
@@ -551,12 +547,11 @@ class _ShaderEditorState extends State<_ShaderEditor> {
       final status = widget.status(_text.text);
       setState(() => _status = status);
       // **Live preview, but only of text that compiles** (Airyz). The same
-      // settle that asks the compiler draws the answer, so ten keystrokes
-      // are one compile and one frame. Half-typed text is left showing the
-      // last picture rather than flashing to an unstyled one: a broken
-      // shader renders as a passthrough, and a layer blinking on every
-      // other keystroke is the punishment UI docs/15 forbids. The message
-      // line is what says the compiler is unhappy, which is its job.
+      // settle that asks the compiler draws the answer, so ten keystrokes are
+      // one compile and one frame. Half-typed text is left showing the last
+      // picture rather than flashing to an unstyled one: a broken shader
+      // renders as a passthrough, and a layer blinking on every other keystroke
+      // is the punishment UI docs/15 forbids.
       if (status != null && status.error == null) {
         widget.preview?.call(_text.text);
       }
@@ -675,11 +670,8 @@ class _ShaderEditorState extends State<_ShaderEditor> {
 /// width is measured from the longest line in a monospaced face, so it is one
 /// character's width times a count rather than a layout pass.
 ///
-/// It also settles an old wrong: the gutter draws one number per newline and
-/// slides by the vertical offset, which is only true while no line wraps. A
-/// wrapped line took two rows and one number, and every number below it was
-/// out by one. Without wrapping, line N is at N × the line height, which is
-/// the assumption the gutter was built on all along.
+/// The gutter draws one number per newline and slides by the vertical offset,
+/// which is only true while no line wraps.
 class _CodeWell extends StatelessWidget {
   final TextEditingController text;
   final ScrollController scroll;

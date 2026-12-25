@@ -779,10 +779,6 @@ class _ExposureFieldState extends State<_ExposureField> {
 }
 
 /// The one mark the ways of looking fold into on a narrow bar.
-///
-/// It opens the **same widgets** in a floating strip — not a menu written out
-/// a second time, which is the version that goes stale. A control that works
-/// on the bar works here, including the ones that are themselves menus.
 class _LookingOverflow extends StatefulWidget {
   final List<Widget> Function() marks;
   const _LookingOverflow({required this.marks});
@@ -835,9 +831,8 @@ class _LookingOverflowState extends State<_LookingOverflow> {
 }
 
 /// **The picture's pixels**, at the bar's right-hand end: what the composition
-/// is, and while the preview is made smaller, the arrowed pair
-/// (`1920×1080 → 960×540`) in the warning colour. It absorbs the degradation
-/// badge (docs/07 §2.2 item 9) that used to come and go beside the transport.
+/// is, and while the preview is made smaller, the arrowed pair (`1920×1080 →
+/// 960×540`) in the warning colour (docs/07 §2.2 item 9).
 ///
 /// The magnification is on the zoom picker and the name is on the header, so
 /// neither is said twice. Where the bars are gathered into one strip there's no
@@ -979,17 +974,6 @@ class _Readout extends StatelessWidget {
   }
 }
 
-/// The channel picker's mark, and the menu of names behind it.
-///
-/// A bare mark rather than a boxed dropdown, which is what the drawing draws:
-/// the answer is a colour, and a border round a colour is a box round a colour.
-///
-/// **The closed face is the answer, in the answer's own colour** (§5): the
-/// Channels indicator is the one glyph in the set that carries real colour, and
-/// it carries it here — the tri-colour mark for RGB, and a single circle in the
-/// channel's own colour for R, G and B. Alpha is not a colour, so its circle is
-/// the near-white a matte is drawn in, which is also the only light circle on
-/// the bar and so tells itself apart from the three.
 /// The 3D view picker: the camera glyph, lit while the Viewer is looking
 /// through anything but the composition's own camera.
 ///
@@ -1237,11 +1221,8 @@ class ChannelFacePainter extends CustomPainter {
 /// bridge: what is stored is what the stage's own boundary rasterised.
 ///
 /// **Its own mark rather than a hold on Take**. Folding both gestures onto one
-/// glyph left a taken snapshot with nothing on screen to say it existed or how
-/// to see it: the only way to find the comparison was to hold a button that, as
-/// far as anyone could tell, took photographs. A second mark states the
-/// affordance — and states its absence, by standing muted with a tooltip saying
-/// why, until one has been taken.
+/// glyph leaves a taken snapshot with nothing on screen to say it exists or how
+/// to see it.
 ///
 /// A raw [Listener] rather than a gesture recogniser: the comparison must last
 /// exactly as long as the button is down, and a recogniser only reports once

@@ -1,14 +1,6 @@
 // The Graph panel — a layer's effect stack drawn as nodes and wires, plus the
 // drivers wired into its parameters.
 //
-// **In plain terms.** A layer's effects are a list: the picture goes in at the
-// top, each effect changes it, the result comes out at the bottom. This panel
-// draws that same list as boxes joined left to right, and adds a second kind of
-// box — a *driver*, which makes no picture but a value (a wobbling number, the
-// loudness of the music, a turning colour). A wire from a driver into a
-// parameter's socket makes that parameter follow the value instead of its own
-// keyframes.
-//
 // **The one rule** (docs/impl/node-graph.md §1.1). The effect list is still the
 // only authority for the picture. The Source box, one box per effect in stack
 // order and the Layer out box are *derived* from it every time the engine is
@@ -18,10 +10,8 @@
 // and which boxes are twirled open, all committed by one `setGraph` per
 // gesture and therefore one undo step apiece.
 //
-// **One read, never in a rebuild**. `getGraph` is asked when the
-// selection or the document changes and held here; `bridge_call_budget_test`
-// expects a hover over this canvas to cost nothing at all. Everything the
-// canvas draws and every hit test it makes is arithmetic over that held copy.
+// **One read, never in a rebuild**: `bridge_call_budget_test` expects a hover
+// over this canvas to cost nothing at all.
 //
 // **Colour is the legend**. A wire and its sockets take the port's type
 // colour from `theme.port`; no other colour coding appears on the canvas, and
@@ -262,9 +252,6 @@ List<Offset> _angledRun(Offset p, Offset q, double level) {
 /// The glyphs in the toolbar. A size down from the
 /// row glyphs' 16 (the manifest's number, not a preference).
 const double graphIconSize = 13;
-
-// The graph adds through the Ctrl+Space console: one search
-// surface, one key. `shell/fx_console_frb.dart` owns its shape.
 
 /// A group's wash: the air it leaves round its members, and the bar its name
 /// sits in above them, which is the height of a box's own header.
@@ -917,7 +904,7 @@ class _InFlight extends GraphFlight {
   /// Whether a chain wire was drawn **from an output** rather than picked
   /// up by the input it feeds. The two gestures differ in one place only:
   /// letting go of nothing. A wire picked off an input is being taken away,
-  /// so the drop takes its effect out of the stack; a wire drawn out of an
+  /// so the drop bypasses its effect; a wire drawn out of an
   /// output is being offered somewhere, and dropping it on the ground is a
   /// change of mind, not an instruction to delete the box it came from.
   final bool fromOutput;
@@ -1079,12 +1066,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// **The picked boxes**, by node key, in the order they were picked.
   ///
-  /// A set rather than one box, which is what Delete, Bypass, Expose and
-  /// `Ctrl+A` were all waiting for: they were singular because the selection
-  /// was, not because any of them is singular by nature. Keyed by
-  /// [graphNodeKey] because that string is this panel's idea of identity
-  /// everywhere else — the positions map, the layout, the exposed list — and
-  /// the reference is kept as the value because the commits need it.
+  /// Keyed by [graphNodeKey] because that string is this panel's idea of
+  /// identity everywhere else — the positions map, the layout, the exposed list
+  /// — and the reference is kept as the value because the commits need it.
   ///
   /// Two things follow the pick, and neither panel knows this one exists:
   /// [LumitUiState.graphNode] carries the **anchor** — the box picked last —
@@ -1104,9 +1088,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// Replace the pick outright, and tell the two surfaces that follow it.
   ///
-  /// Called from inside `setState` at every site, exactly as the old field
-  /// assignment was — the mirroring is what must not be forgotten, so it lives
-  /// here rather than at five call sites.
+  /// Called from inside `setState` at every site.
   void _pick(Iterable<BridgeNodeRef> nodes) {
     _selection
       ..clear()
@@ -1167,10 +1149,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     ]);
   }
 
-  /// The box whose name is an inline editor, by node key. A
-  /// double-click on a card's name opens it — the canvas reads its pointers
-  /// through a raw `Listener`, so the card's own double-tap costs the
-  /// selection nothing: a press still picks the box the instant it lands.
+  /// The box whose name is an inline editor, by node key.
   String? _renamingNode;
 
   Offset _pan = Offset.zero;
@@ -1184,8 +1163,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// The snap magnet: while on — and it starts on, drawn
   /// lit in the toolbar — a node drag lands on the dot grid's own pitch,
-  /// so boxes line up without nudging. Session view state, exactly
-  /// as Auto-wire and Heal are.
+  /// so boxes line up without nudging.
   bool _snapToGrid = true;
 
   _InFlight? _flight;
@@ -1274,8 +1252,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _sharing = _share!.active;
     ui.selectedLayer.addListener(_reload);
     ui.model.addListener(_reload);
-    // Entering (or leaving) a Custom shader's inner graph swaps this panel's
-    // whole face, from either surface the double-click lives on.
     ui.shaderGraphEntry.addListener(_onShaderEntry);
     ui.selectAllRequest.addListener(_onSelectAllRequested);
     ui.graphNode.addListener(_onGraphNodeAsked);
@@ -1289,11 +1265,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         _onFrameAsked();
       });
     }
-    // **Ctrl+Space with this panel focused adds to the graph**. The
-    // shell's console applies to the selected layer; the same key over this
-    // canvas opens the same popover wearing the canvas's own list. Chained the
-    // way the Delete claim is, because there is one claim and the inner shader
-    // graph wants it too when it is the panel's face.
+    // **Ctrl+Space with this panel focused adds to the graph**. Chained,
+    // because there is one claim and the inner shader graph wants it too when
+    // it is the panel's face.
     if (ui.consoleClaim != _consoleClaim) _priorConsoleClaim = ui.consoleClaim;
     ui.consoleClaim = _consoleClaim;
     ui.nodeSearchExhibit.addListener(_onSearchExhibit);
@@ -1301,11 +1275,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // claimed rather than left to the canvas's own focus handler: the shell
     // answers Delete on the hardware keyboard, which runs *before* the focus
     // tree and swallows the key, so a picked node had its layer deleted out
-    // from under it instead. The shell asks this claim first and stands down
-    // when it says yes.
-    //
-    // Chained onto whatever held the claim before — the Timeline, for its mask
-    // rows — because there is one claim and more than one panel that wants it.
+    // from under it instead. Chained, because there is one claim and more than
+    // one panel that wants it.
     if (ui.deleteClaim != _deleteClaim) _priorDeleteClaim = ui.deleteClaim;
     ui.deleteClaim = _deleteClaim;
     // Ctrl+C and Ctrl+V over the layer's graph mean the picked effects, as
@@ -1843,13 +1814,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   ///   "rewiring the chain = reorder". The box whose input took the drop
   ///   moves to sit right after the wire's source; dropped on the Layer out,
   ///   it is the source that moves, to the end of the list.
-  /// * **on empty canvas** — the connection goes, and the only honest way a
-  ///   derived wire can go is for the box it fed to leave the list: the
-  ///   effect is removed, its neighbours joining by construction — the
-  ///   inverse of N7's drop-into-a-wire insert. The Heal toggle governs
-  ///   stored wires; the chain, as Delete already documents, "heals by
-  ///   construction either way". Unplugging the Layer out takes the last
-  ///   effect, which is the box that connection is.
+  /// * **on empty canvas** — the box it fed is taken out of the chain by
+  ///   [_disconnect].
   ///
   /// A drop on anything else — a driver socket, a parameter — is declined
   /// without a bridge call: the picture's path cannot leave the chain.
@@ -2090,14 +2056,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// Whether joining [from] to [into] would close a loop.
   ///
-  /// v1 makes one constructible for the first time (points-stream.md §1.2):
-  /// Points sample reads Particulate's stream and its Count drives
-  /// Particulate's Emit rate — the stream depending on the parameters and the
-  /// parameters on the stream. The engine refuses it at commit with the
-  /// `Cycle` sentence and that refusal is the backstop, but a refusal the
-  /// panel swallows looks to the user like a gesture that did nothing. So the
-  /// drop is declined *here*, from the edges the panel is already holding, and
-  /// nothing crosses the bridge.
+  /// The engine refuses a loop at commit, but a refusal the panel swallows
+  /// looks to the user like a gesture that did nothing, so the drop is declined
+  /// *here*, from the edges the panel is already holding.
   ///
   /// The walk is over the stored wires only, exactly as the engine's is: the
   /// image chain is the effect list and cannot loop.
@@ -2208,10 +2169,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// The user's own name for a box, committed the way its bypass is:
   /// a driver stages on the graph's driver list and commits `setGraph`, an
-  /// effect stages on the stack and commits `setEffects`. One op, one undo
-  /// step, either way — and no new call across the bridge: `set_custom_name`
-  /// is already on `BridgeEffectInstance`, which is the handle both lists hand
-  /// out.
+  /// effect stages on the stack and commits `setEffects`.
   ///
   /// An empty name clears back to the box's own label; the engine's own
   /// `set_custom_name` trims and does that, so nothing here has to.
@@ -2232,10 +2190,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           }
         }
       } else if (_effectIdOf(node) case final effect?) {
-        // The whole stack is staged and committed together, exactly as the
-        // Effect controls card's own rename does it: `setEffectEnabled` has a
-        // committing op of its own but a custom name has not, so the staged
-        // copy is what carries it home.
+        // `setEffectEnabled` has a committing op of its own but a custom name
+        // has not, so the staged copy is what carries it home.
         final stack = layer.getEffects();
         for (final instance in stack) {
           if (instance.id() == effect) {
@@ -2263,10 +2219,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// The image chain heals by construction either way: taking an effect out of
   /// the list joins its neighbours, because the list *is* the chain.
   ///
-  /// **The kept edges are worked out against every victim at once**, which is
-  /// what keeps a plural delete one undo step rather than a cascade: the
-  /// drivers leave in a single `setGraph` carrying those edges, and where
-  /// effects go too the whole thing is wrapped in one undo group.
+  /// The kept edges are worked out against every victim at once, which is what
+  /// keeps a plural delete one undo step.
   ///
   /// Answers whether it took anything. A pick of nothing but the picture's own
   /// ends is not this panel's Delete, and the claim has to say so.
@@ -2729,9 +2683,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// Ctrl+Space, and a wire let go over empty canvas, open **the console** —
   /// the same popover the shell opens, with a foot line
-  /// saying what a row will do. One search surface, two doors: what the
-  /// canvas contributes is the list, the spot the box lands on, and the
-  /// sentence. Tab, Shift+A and a right-click are the Ctrl+Space door.
+  /// saying what a row will do.
   Future<void> _openSearch(Offset at,
       {GraphSocket? wire,
       bool chain = false,
@@ -2781,11 +2733,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               group: effectHeading(driver),
               run: () => _addDriver(driver, at, wire, feed: feed),
             ),
-        // Then every effect: chosen, it joins the layer's stack,
-        // and the stack is the chain — so the box appears wired into the
-        // picture's own path, auto-wired by construction. Only
-        // with no wire in hand: a dragged wire is a value looking for a
-        // socket, and the chain's sockets take no wire.
+        // Then every effect. Only with no wire in hand: a dragged wire is a
+        // value looking for a socket, and the chain's sockets take no wire.
         if (wire == null)
           for (final effect in listEffects())
             if (!driverNames.contains(effect.name))
@@ -2836,10 +2785,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     );
   }
 
-  /// The stack's own add, which is the graph's add for an effect: the chain
-  /// *is* the list, so the new box appears at the chain's end with the
-  /// picture's wires already on it, and the op is the one the Effect menu
-  /// commits.
+  /// The stack's own add: the chain *is* the list, so the new box appears at
+  /// the chain's end with the picture's wires already on it.
   void _addEffect(String name) {
     final layer = _layer;
     if (layer == null || !(_ui?.addEffect(layer, name) ?? false)) return;
@@ -3058,13 +3005,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// Drop a driver where the search opened, and — with Auto-wire on and a wire
   /// in hand — join it to whichever of the new box's sockets fits.
   ///
-  /// `newDriver` deliberately does not commit, because dropping a node is
-  /// rarely the whole gesture (docs/17, "The layer graph").
-  ///
-  /// **The wire rides in the same commit as the box** (docs/impl/node-graph.md
-  /// §3), which is what makes "drag a wire out, pick a driver" one undo step
-  /// rather than two. It can, because a catalogue entry carries the ports it
-  /// declares — the socket is known before the node is in the document.
+  /// **The wire rides in the same commit as the box**, which is what makes
+  /// "drag a wire out, pick a driver" one undo step rather than two. It can,
+  /// because a catalogue entry carries the ports it declares.
   /// [feed] is the source a stored wire carried before the new box took its
   /// input end: the box goes between the two, fed from it where it has an
   /// input of the wire's type.
@@ -3124,10 +3067,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// when none of the sockets it declares fits.
   ///
   /// Every socket the entry *declares* is considered, not only the ones the box
-  /// would draw: an unexposed box shows nothing but the picture's own path, and
-  /// auto-wire is about what the node can take, not about what is on screen.
-  /// The ports come from the catalogue entry rather than from the read model,
-  /// which is what lets this be worked out before the node is committed.
+  /// would draw: auto-wire is about what the node can take, not about what is
+  /// on screen.
   BridgeGraphEdge? _autoWireEdge(
     BridgeNodeRef added,
     BridgeEffectInfo info,
@@ -3224,9 +3165,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       _claimed = false;
       return;
     }
-    // A press while the console is up never reaches here: it floats over the
-    // canvas in the overlay and its own click-away layer catches the click
-    // that means "never mind".
+    // A press while the console is up never reaches here: its own click-away
+    // layer catches it.
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
     _past = false;
@@ -3243,14 +3183,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (socket != null && _isChainType(socket.port.portType)) {
-      // **The image chain's wires can be picked up too** (owner item
-      // 10: "connections between effect boxes can't be removed"). Pressing a
-      // chain *input* takes hold of the wire feeding it, by its far end,
-      // exactly as a stored wire is grabbed — drop it on another chain input
-      // to re-route (a stack reorder), or on empty canvas to take the fed box
-      // out of the chain. A chain *output* still takes no drag: one output
-      // feeding one input is the list's own law, and a fresh chain wire is
-      // not a thing that can exist.
+      // Pressing a chain *input* takes hold of the wire feeding it, by its
+      // far end, exactly as a stored wire is grabbed — drop it on another
+      // chain input to re-route (a stack reorder), or on empty canvas to
+      // bypass the fed box.
       if (socket.isInput) {
         final chain = _chainOf(layout);
         final i = chain.indexWhere((b) => b.key == socket.node);
@@ -3292,14 +3228,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       }
     }
     if (socket != null && !_isChainType(socket.port.portType)) {
-      // **A wire that is already there is grabbed by its far end** (owner, desk
-      // test: "connections that already exist can't be un-done"). Pressing a
-      // wired input used to start a *second* wire from that input, which no
-      // drop could accept — an input takes one wire — so an existing wire could
-      // only be taken off by clicking its socket dead on. Now the press picks
-      // the wire up: drop it on another input to move it, or on nothing at all
-      // to take it off. Pressing an **output** still draws a new wire, which is
-      // what lets one output feed any number of inputs.
+      // **A wire that is already there is grabbed by its far end**, as an
+      // input takes one wire: drop it on another input to move it, or on
+      // nothing at all to take it off. Pressing an **output** still draws a
+      // new wire, which is what lets one output feed any number of inputs.
       final held = socket.isInput ? _edgeInto(socket) : null;
       final grabbed = held == null ? null : _sourceSocket(held, layout);
       setState(() => _flight = grabbed == null
@@ -3312,11 +3244,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (box != null) {
       final key = box.key;
       final node = _node(key);
-      // **Double-clicking a Custom shader box enters its inner graph**, and a
-      // Node graph box opens the composition it applies: entering either works
-      // like entering a precomp. Counted with [DoubleTap] because the canvas
-      // reads raw pointers; the first press still picks the box, exactly as a
-      // precomp's first click selects.
+      // Double-clicking a Custom shader box enters its inner graph, and a Node
+      // graph box opens the composition it applies. Counted with [DoubleTap]
+      // because the canvas reads raw pointers; the first press still picks the
+      // box.
       // A right press picks and grabs as the left does, and a release that
       // never moved opens the box's menu. It counts for no double-click.
       final right = event.buttons == kSecondaryMouseButton;
@@ -3556,7 +3487,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         }
         // A press that never travelled is no gesture at all here: a stored
         // wire unplugs on a stationary click, but a chain wire's discard
-        // costs an effect, and that must never be the price of a slip.
+        // bypasses an effect, and that must never be the price of a slip.
         if (moved) {
           _chainDrop(held, landed, layout, drawn: flight.fromOutput);
         }
@@ -3704,9 +3635,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // Inside a Custom shader: the panel's whole face is the
-    // inner graph, breadcrumb and all, until Escape or a crumb brings the
-    // layer's own graph back.
     if (_ui?.shaderGraphEntry.value case final entry?) {
       return ShaderGraphPanel(
         key: ValueKey(entry.effect),
@@ -3714,10 +3642,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         onExit: () => _ui?.exitShaderGraph(),
       );
     }
-    // **The third subject** (docs/impl/node-graph-comp.md §4.2): a composition
-    // whose picture is made by boxes and wires. Read off the held model, never
-    // asked for, and before the layer branch because a node graph has no
-    // layers for that branch to draw.
+    // Before the layer branch, because a node graph has no layers for that
+    // branch to draw.
     if (_ui case final ui?) {
       if (ui.selectedComp case final comp? when _showsCompGraph) {
         return CompGraphPanel(comp: comp);
@@ -4224,15 +4150,9 @@ Widget graphToolbarFold(List<FoldItem> items, {required Key markKey}) =>
 
 /// The boxes' own stack, under the canvas's pan and zoom.
 ///
-/// **In plain terms.** A stack answers the pointer only inside its own
-/// rectangle, and this one is the size of the panel while what it holds is the
-/// whole canvas. Zoomed out, panned, or in a short panel, a box drawn outside
-/// that rectangle looked right and took no press: its tick, its twirl and its
-/// value wells were dead, and a drag on a well moved the box instead. This one
+/// A stack answers the pointer only inside its own rectangle, and this one is
+/// the size of the panel while what it holds is the whole canvas, so this one
 /// asks its boxes wherever the pointer is.
-///
-/// Public for the reason [GraphNodeFrame] is: all three canvases lay their
-/// boxes out the same way.
 class GraphBoxStack extends Stack {
   const GraphBoxStack({super.key, super.children})
       : super(clipBehavior: Clip.none);
@@ -4262,9 +4182,7 @@ class _RenderBoxStack extends RenderStack {
   }
 }
 
-/// A path as 3-on, 3-off dashes — the drawing's own stroke-dasharray. Public
-/// for the reason [GraphNodeFrame] is: the inner shader graph draws its wire
-/// in hand with the same stroke.
+/// A path as 3-on, 3-off dashes — the drawing's own stroke-dasharray.
 Path graphDashPath(Path path, {double dash = 3}) {
   final out = Path();
   for (final metric in path.computeMetrics()) {
@@ -4282,17 +4200,10 @@ Path graphDashPath(Path path, {double dash = 3}) {
 
 /// The canvas ground: `surface_0` under its dot grid (docs/15 §12).
 ///
-/// **In plain terms.** The dots are drawn where the canvas's own grid lines
-/// cross, so zooming out used to bring more of them into view — at the smallest
-/// zoom, eleven times as many as at 100%, each one its own little circle, which
-/// is the whole of the panel's zoomed-out lag. Two things fix it, and neither
-/// changes what the ground looks like at 100%:
-///
-/// * The grid **thins as it shrinks**. Whenever the zoom would push the dots
-///   closer together on screen than the pitch they are drawn at, the grid skips
-///   every other line — twice the canvas spacing, the same spacing on screen —
-///   so the number of dots on screen stays put however far out the canvas goes.
-/// * They are drawn in **one call**, as points, rather than one circle apiece.
+/// The grid **thins as it shrinks**: whenever the zoom would push the dots
+/// closer together on screen than the pitch they are drawn at, it skips every
+/// other line, so the number of dots on screen stays put however far out the
+/// canvas goes. They are drawn in **one call**, as points.
 ///
 /// It is also its own painter behind its own [RepaintBoundary], because it
 /// answers to nothing but the pan, the zoom and the theme: hovering a node or
@@ -4407,10 +4318,6 @@ class _GraphPainter extends CustomPainter {
         [
           for (final (wire, edge, type) in _layerWires(layout, edges,
               held: flight?.chain, outUnwired: outUnwired))
-            // The wire a box is being dropped into wears the canvas's own
-            // picked colour while it is under one (N7) — the same mark a
-            // picked box wears, because both say "this is what the release
-            // will act on".
             (
               wire,
               edge != null && edge == dropWire

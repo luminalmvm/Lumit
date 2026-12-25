@@ -83,9 +83,7 @@ import 'viewer_shapes.dart' show shapePath;
 ///
 /// Dropping footage here asks for the new comp's settings — opened on the
 /// media's own size, rate and length — and each dropped item lands in it as a
-/// layer; dropping a composition simply opens that one. Without this the
-/// panel was a dead end: the drag lifted, showed its feedback, and dropped
-/// into nothing.
+/// layer; dropping a composition simply opens that one.
 class EmptyTimelineDrop extends StatelessWidget {
   final LumitState state;
   const EmptyTimelineDrop({super.key, required this.state});
@@ -246,13 +244,11 @@ class FoldRow extends StatelessWidget {
         !selected && selectedProperties.any((p) => isUnderPath(path, p));
     final theirs = others.isEmpty ? null : t.personColour(others.first);
     // Selection rides on the property's *name* (docs/07 §4.3) — and on any
-    // press that *acts* on the row: the stopwatch, the ◄ ◆ ►
-    // navigator, a value drag. Touching a row's controls IS choosing it, and
-    // before this a value drag on an unselected row moved a curve the graph
-    // was not even showing. Pointer-down rather than tap, so the selection —
-    // and with it the graph channel — exists before the first drag tick. A
-    // modified press is left to the label's own Ctrl/Shift semantics, and a
-    // group heading keeps its pick-and-twirl click.
+    // press that *acts* on the row: the stopwatch, the ◄ ◆ ► navigator, a value
+    // drag. Pointer-down rather than tap, so the selection — and with it the
+    // graph channel — exists before the first drag tick. A modified press is
+    // left to the label's own Ctrl/Shift semantics, and a group heading keeps
+    // its pick-and-twirl click.
     final picks = row is! FoldGroupRow &&
         row is! FoldWaveformRow &&
         row is! FoldExpressionRow;
@@ -364,14 +360,12 @@ class FoldRow extends StatelessWidget {
           foregroundDecoration: theirs == null
               ? null
               : TheirBar([for (final c in others) t.personColour(c)]),
-          // **The trailing inset is the layer rows' own** (`outlineRowTrailing`).
-          // A fold row's value cells and its render-time reading sit in the
-          // columns the layer rows set, and both are laid out from the right,
-          // so a row that kept less space at its trailing end than a layer row
-          // pushed every one of them out of column. It kept a bare 4, which was
-          // the layer rows' padding before the redesign made it 8 and before the
-          // header's inset added the 2 on top; the effect headings' milliseconds
-          // stood 6px right of the layer totals they add up to.
+          // **The trailing inset is the layer rows' own**
+          // (`outlineRowTrailing`). A fold row's value cells and its
+          // render-time reading sit in the columns the layer rows set, and both
+          // are laid out from the right, so a row that kept less space at its
+          // trailing end than a layer row would push every one of them out of
+          // column.
           padding: EdgeInsets.only(
               left: eye == null ? (indent - rowInset).clamp(0.0, double.infinity) : 0,
               right: outlineRowTrailing),
@@ -458,9 +452,6 @@ class FoldRow extends StatelessWidget {
     );
   }
 
-  /// Copy the effect this heading names — or, when it is one of
-  /// several picked, all of them. The Timeline's half of the pair, the
-  /// Effect controls panel's heading carrying the other.
   /// The menu a heading opens, or null for a heading with nothing to offer:
   /// an effect's own, Transform's, the Effects rack's and the Masks stack's.
   void Function(BuildContext, Offset)? _headingMenu(String path) {
@@ -976,13 +967,10 @@ class FoldRow extends StatelessWidget {
           builder: (_, lit) => GestureDetector(
             key: ValueKey<String>('tl-group-$path'),
             behavior: HitTestBehavior.opaque,
-            // **A heading is picked as well as twirled**. Until this, a
-            // click on one only twirled, so an effect could not be selected here
-            // at all and Copy had nothing to take. A plain click still opens the
-            // heading, because that is what it has always done and the fold is
-            // how the outline is navigated; a *modified* click only picks, so
-            // Ctrl- and Shift-clicking a run of effects does not flap every one
-            // of them open on the way past.
+            // **A heading is picked as well as twirled**. A plain click opens
+            // the heading, because the fold is how the outline is navigated; a
+            // *modified* click only picks, so Ctrl- and Shift-clicking a run of
+            // effects does not flap every one of them open on the way past.
             //
             // An effect's own heading only picks, whatever the click. Its name
             // is the thing being chosen, here and in the effect controls, so
@@ -1736,7 +1724,6 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   }
 }
 
-/// The Audio group's one row: the layer's Volume, in dB.
 /// One control of the Flow group in the Timeline fold-out.
 ///
 /// Every kind but the Input rate writes the whole group in one op, so the row

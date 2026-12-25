@@ -43,13 +43,9 @@ const double _dragSlop = 6.0;
 /// degradation ladder, step 5, and the "every panel declares a minimum" rule
 /// that goes with it).
 ///
-/// In plain terms: a panel shrinks by shedding — a word here, a column there —
-/// but every panel reaches a width where there is nothing left to shed and the
-/// only honest answers are to slide the content sideways or to paint outside
-/// the box. This number is where that line is, and [PanelFloor] is what does
-/// the sliding. Dragging a seam past it is refused outright, so the ordinary
-/// way of making a panel narrow never reaches the scrolling case at all; the
-/// scroll is for the window that is simply too small to hold the workspace.
+/// [PanelFloor] does the sliding. Dragging a seam past it is refused outright,
+/// so the scroll is for the window that is simply too small to hold the
+/// workspace.
 ///
 /// The numbers are what each panel measurably needs once its own ladder has
 /// run out — the width its narrowest useful arrangement lays out at without
@@ -160,10 +156,8 @@ double dockMinHeight(DockNode node) => switch (node) {
 /// Holds [child] to [minWidth] and slides it sideways when the pane is
 /// narrower than that (§12A.6's ladder, step 5).
 ///
-/// In plain terms: rather than squeeze a panel into a box it cannot fit, give
-/// it the box it needs and let the user push it left and right. Every docked
-/// panel is wrapped in one of these, which is why a panel nobody has audited
-/// for narrow widths still cannot paint outside its pane.
+/// Every docked panel is wrapped in one of these, which is why a panel nobody
+/// has audited for narrow widths still cannot paint outside its pane.
 class PanelFloor extends StatelessWidget {
   final double minWidth;
   final Widget child;
@@ -1781,17 +1775,10 @@ class _DividerState extends State<_Divider> {
     // The visible gap keeps the token width; the hit area is padded to a
     // comfortable 7 px so a 1 px hairline is still grabbable.
     final hit = _Divider.extentFor(widget.gap);
-    // **The whole seam is painted, not just the hairline in it** (owner, desk
-    // test). The hit padding is layout, so the panes stand `hit` apart whatever
-    // the token says — and only `gap` of that was ever painted, leaving 3 px of
-    // nothing either side of the hairline. Nothing composites onto whatever
-    // happens to be underneath, and under Sharp that is the dock's `surface_0`
-    // — the same value the Graph panel grounds its canvas in, so the seam
-    // between the small Viewer and the Node panel read as a slot with the graph
-    // showing through it. Every split is this one widget, so every seam had it.
-    //
-    // The ground goes edge to edge; the hairline stays [gap] wide inside it, so
-    // hover and drag still light a hairline rather than the whole band.
+    // The whole seam is painted, not just the hairline in it: the hit padding
+    // is layout, so the panes stand `hit` apart whatever the token says, and
+    // what is underneath would show through the rest. The hairline stays [gap]
+    // wide inside it, so hover and drag do not light the whole band.
     return MouseRegion(
       cursor: _corner.isNotEmpty
           ? (defaultTargetPlatform == TargetPlatform.macOS
@@ -2013,15 +2000,6 @@ class _TabGroup extends StatelessWidget {
               ),
             ),
           ),
-          // Two requirements meet here, each once lost to the other. Panel
-          // state, scroll offsets, twirl-downs, survives a tab switch, so a
-          // hidden tab's subtree stays MOUNTED (the TF round 5 fix, pinned by
-          // dock_panel_state_test). And a hidden tab is never BUILT (Airyzz's
-          // "dont build invisible panels", restored after a merge overwrote
-          // it): not at all before it is first shown, and not again while
-          // hidden, _KeepAlivePane returns the same built instance, and an
-          // identical child short-circuits Flutter's rebuild, so the dock
-          // rebuilding sixty times a second never reaches a hidden panel.
           Expanded(
             child: Stack(
               children: [
@@ -3159,12 +3137,8 @@ class _PaneChrome extends StatelessWidget {
                 : null;
     final body = Stack(
       children: [
-        // **Nothing paints outside its pane**, step 5 of the
-        // degradation ladder: below the panel's declared minimum the
-        // content keeps that width and slides. Wrapped here rather
-        // than in each panel so a panel that has not thought about
-        // narrow widths still cannot overflow, and so there is one
-        // place to read the rule.
+        // Wrapped here rather than in each panel so a panel that has not
+        // thought about narrow widths still cannot overflow.
         PanelFloor(
           minWidth: panelMinWidth(pane.panel),
           // Its own layer, so a panel redrawing every frame while playing
@@ -3204,17 +3178,15 @@ class _PaneChrome extends StatelessWidget {
             duration: scope.motion.mark.duration,
             curve: scope.motion.mark.curve,
             decoration: _paneDecoration(context, t, onRoom, card, style),
-            // A style's own edge paints over the content. It is ALWAYS
-            // supplied, a pane without one wears a transparent border,
-            // so the composed widget chain (the internal DecoratedBox) keeps a
-            // constant shape across the active flip. A null-vs-non-null
+            // A style's own edge paints over the content: a fill inside can't
+            // cover it where the corner curves. It is ALWAYS supplied, a pane
+            // without one wears a transparent border, so the composed widget
+            // chain (the internal DecoratedBox) keeps a constant shape across
+            // the active flip. A null-vs-non-null
             // foregroundDecoration would add or remove a layer, forcing Flutter
             // to discard the pane's Element subtree and rebuild it with fresh
             // State — losing scroll offsets and the gesture recogniser the
             // activating pointer-down had just armed (the first-click-drag bug).
-            //
-            // A style's own edge is drawn here too, for the same reason: over
-            // the content, a fill inside can't cover it where the corner curves.
             foregroundDecoration: BoxDecoration(
               border: Border.all(
                 color: edged.borderWidth == 0
@@ -3230,10 +3202,9 @@ class _PaneChrome extends StatelessWidget {
             ),
             padding: round ? EdgeInsets.all(t.tokens.cardPadding) : null,
             // A card is cut to its corners. A pane on the room is not a card:
-            // its tiles are, and each has corners of its own. Cutting the
-            // pane to the card radius took a second, wider corner off the
-            // outer half of the Viewer's pills (a 16 corner off a capsule of
-            // 14) and cut their shadows off at the pane's edge.
+            // its tiles are, and each has corners of its own. The card radius
+            // would take a second, wider corner off the Viewer's pills and cut
+            // their shadows off at the pane's edge.
             clipBehavior: card ? Clip.antiAlias : Clip.none,
             // Always there, alone or in a group, so a pane dragged from one
             // to the other keeps the same shape under its key and its State.
