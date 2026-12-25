@@ -1333,7 +1333,7 @@
   "crates/lumit-lottie/src/svg/mod.rs": 34,
   "crates/lumit-lottie/src/svg/paths.rs": 40,
   "crates/lumit-lottie/src/svg/shapes.rs": 46,
-  "crates/lumit-lottie/src/svg/text.rs": 25,
+  "crates/lumit-lottie/src/svg/text.rs": 21,
   "crates/lumit-lottie/src/time.rs": 25,
   "crates/lumit-lottie/src/walk.rs": 50,
   "crates/lumit-media-broker/src/main.rs": 12,
