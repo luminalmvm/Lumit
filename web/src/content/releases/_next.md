@@ -143,6 +143,7 @@ section below, and when the release note is written the lines move into it.
 - A mask on a Shape layer from After Effects or a Lottie stays in place while the shape under it changes size, where it moved with the shape. Import the file again to pick this up.
 - **Expansion** on an inverted mask grows the hole in an SVG export, as it does in the Viewer, where it shrank it.
 - In an SVG export, a value whose easing passes its limit, such as **Opacity** past 100%, keeps its timing.
+- An outline with two points almost touching stays whole in an SVG export and in effects that follow it, such as Contour points and Energy line, where it could be split and its fill lose wedges.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
