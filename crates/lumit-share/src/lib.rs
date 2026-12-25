@@ -937,6 +937,46 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_the_host_refuses_is_told_to_the_guest_that_made_it() {
+        let hosted = Arc::new(DocumentStore::new(Document::new()));
+        let shared = add_solid(&hosted, "before");
+        let host = host(
+            hosted.clone(),
+            "Host",
+            LOOPBACK,
+            0,
+            None,
+            None,
+            None,
+            quiet(),
+        )
+        .unwrap();
+        let invite: Invite = host.invite("127.0.0.1").to_string().parse().unwrap();
+        let (document, joining) = join(invite, "Guest", None).unwrap();
+        let joined = Arc::new(DocumentStore::new(document));
+        let told = Arc::new(AtomicUsize::new(0));
+        let count = told.clone();
+        let events: Events = Arc::new(move |event| {
+            if let Event::Dropped(what) = event {
+                count.fetch_add(what.len(), Ordering::Relaxed);
+            }
+        });
+        let _guest = joining.start(joined.clone(), events).unwrap();
+
+        let mut ops = vec![Op::Batch { ops: Vec::new() }; 100_001];
+        ops.push(Op::RenameItem {
+            id: shared,
+            name: "after".into(),
+        });
+        joined.commit(Op::Batch { ops }).unwrap();
+        until("the guest is told", || told.load(Ordering::Relaxed) == 1);
+
+        let name = joined.snapshot().item(shared).map(|i| i.name().to_owned());
+        assert_eq!(name.as_deref(), Some("before"));
+        host.stop();
+    }
+
+    #[test]
     fn a_guest_with_the_wrong_key_is_not_let_in() {
         let hosted = Arc::new(DocumentStore::new(Document::new()));
         let host = host(hosted, "Host", LOOPBACK, 0, None, None, None, quiet()).unwrap();

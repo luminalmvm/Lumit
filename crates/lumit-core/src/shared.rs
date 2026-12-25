@@ -3,8 +3,10 @@
 //!
 //! Pure functions over documents and ops. Any thread.
 
-use crate::model::{Composition, Document, ProjectItem};
+use crate::captions::{cues::Cue, CaptionsEdit};
+use crate::model::{Composition, Document, LayerKind, ProjectItem};
 use crate::ops::{apply, Op, OpError};
+use crate::transcript::{TranscriptEdit, Word};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
@@ -43,8 +45,8 @@ pub fn any_overlap<'a>(
 ///
 /// Worked out from the two documents rather than from the op that made the
 /// change, so it needs no arm per op and cannot fall behind when one is added.
-/// Only what a peer would be sent counts: a footage item's path on this
-/// machine, its proxy, the cache folder and the panel layout are left out.
+/// Only what a peer would be sent counts: a file's path on this machine, the
+/// cache folder and the panel layout are left out.
 #[must_use]
 pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
     let mut keys = BTreeSet::new();
@@ -82,6 +84,17 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         )+};
     }
     by_item!(footage_trims, footage_markers, transcripts);
+    for id in before.proxies.keys().chain(after.proxies.keys()) {
+        let (was, now) = (before.proxies.get(id), after.proxies.get(id));
+        if was != now {
+            match (serde_json::to_value(was), serde_json::to_value(now)) {
+                (Ok(was), Ok(now)) => walk(*id, &was, &now, &mut "proxy".into(), &mut keys),
+                _ => {
+                    keys.insert((*id, "proxy".into()));
+                }
+            }
+        }
+    }
     macro_rules! settings {
         ($($field:ident),+) => {$(
             if before.$field != after.$field {
@@ -493,6 +506,92 @@ fn fit(doc: &mut Document, op: &Op) -> Result<(Op, Op), OpError> {
     }
 }
 
+fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<(Op, Op)>, OpError> {
+    let place = match (op, was) {
+        (Op::EditCaptions { comp, layer, edit }, Op::EditCaptions { edit: was, .. }) => {
+            let (CaptionsEdit::Cues { at, remove, .. }, CaptionsEdit::Cues { cues: gone, .. }) =
+                (&**edit, &**was)
+            else {
+                return Ok(None);
+            };
+            let mut layers = doc.comp(*comp).into_iter().flat_map(|c| &c.layers);
+            let captions = match layers.find(|l| l.id == *layer).map(|l| &l.kind) {
+                Some(LayerKind::Text { document }) => document.captions.as_ref(),
+                _ => None,
+            };
+            captions.map(|here| run_of(&here.cues, (*at, *remove), gone, Cue::is_still))
+        }
+        (Op::EditTranscript { item, edit }, Op::EditTranscript { edit: was, .. }) => {
+            let (
+                TranscriptEdit::Words { at, remove, .. },
+                TranscriptEdit::Words { words: gone, .. },
+            ) = (&**edit, &**was)
+            else {
+                return Ok(None);
+            };
+            let transcript = doc.transcripts.get(item);
+            transcript.map(|here| run_of(&here.words, (*at, *remove), gone, Word::is_still))
+        }
+        _ => None,
+    };
+    Ok(match place {
+        Some(Place::Moved(to)) => Some((spliced_at(op, to), spliced_at(was, to))),
+        Some(Place::Gone) => return Err(OpError::BadIndex),
+        Some(Place::Same) | None => None,
+    })
+}
+
+enum Place {
+    Same,
+    Moved(usize),
+    Gone,
+}
+
+fn run_of<T: PartialEq>(
+    here: &[T],
+    (at, remove): (usize, usize),
+    gone: &[T],
+    still: fn(&T, &T) -> bool,
+) -> Place {
+    if gone.is_empty() || gone.len() != remove {
+        return Place::Same;
+    }
+    let nearest = |same: fn(&T, &T) -> bool| {
+        let from = at.min(here.len());
+        let sits = |to: &usize| {
+            let run = here.get(*to..).and_then(|rest| rest.get(..gone.len()));
+            run.is_some_and(|run| run.iter().zip(gone).all(|(a, b)| same(a, b)))
+        };
+        (0..=here.len()).find_map(|far| {
+            let near = [from.checked_sub(far), Some(from + far)];
+            near.into_iter().flatten().find(sits)
+        })
+    };
+    match nearest(T::eq).or_else(|| nearest(still)) {
+        Some(to) if to == at => Place::Same,
+        Some(to) => Place::Moved(to),
+        None => Place::Gone,
+    }
+}
+
+fn spliced_at(op: &Op, to: usize) -> Op {
+    let mut op = op.clone();
+    match &mut op {
+        Op::EditCaptions { edit, .. } => {
+            if let CaptionsEdit::Cues { at, .. } = &mut **edit {
+                *at = to;
+            }
+        }
+        Op::EditTranscript { edit, .. } => {
+            if let TranscriptEdit::Words { at, .. } = &mut **edit {
+                *at = to;
+            }
+        }
+        _ => {}
+    }
+    op
+}
+
 /// Apply an edit to a document other people may have changed since it was
 /// made. Answers the op as it was applied, and its inverse. The document is
 /// untouched when it fails.
@@ -544,6 +643,14 @@ pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), O
         inverses.reverse();
         return Ok((Op::Batch { ops: landed }, Op::Batch { ops: inverses }));
     }
+    let moved = match was {
+        Some(was) => followed(doc, op, was)?,
+        None => None,
+    };
+    let (op, was) = match &moved {
+        Some((op, was)) => (op, Some(was)),
+        None => (op, was),
+    };
     let (applied, now) = fit(doc, op)?;
     let merged = was
         .filter(|was| **was != now)

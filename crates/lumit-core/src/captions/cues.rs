@@ -65,6 +65,13 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+impl Cue {
+    pub(crate) fn is_still(&self, was: &Self) -> bool {
+        let together = self.start < was.end && was.start < self.end;
+        self.item == was.item && (self.start == was.start || together && self.text() == was.text())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SpeakerLabels {
     #[default]

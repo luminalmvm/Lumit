@@ -80,7 +80,7 @@ fn deliver(host: &End, guests: &[&End], order: &[usize]) {
                 }
                 Wire::Applied(tag, op) => guest.commit_remote(&op, None, tag).unwrap(),
                 Wire::Accepted(id) => assert!(guest.acknowledge(id), "in step with the host"),
-                Wire::Rejected(id) => guest.reject(id).unwrap(),
+                Wire::Rejected(id) => assert!(guest.reject(id).unwrap().is_some()),
             }
         }
         guests[g].heard.lock().clear();
@@ -264,6 +264,52 @@ fn an_edit_the_host_took_is_not_held_against_the_guest_that_made_it() {
 /// the host's side renamed and then undoing the delete comes to nothing,
 /// so the undo is not judged on the host's document, where the item was
 /// never gone. Keeping mine puts my item back, and does not take it out.
+#[test]
+fn a_proxy_attached_while_away_is_still_there_after_the_return() {
+    let seed = DocumentStore::new(Document::new());
+    let (ops, _) = scripted_ops(&seed.snapshot());
+    let Op::AddItem { item, .. } = &ops[0] else {
+        panic!("the footage");
+    };
+    let id = item.id();
+    seed.commit(ops[0].clone()).unwrap();
+    let doc = Document::clone(&seed.snapshot());
+    let guest = end(&doc, true);
+    guest.store.cast_adrift();
+    let proxy = |here: &str| crate::model::ProxyRef {
+        media: MediaRef {
+            relative_path: "capture_proxy.mov".into(),
+            absolute_path: here.into(),
+            fingerprint: None,
+            extra: serde_json::Map::new(),
+        },
+        enabled: true,
+        extra: serde_json::Map::new(),
+    };
+    let attach = Op::SetItemProxy {
+        id,
+        proxy: Some(Box::new(proxy("/tmp/capture_proxy.mov"))),
+    };
+    guest.store.commit(attach).unwrap();
+
+    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0);
+
+    assert!(conflicts.is_empty() && refused.is_empty());
+    let back = guest.store.snapshot();
+    assert!(back.proxy(id).is_some(), "the proxy is still attached");
+    assert_eq!(guest.heard.lock().len(), 1, "and the host is sent it");
+
+    let mut elsewhere = Document::clone(&back);
+    elsewhere
+        .proxies
+        .insert(id, proxy("/home/capture_proxy.mov"));
+    let differs = crate::shared::footprint(&back, &elsewhere);
+    assert!(
+        differs.is_empty(),
+        "a file kept in another place is no change"
+    );
+}
+
 #[test]
 fn an_edit_made_on_top_of_a_held_one_is_held_with_it() {
     let (doc, x, _) = two_solids();

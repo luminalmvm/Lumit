@@ -362,15 +362,8 @@ mod tests {
         }))
     }
 
-    #[test]
-    fn every_caption_edit_undoes_exactly() {
-        let mut doc = Document::new();
-        let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
-        for op in &ops {
-            crate::ops::apply(&mut doc, op).unwrap();
-        }
-        let duration = doc.comp(comp).unwrap().duration.0;
-        let document = TextDocument {
+    fn text_document() -> TextDocument {
+        TextDocument {
             text: String::new(),
             expression: None,
             keys: None,
@@ -384,13 +377,83 @@ mod tests {
             paragraph: Default::default(),
             captions: None,
             extra: serde_json::Map::new(),
+        }
+    }
+
+    fn one_comp() -> (Document, Uuid, CompTime) {
+        let mut doc = Document::new();
+        let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let duration = doc.comp(comp).unwrap().duration.0;
+        (doc, comp, duration)
+    }
+
+    fn shown(doc: &Document, comp: Uuid, layer: Uuid) -> Vec<String> {
+        let layers = &doc.comp(comp).unwrap().layers;
+        let found = layers.iter().find(|l| l.id == layer).unwrap();
+        let LayerKind::Text { document } = &found.kind else {
+            panic!()
         };
-        let text = base_layer(
-            "Captions".into(),
-            LayerKind::Text { document },
-            duration,
-            Default::default(),
+        let captions = document.captions.as_ref().unwrap();
+        captions.cues.iter().map(Cue::text).collect()
+    }
+
+    #[test]
+    fn a_caption_edit_follows_its_caption_when_someone_else_moves_it() {
+        let (mut doc, comp, duration) = one_comp();
+        let mut document = text_document();
+        let said = (1..=7).map(|n| cue(&format!("c{n}"), n * 1000, n * 1000 + 900));
+        document.captions = captions(said.collect());
+        let kind = LayerKind::Text { document };
+        let text = base_layer("Captions".into(), kind, duration, Default::default());
+        let layer = text.id;
+        let add = Op::AddLayer {
+            comp,
+            index: 0,
+            layer: Box::new(text),
+        };
+        crate::ops::apply(&mut doc, &add).unwrap();
+        let edit = |at: usize, cues: Vec<Cue>| Op::EditCaptions {
+            comp,
+            layer,
+            edit: Box::new(CaptionsEdit::Cues {
+                at,
+                remove: 1,
+                cues,
+            }),
+        };
+        let both = |theirs: Op, mine: Op| {
+            let was = crate::ops::apply(&mut doc.clone(), &mine).unwrap();
+            let mut met = doc.clone();
+            crate::ops::apply(&mut met, &theirs).unwrap();
+            let landed = crate::shared::land(&mut met, &mine, Some(&was));
+            landed.map(|_| shown(&met, comp, layer).join(" "))
+        };
+        let gone = |at| edit(at, Vec::new());
+        let retyped = |text| edit(5, vec![cue(text, 6000, 6900)]);
+
+        assert_eq!(both(gone(0), gone(5)).unwrap(), "c2 c3 c4 c5 c7");
+        assert_eq!(
+            both(gone(0), retyped("mine")).unwrap(),
+            "c2 c3 c4 c5 mine c7"
         );
+        assert_eq!(
+            both(retyped("theirs"), retyped("mine")).unwrap(),
+            "c1 c2 c3 c4 c5 mine c7"
+        );
+        assert_eq!(both(gone(5), gone(5)), Err(OpError::BadIndex));
+        assert_eq!(both(gone(6), gone(5)).unwrap(), "c1 c2 c3 c4 c5");
+    }
+
+    #[test]
+    fn every_caption_edit_undoes_exactly() {
+        let (mut doc, comp, duration) = one_comp();
+        let kind = LayerKind::Text {
+            document: text_document(),
+        };
+        let text = base_layer("Captions".into(), kind, duration, Default::default());
         let null = base_layer("Null".into(), LayerKind::Null, duration, Default::default());
         let (layer, other) = (text.id, null.id);
         for (index, layer) in [text, null].into_iter().enumerate() {
@@ -420,26 +483,7 @@ mod tests {
             )
             .unwrap(),
         ];
-        let shown = |doc: &Document| -> Vec<String> {
-            let found = doc
-                .comp(comp)
-                .unwrap()
-                .layers
-                .iter()
-                .find(|l| l.id == layer)
-                .unwrap();
-            let LayerKind::Text { document } = &found.kind else {
-                panic!()
-            };
-            document
-                .captions
-                .as_ref()
-                .unwrap()
-                .cues
-                .iter()
-                .map(Cue::text)
-                .collect()
-        };
+        let shown = |doc: &Document| shown(doc, comp, layer);
         assert_eq!(shown(&doc), vec!["One", "Three"]);
 
         let edited = doc.clone();

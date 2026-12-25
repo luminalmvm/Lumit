@@ -980,8 +980,14 @@ impl Inner {
                     }
                 }
                 Ok(Message::Rejected { id }) => {
-                    if self.store.reject(id).is_err() {
-                        break;
+                    let before = self.store.snapshot();
+                    match self.store.reject(id) {
+                        Ok(Some(op)) => {
+                            let dropped = crate::local::dropped(&[op], &before);
+                            (self.events)(Event::Dropped(dropped));
+                        }
+                        Ok(None) => {}
+                        Err(_) => break,
                     }
                 }
                 Ok(Message::People(people)) => {
