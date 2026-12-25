@@ -14,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
 
 import 'frb_test_support.dart';
@@ -167,6 +168,63 @@ void main() {
       expect(duck?.depthDb, -12, reason: "the engine's usual amount");
       expect(layers.first.getGraphDrivers(), isEmpty,
           reason: 'no driver chain is staged any more');
+    });
+
+    testWidgets("the layer menu's Lower behind keeps each layer's settings",
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Cut');
+      p.uiState.setSelectedComp(comp);
+      final tone = p.state.project!.importFootage(path: _toneWavFile());
+      for (var i = 0; i < 4; i++) {
+        comp.addFootageLayer(footage: tone);
+      }
+      final [bed, rain, first, second] = comp.getLayers();
+      BridgeDuck own(double depth) => BridgeDuck(
+          behind: first.internallayerId,
+          depthDb: depth,
+          thresholdDb: -30,
+          attackMs: 5,
+          holdMs: 100,
+          releaseMs: 250);
+      bed.setDuck(duck: own(-6));
+      rain.setDuck(duck: own(-9));
+      p.uiState.setSelection([bed, rain]);
+      p.uiState.model.refresh();
+      final feed = AudioMeterFeed();
+      feed.read = () => const [];
+      addTearDown(feed.dispose);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AudioPanelFrb(feed: feed),
+      ));
+      await settleFrb(tester, minRounds: 8);
+
+      Future<void> pick(Key row) async {
+        await tester.tap(find.byKey(const ValueKey('audio-duck')),
+            buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('audio-menu-duck')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(row));
+        await tester.pumpAndSettle();
+      }
+
+      await pick(ValueKey('audio-menu-duck-${second.internallayerId}'));
+      for (final (layer, depth) in [(bed, -6.0), (rain, -9.0)]) {
+        final duck = layer.getInfo().duck!;
+        expect(duck.behind, second.internallayerId);
+        expect((duck.depthDb, duck.thresholdDb, duck.releaseMs),
+            (depth, -30.0, 250.0));
+      }
+
+      await pick(const ValueKey('audio-menu-duck-remove'));
+      expect([bed.getInfo().duck, rain.getInfo().duck], [null, null]);
+      p.state.project!.undo();
+      expect(rain.getInfo().duck?.behind, second.internallayerId,
+          reason: 'both came off in one step');
+      expect(bed.getInfo().duck?.behind, second.internallayerId);
     });
 
     /// The board's Pan row carries the Mixer's own pot beside the value well:

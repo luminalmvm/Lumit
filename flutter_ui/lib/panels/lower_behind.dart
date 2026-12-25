@@ -49,7 +49,7 @@ Widget duckSourceLabel(LumitTheme t, BridgeLayerEntry source,
 class LowerBehindFlyout extends StatelessWidget {
   final BridgeLayerEntry entry;
   final VoidCallback dismiss;
-  final ValueChanged<UuidValue> onPick;
+  final ValueChanged<UuidValue?> onPick;
 
   const LowerBehindFlyout({
     super.key,
@@ -96,6 +96,17 @@ class LowerBehindFlyout extends StatelessWidget {
                         child: duckSourceLabel(t, source,
                             ticked: current == source.layer.internallayerId),
                       ),
+                    if (current != null) ...[
+                      const MenuDivider(),
+                      MenuRow(
+                        key: const ValueKey('audio-menu-duck-remove'),
+                        onPressed: () {
+                          dismiss();
+                          onPick(null);
+                        },
+                        child: MenuLabel(l10n.duckRemove),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -259,7 +270,7 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
                         onPressed: () {
                           final id = source.layer.internallayerId;
                           if (d?.behind == id) return;
-                          _write(_duckFrom(d, id));
+                          _write(duckFrom(d, id));
                         },
                         child: duckSourceLabel(t, source,
                             ticked: d?.behind == source.layer.internallayerId),
@@ -307,7 +318,7 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
   }
 }
 
-BridgeDuck _duckFrom(BridgeDuck? was, UuidValue behind) => was == null
+BridgeDuck duckFrom(BridgeDuck? was, UuidValue behind) => was == null
     ? duckBehind(behind: behind)
     : BridgeDuck(
         behind: behind,
