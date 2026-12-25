@@ -63,6 +63,30 @@ void main() {
     expect(commits.single.$2.length, 3);
   });
 
+  testWidgets('a point pressed off its centre does not jump to the pointer',
+      (tester) async {
+    final commits = <List<List<double>>>[];
+    const points = [
+      [0.0, 0.0],
+      [0.5, 0.5],
+      [1.0, 1.0],
+    ];
+    await tester.pumpWidget(host(
+      CurveEditor(
+          points: points, size: 150, onLive: (_) {}, onCommit: commits.add),
+    ));
+    await tester.pump();
+    final press =
+        tester.getTopLeft(find.byType(CurveEditor)) + const Offset(80, 79);
+    final drag = await tester.startGesture(press);
+    await drag.moveBy(const Offset(40, 0));
+    await drag.moveBy(const Offset(-40, 0));
+    await drag.up();
+    await tester.pump();
+    expect(commits.single[1][0], closeTo(0.5, 1e-6));
+    expect(commits.single[1][1], closeTo(0.5, 1e-6));
+  });
+
   testWidgets('a corner point is caught by the half of its knob past the square',
       (tester) async {
     final commits = <List<List<double>>>[];
