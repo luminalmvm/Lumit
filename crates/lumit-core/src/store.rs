@@ -495,7 +495,7 @@ impl DocumentStore {
                     held.into_iter().map(|e| (e.op, e.inverse)).unzip();
                 JournalEntry {
                     playhead,
-                op: Packed::batch(ops),
+                    op: Packed::batch(ops),
                     inverse: Packed::batch(inverses.into_iter().rev()),
                     name,
                     at,
@@ -631,7 +631,7 @@ impl DocumentStore {
         }
         journal.redo.push(JournalEntry {
             playhead: entry.playhead,
-                op: Packed::new(op, [&entry.op, &entry.inverse]),
+            op: Packed::new(op, [&entry.op, &entry.inverse]),
             inverse: Packed::copy(&mut applied, [&entry.inverse, &entry.op]),
             name: entry.name,
             at: self.revision() + 1,
@@ -675,7 +675,7 @@ impl DocumentStore {
         }
         journal.undo.push(JournalEntry {
             playhead: entry.playhead,
-                op: Packed::copy(&mut applied, [&entry.op, &entry.inverse]),
+            op: Packed::copy(&mut applied, [&entry.op, &entry.inverse]),
             inverse: Packed::new(inverse, [&entry.inverse, &entry.op]),
             name: entry.name,
             at: self.revision() + 1,
@@ -821,6 +821,11 @@ impl DocumentStore {
             Some(Link::Adrift { since, .. }) => since.len(),
             _ => 0,
         }
+    }
+
+    #[must_use]
+    pub fn is_shared(&self) -> bool {
+        self.journal.lock().shared.is_some()
     }
 
     /// Stop sharing. The document stays as it is, unanswered edits included.

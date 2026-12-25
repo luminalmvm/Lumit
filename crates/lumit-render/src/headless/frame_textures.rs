@@ -1,7 +1,6 @@
 use super::*;
 
 impl HeadlessRenderer {
-
     /// Render composition `comp_id` at integer `frame` to tightly-packed RGBA8,
     /// returning `(pixels, width, height)`. `scale` of 1.0 is the comp's own
     /// resolution; a smaller positive `scale` downsamples the output.

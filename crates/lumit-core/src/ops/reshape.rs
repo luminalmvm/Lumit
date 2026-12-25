@@ -1,7 +1,7 @@
 use super::{Op, OpError};
 use crate::anim::Animation;
-use crate::edits::comp_settings::through_lock;
 use crate::comp_graph::GraphNode;
+use crate::edits::comp_settings::through_lock;
 use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
 };
@@ -225,7 +225,7 @@ pub(super) fn crop_comp_to_region(
         gain: 1.0,
     }
     .apply(c, &mut ops);
-    let corner = (x,y);
+    let corner = (x, y);
     ops.extend(pictures_moved_back(c, corner, Layer::is_adjustment));
     for group in &c.groups {
         if let Some(effects) = effect_points_moved_back(&group.effects, corner) {
@@ -255,7 +255,9 @@ pub(super) fn crop_comp_to_region(
         }
     }
     for parent in doc.comps() {
-        ops.extend(pictures_moved_back(parent, corner, |l| !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)));
+        ops.extend(pictures_moved_back(parent, corner, |l| {
+            !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)
+        }));
     }
     Ok(Op::Batch { ops })
 }

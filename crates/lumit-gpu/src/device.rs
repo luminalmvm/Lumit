@@ -379,7 +379,8 @@ pub fn first_viewer_frame() -> Option<Opening> {
 }
 
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
-    let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+    let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+        | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
         | wgpu::Features::FLOAT32_FILTERABLE;
     let clocks = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
     let features = if adapter.features().contains(clocks) {
@@ -775,13 +776,20 @@ fn leave_for_the_page(view: u32, bitmap: wasm_bindgen::JsValue) {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn hardware_adapter_ready() -> bool {
-    engine_adapter().is_ok_and(|adapter| !matches!(adapter.get_info().device_type, wgpu::DeviceType::Cpu | wgpu::DeviceType::Other))
+    engine_adapter().is_ok_and(|adapter| {
+        !matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
+        )
+    })
 }
 
 impl crate::GpuContext {
     pub fn readable(&self) -> Result<(), crate::GpuError> {
         if self.device_lost() {
-            return Err(crate::GpuError::Readback("the graphics device was lost".into()));
+            return Err(crate::GpuError::Readback(
+                "the graphics device was lost".into(),
+            ));
         }
         Ok(())
     }

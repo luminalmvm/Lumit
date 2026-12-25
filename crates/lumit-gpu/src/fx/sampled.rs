@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
 use super::FxEngine;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
@@ -146,10 +146,7 @@ impl Sampled {
             .each_ref()
             .map(|l| ctx.effect_layout("fx-sampled", &[l]));
         let kernel = |source: &'static str, name: &'static str, to_aside: bool| {
-            let (device, pipe) = (
-                ctx.device.clone(),
-                pipes[usize::from(to_aside)].clone(),
-            );
+            let (device, pipe) = (ctx.device.clone(), pipes[usize::from(to_aside)].clone());
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,

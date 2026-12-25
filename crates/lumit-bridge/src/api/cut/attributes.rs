@@ -55,8 +55,9 @@ fn laid(
         Animation::Layered(_) => {
             let gain = k.to_f64();
             let first = map.value_at(0.0);
-            let start=lowest.to_f64()+(first-map.value_at(length.to_f64())).max(0.0)*gain;
-            let mut scaled = lumit_core::anim::remapped(&map.animation,gain,start-first*gain)?;
+            let start = lowest.to_f64() + (first - map.value_at(length.to_f64())).max(0.0) * gain;
+            let mut scaled =
+                lumit_core::anim::remapped(&map.animation, gain, start - first * gain)?;
             scaled.map_clock(&mut |keys| {
                 for key in keys {
                     key.time = key.time.checked_mul(k).ok()?;
@@ -100,7 +101,11 @@ impl Edit<'_> {
             let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
             match copied.as_ref() {
                 Some((project, held, _)) if *project == self.of.project_id() => {
-                    [false,true].map(|sound|held.iter().find(|h| h.sound==sound).map(|h|h.clip.clone()))
+                    [false, true].map(|sound| {
+                        held.iter()
+                            .find(|h| h.sound == sound)
+                            .map(|h| h.clip.clone())
+                    })
                 }
                 _ => [None, None],
             }
@@ -129,7 +134,7 @@ impl Edit<'_> {
 }
 
 impl Edit<'_> {
- pub(super) fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
+    pub(super) fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
         self.time(
             self.comp
                 .frame_rate

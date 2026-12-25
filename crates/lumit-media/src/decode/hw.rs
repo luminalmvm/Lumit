@@ -558,7 +558,8 @@ impl VideoDecoder {
         self.reopen(None, false)?;
         say_once(format!("hardware decode: dropped to software: {err}"));
         let frame = self.decode_exact_once(n)?;
-        if let Some(device) = device {
+        let read = !self.damage.stood_in;
+        if let Some(device) = device.filter(|_| read) {
             let kind = (device, kind.0, kind.1);
             if verdict(kind) != Some(false) {
                 judge(kind, false);
@@ -717,7 +718,8 @@ mod tests {
             return;
         };
         let index = build_frame_index(&file).unwrap();
-        let (mut one_thread, _) = VideoDecoder::open_reader(&file, index.clone(), None, None, true).unwrap();
+        let (mut one_thread, _) =
+            VideoDecoder::open_reader(&file, index.clone(), None, None, true).unwrap();
         let mut fresh = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
         let expected = fresh.frame_rgba(1, None).unwrap();
         one_thread

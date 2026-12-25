@@ -659,7 +659,8 @@ mod tests {
                 paint_time: 0.0,
                 mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
             };
-            sprite_name(&DofInputDraw {resident:None,
+            sprite_name(&DofInputDraw {
+                resident: None,
                 rgba: Default::default(),
                 tex_w: 4,
                 tex_h: 4,

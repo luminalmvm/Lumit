@@ -2,7 +2,7 @@ use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};

@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use super::*;
 
 impl Realiser<'_> {
-
     /// Realise a draw list into a linear comp texture (recursive for
     /// Nested), staging at each Adjust draw (docs/06 §1.5): everything
     /// before it composites into an intermediate, the adjustment's stack
@@ -60,8 +59,8 @@ impl Realiser<'_> {
                 .picture_key(k, self.render_scale, self.samples)
         }) else {
             self.fx_cache.borrow_mut().enter_nested(true);
-        let made = self.realise(camera, width, height, background, layers);
-        self.fx_cache.borrow_mut().enter_nested(false);
+            let made = self.realise(camera, width, height, background, layers);
+            self.fx_cache.borrow_mut().enter_nested(false);
             self.ctx.flush();
             return made;
         };
@@ -98,7 +97,11 @@ impl Realiser<'_> {
     /// otherwise, which is the scale its decode already applied.
     ///
     /// Empty on every layer that applies no graph, which allocates nothing.
-    pub(super) fn graph_closures<'b>(&'b self, l: &'b CompLayerDraw, w: u32) -> Vec<GraphClosure<'b>> {
+    pub(super) fn graph_closures<'b>(
+        &'b self,
+        l: &'b CompLayerDraw,
+        w: u32,
+    ) -> Vec<GraphClosure<'b>> {
         let ref_w = l.fx_ref_width.unwrap_or(l.natural_size.0);
         let px = if ref_w > 0.0 { w as f32 / ref_w } else { 1.0 };
         l.graph_fx
@@ -389,19 +392,27 @@ impl Realiser<'_> {
                 let linear = match &draw.source {
                     DrawSource::Transition(pair) => self.transition_pair(pair),
                     DrawSource::Resident {
-                            texture,
-                            colour_space,
-                            coverage,
-                            ..
-                        } => self.linear_resident(texture, colour_space, coverage.as_deref()),
-                        DrawSource::Pixels {
-                            rgba,
-                            tex_w,
-                            tex_h,
-                            format,
-                            colour_space,
-                        } => self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, false, |px, w, h| self.upload_source(px, w, h, *format, colour_space,false)),
-                        DrawSource::Nested {
+                        texture,
+                        colour_space,
+                        coverage,
+                        ..
+                    } => self.linear_resident(texture, colour_space, coverage.as_deref()),
+                    DrawSource::Pixels {
+                        rgba,
+                        tex_w,
+                        tex_h,
+                        format,
+                        colour_space,
+                    } => self.kept_source(
+                        rgba,
+                        *tex_w,
+                        *tex_h,
+                        *format,
+                        colour_space,
+                        false,
+                        |px, w, h| self.upload_source(px, w, h, *format, colour_space, false),
+                    ),
+                    DrawSource::Nested {
                         width,
                         height,
                         background,
@@ -582,6 +593,9 @@ impl Realiser<'_> {
                 };
                 let (mut neighbours, mut fields) = (Vec::new(), Vec::new());
                 for (offset, step, measure) in others.iter().filter(|_| !lazy) {
+                    if measure.is_some() && plan.shows_nothing(*step) {
+                        continue;
+                    }
                     let then = then(step);
                     if let Some((under, want)) = measure {
                         let turned = under != offset;

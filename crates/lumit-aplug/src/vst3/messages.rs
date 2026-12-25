@@ -6,7 +6,7 @@ use vst3::Steinberg::Vst::{
     IMessageTrait, TChar,
 };
 use vst3::Steinberg::{
-    kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, FIDString, TUID,
+    kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, FIDString, FUnknown, TUID,
 };
 use vst3::{Class, ComPtr, ComWrapper};
 
@@ -101,10 +101,15 @@ impl IAttributeListTrait for Attributes {
             let Value::Text(text) = value else {
                 return kResultFalse;
             };
-            if out.is_null() || size_in_bytes as usize / std::mem::size_of::<TChar>() < text.len() {
+            let room = size_in_bytes as usize / std::mem::size_of::<TChar>();
+            if out.is_null() || room == 0 {
                 return kInvalidArgument;
             }
-            unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
+            let length = text.len().saturating_sub(1).min(room - 1);
+            unsafe {
+                std::ptr::copy_nonoverlapping(text.as_ptr(), out, length);
+                *out.add(length) = 0;
+            }
             kResultOk
         })
     }
@@ -166,28 +171,27 @@ impl IMessageTrait for Message {
 
 pub(super) fn create(cid: &TUID, iid: &TUID, result: &mut *mut c_void) -> i32 {
     *result = std::ptr::null_mut();
-    let attrs = || ComWrapper::new(Attributes::default()).to_com_ptr::<IAttributeList>();
-    let address = match (*cid, *iid) {
-        (id, interface) if id == vst3::Steinberg::Vst::IMessage_iid && interface == id => attrs()
+    let made = if *cid == vst3::Steinberg::Vst::IMessage_iid {
+        ComWrapper::new(Attributes::default())
+            .to_com_ptr::<IAttributeList>()
             .and_then(|attrs| {
                 ComWrapper::new(Message {
                     name: Mutex::new(None),
                     attrs,
                 })
-                .to_com_ptr::<IMessage>()
+                .to_com_ptr::<FUnknown>()
             })
-            .map(|message| message.into_raw().cast()),
-        (id, interface) if id == vst3::Steinberg::Vst::IAttributeList_iid && interface == id => {
-            attrs().map(|attrs| attrs.into_raw().cast())
-        }
-        _ => return kNotImplemented,
-    };
-    if let Some(address) = address {
-        *result = address;
-        kResultOk
+    } else if *cid == vst3::Steinberg::Vst::IAttributeList_iid {
+        ComWrapper::new(Attributes::default()).to_com_ptr::<FUnknown>()
     } else {
-        kResultFalse
-    }
+        return kNotImplemented;
+    };
+    let Some(made) = made else {
+        return kResultFalse;
+    };
+    let pointer = made.as_ptr();
+    // SAFETY: the object was just built, and `queryInterface` is its own.
+    unsafe { ((*(*pointer).vtbl).queryInterface)(pointer, iid, result) }
 }
 
 pub(super) struct Connections {

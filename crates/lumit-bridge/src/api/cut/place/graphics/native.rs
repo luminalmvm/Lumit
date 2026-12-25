@@ -115,7 +115,10 @@ impl CompositionReference {
             let doc = edit.base.as_ref().ok_or(BridgeError::InvalidComp)?;
             let mut content = artwork.into_layer(&edit.comp)?;
             if let LayerKind::Text { document } = &mut content.kind {
-                if let Some(style) = edit.comp.layers.iter()
+                if let Some(style) = edit
+                    .comp
+                    .layers
+                    .iter()
                     .find(|l| l.id == edit.rows[row].id)
                     .and_then(|l| lumit_core::captions::titles::template(doc, l))
                 {

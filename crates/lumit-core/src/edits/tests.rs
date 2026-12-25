@@ -596,7 +596,8 @@ fn a_text_layers_target_follows_it_across_the_cut() {
 }
 
 #[test]
-fn nested_comps_are_found_everywhere_and_can_be_repointed() -> Result<(), Box<dyn std::error::Error>> {
+fn nested_comps_are_found_everywhere_and_can_be_repointed() -> Result<(), Box<dyn std::error::Error>>
+{
     use lumit_core::comp_graph::{CompGraph, GraphNode, NODE_GRAPH};
     use lumit_core::fx::effects::node_graph;
 
@@ -783,7 +784,12 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
         rat(2, 1),
     );
     clip.link = Some(Uuid::now_v7());
-    let mut row = layer("row", LayerKind::Sequence { clips: vec![clip].into() });
+    let mut row = layer(
+        "row",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+    );
     row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
     row.effects[0].params.push(lumit_core::model::EffectParam {
         id: "itself".into(),
@@ -831,7 +837,7 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     let mut other = row.clone();
     other.id = Uuid::now_v7();
     let copies = layer_copies(&[row.clone(), other]).unwrap();
-    let (first,second)=(&copies[0],&copies[1]);
+    let (first, second) = (&copies[0], &copies[1]);
     let link = |layer: &Layer| match &layer.kind {
         LayerKind::Sequence { clips } => clips[0].link,
         _ => panic!("a Sequence layer"),
@@ -1064,7 +1070,10 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let at = 3.0 - pre.start_offset.0.to_f64();
     assert_eq!(pre.transform.position_x.value_at(at), 2.0);
     assert_eq!(pre.volume_db.value_at(at), 2.0);
-    assert_eq!(pre.start_offset.0.checked_add(pre.markers[0].time.0), Ok(rat(2, 1)));
+    assert_eq!(
+        pre.start_offset.0.checked_add(pre.markers[0].time.0),
+        Ok(rat(2, 1))
+    );
     let kept = |l: &Layer| {
         (
             l.volume_db.clone(),

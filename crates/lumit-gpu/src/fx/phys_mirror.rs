@@ -4,7 +4,7 @@ use wgpu::util::DeviceExt;
 use super::phys_draw::StatePick;
 use super::phys_floor::{FloorState, FloorTarget, Surface};
 use super::phys_pipes::PhysCollider;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const LANES: u32 = 64;
 

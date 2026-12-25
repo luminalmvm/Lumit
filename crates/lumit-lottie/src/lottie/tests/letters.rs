@@ -197,3 +197,59 @@ fn a_text_layers_background_and_box_are_exported() {
     assert_eq!(lines.replace('\r', " "), "one two three four");
     assert!(said.get("fc").is_none());
 }
+
+#[test]
+fn styled_letters_move_in_an_svg() {
+    let mut push = TextAnimator::new("Push");
+    push.position_x = Property::fixed(5.0);
+    push.position_y = Property::fixed(30.0);
+    let mut document = words(vec![push]);
+    document.text = "ab\ncd".into();
+    document.style.kerning = lumit_core::text::Kerning::Metrics;
+    document.paragraph.align = lumit_core::text::TextAlign::Centre;
+    let pushed = |document: &TextDocument| {
+        let title = base_layer(
+            "Title".into(),
+            LayerKind::Text {
+                document: document.clone(),
+            },
+            r(1.0),
+            TransformGroup::default(),
+        );
+        let main = comp("Main", 400, 400, 1, vec![title]);
+        let id = main.id;
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Composition(main.into()));
+        let settings = Settings {
+            format: crate::settings::Format::Svg,
+            ..Settings::default()
+        };
+        let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+        assert!(out.issues.is_empty(), "{:?}", out.issues);
+        let svg = String::from_utf8(out.bytes).unwrap();
+        let at = |s: &str| -> Option<[f64; 2]> {
+            let (x, y) = s.split(')').next()?.split_once(',')?;
+            Some([x.parse().ok()?, y.parse().ok()?])
+        };
+        svg.split("<g opacity=\"1\">")
+            .skip(1)
+            .map(|letter| {
+                let mut places = letter.split("translate(").skip(1).filter_map(at);
+                let (to, from) = (places.next().unwrap(), places.next().unwrap());
+                [to[0] + from[0], to[1] + from[1]]
+            })
+            .collect::<Vec<_>>()
+    };
+    let near = |got: Vec<[f64; 2]>, want: [f64; 2]| {
+        assert_eq!(got.len(), 4, "{got:?}");
+        for g in got {
+            assert!(
+                (g[0] - want[0]).abs() < 0.01 && (g[1] - want[1]).abs() < 0.01,
+                "{g:?}"
+            );
+        }
+    };
+    near(pushed(&document), [5.0, 30.0]);
+    document.paragraph.orientation = lumit_core::text::orientation::TextOrientation::Vertical;
+    near(pushed(&document), [-30.0, 5.0]);
+}

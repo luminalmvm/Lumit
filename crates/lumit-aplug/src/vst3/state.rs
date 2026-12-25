@@ -7,6 +7,22 @@ use vst3::Steinberg::{kInvalidArgument, kResultOk, tresult, IBStream, IBStreamTr
 use vst3::{Class, ComWrapper};
 
 impl Vst3Instance {
+    pub(crate) fn settle(&self) {
+        let state = ComWrapper::new(Stream::default());
+        let (Some(controller), Some(pointer)) = (&self.controller, state.to_com_ptr::<IBStream>())
+        else {
+            return;
+        };
+        // SAFETY: the plugin's own functions, on its two live halves, with a
+        // stream that outlives both calls, outside a block.
+        unsafe {
+            if self.component.getState(pointer.as_ptr()) == kResultOk {
+                state.rewind();
+                controller.setComponentState(pointer.as_ptr());
+            }
+        }
+    }
+
     /// Hand both halves the blob the project saved.
     ///
     /// The blob is the two VST3 streams, length-prefixed

@@ -22,6 +22,7 @@ use shadows::{casts_shadows, shadow_only};
 
 pub(crate) mod auxiliary_cache;
 pub(crate) mod below;
+mod below_flow;
 mod bounds;
 mod frame;
 mod grow;
@@ -30,7 +31,6 @@ mod layer_inputs;
 pub(crate) mod lighting;
 mod looped;
 mod neighbour_textures;
-mod below_flow;
 mod order;
 mod paint;
 mod passes;
@@ -198,10 +198,17 @@ pub struct CompositeFlow {
 }
 
 impl Realiser<'_> {
-
-    fn transition_pair(&self,pair:&crate::draw::TransitionDraw)->wgpu::Texture {
-        let draw=|d:&CompLayerDraw| self.realise(None,pair.size.0,pair.size.1,[0.;4],std::slice::from_ref(d));
-        crate::gpufx::ofx::transition(&self.ctx,pair,draw(&pair.from),draw(&pair.to))
+    fn transition_pair(&self, pair: &crate::draw::TransitionDraw) -> wgpu::Texture {
+        let draw = |d: &CompLayerDraw| {
+            self.realise(
+                None,
+                pair.size.0,
+                pair.size.1,
+                [0.; 4],
+                std::slice::from_ref(d),
+            )
+        };
+        crate::gpufx::ofx::transition(&self.ctx, pair, draw(&pair.from), draw(&pair.to))
     }
 
     /// As [`Self::realise`], but compositing only `region` of the composition
@@ -460,9 +467,8 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
-                    neighbour: one_by_one
-                        .then_some(neighbour_textures::fetching(l,&rebuild)),
-                    most: Some([0,0]),
+                    neighbour: one_by_one.then_some(neighbour_textures::fetching(l, &rebuild)),
+                    most: Some([0, 0]),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
@@ -486,7 +492,8 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let adjusted = self.blend_adjustment(camera, (width, height), l, &below, processed, background);
+            let adjusted =
+                self.blend_adjustment(camera, (width, height), l, &below, processed, background);
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,
@@ -520,7 +527,6 @@ impl Realiser<'_> {
             environment,
         )
     }
-
 }
 
 /// A 3D layer's picture where it really sits, motion blur or not: the plane

@@ -21,7 +21,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT};
+use lumit_aplug_testplug::{
+    Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT, SWEEP_START,
+};
 use lumit_core::fx::{params::ParamId, schema::ParamKind};
 use lumit_core::model::EffectValue;
 
@@ -193,6 +195,19 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
         matches!(&saved.params[0].value, EffectValue::Float(p) if p.value_at(0.0) == 1.0),
         "a value saved while the row was a switch stays where it was"
     );
+}
+
+#[test]
+fn a_vst3_row_starts_at_the_value_the_plugin_starts_with() {
+    let _guard = fixture_lock();
+    let Some(module) = open_module() else {
+        return skipped("a_vst3_row_starts_at_the_value_the_plugin_starts_with");
+    };
+    let Some(echo) = class_of(&module, Kind::ParamEcho) else {
+        return;
+    };
+    let echo = describe(&module, &echo).expect("the echo plugin");
+    assert_eq!(echo.defaults(), [(PARAM_SWEEP, SWEEP_START)]);
 }
 
 #[test]

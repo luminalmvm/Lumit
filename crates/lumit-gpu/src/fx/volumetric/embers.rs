@@ -1,7 +1,7 @@
-use crate::own_shader::OwnShaders as _;
 use super::{v4, view_entry, HazeOp, VolumeOp};
 use crate::fx::smoke::EMBERS;
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 

@@ -12,7 +12,11 @@ impl<'a> Edit<'a> {
 
     fn source_span(&self, clip: &Clip) -> Cut<sequence::placement::SourceSpan> {
         let project = self.of.project()?;
-        Ok(crate::editorial_placement::sources::edit_span(&project, self.base.as_ref(), clip.source)?)
+        Ok(crate::editorial_placement::sources::edit_span(
+            &project,
+            self.base.as_ref(),
+            clip.source,
+        )?)
     }
 
     pub(super) fn room(&self, clip: &Clip, at_start: bool) -> Cut<Option<Rational>> {
@@ -21,7 +25,8 @@ impl<'a> Edit<'a> {
 
     fn check_trim(&self, clip: &Clip, start: Rational, end: Rational) -> Cut {
         if (start.is_negative() || end > Rational::ZERO)
-            && !self.source_span(clip)?.permits_trim(clip, start, end) {
+            && !self.source_span(clip)?.permits_trim(clip, start, end)
+        {
             return Err(BridgeCutResult::Limit.into());
         }
         Ok(())
@@ -424,18 +429,31 @@ impl<'a> Edit<'a> {
                 redirects.insert(*landing);
             }
             for source in &redirects {
-                let free = self.rows.iter().enumerate().find(|(index, row)| {
-                    row.audio_only != sound && !row.locked && row.fresh.is_none()
-                        && !lifted.iter().any(|(i, _)| i == index)
-                        && !row.clips.iter().any(|existing| {
-                            lifted.iter().any(|(i, clip)| {
-                                i == source && covers(existing, clip.place_start, clip.place_end())
+                let free = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .find(|(index, row)| {
+                        row.audio_only != sound
+                            && !row.locked
+                            && row.fresh.is_none()
+                            && !lifted.iter().any(|(i, _)| i == index)
+                            && !row.clips.iter().any(|existing| {
+                                lifted.iter().any(|(i, clip)| {
+                                    i == source
+                                        && covers(existing, clip.place_start, clip.place_end())
+                                })
                             })
-                        })
-                }).map(|(index, _)| index);
-                let destination = free.unwrap_or_else(|| self.add_row(
-                    None, !sound, f64::from(self.comp.width), f64::from(self.comp.height),
-                ));
+                    })
+                    .map(|(index, _)| index);
+                let destination = free.unwrap_or_else(|| {
+                    self.add_row(
+                        None,
+                        !sound,
+                        f64::from(self.comp.width),
+                        f64::from(self.comp.height),
+                    )
+                });
                 for (landing, _) in &mut lifted {
                     if *landing == *source {
                         *landing = destination;
@@ -501,7 +519,10 @@ impl<'a> Edit<'a> {
             let picture = !ripple && !row.audio_only;
             for o in row.clips.iter().filter(over).filter(|_| picture) {
                 let was = overlap || covers(o, old.place_start, old.place_end());
-                if !was || !(follows(old, o) && follows(&next, o) || follows(o, old) && follows(o, &next)) {
+                if !was
+                    || !(follows(old, o) && follows(&next, o)
+                        || follows(o, old) && follows(o, &next))
+                {
                     return Err(BridgeCutResult::Overlap.into());
                 }
             }
@@ -584,7 +605,9 @@ impl<'a> Edit<'a> {
             let (r, c) = self.find(id)?;
             let span = self.source_span(&self.rows[r].clips[c])?;
             let slot = &mut self.rows[r].clips[c];
-            *slot = slot.slip_with_span(delta, span).ok_or(BridgeCutResult::Limit)?;
+            *slot = slot
+                .slip_with_span(delta, span)
+                .ok_or(BridgeCutResult::Limit)?;
         }
         Ok(())
     }
@@ -596,10 +619,16 @@ impl<'a> Edit<'a> {
             let clips = &self.rows[r].clips;
             let moving = &clips[c];
             if delta.is_negative() {
-                if let Some(after) = clips.iter().find(|other| other.place_start == moving.place_end()) {
+                if let Some(after) = clips
+                    .iter()
+                    .find(|other| other.place_start == moving.place_end())
+                {
                     self.check_trim(after, delta, Rational::ZERO)?;
                 }
-            } else if let Some(before) = clips.iter().find(|other| other.place_end() == moving.place_start) {
+            } else if let Some(before) = clips
+                .iter()
+                .find(|other| other.place_end() == moving.place_start)
+            {
                 self.check_trim(before, Rational::ZERO, delta)?;
             }
             self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, &[id], delta)

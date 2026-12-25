@@ -107,7 +107,10 @@ impl LayerReference {
         };
         let new_id = sound.id;
         let mut ops = self.clip_ops_in(&doc, clips.into_vec(), picture.start_offset)?;
-        ops.push(lumit_core::group::order::GroupOrder::add_below(&comp,self.layer_id,sound).map_err(BridgeError::OpError)?);
+        ops.push(
+            lumit_core::group::order::GroupOrder::add_below(&comp, self.layer_id, sound)
+                .map_err(BridgeError::OpError)?,
+        );
         ops.push(Op::SetLayerAudible {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -194,9 +197,14 @@ pub(super) fn bridge_clip<'a>(
             .collect(),
         fx: clip.fx,
         gain_db: clip.gain_level(),
-        gain: BridgeScalar::read_at(&clip.gain_db,crate::api::clip_gain::clip_zero(layer,clip)),
-        source_name: doc.comp(clip.source.id()).and_then(lumit_core::captions::titles::source)
-            .map_or_else(||source.name.to_owned(),|(_,text)|text.text.replace('\n'," ")) ,
+        gain: BridgeScalar::read_at(&clip.gain_db, crate::api::clip_gain::clip_zero(layer, clip)),
+        source_name: doc
+            .comp(clip.source.id())
+            .and_then(lumit_core::captions::titles::source)
+            .map_or_else(
+                || source.name.to_owned(),
+                |(_, text)| text.text.replace('\n', " "),
+            ),
         every_frame_speed: source.every_frame_speed(comp.frame_rate),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
@@ -206,8 +214,8 @@ pub(super) fn bridge_clip<'a>(
                 .map(name)
                 .collect(),
         },
-        transition_in: clip.edges[0].as_ref().map(|e|e.effect.match_name.clone()),
-        transition_out: clip.edges[1].as_ref().map(|e|e.effect.match_name.clone()),
+        transition_in: clip.edges[0].as_ref().map(|e| e.effect.match_name.clone()),
+        transition_out: clip.edges[1].as_ref().map(|e| e.effect.match_name.clone()),
         transition: clip
             .transition
             .as_ref()
@@ -225,7 +233,7 @@ pub(super) fn bridge_clip<'a>(
         },
         placement_transform: clip_transform::placement(doc, comp, layer, clip, source, controls),
         source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
-        transform_effect: clip.placement.as_ref().map(|_|clip.id),
+        transform_effect: clip.placement.as_ref().map(|_| clip.id),
         source: clip.adjustment_coverage.unwrap_or_else(|| clip.source.id()),
         blend: clip.blend.map(|blend| {
             lumit_core::model::BlendMode::ALL
@@ -469,4 +477,3 @@ impl TryFrom<BridgeClipFade> for lumit_core::sequence::Fade {
         })
     }
 }
-

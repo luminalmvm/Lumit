@@ -4,7 +4,7 @@ use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_floor::{bind, buffer, entry, spread, FloorState, FloorTarget, PICTURE, UNIFORM};
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const CELLS: u64 = 24_576;
 const WORDS: u64 = 12;

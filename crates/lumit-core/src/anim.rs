@@ -616,7 +616,12 @@ impl Property {
 
     pub fn value_in(&self, t: f64, context: &Arc<ExpressionContext>) -> f64 {
         self.animation.sample(t, &|expression| {
-            crate::expression::evaluate_property_at(expression, Some(context.clone()), &self.extra, t)
+            crate::expression::evaluate_property_at(
+                expression,
+                Some(context.clone()),
+                &self.extra,
+                t,
+            )
         })
     }
 
@@ -645,7 +650,8 @@ impl Property {
                 // A seed of its own, so two properties given the same text
                 // do not wander in step.
                 let seed = (uuid::Uuid::now_v7().as_u128() as u32).max(1);
-                Slot::new(&[self.animation.base().sample(0.0, &|_| 0.0)], 0, seed).write(&mut self.extra);
+                Slot::new(&[self.animation.base().sample(0.0, &|_| 0.0)], 0, seed)
+                    .write(&mut self.extra);
                 let keys = match was {
                     Animation::Keyframed(keys) => keys.clone(),
                     _ => Vec::new(),
@@ -722,7 +728,8 @@ impl Property {
     }
 
     pub fn is_animated(&self) -> bool {
-        matches!(self.animation, Animation::Layered(_)) || matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
+        matches!(self.animation, Animation::Layered(_))
+            || matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
     }
 
     /// Get the curve ready to be cut at `t`: a key there, with nothing about it
@@ -887,7 +894,8 @@ impl Property {
         floor: f64,
         rising: bool,
     ) -> Option<Property> {
-        if to.to_f64() <= from.to_f64() || matches!(self.animation.base(), Animation::Expression(_)) {
+        if to.to_f64() <= from.to_f64() || matches!(self.animation.base(), Animation::Expression(_))
+        {
             return None;
         }
         let loud_at = if rising { to } else { from };
@@ -1005,11 +1013,11 @@ pub fn remapped(animation: &Animation, gain: f64, offset: f64) -> Option<Animati
     match animation {
         Animation::Layered(stack) => {
             let mut next = stack.clone();
-            next.base = remapped(&next.base,gain,offset)?;
+            next.base = remapped(&next.base, gain, offset)?;
             for lane in &mut next.lanes {
                 match lane.blend {
                     lanes::Blend::Additive => lane.value.scale_values(gain),
-                    lanes::Blend::Override => lane.value = remapped(&lane.value,gain,offset)?,
+                    lanes::Blend::Override => lane.value = remapped(&lane.value, gain, offset)?,
                     lanes::Blend::Multiply => {}
                 }
             }

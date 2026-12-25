@@ -7,7 +7,11 @@ pub const TRANSFORM_CROP: &str = "transform_crop";
 
 pub fn is_transform_crop(effect: &EffectInstance) -> bool {
     effect.effect.match_name == "crop"
-        && effect.extra.get(TRANSFORM_CROP).and_then(serde_json::Value::as_bool) == Some(true)
+        && effect
+            .extra
+            .get(TRANSFORM_CROP)
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
 }
 
 pub fn is_intrinsic(effect: &EffectInstance) -> bool {
@@ -75,9 +79,15 @@ pub(crate) fn worn_for_picture(
     picture: Shown<'_>,
     lt: f64,
 ) -> Option<Layer> {
-    worn_mixed(doc,layer,picture,lt,false)
+    worn_mixed(doc, layer, picture, lt, false)
 }
-pub(crate) fn worn_mixed(doc: &crate::model::Document, layer:&Layer,picture:Shown<'_>,lt:f64,mixed:bool) -> Option<Layer> {
+pub(crate) fn worn_mixed(
+    doc: &crate::model::Document,
+    layer: &Layer,
+    picture: Shown<'_>,
+    lt: f64,
+    mixed: bool,
+) -> Option<Layer> {
     let (shares, lead) = match picture {
         Shown::Nothing => return None,
         Shown::One { clip, .. } => ([Some((clip, 1.0)), None], clip),

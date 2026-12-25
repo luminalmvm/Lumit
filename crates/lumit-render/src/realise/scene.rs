@@ -716,8 +716,14 @@ impl Realiser<'_> {
                 continue;
             }
             let entered = draws_in_scene(l).then(|| Seen::enter(&frame, l));
-            let picture =
-                self.layer_picture(l, camera, (width, height), (None, None, None), &mut None, None);
+            let picture = self.layer_picture(
+                l,
+                camera,
+                (width, height),
+                (None, None, None),
+                &mut None,
+                None,
+            );
             let joined = entered.and_then(|_| PENDING.with(|p| p.take()));
             *slot = Some(Made { picture, joined });
         }

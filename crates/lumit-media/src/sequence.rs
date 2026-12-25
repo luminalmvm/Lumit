@@ -612,8 +612,8 @@ pub(crate) fn open_run(
     // 1000 would not be found at all.
     let start = CString::new(run.start.to_string()).map_err(|_| MediaError::BadPath)?;
     let rate = CString::new(format!("{num}/{den}")).map_err(|_| MediaError::BadPath)?;
-    let mut options =
-        Some(AVDictionary::new(c"start_number", &start, 0).set(c"framerate", &rate, 0));
+    let options = AVDictionary::new(c"start_number", &start, 0).set(c"framerate", &rate, 0);
+    let mut options = Some(options.set(c"protocol_whitelist", c"file", 0));
 
     // Named rather than probed: the demuxer for a pattern is never in doubt,
     // and probing a path that names no file is a guess waiting to go wrong.

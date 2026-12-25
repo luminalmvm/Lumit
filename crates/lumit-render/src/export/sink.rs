@@ -108,7 +108,7 @@ pub(super) fn open(
             .map_err(|e| e.to_string())?;
             let _ = tx.send(ExportEvent::Encoder(format.label()));
             Sink::Images {
-                path:out_path.to_path_buf(),
+                path: out_path.to_path_buf(),
                 encoder,
                 size: (tw, th),
                 written: skip,

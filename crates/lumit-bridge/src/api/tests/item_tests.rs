@@ -526,7 +526,7 @@ fn removing_a_menu_option_takes_its_own_look() {
         layer.transform.opacity.value_at(0.0)
     };
     let main = project.new_composition("Main".into(), None).expect("comp");
-    let copy = main.add_precomp_layer(&comp, None,None).expect("a copy");
+    let copy = main.add_precomp_layer(&comp, None, None).expect("a copy");
     let choose = crate::api::template::BridgeControlValue::Choice;
     let menu = || control().id;
     comp.set_control_value(menu(), choose(0)).expect("calm");

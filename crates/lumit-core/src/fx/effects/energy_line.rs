@@ -497,7 +497,11 @@ impl EnergyLine {
         // line, so the gain makes up the difference: the glow beside a thin
         // core is as bright as beside a thick one.
         let gain = if radius > 0.0 && core_half > 0.0 {
-            self.glow_intensity.max(0.0) / 100.0 * (radius / (2.0 * core_half)).max(1.0) * 0.6
+            let faint = (2.0 * core_half / px_scale).min(1.0);
+            self.glow_intensity.max(0.0) / 100.0
+                * (radius / (2.0 * core_half)).max(1.0)
+                * 0.6
+                * faint
         } else {
             0.0
         };
@@ -631,7 +635,7 @@ fn core_reach(look: &Look) -> f32 {
     } else {
         0.0
     };
-    r + halo + look.core_warp + 1.0
+    r + halo.max(0.5 * look.softness * r) + look.core_warp + 1.0
 }
 
 /// Glow falloff's per cent onto Glow's Falloff, where 0 keeps the light in

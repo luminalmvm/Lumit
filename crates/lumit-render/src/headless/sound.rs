@@ -315,7 +315,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade: None,
-                    driven: driven_volume_of(doc,comp,layer,offset_s,base_s),
+                    driven: driven_volume_of(doc, comp, layer, offset_s, base_s),
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
                     retime,
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
@@ -529,7 +529,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade,
-                    driven: driven_volume_of(doc,comp,layer,offset_s,base_s),
+                    driven: driven_volume_of(doc, comp, layer, offset_s, base_s),
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
 
                     retime: if rack.is_none() { retime.clone() } else { None },

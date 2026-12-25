@@ -75,7 +75,6 @@ impl LayerReference {
         self.commit_masks(stack)?;
         Ok(made)
     }
-
 }
 
 /// `masks` with fresh ids and names none of `stack` has, so a mask asked for

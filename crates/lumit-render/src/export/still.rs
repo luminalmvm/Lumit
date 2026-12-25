@@ -24,11 +24,13 @@ pub(super) fn clear() {
     MADE.lock().unwrap_or_else(|p| p.into_inner()).take();
 }
 
-pub(super) fn wanted() -> bool { ASKED.load(Ordering::Relaxed) }
+pub(super) fn wanted() -> bool {
+    ASKED.load(Ordering::Relaxed)
+}
 
 pub(super) fn offer(frame: &[u8], size: (u32, u32)) {
     if ASKED.swap(false, Ordering::Relaxed) {
-        let made = from_rgba(frame,size);
+        let made = from_rgba(frame, size);
         *MADE.lock().unwrap_or_else(|p| p.into_inner()) = made;
     }
 }
@@ -119,5 +121,4 @@ mod tests {
         assert_eq!(from_rgba(&[9; 7], (2, 3)), None);
         assert_eq!(from_rgba(&[], (0, 0)), None);
     }
-
 }

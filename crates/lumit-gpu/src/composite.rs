@@ -17,6 +17,8 @@ mod cut;
 mod display;
 mod gas;
 mod gas_soft;
+#[cfg(test)]
+mod gas_tests;
 mod join;
 mod kept;
 mod motion_blur;
@@ -32,7 +34,7 @@ const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
 };
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct LayerUniform {
     matrix: [[f32; 4]; 4],
     /// opacity, use_matte, matte_luma, matte_inverted
@@ -44,6 +46,7 @@ struct LayerUniform {
     cut: [f32; 4],
     /// A piece's corners in the layer's own 0..1 space, two to a row.
     piece: [[f32; 4]; PIECE_CORNERS / 2],
+    origin: [f32; 4],
 }
 
 /// Composite operator (docs/06-RENDER-PIPELINE.md §blend). Normal / Add /
@@ -553,7 +556,12 @@ pub struct Compositor {
     adding: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     accum_layout: wgpu::BindGroupLayout,
     pipeline_accum_f32: crate::DeferredRenderPipeline,
-    pipeline_accum_copy: std::sync::Mutex<std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<crate::DeferredRenderPipeline>>>,
+    pipeline_accum_copy: std::sync::Mutex<
+        std::collections::HashMap<
+            wgpu::TextureFormat,
+            std::sync::Arc<crate::DeferredRenderPipeline>,
+        >,
+    >,
     accum_pipeline_layout: wgpu::PipelineLayout,
     pipeline_add_f32: crate::DeferredRenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -570,9 +578,7 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .own_shader(wgpu::include_wgsl!("composite.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -830,7 +836,10 @@ impl Compositor {
             adding,
             accum_layout,
             pipeline_accum_f32,
-            pipeline_accum_copy: std::sync::Mutex::new(std::collections::HashMap::from([(ctx.working(), std::sync::Arc::new(pipeline_accum_copy))])),
+            pipeline_accum_copy: std::sync::Mutex::new(std::collections::HashMap::from([(
+                ctx.working(),
+                std::sync::Arc::new(pipeline_accum_copy),
+            )])),
             accum_pipeline_layout,
             pipeline_add_f32,
             layout,
@@ -842,7 +851,6 @@ impl Compositor {
             gases: Default::default(),
         }
     }
-
 }
 
 pub fn render_for_display(
@@ -862,8 +870,7 @@ pub fn render_for_display(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
 
-
 mod accumulation;
 
-mod pipelines;
 mod edges;
+mod pipelines;

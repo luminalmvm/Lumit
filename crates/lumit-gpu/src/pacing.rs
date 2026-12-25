@@ -225,7 +225,7 @@ impl crate::GpuContext {
 }
 
 impl crate::GpuContext {
-pub fn flush_if_heavy(&self) {
+    pub fn flush_if_heavy(&self) {
         let most = (self.ledger.budget(lumit_budget::Tier::Vram) / 16).max(256 << 20);
         if self.in_frame() && self.unsent.get() > most {
             self.pool.borrow_mut().clear();

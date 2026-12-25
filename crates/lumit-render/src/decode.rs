@@ -249,7 +249,12 @@ pub struct CompFrame {
 fn weigh(layers: &[CompLayerPixels]) -> u64 {
     fn count(layer: &CompLayerPixels, seen: &mut std::collections::HashSet<*const ()>) -> u64 {
         let mut total = 0u64;
-        for rgba in layer.source.host().into_iter().chain(layer.temporal.iter().map(|(_, t)| t)) {
+        for rgba in layer
+            .source
+            .host()
+            .into_iter()
+            .chain(layer.temporal.iter().map(|(_, t)| t))
+        {
             if seen.insert(Arc::as_ptr(rgba).cast()) {
                 total = total.saturating_add(rgba.len() as u64);
             }
@@ -324,7 +329,6 @@ pub struct OpenDecoders {
 }
 
 impl OpenDecoders {
-
     fn make_room(&mut self, pending: usize) {
         while self.open.len() > MAX_OPEN_DECODERS.saturating_sub(pending) {
             // By id where two were last used together, so which one closes
@@ -336,7 +340,6 @@ impl OpenDecoders {
             };
         }
     }
-
 }
 
 /// The decoders, the decoded-frame cache and the flow backend one decoding
@@ -454,7 +457,6 @@ impl Default for DecodePool {
 }
 
 impl DecodePool {
-
     /// Reserve what a decoded frame's rasters weigh, for as long as the frame
     /// lives (docs/13 §3).
     ///
@@ -1011,7 +1013,6 @@ mod float_flow_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
-
 
 mod pool;
 use pool::decode_comp;

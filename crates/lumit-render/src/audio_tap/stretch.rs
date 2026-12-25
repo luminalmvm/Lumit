@@ -82,7 +82,12 @@ impl DocumentAudio<'_> {
             channel,
         } = want;
         let (first, last) = self.frames(layer, clip, reach)?;
-        let mixed = self.sum(&self.filtered(layer, clip),layer.is_none() && clip.is_none(), first, last)?;
+        let mixed = self.sum(
+            &self.filtered(layer, clip),
+            layer.is_none() && clip.is_none(),
+            first,
+            last,
+        )?;
         pick(&mixed, channel, out);
         Some(f64::from(TAP_RATE))
     }
@@ -102,7 +107,12 @@ impl DocumentAudio<'_> {
         while at < last {
             let end = (at + CHUNK).min(last);
             mono.clear();
-            match self.sum(&self.filtered(layer, clip),layer.is_none() && clip.is_none(), at, end) {
+            match self.sum(
+                &self.filtered(layer, clip),
+                layer.is_none() && clip.is_none(),
+                at,
+                end,
+            ) {
                 Some(mixed) => {
                     pick(&mixed, channel, &mut mono);
                     heard = true;

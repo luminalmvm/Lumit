@@ -1,7 +1,6 @@
 use super::*;
 
 impl HeadlessRenderer {
-
     /// The content-hash name of this comp frame ([`crate::cache::frame_key`]),
     /// computed from **this renderer's own** probe results so the name and the
     /// pixels can never disagree about what a source file is. The Viewer's own

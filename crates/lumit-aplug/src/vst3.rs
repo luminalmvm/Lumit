@@ -56,14 +56,12 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentTrait, IEditController, IEditControllerTrait, IHostApplication,
-    IHostApplicationTrait, MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, String128,
-    TChar,
+    IHostApplicationTrait, MediaTypes_, ParameterInfo, String128, TChar,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kResultOk, tresult, FUnknown, IPluginBaseTrait, IPluginFactory,
@@ -238,10 +236,8 @@ pub struct ControllerUpdates {
 }
 
 pub struct Vst3Instance {
-    /// Kept so the module outlives the plugin.
-    module: Arc<Vst3Module>,
-    component: ComPtr<IComponent>,
     processor: ComPtr<IAudioProcessor>,
+    component: ComPtr<IComponent>,
     /// The parameter half. `None` for a plugin that offers no controller at
     /// all, which is a plugin with no rows — not a failure.
     controller: Option<ComPtr<IEditController>>,
@@ -273,6 +269,8 @@ pub struct Vst3Instance {
     connections: Option<messages::Connections>,
     editor: Option<editor::Editor>,
     edits: crate::gestures::EditorEvents,
+    /// Last, so the module outlives the plugin.
+    module: Arc<Vst3Module>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -341,7 +339,6 @@ impl Vst3Instance {
                 unsafe { controller.setComponentHandler(pointer.as_ptr()) };
             }
         }
-
         Ok(Self {
             module,
             component,
@@ -464,18 +461,16 @@ impl Vst3Instance {
                 min,
                 max,
                 default,
-                flags: clap_flags_of(&info, max - min),
+                flags: crate::vst3_units::clap_flags_of(&info, max - min),
             });
         }
         params
     }
 
-    /// Whether the plugin can report latency. Every VST3 processor can, so this
-    /// is always true — the number is still read off the live instance, because
-    /// latency changes with the parameters (§4).
-    #[must_use]
-    pub const fn reports_latency(&self) -> bool {
-        true
+    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+        let controller = self.controller.as_ref()?;
+        // SAFETY: the controller's own functions, on a live controller.
+        Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
     }
 
     /// The latency the plugin reports, in samples.
@@ -568,36 +563,6 @@ impl IHostApplicationTrait for HostContext {
     }
 }
 
-/// One VST3 parameter's flags, in CLAP's word.
-///
-/// The two standards ask the same four questions with different spellings, so
-/// the answer is translated once, here, and
-/// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
-/// stays one rule for both.
-fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
-    use clap_sys::ext::params::{
-        CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
-        CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
-    };
-    let mut flags = 0;
-    if info.flags & ParameterFlags_::kCanAutomate != 0 {
-        flags |= CLAP_PARAM_IS_AUTOMATABLE;
-    }
-    if info.flags & ParameterFlags_::kIsHidden != 0 {
-        flags |= CLAP_PARAM_IS_HIDDEN;
-    }
-    if info.flags & ParameterFlags_::kIsReadOnly != 0 {
-        flags |= CLAP_PARAM_IS_READONLY;
-    }
-    if info.flags & ParameterFlags_::kIsBypass != 0 {
-        flags |= CLAP_PARAM_IS_BYPASS;
-    }
-    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
-        flags |= CLAP_PARAM_IS_STEPPED;
-    }
-    flags
-}
-
 const PROCESSOR_LENGTH: usize = 4;
 
 /// The two halves of a VST3 state, as one blob.
@@ -682,7 +647,7 @@ pub(crate) fn wide_text(field: &[TChar]) -> String {
 }
 
 /// One of ours into a `String128`, nul-terminated and never overrun.
-fn write_wide(field: &mut [TChar], text: &str) {
+pub(crate) fn write_wide(field: &mut [TChar], text: &str) {
     let mut written = 0;
     for (slot, unit) in field.iter_mut().zip(text.encode_utf16()) {
         *slot = unit;

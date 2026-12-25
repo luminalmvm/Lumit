@@ -708,7 +708,8 @@ fn imported_as(
         .import_while(
             vec![path.to_string_lossy().into_owned()],
             Vec::new(),
-            None, how,
+            None,
+            how,
             &mut |_, _| true,
         )
         .expect("the document imports");

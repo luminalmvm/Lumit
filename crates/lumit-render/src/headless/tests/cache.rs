@@ -250,7 +250,9 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         .expect("a demoted frame can be promoted again");
     assert_eq!(back.size(), (8, 8));
     assert!(r.has_frame_texture(first, false), "held on the card again");
-    let (_, _, restored) = r.read_back_frame_texture(first, false).expect("restored pixels");
+    let (_, _, restored) = r
+        .read_back_frame_texture(first, false)
+        .expect("restored pixels");
     assert_eq!(expected, restored);
 
     assert!(

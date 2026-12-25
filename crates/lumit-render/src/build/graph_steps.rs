@@ -8,7 +8,6 @@ struct CompRead {
 }
 
 impl GraphLower<'_> {
-
     /// What a background analysis filed for one box at this frame, and the
     /// Read step it was made from: a Roto brush's matte or a planes-tier
     /// plane, looked up by the box and the **source** frame of the footage its

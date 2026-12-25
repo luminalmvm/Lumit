@@ -76,7 +76,7 @@ pub(super) fn collect<'a>(
                 pending.push(at);
             }
         };
-        for (matte,_) in lumit_eval::matte::sources(comp,layer) {
+        for (matte, _) in lumit_eval::matte::sources(comp, layer) {
             read(matte.layer, matte.source.folds_effects());
         }
         if layer.switches.fx

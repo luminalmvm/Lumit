@@ -20,7 +20,7 @@ struct Params {
     normal: vec2<f32>,   // host-computed (sin θ, −cos θ)
     period: f32,         // one slat, raster px, floored at 1
     completion: f32,     // 0..1
-    band: f32,           // the feather's width, raster px, floored above zero
+    band: f32,           // the edge's width in raster px, one or more
     mix_amt: f32,        // 0..1, blended against the unprocessed input
     matte_on: f32,       // 1 = the matte scales Completion per pixel
     _pad1: f32,

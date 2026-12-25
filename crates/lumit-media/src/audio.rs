@@ -33,7 +33,7 @@ pub(crate) mod resample;
 mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{
-    byte_to_f32, convert_samples, is_lossless, continuous_from, plane_slice, resampler, Layout,
+    byte_to_f32, continuous_from, convert_samples, is_lossless, plane_slice, resampler, Layout,
 };
 
 /// Interleaved stereo f32 PCM at `rate` Hz — the hand-off format for cpal.
@@ -736,8 +736,6 @@ impl AudioReader {
 pub struct SoundReader {
     tracks: Vec<sound::Track>,
 }
-
-
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

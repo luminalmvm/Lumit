@@ -266,7 +266,24 @@ impl Instance {
         if !unsafe { init(instance.plugin) } {
             return Err(HostError::InitRefused);
         }
+        instance.answer_callback();
         Ok(instance)
+    }
+
+    pub(crate) fn wants_callback(&self) -> bool {
+        self.host_flags().wants_callback.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn answer_callback(&self) {
+        let asked = self
+            .host_flags()
+            .wants_callback
+            .swap(false, Ordering::AcqRel);
+        if let Some(call) = self.vtable().on_main_thread.filter(|_| asked) {
+            // SAFETY: the plugin's own function, on the one thread that drives
+            // it, outside every other call into it.
+            unsafe { call(self.plugin) };
+        }
     }
 
     #[must_use]
@@ -459,6 +476,7 @@ impl Instance {
         // SAFETY: the extension's own function, with a stream whose context
         // outlives the call.
         if unsafe { load(self.plugin, &stream) } {
+            self.answer_callback();
             Ok(())
         } else {
             Err(HostError::StateRefused)
@@ -526,6 +544,7 @@ impl Instance {
         // SAFETY: the extension's own function, with two lists that outlive the
         // call.
         unsafe { flush(self.plugin, &incoming, &outgoing) };
+        self.answer_callback();
         Ok(())
     }
 
@@ -562,6 +581,7 @@ impl Instance {
         }
         self.routing = Some(routing);
         self.activated = true;
+        self.answer_callback();
         Ok(())
     }
 

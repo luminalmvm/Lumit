@@ -113,14 +113,24 @@ pub fn scan() -> Vec<Installed> {
 /// which the Addons page calls, is where a leftover goes (§9).
 #[must_use]
 pub fn snapshot() -> Arc<Vec<Installed>> {
+    snapshot_from(walk)
+}
+
+fn snapshot_from(walk: impl FnOnce() -> Vec<Installed>) -> Arc<Vec<Installed>> {
     if let Ok(held) = SNAPSHOT.read() {
         if let Some(listed) = held.as_ref() {
             return Arc::clone(listed);
         }
     }
+    let before = generation();
     let listed = Arc::new(walk());
     if let Ok(mut held) = SNAPSHOT.write() {
-        *held = Some(Arc::clone(&listed));
+        if let Some(refreshed_during_the_walk) = held.as_ref() {
+            return Arc::clone(refreshed_during_the_walk);
+        }
+        if generation() == before {
+            *held = Some(Arc::clone(&listed));
+        }
     }
     listed
 }
@@ -140,10 +150,10 @@ pub fn generation() -> u64 {
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn forget() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut held) = SNAPSHOT.write() {
         *held = None;
     }
-    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Throw away what an install that died halfway left behind.
@@ -765,6 +775,27 @@ mod tests {
         let listed = scan();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.task(), Some(Task::Depth), "the old one");
+        with_dir(None);
+    }
+
+    #[test]
+    fn a_list_read_before_the_folder_changed_is_not_kept() {
+        let _serial = serially();
+        let downloads = tempfile::tempdir().unwrap();
+        for read_again_since in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            with_dir(Some(root.path().to_path_buf()));
+            let file = a_file(downloads.path(), "m.onnx", 12);
+            snapshot_from(|| {
+                let before = walk();
+                install(&one_file("depth-pack", 12), &[file]).unwrap();
+                if !read_again_since {
+                    forget();
+                }
+                before
+            });
+            assert_eq!(snapshot().len(), 1, "{read_again_since}");
+        }
         with_dir(None);
     }
 

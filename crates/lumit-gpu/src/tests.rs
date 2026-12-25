@@ -132,8 +132,7 @@ fn the_deep_display_keeps_more_than_eight_bits_of_a_gradient() {
     );
     let deep = deep.unwrap();
     assert_eq!(deep.len(), (w * h * 4) as usize);
-    let distinct: std::collections::BTreeSet<u16> =
-        deep.chunks_exact(4).map(|p| p[0]).collect();
+    let distinct: std::collections::BTreeSet<u16> = deep.chunks_exact(4).map(|p| p[0]).collect();
     assert!(
         distinct.len() > 256,
         "a sixteen-bit export must carry more than eight bits' worth: {} values",
@@ -147,8 +146,7 @@ fn the_deep_display_keeps_more_than_eight_bits_of_a_gradient() {
     let shallow = engine
         .readback8(&ctx, &engine.display(&ctx, &src, DisplayParams::NEUTRAL))
         .unwrap();
-    let shallow: std::collections::BTreeSet<u8> =
-        shallow.chunks_exact(4).map(|p| p[0]).collect();
+    let shallow: std::collections::BTreeSet<u8> = shallow.chunks_exact(4).map(|p| p[0]).collect();
     assert!(shallow.len() <= 256);
 }
 

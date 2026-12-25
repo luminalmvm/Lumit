@@ -15,7 +15,11 @@ pub struct Clock {
 
 impl Clock {
     pub fn translation(origin: Rational, target: Rational) -> Self {
-        Self { origin, target, scale: Rational::ONE }
+        Self {
+            origin,
+            target,
+            scale: Rational::ONE,
+        }
     }
 
     pub fn of(clip: &Clip) -> Option<Self> {
@@ -74,7 +78,9 @@ impl Clock {
         if self.scale == Rational::ONE {
             return crate::preset::shift_property(property, self.target);
         }
-        if matches!(property.animation.base(), Animation::Expression(_)) { return None; }
+        if matches!(property.animation.base(), Animation::Expression(_)) {
+            return None;
+        }
         property.animation.map_clock(&mut |keys| {
             *keys = crate::retime::stretch_keys(keys, Rational::ZERO, self.scale)?;
             Some(())

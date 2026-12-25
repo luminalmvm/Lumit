@@ -152,12 +152,18 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     assert!(!shared.playing.load(Ordering::Relaxed));
 
     for at in [1400, 1600] {
-        shared.scrub.store(pack_scrub(at, 600) | SCRUB_PENDING, Ordering::Release);
+        shared
+            .scrub
+            .store(pack_scrub(at, 600) | SCRUB_PENDING, Ordering::Release);
         fill_ahead(&shared, 48_000);
-        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
         assert_eq!(scrub.now.at, at + 256);
     }
-    shared.scrub.store(scrub::request(2000..2600, false), Ordering::Release);
+    shared
+        .scrub
+        .store(scrub::request(2000..2600, false), Ordering::Release);
     fill_ahead(&shared, 48_000);
     fill(
         &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
@@ -174,40 +180,68 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     assert!(out.iter().all(|s| *s == 0.0), "a burst is not a loop");
     assert_eq!(shared.meters.read(meter::MASTER).peak[0], 0.0);
 
-    shared.scrub.store(scrub::request(800..1200, true), Ordering::Release);
+    shared
+        .scrub
+        .store(scrub::request(800..1200, true), Ordering::Release);
     fill_ahead(&shared, 48_000);
-    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(scrub.now.left, 400 - 256);
     shared.period.store(256, Ordering::Relaxed);
-    shared.scrub.store(scrub::request(1100..1500, true), Ordering::Release);
+    shared
+        .scrub
+        .store(scrub::request(1100..1500, true), Ordering::Release);
     fill_ahead(&shared, 48_000);
-    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(scrub.now.at, 1100 + 256);
     assert_eq!(scrub.now.at + scrub.now.left, 1500);
     shared.scrub.store(SCRUB_DRAG, Ordering::Release);
-    fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
     assert_eq!(scrub.now.left, 0);
     assert!(out[scrub.ramp * 2..].iter().all(|s| *s == 0.0));
 
     let mut samples = vec![0.5; 4000 * 2];
     samples[800 * 2..1600 * 2].fill(0.0);
-    shared.plan.store(Some(plan_of(Arc::new(AudioBuffer { rate: 48_000, samples }))));
+    shared.plan.store(Some(plan_of(Arc::new(AudioBuffer {
+        rate: 48_000,
+        samples,
+    }))));
     let mut plans = held::Plans::new(48_000, &shared);
     for dragging in [true, false] {
-        shared.scrub.store(scrub::request(800..1600, dragging), Ordering::Release);
+        shared
+            .scrub
+            .store(scrub::request(800..1600, dragging), Ordering::Release);
         fill_ahead(&shared, 48_000);
         for _ in 0..5 {
-            fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
-            assert!(out.iter().all(|s| *s == 0.0), "speech starts in the next frame");
+            fill(
+                &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+            );
+            assert!(
+                out.iter().all(|s| *s == 0.0),
+                "speech starts in the next frame"
+            );
         }
         assert_eq!(scrub.now.at, 1600);
-        shared.scrub.store(scrub::request(1600..2400, dragging), Ordering::Release);
+        shared
+            .scrub
+            .store(scrub::request(1600..2400, dragging), Ordering::Release);
         fill_ahead(&shared, 48_000);
-        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
         assert!(out[128] > 0.4);
-        shared.scrub.store(scrub::request(800..1600, dragging), Ordering::Release);
+        shared
+            .scrub
+            .store(scrub::request(800..1600, dragging), Ordering::Release);
         fill_ahead(&shared, 48_000);
-        fill(&shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
         assert!(out[scrub.ramp * 2..].iter().all(|s| *s == 0.0));
     }
 

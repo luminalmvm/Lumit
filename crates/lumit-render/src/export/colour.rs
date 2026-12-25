@@ -160,7 +160,7 @@ pub(super) enum Transfer {
 
 impl Transfer {
     /// Linear light in 0..1 to an encoded code value in 0..1.
-    fn encode(self, v: f64) -> f64 {
+    pub(super) fn encode(self, v: f64) -> f64 {
         let v = v.clamp(0.0, 1.0);
         match self {
             Transfer::Linear => v,
@@ -200,7 +200,7 @@ impl Transfer {
 /// in `f64`. [`lumit_core::pixels::srgb_decode`] is the `f32`/byte twin; the
 /// export wants the wider type because a sixteen-bit frame has far more codes
 /// than a byte does.
-fn srgb_to_linear(v: f64) -> f64 {
+pub(super) fn srgb_to_linear(v: f64) -> f64 {
     let v = v.clamp(0.0, 1.0);
     if v <= 0.040_45 {
         v / 12.92

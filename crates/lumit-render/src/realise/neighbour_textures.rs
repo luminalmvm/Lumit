@@ -127,51 +127,14 @@ impl super::Realiser<'_> {
         )
     }
 
-    pub(super) fn measure_below_flow(
-        &self,
-        l: &CompLayerDraw,
-        now: &wgpu::Texture,
-        width: u32,
-        height: u32,
-        background: [f64; 4],
-    ) -> (TextureSamples, TextureSamples) {
-        let mut neighbours = Vec::with_capacity(l.flow_below.len());
-        let mut fields = Vec::with_capacity(l.flow_below.len());
-        for (offset, draws, camera, measure) in &l.flow_below {
-            let then = self.realise(*camera, width, height, background, draws);
-            for &(under, want) in measure {
-                if let Some(field) = self.field_to(now, &then, under != *offset, want) {
-                    fields.push((under, field));
-                }
-            }
-            neighbours.push((*offset, then));
-        }
-        (neighbours, fields)
-    }
-
-    pub(super) fn measure_flow(
-        &self,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
-        turned: bool,
-    ) -> Option<wgpu::Texture> {
-        let cell = self.flow?;
-        self.ctx.flush();
-        let mut held = cell.borrow_mut();
-        let engine = held.engine.get_or_insert_with(|| {
-            lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
-        });
-        let set = lumit_flow::FlowSettings {
-            divisor: 2,
-            ..lumit_flow::FlowSettings::default()
-        };
-        engine.field_texture(&self.ctx, a, b, &set, if turned { -1.0 } else { 1.0 })
-    }
-
     pub(super) fn decoded_fields(&self, layer: &CompLayerDraw) -> TextureSamples {
-        layer.flow_fields.iter().filter_map(|(offset, field)| {
-            Some((*offset, self.decoded_field(layer, *offset, field)?))
-        }).collect()
+        layer
+            .flow_fields
+            .iter()
+            .filter_map(|(offset, field)| {
+                Some((*offset, self.decoded_field(layer, *offset, field)?))
+            })
+            .collect()
     }
 
     pub(super) fn resident_neighbours(
@@ -228,9 +191,7 @@ impl super::Realiser<'_> {
                 1,
                 1,
             )),
-            FlowWant::Measured | FlowWant::Full => {
-                self.measure_flow(now, then, turned)
-            }
+            FlowWant::Measured | FlowWant::Full => self.measure_flow(now, then, turned),
         }
     }
 
@@ -313,7 +274,8 @@ impl super::Realiser<'_> {
             } => (*format, colour_space.clone()),
             _ => (lumit_media::decode::PixelFormat::Srgb8, None),
         };
-        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space,false);
+        let upload =
+            |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space, false);
         let picture = match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut kept)) => kept
                 .neighbours
@@ -417,7 +379,9 @@ pub struct NeighbourTextures {
 
 impl super::CompositeFlow {
     pub fn next_frame(&mut self, now: (uuid::Uuid, u64)) {
-        if self.neighbours.last.replace(now) == Some(now) { return; }
+        if self.neighbours.last.replace(now) == Some(now) {
+            return;
+        }
         self.neighbours.next_frame(now);
         self.auxiliary_textures.next_frame();
     }
@@ -634,7 +598,11 @@ impl NeighbourTextures {
         if let Some(held) = held {
             self.kept.push(Kept {
                 id: uuid::Uuid::now_v7().as_u128(),
-                pixels: if name.is_some() {Weak::new()} else {Arc::downgrade(pixels)},
+                pixels: if name.is_some() {
+                    Weak::new()
+                } else {
+                    Arc::downgrade(pixels)
+                },
                 name,
                 read,
                 picture: picture.clone(),

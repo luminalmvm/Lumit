@@ -467,7 +467,9 @@ pub(crate) fn drawn_length(
         }
         return lumit_core::time::Rational::from_f64_on_grid(found?.duration_seconds, 1000).ok();
     }
-    crate::editorial_placement::sources::Source::read(state.path.as_deref(), doc, source).span.duration()
+    crate::editorial_placement::sources::Source::read(state.path.as_deref(), doc, source)
+        .span
+        .duration()
 }
 
 #[cfg(feature = "media")]

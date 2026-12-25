@@ -76,6 +76,8 @@ cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # workspace lint, one crate's tests
+scripts/check.sh                            # on a Mac or Linux: workspace lint, changed crates' tests
+scripts/check.sh lumit-core                 # or these crates, or --all
 ```
 
 `scripts/check.ps1` and `flutter test` keep test playback out of your speakers.
@@ -94,7 +96,8 @@ flutter analyze
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
 - The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
-  debugger steps unevenly. Use the tests.
+  debugger steps unevenly. Use the tests. It also keeps line numbers only. To see variables
+  in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` before you build.
 
 ### Short test runs and disk space
 
@@ -127,7 +130,7 @@ a target directory between checkouts or run a blanket clean on a shared machine.
 2. Only add a test when it's essential, such as one that guards lost work, a crash, or
    wrong pixels. When behaviour changes, update the test that covers it rather than
    adding another.
-3. `.\scripts\check.ps1` before a commit.
+3. `.\scripts\check.ps1` before a commit, or `scripts/check.sh --all` on a Mac or Linux.
 4. If the change breaks a rule in these docs, change the doc in the same commit.
 5. If the change adds or alters something a user can do, see or set, update the manual in
    `web-docs/` in the same pull request. The manual covers every feature. One that's hard
@@ -176,13 +179,15 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 |---|---|---|
 | Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
 | | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
+| | `linux-render` | the GPU and render tests in the crates' `all` programs |
 | | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
 | | `dart` | analyze, and the Flutter tests that need no engine |
-| | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
+| | `frb` | the Flutter tests that load the engine |
+| | `app-linux` | the Flutter tests that open a project, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
 | Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
-| Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
-| | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| Pushes to `main` and `nightly` | `windows` | clippy, and the same tests as `linux` |
+| | `windows-render` | the same tests as `linux-render` |
 | | `macos` | the engine's tests, and the app with an extension's page |
 | | `web` | the browser build, which `main` deploys |
 | Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
@@ -192,8 +197,8 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
 | | `deps` | licences, advisories, sources |
 
-A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
-`cfg(windows)` for `windows`, runs it early.
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a change in or
+beside `cfg(windows)` code for `windows`, runs it early.
 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
 pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub

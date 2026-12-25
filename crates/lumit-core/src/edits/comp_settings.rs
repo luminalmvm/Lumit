@@ -94,7 +94,9 @@ impl FrameChange {
                 continue;
             }
             let canvas = canvas_layers.contains(&l.id);
-            let outer = c.parent_of(l).is_none_or(|parent| canvas_layers.contains(&parent.id));
+            let outer = c
+                .parent_of(l)
+                .is_none_or(|parent| canvas_layers.contains(&parent.id));
             if !outer && !canvas {
                 continue;
             }

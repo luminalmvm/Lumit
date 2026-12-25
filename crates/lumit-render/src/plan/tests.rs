@@ -235,7 +235,8 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
                 Rational::new(1, 1).unwrap(),
                 Rational::ZERO,
                 Rational::new(1, 1).unwrap(),
-            )].into(),
+            )]
+            .into(),
         };
         assert!(plan_comp_frame(&doc, &cut, 0.0, Quality::default(), &missing)[0].slate);
         alone.layers[0].switches.motion_blur = true;

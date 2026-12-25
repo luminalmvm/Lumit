@@ -277,7 +277,7 @@ impl Processor {
                                     reverse,
                                     &mut self.speech.span,
                                 );
-                                self.speech.join(seek);
+                                self.speech.join(seek, seek);
                             }
                             self.speech.next()
                         }

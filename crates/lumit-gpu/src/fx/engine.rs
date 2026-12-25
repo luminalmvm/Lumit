@@ -7,7 +7,9 @@ use super::{at_depth, EffectPipeline, FxEngine};
 type DeferredModule = std::sync::Arc<super::OnFirstUse<wgpu::ShaderModule>>;
 
 pub(super) type Pipeline = super::OnFirstUse<wgpu::ComputePipeline>;
-pub(super) fn deferred<T>(compile: impl FnOnce() -> T + Send + Sync + 'static) -> super::OnFirstUse<T> {
+pub(super) fn deferred<T>(
+    compile: impl FnOnce() -> T + Send + Sync + 'static,
+) -> super::OnFirstUse<T> {
     std::sync::LazyLock::new(Box::new(compile))
 }
 
@@ -253,11 +255,11 @@ impl FxEngine {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let builtins = std::cell::RefCell::new(Vec::new());
         let pipeline_with = |layout: &wgpu::PipelineLayout,
-                               shader: &DeferredModule,
-                               name: &'static str,
-                               entry: &'static str,
-                               zeroed: bool,
-                               constants: std::collections::HashMap<String, f64>|
+                             shader: &DeferredModule,
+                             name: &'static str,
+                             entry: &'static str,
+                             zeroed: bool,
+                             constants: std::collections::HashMap<String, f64>|
          -> EffectPipeline {
             let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
             let pipeline: EffectPipeline =
@@ -342,7 +344,13 @@ impl FxEngine {
             "fx-shadow-highlight",
         );
         let fill_mod = module(include_str!("../fx_fill.wgsl"), "fx-fill");
-        let gradient_mod = module(concat!(include_str!("../fx_colour_mix.wgsl"),include_str!("../fx_gradient.wgsl")), "fx-gradient");
+        let gradient_mod = module(
+            concat!(
+                include_str!("../fx_colour_mix.wgsl"),
+                include_str!("../fx_gradient.wgsl")
+            ),
+            "fx-gradient",
+        );
         let noise_mod = module(include_str!("../fx_noise.wgsl"), "fx-noise");
         // The noise core is not a kernel: it is prepended to every kernel that
         // reads the noise field, which is WGSL's only way of having a shared
@@ -444,7 +452,10 @@ impl FxEngine {
         let set_matte_mod = module(include_str!("../fx_setmatte.wgsl"), "fx-set-matte");
         let set_channels_mod = module(include_str!("../fx_setchannels.wgsl"), "fx-set-channels");
         let linear_wipe_mod = module(include_str!("../fx_linearwipe.wgsl"), "fx-linear-wipe");
-        let cinematic_bars_mod = module(include_str!("../fx_cinematicbars.wgsl"), "fx-cinematic-bars");
+        let cinematic_bars_mod = module(
+            include_str!("../fx_cinematicbars.wgsl"),
+            "fx-cinematic-bars",
+        );
         let crop_mod = module(include_str!("../fx_crop.wgsl"), "fx-crop");
         let radial_wipe_mod = module(include_str!("../fx_radialwipe.wgsl"), "fx-radial-wipe");
         let venetian_blinds_mod = module(
@@ -510,7 +521,13 @@ impl FxEngine {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let echo_pl = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {label: Some("fx-echo-pl"), bind_group_layouts: &[&echo_layout], push_constant_ranges:&[]});
+        let echo_pl = ctx
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-echo-pl"),
+                bind_group_layouts: &[&echo_layout],
+                push_constant_ranges: &[],
+            });
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let vegas_mod = module(include_str!("../fx_vegas.wgsl"), "fx-vegas");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
@@ -603,10 +620,12 @@ impl FxEngine {
         let vegas = pipeline(&vegas_mod, "fx-vegas", "vegas");
         let path_draw = pipeline(&path_draw_mod, "fx-path-draw", "path_draw");
         let add_grain = pipeline(&add_grain_mod, "fx-add-grain", "add_grain");
-        let turbulent_displace = pipeline_zeroed(&pipeline_layout,
+        let turbulent_displace = pipeline_zeroed(
+            &pipeline_layout,
             &turbdisplace_mod,
             "fx-turbulent-displace",
-            "turbulent_displace", false,
+            "turbulent_displace",
+            false,
         );
         let tile = pipeline(&tile_mod, "fx-tile", "tile");
         let offset = pipeline(&offset_mod, "fx-offset", "offset");
@@ -630,14 +649,20 @@ impl FxEngine {
         let find_edges = pipeline(&find_edges_mod, "fx-find-edges", "find_edges");
         let emboss = pipeline(&emboss_mod, "fx-emboss", "emboss");
         let texturize = pipeline(&texturize_mod, "fx-texturize", "texturize");
-        let mood_lighting = pipeline_zeroed(&pipeline_layout, &mood_lighting_mod, "fx-mood-lighting", "mood_lighting", false);
+        let mood_lighting = pipeline_zeroed(
+            &pipeline_layout,
+            &mood_lighting_mod,
+            "fx-mood-lighting",
+            "mood_lighting",
+            false,
+        );
         let broadcast_safe = pipeline(&broadcast_safe_mod, "fx-broadcast-safe", "broadcast_safe");
         let channel_blur = pipeline(&chan_blur_mod, "fx-channel-blur", "channel_blur");
         let drop_shadow = pipeline(&drop_shadow_mod, "fx-drop-shadow", "drop_shadow");
         let set_matte = pipeline(&set_matte_mod, "fx-set-matte", "set_matte");
         let set_channels = pipeline(&set_channels_mod, "fx-set-channels", "set_channels");
         let linear_wipe = pipeline(&linear_wipe_mod, "fx-linear-wipe", "linear_wipe");
-        let cinematic_bars = pipeline(&cinematic_bars_mod,"fx-cinematic-bars","cinematic_bars");
+        let cinematic_bars = pipeline(&cinematic_bars_mod, "fx-cinematic-bars", "cinematic_bars");
         let crop = pipeline(&crop_mod, "fx-crop", "crop");
         let radial_wipe = pipeline(&radial_wipe_mod, "fx-radial-wipe", "radial_wipe");
         let venetian_blinds = pipeline(
@@ -743,7 +768,13 @@ impl FxEngine {
             gradient,
             noise,
             fractal_noise,
-            fractal_tiles: pipeline_zeroed(&pipeline_layout, &fractal_noise_mod, "fx-fractal-tiles", "fractal_tiles", false),
+            fractal_tiles: pipeline_zeroed(
+                &pipeline_layout,
+                &fractal_noise_mod,
+                "fx-fractal-tiles",
+                "fractal_tiles",
+                false,
+            ),
             beam,
             lightning,
             radio_waves,
@@ -854,7 +885,7 @@ impl FxEngine {
             adjust_layout,
             dof_layout,
             mb_tile_layout,
-            kaleidoscope: pipeline(&kaleidoscope_mod,"fx-kaleidoscope","kaleidoscope"),
+            kaleidoscope: pipeline(&kaleidoscope_mod, "fx-kaleidoscope", "kaleidoscope"),
             lut_layout,
             ocio_layout,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]

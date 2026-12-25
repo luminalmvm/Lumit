@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    model::{Document, LayerKind, Layer},
+    model::{Document, Layer, LayerKind},
     ops::{Op, OpError},
     time::CompTime,
 };

@@ -1,4 +1,4 @@
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::edits;
 use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{
@@ -151,6 +151,7 @@ fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String
     let before = serde_json::to_value(old).map_err(|e| ScriptError::Failed(e.to_string()))?;
     let mut after = before.clone();
     merge(&mut after, Value::Object(fields.clone()));
+    keep_own_values(&before, &mut after);
     let layer: Layer =
         serde_json::from_value(after.clone()).map_err(|e| bad(format!("Fields: {e}.")))?;
     let mut fields = fields;
@@ -178,6 +179,53 @@ fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String
     );
     warnings.extend(font_warning(&layer));
     Ok((layer, warnings))
+}
+
+fn keep_own_values(before: &Value, after: &mut Value) {
+    use lumit_core::expression::script::SLOT_KEY;
+    let written = after
+        .pointer("/animation/Expression")
+        .and_then(Value::as_str)
+        .filter(|_| after.pointer("/expr/value").is_none())
+        .map(str::to_owned);
+    if let Some(text) = written {
+        let was = match before.as_f64() {
+            Some(number) => Some(Property::fixed(number)),
+            None => serde_json::from_value::<Property>(before.clone()).ok(),
+        };
+        if let (Some(mut was), Some(after)) = (was, after.as_object_mut()) {
+            was.set_animation(Animation::Expression(text));
+            let note = was.extra.remove(SLOT_KEY);
+            let kept = after.entry(SLOT_KEY).or_insert_with(|| json!({}));
+            if let (Some(Value::Object(note)), Some(kept)) = (note, kept.as_object_mut()) {
+                for (key, value) in note.into_iter().filter(|(key, _)| key != "language") {
+                    kept.entry(key).or_insert(value);
+                }
+            }
+        }
+        return;
+    }
+    match (before, after) {
+        (Value::Object(before), Value::Object(after)) => {
+            for (key, value) in after {
+                if let Some(before) = before.get(key) {
+                    keep_own_values(before, value);
+                }
+            }
+        }
+        (Value::Array(before), Value::Array(after)) => {
+            for (i, value) in after.iter_mut().enumerate() {
+                let same = match value.get("id") {
+                    Some(id) => before.iter().find(|b| b.get("id") == Some(id)),
+                    None => before.get(i),
+                };
+                if let Some(before) = same {
+                    keep_own_values(before, value);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn unknown(
@@ -309,6 +357,9 @@ pub(super) fn expression_warnings(
             }
         }
         LayerKind::Shape { contents } => {
+            if let Ok(entries) = serde_json::to_value(contents) {
+                failing_numbers(&entries, &mut Vec::new(), &context, out);
+            }
             for item in lumit_core::shape::modifier::items(contents) {
                 if let Some(text) = &item.path_expression {
                     if let Err(why) = expression::path::evaluate(text, &context) {
@@ -318,6 +369,46 @@ pub(super) fn expression_warnings(
                         ));
                     }
                 }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn failing_numbers(
+    value: &Value,
+    path: &mut Vec<String>,
+    context: &std::sync::Arc<lumit_core::expression::ExpressionContext>,
+    out: &mut Vec<String>,
+) {
+    use lumit_core::expression::{fault_in, read, script::Language, script::Slot};
+    match value {
+        Value::Object(map) => {
+            let text = value.pointer("/animation/Expression");
+            if let Some(text) = text.and_then(Value::as_str) {
+                let language = Language::of(map);
+                if read::fault(language, text).is_some() {
+                    return;
+                }
+                let context = Some(context.clone());
+                if let Some(why) = fault_in(language, text, context, Slot::read(map), None, None) {
+                    out.push(format!("{} failed at the in point: {why}.", path.join(".")));
+                }
+                return;
+            }
+            let named = map.get("name").and_then(Value::as_str);
+            let mut path = named.map_or_else(|| path.clone(), |name| vec![name.to_owned()]);
+            for (key, value) in map {
+                path.push(key.clone());
+                failing_numbers(value, &mut path, context, out);
+                path.pop();
+            }
+        }
+        Value::Array(list) => {
+            for (i, value) in list.iter().enumerate() {
+                path.push(i.to_string());
+                failing_numbers(value, path, context, out);
+                path.pop();
             }
         }
         _ => {}

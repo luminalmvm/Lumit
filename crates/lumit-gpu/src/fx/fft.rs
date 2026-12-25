@@ -1,5 +1,5 @@
 use crate::own_shader::OwnShaders as _;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::lens_blur::{bind_layout, Slot};
 

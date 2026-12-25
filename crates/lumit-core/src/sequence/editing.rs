@@ -265,16 +265,20 @@ impl Clip {
     }
 
     pub fn trim_window(&self) -> Option<(Rational, Rational)> {
-        if self.retime.as_ref().is_some_and(|p| placement::uses_source_clock(p) || matches!(p.animation, Animation::Keyframed(_) | Animation::Layered(_))) {
+        if self.retime.as_ref().is_some_and(|p| {
+            placement::uses_source_clock(p)
+                || matches!(p.animation, Animation::Keyframed(_) | Animation::Layered(_))
+        }) {
             return None;
         }
-        let (a,b)=(self.source_in,self.source_out);
-        Some((a.min(b),a.max(b)))
+        let (a, b) = (self.source_in, self.source_out);
+        Some((a.min(b), a.max(b)))
     }
 
     pub fn held_source_time(&self, lt: f64) -> f64 {
-        let t=self.source_time(lt);
-        self.trim_window().map_or(t, |(a,b)| t.max(a.to_f64()).min(b.to_f64()))
+        let t = self.source_time(lt);
+        self.trim_window()
+            .map_or(t, |(a, b)| t.max(a.to_f64()).min(b.to_f64()))
     }
 
     pub fn nested_time(&self, nested: &Composition, lt: f64) -> f64 {
@@ -297,7 +301,10 @@ impl Clip {
                 time
             }
         };
-        Some(self.trim_window().map_or(shown, |(a,b)| shown.max(a).min(b)))
+        Some(
+            self.trim_window()
+                .map_or(shown, |(a, b)| shown.max(a).min(b)),
+        )
     }
 
     pub(super) fn spare(

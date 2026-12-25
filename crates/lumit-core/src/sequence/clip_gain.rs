@@ -37,7 +37,9 @@ pub fn shifted(gain: &Property, by: Rational) -> Property {
     let mut out = gain.clone();
     let _ = out.animation.map_clock(&mut |keys| {
         for key in keys {
-            if let Ok(moved) = key.time.checked_add(by) {key.time = moved;}
+            if let Ok(moved) = key.time.checked_add(by) {
+                key.time = moved;
+            }
         }
         Some(())
     });

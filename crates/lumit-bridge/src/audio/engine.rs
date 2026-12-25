@@ -106,7 +106,12 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
 
 fn apply(engine: &AudioEngine, cmd: Cmd) {
     match cmd {
-        Cmd::Load { plan, start, play, looping } => engine.load_plan_in(plan, start.unwrap_or(0.0), play, looping),
+        Cmd::Load {
+            plan,
+            start,
+            play,
+            looping,
+        } => engine.load_plan_in(plan, start.unwrap_or(0.0), play, looping),
         Cmd::Swap { plan, preview, seq } => {
             engine.swap_plan(plan);
             if preview.active() {
@@ -120,13 +125,22 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
         Cmd::Slow(s) => engine.set_slow(s),
         Cmd::Seek(s) => engine.seek_seconds(s),
         Cmd::Start(s, looping) => engine.start_in(s, looping),
-        Cmd::Scrub { frame, rate, dragging } => {
+        Cmd::Scrub {
+            frame,
+            rate,
+            dragging,
+        } => {
             if let Some(range) = super::scrub::samples(frame, rate, engine.device_rate()) {
                 engine.scrub(range, dragging);
             }
         }
         Cmd::EndScrub => engine.end_scrub(),
-        Cmd::Shuttle { at, percent, mode, requested } => {
+        Cmd::Shuttle {
+            at,
+            percent,
+            mode,
+            requested,
+        } => {
             let position = at + requested.elapsed().as_secs_f64() * f64::from(percent) / 100.;
             engine.shuttle(position.max(0.0), percent, mode);
         }
@@ -200,8 +214,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
     spawn(work);
 }
 
-pub(super) type Prepare =
-    fn(uuid::Uuid, &std::sync::Arc<lumit_core::model::Document>, u64, bool, &std::sync::atomic::AtomicBool) -> bool;
+pub(super) type Prepare = fn(
+    uuid::Uuid,
+    &std::sync::Arc<lumit_core::model::Document>,
+    u64,
+    bool,
+    &std::sync::atomic::AtomicBool,
+) -> bool;
 
 pub(super) fn kept_alive(work: impl FnOnce() -> bool) -> bool {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(false)

@@ -390,16 +390,19 @@ pub(super) fn render_comp(
     if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
         state.sharpen = None;
     }
-    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable, draft, revision);
+    let (divisor, measure) =
+        sharpen::still_size(state, &req, &document, cacheable, draft, revision);
     let shown_doc = if divisor > 1 {
         sharpen::drafted(&document)
     } else {
         document.clone()
     };
     if draft || scrub::ready(state, stream, &req, &shown_doc, divisor, cacheable) {
-        let _draft = (divisor > 1).then(|| lumit_render::plan::drag_preview(
-            super::still_quality(req.scale / divisor as f32).display_scale,
-        ));
+        let _draft = (divisor > 1).then(|| {
+            lumit_render::plan::drag_preview(
+                super::still_quality(req.scale / divisor as f32).display_scale,
+            )
+        });
         watched(state, stream, req.frame, measure, |state, stream| {
             publish_frame(
                 state,

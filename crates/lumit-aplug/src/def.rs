@@ -181,7 +181,7 @@ impl LocalHost {
                 AnyInstance::Clap(plugin) => {
                     running.block.set_events(&running.events);
                     plugin.process(&mut running.block, at.steady)?;
-                    false
+                    plugin.wants_callback()
                 }
             };
             running.block.store(output);
@@ -190,10 +190,9 @@ impl LocalHost {
     }
 
     pub fn take_feedback(&self, updates: &mut crate::vst3::ControllerUpdates) {
-        self.with(|running| {
-            if let AnyInstance::Vst3(plugin) = &mut running.instance {
-                plugin.take_feedback(updates);
-            }
+        self.with(|running| match &mut running.instance {
+            AnyInstance::Vst3(plugin) => plugin.take_feedback(updates),
+            AnyInstance::Clap(plugin) => plugin.answer_callback(),
         });
     }
 }
@@ -401,6 +400,9 @@ impl AudioHost for LocalHost {
                 &running.events
             };
             running.instance.process(&mut running.block, events, at)?;
+            if let AnyInstance::Clap(plugin) = &running.instance {
+                plugin.answer_callback();
+            }
             running.block.store(output);
             Ok(())
         })
@@ -594,7 +596,8 @@ impl AudioHost for BrokerHost {
     }
 
     fn wants_restart(&self) -> bool {
-        self.broker.with(|broker|broker.wants_restart(self.instance))
+        self.broker
+            .with(|broker| broker.wants_restart(self.instance))
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
@@ -843,6 +846,10 @@ impl AudioProcessor for HostedAudio {
 
     fn latency(&self) -> u32 {
         self.host.latency()
+    }
+
+    fn may_ring_on(&self) -> bool {
+        true
     }
 
     fn wants_reopen(&self) -> bool {

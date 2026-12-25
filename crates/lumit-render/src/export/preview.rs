@@ -73,7 +73,9 @@ impl Drop for Session {
 }
 
 pub(crate) fn wanted() -> bool {
-    if super::still::wanted() { return true; }
+    if super::still::wanted() {
+        return true;
+    }
     let state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
     state
         .watched
@@ -81,7 +83,7 @@ pub(crate) fn wanted() -> bool {
 }
 
 pub(crate) fn publish(image: Picture) {
-    super::still::offer(&image.rgba,image.size);
+    super::still::offer(&image.rgba, image.size);
     let mut state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
     state.latest = Some(image);
     READY.notify_one();

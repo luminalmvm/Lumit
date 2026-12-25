@@ -224,7 +224,13 @@ impl ClipData {
                 block.reference_time = time;
             }
             for pin in &mut block.pins {
-                for p in [&mut pin.x, &mut pin.y, &mut pin.rotation, &mut pin.scale, &mut pin.amount] {
+                for p in [
+                    &mut pin.x,
+                    &mut pin.y,
+                    &mut pin.rotation,
+                    &mut pin.scale,
+                    &mut pin.amount,
+                ] {
                     crate::preset::shift_property(p, delta);
                 }
             }

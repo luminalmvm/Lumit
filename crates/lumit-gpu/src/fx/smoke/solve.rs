@@ -6,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::pipes::buffer_entry;
 use super::UNIFORM_STEP;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const LEAST: u32 = 8;
 const LEAST_ROUNDS: f32 = 5.0;

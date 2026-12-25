@@ -1,8 +1,8 @@
 use super::colour_name::ColourNameRole;
 use super::params::Unit;
 
-mod controls;
 mod category;
+mod controls;
 mod matte_role;
 
 pub type ParamSchema = Parameter<&'static str>;

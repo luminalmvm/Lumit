@@ -222,7 +222,8 @@ impl RackRing {
         if !self.store(at, &samples[..frames * 2]) {
             return 0;
         }
-        self.produced_to.store(at + frames as i64, Ordering::Release);
+        self.produced_to
+            .store(at + frames as i64, Ordering::Release);
         frames
     }
 
@@ -541,7 +542,7 @@ impl RackPuller {
             .as_ref()
             .map_or((0, 0), |s| (s.latency() as usize, s.tail() as usize));
         let reach = if self.offline {
-            self.rate as usize
+            start.clamp(0, i64::from(self.rate)) as usize
         } else {
             self.rate as usize / LIVE_RUN_IN
         };
@@ -590,8 +591,9 @@ impl RackPuller {
                         .map_or((logical, remaining.len() / 2), |span| span.block(logical));
                     let len = remaining.len().min(available * 2);
                     let (output, tail) = remaining.split_at_mut(len);
-                let missed =
-                    if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
+                    let missed = if let Some(clip) =
+                        rack.input_clip.and_then(|clip| plan.clips.get(clip))
+                    {
                         crate::block::read_clip(clip, source, output, false)
                     } else {
                         let work = work.get_or_insert_with(|| Box::new(MixWork::new(self.rate)));
@@ -600,13 +602,16 @@ impl RackPuller {
                             source,
                             output,
                             work,
-                            &mut LoopRacks { puller: self, offset: logical - source },
+                            &mut LoopRacks {
+                                puller: self,
+                                offset: logical - source,
+                            },
                             (node, &mut sidechains, (before + logical - from) * 2),
                         );
                         work.return_inputs(&mut self.inputs);
                         missed
                     };
-                self.missed += missed;
+                    self.missed += missed;
                     remaining = tail;
                     logical += len / 2;
                 }
@@ -1001,7 +1006,8 @@ mod tests {
             }],
             total_frames: 48_000,
             racks: vec![PlanRack {
-                input_clip: None, sidechains: Vec::new(),
+                input_clip: None,
+                sidechains: Vec::new(),
                 node: 0,
                 opener: Arc::new(Changes(Arc::clone(&delay))),
                 ring: Arc::new(RackRing::new(48_000)),
@@ -1029,7 +1035,8 @@ mod tests {
             }],
             total_frames: 5_000,
             racks: vec![PlanRack {
-                input_clip: None, sidechains: Vec::new(),
+                input_clip: None,
+                sidechains: Vec::new(),
                 node: 0,
                 opener: Arc::new(Told),
                 ring: Arc::new(RackRing::new(48_000)),

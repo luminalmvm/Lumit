@@ -369,9 +369,9 @@ pub(super) fn run(
             skip: 0,
             written: 0,
         };
-        let mut earlier=super::earlier::Earlier::default();
+        let mut earlier = super::earlier::Earlier::default();
         captions::write_files(&doc, comp_id, &staged, spec, &mut earlier, &stop)?;
-        sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier,cancel)?;
+        sound_only::write_stems(&doc, comp_id, &audio, &staged, spec, &mut earlier, cancel)?;
         let delivered = deliver::run(
             &doc,
             comp_id,

@@ -232,7 +232,8 @@ pub(crate) fn caption_layers(
 }
 
 fn local_time(held: &Held, t: Rational) -> Result<Rational, BridgeError> {
-    t.checked_sub(held.layer.start_offset.0).map_err(|_| BridgeError::InvalidTime)
+    t.checked_sub(held.layer.start_offset.0)
+        .map_err(|_| BridgeError::InvalidTime)
 }
 
 fn commit_cues(

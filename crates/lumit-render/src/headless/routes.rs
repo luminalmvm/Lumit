@@ -65,7 +65,16 @@ impl Routes {
                     .filter(|s| s.muted)
                     .filter_map(|s| bus(s.bus, me))
                     .collect(),
-                sidechains: routes.sidechains.iter().filter_map(|s| layers.iter().position(|l| l.id == s.source).filter(|&i| i!=me)).collect(),
+                sidechains: routes
+                    .sidechains
+                    .iter()
+                    .filter_map(|s| {
+                        layers
+                            .iter()
+                            .position(|l| l.id == s.source)
+                            .filter(|&i| i != me)
+                    })
+                    .collect(),
                 key: None,
                 marked: solo || l.switches.solo_safe || named,
                 solo,
@@ -86,7 +95,7 @@ impl Routes {
                     out: e.out.map(|o| at[o]),
                     sends: e.sends.iter().map(|&w| at[w]).collect(),
                     quiet: e.quiet.iter().map(|&w| at[w]).collect(),
-                    sidechains: e.sidechains.iter().map(|&w|at[w]).collect(),
+                    sidechains: e.sidechains.iter().map(|&w| at[w]).collect(),
                     ..e.clone()
                 }
             })
@@ -184,7 +193,7 @@ impl Routes {
 fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, ways: &mut [Way]) {
     let offset_s = bus.start_offset.0.to_f64() + base_s;
     let carrier = Carrier {
-        driven: super::sound::driven_volume_of(doc,comp,bus,offset_s,base_s),
+        driven: super::sound::driven_volume_of(doc, comp, bus, offset_s, base_s),
         volume: bus.volume_db.clone(),
         pan: bus.pan.clone(),
         offset_s,
@@ -303,10 +312,8 @@ pub(super) fn strip(
     let stacked = layer.switches.fx && !layer.effects.is_empty();
     let mut made: Option<Option<Arc<AudioChain>>> = None;
     let mut rack = || {
-        made.get_or_insert_with(|| {
-            super::sound::audio_chain_of(doc, comp, layer, offset_s, base_s)
-        })
-        .clone()
+        made.get_or_insert_with(|| super::sound::audio_chain_of(doc, comp, layer, offset_s, base_s))
+            .clone()
     };
     let row = matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. });
     for job in jobs {
@@ -483,7 +490,13 @@ mod tests {
             Rational::new(3, 1).unwrap(),
         )];
         let cut = push_comp(&mut doc, "cut", 32, 32);
-        push_layer(&mut doc, cut, LayerKind::Sequence { clips: clips.into() });
+        push_layer(
+            &mut doc,
+            cut,
+            LayerKind::Sequence {
+                clips: clips.into(),
+            },
+        );
         let last = push_comp(&mut doc, "last", 32, 32);
         push_layer(&mut doc, last, LayerKind::Precomp { comp: outer });
 
@@ -523,7 +536,13 @@ mod tests {
             };
             let clips = vec![clip(0, 3, 12.0), clip(1, 6, 0.0)];
             let row = push_comp(&mut doc, "row", 32, 32);
-            push_layer(&mut doc, row, LayerKind::Sequence { clips: clips.into() });
+            push_layer(
+                &mut doc,
+                row,
+                LayerKind::Sequence {
+                    clips: clips.into(),
+                },
+            );
             doc.comp_mut(row).unwrap().layers[0].effects = vec![clipped.clone()];
             let outer = push_comp(&mut doc, "outer", 32, 32);
             push_layer(&mut doc, outer, LayerKind::Precomp { comp: row });
@@ -777,7 +796,8 @@ mod tests {
                     at(3),
                     at(1),
                     at(3),
-                )].into(),
+                )]
+                .into(),
             };
             l[0].volume_db = keyed(&[(0, -40.0), (4, 0.0)]);
         });

@@ -9,7 +9,7 @@
 //! Nothing here opens a file. A footage cell names one, and the caller says
 //! which footage item reads it ([`Pictures`]).
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use uuid::Uuid;
 
@@ -37,6 +37,29 @@ pub fn cell_file(data_file: &str, cell: &str) -> PathBuf {
     Path::new(data_file)
         .parent()
         .map_or(named.clone(), |dir| dir.join(&named))
+}
+
+#[must_use]
+pub fn stays_beside(cell: &str) -> bool {
+    let mut parts = Path::new(cell).components();
+    parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+}
+
+#[must_use]
+pub fn footage_at(doc: &Document, path: &Path) -> Option<Uuid> {
+    let whole = path.has_root();
+    let path = path.strip_prefix(".").unwrap_or(path);
+    let mut found = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => {
+            let own = Path::new(&f.media.absolute_path);
+            let fits = own == path || (!whole && own.ends_with(path));
+            fits.then_some((f.id, own))
+        }
+        _ => None,
+    });
+    let (first, own) = found.next()?;
+    let sure = whole || (path.file_name().is_some() && found.all(|(_, other)| other == own));
+    sure.then_some(first)
 }
 
 /// Write row `row` of `data` into a copy's rows as the values its data row

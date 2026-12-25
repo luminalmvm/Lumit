@@ -97,7 +97,9 @@ impl CompositionReference {
                 group: group.map(|g| g.id),
                 keep_group: group.is_none_or(|g| g.whole),
                 source_length: &length,
-                source_size: &|src| LayerReference::new(self.project,self.id,src.id).source_size(src),
+                source_size: &|src| {
+                    LayerReference::new(self.project, self.id, src.id).source_size(src)
+                },
             },
         )
         .map_err(|e| match e {

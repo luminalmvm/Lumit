@@ -25,10 +25,10 @@ pub(super) fn publish_frame(
             state.disk_wanted.clear();
         }
         state.renderer.keep_effect_outputs(revision.is_some());
-        let starved=state.renderer.frames_starved();
+        let starved = state.renderer.frames_starved();
         publish_zero_copy(state, comp, frame, scale, document, stream, mode, revision);
-        let retry=state.playback.is_none() && state.renderer.frames_starved()!=starved;
-        super::idle::drawn(state,retry);
+        let retry = state.playback.is_none() && state.renderer.frames_starved() != starved;
+        super::idle::drawn(state, retry);
         state.renderer.keep_effect_outputs(false);
     }
 

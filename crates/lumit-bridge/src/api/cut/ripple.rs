@@ -60,7 +60,7 @@ impl Edit<'_> {
     }
 
     pub(super) fn carry_layers(&mut self, at: Rational, delta: Rational) -> Cut {
-        self.carry_on_clocks(std::iter::repeat((at,delta)))
+        self.carry_on_clocks(std::iter::repeat((at, delta)))
     }
 
     pub(super) fn ripple_by(
@@ -76,20 +76,21 @@ impl Edit<'_> {
         }
         let mut moves = moves.into_iter();
         for (row, (at, delta)) in self.rows.iter_mut().zip(moves.by_ref()) {
-            if !row.ripples() {continue;}
+            if !row.ripples() {
+                continue;
+            }
             self.ripple_keys.record(row.id, at, delta);
-            row.clips = sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?.into();
+            row.clips = sequence::shift_from(&row.clips, at, delta)
+                .ok_or(BridgeCutResult::Overlap)?
+                .into();
         }
         self.carry_on_clocks(moves)
     }
 
-    fn carry_on_clocks(&mut self, moves: impl Iterator<Item=(Rational,Rational)>) -> Cut {
-        for (layer, (at,delta)) in self.comp.layers.iter_mut().zip(moves) {
+    fn carry_on_clocks(&mut self, moves: impl Iterator<Item = (Rational, Rational)>) -> Cut {
+        for (layer, (at, delta)) in self.comp.layers.iter_mut().zip(moves) {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
-            if sequence
-                || layer.switches.locked
-                || layer.switches.exclude_from_ripple
-            {
+            if sequence || layer.switches.locked || layer.switches.exclude_from_ripple {
                 continue;
             }
             if layer.in_point.0 < at {

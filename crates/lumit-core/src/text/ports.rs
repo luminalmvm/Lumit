@@ -241,7 +241,10 @@ pub fn layer_glyph_xforms(
     });
     let _on = crate::expression::OnLayer::at(context.clone(), lt);
     let mut near = super::selector::near_of(doc, comp, layer, document, line, (lt, t_comp));
-    if document.animators.iter().flat_map(super::TextAnimator::all_selectors)
+    if document
+        .animators
+        .iter()
+        .flat_map(super::TextAnimator::all_selectors)
         .any(|s| s.mode.whole_caption())
     {
         if let Some(captions) = document.captions.as_deref() {
@@ -253,12 +256,11 @@ pub fn layer_glyph_xforms(
             } else {
                 crate::captions::show::interval(doc, comp, captions, t_comp, offset)
             };
-            near.caption = interval
-                .map(|(start, end)| super::selector::CaptionSpan {
-                    start: edge(start),
-                    end: edge(end),
-                    fps,
-                });
+            near.caption = interval.map(|(start, end)| super::selector::CaptionSpan {
+                start: edge(start),
+                end: edge(end),
+                fps,
+            });
         }
     }
     // A number a driver is wired into on the layer's Source box follows the

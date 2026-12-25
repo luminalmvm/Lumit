@@ -1,6 +1,11 @@
 use super::*;
 
-pub(super) fn matrix_layer(name: &str, kind: LayerKind, w: u32, h: u32) -> lumit_core::model::Layer {
+pub(super) fn matrix_layer(
+    name: &str,
+    kind: LayerKind,
+    w: u32,
+    h: u32,
+) -> lumit_core::model::Layer {
     lumit_core::model::Layer {
         graph: Default::default(),
         markers: Vec::new(),
@@ -61,7 +66,10 @@ pub(super) fn ramp(from: f64, to: f64, over_s: i64) -> Property {
     }
 }
 
-pub(super) fn cards_scene(cards: &[([f32; 4], f64, f64, bool)], opacity: f64) -> (Arc<Document>, Uuid) {
+pub(super) fn cards_scene(
+    cards: &[([f32; 4], f64, f64, bool)],
+    opacity: f64,
+) -> (Arc<Document>, Uuid) {
     const ZOOM: f64 = 128.0;
     let mut doc = Document::new();
     let comp_id = push_comp(&mut doc, "Cards", 64, 64);
@@ -105,7 +113,13 @@ pub(super) fn cards_scene(cards: &[([f32; 4], f64, f64, bool)], opacity: f64) ->
     (Arc::new(doc), comp_id)
 }
 
-pub(super) fn still_item(doc: &mut Document, dir: &Path, bin: &str, name: &str, source: &str) -> Uuid {
+pub(super) fn still_item(
+    doc: &mut Document,
+    dir: &Path,
+    bin: &str,
+    name: &str,
+    source: &str,
+) -> Uuid {
     let path = dir.join(name);
     let wrote = std::process::Command::new(bin)
         .args(["-v", "error", "-y", "-f", "lavfi", "-i", source])

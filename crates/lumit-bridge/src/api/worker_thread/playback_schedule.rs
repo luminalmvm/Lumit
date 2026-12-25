@@ -13,7 +13,13 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             let start = playback.sound_at(playback.from as f64 / playback.fps);
 
             playback.started = web_time::Instant::now();
-            start_audio(playback.comp.id, start, document, playback.slow, playback.audio_span());
+            start_audio(
+                playback.comp.id,
+                start,
+                document,
+                playback.slow,
+                playback.audio_span(),
+            );
             playback.settle_audio();
         }
         shuttle::follow(playback);
@@ -528,14 +534,18 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
             });
         let view = state.view_id();
         for frame in asks {
-            let name =
-                state
-                    .names
-                    .get_or_compute(revision, view, comp_id, frame, crate::names::tag(quality), || {
-                        state
-                            .renderer
-                            .frame_key_presynced(&document, comp_id, frame, quality)
-                    });
+            let name = state.names.get_or_compute(
+                revision,
+                view,
+                comp_id,
+                frame,
+                crate::names::tag(quality),
+                || {
+                    state
+                        .renderer
+                        .frame_key_presynced(&document, comp_id, frame, quality)
+                },
+            );
             let Some(key) = name else { continue };
             if !state.renderer.has_frame_texture(key, bgra) {
                 let provenance = lumit_render::headless::FrameProvenance {

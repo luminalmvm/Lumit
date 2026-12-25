@@ -540,7 +540,12 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
             s(0),
             s(19_000),
         );
-        layer(name, LayerKind::Sequence { clips: vec![clip].into() })
+        layer(
+            name,
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        )
     };
     let (a, b) = (angle("One", one), angle("Two", two));
     for picked in [Some(b.id), None] {
@@ -554,7 +559,12 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
             s(6000),
         );
         clip.angle = picked;
-        let row = layer("Row", LayerKind::Sequence { clips: vec![clip].into() });
+        let row = layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        );
         let said = |item| {
             cue(
                 Some(item),
@@ -660,7 +670,12 @@ fn an_index_changes_no_caption_of_a_cut() {
             if round % 4 != 0 {
                 clips.retain(|c| c.retime.is_none());
             }
-            cameras.push(layer("Angle", LayerKind::Sequence { clips: clips.into() }));
+            cameras.push(layer(
+                "Angle",
+                LayerKind::Sequence {
+                    clips: clips.into(),
+                },
+            ));
         }
         let mut angles: Vec<Option<Uuid>> = cameras.iter().map(|l| Some(l.id)).collect();
         angles.push(None);
@@ -700,7 +715,15 @@ fn an_index_changes_no_caption_of_a_cut() {
                     let layers = crate::multicam::heard_layers(&doc, clip);
                     nearest(&doc, layers, cue.item.unwrap(), s, low, 0, Search::Playing)
                 };
-                let plays = stretch(&Interval {item: cue.item, start: cue.start, end: cue.end}, inner).is_some_and(|(a, b)| a.max(low) < b.min(high));
+                let plays = stretch(
+                    &Interval {
+                        item: cue.item,
+                        start: cue.start,
+                        end: cue.end,
+                    },
+                    inner,
+                )
+                .is_some_and(|(a, b)| a.max(low) < b.min(high));
                 assert!(heard.contains(&i) || !plays, "round {round}, cue {i}");
             }
         }

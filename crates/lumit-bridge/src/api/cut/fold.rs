@@ -93,7 +93,12 @@ impl Edit<'_> {
     /// effects, masks and keys still act on the clips as they did, its clips
     /// the chosen ones and its zero moved so they fall from the composition's
     /// start.
-    fn folded_rows(&self, doc:&lumit_core::model::Document, chosen: &HashSet<Uuid>, from: Rational) -> Cut<Vec<Layer>> {
+    fn folded_rows(
+        &self,
+        doc: &lumit_core::model::Document,
+        chosen: &HashSet<Uuid>,
+        from: Rational,
+    ) -> Cut<Vec<Layer>> {
         let mut inner = Vec::new();
         for row in &self.rows {
             let clips: Vec<Clip> = row

@@ -880,7 +880,13 @@ fn sound_can_be_built_again_after_a_build_that_crashed() {
     let _one = state_tests();
     let (doc, comp) = bare();
     lock().worker_busy = true;
-    prepare_mix::prepare_with(comp.id, doc, 0, Arc::new(std::sync::atomic::AtomicBool::new(false)), |_, _, _, _, _| panic!("a crash in a build"));
+    prepare_mix::prepare_with(
+        comp.id,
+        doc,
+        0,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        |_, _, _, _, _| panic!("a crash in a build"),
+    );
     let st = lock();
     assert!(!st.worker_busy && !st.polishing && st.build.is_none());
 }

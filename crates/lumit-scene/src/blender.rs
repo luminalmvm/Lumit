@@ -30,6 +30,8 @@ const SCRIPT: &str = include_str!("to_glb.py");
 
 const JSX: &str = include_str!("to_jsx.py");
 
+const START: [&str; 3] = ["-b", "--factory-startup", "--disable-autoexec"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blender {
     pub exe: PathBuf,
@@ -307,7 +309,7 @@ fn convert(
     std::fs::create_dir_all(cache_dir).map_err(|e| failed(e.to_string()))?;
 
     let mut command = Command::new(exe);
-    command.args(["-b", "--factory-startup"]);
+    command.args(START);
     if ext == "blend" {
         command.arg(source);
     }
@@ -348,7 +350,7 @@ pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> 
     let log = run_name.with_extension("log");
     let status = run(
         Command::new(&blender.exe)
-            .args(["-b", "--factory-startup"])
+            .args(START)
             .arg(source)
             .args(["--python-exit-code", "1", "--python-expr", JSX, "--"])
             .arg(&out),

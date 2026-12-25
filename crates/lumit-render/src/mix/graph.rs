@@ -485,7 +485,8 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
         return;
     };
     let gain = Property::fixed(layer.audio_gain_db);
-    let grouped = |c: &crate::mix::jobs::Carrier| c.retime.as_ref().is_some_and(|r| r.separate_strips);
+    let grouped =
+        |c: &crate::mix::jobs::Carrier| c.retime.as_ref().is_some_and(|r| r.separate_strips);
     let own = job.carriers.iter().take_while(|c| grouped(c)).count();
     if let Some(group) = job.carriers.first_mut().filter(|_| own > 0) {
         group.volume = gain;

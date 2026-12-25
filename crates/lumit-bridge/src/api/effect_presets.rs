@@ -266,15 +266,14 @@ impl LayerReference {
             Some(c) => (&c.effects, c.graph.as_deref()),
             None => (&layer.effects, Some(&layer.graph)),
         };
-        let effects =
-            lumit_core::fx::effects::particulate::systems::with_members(stack, &effects);
+        let effects = lumit_core::fx::effects::particulate::systems::with_members(stack, &effects);
         let mut taken: Vec<_> = stack
             .iter()
             .filter(|e| effects.contains(&e.id))
             .cloned()
             .collect();
         lumit_core::fx::effects::particulate::systems::detach(&mut taken);
-                self.record_preset_size(&mut taken, self.graph_clip)?;
+        self.record_preset_size(&mut taken, self.graph_clip)?;
         let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, &taken, &effects));
         let text = lumit_core::preset::to_json_wired(&name, &taken, wiring)
             .map_err(|_| BridgeError::InvalidPreset)?;
@@ -350,7 +349,14 @@ impl LayerReference {
         }
         let at_comp = comp
             .frame_rate
-            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame.unwrap_or_default()).max(0))
+            .time_of_frame(
+                lumit_core::group::retime::shown_frame(
+                    &comp,
+                    layer.id,
+                    at_frame.unwrap_or_default(),
+                )
+                .max(0),
+            )
             .map_err(|_| BridgeError::InvalidTime)?;
         let at_local = at_comp
             .delta(layer.start_offset)
@@ -436,7 +442,7 @@ impl LayerReference {
             }
             geometry::write_group(effect, &transform).ok_or(BridgeError::InvalidPreset)?;
         }
-                let since = at_local
+        let since = at_local
             .0
             .checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
             .map_err(|_| BridgeError::InvalidTime)?;
@@ -609,11 +615,8 @@ impl LayerReference {
             let (w, h) = self.clip_picture_size(id)?;
             return Ok([w, h]);
         }
-        let (w, h) = lumit_text::seed::seed_size(
-            &*self.document()?,
-            &*self.composition()?,
-            &self.item()?,
-        );
+        let (w, h) =
+            lumit_text::seed::seed_size(&*self.document()?, &*self.composition()?, &self.item()?);
         Ok([w.into(), h.into()])
     }
     #[frb(ignore)]

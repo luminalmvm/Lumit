@@ -166,11 +166,9 @@ pub struct PluginDescriptor {
     pub params: Vec<ParamDescription>,
     /// Whether it implements the `latency` extension at all.
     ///
-    /// **Not the number.** CLAP's `latency.get` is an active-state call, and a
-    /// describe never activates — asking an inactive plugin is out of contract
-    /// and the answer would be stale anyway, because latency changes with the
-    /// parameters (§4). The chain reads the number off the live instance, which
-    /// is where it is needed.
+    /// **Not the number**, which would be stale: latency changes with the
+    /// parameters (§4). The chain reads it off the live instance, which is where
+    /// it is needed.
     pub reports_latency: bool,
 }
 
@@ -260,7 +258,7 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         .ok_or_else(|| Rejection::NotCreated(HostError::NoSuchPlugin(plugin_id.to_owned())))?
         .clone();
 
-    let instance = module.create(plugin_id)?;
+    let mut instance = module.create(plugin_id)?;
     let advertised = instance.ports();
     let supported = |ports: &Ports| {
         let inputs = ports.main_input().map_or(0, |port| port.channels);
@@ -294,7 +292,7 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         vendor: entry.vendor,
         version: entry.version,
         features: entry.features,
-        params: instance.params(),
+        params: instance.starting_params(),
         reports_latency: instance.reports_latency(),
         ports,
     })

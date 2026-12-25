@@ -740,7 +740,11 @@ impl LayerGraph {
                     // back on, which is why `InputRef::Param` needs no new arm
                     // to reach it.
                     .or_else(|| def.fixed()?.signature().input(port));
-                input.ok_or(if crate::fx::effects::custom_shader::unread(inst) { GraphError::UnknownNode } else { GraphError::UnknownPort })
+                input.ok_or(if crate::fx::effects::custom_shader::unread(inst) {
+                    GraphError::UnknownNode
+                } else {
+                    GraphError::UnknownPort
+                })
             }
         }
     }

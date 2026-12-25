@@ -1,5 +1,3 @@
-use crate::pace::Pace;
-use crate::own_shader::OwnShaders as _;
 use super::map::CloudMap;
 use super::{
     bake_key, entry, field_entries, sampled, shader_source, written, CloudFx, GpuCloud, GpuGas,
@@ -7,7 +5,9 @@ use super::{
 };
 use crate::fx::environment::{self, EnvironmentLight, EnvironmentMaps};
 use crate::fx::FxEngine;
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::pace::Pace;
+use crate::GpuContext;
 use bytemuck::Zeroable;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

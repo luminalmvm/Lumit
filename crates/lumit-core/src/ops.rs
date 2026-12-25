@@ -14,16 +14,16 @@ use uuid::Uuid;
 
 mod comp_presentation;
 pub mod folders;
-mod layer_kind;
 mod groups;
+pub mod keys;
+mod layer_kind;
 mod mixer;
 mod removal;
 pub mod reshape;
-pub mod keys;
 mod scope;
 pub mod sequence;
-mod switches;
 mod switch;
+mod switches;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
@@ -1188,8 +1188,6 @@ pub enum AutoFolderKind {
     Templates,
 }
 
-
-
 /// Whether `layer` in `comp` is locked. An unknown comp or layer is not locked:
 /// the op's own arm reports what is actually missing, which is a better error
 /// than "locked".
@@ -1204,8 +1202,6 @@ fn put_slot(
         None => property.extra.remove(key),
     }
 }
-
-
 
 fn work_area_within(
     work_area: Option<(CompTime, CompTime)>,
@@ -1939,8 +1935,8 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let crate::model::LayerKind::Text { document: current } = &mut l.kind else {
                 return Err(OpError::UnknownLayer);
             };
-            let next=crate::captions::titles::edit_text(current,document.clone());
-            let previous=std::mem::replace(current,next);
+            let next = crate::captions::titles::edit_text(current, document.clone());
+            let previous = std::mem::replace(current, next);
             Ok(Op::SetTextDocument {
                 comp: *comp,
                 layer: *layer,
@@ -2635,7 +2631,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 Some(ProjectItem::Solid(s)) => s,
                 _ => return Err(OpError::UnknownItem),
             };
-            let old_size=(f64::from(s.width),f64::from(s.height));
+            let old_size = (f64::from(s.width), f64::from(s.height));
             let inverse = Op::SetSolidDef {
                 def: *def,
                 name: std::mem::replace(&mut s.name, name.clone()),
@@ -2643,7 +2639,12 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 width: std::mem::replace(&mut s.width, *width),
                 height: std::mem::replace(&mut s.height, *height),
             };
-            crate::sequence::geometry::resize_source(doc,crate::sequence::ClipSource::Solid(*def),old_size,(f64::from(*width),f64::from(*height)));
+            crate::sequence::geometry::resize_source(
+                doc,
+                crate::sequence::ClipSource::Solid(*def),
+                old_size,
+                (f64::from(*width), f64::from(*height)),
+            );
             Ok(inverse)
         }
         Op::RenameLayer { comp, layer, name } => {

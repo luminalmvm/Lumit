@@ -649,7 +649,11 @@ pub(super) fn affine(p: &mut Property, a: f64, b: f64) {
                 }
             }
         }
-        Animation::Layered(_) => { if let Some(next) = lumit_core::anim::remapped(&p.animation,a,b) {p.animation=next;} },
+        Animation::Layered(_) => {
+            if let Some(next) = lumit_core::anim::remapped(&p.animation, a, b) {
+                p.animation = next;
+            }
+        }
         Animation::Expression(_) => {}
     }
 }
@@ -666,6 +670,7 @@ fn outlined(fill: &mut Art, line: &Art) -> bool {
         && fill.mods == line.mods;
     if one {
         f.stroke.clone_from(&l.stroke);
+        f.stroke_gradient.clone_from(&l.stroke_gradient);
         f.stroke_width.clone_from(&l.stroke_width);
         f.stroke_ends.clone_from(&l.stroke_ends);
         f.dashes.clone_from(&l.dashes);

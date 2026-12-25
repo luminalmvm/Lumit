@@ -79,7 +79,10 @@ impl Edit<'_> {
             carried: self.carried,
             gone: self.gone,
         };
-        Ok((plan.batch_with_ripple(original, self.ripple_keys)?, self.divisions))
+        Ok((
+            plan.batch_with_ripple(original, self.ripple_keys)?,
+            self.divisions,
+        ))
     }
 }
 

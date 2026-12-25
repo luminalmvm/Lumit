@@ -44,10 +44,10 @@ pub mod resolved;
 pub mod room;
 mod rows;
 pub mod schema;
-pub mod spatial;
 pub mod settle;
 pub mod shader;
 pub mod shape_points;
+pub mod spatial;
 pub mod styles;
 pub mod temporal;
 

@@ -24,7 +24,7 @@ mod bidi;
 mod columns;
 mod emoji;
 mod ink;
-use ink::{paint, over};
+use ink::{over, paint};
 pub(crate) mod plate;
 pub(crate) mod reach;
 mod shape;
@@ -677,7 +677,6 @@ fn tinted(fill: LinearColour, x: &GlyphXform) -> LinearColour {
     LinearColour([r + x.fill[0], g + x.fill[1], b + x.fill[2], a])
 }
 
-
 /// Draw the laid words into a `w` × `h` raster, `zoom` raster pixels to each
 /// of the layer's own: a layer shown larger than its own size is drawn that
 /// large, so its letters stay sharp.
@@ -754,7 +753,9 @@ fn draw(
                     }
                 }
             } else {
-                paths.entry((glyph.glyph, glyph.place)).or_insert_with(|| glyph_path(&outlines, laid, glyph, location))
+                paths
+                    .entry((glyph.glyph, glyph.place))
+                    .or_insert_with(|| glyph_path(&outlines, laid, glyph, location))
             };
             if path.is_empty() {
                 continue; // a space carries advance and no ink

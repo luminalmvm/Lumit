@@ -7,12 +7,14 @@
 use lumit_audio::plan::MixPlan;
 use lumit_core::model::{Composition, Document};
 use lumit_core::pixels::{Channel, Resample};
+use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, AlphaMode, AudioLayout, Channels,
-    ColourTransform, Crop, ExportSpec,
+    colour::{srgb_to_linear, Transfer},
+    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, AlphaMode,
+    AudioLayout, Channels, ColourTransform, Crop, ExportSpec, PACK_RUN,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
@@ -192,6 +194,27 @@ pub(super) fn delivered(spec: &ExportSpec, comp: &Composition) -> (u32, u32) {
     }
 }
 
+fn cover_codes<C: Channel>(px: &mut [C]) {
+    px.par_chunks_mut(PACK_RUN).for_each(|run| {
+        for pixel in run.chunks_exact_mut(4) {
+            let [r, g, b, a] = pixel else { continue };
+            let a = a.to_f64() / C::SCALE;
+            if a <= 0.0 || a >= 1.0 {
+                continue;
+            }
+            for c in [r, g, b] {
+                let light = srgb_to_linear(c.to_f64() / C::SCALE) / a;
+                let code = if light > 1.0 {
+                    1.055 * light.powf(1.0 / 2.4) - 0.055
+                } else {
+                    Transfer::Srgb.encode(light)
+                };
+                *c = C::from_f64(code * a * C::SCALE);
+            }
+        }
+    });
+}
+
 /// How a finished picture becomes what the file carries: cropped in
 /// composition pixels, letterboxed into the delivery frame when the size was
 /// changed, then packed.
@@ -204,6 +227,7 @@ pub(super) struct Pack {
     channels: Channels,
     alpha: AlphaMode,
     colour: Option<ColourTransform>,
+    covered_in_light: bool,
 }
 
 impl Pack {
@@ -226,12 +250,19 @@ impl Pack {
             // are the same for every frame, and deriving them per pixel would
             // be the same answer two million times over.
             colour: spec.colour_space.transform(),
+            covered_in_light: true,
         }
     }
 
+    pub(super) fn drawn_by(&mut self, renderer: &crate::headless::HeadlessRenderer) {
+        self.covered_in_light = !renderer.shows_through_a_config();
+    }
+
     pub(super) fn leaves_alone(&self) -> bool {
-        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
-        self.size == self.cropped && self.cropped == self.comp && self.colour.is_none() && !straight
+        self.size == self.cropped
+            && self.cropped == self.comp
+            && self.colour.is_none()
+            && !self.carries_alpha()
     }
 
     pub(super) fn carries_alpha(&self) -> bool {
@@ -239,7 +270,10 @@ impl Pack {
     }
 
     fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
-        let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
+        let mut px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
+        if self.covered_in_light && self.carries_alpha() {
+            cover_codes(&mut px);
+        }
         if self.size == self.cropped {
             px
         } else {
@@ -255,29 +289,12 @@ impl Pack {
     }
 
     pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
-        pack_frame(
-            &self.raster(px),
-            self.channels,
-            self.alpha,
-            self.colour.as_ref(),
-        )
-    }
-
-    /// The readback already owns packed eight-bit pixels. Opaque and
-    /// premultiplied deliveries can hand that allocation straight to the writer.
-    pub(super) fn frame8(&self, px: Vec<u8>) -> Vec<u8> {
-        let mut px = self.raster(px);
-        if self.colour.is_some()
-            || (self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight)
-        {
-            return pack_frame(&px, self.channels, self.alpha, self.colour.as_ref());
+        let px = self.raster(px);
+        let straight = self.carries_alpha() && self.alpha == AlphaMode::Straight;
+        if self.colour.is_none() && !straight {
+            return pack_whole(px, !self.carries_alpha());
         }
-        if self.channels == Channels::Rgb {
-            for pixel in px.chunks_exact_mut(4) {
-                pixel[3] = 255;
-            }
-        }
-        px
+        pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
     }
 
     /// The composite in floats, as the file's bytes. The resize runs on the
@@ -305,6 +322,46 @@ mod tests {
     use super::super::tests::{solid_doc, spec};
     use super::super::{fps_rational, ExportFormat};
     use super::*;
+
+    #[test]
+    fn part_clear_pixels_leave_at_their_own_colour() {
+        let (doc, id) = solid_doc(2, 1);
+        let comp = doc.comp(id).unwrap();
+        let png = ExportFormat::Images(lumit_media::encode::ImageFormat::Png);
+        let mut sp = spec(png, 2, 1);
+        sp.channels = Channels::RgbAlpha;
+        let a = 64.0 / 255.0;
+        let lit = |code: f64| Transfer::Srgb.encode(srgb_to_linear(code / 255.0) * a);
+        let shown = [lit(218.0), lit(200.0), lit(17.0), a];
+        let solid = [10.0 / 255.0, 200.0 / 255.0, 30.0 / 255.0, 1.0];
+        let codes = [shown, solid].concat();
+        let eight: Vec<u8> = codes.iter().map(|c| u8::from_f64(c * 255.0)).collect();
+        let deep: Vec<u16> = codes.iter().map(|c| u16::from_f64(c * 65535.0)).collect();
+        for (alpha, rgb) in [
+            (AlphaMode::Straight, [218.0, 200.0, 17.0]),
+            (AlphaMode::Premultiplied, [54.7, 50.2, 4.3]),
+        ] {
+            sp.alpha = alpha;
+            let pack = Pack::new(&sp, comp, (2, 1));
+            let share = if alpha == AlphaMode::Straight { a } else { 1.0 };
+            let near = |got: f64, want: f64| {
+                assert!((got - want).abs() * share <= 1.0, "{got} {want}");
+            };
+            let out = pack.frame(eight.clone());
+            assert_eq!(out[3..], [64, 10, 200, 30, 255]);
+            for (got, want) in out.iter().zip(rgb) {
+                near(f64::from(*got), want);
+            }
+            let wide = pack.frame(deep.clone());
+            for (got, want) in wide.chunks_exact(2).zip(rgb) {
+                near(
+                    f64::from(u16::from_le_bytes([got[0], got[1]])) / 257.0,
+                    want,
+                );
+            }
+            assert!(!pack.leaves_alone());
+        }
+    }
 
     #[test]
     fn a_fast_composition_loops_at_a_rate_browsers_play() {

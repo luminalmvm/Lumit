@@ -123,7 +123,7 @@ pub struct VideoDecoder {
     input: AVFormatContextInput,
     decoder: AVCodecContext,
     stream_index: i32,
-    skip_nonref_preroll: bool,
+    passes_over: bool,
     index: FrameIndex,
     next_sequential: Option<usize>,
     damage: damaged::Damage,
@@ -187,6 +187,14 @@ fn open_codec_ctx(
         device,
         Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_)))
     ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
+    let several =
+        !single_frame && !inline_video && crate::undated::threads_keep_its_colour(par.codec_id);
+    if let Some(kind) = device {
+        hw::attach(codec, par, &mut ctx, kind)?;
+    }
+    // A platform decoder keeps its own pictures in flight, so threads only add to them.
+    let platform =
+        matches!(device, Some(hw::HwKind::Readback(None))) && !ctx.hw_device_ctx.is_null();
     // Frame threading reads beyond the requested timestamp before libavcodec
     // returns it. The video engine schedules references itself, and a
     // single-frame reference check has no use for that lead.
@@ -194,14 +202,14 @@ fn open_codec_ctx(
     // count is written.
     #[allow(unsafe_code)]
     unsafe {
-        ctx.deref_mut().thread_count = if single_frame || inline_video {
-            1
-        } else {
+        ctx.deref_mut().thread_count = if several && !platform {
             thread_cap(par.width, par.height)
+        } else {
+            1
         };
     }
-    if let Some(kind) = device {
-        hw::attach(codec, par, &mut ctx, kind)?;
+    if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
+        crate::alpha::ask_for_it(&mut ctx);
     }
     ctx.open(None)?;
     Ok(ctx)
@@ -319,12 +327,26 @@ impl VideoDecoder {
         let mut index = index;
         index.interpret = src.interpret;
         let mut input = crate::known::open(&src)?;
-        let (stream_index, time_base, par, codec) = input
-            .streams()
-            .iter()
-            .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-            .map(|s| (s.index, s.time_base, s.codecpar().clone(), crate::alpha::decoder(s)))
+        let (stream_index, time_base, par, codec, alpha) = crate::undated::picture(&input)
+            .and_then(|at| input.streams().get(at))
+            .map(|s| {
+                let alpha = crate::alpha::beside_the_picture(&src, s);
+                (
+                    s.index,
+                    s.time_base,
+                    s.codecpar().clone(),
+                    crate::alpha::decoder(s),
+                    alpha,
+                )
+            })
             .ok_or(MediaError::NoStreams)?;
+        let keep_surface = matches!(device, Some(hw::HwKind::Vulkan(_)));
+        if alpha && keep_surface {
+            return Err(MediaError::Ffmpeg(
+                "the card reads no alpha kept beside the picture".into(),
+            ));
+        }
+        let device = device.filter(|_| !alpha);
         let coded = (
             u32::try_from(par.width).unwrap_or(0),
             u32::try_from(par.height).unwrap_or(0),
@@ -347,24 +369,11 @@ impl VideoDecoder {
             })
             .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
         let reduced = small.is_some();
-        let skip_nonref_preroll = !reduced
-            && par.codec_id == ffi::AV_CODEC_ID_HEVC
-            && matches!(
-                par.field_order,
-                ffi::AV_FIELD_UNKNOWN | ffi::AV_FIELD_PROGRESSIVE
-            )
-            && input
-                .iformat()
-                .name()
-                .to_bytes()
-                .split(|&b| b == b',')
-                .any(|name| name == b"mov");
-        let keep_surface = matches!(device, Some(hw::HwKind::Vulkan(_)));
         let decoder = match small {
             Some(decoder) => decoder,
             None => {
-                let codec = codec
-                    .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+                let codec =
+                    codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
                 let alternate = match device {
                     Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_))) => {
                         hw::vulkan_decoder(&codec)
@@ -391,7 +400,9 @@ impl VideoDecoder {
                 input,
                 decoder,
                 stream_index,
-                skip_nonref_preroll,
+                passes_over: !reduced
+                    && !undated
+                    && matches!(par.codec_id, ffi::AV_CODEC_ID_H264 | ffi::AV_CODEC_ID_HEVC),
                 index,
                 next_sequential: Some(0),
                 last: None,
@@ -620,7 +631,11 @@ impl VideoDecoder {
     /// Decode exactly frame `n` and hand back the picture both taps convert
     /// from, hardware frames transferred to system memory and brought to the
     /// samples software gives ([`hw::to_software_layout`]).
-    fn walk_to(&mut self, n: usize, interrupted: &impl Fn() -> bool) -> Result<Option<AVFrame>, MediaError> {
+    fn walk_to(
+        &mut self,
+        n: usize,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<Option<AVFrame>, MediaError> {
         let want_pts = self
             .index
             .pts_of_frame(n)
@@ -641,15 +656,15 @@ impl VideoDecoder {
         // positioned somewhere; a seek costs a backwards jump *and* a
         // `flush_buffers`, after which the frames between the keyframe and `n`
         // have to be decoded anyway. So it only pays when the keyframe is ahead
-        // of where we already are â€” otherwise decoding forward from here is
+        // of where we already are — otherwise decoding forward from here is
         // strictly less work.
         //
         // **Why this matters far more than it looks.** Playing forward while
-        // dropping frames â€” which is exactly what adaptive playback does the
-        // moment it falls behind â€” asks for n, then n+2, then n+3, and the old
+        // dropping frames — which is exactly what adaptive playback does the
+        // moment it falls behind — asks for n, then n+2, then n+3, and the old
         // condition (`next_sequential != Some(n)`) called every one of those a
         // seek. Measured on 1080p60: 4.4 ms a frame decoding sequentially
-        // (227 fps), 92 ms a frame when every request seeks (11 fps) â€” twenty
+        // (227 fps), 92 ms a frame when every request seeks (11 fps) — twenty
         // times slower. So the first dropped frame made decoding twenty times
         // more expensive, which dropped more frames, which seeked further. The
         // whole collapse followed from one frame arriving late.
@@ -677,8 +692,9 @@ impl VideoDecoder {
                 .pts_of_frame(key)
                 .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
             let target = (key_pts - self.seek_lead).max(key_pts.min(0));
-            self.input
-                .seek(self.stream_index, target, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
+            if !self.seek_to(key, target)? {
+                return Ok(None);
+            }
             self.decoder.flush_buffers();
             self.reference_packet = None;
             self.next_sequential = Some(key);
@@ -694,6 +710,7 @@ impl VideoDecoder {
             let frame = match self.next_decoded_frame(want_pts, interrupted) {
                 Ok(frame) => frame,
                 Err(MediaError::Interrupted) => return Err(MediaError::Interrupted),
+                Err(_) if self.stop_passing_over() => return Ok(None),
                 Err(e) => return self.past_damage(n, key, walk, Err(e)),
             };
             let leftover = std::mem::take(&mut may_be_leftover);
@@ -715,14 +732,39 @@ impl VideoDecoder {
             }
             if pts > want_pts {
                 if leftover {
-                    walk.dropped = true;
+                    walk.dropped = Some((pts, frame));
                     continue;
+                }
+                if self.stop_passing_over() {
+                    return Ok(None);
                 }
                 return self.past_damage(n, key, walk, Ok((pts, frame)));
             }
             if self.decoder.hw_device_ctx.is_null() {
                 walk.before = Some(frame);
             }
+        }
+    }
+
+    fn stop_passing_over(&mut self) -> bool {
+        let was = std::mem::take(&mut self.passes_over);
+        if was {
+            self.next_sequential = None;
+        }
+        was
+    }
+
+    /// Don't decode a picture nobody will see that no other is built from.
+    fn pass_over(&mut self, pts: i64, want_pts: i64) {
+        let unseen = pts != ffi::AV_NOPTS_VALUE && pts < want_pts;
+        // SAFETY: a plain field write. libav hands it to its threads with each packet.
+        #[allow(unsafe_code)]
+        unsafe {
+            self.decoder.deref_mut().skip_frame = if unseen && self.passes_over {
+                ffi::AVDISCARD_NONREF
+            } else {
+                ffi::AVDISCARD_DEFAULT
+            };
         }
     }
 }
@@ -778,17 +820,20 @@ pub(crate) fn fit(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn turn(frame: DecodedFrame, turns: u8) -> DecodedFrame {
-    let turns = turns % 4;
     if turns == 0 {
         return frame;
     }
+    let mirrored = turns >= crate::probe::MIRRORED;
+    let turns = turns % 4;
     let (w, h) = (frame.width as usize, frame.height as usize);
     let px = frame.format.bytes_per_px();
     let (out_w, out_h) = if turns % 2 == 1 { (h, w) } else { (w, h) };
     let mut out = vec![0u8; frame.rgba.len()];
     for (i, from) in frame.rgba.chunks_exact(px).take(w * h).enumerate() {
         let (x, y) = (i % w.max(1), i / w.max(1));
+        let x = if mirrored { w - 1 - x } else { x };
         let (to_x, to_y) = match turns {
+            0 => (x, y),
             1 => (h - 1 - y, x),
             2 => (w - 1 - x, h - 1 - y),
             _ => (y, w - 1 - x),

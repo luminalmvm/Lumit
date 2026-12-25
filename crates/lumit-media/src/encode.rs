@@ -37,6 +37,8 @@ pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
+mod sound;
+#[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -662,9 +664,9 @@ pub struct Encoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod writer;
-#[cfg(not(target_arch = "wasm32"))]
 mod card;
+#[cfg(not(target_arch = "wasm32"))]
+mod writer;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write_video_frame(
@@ -706,7 +708,7 @@ fn open_video(
             }
         }
     });
-    let ((ctx,headers), encoder) = match (opened, picked) {
+    let ((ctx, headers), encoder) = match (opened, picked) {
         (Some(ctx), Some(name)) => (ctx, name),
         _ => {
             return Err(MediaError::Ffmpeg(format!(
@@ -716,7 +718,14 @@ fn open_video(
         }
     };
 
-    video_track(output, video, encoder, ctx, None, headers.filter(|_|global_header))
+    video_track(
+        output,
+        video,
+        encoder,
+        ctx,
+        None,
+        headers.filter(|_| global_header),
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -726,7 +735,7 @@ fn video_track(
     encoder: &'static str,
     ctx: AVCodecContext,
     input: Option<VideoInput>,
-    driver_headers:Option<Vec<u8>>,
+    driver_headers: Option<Vec<u8>>,
 ) -> Result<VideoTrack, MediaError> {
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
@@ -747,10 +756,8 @@ fn video_track(
         }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
-        stream.set_time_base(AVRational {
-            num: video.fps_den,
-            den: video.fps_num,
-        });
+        stream.set_time_base(ctx.time_base);
+        stream.set_avg_frame_rate(ctx.framerate);
     }
 
     let width = i32::try_from(video.width)

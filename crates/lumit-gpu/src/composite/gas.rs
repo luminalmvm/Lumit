@@ -1,11 +1,11 @@
-use crate::pace::{sent, tiles, Pace};
-use crate::own_shader::OwnShaders as _;
-use crate::pipeline_cache::DevicePipelines as _;
 use super::gas_soft::{Front, Soft};
-use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, PIECE_CORNERS};
+use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::pace::{sent, tiles, Pace};
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -280,8 +280,7 @@ impl Compositor {
             matrix: self.full_frame_matrix(width, height, region),
             params: [1.0, 0.0, 0.0, 0.0],
             target: [below.width() as f32, below.height() as f32, -1.0, 1.0],
-            cut: [0.0; 4],
-            piece: [[0.0; 4]; PIECE_CORNERS / 2],
+            ..Default::default()
         };
         let buffer = wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,

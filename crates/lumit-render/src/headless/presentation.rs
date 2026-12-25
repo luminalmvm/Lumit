@@ -1,7 +1,6 @@
 use super::*;
 
 impl HeadlessRenderer {
-
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub fn present_prepared(
         &mut self,

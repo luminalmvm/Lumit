@@ -1,7 +1,6 @@
 use super::*;
 
 impl HeadlessRenderer {
-
     pub(super) fn from_engines(engines: engines::Engines) -> Self {
         let lumit_gpu::engines::SharedGpu {
             ctx: gpu,
@@ -170,7 +169,11 @@ impl HeadlessRenderer {
     /// The recorder for one frame, or `None` when this frame is neither
     /// watched nor measured — in which case the render walks exactly as it did
     /// before the profiler existed.
-    pub(super) fn profiler_for(&self, comp: Uuid, frame: u64) -> Option<crate::profile::FrameProfiler> {
+    pub(super) fn profiler_for(
+        &self,
+        comp: Uuid,
+        frame: u64,
+    ) -> Option<crate::profile::FrameProfiler> {
         let watching = self.watching && self.progress.is_some();
         let measuring = self.measuring.is_some() && self.profile.is_some();
         (watching || measuring).then(|| {
@@ -263,6 +266,10 @@ impl HeadlessRenderer {
         };
         let artefact = loaded.artefact(&edge)?;
         Some(crate::colour::tables(&artefact))
+    }
+
+    pub(crate) fn shows_through_a_config(&self) -> bool {
+        self.display_tables().is_some()
     }
 
     /// Leave the fronted comp's background colour out of the composite, so

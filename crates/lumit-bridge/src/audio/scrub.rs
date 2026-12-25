@@ -69,12 +69,19 @@ fn request(comp: Uuid, doc: Arc<Document>, command: impl FnOnce(FrameRate) -> Cm
 }
 
 pub(crate) fn scrub(comp: Uuid, frame: u64, dragging: bool, doc: Arc<Document>) {
-    request(comp, doc, |rate| Cmd::Scrub { frame, rate, dragging });
+    request(comp, doc, |rate| Cmd::Scrub {
+        frame,
+        rate,
+        dragging,
+    });
 }
 
 pub(crate) fn end_drag() {
     let mut st = lock();
-    if matches!(st.scrub_held.as_ref().map(|p| &p.cmd), Some(Cmd::Scrub { dragging: true, .. })) {
+    if matches!(
+        st.scrub_held.as_ref().map(|p| &p.cmd),
+        Some(Cmd::Scrub { dragging: true, .. })
+    ) {
         st.scrub_held = None;
     }
     send(&st, Cmd::EndScrub);

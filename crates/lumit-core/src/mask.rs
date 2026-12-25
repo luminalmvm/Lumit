@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod feather;
+mod joins;
 
 /// One path vertex with cubic tangent handles (layer-pixel coordinates;
 /// tangents relative to the vertex).

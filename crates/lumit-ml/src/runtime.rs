@@ -194,7 +194,9 @@ pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
 pub fn other_provider() -> Option<&'static str> {
     let other = if provider() == CPU {
         LOADED.get()?.as_ref().ok()?.provider
-    } else { CPU };
+    } else {
+        CPU
+    };
     (other != provider()).then_some(other)
 }
 

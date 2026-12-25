@@ -408,6 +408,7 @@ impl HeadlessRenderer {
         // Return the engines to the pool even on error, so one failed frame does
         // not discard the compiled shaders.
         self.parts = Some(parts);
+        crate::build::kept_raster::let_go_of_large();
         // Only this composition's own graph: a graph placed in a layer comp
         // has walked too, and its outline is not this frame's.
         self.reach_seen = reach.get().filter(|_| comp.graph.is_some());

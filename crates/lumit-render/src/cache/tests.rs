@@ -1,7 +1,6 @@
 use super::*;
 use lumit_core::model::{
-    Composition, Layer, LayerKind, LinearColour, MediaRef, ProjectItem, Switches,
-    TransformGroup,
+    Composition, Layer, LayerKind, LinearColour, MediaRef, ProjectItem, Switches, TransformGroup,
 };
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use std::collections::HashMap;

@@ -33,25 +33,26 @@ impl CompositionReference {
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
             let local = time.0.checked_sub(layer.start_offset.0).unwrap_or(time.0);
-            let mut push = |owner: Uuid, id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
-                out.push(BridgeAnimatedMaskPath {
-                    layer: owner,
-                    mask: id,
-                    vertices: path
-                        .vertices
-                        .iter()
-                        .map(|v| crate::api::layer::BridgeVertex {
-                            x: v.pos.0,
-                            y: v.pos.1,
-                            tan_in_x: v.tan_in.0,
-                            tan_in_y: v.tan_in.1,
-                            tan_out_x: v.tan_out.0,
-                            tan_out_y: v.tan_out.1,
-                        })
-                        .collect(),
-                    art_shift,
-                });
-            };
+            let mut push =
+                |owner: Uuid, id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
+                    out.push(BridgeAnimatedMaskPath {
+                        layer: owner,
+                        mask: id,
+                        vertices: path
+                            .vertices
+                            .iter()
+                            .map(|v| crate::api::layer::BridgeVertex {
+                                x: v.pos.0,
+                                y: v.pos.1,
+                                tan_in_x: v.tan_in.0,
+                                tan_in_y: v.tan_in.1,
+                                tan_out_x: v.tan_out.0,
+                                tan_out_y: v.tan_out.1,
+                            })
+                            .collect(),
+                        art_shift,
+                    });
+                };
             for mask in &layer.masks {
                 if !mask.path_keys.is_empty() {
                     push(layer.id, mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
@@ -60,7 +61,9 @@ impl CompositionReference {
             if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
                 use lumit_core::sequence::{shown_at, Shown};
                 let mut visit = |clip: &lumit_core::sequence::Clip| {
-                    let at = local.checked_sub(clip.place_start).map_err(|_| BridgeError::InvalidTime)?;
+                    let at = local
+                        .checked_sub(clip.place_start)
+                        .map_err(|_| BridgeError::InvalidTime)?;
                     for mask in clip.masks.iter().filter(|m| !m.path_keys.is_empty()) {
                         push(clip.id, mask.id, &mask.path_at(at.to_f64()), (0.0, 0.0));
                     }
@@ -68,7 +71,9 @@ impl CompositionReference {
                 };
                 match shown_at(clips, local.to_f64()) {
                     Shown::One { clip, .. } => visit(clip)?,
-                    Shown::Two { outgoing, incoming, .. } => {
+                    Shown::Two {
+                        outgoing, incoming, ..
+                    } => {
                         visit(outgoing)?;
                         visit(incoming)?;
                     }

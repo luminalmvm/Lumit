@@ -1,6 +1,6 @@
-use crate::fx::effects::template::{let_go,pictures};
 use super::{Document, Op, ProjectItem, Uuid};
 use crate::comp_graph::GraphNode;
+use crate::fx::effects::template::{let_go, pictures};
 use crate::model::{dependencies as dep, layer_names_item, EffectInstance, LayerKind};
 
 pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
@@ -25,7 +25,7 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
             .then(|| effects.iter().filter(|e| !applies(e)).cloned().collect())
     };
 
-    let missing_input = |e:&EffectInstance| pictures(e).any(|(_,id)| gone.contains(&id));
+    let missing_input = |e: &EffectInstance| pictures(e).any(|(_, id)| gone.contains(&id));
     let mut ops = Vec::new();
     for comp in doc.items.iter().filter_map(|i| match i {
         ProjectItem::Composition(c) if !gone.contains(&c.id) => Some(c),
@@ -36,7 +36,10 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                 if !clips
                     .iter()
                     .flat_map(dep::clip)
-                    .any(|(id, _)| gone.contains(&id)) && !clips.iter().any(|clip| clip.inputs.as_ref().is_some_and(&missing_input))
+                    .any(|(id, _)| gone.contains(&id))
+                    && !clips
+                        .iter()
+                        .any(|clip| clip.inputs.as_ref().is_some_and(&missing_input))
                 {
                     false
                 } else {
@@ -59,7 +62,9 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                                 }
                             }
                             if c.inputs.as_ref().is_some_and(&missing_input) {
-                                if let Some(inputs)=&mut c.inputs { let_go(inputs,&gone); }
+                                if let Some(inputs) = &mut c.inputs {
+                                    let_go(inputs, &gone);
+                                }
                             }
                             c
                         })
@@ -102,10 +107,14 @@ pub(super) fn plan(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     layer: layer.id,
                     inputs: None,
                 });
-            } else if let Some(e)=layer.graph_inputs.as_ref().filter(|e|missing_input(e)) {
-                let mut inputs=e.clone();
-                let_go(&mut inputs,&gone);
-                ops.push(Op::SetLayerGraphInputs {comp:comp.id,layer:layer.id,inputs:Some(Box::new(inputs))});
+            } else if let Some(e) = layer.graph_inputs.as_ref().filter(|e| missing_input(e)) {
+                let mut inputs = e.clone();
+                let_go(&mut inputs, &gone);
+                ops.push(Op::SetLayerGraphInputs {
+                    comp: comp.id,
+                    layer: layer.id,
+                    inputs: Some(Box::new(inputs)),
+                });
             }
             if let Some(styles) = kept_effects(&layer.styles) {
                 ops.push(Op::SetLayerStyles {

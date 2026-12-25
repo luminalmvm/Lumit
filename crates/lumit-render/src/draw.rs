@@ -225,7 +225,7 @@ impl ResidentInput {
 /// stretched over it.
 #[derive(Clone, PartialEq)]
 pub struct MapPlace {
-    pub part:bool,
+    pub part: bool,
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
     /// picture at its own size.
@@ -850,10 +850,10 @@ impl CompLayerDraw {
 
 pub struct TransitionDraw {
     pub effect: lumit_core::model::EffectInstance,
-    pub local:f64,
-    pub frame:f64,
-    pub progress:f64,
-    pub size:(u32,u32),
-    pub from:CompLayerDraw,
-    pub to:CompLayerDraw,
+    pub local: f64,
+    pub frame: f64,
+    pub progress: f64,
+    pub size: (u32, u32),
+    pub from: CompLayerDraw,
+    pub to: CompLayerDraw,
 }

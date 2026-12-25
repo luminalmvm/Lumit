@@ -1,7 +1,7 @@
 use crate::own_shader::OwnShaders as _;
 use std::sync::OnceLock;
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
 

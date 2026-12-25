@@ -3,7 +3,7 @@ use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
 use super::phys_pipes::PhysPipes;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const STORAGE_BUFFERS: u32 = 11;
 

@@ -4,8 +4,8 @@
 //! rest. A model with neither has nothing here, and one with no pose this frame
 //! draws at rest.
 
-use crate::own_shader::OwnShaders as _;
 use super::{GpuModel, MeshFx, Part, Vertex};
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::Mat4;

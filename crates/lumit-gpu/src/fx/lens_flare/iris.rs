@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance, STAR_LEVELS};
 use crate::fx::lens_blur::{bind_layout, Slot};
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const SIDE: u32 = 256;
 const FIELDS: u32 = 8;

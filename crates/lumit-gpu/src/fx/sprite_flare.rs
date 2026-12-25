@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use rayon::join;
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
@@ -132,10 +132,9 @@ impl SpriteFlareFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_sprite_flare.wgsl"),
-            ).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
+            ),
         });
         let draw_bgl = bind_layout(
             device,

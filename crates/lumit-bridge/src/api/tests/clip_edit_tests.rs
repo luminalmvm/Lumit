@@ -902,7 +902,7 @@ fn a_wipe_put_over_a_dissolve_takes_its_fade_away() {
         ("linear_wipe", [100.0, 100.0, 100.0]),
     ] {
         assert!(comp
-            .transition_between(first.layer_id, second.layer_id, kind.into(), None,None)
+            .transition_between(first.layer_id, second.layer_id, kind.into(), None, None)
             .expect("put there"));
         assert_eq!(opacity(), seen, "{kind}");
     }
@@ -1002,7 +1002,7 @@ fn an_edit_leaves_a_shortened_composition_its_length() {
     let (_project, comp, top, length) = cut_row(3);
     let mut settings = comp.get_settings().expect("settings");
     settings.duration = BridgeRational { num: 3, den: 1 };
-    comp.set_settings(settings,None).expect("shortened");
+    comp.set_settings(settings, None).expect("shortened");
     let duration = || comp.composition().expect("comp").duration.0;
     let short = duration();
     let done = comp.cut_razor(vec![top.clone()], length / 2, true);
@@ -1090,7 +1090,7 @@ fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
     let (_project, comp, top, length) = cut_row(2);
     let below = with_sound(&comp, &top, 0, length);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
-    speed(&comp,ids[0],200.0);
+    speed(&comp, ids[0], 200.0);
     comp.cut_copy(vec![ids[0]], false).expect("copied");
     let sound = row_clips(&below);
     let done = comp.cut_paste_attributes(vec![ids[1], sound[0].id]);
@@ -1106,7 +1106,7 @@ fn pasted_attributes_from_a_backwards_clip_stay_inside_the_footage() {
     let _clipboard = clipboard();
     let (_project, comp, top, _) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
-    speed(&comp,ids[0],-100.0);
+    speed(&comp, ids[0], -100.0);
     comp.cut_copy(vec![ids[0]], false).expect("copied");
     let before = row_clips(&top).remove(1);
     let done = comp.cut_paste_attributes(vec![ids[1]]);
@@ -1239,9 +1239,17 @@ fn replacing_a_clip_keeps_the_dissolves_either_side() {
     let lumit_core::sequence::ClipSource::Footage(id) = clips[1].source else {
         panic!("a footage clip");
     };
-    let done = comp.edit_selection(crate::api::cut::selection::BridgeSelectionEdit::Replace {
-        clip: clips[1].id, footage:id, source_in:BridgeRational {num:0,den:1}, linked:true
-    },None).map(|o|o.result);
+    let done = comp
+        .edit_selection(
+            crate::api::cut::selection::BridgeSelectionEdit::Replace {
+                clip: clips[1].id,
+                footage: id,
+                source_in: BridgeRational { num: 0, den: 1 },
+                linked: true,
+            },
+            None,
+        )
+        .map(|o| o.result);
     assert_eq!(done.expect("replaced"), BridgeCutResult::Done);
     assert_eq!(row_frames(&top), joined);
     assert_ne!(row_clips(&top)[1].id, clips[1].id);
@@ -1251,9 +1259,18 @@ fn replacing_a_clip_keeps_the_dissolves_either_side() {
 fn a_ripple_stretch_from_the_head_keeps_the_start() {
     let (_project, comp, top, length) = cut_row(3);
     let middle = row_clips(&top)[1].id;
-    let done = comp.edit_selection(crate::api::cut::selection::BridgeSelectionEdit::Stretch {
-        clips:vec![middle], frames:length+6, from_start:true, ripple:true, linked:false
-    },None).map(|o|o.result);
+    let done = comp
+        .edit_selection(
+            crate::api::cut::selection::BridgeSelectionEdit::Stretch {
+                clips: vec![middle],
+                frames: length + 6,
+                from_start: true,
+                ripple: true,
+                linked: false,
+            },
+            None,
+        )
+        .map(|o| o.result);
     assert_eq!(done.expect("stretched"), BridgeCutResult::Done);
     let (a, b) = (2 * length + 6, 3 * length + 6);
     assert_eq!(row_frames(&top), [(0, length), (length, a), (a, b)]);

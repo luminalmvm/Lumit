@@ -13,7 +13,7 @@
 struct Params {
     normal: vec2<f32>,         // (sin θ, −cos θ)
     completion: f32,           // 0..1
-    band: f32,                 // the feather's width in raster px, floored above zero
+    band: f32,                 // the edge's width in raster px, one or more
     mix_amt: f32,              // 0..1, blended against the unprocessed input
     matte_on: f32,       // 1 = the matte scales Completion per pixel
 };

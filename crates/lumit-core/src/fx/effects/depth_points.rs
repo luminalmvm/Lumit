@@ -244,7 +244,7 @@ pub fn stamp(
 
 /// `animation` with `by` added to every value. An expression is left as it is.
 fn moved_by(animation: &crate::anim::Animation, by: f64) -> crate::anim::Animation {
-    crate::anim::remapped(animation,1.0,by).unwrap_or_else(||animation.clone())
+    crate::anim::remapped(animation, 1.0, by).unwrap_or_else(|| animation.clone())
 }
 
 /// The op that gives `layer` the effect stack `effects`, as

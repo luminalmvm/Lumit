@@ -1,7 +1,7 @@
-use crate::own_shader::OwnShaders as _;
 use super::{bind, entry, LightSum, DEPTH_VIEW, MOTION_VIEW, READ, UNIFORM};
 use crate::compiling::Compiling;
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 const HALF: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const MOST_LEVELS: u32 = 9;

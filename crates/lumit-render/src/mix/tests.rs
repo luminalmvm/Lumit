@@ -880,7 +880,8 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
     let mut plays = |out_s: f64| {
         job.out_s = out_s;
         let clips = super::live::place_clips(
-            std::slice::from_ref(&job), uuid::Uuid::nil(),
+            std::slice::from_ref(&job),
+            uuid::Uuid::nil(),
             &|_| Some(Arc::clone(&file)),
             &|_| 0,
             rate,
@@ -893,6 +894,47 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
     assert_eq!(plays(1.0), Some(rate as usize));
     assert_eq!(plays(2.0), Some(rate as usize * 2));
     assert_eq!(plays(0.5), Some(rate as usize / 2));
+}
+
+#[test]
+fn a_cut_in_a_retimed_clip_is_not_heard() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    let rate = 48_000u32;
+    let key = |frame: i64| Keyframe {
+        time: lumit_core::time::Rational::new(frame, 24).unwrap(),
+        value: 0.1 + frame as f64 / 12.0,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let file = Source::whole(tone(rate, rate as usize * 3, 0.5));
+    let piece = |from: i64, to: i64| {
+        let mut job = racked_job(None, None);
+        (job.in_s, job.out_s) = (from as f64 / 24.0, to as f64 / 24.0);
+        job.retime = Some(Arc::new(super::jobs::Retimed {
+            map: Property {
+                animation: Animation::Keyframed(vec![key(from), key(to)]),
+                extra: Default::default(),
+            },
+            origin_s: 0.0,
+            comp_start_s: 0.0,
+            held: None,
+            pitch_follows_speed: true,
+        }));
+        let never = std::sync::atomic::AtomicBool::new(false);
+        super::mixdown::dry_run(&file, &job, rate, true, &never)
+            .expect("the piece plays")
+            .1
+    };
+    let whole = piece(0, 24);
+    let mut cut = piece(0, 7);
+    cut.extend(piece(7, 24));
+    assert_eq!(whole.len(), cut.len());
+    let apart = whole
+        .iter()
+        .zip(&cut)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(apart < 1e-3, "{apart} apart");
 }
 
 #[test]

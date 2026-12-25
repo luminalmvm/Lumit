@@ -2,10 +2,10 @@
 //! far its own depth is off the focus, with the blur a 3D layer takes, and the
 //! depth spread to the fringe so it still meets the scene.
 
-use crate::own_shader::OwnShaders as _;
 use super::{ModelPicture, COLOUR, INV_W};
 use crate::fx::blur::BlurOp;
 use crate::fx::FxEngine;
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;

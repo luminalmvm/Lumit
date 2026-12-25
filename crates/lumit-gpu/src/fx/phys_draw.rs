@@ -7,7 +7,7 @@ use wgpu::util::DeviceExt;
 
 use self::queue::Queue;
 use super::work_texture;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub const LEVELS: u32 = 7;
 const LEVEL_RIM: u32 = 2;

@@ -1,12 +1,18 @@
+use crate::fx::schema::ParamGroup;
 use crate::fx::{
     params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
-use crate::fx::schema::ParamGroup;
 use lumit_fx_macros::Effect;
 
 const CORNERS: &[ParamGroup] = &[ParamGroup {
     label: "Round corners",
-    params: &["radius", "top_left", "top_right", "bottom_left", "bottom_right"],
+    params: &[
+        "radius",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+    ],
     collapsed: false,
     visible_when: None,
     visible_when_lens_elements: None,
@@ -71,7 +77,7 @@ pub struct Crop {
 pub struct CropParams {
     /// Left, top, right and bottom, each 0..1 from its own side.
     pub edges: [f32; 4],
-    /// The feather's width in raster pixels, floored above zero.
+    /// The edge's width in raster pixels, one or more.
     pub band: f32,
     pub radius: f32,
     pub corners: u32,
@@ -90,8 +96,8 @@ impl Crop {
                 edge(self.right),
                 edge(self.bottom),
             ],
-            // Floored so a hard edge is a step rather than a divide by zero.
-            band: self.feather.max(1e-3),
+            // One pixel is the finest edge: a slanted or moving one is still smooth.
+            band: self.feather.max(1.0),
             radius: self.radius.max(0.0),
             corners: u32::from(self.top_left)
                 | (u32::from(self.top_right) << 1)
@@ -123,7 +129,12 @@ impl Crop {
 #[must_use]
 pub fn crop_keep(x: f32, y: f32, w: f32, h: f32, p: &CropParams) -> f32 {
     let [left, top, right, bottom] = p.edges;
-    let (l, t, r, b) = (x - left * w, y - top * h, w - right * w - x, h - bottom * h - y);
+    let (l, t, r, b) = (
+        x - left * w,
+        y - top * h,
+        w - right * w - x,
+        h - bottom * h - y,
+    );
     let (dx, dy) = (l.min(r), t.min(b));
     let mut inside = dx.min(dy);
     let mut band = p.band;

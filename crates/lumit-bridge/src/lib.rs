@@ -108,8 +108,8 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
-mod graph_body;
 mod gathered;
+mod graph_body;
 #[cfg(windows)]
 mod heap;
 mod lanes;

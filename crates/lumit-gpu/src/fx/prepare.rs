@@ -51,9 +51,14 @@ impl FxEngine {
             self.lens_dirt
                 .get_or_init(|| super::lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
             self.lens_flare.get(),
-            self.tv_signal.get_or_init(|| super::tv_signal::TvSignalFx::new(ctx)),
+            self.tv_signal
+                .get_or_init(|| super::tv_signal::TvSignalFx::new(ctx)),
             super::sampled::build(self.sampled(ctx)),
-            super::median_net::build(ctx, self.median_net.get_or_init(|| super::median_net::MedianNet::new(ctx, &self.layout))),
+            super::median_net::build(
+                ctx,
+                self.median_net
+                    .get_or_init(|| super::median_net::MedianNet::new(ctx, &self.layout))
+            ),
             super::pixel_sort::build(ctx),
             super::clone_deformer::CloneDeformerKernels::new(ctx),
             self.minimax

@@ -36,7 +36,6 @@ pub mod duck;
 #[cfg(windows)]
 mod follow;
 mod held;
-pub mod shuttle;
 pub mod limiter;
 pub mod live;
 pub mod loudness;
@@ -51,6 +50,7 @@ mod rack_thread;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recording;
 mod scrub;
+pub mod shuttle;
 mod slow;
 pub mod spectra;
 pub mod speed;
@@ -465,15 +465,22 @@ impl AudioEngine {
     }
 
     pub fn load_plan_at(&self, plan: Arc<plan::MixPlan>, start: f64, play: bool) {
-        self.load_plan_in(plan,start,play,None);
+        self.load_plan_in(plan, start, play, None);
     }
 
-    pub fn load_plan_in(&self, plan: Arc<plan::MixPlan>, start: f64, play: bool, looping: Option<(f64,f64)>) {
-        let rate=f64::from(self.device_rate);
-        let sample=|s:f64| (s.max(0.0)*rate).round() as usize;
-        let looping=looping.and_then(|(first,end)|looping::Span::new(sample(first),sample(end)));
+    pub fn load_plan_in(
+        &self,
+        plan: Arc<plan::MixPlan>,
+        start: f64,
+        play: bool,
+        looping: Option<(f64, f64)>,
+    ) {
+        let rate = f64::from(self.device_rate);
+        let sample = |s: f64| (s.max(0.0) * rate).round() as usize;
+        let looping =
+            looping.and_then(|(first, end)| looping::Span::new(sample(first), sample(end)));
         let frame = (start.max(0.0) * rate) as usize;
-        let frame=looping.as_ref().map_or(frame,|span|span.frame(frame));
+        let frame = looping.as_ref().map_or(frame, |span| span.frame(frame));
         let timeout = if plan.racks.is_empty() {
             START_WAIT
         } else {
@@ -648,8 +655,15 @@ fn fill_ahead(shared: &Shared, rate: u32) -> bool {
         let at = ((ready & !SCRUB_DRAG) >> SCRUB_LEN_BITS) as usize;
         let len = (ready & ((1 << SCRUB_LEN_BITS) - 1)) as usize;
         plan.warm(at, at.saturating_add(len));
-        if !shared.plan.load().as_ref().is_some_and(|p| Arc::ptr_eq(p, &plan))
-            || shared.scrub.compare_exchange(asked, ready, Ordering::Release, Ordering::Relaxed).is_err()
+        if !shared
+            .plan
+            .load()
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(p, &plan))
+            || shared
+                .scrub
+                .compare_exchange(asked, ready, Ordering::Release, Ordering::Relaxed)
+                .is_err()
         {
             return true;
         }
@@ -913,7 +927,9 @@ fn fill_scrub(
             put(frame, l, r, None);
         }
     }
-    missed += scrub.shuttle.fill(shared, command, plan, work, &mut acc, out, channels);
+    missed += scrub
+        .shuttle
+        .fill(shared, command, plan, work, &mut acc, out, channels);
     work.end_meters(shared, plan.nodes.len(), acc);
     if missed > 0 {
         shared.starved.fetch_add(missed as u64, Ordering::Relaxed);

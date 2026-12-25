@@ -103,8 +103,8 @@ pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
-pub mod type_fill;
 pub mod tv_signal;
+pub mod type_fill;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -954,11 +954,10 @@ fn new_texture_as(
 
 impl GpuContext {
     fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
-        self.device
-            .own_shader(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source).into()),
-            })
+        self.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source).into()),
+        })
     }
 
     fn effect_layout(

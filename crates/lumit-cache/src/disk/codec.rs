@@ -3,13 +3,15 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
+use twox_hash::XxHash3_64;
 
-const MAGIC: [u8; 4] = *b"KFR1";
-const PACKED: [u8; 4] = *b"KFR2";
+const MAGIC: [u8; 4] = *b"KFR4";
+const PACKED: [u8; 4] = *b"KFR3";
 const RGBA8: u32 = 1;
 const BGRA8: u32 = 2;
 const SRGB: u32 = 1;
-const HEADER: usize = 24;
+pub(super) const HEADER: usize = 24;
+pub(super) const SUM: usize = 8;
 
 pub struct Pixels {
     pub width: u32,
@@ -31,6 +33,15 @@ pub struct Blocks {
     ram: Option<Reservation>,
 }
 
+/// What a frame on disk ends with, so one only half written is never shown.
+pub(super) fn sum(header: &[u8], body: &[u8]) -> [u8; SUM] {
+    use std::hash::Hasher;
+    let mut hash = XxHash3_64::new();
+    hash.write(header);
+    hash.write(body);
+    hash.finish().to_le_bytes()
+}
+
 fn bytes_for(width: u32, height: u32) -> Option<u32> {
     width.checked_mul(height)?.checked_mul(4).filter(|n| *n > 0)
 }
@@ -38,7 +49,17 @@ fn bytes_for(width: u32, height: u32) -> Option<u32> {
 fn compressed_bound(bytes: u32) -> Option<usize> {
     let n = bytes as usize;
     n.checked_mul(110)?;
-    lz4_flex::block::get_maximum_output_size(n).checked_add(HEADER)
+    lz4_flex::block::get_maximum_output_size(n).checked_add(HEADER + SUM)
+}
+
+fn whole(file: &mut File, header: &[u8], body: &[u8]) -> Result<(), Miss> {
+    let mut held = [0; SUM];
+    file.read_exact(&mut held).map_err(|_| Miss::Invalid)?;
+    if held == sum(header, body) {
+        Ok(())
+    } else {
+        Err(Miss::Invalid)
+    }
 }
 
 impl Blocks {
@@ -161,7 +182,7 @@ impl Blocks {
         }
         let total = usize::try_from(file.metadata().map_err(|_| Miss::Unavailable)?.len())
             .map_err(|_| Miss::Unavailable)?;
-        let len = total.checked_sub(HEADER).ok_or(Miss::Invalid)?;
+        let len = total.checked_sub(HEADER + SUM).ok_or(Miss::Invalid)?;
         if len == 0
             || (packed && len > size as usize)
             || total > compressed_bound(size).ok_or(Miss::Unavailable)?
@@ -181,9 +202,11 @@ impl Blocks {
         bytes.resize(size as usize, 0);
         if packed && len == size as usize {
             file.read_exact(&mut bytes).map_err(|_| Miss::Invalid)?;
+            whole(&mut file, &header, &bytes)?;
         } else {
             let input = self.buffer(len).ok_or(Miss::Unavailable)?;
             file.read_exact(input).map_err(|_| Miss::Unavailable)?;
+            whole(&mut file, &header, input)?;
             if lz4_flex::block::decompress_into(input, &mut bytes).ok() != Some(bytes.len()) {
                 return Err(Miss::Invalid);
             }

@@ -60,6 +60,11 @@ impl FrameIndex {
             .unwrap_or(0)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn first_keyframe(&self) -> Option<usize> {
+        self.entries.iter().position(|e| e.keyframe)
+    }
+
     pub fn fps_estimate(&self) -> f64 {
         if self.median_delta <= 0 || self.timebase_num <= 0 {
             return 0.0;
@@ -68,10 +73,10 @@ impl FrameIndex {
     }
 
     pub fn cache_path(dir: &Path, fp: &Fingerprint) -> PathBuf {
-        // The number is the table's meaning, not its layout: 3 is the first
-        // that gives a frame its place where the file leaves its time out. An
-        // older sidecar is simply never read again.
-        dir.join(format!("{}.3.kidx", fp.cache_key()))
+        // The number is the table's meaning, not its layout: 4 is the first
+        // that measures a rate the file leaves out. An older sidecar is simply
+        // never read again.
+        dir.join(format!("{}.4.kidx", fp.cache_key()))
     }
 
     pub fn save_to(&self, dir: &Path) -> Result<PathBuf, MediaError> {
@@ -229,10 +234,8 @@ fn scan(
 ) -> Result<FrameIndex, MediaError> {
     let mut input = crate::probe::open_input(src)?;
 
-    let (stream_index, timebase, rate) = input
-        .streams()
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
+    let (stream_index, timebase, rate) = crate::undated::picture(&input)
+        .and_then(|at| input.streams().get(at))
         .map(|s| (s.index, s.time_base, crate::undated::rate(&input, s)))
         .ok_or(MediaError::NoStreams)?;
 
@@ -291,8 +294,13 @@ fn scan(
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
-    let (entries, vfr, median_delta) =
-        evenly(entries, (timebase.num, timebase.den), (rate.num, rate.den));
+    let clock = (timebase.num, timebase.den);
+    let mut rate = (rate.num, rate.den);
+    if rate.0 <= 0 || rate.1 <= 0 {
+        let shown: Vec<i64> = entries.iter().map(|e| e.pts).collect();
+        rate = crate::undated::rate_of(&shown, clock).unwrap_or(rate);
+    }
+    let (entries, vfr, median_delta) = evenly(entries, clock, rate);
 
     Ok(FrameIndex {
         timebase_num: timebase.num,
@@ -339,6 +347,36 @@ fn packet_entries(
         });
     }
     Ok(entries)
+}
+
+pub(crate) fn evenly(
+    entries: Vec<IndexEntry>,
+    timebase: (i32, i32),
+    rate: (i32, i32),
+) -> (Vec<IndexEntry>, bool, i64) {
+    // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
+    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
+    deltas.sort_unstable();
+    let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
+    let vfr = if median_delta > 0 && !deltas.is_empty() {
+        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
+        let outliers = deltas
+            .iter()
+            .filter(|&&d| (d - median_delta).abs() > tolerance)
+            .count();
+        let longest = deltas.last().map_or(0, |d| i128::from(d - median_delta));
+        let hole = longest * i128::from(timebase.0) * 10 > i128::from(timebase.1);
+        hole || outliers * 100 > deltas.len()
+    } else {
+        false
+    };
+    // Everything above this table treats footage as one frame every 1/fps
+    // seconds, at the average rate the probe reports. A recording whose frames
+    // are not evenly spaced is made to be that here, once: frame n is the
+    // picture that was on screen n/fps seconds in. Read by count alone it
+    // drifts against its own sound wherever the recording ran fast or slow.
+    let laid = vfr.then(|| conformed(&entries, timebase, rate, median_delta));
+    (laid.flatten().unwrap_or(entries), vfr, median_delta)
 }
 
 /// `entries` laid out at a constant `rate`: for each frame of that rate, the
@@ -910,34 +948,4 @@ mod tests {
         let truncated = tests_support::truncated_copy(&file, dir.path(), 200);
         assert!(build_frame_index(&truncated).is_err());
     }
-}
-
-pub(crate) fn evenly(
-    entries: Vec<IndexEntry>,
-    timebase: (i32, i32),
-    rate: (i32, i32),
-) -> (Vec<IndexEntry>, bool, i64) {
-    // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
-    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
-    deltas.sort_unstable();
-    let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
-    let vfr = if median_delta > 0 && !deltas.is_empty() {
-        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
-        let outliers = deltas
-            .iter()
-            .filter(|&&d| (d - median_delta).abs() > tolerance)
-            .count();
-        let longest = deltas.last().map_or(0, |d| i128::from(d - median_delta));
-        let hole = longest * i128::from(timebase.0) * 10 > i128::from(timebase.1);
-        hole || outliers * 100 > deltas.len()
-    } else {
-        false
-    };
-    // Everything above this table treats footage as one frame every 1/fps
-    // seconds, at the average rate the probe reports. A recording whose frames
-    // are not evenly spaced is made to be that here, once: frame n is the
-    // picture that was on screen n/fps seconds in. Read by count alone it
-    // drifts against its own sound wherever the recording ran fast or slow.
-    let laid = vfr.then(|| conformed(&entries, timebase, rate, median_delta));
-    (laid.flatten().unwrap_or(entries), vfr, median_delta)
 }

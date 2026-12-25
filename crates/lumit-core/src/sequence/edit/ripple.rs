@@ -152,7 +152,8 @@ struct Clock<'a>(&'a TimeMap);
 
 impl Visitor for Clock<'_> {
     fn property(self, p: &mut Property) -> Option<()> {
-        p.animation.map_clock(&mut |keys| self.0.keys(keys, |k| &mut k.time))?;
+        p.animation
+            .map_clock(&mut |keys| self.0.keys(keys, |k| &mut k.time))?;
         if let Some(mut keys) = p.keys_under_expression() {
             self.0.keys(&mut keys, |k| &mut k.time)?;
             p.set_keys_under_expression(&keys);
@@ -268,7 +269,11 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             comp,
             layer,
             animation: next.volume_db.animation,
-            slot: next.volume_db.extra.get(crate::expression::script::SLOT_KEY).cloned(),
+            slot: next
+                .volume_db
+                .extra
+                .get(crate::expression::script::SLOT_KEY)
+                .cloned(),
         });
     }
     if before.pan.animation != next.pan.animation {
@@ -276,7 +281,11 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             comp,
             layer,
             animation: next.pan.animation,
-            slot: next.pan.extra.get(crate::expression::script::SLOT_KEY).cloned(),
+            slot: next
+                .pan
+                .extra
+                .get(crate::expression::script::SLOT_KEY)
+                .cloned(),
         });
     }
     if before.audio_routes != next.audio_routes {

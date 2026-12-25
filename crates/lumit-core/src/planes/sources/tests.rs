@@ -18,7 +18,9 @@ fn row(first: Uuid, second: Uuid) -> Layer {
     clips[1].effects = vec![depth()];
     let mut layer = base_layer(
         "Row".into(),
-        LayerKind::Sequence { clips: clips.into() },
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
         s(6),
         centred_transform(1920.0, 1080.0, 1920, 1080),
     );

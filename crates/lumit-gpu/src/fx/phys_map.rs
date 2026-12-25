@@ -1,7 +1,7 @@
 use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub const MAP_SIDE: u32 = 256;
 

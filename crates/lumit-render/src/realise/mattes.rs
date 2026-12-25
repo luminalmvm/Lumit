@@ -34,7 +34,6 @@ pub(super) fn stays_solid(l: &CompLayerDraw, below: &[CompLayerDraw], ground: [f
 }
 
 impl Realiser<'_> {
-
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
     /// average the N finished composites with the hardware additive-at-`1/N` pass

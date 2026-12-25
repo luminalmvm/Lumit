@@ -302,8 +302,7 @@ fn accumulation_samples_the_footage_between_frames() {
             ]),
             extra: serde_json::Map::new(),
         });
-        let mut mb =
-            lumit_core::fx::builtins::instantiate("accumulation_mb").expect("registered");
+        let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").expect("registered");
         for p in &mut mb.params {
             let v = match p.id.as_str() {
                 "samples" => 4.0,

@@ -13,11 +13,8 @@ use lumit_core::time::{CompTime, Rational};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-
 mod precompose;
 mod precompose_group;
-
-
 
 pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> TransformGroup {
     use lumit_core::anim::Property;
@@ -922,7 +919,10 @@ pub fn transform_ops_with_keys(
     use lumit_core::expression::script::SLOT_KEY;
 
     let next = layer.prop(prop).map(|held| {
-        let was_expression = matches!(held.animation.base(), lumit_core::anim::Animation::Expression(_));
+        let was_expression = matches!(
+            held.animation.base(),
+            lumit_core::anim::Animation::Expression(_)
+        );
         let mut next = held.clone();
         next.set_animation(animation.clone());
         if let Some(language) = language {

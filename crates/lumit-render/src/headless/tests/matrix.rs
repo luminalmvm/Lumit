@@ -255,8 +255,7 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
             |w, h, red, blue| {
                 let (mut doc, comp_id, _) = matrix_base(w, h, red);
                 let (graph_id, inst) = push_valued_graph(&mut doc, w, h, blue);
-                let mut layer =
-                    matrix_layer("Graph", LayerKind::Precomp { comp: graph_id }, w, h);
+                let mut layer = matrix_layer("Graph", LayerKind::Precomp { comp: graph_id }, w, h);
                 layer.graph_inputs = Some(inst);
                 doc.comp_mut(comp_id).unwrap().layers.insert(0, layer);
                 (doc, comp_id, 0)
@@ -276,8 +275,7 @@ fn the_preview_and_export_paths_agree_across_the_matrix() {
             for item in child_doc.items {
                 doc.items.push(item);
             }
-            let mut layer =
-                matrix_layer("Nested", LayerKind::Precomp { comp: child_id }, 16, 16);
+            let mut layer = matrix_layer("Nested", LayerKind::Precomp { comp: child_id }, 16, 16);
             layer.retime = Some(ramp(0.0, 1.0, 2));
             doc.comp_mut(comp_id).unwrap().layers.insert(0, layer);
             (doc, comp_id, 8)

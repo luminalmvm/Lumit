@@ -1,7 +1,6 @@
 use super::*;
 
 impl OpenDecoders {
-
     #[must_use]
     pub fn len(&self) -> usize {
         self.open.len()
@@ -61,7 +60,6 @@ impl OpenDecoders {
 }
 
 impl DecodePool {
-
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -207,7 +205,12 @@ impl DecodePool {
     /// When either is not what it was before, the decoder open on the old one
     /// goes, and every decoded frame with it: they are filed by item and
     /// frame, so the old reading's would be handed back as the new one's.
-    pub(super) fn settle(&mut self, item: Uuid, source: &lumit_media::sequence::MediaSource, slate: bool) {
+    pub(super) fn settle(
+        &mut self,
+        item: Uuid,
+        source: &lumit_media::sequence::MediaSource,
+        slate: bool,
+    ) {
         if slate {
             return;
         }
@@ -440,7 +443,7 @@ pub(super) fn decode_comp(
     let decode_started = web_time::Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
     read_ahead::read_ahead(cache, jobs);
-    let mut moments: std::collections::HashMap<u128, (Arc<Vec<u8>>,u32,u32)> = Default::default();
+    let mut moments: std::collections::HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = Default::default();
     let mut layers = Vec::with_capacity(jobs.len());
     for (i, job) in jobs.iter().enumerate() {
         let job = job.borrow();
@@ -592,7 +595,9 @@ pub(super) fn decode_comp(
                 Cut::Neighbour(offset, clip) => {
                     if let Some(rgba) = other(clip)
                         .filter(|p| (p.width, p.height) == (px.width, px.height))
-                        .and_then(|p| deep_pair::matching(p.source.host()?.clone(), p.format, format))
+                        .and_then(|p| {
+                            deep_pair::matching(p.source.host()?.clone(), p.format, format)
+                        })
                     {
                         temporal.push((*offset, rgba));
                     }

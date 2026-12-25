@@ -1,7 +1,6 @@
 use super::*;
 
 impl GraphLower<'_> {
-
     /// Lower `graph` into `plan` and answer the step its Output shows
     /// (docs/impl/node-graph-comp.md §2.3).
     ///

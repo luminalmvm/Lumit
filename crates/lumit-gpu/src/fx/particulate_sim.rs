@@ -11,9 +11,9 @@ use wgpu::util::DeviceExt;
 use super::particulate::{ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK};
 use super::particulate_params::ParticulateParams;
 use super::FxEngine;
-use crate::GpuContext;
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 const HEAD_BYTES: u64 = 16;
 pub const PART_BYTES: u64 = 48;

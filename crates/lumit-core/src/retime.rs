@@ -463,7 +463,7 @@ impl FlowParams {
         // A freeze (speed 0) holds one frame indefinitely: nothing to
         // interpolate *towards*, so flow stays out of it too.
         let advance = speed.abs() * source_fps / comp_fps;
-        advance > 0.0 && advance < 1.0
+        advance > 0.0 && advance < 1.0 - 1e-6
     }
 }
 
@@ -479,25 +479,25 @@ fn default_true() -> bool {
 }
 
 /// How fast a retime *property* is running at local time `lt` — source seconds
-/// per local second, 1.0 being 100%.
-///
-/// Both a Layer's and a Clip's retime are stored as an [`crate::anim::Property`]
-/// mapping local time to source time (not as a [`Retime`] store, which has its
-/// own closed-form [`Retime::speed_at`]), so the speed is the slope of that
-/// curve. A central difference gives it: exact on the linear stretches that
-/// dominate, and at a keyframe it averages the two sides, which is the right
-/// answer for the one thing this feeds — the flow engagement gate,
-/// where being a hair out at the instant a ramp changes gradient decides
-/// nothing. `None` is un-retimed: 100%.
+/// per local second, 1.0 being 100%, and 100% for `None`. The slope over the
+/// next millisecond, or coming in to the last key, so the holds either side of
+/// the keys never count.
 pub fn property_speed_at(retime: Option<&crate::anim::Property>, lt: f64) -> f64 {
     let Some(p) = retime else {
         return 1.0;
     };
-    // Small enough to be local on a real ramp, large enough that the
-    // subtraction keeps its significant digits at ordinary timeline times.
+    // Local on a real ramp, and still exact at ordinary timeline times.
     const H: f64 = 1e-3;
+    let mut from = lt;
+    if let crate::anim::Animation::Keyframed(keys) = &p.animation {
+        let ends = keys.first().zip(keys.last());
+        let ends = ends.map(|(a, b)| (a.time.to_f64(), b.time.to_f64()));
+        if let Some((a, b)) = ends.filter(|(a, b)| lt >= a - 1e-9 && lt <= b + 1e-9) {
+            from = lt.min(b - H).max(a);
+        }
+    }
     let at = |t| crate::sequence::placement::mapped_time(p, t);
-    (at(lt + H) - at(lt - H)) / (2.0 * H)
+    (at(from + H) - at(from)) / H
 }
 
 /// A map's keys said over a span `k` times as long, scaled about local time

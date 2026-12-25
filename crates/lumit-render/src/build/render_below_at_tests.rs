@@ -1,8 +1,7 @@
 use super::*;
 use lumit_core::anim::Property;
 use lumit_core::model::{
-    Composition, Document, Layer, LayerKind, LinearColour, Switches, TextDocument,
-    TransformGroup,
+    Composition, Document, Layer, LayerKind, LinearColour, Switches, TextDocument, TransformGroup,
 };
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use std::collections::HashMap;
@@ -67,14 +66,6 @@ pub(crate) fn text_layer(x: f64) -> Layer {
         extra: serde_json::Map::new(),
     }
 }
-
-
-
-
-
-
-
-
 
 mod region_of_interest;
 
@@ -169,8 +160,6 @@ fn posterize_comp() -> Composition {
         extra: serde_json::Map::new(),
     }
 }
-
-
 
 #[test]
 fn a_held_layer_keeps_its_parent_above_the_adjustment() {
@@ -281,8 +270,6 @@ pub(crate) fn comp_with(fps: u32, layers: Vec<Layer>) -> Composition {
     }
 }
 
-
-
 fn flow_adjustment(names: &[&str]) -> Layer {
     let mut l = accumulation_adjustment(4.0);
     l.name = "flow".into();
@@ -348,8 +335,7 @@ impl FlowRig {
         pixels: &HashMap<Uuid, &CompLayerPixels>,
     ) -> Vec<u8> {
         let mut v = vec![comp.id];
-        let draws =
-            build_comp_draws(&std::sync::Arc::new(doc.clone()), comp, t, pixels, &mut v);
+        let draws = build_comp_draws(&std::sync::Arc::new(doc.clone()), comp, t, pixels, &mut v);
         let tex = self.realiser().realise(
             comp.camera_pose(t),
             comp.width,
@@ -376,10 +362,6 @@ fn lit_columns(px: &[u8], w: usize, h: usize) -> usize {
         .filter(|&x| (0..h).any(|y| px[(y * w + x) * 4] > floor))
         .count()
 }
-
-
-
-
 
 struct Previous(&'static lumit_core::fx::schema::EffectSchema);
 

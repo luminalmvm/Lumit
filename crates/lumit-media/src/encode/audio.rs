@@ -25,7 +25,7 @@ pub(super) fn open_audio(
     ctx.set_ch_layout(AVChannelLayout::from_nb_channels(channels).into_inner());
     ctx.set_sample_fmt(a.codec.sample_fmt());
     if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
-        ctx.set_bit_rate(a.bit_rate);
+        ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
     }
     ctx.set_time_base(AVRational { num: 1, den: rate });
     if global_header {

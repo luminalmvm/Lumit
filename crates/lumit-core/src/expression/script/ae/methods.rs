@@ -448,7 +448,9 @@ impl Interp<'_> {
             "posterizeTime" => {
                 let fps = crate::time::FrameRate::typed(to_number(&first));
                 if fps > 0.0 {
-                    self.ae.time = crate::time::on_grid((self.ae.context.comp_time * fps + 1e-6).floor() / fps);
+                    self.ae.time = crate::time::on_grid(
+                        (self.ae.context.comp_time * fps + 1e-6).floor() / fps,
+                    );
                 }
                 Value::Num(self.ae.time)
             }

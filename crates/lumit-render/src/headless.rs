@@ -58,10 +58,10 @@ mod crop;
 mod encoder;
 mod export_reads;
 mod faults;
+mod group_retime;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod prepare_pipelines;
 mod preview_codec;
-mod group_retime;
 mod reuse;
 mod routes;
 mod shed;
@@ -632,7 +632,6 @@ impl PreparedFrame {
 }
 
 impl HeadlessRenderer {
-
     fn export_texture(
         &mut self,
         doc: &Arc<Document>,
@@ -678,8 +677,6 @@ impl HeadlessRenderer {
         crate::resolve_vulkan::publish(&self.gpu, &self.transfer_source(&frame.texture))
     }
 
-
-
     // A transfer would move a texture out of the layout Flutter is sampling.
     // Only make a private snapshot when a live native publication needs one.
     fn transfer_source(&self, texture: &Arc<wgpu::Texture>) -> wgpu::Texture {
@@ -716,7 +713,6 @@ impl HeadlessRenderer {
             .ok()?;
         Some((held.texture.width(), held.texture.height(), bytes))
     }
-
 }
 
 /// The comp audio-jobs walk WITHOUT the GPU renderer — the seam audio playback
@@ -1134,7 +1130,6 @@ pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 pub(crate) mod tests;
-
 
 /// The renderer every test borrows, over the one device and set of compiled
 /// engines the process shares (`lumit_gpu::test_support`).

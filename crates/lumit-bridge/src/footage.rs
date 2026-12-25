@@ -367,14 +367,13 @@ impl Footage for Carrier {
         // Only ever the file the item is of. Anyone in the project can add an
         // item by any name, and a file of that name beside the project is
         // found for it. Its fingerprint is what they could not have made up
-        // without holding the file already. An item with none was brought in
-        // on this machine and not saved yet: one that came from someone else
-        // with none is never pointed at a file here (`lumit-share`'s `find`).
-        let own = |path: &Path| {
-            item.media.fingerprint.as_ref().is_none_or(|print| {
-                lumit_project::fingerprint_path(path)
-                    .is_ok_and(|found| found.likely_same_content(print))
-            })
+        // without holding the file already. An item with none is sent only
+        // when it was brought in on this machine, not when a name was all
+        // that came with it.
+        let own = |path: &Path| match &item.media.fingerprint {
+            Some(print) => lumit_project::fingerprint_path(path)
+                .is_ok_and(|found| found.likely_same_content(print)),
+            None => !item.media.by_name_only(),
         };
         match (wanted, here(item)) {
             (Wanted::StandIn { .. }, Here::StandIn(path)) => Some(path),
@@ -467,6 +466,14 @@ impl Footage for Carrier {
             }
         }
     }
+}
+
+fn may_hold(item: &FootageItem, bytes: u64) -> bool {
+    let own = match &item.media.fingerprint {
+        Some(print) => print.size == bytes,
+        None => !item.media.by_name_only(),
+    };
+    own && item.sequence.is_none()
 }
 
 fn runs_of(first: u64, count: u64) -> Vec<(usize, usize)> {
@@ -596,7 +603,7 @@ impl Carrier {
                 continue;
             };
             match sized_here(item) {
-                (Here::Original(_), bytes) if item.sequence.is_none() => held.push(Held {
+                (Here::Original(_), bytes) if may_hold(item, bytes) => held.push(Held {
                     item: item.id,
                     bytes,
                 }),

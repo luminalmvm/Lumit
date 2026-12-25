@@ -252,7 +252,7 @@ impl OfxEffectDef {
         });
         files::of_instance(&self.routes, inst, lt, &mut snapshot);
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
-            recall(&mut snapshot, &kept.memory);
+            recall(&self.routes, &mut snapshot, &kept.memory);
         }
         for route in &self.routes {
             if self.moving(inst, route) {
@@ -584,8 +584,11 @@ fn rows_under(
         .collect()
 }
 
-fn recall(snapshot: &mut ParamSnapshot, memory: &ParamSnapshot) {
+fn recall(routes: &[ValueRoute], snapshot: &mut ParamSnapshot, memory: &ParamSnapshot) {
     for (name, value) in memory.iter() {
+        if routes.iter().any(|route| &route.name == name) {
+            continue;
+        }
         snapshot.set(name, value.clone());
     }
 }

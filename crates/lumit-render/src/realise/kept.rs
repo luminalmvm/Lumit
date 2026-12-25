@@ -260,7 +260,15 @@ impl Realiser<'_> {
         } else {
             let size = (d.tex_w, d.tex_h);
             let (w, h) = d.rgba.dimensions(size);
-            let picture = self.kept_source(&d.rgba, w, h, d.format, &d.colour_space, false, |bytes,w,h| self.upload_source(bytes,w,h,d.format,&d.colour_space,false));
+            let picture = self.kept_source(
+                &d.rgba,
+                w,
+                h,
+                d.format,
+                &d.colour_space,
+                false,
+                |bytes, w, h| self.upload_source(bytes, w, h, d.format, &d.colour_space, false),
+            );
             self.kept_name(&picture)?
         };
         let made = if d.fx.is_empty() {

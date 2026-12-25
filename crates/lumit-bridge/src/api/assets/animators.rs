@@ -40,7 +40,10 @@ fn read_selector(s: &RangeSelector, offset: lumit_core::time::Rational) -> Bridg
             SelectorShape::Custom => BridgeSelectorShape::Custom,
         },
         curve: s.curve.iter().map(|xy| xy.to_vec()).collect(),
-        shape_graph: s.shape_graph.as_ref().map(|p| BridgeScalar::read_at(p, lumit_core::time::Rational::ZERO)),
+        shape_graph: s
+            .shape_graph
+            .as_ref()
+            .map(|p| BridgeScalar::read_at(p, lumit_core::time::Rational::ZERO)),
         mode: match s.mode {
             SelectorMode::Range => BridgeSelectorMode::Range,
             SelectorMode::Current => BridgeSelectorMode::Current,
@@ -194,8 +197,11 @@ fn selector_from(
             BridgeSelectorShape::Bell => SelectorShape::Bell,
             BridgeSelectorShape::Custom => SelectorShape::Custom,
         },
-        shape_graph: s.shape_graph.as_ref()
-            .map(|p| write_property(p, lumit_core::time::Rational::ZERO)).transpose()?,
+        shape_graph: s
+            .shape_graph
+            .as_ref()
+            .map(|p| write_property(p, lumit_core::time::Rational::ZERO))
+            .transpose()?,
         curve: s
             .curve
             .iter()

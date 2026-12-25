@@ -1,8 +1,8 @@
-use crate::own_shader::OwnShaders as _;
 use super::cache::storage;
 use super::{entry, loaded};
 use crate::fx::FxEngine;
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 use std::sync::atomic::Ordering;
 
 pub const MAP_SIDE: u32 = 1024;

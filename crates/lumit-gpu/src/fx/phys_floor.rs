@@ -4,7 +4,7 @@ use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_pipes::PhysCollider;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub const SIDE: u32 = 1024;
 const WORDS: u64 = 14;

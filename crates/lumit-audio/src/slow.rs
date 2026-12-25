@@ -102,16 +102,19 @@ impl Stretch {
                 break;
             }
             if self.grains.empty() {
-                let lo = at.saturating_sub(self.grains.seek);
+                let Grains { hop, seek, .. } = self.grains;
+                let before = hop - hop / slow.max(1) as usize + seek;
+                let early = before.saturating_sub(at);
+                self.grains.span[..early * 2].fill(0.0);
                 missed += plan.mix_block(
-                    lo,
-                    &mut self.grains.span,
+                    at.saturating_sub(before),
+                    &mut self.grains.span[early * 2..],
                     work,
                     &mut rings,
                     Some(&mut acc),
                     None,
                 );
-                self.grains.join(at - lo);
+                self.grains.join(before, seek);
             }
             let [l, r] = self.grains.next();
             put(frame, l, r, None);
@@ -146,10 +149,10 @@ impl Stretch {
 
 pub(crate) struct Grains {
     window: Vec<f32>,
-    hop: usize,
+    pub(crate) hop: usize,
     pub(crate) seek: usize,
-    /// The mix around where the next grain is wanted: `seek` frames either
-    /// side of it and a grain on, stereo.
+    /// The mix around where the next grain is wanted, stereo: room for the
+    /// grain moved `seek` frames either way.
     pub(crate) span: Vec<f32>,
     /// The last grain's second half, windowed, for the next to be laid over.
     tail: Vec<f32>,
@@ -201,37 +204,46 @@ impl Grains {
         [self.ready[i], self.ready[i + 1]]
     }
 
-    pub(crate) fn join(&mut self, center: usize) {
+    /// The next grain out of `span`. `own` is where in it the grain belongs,
+    /// and `start` where the sound now under the playhead is, which a run's
+    /// first grain fades from.
+    pub(crate) fn join(&mut self, start: usize, own: usize) {
         let hop = self.hop;
         let span = &self.span;
         let mono = |i: usize| span[i * 2] + span[i * 2 + 1];
-        // Where the grain starts, as an offset into `span`: `want` itself
+        if !self.joined {
+            for j in 0..hop {
+                let (w, k) = (self.window[hop + j], start + j);
+                self.tail[j * 2] = span[k * 2] * w;
+                self.tail[j * 2 + 1] = span[k * 2 + 1] * w;
+                self.carry[j] = mono(k);
+            }
+        }
+        // Where the grain starts, as an offset into `span`: its own place
         // unless another start near it clearly sounds more like what the
         // last grain would have carried on into.
-        let mut best = center;
-        if self.joined {
-            let carry = &self.carry;
-            let score = |d: usize| {
-                let (mut dot, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
-                for j in (0..hop).step_by(4) {
-                    let (x, y) = (carry[j], mono(d + j));
-                    dot += x * y;
-                    a += x * x;
-                    b += y * y;
-                }
-                if a > 0.0 && b > 0.0 {
-                    dot / (a * b).sqrt()
-                } else {
-                    0.0
-                }
-            };
-            let mut best_score = score(best) + 1e-3;
-            for d in (0..=center + self.seek).step_by(2) {
-                let s = score(d);
-                if s > best_score {
-                    best_score = s;
-                    best = d;
-                }
+        let mut best = own;
+        let carry = &self.carry;
+        let score = |d: usize| {
+            let (mut dot, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
+            for j in (0..hop).step_by(4) {
+                let (x, y) = (carry[j], mono(d + j));
+                dot += x * y;
+                a += x * x;
+                b += y * y;
+            }
+            if a > 0.0 && b > 0.0 {
+                dot / (a * b).sqrt()
+            } else {
+                0.0
+            }
+        };
+        let mut best_score = score(best) + 1e-3;
+        for d in (own.saturating_sub(self.seek)..=own + self.seek).step_by(2) {
+            let s = score(d);
+            if s > best_score {
+                best_score = s;
+                best = d;
             }
         }
         for j in 0..hop {
@@ -299,6 +311,37 @@ mod tests {
                 .map(|w| (w[1] - w[0]).abs())
                 .fold(0.0f32, f32::max);
             assert!(step < 0.06, "a step of {step} at 1/{slow}");
+        }
+    }
+
+    #[test]
+    fn slowed_sound_is_heard_with_its_picture() {
+        let rate = 48_000u32;
+        let mut samples = vec![0.0f32; rate as usize * 2];
+        samples[12_000 * 2..12_020 * 2].fill(0.5);
+        for slow in [2u32, 4, 8] {
+            let buffer = AudioBuffer {
+                rate,
+                samples: samples.clone(),
+            };
+            let shared = Shared::new(Some(crate::plan_of(Arc::new(buffer))));
+            shared.playing.store(true, Ordering::Relaxed);
+            shared.slow.store(slow, Ordering::Relaxed);
+            let (mut stretch, mut scrub) = (Stretch::new(rate), Scrub::new(rate));
+            let mut work = MixWork::new(rate);
+            let mut plans = Plans::new(rate, &shared);
+            let mut out = vec![0.0f32; 480 * 2];
+            let (mut sum, mut at, mut n) = (0.0f64, 0.0f64, 0.0f64);
+            while n < 14_000.0 * f64::from(slow) {
+                assert!(stretch.fill(&shared, &mut plans, &mut scrub, &mut work, &mut out, 2));
+                for f in out.chunks_exact(2) {
+                    sum += f64::from(f[0]);
+                    at += n * f64::from(f[0]);
+                    n += 1.0;
+                }
+            }
+            let off = at / sum - 12_010.0 * f64::from(slow);
+            assert!(off.abs() < 480.0, "{off} frames out at 1/{slow}");
         }
     }
 }

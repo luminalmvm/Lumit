@@ -257,7 +257,14 @@ pub(super) fn expression_fault(
     let slot = own_slot(&context, &expression, held, seconds_of(time), row.as_ref());
     // On the interface's thread, as the sampler above is.
     lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
-        lumit_core::expression::fault_in(language.read(), &expression, Some(context), slot, row.as_ref().map(BridgeExpressionRow::core),keys)
+        lumit_core::expression::fault_in(
+            language.read(),
+            &expression,
+            Some(context),
+            slot,
+            row.as_ref().map(BridgeExpressionRow::core),
+            keys,
+        )
     })
 }
 

@@ -30,7 +30,13 @@ impl Host for Bare {
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
         none()
     }
-    fn layer_has_audio(&self, _: &lumit_core::model::Document, _: &lumit_core::model::Layer) -> bool {false}
+    fn layer_has_audio(
+        &self,
+        _: &lumit_core::model::Document,
+        _: &lumit_core::model::Layer,
+    ) -> bool {
+        false
+    }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         none()
     }
@@ -106,4 +112,69 @@ two.layer("C").remove();
     };
     assert_eq!(layers("Two"), ["B"]);
     assert_eq!(layers("One").len(), 3);
+}
+
+#[test]
+fn a_shape_sized_by_an_expression_is_put_where_its_path_says() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let new = json!({ "name": "Main", "width": 200, "height": 100 });
+    dispatch(&host, "comp.new", new).unwrap();
+    let add = |x: serde_json::Value| {
+        let still = |v: f64| json!({ "animation": { "Static": v } });
+        let corner = |x: f64, y: f64| json!({ "pos": [x, y], "tan_in": [0, 0], "tan_out": [0, 0] });
+        let item = json!({
+            "path": { "vertices": [corner(0.0, 0.0), corner(9.0, 9.0)], "closed": true },
+            "fill": [1.0, 0.0, 0.0, 1.0],
+            "primitive": { "kind": 0, "position_x": x, "position_y": still(50.0),
+                "width": still(40.0), "height": still(20.0) },
+        });
+        let args = json!({ "comp": "Main", "items": [item] });
+        dispatch(&host, "shape.add", args).unwrap()["position"].clone()
+    };
+    let still = add(json!({ "animation": { "Static": 70.0 } }));
+    let driven = add(json!({ "animation": { "Expression": "time * 30.0 + 70.0" } }));
+    assert_eq!(driven, still);
+}
+
+#[test]
+fn a_script_expression_on_a_shape_number_keeps_the_number_under_it() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let new = json!({ "name": "Main", "width": 200, "height": 100 });
+    let comp = dispatch(&host, "comp.new", new).unwrap()["id"].clone();
+    let comp: Uuid = comp.as_str().unwrap().parse().unwrap();
+    let corner = |x: f64, y: f64| json!({ "pos": [x, y], "tan_in": [0, 0], "tan_out": [0, 0] });
+    let mut item = json!({
+        "name": "Line",
+        "path": { "vertices": [corner(0.0, 0.0), corner(9.0, 9.0)], "closed": false },
+        "stroke": [1.0, 0.0, 0.0, 1.0],
+        "stroke_width": 4.0,
+        "id": Uuid::now_v7(),
+    });
+    let args = json!({ "comp": "Main", "items": [item] });
+    let layer = dispatch(&host, "shape.add", args).unwrap()["id"].clone();
+    let mut write = |width: &str| {
+        item["stroke_width"] = json!({
+            "animation": { "Expression": width }, "expr": { "language": "javascript" }
+        });
+        let fields = json!({ "kind": { "Shape": { "contents": [item] } } });
+        let args = json!({ "comp": "Main", "layer": layer, "fields": fields });
+        dispatch(&host, "layer.write", args).unwrap()["warnings"].clone()
+    };
+    assert_eq!(write("value * 2"), json!(null));
+    let doc = host.0.snapshot();
+    let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+        document: doc.clone(),
+        ..lumit_core::expression::ExpressionContext::detached()
+    });
+    let lumit_core::model::LayerKind::Shape { contents } = &doc.comp(comp).unwrap().layers[0].kind
+    else {
+        panic!("not a shape");
+    };
+    let line = lumit_core::shape::modifier::items(contents)[0].clone();
+    assert_eq!(line.stroke_width.value_in(0.0, &context), 8.0);
+    let warned = write("thisComp.layer(\"Gone\").index");
+    assert!(warned[0]
+        .as_str()
+        .unwrap()
+        .starts_with("Line.stroke_width failed"));
 }

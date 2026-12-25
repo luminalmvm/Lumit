@@ -20,13 +20,18 @@ pub(super) fn ready_quality(
     let (comp, revision, scale) = (playback.comp.id, playback.revision, playback.scale);
     let view = state.view_id.load(Ordering::Relaxed);
     let cached = |state: &mut WorkerState, quality: Quality| {
-        let name = state
-            .names
-            .get_or_compute(revision, view, comp, frame, crate::names::tag(quality), || {
+        let name = state.names.get_or_compute(
+            revision,
+            view,
+            comp,
+            frame,
+            crate::names::tag(quality),
+            || {
                 state
                     .renderer
                     .frame_key_presynced(document, comp, frame, quality)
-            });
+            },
+        );
         name.is_some_and(|key| super::held_in_a_tier(&state.renderer, &state.disk, key, bgra))
     };
 

@@ -179,8 +179,7 @@ fn a_blur_with_repeat_edge_pixels_off_spreads_past_the_layers_edges() {
             height: 8,
             extra: serde_json::Map::new(),
         }));
-        let mut blur =
-            lumit_core::fx::builtins::instantiate("blur").expect("blur is a builtin");
+        let mut blur = lumit_core::fx::builtins::instantiate("blur").expect("blur is a builtin");
         for p in &mut blur.params {
             match p.id.as_str() {
                 "radius" => {

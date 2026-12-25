@@ -73,7 +73,7 @@ pub(super) fn below(
                 layer: layer.id,
                 times: (tau, frame_t),
                 force: force_mb,
-                clone: (clone.0,clone.1,1.0),
+                clone: (clone.0, clone.1, 1.0),
                 pixels: &at_moment_by_layer,
             };
             moment.once(|| {

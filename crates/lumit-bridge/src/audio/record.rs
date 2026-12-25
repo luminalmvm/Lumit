@@ -496,7 +496,7 @@ fn key_at(
     on_frame: impl Fn(Rational) -> bool,
 ) -> Option<Animation> {
     match old {
-        Animation::Layered(stack) => Some(old.with_base(key_at(&stack.base, t, value,on_frame)?)),
+        Animation::Layered(stack) => Some(old.with_base(key_at(&stack.base, t, value, on_frame)?)),
         Animation::Static(now) if held(*now, value) => None,
         Animation::Static(_) => Some(Animation::Static(value)),
         Animation::Keyframed(keys)

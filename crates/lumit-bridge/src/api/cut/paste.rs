@@ -85,8 +85,7 @@ impl Edit<'_> {
                     let size = match clip.source {
                         ClipSource::Comp(id) => {
                             let inner = doc.comp(id).ok_or(BridgeCutResult::Nothing)?;
-                            if doc.would_nest_itself(self.comp.id,id)
-                            {
+                            if doc.would_nest_itself(self.comp.id, id) {
                                 return Err(BridgeCutResult::WrongLayer.into());
                             }
                             (f64::from(inner.width), f64::from(inner.height))
@@ -128,7 +127,9 @@ impl Edit<'_> {
                     .find_map(|((kind, lane), ..)| (*kind == sound).then_some(*lane))
                     .ok_or(BridgeCutResult::WrongLayer)?;
                 let rows = if sound { &sounds } else { &pictures };
-                rows.iter().position(|o| *o == r).map(|to| (sound, lane, to))
+                rows.iter()
+                    .position(|o| *o == r)
+                    .map(|to| (sound, lane, to))
             }
             None => None,
         };

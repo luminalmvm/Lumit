@@ -298,7 +298,9 @@ pub(super) fn worker_loop(
     };
     #[cfg(windows)]
     if let Some(until_driver_changes) = lumit_gpu::device::crash_to_tell() {
-        let _ = stream.add(WorkerResponse::PlainStart { until_driver_changes });
+        let _ = stream.add(WorkerResponse::PlainStart {
+            until_driver_changes,
+        });
     }
     let out = viewer_engines::Lease(project.id);
 
@@ -549,7 +551,7 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                republish_once_there_is_room(state,stream);
+                republish_once_there_is_room(state, stream);
                 if state.last_request.elapsed() >= sharpen::fill_lull(state) {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column

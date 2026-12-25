@@ -1,12 +1,14 @@
 use super::*;
 
 impl Realiser<'_> {
-
     /// The baked input transform for one colour space name, or `None` for the
     /// built-in interpretation — which is the answer for an unassigned item, a
     /// project with no config, a config that is not usable, and a name the
     /// loaded config does not have.
-    pub(super) fn input_transform(&self, space: &Option<String>) -> Option<&lumit_gpu::OcioArtefact> {
+    pub(super) fn input_transform(
+        &self,
+        space: &Option<String>,
+    ) -> Option<&lumit_gpu::OcioArtefact> {
         self.colour_inputs?.get(space.as_deref())
     }
 
@@ -64,7 +66,11 @@ impl Realiser<'_> {
         self.profiler.and_then(|p| p.start_layer(&self.ctx))
     }
 
-    pub(super) fn layer_done(&self, l: &CompLayerDraw, clock: Option<crate::profile::clock::LayerClock<'_>>) {
+    pub(super) fn layer_done(
+        &self,
+        l: &CompLayerDraw,
+        clock: Option<crate::profile::clock::LayerClock<'_>>,
+    ) {
         if let Some(p) = self.profiler {
             p.end_layer(&self.ctx, l, clock);
         }
@@ -136,7 +142,12 @@ impl Realiser<'_> {
     /// long side, so this is a real resample and not the crop-and-pad
     /// `fit_centred` does: a sixteen-pixel plane centred in a frame would be a
     /// small square of depth in a sea of nothing.
-    pub(super) fn plane_texture(&self, p: &crate::draw::PlaneDraw, w: u32, h: u32) -> wgpu::Texture {
+    pub(super) fn plane_texture(
+        &self,
+        p: &crate::draw::PlaneDraw,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
         let uploaded = self.upload_plane(p);
         if let Some(place) = &p.place {
             return self.baked_texture(&uploaded, place, w, h);

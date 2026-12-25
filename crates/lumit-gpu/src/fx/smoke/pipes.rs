@@ -1,6 +1,6 @@
-use crate::own_shader::OwnShaders as _;
 use super::{noise, solve};
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 pub(super) type Kernel = (wgpu::BindGroupLayout, wgpu::ComputePipeline);
 

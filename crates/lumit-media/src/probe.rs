@@ -6,9 +6,11 @@ use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextInput;
 #[cfg(not(target_arch = "wasm32"))]
+use rsmpeg::avutil::AVDictionary;
+#[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VideoInfo {
@@ -161,19 +163,16 @@ pub(crate) fn stand_in_size(
     (cw > 0 && ch > 0 && within(w, cw) && within(h, ch) && alike).then_some((w, h))
 }
 
-/// How many quarter turns clockwise the picture is shown at: the rotation a
-/// phone writes beside its frames rather than into them. 0 for a file with
-/// none.
-///
-/// ponytail: a mirrored picture, as some front cameras write, is read for its
-/// turn alone. Read the flip as well if mirrored footage ever turns up.
+/// How the picture is turned to be shown: quarter turns clockwise, and
+/// [`MIRRORED`] when it is mirrored left to right first. A phone writes this
+/// beside its frames rather than into them. 0 for a file with none.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unsafe_code)]
 pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
     // SAFETY: the side data array and its count are the stream's own, read
     // while the stream is open. A display matrix is nine 32-bit values, and
     // its size is checked before it is read as one.
-    let degrees = unsafe {
+    let (degrees, mirrored) = unsafe {
         let side = ffi::av_packet_side_data_get(
             par.coded_side_data,
             par.nb_coded_side_data,
@@ -182,15 +181,27 @@ pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
         if side.is_null() || (*side).size < 9 * std::mem::size_of::<i32>() {
             return 0;
         }
-        ffi::av_display_rotation_get((*side).data.cast())
+        let matrix = (*side).data.cast::<i32>();
+        let at = |i: usize| i64::from(matrix.add(i).read_unaligned());
+        let mirrored =
+            i128::from(at(0)) * i128::from(at(4)) < i128::from(at(1)) * i128::from(at(3));
+        (ffi::av_display_rotation_get(matrix), mirrored)
     };
     if !degrees.is_finite() {
         return 0;
     }
     // FFmpeg answers anticlockwise, which is the turn the picture needs
     // taken back off.
-    ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8
+    let turns = ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8;
+    if mirrored {
+        (turns + 2) % 4 + MIRRORED
+    } else {
+        turns
+    }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const MIRRORED: u8 = 4;
 
 pub fn facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
     // Lumit's own readers hand back a picture with alpha and no more to say.
@@ -222,17 +233,16 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
         pixel_aspect: (1, 1),
         ..FileFacts::default()
     };
-    let mut seen = false;
-    for stream in input.streams() {
+    let own = crate::undated::picture(&input);
+    for (at, stream) in input.streams().iter().enumerate() {
         let par = stream.codecpar();
-        let picture = par.codec_type == ffi::AVMEDIA_TYPE_VIDEO
-            && stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 == 0;
-        if seen || !picture {
+        let picture =
+            Some(at) == own && stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 == 0;
+        if !picture {
             continue;
         }
-        seen = true;
         out.has_alpha = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_ALPHA)
-            || crate::alpha::beside_the_picture(stream);
+            || crate::alpha::beside_the_picture(src, stream);
         out.float = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_FLOAT);
         out.fields = match par.field_order {
             ffi::AV_FIELD_TT | ffi::AV_FIELD_TB => crate::interpret::Fields::Upper,
@@ -328,6 +338,23 @@ fn codec_name(id: ffi::AVCodecID) -> String {
         .unwrap_or_else(|| format!("codec#{id}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+const READS: &CStr = c"\
+    aac,ac3,ac4,adx,aiff,amr,amrnb,amrwb,ape,apng,apv,asf,asf_o,au,av1,avi,avs2,avs3,bink,binka,\
+    bit,bmp_pipe,caf,cavsvideo,cine,cri_pipe,dds_pipe,dhav,dirac,dnxhd,dpx_pipe,dsf,dts,dtshd,dv,\
+    eac3,evc,exr_pipe,filmstrip,fits,flac,flic,flv,g722,gif,gif_pipe,gsm,gxf,h261,h263,h264,hca,\
+    hdr_pipe,hevc,ico,iff,image2,ivf,j2k_pipe,jpeg_pipe,jpegls_pipe,jpegxl_anim,jpegxl_pipe,\
+    jpegxs_pipe,libopenmpt,live_flv,loas,lxf,m4v,matroska,mjpeg,mjpeg_2000,mlp,mov,mp3,mpc,mpc8,\
+    mpeg,mpegts,mpegvideo,mxf,nut,nuv,obu,ogg,oma,pam_pipe,pbm_pipe,pcx_pipe,pfm_pipe,pgm_pipe,\
+    pgx_pipe,phm_pipe,photocd_pipe,pictor_pipe,png_pipe,ppm_pipe,psd_pipe,qoa,qoi_pipe,r3d,rm,\
+    roq,ser,sgi_pipe,shn,smk,sox,spdif,sunrast_pipe,swf,tak,thp,tiff_pipe,truehd,tta,usm,vc1,\
+    vc1test,voc,vvc,w64,wav,webp_pipe,wsd,wtv,wv,xbm_pipe,xpm_pipe,xwd_pipe,xwma,yuv4mpegpipe";
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn one_file() -> AVDictionary {
+    AVDictionary::new(c"format_whitelist", READS, 0).set(c"protocol_whitelist", c"file", 0)
+}
+
 /// Open whatever `src` names: one media file, or the numbered run of stills one
 /// file belongs to (`crate::sequence`). A sequence is handed to FFmpeg's
 /// `image2` demuxer as a pattern, so from here down the two are the same thing
@@ -345,9 +372,11 @@ fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaErr
     let cpath = CString::new(src.on_disk().to_str().ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
     match png_size(src.on_disk()).filter(|_| sized) {
-        Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
+        Some(size) => open_sized(&cpath, std::ptr::null(), Some(one_file()), size),
         None => {
-            let mut input = AVFormatContextInput::open(&cpath)?;
+            let mut options = Some(one_file());
+            let input = AVFormatContextInput::builder().url(&cpath);
+            let mut input = input.options(&mut options).open()?;
             if input.nb_streams == 0 {
                 return Err(MediaError::NoStreams);
             }
@@ -511,7 +540,8 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
     let mut audio = None;
     let mut more_audio = Vec::new();
     let mut timecode = timecode_tag(input.metadata());
-    for stream in input.streams() {
+    let picture = crate::undated::picture(&input);
+    for (at, stream) in input.streams().iter().enumerate() {
         // A timecode track says it on its own stream, a camera file often on
         // the picture's.
         if timecode.is_none() {
@@ -519,7 +549,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
         }
         let par = stream.codecpar();
         match par.codec_type {
-            t if t == ffi::AVMEDIA_TYPE_VIDEO && video.is_none() => {
+            t if t == ffi::AVMEDIA_TYPE_VIDEO && picture == Some(at) => {
                 // Album artwork embedded in an audio file (mp3 / flac / m4a)
                 // arrives as a video stream carrying the attached-picture
                 // disposition — a single still, not footage. Treating it as
@@ -589,8 +619,15 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
             (video.width, video.height) = (width, height);
         }
     }
+    if let Some(video) = video.as_mut().filter(|v| v.fps() <= 0.0) {
+        let measured = crate::undated::measured_rate(&mut input);
+        (video.fps_num, video.fps_den) = measured.unwrap_or((video.fps_num, video.fps_den));
+        input = crate::known::open(src)?;
+    }
     if let Some(counted) = crate::undated::counted_length(&mut input) {
         duration_seconds = counted;
+    } else if let Some(ends) = crate::undated::from_the_picture(&mut input) {
+        duration_seconds = ends;
     }
     Ok(MediaProbe {
         duration_seconds,
@@ -684,6 +721,42 @@ mod tests {
             named,
             [(Some("Game"), None), (Some("Microphone"), Some("eng"))]
         );
+    }
+
+    #[test]
+    fn a_playlist_is_not_footage() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = [
+            &b"RIFF\x34\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0"[..],
+            b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x10\x1f\0\0",
+            &[0; 7952],
+        ];
+        std::fs::write(dir.path().join("a.wav"), sound.concat()).unwrap();
+        let opens = |path: &std::path::Path| open_input(&MediaSource::file(path)).is_ok();
+        assert!(opens(&dir.path().join("a.wav")));
+
+        let list = dir.path().join("clip.mp4");
+        std::fs::write(&list, "ffconcat version 1.0\nfile a.wav\n").unwrap();
+        let url = CString::new(list.to_str().unwrap()).unwrap();
+        assert!(
+            AVFormatContextInput::open(&url).is_ok(),
+            "a playlist of one sound"
+        );
+        assert!(!opens(&list));
+
+        let names: Vec<&str> = READS.to_str().unwrap().split(',').collect();
+        for other in ["avisynth", "concat", "dash", "hls", "imf", "sdp", "vobsub"] {
+            assert!(!names.contains(&other), "{other}");
+        }
+        let known = rsmpeg::avformat::AVInputFormat::iterate();
+        let known: Vec<_> = known.map(|format| format.name().to_owned()).collect();
+        for name in [
+            "mov", "matroska", "mpegts", "mxf", "wav", "png_pipe", "image2",
+        ] {
+            assert!(names.contains(&name), "{name}");
+            let mut known = known.iter().filter_map(|known| known.to_str().ok());
+            assert!(known.any(|known| known.split(',').any(|known| known == name)));
+        }
     }
 
     #[test]

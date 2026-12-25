@@ -1,6 +1,6 @@
-use crate::own_shader::OwnShaders as _;
 use super::lens_blur::{bind_layout, Slot};
 use super::{at_depth, work_texture, work_texture_as, FxEngine};
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;
@@ -34,13 +34,16 @@ impl TurbiniuPipelines {
         let device = &ctx.device;
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
-            source: wgpu::ShaderSource::Wgsl(at_depth(
-                ctx.working(),
-                concat!(
-                    include_str!("../fx_colour_mix.wgsl"),
-                    include_str!("../fx_turbiniu.wgsl")
-                ),
-            ).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../fx_colour_mix.wgsl"),
+                        include_str!("../fx_turbiniu.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         let layout = |bind| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

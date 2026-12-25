@@ -116,9 +116,10 @@ fn piece(q: vec2<f32>, k: u32) -> vec4<f32> {
     if (rad <= 0.0) {
         return vec4<f32>(0.0);
     }
-    let band = max(p.softness * rad, 0.5);
-    let cv = clamp((rad - dist) / band + 0.5, 0.0, 1.0) * u.w;
-    return vec4<f32>(cv, clamp(1.0 - dist / rad, 0.0, 1.0) * cv, halo_at(max(dist - rad, 0.0), rad) * u.w, u.z);
+    let band = max(p.softness * rad, 1.0);
+    let whole = clamp((max(rad, 0.5) - dist) / band + 0.5, 0.0, 1.0);
+    let cv = whole * min(2.0 * rad, 1.0) * u.w;
+    return vec4<f32>(cv, clamp(1.0 - dist / max(rad, 1.0), 0.0, 1.0) * cv, halo_at(max(dist - rad, 0.0), rad) * u.w, u.z);
 }
 
 fn listed(gid: vec2<u32>) -> vec2<u32> {

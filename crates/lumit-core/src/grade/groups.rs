@@ -11,10 +11,10 @@
 //! A group's keys are on the comp's clock, so a member reads them where its own
 //! layer sits.
 
+use crate::model::Composition;
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::sync::{Arc,Weak};
-use crate::model::Composition;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -332,10 +332,20 @@ pub fn holds(layer: &Layer, effect: Uuid) -> bool {
 }
 pub fn seen_at<'a>(doc: &Document, layer: &'a Layer, lt: f64) -> Cow<'a, Layer> {
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
-        return worn_at(doc,layer,lt).map_or(Cow::Borrowed(layer),Cow::Owned);
+        return worn_at(doc, layer, lt).map_or(Cow::Borrowed(layer), Cow::Owned);
     };
-    expand_worn(doc,layer,crate::sequence::effect_stack::worn_mixed(doc,layer,crate::sequence::shown_at(clips,lt),lt,true))
-        .map_or(Cow::Borrowed(layer), Cow::Owned)
+    expand_worn(
+        doc,
+        layer,
+        crate::sequence::effect_stack::worn_mixed(
+            doc,
+            layer,
+            crate::sequence::shown_at(clips, lt),
+            lt,
+            true,
+        ),
+    )
+    .map_or(Cow::Borrowed(layer), Cow::Owned)
 }
 
 pub fn known_to(

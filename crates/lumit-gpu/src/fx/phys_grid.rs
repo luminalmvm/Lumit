@@ -5,7 +5,7 @@ use super::kept::{Kept, KeptPool};
 use super::phys_pipes::{PhysCollider, PhysColliders, MOST_COLLIDERS};
 use crate::compiling::Compiling;
 use crate::lent::Lent;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub mod flow;
 mod press;

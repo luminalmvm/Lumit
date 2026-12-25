@@ -16,6 +16,7 @@ pub(super) struct Damage {
     unsound: Vec<usize>,
     ahead: Option<AVFrame>,
     ended: bool,
+    begins: usize,
     pub(super) stood_in: bool,
 }
 
@@ -31,7 +32,7 @@ impl Damage {
 pub(super) struct Walk {
     sought: bool,
     landing: bool,
-    pub(super) dropped: bool,
+    pub(super) dropped: Option<(i64, AVFrame)>,
     pub(super) before: Option<AVFrame>,
 }
 
@@ -40,7 +41,7 @@ impl Walk {
         Self {
             sought,
             landing: sought,
-            dropped: false,
+            dropped: None,
             before: None,
         }
     }
@@ -51,14 +52,55 @@ impl VideoDecoder {
         self.decode_exact_until(n, || false)
     }
 
-    pub(super) fn decode_exact_until(&mut self, n: usize, interrupted: impl Fn() -> bool) -> Result<AVFrame, MediaError> {
+    pub(super) fn decode_exact_until(
+        &mut self,
+        n: usize,
+        interrupted: impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
+        let n = n.max(self.damage.begins);
+        let first = self.index.first_keyframe().filter(|&first| first > n);
+        match (self.decode_near(n, &interrupted), first) {
+            (Err(MediaError::Interrupted), _) => Err(MediaError::Interrupted),
+            (Err(_), Some(first)) => {
+                let frame = self.decode_near(first, &interrupted)?;
+                self.damage.begins = first;
+                Ok(frame)
+            }
+            (done, _) => done,
+        }
+    }
+
+    fn decode_near(
+        &mut self,
+        n: usize,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         for _ in 0..KEYFRAME_TRIES {
-            if interrupted() { return Err(MediaError::Interrupted); }
-            if let Some(frame) = self.walk_to(n, &interrupted)? {
+            if interrupted() {
+                return Err(MediaError::Interrupted);
+            }
+            if let Some(frame) = self.walk_to(n, interrupted)? {
                 return Ok(frame);
             }
         }
         Err(MediaError::Ffmpeg(format!("nothing reads near frame {n}")))
+    }
+
+    pub(super) fn seek_to(&mut self, key: usize, target: i64) -> Result<bool, MediaError> {
+        let back = ffi::AVSEEK_FLAG_BACKWARD as i32;
+        let Err(e) = self.input.seek(self.stream_index, target, back) else {
+            return Ok(true);
+        };
+        let nothing_there = e.raw_error() == Some(ffi::AVERROR(ffi::EPERM));
+        if nothing_there && self.distrust(key) {
+            return Ok(false);
+        }
+        if key > 0 || !nothing_there {
+            return Err(e.into());
+        }
+        let any = back | ffi::AVSEEK_FLAG_ANY as i32;
+        self.input.seek(self.stream_index, target, any)?;
+        Ok(true)
     }
 
     pub(super) fn sound_keyframe(&self, n: usize) -> usize {
@@ -94,11 +136,14 @@ impl VideoDecoder {
     ) -> Result<Option<AVFrame>, MediaError> {
         self.next_sequential = None;
         let want = self.index.pts_of_frame(n).unwrap_or_default();
-        let overshot = walk.dropped || next.is_ok() || self.damage.ended;
+        let overshot = walk.dropped.is_some() || next.is_ok() || self.damage.ended;
         if walk.sought && walk.before.is_none() && overshot && self.distrust(key) {
             return Ok(None);
         }
-        if self.damage.lost == 0 {
+        let on_card = !self.decoder.hw_device_ctx.is_null();
+        let whole = self.damage.lost == 0;
+        let own_way = on_card || self.run.is_some();
+        if own_way || whole && next.is_err() && !self.damage.ended {
             return Err(match next {
                 Ok((got, _)) => {
                     MediaError::Ffmpeg(format!("seek overshot: wanted pts {want}, got {got}"))
@@ -106,17 +151,24 @@ impl VideoDecoder {
                 Err(e) => e,
             });
         }
+        if whole && !walk.sought {
+            return Ok(None);
+        }
         if walk.sought && walk.before.is_none() && self.distrust(key) {
             return Ok(None);
         }
         let held = self.last.take().filter(|_| !walk.sought);
         let near = walk.before.or(held.map(|(_, frame)| frame));
-        let next = next.map(|(_, frame)| frame);
+        let alone = walk.dropped.is_none();
+        let next = next.map(|next| match walk.dropped {
+            Some(sooner) if sooner.0 > want && sooner.0 < next.0 => sooner.1,
+            _ => next.1,
+        });
         let frame = match (&near, &next) {
             (Some(frame), _) | (None, Ok(frame)) => frame.clone(),
             (None, Err(_)) => return next.map(Some),
         };
-        if let (Ok(next), false) = (next, walk.dropped) {
+        if let (Ok(next), true) = (next, alone) {
             self.damage.ahead = Some(next);
             self.next_sequential = Some(n + 1);
         }
@@ -127,14 +179,19 @@ impl VideoDecoder {
 
     pub(super) fn note_lost(&self, n: usize) {
         let path = &self.src.path;
+        let begun = self.index.first_keyframe().is_none_or(|first| first <= n);
         crate::sequence::note_frame(
             path,
             || PathBuf::from(format!("{} (frame {n})", path.display())),
-            self.damage.stood_in,
+            begun && self.damage.stood_in && self.damage.lost > 0,
         );
     }
 
-    pub(super) fn next_decoded_frame(&mut self, want_pts: i64, interrupted: &impl Fn() -> bool) -> Result<AVFrame, MediaError> {
+    pub(super) fn next_decoded_frame(
+        &mut self,
+        want_pts: i64,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         if let Some(frame) = self.damage.ahead.take() {
             return Ok(frame);
         }
@@ -155,17 +212,8 @@ impl VideoDecoder {
                 return Err(MediaError::Interrupted);
             }
             let packet = self.next_packet()?;
-            if self.skip_nonref_preroll {
-                use rsmpeg::UnsafeDerefMut;
-                let skip = packet.as_ref().is_some_and(|p| p.pts != ffi::AV_NOPTS_VALUE && p.pts < want_pts);
-                #[allow(unsafe_code)]
-                unsafe {
-                    self.decoder.deref_mut().skip_frame = if skip {
-                        ffi::AVDISCARD_NONREF
-                    } else {
-                        ffi::AVDISCARD_DEFAULT
-                    };
-                }
+            if let Some(packet) = &packet {
+                self.pass_over(packet.pts, want_pts);
             }
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
                 self.carry_on(e)?;
@@ -204,7 +252,8 @@ impl VideoDecoder {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::VideoDecoder;
-    use crate::index::{build_frame_index, tests_support::fixture};
+    use crate::index::build_frame_index;
+    use crate::index::tests_support::{ffmpeg_bin, fixture};
     use crate::sequence::MediaSource;
 
     #[test]
@@ -243,5 +292,48 @@ mod tests {
         for n in (untouched..count).rev() {
             assert!(read(&mut dec, n) == played[n], "frame {n}");
         }
+    }
+
+    #[test]
+    fn a_recording_cut_between_keyframes_opens_on_its_first_whole_picture() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.ts");
+        let made = std::process::Command::new(bin)
+            .args(["-v", "error", "-f", "lavfi", "-i"])
+            .arg("testsrc2=s=128x96:r=25:d=4")
+            .args("-c:v mpeg2video -b:v 2M -g 12 -bf 2 -pat_period 0.02".split(' '))
+            .arg(&whole)
+            .status();
+        assert!(made.unwrap().success());
+        let mut input = crate::probe::open_input(&MediaSource::file(&whole)).unwrap();
+        let mut packets = Vec::new();
+        while let Some(packet) = input.read_packet().unwrap() {
+            let key = packet.flags & super::ffi::AV_PKT_FLAG_KEY as i32 != 0;
+            packets.push((packet.pos as usize, key));
+        }
+        drop(input);
+        let bytes = std::fs::read(&whole).unwrap();
+        let key = (20..packets.len()).find(|&n| packets[n].1).unwrap();
+        for from in [key, key - 9] {
+            let file = dir.path().join(format!("{from}.ts"));
+            std::fs::write(&file, &bytes[packets[from].0..]).unwrap();
+            let index = build_frame_index(&file).unwrap();
+            let first = index.first_keyframe().unwrap();
+            assert!(first > 0, "cut at {from}");
+            let mut dec = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
+            let mut read = |n: usize| dec.frame_rgba(n, None).unwrap().rgba;
+            let shown = read(first);
+            assert!(read(first + 1) != shown);
+            for n in (0..first).rev().chain(0..first) {
+                assert!(read(n) == shown, "cut at {from}, frame {n}");
+            }
+        }
+        assert!(crate::sequence::unreadable_frames()
+            .iter()
+            .all(|(source, _)| !source.starts_with(dir.path())));
     }
 }

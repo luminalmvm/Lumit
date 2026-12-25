@@ -166,7 +166,7 @@ impl<'a> DocumentAudio<'a> {
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            fingerprint(self.doc,self.comp, self.jobs()),
+            fingerprint(self.doc, self.comp, self.jobs()),
             self.pre_duck,
             layer,
             clip,
@@ -183,7 +183,9 @@ impl<'a> DocumentAudio<'a> {
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
         let jobs = self.filtered(layer, clip);
-        let analysed = self.analyse(&jobs,layer.is_none() && clip.is_none(),frames).map(Arc::new);
+        let analysed = self
+            .analyse(&jobs, layer.is_none() && clip.is_none(), frames)
+            .map(Arc::new);
         if let Ok(mut cache) = ANALYSED.lock() {
             let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             cache.insert(key, (touched, analysed.clone()));
@@ -223,7 +225,7 @@ impl DocumentAudio<'_> {
             .collect()
     }
 
-    fn analyse(&self, jobs: &[&AudioJob], master:bool, frames: i64) -> Option<BandAnalysis> {
+    fn analyse(&self, jobs: &[&AudioJob], master: bool, frames: i64) -> Option<BandAnalysis> {
         if jobs.is_empty() || frames <= 0 {
             return None;
         }
@@ -251,7 +253,7 @@ impl DocumentAudio<'_> {
     /// Each clip is clipped to the window **before** its Volume is baked, so a
     /// five-minute track costs a window's arithmetic per frame rather than a
     /// track's.
-    fn sum(&self, jobs: &[&AudioJob], master:bool, first: i64, last: i64) -> Option<Vec<f32>> {
+    fn sum(&self, jobs: &[&AudioJob], master: bool, first: i64, last: i64) -> Option<Vec<f32>> {
         let window = usize::try_from(last.checked_sub(first)?).ok()?;
         if window == 0 {
             return None;
@@ -321,7 +323,9 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         let rate = f64::from(TAP_RATE);
         let index = |t: f64| (t * rate).ceil().max(0.0) as usize;
         let (first, last) = (index(from), index(to));
-        if CACHE_ONLY.get() && !source.ready(first,last.saturating_sub(first)) {return None;}
+        if CACHE_ONLY.get() && !source.ready(first, last.saturating_sub(first)) {
+            return None;
+        }
         let samples = source.read(first, last.saturating_sub(first), !CACHE_ONLY.get());
         if samples.is_empty() && first < last && source.frames().is_none() {
             return None;
@@ -345,8 +349,15 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             ((self.t_comp - half) * rate).ceil() as i64,
             ((self.t_comp + half) * rate).ceil() as i64,
         );
-        if CACHE_ONLY.get() { return None; }
-        let mixed = self.sum(&self.filtered(layer, clip),layer.is_none() && clip.is_none(), first, last)?;
+        if CACHE_ONLY.get() {
+            return None;
+        }
+        let mixed = self.sum(
+            &self.filtered(layer, clip),
+            layer.is_none() && clip.is_none(),
+            first,
+            last,
+        )?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
         Some(rate)
     }
@@ -420,10 +431,10 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
-    fingerprint(doc,comp, &jobs)
+    fingerprint(doc, comp, &jobs)
 }
 
-fn fingerprint(doc:&Arc<Document>,comp: &Composition, jobs: &[AudioJob]) -> u64 {
+fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob]) -> u64 {
     let mut h = blake3::Hasher::new();
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
     if let Some(keys) = &comp.master_keys {
@@ -785,10 +796,10 @@ mod tests {
         let comp = doc.comp(inner).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 2.0);
         let jobs = tap.filtered(None, None);
-        let full = tap.sum(&jobs,true, 0, i64::from(TAP_RATE) * 5).unwrap();
+        let full = tap.sum(&jobs, true, 0, i64::from(TAP_RATE) * 5).unwrap();
         let from = 2 * TAP_RATE as usize - 731;
         let to = from + 6000;
-        let window = tap.sum(&jobs,true, from as i64, to as i64).unwrap();
+        let window = tap.sum(&jobs, true, from as i64, to as i64).unwrap();
         assert!(window == full[from * 2..to * 2]);
         let mono = lumit_audio::mix::downmix_to_mono(&full);
         let bands = lumit_audio::beat::analyse_bands(&mono, TAP_RATE);

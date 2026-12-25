@@ -214,7 +214,9 @@ impl FxEngine {
     ) -> wgpu::Texture {
         if (w, h) == (src.width(), src.height())
             && (op.mix == 0.0
-                || (op.band <= 1.0 && op.edges == [0.0; 4] && (op.radius == 0.0 || op.corners == 0)))
+                || (op.band <= 1.0
+                    && op.edges == [0.0; 4]
+                    && (op.radius == 0.0 || op.corners == 0)))
         {
             return src.clone();
         }

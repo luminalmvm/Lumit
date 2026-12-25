@@ -33,9 +33,9 @@ use crate::api::{
 };
 
 mod attributes;
+mod clocks;
 mod commit;
 mod editing;
-mod clocks;
 pub(crate) mod fold;
 pub(crate) mod freeze;
 mod grown;

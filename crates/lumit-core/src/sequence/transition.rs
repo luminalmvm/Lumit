@@ -369,7 +369,7 @@ pub fn kept_rows(match_name: &str) -> &'static [&'static str] {
 #[must_use]
 pub fn fresh(name: &str, look: Option<usize>, width: f64, height: f64) -> Option<EffectInstance> {
     if edge::plugin(name).is_some() {
-        return crate::fx::builtins::instantiate_for_raster(name,width,height);
+        return crate::fx::builtins::instantiate_for_raster(name, width, height);
     }
     let kind = kind(name)?;
     let mut inst = crate::fx::builtins::instantiate_for_raster(name, width, height)?;
@@ -666,7 +666,9 @@ fn turn(out: &mut EffectInstance) {
             | ("radial_wipe", "start_angle", EffectValue::Float(v))
                 if name == "linear_wipe" || both =>
             {
-                if let Some(next) = crate::anim::remapped(&v.animation,1.0,180.0) { v.animation = next; }
+                if let Some(next) = crate::anim::remapped(&v.animation, 1.0, 180.0) {
+                    v.animation = next;
+                }
             }
             ("radial_wipe", "wipe", EffectValue::Choice(c)) if *c < 2 => *c = 1 - *c,
             ("card_wipe", "flip_order", EffectValue::Choice(c)) => *c ^= 1,

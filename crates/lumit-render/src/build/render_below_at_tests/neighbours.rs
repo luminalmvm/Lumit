@@ -176,13 +176,8 @@ fn a_plugin_on_a_precomp_reads_the_nested_footage_a_frame_back() {
     let mut direct = sequence.clone();
     direct.effects = vec![previous_frame_effect()];
     let comp = comp_with(10, vec![direct]);
-    let jobs = crate::plan::plan_comp_frame(
-        &doc,
-        &comp,
-        0.5,
-        crate::plan::Quality::default(),
-        &probes,
-    );
+    let jobs =
+        crate::plan::plan_comp_frame(&doc, &comp, 0.5, crate::plan::Quality::default(), &probes);
     let job = jobs.first().expect("planned");
     assert_eq!(job.temporal, vec![(1, 6)]);
     assert!(
@@ -191,8 +186,7 @@ fn a_plugin_on_a_precomp_reads_the_nested_footage_a_frame_back() {
     );
     if let Some(rig) = &rig {
         let lp = decoded(job);
-        let pixels: HashMap<Uuid, &CompLayerPixels> =
-            [(sequence.id, &lp)].into_iter().collect();
+        let pixels: HashMap<Uuid, &CompLayerPixels> = [(sequence.id, &lp)].into_iter().collect();
         let plain = comp_with(10, vec![sequence.clone()]);
         let (plain, read) = (
             rig.render_with(&doc, &plain, 0.5, &pixels),
@@ -214,13 +208,8 @@ fn a_plugin_on_a_precomp_reads_the_nested_footage_a_frame_back() {
     let nested = comp_with(10, vec![alone]);
     let outer = precomp(nested.id, vec![previous_frame_effect()]);
     doc.items.push(ProjectItem::Composition(nested.into()));
-    let jobs = crate::plan::plan_comp_frame(
-        &doc,
-        &outer,
-        0.5,
-        crate::plan::Quality::default(),
-        &probes,
-    );
+    let jobs =
+        crate::plan::plan_comp_frame(&doc, &outer, 0.5, crate::plan::Quality::default(), &probes);
     let lp = decoded(jobs.first().expect("planned"));
     let pixels: HashMap<Uuid, &CompLayerPixels> = [(alone_id, &lp)].into_iter().collect();
     let mut v = vec![outer.id];
@@ -306,13 +295,8 @@ fn a_plugin_on_an_adjustment_reads_the_footage_below_a_frame_back() {
     );
     let comp = comp_with(10, vec![adjust, footage]);
 
-    let jobs = crate::plan::plan_comp_frame(
-        &doc,
-        &comp,
-        0.5,
-        crate::plan::Quality::default(),
-        &probes,
-    );
+    let jobs =
+        crate::plan::plan_comp_frame(&doc, &comp, 0.5, crate::plan::Quality::default(), &probes);
     let job = jobs
         .iter()
         .find(|j| j.layer == footage_id)

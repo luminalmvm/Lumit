@@ -3,8 +3,8 @@
 use flutter_rust_bridge::frb;
 use uuid::Uuid;
 
-use crate::api::effect::BridgeExpressionRow;
 use crate::api::effect::sampling::driven_value;
+use crate::api::effect::BridgeExpressionRow;
 use crate::api::layer::LayerReference;
 use crate::api::BridgeError;
 

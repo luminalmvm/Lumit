@@ -272,7 +272,7 @@ fn a_layer_reaches_the_master_through_its_bus_and_sends() {
     assert!(near(meters.read(2).peak[0], 0.12), "and so does the other");
     assert!(near(meters.read(meter::MASTER).peak[0], 0.14));
 
-    let wide = |plan: &MixPlan| crate::mix::waveform_peaks(&run(plan.clone()).0,1)[0].1;
+    let wide = |plan: &MixPlan| crate::mix::waveform_peaks(&run(plan.clone()).0, 1)[0].1;
     assert!(near(wide(&plan), out[0]), "{}", wide(&plan));
     plan.nodes[0].out_on = false;
     assert!(near(wide(&plan), 0.12 * 0.5), "{}", wide(&plan));

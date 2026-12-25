@@ -50,8 +50,10 @@ pub fn shift(
 #[must_use]
 pub fn caption_centre(doc: &lumit_core::model::TextDocument) -> Option<(f64, f64)> {
     let mut paragraph = doc.paragraph.clone();
-    if paragraph.box_width <= 0.0 || paragraph.box_height <= 0.0
-        || crate::vertical::is_vertical(&paragraph) || doc.path.is_some()
+    if paragraph.box_width <= 0.0
+        || paragraph.box_height <= 0.0
+        || crate::vertical::is_vertical(&paragraph)
+        || doc.path.is_some()
     {
         return None;
     }
@@ -105,7 +107,6 @@ pub fn nudge(p: &mut lumit_core::anim::Property, by: f64) -> bool {
     };
     p.animation = animation;
     true
-
 }
 
 pub fn apply(

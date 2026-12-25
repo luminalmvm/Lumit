@@ -29,8 +29,14 @@ impl HeadlessRenderer {
                 parts.compositor.drop_attachment(&self.gpu);
             }
             self.pool.let_go_of_flow();
-            let need = self.ledger().free(lumit_budget::Tier::Vram).saturating_add(bytes.saturating_sub(freed(self)));
-            crate::sim::room::free_up(&self.gpu, need.min(self.ledger().budget(lumit_budget::Tier::Vram)));
+            let need = self
+                .ledger()
+                .free(lumit_budget::Tier::Vram)
+                .saturating_add(bytes.saturating_sub(freed(self)));
+            crate::sim::room::free_up(
+                &self.gpu,
+                need.min(self.ledger().budget(lumit_budget::Tier::Vram)),
+            );
             if freed(self) < bytes {
                 crate::decode::on_card::card_short();
             }

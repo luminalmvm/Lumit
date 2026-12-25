@@ -567,7 +567,8 @@ impl Host for AppHost<'_> {
     }
 
     fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
-        lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, layer)
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_vector(
@@ -815,7 +816,7 @@ impl Host for AppHost<'_> {
         scale: f32,
         out: &Path,
     ) -> Result<(u32, u32), ScriptError> {
-        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out)
+        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out, &self.stop)
             .map_err(ScriptError::Failed)
     }
 

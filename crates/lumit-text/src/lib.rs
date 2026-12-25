@@ -78,7 +78,8 @@ impl<'a> TextBlock<'a> {
 
     fn plain(&self) -> bool {
         let unstyled = self.style.is_default() && self.paragraph.is_default();
-        unstyled && !self.boxed
+        unstyled
+            && !self.boxed
             && !self.text.contains(lumit_core::text::emoji::candidate)
             && !self.text.contains(['\n', '\r'])
     }

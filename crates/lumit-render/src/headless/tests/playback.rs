@@ -305,8 +305,7 @@ fn cut_renders_resident_video_after_a_seek() {
     let path = std::env::var("LUMIT_VULKAN_TEST_MEDIA").unwrap();
     let cache = std::path::PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_INDEX").unwrap());
     let index =
-        lumit_media::index::load_or_build_index(std::path::Path::new(&path), Some(&cache))
-            .unwrap();
+        lumit_media::index::load_or_build_index(std::path::Path::new(&path), Some(&cache)).unwrap();
     let video = lumit_media::probe::probe(std::path::Path::new(&path))
         .unwrap()
         .video
@@ -332,8 +331,7 @@ fn cut_renders_resident_video_after_a_seek() {
     let comp = std::sync::Arc::make_mut(comp);
     comp.layers = (0..VIDEO_LAYERS)
         .map(|i| {
-            let start =
-                ((index.frame_count() as f64 / video.fps()) * (i + 1) as f64 / 10.0) as i64;
+            let start = ((index.frame_count() as f64 / video.fps()) * (i + 1) as f64 / 10.0) as i64;
             let clip = Clip::new(
                 ClipSource::Footage(item),
                 sec(start),

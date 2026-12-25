@@ -7,7 +7,7 @@ use super::phys_draw::{
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
 };
 use super::phys_floor::FloorState;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub struct RibbonDraw {
     layout: wgpu::BindGroupLayout,

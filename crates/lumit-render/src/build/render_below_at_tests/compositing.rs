@@ -45,8 +45,7 @@ fn posterised_frame_equals_a_plain_render_at_the_held_time() {
         &pixels,
         &mut v1,
     );
-    let posterised =
-        realiser.realise(comp.camera_pose(0.35), comp.width, comp.height, bg, &draws);
+    let posterised = realiser.realise(comp.camera_pose(0.35), comp.width, comp.height, bg, &draws);
     let posterised_bytes = engine
         .readback8(
             &ctx,
@@ -112,8 +111,7 @@ fn accumulation_still_scene_is_identity_and_moving_scene_smears() {
     let pixels: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let render = |comp: &Composition, t: f64| -> Vec<u8> {
         let mut v = vec![comp.id];
-        let draws =
-            build_comp_draws(&std::sync::Arc::new(doc.clone()), comp, t, &pixels, &mut v);
+        let draws = build_comp_draws(&std::sync::Arc::new(doc.clone()), comp, t, &pixels, &mut v);
         let bg = comp.background.0.map(f64::from);
         let tex = realiser.realise(comp.camera_pose(t), comp.width, comp.height, bg, &draws);
         engine

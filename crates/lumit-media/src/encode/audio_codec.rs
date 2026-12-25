@@ -33,6 +33,25 @@ impl AudioCodec {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn within_reach(self, bit_rate: i64, channels: i32) -> i64 {
+        const OPUS_MOST: i64 = 256_000;
+        match self {
+            AudioCodec::Opus => bit_rate.min(OPUS_MOST * i64::from(channels.max(1))),
+            _ => bit_rate,
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn sample_bytes(self) -> u64 {
+        match self {
+            AudioCodec::PcmS16 => 2,
+            AudioCodec::PcmS24 => 3,
+            AudioCodec::PcmF32 => 4,
+            AudioCodec::Aac | AudioCodec::Opus => 0,
+        }
+    }
+
     pub fn is_pcm(self) -> bool {
         matches!(
             self,
@@ -47,6 +66,33 @@ impl AudioCodec {
             AudioCodec::PcmS24 => "PCM 24-bit",
             AudioCodec::PcmF32 => "PCM 32-bit float",
             AudioCodec::Opus => "Opus",
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::super::{AudioSettings, Encoder, Metadata};
+    use super::AudioCodec;
+
+    #[test]
+    fn opus_opens_at_every_bitrate_the_export_window_takes() {
+        let dir = tempfile::tempdir().unwrap();
+        for (channels, bit_rate) in [(1, 320_000), (2, 320_000), (2, 640_000)] {
+            let sound = AudioSettings {
+                rate: 48_000,
+                bit_rate,
+                codec: AudioCodec::Opus,
+                channels,
+            };
+            let path = dir.path().join(format!("{channels}-{bit_rate}.webm"));
+            let mut enc = Encoder::open(&path, None, Some(&sound), &Metadata::new()).unwrap();
+            enc.write_audio(&vec![0.1; 48_000 * usize::from(channels)])
+                .unwrap();
+            enc.finish().unwrap();
+            let read = crate::probe::probe(&path).unwrap().audio.unwrap();
+            assert_eq!(read.channels, i32::from(channels));
         }
     }
 }

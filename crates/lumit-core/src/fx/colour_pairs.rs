@@ -58,7 +58,7 @@ pub fn swap(inst: &mut EffectInstance, a: &str) -> bool {
 }
 
 fn mirror_unless_scripted(position: &mut Property) {
-    if let Some(next) = crate::anim::remapped(&position.animation,-1.0,100.0) {
+    if let Some(next) = crate::anim::remapped(&position.animation, -1.0, 100.0) {
         position.animation = next;
     }
 }

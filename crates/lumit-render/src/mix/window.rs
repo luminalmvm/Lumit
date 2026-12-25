@@ -113,6 +113,7 @@ fn pieces_at(
         let Some((start_frame, samples)) = read_retimed(
             &bus.retime,
             span,
+            bus.span,
             zero,
             rate,
             || total,
@@ -183,6 +184,7 @@ fn own(
                     first.max(start) as f64 / r,
                     (last as f64 / r).min(job.out_s),
                 ),
+                (job.in_s, job.out_s),
                 0.0,
                 rate,
                 || file.frames().unwrap_or(usize::MAX / 4),

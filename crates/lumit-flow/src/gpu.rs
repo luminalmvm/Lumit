@@ -13,9 +13,9 @@
 
 use crate::{patch_count, FlowField, Gray, PATCH, VR_ROUNDS};
 use lumit_gpu::compiling::kernels;
-use lumit_gpu::GpuContext;
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::own_shader::OwnShaders;
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
+use lumit_gpu::GpuContext;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

@@ -183,7 +183,7 @@ pub(super) fn prepare(
             source.styles.clear();
             source.effects =
                 lumit_core::sequence::transition::stack_of(doc, layer, clip).into_owned();
-            lumit_core::sequence::transition::edge::append(&mut source.effects,clip,lt);
+            lumit_core::sequence::transition::edge::append(&mut source.effects, clip, lt);
             placement = take(clip, &mut source, comp, (lt, frame_lt), context, drivers);
             let mut outer = layer.clone();
             outer.effects =

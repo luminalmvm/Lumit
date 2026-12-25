@@ -3,7 +3,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use std::fmt::Write;
 
 use super::warm::Warm;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 const HEAD: &str = include_str!("../fx_median_net.wgsl");
 
@@ -42,11 +42,7 @@ impl MedianNet {
     ) -> Option<&wgpu::ComputePipeline> {
         let radius = usize::try_from(radius).ok()?;
         let held = self.kernels.get(radius.checked_sub(1)?)?;
-        let (device, layout, working) = (
-            ctx.device.clone(),
-            self.layout.clone(),
-            ctx.working(),
-        );
+        let (device, layout, working) = (ctx.device.clone(), self.layout.clone(), ctx.working());
         held.get_or_start(behind, move || {
             let source = kernel(radius);
             let module = device.own_shader(wgpu::ShaderModuleDescriptor {

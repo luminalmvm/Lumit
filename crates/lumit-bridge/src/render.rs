@@ -259,7 +259,8 @@ pub(crate) fn preset_picture(
         let result = still(renderer, doc, comp, frame, scale);
         renderer.set_transparent_background(false);
         result
-    })?.ok()?;
+    })?
+    .ok()?;
     for pixel in pixels.chunks_exact_mut(4) {
         let a = pixel[3];
         if a == 255 {
@@ -430,10 +431,15 @@ pub(crate) fn save_frame(
     frame: u64,
     scale: f32,
     out: &std::path::Path,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<(u32, u32), String> {
     use std::io::Write;
     if cfg!(target_arch = "wasm32") {
         return Err("The frame could not be rendered.".into());
+    }
+    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    if !lumit_render::stabilise::wait_for(doc, Some(comp), &stopped) {
+        return Err("The frame was stopped.".into());
     }
     let (rgba, width, height) = drawn(doc, comp, frame, scale)
         .map_err(|why| format!("The frame could not be drawn: {why}"))?;

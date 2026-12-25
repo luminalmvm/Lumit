@@ -16,10 +16,16 @@ impl LayerReference {
         let mut offset = self.item()?.start_offset.0;
         if let Some(id) = clip {
             let (clips, at) = self.clips_and_index(id)?;
-            offset = offset.checked_add(clips[at].place_start).map_err(|_| BridgeError::InvalidTime)?;
+            offset = offset
+                .checked_add(clips[at].place_start)
+                .map_err(|_| BridgeError::InvalidTime)?;
         }
-        let mut fx = lumit_core::fx::builtins::instantiate("crop").ok_or(BridgeError::InvalidEffect)?;
-        fx.extra.insert(lumit_core::sequence::effect_stack::TRANSFORM_CROP.to_owned(), true.into());
+        let mut fx =
+            lumit_core::fx::builtins::instantiate("crop").ok_or(BridgeError::InvalidEffect)?;
+        fx.extra.insert(
+            lumit_core::sequence::effect_stack::TRANSFORM_CROP.to_owned(),
+            true.into(),
+        );
         Ok(crate::api::effect::BridgeEffectInstance::new(fx, offset))
     }
 

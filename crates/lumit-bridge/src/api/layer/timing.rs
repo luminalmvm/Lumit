@@ -111,7 +111,7 @@ impl LayerReference {
                 .filter_map(|clip| match clip.source {
                     ClipSource::Footage(item) | ClipSource::Comp(item) => size(item),
                     ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
-                    ClipSource::Adjustment => Some((comp.width,comp.height)),
+                    ClipSource::Adjustment => Some((comp.width, comp.height)),
                 })
                 .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
             _ => return None,
@@ -129,7 +129,9 @@ impl LayerReference {
         };
         let project = self.project().ok()?;
         crate::editorial_placement::sources::edit_span(&project, None, source)
-            .ok()?.duration().map(Duration)
+            .ok()?
+            .duration()
+            .map(Duration)
     }
 
     #[frb(sync)]
@@ -244,7 +246,10 @@ impl LayerReference {
             Some(p) if matches!(p.animation, Animation::Layered(_)) => p.clone(),
             _ => Self::editable_map(layer)?,
         };
-        let scaled = map.animation.stretched(in_local, k).ok_or(BridgeError::InvalidTime)?;
+        let scaled = map
+            .animation
+            .stretched(in_local, k)
+            .ok_or(BridgeError::InvalidTime)?;
 
         Ok(Op::Batch {
             ops: vec![

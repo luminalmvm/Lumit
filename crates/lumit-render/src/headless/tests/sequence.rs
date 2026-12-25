@@ -22,9 +22,8 @@ fn the_preview_and_export_paths_agree_on_footage() {
     // Half speed as the Retime property expresses it: two seconds
     // of layer time reading one of source. The interpolation policy rides
     // beside it on the layer rather than inside it.
-    let half_speed = || {
-        lumit_core::model::Layer::identity_retime(Rational::ZERO, Rational::new(2, 1).unwrap())
-    };
+    let half_speed =
+        || lumit_core::model::Layer::identity_retime(Rational::ZERO, Rational::new(2, 1).unwrap());
     // The last element is the adjustment switch: a footage layer that
     // has set its own picture aside and is grading the composite below it.
     // It earns a row of its own because the switch changes what the *decode

@@ -151,6 +151,7 @@ pub(super) fn dry_run(
     read_retimed(
         retimed,
         (job.in_s, job.out_s),
+        (job.in_s, job.out_s),
         0.0,
         rate,
         || source.frames_exactly(),
@@ -186,41 +187,35 @@ fn read_until(
 }
 
 /// Sound read through `retimed` over `span` of the mixed timeline: where it
-/// starts and the samples. Source second `s` is frame `s * rate + zero` of
+/// starts and the samples. `whole` is everything the map is heard over, which
+/// `span` may be a part of. Source second `s` is frame `s * rate + zero` of
 /// what `read` reads, and `total` says how many frames that runs to.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn read_retimed(
     retimed: &Retimed,
     span: (f64, f64),
+    whole: (f64, f64),
     zero: f64,
     rate: u32,
     total: impl FnOnce() -> usize,
     read: impl FnOnce(usize, usize) -> Vec<f32>,
     cancel: &AtomicBool,
 ) -> Option<(i64, Vec<f32>)> {
+    use lumit_audio::speed::{Grid, Reading};
     let r = f64::from(rate);
     let start_frame = (span.0 * r).round() as i64;
     let frames = usize::try_from((span.1 * r).round() as i64 - start_frame)
         .ok()
         .filter(|f| *f > 0)?;
-    let step = lumit_audio::speed::STEP;
-    let synth_start = if retimed.pitch_follows_speed {
-        start_frame.div_euclid(step as i64) * step as i64
+    let grid = if retimed.pitch_follows_speed {
+        Grid::tape(start_frame, frames)
     } else {
-        lumit_audio::speed::pitch_window_start(start_frame, rate)
+        Grid::keep_pitch(start_frame, frames, rate)
     };
-    let grid_start = synth_start.div_euclid(step as i64) * step as i64;
-    let grid_offset = usize::try_from(synth_start - grid_start).ok()?;
-    let prefix = usize::try_from(start_frame - synth_start).ok()?;
-    let synth_frames = prefix.checked_add(frames)?;
-    let mut table: Vec<f64> = (0..=(grid_offset + synth_frames) / step + 1)
-        .map(|c| {
-            let t = (grid_start as f64 + (c * step) as f64) / r;
-            let s = retimed.source_at(t);
-            match retimed.held {
-                Some((lo, hi)) if s < lo || s > hi => f64::NAN,
-                _ => s * r + zero,
-            }
-        })
+    let ends = Ends::of(retimed, ((whole.0 * r).round(), (whole.1 * r).round()), r);
+    let table: Vec<f64> = grid
+        .stops()
+        .map(|frame| ends.source_at(retimed, frame as f64, r) * r + zero)
         .collect();
     let (lo, hi) = table
         .iter()
@@ -241,19 +236,50 @@ pub(super) fn read_retimed(
     } else {
         Vec::new()
     };
-    let mut samples = if retimed.pitch_follows_speed {
-        lumit_audio::speed::tape_from(&src, &table, synth_frames, first, cancel)?
-    } else {
-        for p in &mut table {
-            *p -= first as f64;
-        }
-        lumit_audio::speed::keep_pitch_from(&src, &table, synth_frames, rate, grid_offset, cancel)?
+    let reading = Reading {
+        src: &src,
+        first,
+        table: &table,
     };
-    if prefix != 0 {
-        samples.copy_within(prefix * 2.., 0);
-        samples.truncate(frames * 2);
+    Some((start_frame, grid.play(reading, cancel)?))
+}
+
+/// The two ends of everything a map is heard over, each as the output frame,
+/// the source second it reads and how far that moves a frame. The sound either
+/// side of an end leans on what comes just past it, so a map that stops there
+/// is carried on at the speed it had.
+struct Ends([(f64, f64, f64); 2]);
+
+impl Ends {
+    fn of(retimed: &Retimed, (from, to): (f64, f64), r: f64) -> Self {
+        let step = (lumit_audio::speed::STEP as f64).min((to - from) / 2.0);
+        let end = |frame: f64, step: f64| {
+            let here = retimed.source_at(frame / r);
+            let speed = (retimed.source_at((frame + step) / r) - here) / step;
+            (frame, here, speed)
+        };
+        Self([end(from, step), end(to, -step)])
     }
-    Some((start_frame, samples))
+
+    fn source_at(&self, retimed: &Retimed, frame: f64, r: f64) -> f64 {
+        let s = retimed.source_at(frame / r);
+        let [from, to] = self.0;
+        let (at, here, speed) = if frame < from.0 {
+            from
+        } else if frame > to.0 {
+            to
+        } else {
+            return match retimed.held {
+                Some((lo, hi)) if s < lo || s > hi => f64::NAN,
+                _ => s,
+            };
+        };
+        if (s - here).abs() <= speed.abs() + 1e-9 {
+            here + (frame - at) * speed
+        } else {
+            s
+        }
+    }
 }
 
 /// **The buses of a mix**, each with the index of the job it stands in line

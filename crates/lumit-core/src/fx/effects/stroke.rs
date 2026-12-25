@@ -158,8 +158,8 @@ impl Stroke {
         let half = width * 0.5;
         p.half_width = half;
         // Hardness reads exactly as Vegas' does, and the floor is the same one:
-        // a band under half a pixel is an edge no raster can show.
-        p.band = ((1.0 - (self.hardness / 100.0).clamp(0.0, 1.0)) * half).max(0.5);
+        // a band under a pixel is a stepped edge.
+        p.band = ((1.0 - (self.hardness / 100.0).clamp(0.0, 1.0)) * half).max(1.0);
         p.colour = [self.colour[0], self.colour[1], self.colour[2]];
         p.opacity = (self.opacity / 100.0).clamp(0.0, 1.0);
         // The three options are declared in the order the kernel numbers them,

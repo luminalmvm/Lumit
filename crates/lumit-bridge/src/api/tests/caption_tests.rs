@@ -260,8 +260,13 @@ fn a_caption_cut_short_by_the_edit_keeps_the_words_out_of_sight() {
         ],
     );
     let read = || layer.captions().unwrap().unwrap();
-    let source = crate::api::composition::CompositionReference::new(layer.project_id,layer.comp_id)
-        .get_layers().expect("layers").into_iter().find(|r| r.id()!=layer.id() && !r.get_clips().unwrap_or_default().is_empty()).expect("footage");
+    let source =
+        crate::api::composition::CompositionReference::new(layer.project_id, layer.comp_id)
+            .get_layers()
+            .expect("layers")
+            .into_iter()
+            .find(|r| r.id() != layer.id() && !r.get_clips().unwrap_or_default().is_empty())
+            .expect("footage");
     let whole = source.get_span().expect("span");
     let at = |num| BridgeRational { num, den: 10 };
     let short = crate::api::layer::BridgeSpan {

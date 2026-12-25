@@ -12,8 +12,14 @@ use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, La
 pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
     match &trigger.animation {
         Animation::Layered(_) => {
-            let mut env = trigger.value_at(t).clamp(0.0,1.0);
-            trigger.animation.visit_times(&mut |at| {let at=at.to_f64(); if at<=t {env=env.max(trigger.value_at(at).clamp(0.0,1.0)*decayed_hit(t-at,decay_s));}});
+            let mut env = trigger.value_at(t).clamp(0.0, 1.0);
+            trigger.animation.visit_times(&mut |at| {
+                let at = at.to_f64();
+                if at <= t {
+                    env = env
+                        .max(trigger.value_at(at).clamp(0.0, 1.0) * decayed_hit(t - at, decay_s));
+                }
+            });
             env
         }
         Animation::Static(v) => v.clamp(0.0, 1.0),

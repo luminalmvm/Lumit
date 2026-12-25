@@ -597,9 +597,31 @@ fn a_shape_uploaded_twice_in_a_frame_is_kept_on_a_nearly_full_card() {
     let free = ctx.ledger().free(tier);
     let _held = ctx.ledger().try_reserve(tier, free / 20 * 19);
     assert!(ctx.vram_pressure().should_trim());
-    let shape = crate::draw::PicturePixels::generated(7, Box::new(||crate::draw::pixels::Raster::Bytes(plate())));
+    let shape = crate::draw::PicturePixels::generated(
+        7,
+        Box::new(|| crate::draw::pixels::Raster::Bytes(plate())),
+    );
     let l = draw(&plate());
-    let uploaded = || realiser.kept_source(&shape, W, H, lumit_media::decode::PixelFormat::Srgb8, &None, false, |bytes,w,h| realiser.upload_source(bytes, w, h, lumit_media::decode::PixelFormat::Srgb8, &None, false));
+    let uploaded = || {
+        realiser.kept_source(
+            &shape,
+            W,
+            H,
+            lumit_media::decode::PixelFormat::Srgb8,
+            &None,
+            false,
+            |bytes, w, h| {
+                realiser.upload_source(
+                    bytes,
+                    w,
+                    h,
+                    lumit_media::decode::PixelFormat::Srgb8,
+                    &None,
+                    false,
+                )
+            },
+        )
+    };
     flow.borrow_mut().next_frame((l.layer, 1));
     let first = uploaded();
     let second = uploaded();
@@ -623,10 +645,33 @@ fn a_shape_asked_for_again_takes_the_place_of_one_asked_for_once() {
     let tier = lumit_budget::Tier::Vram;
     ctx.ledger().set_budget(tier, 1 << 30);
     let l = draw(&plate());
-    let shape = |name| crate::draw::PicturePixels::generated(name, Box::new(||crate::draw::pixels::Raster::Bytes(plate())));
+    let shape = |name| {
+        crate::draw::PicturePixels::generated(
+            name,
+            Box::new(|| crate::draw::pixels::Raster::Bytes(plate())),
+        )
+    };
     let (once, often) = (shape(7), shape(8));
-    let uploaded =
-        |s: &crate::draw::PicturePixels, _name| realiser.kept_source(s, W, H, lumit_media::decode::PixelFormat::Srgb8, &None, false, |bytes,w,h| realiser.upload_source(bytes, w, h, lumit_media::decode::PixelFormat::Srgb8, &None, false));
+    let uploaded = |s: &crate::draw::PicturePixels, _name| {
+        realiser.kept_source(
+            s,
+            W,
+            H,
+            lumit_media::decode::PixelFormat::Srgb8,
+            &None,
+            false,
+            |bytes, w, h| {
+                realiser.upload_source(
+                    bytes,
+                    w,
+                    h,
+                    lumit_media::decode::PixelFormat::Srgb8,
+                    &None,
+                    false,
+                )
+            },
+        )
+    };
     flow.borrow_mut().next_frame((l.layer, 1));
     let kept = uploaded(&once, 7);
     let free = ctx.ledger().free(tier);

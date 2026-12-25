@@ -277,7 +277,8 @@ impl CompositionReference {
             }
             let at =
                 version::frame_showing(&still, made.comp, self.id, host, frame).unwrap_or(frame);
-            if crate::render::save_frame(&Arc::new(still), made.comp, at, 1.0, &path).is_ok() {
+            let still = Arc::new(still);
+            if crate::render::save_frame(&still, made.comp, at, 1.0, &path, &STILLS_STOP).is_ok() {
                 written += 1;
             }
         }
@@ -303,7 +304,7 @@ impl CompositionReference {
         let (controls, data) = template.template_and_data(&doc)?;
         let outer = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let inner = doc.comp(template.id).ok_or(BridgeError::InvalidComp)?;
-        if doc.would_nest_itself(self.id,inner.id) {
+        if doc.would_nest_itself(self.id, inner.id) {
             return Err(BridgeError::InvalidComp);
         }
         let mut at = outer

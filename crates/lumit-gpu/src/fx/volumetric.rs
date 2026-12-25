@@ -11,7 +11,7 @@ use super::lighting::maps::map_layout;
 use super::lighting::{air_params, LightingLight, ShadowCasters};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 mod boxes;
 mod embers;
@@ -265,18 +265,21 @@ impl HazeFx {
         });
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_noise_core.wgsl"),
-                    include_str!("../light_core.wgsl"),
-                    include_str!("../shadow_core.wgsl"),
-                    include_str!("../environment_core.wgsl"),
-                    include_str!("../fx_lighting.wgsl"),
-                    include_str!("../fx_volumetric.wgsl"),
-                    include_str!("../fx_volumetric_boxes.wgsl")
-                ),
-            ).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_noise_core.wgsl"),
+                        include_str!("../light_core.wgsl"),
+                        include_str!("../shadow_core.wgsl"),
+                        include_str!("../environment_core.wgsl"),
+                        include_str!("../fx_lighting.wgsl"),
+                        include_str!("../fx_volumetric.wgsl"),
+                        include_str!("../fx_volumetric_boxes.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         Self {
             apply: haze_pipeline(ctx, &module, &[&apply_layout], "haze_apply"),

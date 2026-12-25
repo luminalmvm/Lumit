@@ -9,8 +9,8 @@
 //! The filtering follows Bevy 0.17's generated environment maps; its notice
 //! is with the shader, `environment.wgsl`.
 
-use crate::own_shader::OwnShaders as _;
 use crate::fx::FxEngine;
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use std::sync::{Arc, Mutex};

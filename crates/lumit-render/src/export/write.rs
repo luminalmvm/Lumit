@@ -96,6 +96,9 @@ pub(super) fn frames(
     #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
 ) -> Result<(), String> {
     let _session = monitor.then(|| super::preview::Session::start(comp_id));
+    for out in outs.iter_mut() {
+        out.pack.drawn_by(renderer);
+    }
     let Some(first) = outs.first() else {
         return Ok(());
     };
@@ -341,7 +344,7 @@ pub(super) fn frames(
             if planes {
                 return Ok(vec![Picture::Planes(pixels)]);
             }
-            Ok(pack_all(packs, pixels, |p, px| p.frame8(px)))
+            Ok(pack_all(packs, pixels, |p, px| p.frame(px)))
         };
         let (clear, solid): (Vec<_>, Vec<_>) = packs
             .iter()

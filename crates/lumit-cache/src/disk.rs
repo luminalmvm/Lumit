@@ -188,7 +188,8 @@ impl DiskCache {
         let write = fs::File::create(&tmp)
             .and_then(|mut f| {
                 f.write_all(&header)?;
-                f.write_all(buf)
+                f.write_all(buf)?;
+                f.write_all(&codec::sum(&header, buf))
             })
             .and_then(|()| fs::rename(&tmp, &path));
         match write {
@@ -196,7 +197,7 @@ impl DiskCache {
                 self.index.put(
                     hash,
                     crate::index::IndexEntry {
-                        bytes: (header.len() + buf.len()) as u64,
+                        bytes: (header.len() + buf.len() + codec::SUM) as u64,
                         cost_ms: cost_ms.max(1),
                         scale_q,
                         last_used: crate::index::now_secs(),
@@ -451,6 +452,21 @@ mod tests {
         fs::write(&path, b"KFR1 garbage").unwrap();
         assert!(c.load(7).is_none());
         assert!(!path.exists(), "corrupt entry must be deleted");
+        c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
+        let mut torn = fs::read(&path).unwrap();
+        let end = torn.len();
+        torn[end - codec::SUM - 6..].fill(0);
+        fs::write(&path, &torn).unwrap();
+        assert!(
+            c.load(7).is_none(),
+            "its last pixels never reached the disk"
+        );
+        c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
+        torn[end - codec::SUM - 6..]
+            .copy_from_slice(&fs::read(&path).unwrap()[end - codec::SUM - 6..]);
+        torn[codec::HEADER + 8] ^= 1;
+        fs::write(&path, &torn).unwrap();
+        assert!(c.load(7).is_none(), "one wrong bit");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut future = Vec::new();
         future.extend_from_slice(b"KFR1");

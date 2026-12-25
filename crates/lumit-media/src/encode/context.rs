@@ -150,7 +150,7 @@ pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn discard_packets(ctx: &mut AVCodecContext, at_eof: bool) -> Result<(), MediaError> {
-    read_packets(ctx,at_eof,&mut |_|{})
+    read_packets(ctx, at_eof, &mut |_| {})
 }
 
 fn read_packets(

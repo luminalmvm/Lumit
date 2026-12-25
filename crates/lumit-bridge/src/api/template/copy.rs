@@ -12,9 +12,9 @@
 //! Runs on the UI thread, like every other read and edit.
 
 use crate::api::composition::CompositionReference;
-use lumit_core::model::ProjectItem;
 use flutter_rust_bridge::frb;
 use lumit_core::fx::effects::template as values;
+use lumit_core::model::ProjectItem;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{Clip, ClipSource};
@@ -79,9 +79,7 @@ pub(crate) fn picture_size(
     item: Uuid,
 ) -> Result<(u32, u32), BridgeError> {
     match doc.item(item) {
-        Some(ProjectItem::Composition(c))
-            if doc.would_nest_itself(comp.id,c.id) =>
-        {
+        Some(ProjectItem::Composition(c)) if doc.would_nest_itself(comp.id, c.id) => {
             Err(BridgeError::InvalidComp)
         }
         Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
@@ -92,9 +90,11 @@ pub(crate) fn picture_size(
             };
             let state = holder.project()?;
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            let mut sources=crate::editorial_placement::sources::Sources::new(state.path.clone());
+            let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
             drop(state);
-            let (_, w, h) = sources.get(doc,lumit_core::sequence::ClipSource::Footage(item)).span_and_size(comp);
+            let (_, w, h) = sources
+                .get(doc, lumit_core::sequence::ClipSource::Footage(item))
+                .span_and_size(comp);
             Ok((w.round().max(0.0) as u32, h.round().max(0.0) as u32))
         }
         _ => Ok((0, 0)),

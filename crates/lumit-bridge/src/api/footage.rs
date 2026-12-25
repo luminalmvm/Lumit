@@ -45,7 +45,6 @@ impl WaveformSource {
 pub mod analysis;
 mod preview;
 
-
 pub enum LumitMediaStatus {
     Missing,
     Ready,
@@ -168,10 +167,11 @@ impl FootageReference {
         f: &FootageItem,
     ) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
-            let path = project?;
-            let path = path.parent()?;
-            let path = path.join(PathBuf::from(&f.media.relative_path));
-            path.canonicalize().ok()
+            if f.media.by_name_only() {
+                return None;
+            }
+            let dir = project?.parent()?;
+            dir.join(&f.media.relative_path).canonicalize().ok()
         } else {
             Some(PathBuf::from(&f.media.absolute_path))
         }
@@ -219,7 +219,10 @@ impl FootageReference {
 
     #[frb(ignore)]
     #[cfg(feature = "media")]
-    pub(crate) fn source_file(path: PathBuf, f: &FootageItem) -> lumit_media::sequence::MediaSource {
+    pub(crate) fn source_file(
+        path: PathBuf,
+        f: &FootageItem,
+    ) -> lumit_media::sequence::MediaSource {
         lumit_media::sequence::MediaSource {
             path,
             sequence_fps: f

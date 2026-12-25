@@ -1,7 +1,6 @@
 //! What an overlap on a picture row is: which Transition effect the incoming
 //! clip names, set on purpose or taken by an overlap a drag has just made.
 
-
 use super::*;
 use lumit_core::model::EffectInstance;
 use lumit_core::sequence::transition;

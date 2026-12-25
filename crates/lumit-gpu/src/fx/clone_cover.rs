@@ -3,8 +3,8 @@ use wgpu::util::DeviceExt;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
-use crate::GpuContext;
 use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloneEdge {
@@ -73,10 +73,9 @@ impl Kernel {
         );
         let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_clone_cover.wgsl"),
-            ).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_clone_cover.wgsl")).into(),
+            ),
         });
         let pipeline_layout = ctx
             .device

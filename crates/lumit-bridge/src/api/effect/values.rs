@@ -102,15 +102,19 @@ impl BridgeScalar {
     /// has no layer cannot forget one.
     #[frb(ignore)]
     pub(crate) fn read_at(property: &Property, offset: Rational) -> BridgeScalar {
-        Self::read_curve(&property.animation,property,offset)
+        Self::read_curve(&property.animation, property, offset)
     }
 
     #[frb(ignore)]
     pub(super) fn read_curve(animation: &Animation, property: &Property, offset: Rational) -> Self {
         match animation {
             Animation::Layered(stack) => BridgeScalar::Layered(
-                Box::new(Self::read_curve(&stack.base,property,offset)),
-                stack.lanes.iter().map(|lane| BridgeAnimationLane::read(lane,property,offset)).collect(),
+                Box::new(Self::read_curve(&stack.base, property, offset)),
+                stack
+                    .lanes
+                    .iter()
+                    .map(|lane| BridgeAnimationLane::read(lane, property, offset))
+                    .collect(),
             ),
             Animation::Static(value) => BridgeScalar::Static(*value),
             // A keyframed property with no keys is not a curve anything can
@@ -147,7 +151,7 @@ impl BridgeScalar {
     #[frb(ignore)]
     pub(crate) fn animation_at(&self, offset: Rational) -> Result<Animation, BridgeError> {
         match self {
-            BridgeScalar::Layered(base, lanes) => Self::stack_at(base,lanes,offset),
+            BridgeScalar::Layered(base, lanes) => Self::stack_at(base, lanes, offset),
             BridgeScalar::Static(value) if !value.is_finite() => Err(BridgeError::InvalidKeyframes),
             BridgeScalar::Static(value) => Ok(Animation::Static(*value)),
             BridgeScalar::Keyframed(keys) => {
@@ -198,7 +202,11 @@ impl BridgeScalar {
     #[frb(ignore)]
     pub(crate) fn put(&self, property: &mut Property, animation: Animation, offset: Rational) {
         let was_expression = matches!(property.animation.base(), Animation::Expression(_));
-        let animation = if matches!(self, BridgeScalar::Layered(..)) {animation} else {property.animation.with_base(animation)};
+        let animation = if matches!(self, BridgeScalar::Layered(..)) {
+            animation
+        } else {
+            property.animation.with_base(animation)
+        };
         property.set_animation(animation);
         if let BridgeScalar::Expression(_, language, _) = self.base_scalar() {
             property.set_expression_language(language.read());
@@ -321,6 +329,7 @@ impl BridgeEffectValue {
                         // path change, as they do for every other property here.
                         extra: std::mem::take(&mut target.index.extra),
                     },
+                    extra: std::mem::take(&mut target.extra),
                 };
                 Ok(())
             }
@@ -446,7 +455,7 @@ fn clamp_animation(animation: Animation, bounds: (Option<f64>, Option<f64>)) -> 
 }
 
 impl BridgeScalar {
-pub(crate) fn property(
+    pub(crate) fn property(
         &self,
         animation: Animation,
         offset: Rational,
@@ -466,10 +475,10 @@ pub(crate) fn property(
         }
         Ok(property)
     }
-pub(crate) fn property_at(&self, offset: Rational) -> Result<Property, BridgeError> {
+    pub(crate) fn property_at(&self, offset: Rational) -> Result<Property, BridgeError> {
         self.property(self.animation_at(offset)?, offset)
     }
-pub(crate) fn written_on(
+    pub(crate) fn written_on(
         &self,
         held: &Property,
         offset: Rational,

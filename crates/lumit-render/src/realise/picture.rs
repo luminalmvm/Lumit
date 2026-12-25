@@ -77,11 +77,11 @@ impl Realiser<'_> {
         l: &CompLayerDraw,
         below: &wgpu::Texture,
         processed: wgpu::Texture,
-        background:[f64;4],
+        background: [f64; 4],
     ) -> wgpu::Texture {
         let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
         let full = l.mask_cov.is_none() && l.matte.is_none() && fills_canvas(l, width, height);
-        if full && opacity == 1.0 && background==[0.0;4] {
+        if full && opacity == 1.0 && background == [0.0; 4] {
             return processed;
         }
         let coverage = (!full).then(|| self.adjustment_coverage(camera, width, height, l));
@@ -92,7 +92,8 @@ impl Realiser<'_> {
             coverage.as_ref(),
             processed.width(),
             processed.height(),
-            opacity,background,
+            opacity,
+            background,
         );
         if let Some(texture) = coverage {
             self.ctx.recycle(texture);
@@ -369,7 +370,7 @@ impl Realiser<'_> {
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
         fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
-        seen:Option<[f32;4]>,
+        seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let model = matches!(l.source, DrawSource::Model(_));
         if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
@@ -415,15 +416,9 @@ impl Realiser<'_> {
                 // is the same one and the working-format copy is never
                 // made.
                 let (w, h) = rgba.dimensions((*tex_w, *tex_h));
-                self.kept_source(
-                    rgba,
-                    w,
-                    h,
-                    *format,
-                    colour_space,
-                    true,
-                    |bytes, w, h| self.engine.upload_srgb8(&self.ctx, bytes, w, h),
-                )
+                self.kept_source(rgba, w, h, *format, colour_space, true, |bytes, w, h| {
+                    self.engine.upload_srgb8(&self.ctx, bytes, w, h)
+                })
             }
             DrawSource::Pixels {
                 rgba,
@@ -432,8 +427,9 @@ impl Realiser<'_> {
                 format,
                 colour_space,
             } => {
-                let upload =
-                    |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space,false);
+                let upload = |rgba: &[u8], w, h| {
+                    self.upload_source(rgba, w, h, *format, colour_space, false)
+                };
                 let (w, h) = rgba.dimensions((*tex_w, *tex_h));
                 self.kept_source(rgba, w, h, *format, colour_space, false, upload)
             }
@@ -461,28 +457,35 @@ impl Realiser<'_> {
                     source
                 } else {
                     let at = self.magnified(*scale);
-                let marks = self.nested_marks();
-                let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
-                    at.realise_nested(None, *camera, *width, *height, *background, &[])
-                } else if l.flow_below.is_empty() && !held {
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
-                } else {
-                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
-                };
-                if let Some(f) = flow {
-                    let then =
-                        at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
-                    let whole = !crate::cancel::requested() && self.nested_marks() == marks;
-                    let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
-                    let names = key.zip(f.key).filter(|_| whole);
-                    let names = names.map(|(a, b)| [name(a), name(b)]);
-                    nested =
-                        self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
+                    let marks = self.nested_marks();
+                    let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
+                        at.realise_nested(None, *camera, *width, *height, *background, &[])
+                    } else if l.flow_below.is_empty() && !held {
+                        at.realise_nested(*key, *camera, *width, *height, *background, draws)
+                    } else {
+                        at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                    };
+                    if let Some(f) = flow {
+                        let then = at.realise_nested(
+                            f.key,
+                            f.camera,
+                            *width,
+                            *height,
+                            *background,
+                            &f.draws,
+                        );
+                        let whole = !crate::cancel::requested() && self.nested_marks() == marks;
+                        let name =
+                            |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
+                        let names = key.zip(f.key).filter(|_| whole);
+                        let names = names.map(|(a, b)| [name(a), name(b)]);
+                        nested =
+                            self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                     }
                     if let Some(ab) = &l.accumulation_below {
-                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
-                }
-                self.paint_over(
+                        nested = at.accumulate_below(*width, *height, *background, ab, &nested);
+                    }
+                    self.paint_over(
                         nested,
                         f64::from(*width),
                         f64::from(*height),
@@ -490,7 +493,7 @@ impl Realiser<'_> {
                         *paint_time,
                     )
                 }
-                }
+            }
             // **A node graph composition** (docs/impl/node-graph-comp.md
             // §2.3). Its frame is allocated at the render scale like every
             // comp's, and the walk places its Read boxes in the graph's
@@ -625,7 +628,7 @@ impl Realiser<'_> {
                             _ => (lumit_media::decode::PixelFormat::Srgb8, None),
                         };
                         let upload = |rgba: &[u8], nw, nh| {
-                            self.upload_source(rgba, nw, nh, format, &colour_space,false)
+                            self.upload_source(rgba, nw, nh, format, &colour_space, false)
                         };
                         let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
                             Some(kept) if !l.neighbours.is_empty() => {
@@ -669,8 +672,9 @@ impl Realiser<'_> {
                 // stack's consuming ops (§3.22, §3.28); the same render export
                 // runs.
                 let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-                let layer_inputs = prepared
-                    .unwrap_or_else(|| self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None));
+                let layer_inputs = prepared.unwrap_or_else(|| {
+                    self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None)
+                });
                 let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
                 let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is
@@ -714,12 +718,12 @@ impl Realiser<'_> {
                 let late = |slot: usize, points: usize| {
                     self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
                 };
-                let side = crate::fxops::Side {names:&[],
+                let side = crate::fxops::Side {
+                    names: &[],
                     auxiliary: None,
                     from: looped.unwrap_or(0),
                     most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
-                    neighbour: one_by_one
-                        .then_some(super::neighbour_textures::fetching(l,&fetch)),
+                    neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
                     roto: &roto_mattes,
                     planes: &planes,
                     late: Some(&late),
@@ -745,7 +749,7 @@ impl Realiser<'_> {
                     // The per-effect cache, for a source the builder
                     // could name; one it could not runs as before.
                     l.fx_input_key
-                        .filter(|_| self.stood_in()==stood_in)
+                        .filter(|_| self.stood_in() == stood_in)
                         .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
                 )
             })

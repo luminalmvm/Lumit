@@ -1370,6 +1370,8 @@ pub struct FileParam {
     /// f64-valued selector into `paths`, animated with hold keyframes only.
     /// Rounded and clamped at evaluation, so it never lands between paths.
     pub index: Property,
+    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl FileParam {
@@ -1377,6 +1379,7 @@ impl FileParam {
         Self {
             paths: vec![path.into()],
             index: Property::fixed(0.0),
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -1384,6 +1387,7 @@ impl FileParam {
         Self {
             paths: Vec::new(),
             index: Property::fixed(0.0),
+            extra: serde_json::Map::new(),
         }
     }
 
@@ -1969,7 +1973,6 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
     comp.layers.iter().any(|l| l.switches.solo && !l.audio_only)
 }
 
-
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).
 ///
@@ -1985,7 +1988,9 @@ pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
     if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
         return clip.nested_time(nested, lt);
     }
-    let last = crate::time::on_grid(nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
+    let last =
+        crate::time::on_grid(nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0))
+            .max(0.0);
     if layer.retime.is_none() {
         // A template fits its intro and outro to the layer's span.
         let Some(timing) = nested.template_timing() else {
@@ -4598,6 +4603,7 @@ mod tests {
                 animation: Animation::Keyframed(vec![hold(0, 0.0), hold(2, 1.0)]),
                 extra: serde_json::Map::new(),
             },
+            extra: serde_json::Map::new(),
         };
         assert_eq!(anim.path_at(0.0), Some("a.cube"));
         assert_eq!(anim.path_at(1.9), Some("a.cube"));
@@ -4607,6 +4613,7 @@ mod tests {
         let frac = |v: f64| FileParam {
             paths: vec!["a.cube".into(), "b.cube".into()],
             index: Property::fixed(v),
+            extra: serde_json::Map::new(),
         };
         assert_eq!(frac(0.4).path_at(0.0), Some("a.cube"));
         assert_eq!(frac(0.6).path_at(0.0), Some("b.cube"));

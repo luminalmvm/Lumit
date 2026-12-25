@@ -18,9 +18,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use lumit_aplug::process::ParamEvent;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use lumit_aplug::process::ParamEvent;
 use std::time::Duration;
 
 use lumit_aplug::def::{BlockJob, BrokerHost};

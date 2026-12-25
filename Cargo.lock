@@ -1739,6 +1739,7 @@ version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
 dependencies = [
+ "bytemuck",
  "cfg-if",
  "crunchy",
  "zerocopy",
@@ -2515,6 +2516,7 @@ dependencies = [
  "lumit-budget",
  "lz4_flex",
  "tempfile",
+ "twox-hash",
  "web-time",
 ]
 
@@ -2541,20 +2543,30 @@ name = "lumit-core"
 version = "0.12.1"
 dependencies = [
  "arc-swap",
+ "arrayvec",
+ "bitflags 2.13.0",
  "blake3",
  "bytemuck",
+ "either",
  "getrandom 0.3.4",
  "half",
+ "hashbrown 0.17.1",
  "hex",
  "i_overlay",
+ "libc",
  "lumit-fx-macros",
+ "memchr",
+ "num-complex",
+ "once_cell",
  "parking_lot",
+ "portable-atomic",
  "proptest",
  "rayon",
  "realfft",
  "rhai",
  "serde",
  "serde_json",
+ "smallvec",
  "spade",
  "tempfile",
  "thiserror 2.0.18",
@@ -2605,6 +2617,7 @@ dependencies = [
 name = "lumit-fx-macros"
 version = "0.12.1"
 dependencies = [
+ "once_cell",
  "proc-macro2",
  "quote",
  "syn 2.0.118",

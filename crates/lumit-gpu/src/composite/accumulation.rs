@@ -1,7 +1,6 @@
 use super::*;
 
 impl Compositor {
-
     /// The premultiplied weighted sum of N comp-sized textures — the
     /// accumulation motion-blur combine (docs/08 §3.26, docs/impl/
     /// temporal-rerender.md §3).
@@ -286,8 +285,7 @@ impl Compositor {
             matrix: self.full_frame_matrix(width, height, None),
             params,
             target: [width as f32, height as f32, -1.0, 0.0],
-            cut: [0.0; 4],
-            piece: [[0.0; 4]; PIECE_CORNERS / 2],
+            ..Default::default()
         };
         wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,
@@ -321,8 +319,7 @@ impl Compositor {
                 matrix: ident_matrix,
                 params: [weight, 0.0, 0.0, 0.0],
                 target: [width as f32, height as f32, -1.0, 0.0],
-                cut: [0.0; 4],
-                piece: [[0.0; 4]; PIECE_CORNERS / 2],
+                ..Default::default()
             };
             wgpu::util::DeviceExt::create_buffer_init(
                 &ctx.device,
@@ -501,12 +498,28 @@ impl Compositor {
         target
     }
 
-    pub(super) fn accum_copy(&self, ctx: &GpuContext) -> std::sync::Arc<crate::DeferredRenderPipeline> {
+    pub(super) fn accum_copy(
+        &self,
+        ctx: &GpuContext,
+    ) -> std::sync::Arc<crate::DeferredRenderPipeline> {
         let format = ctx.working();
-        let mut copies = self.pipeline_accum_copy.lock().unwrap_or_else(|e| e.into_inner());
-        copies.entry(format).or_insert_with(|| std::sync::Arc::new(crate::fullscreen_pipeline(
-            &ctx.device, &self.accum_pipeline_layout, &self.shader, format,
-            "composite-accum-copy", "vs_layer", "fs_copy_f32",
-        ))).clone()
+        let mut copies = self
+            .pipeline_accum_copy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        copies
+            .entry(format)
+            .or_insert_with(|| {
+                std::sync::Arc::new(crate::fullscreen_pipeline(
+                    &ctx.device,
+                    &self.accum_pipeline_layout,
+                    &self.shader,
+                    format,
+                    "composite-accum-copy",
+                    "vs_layer",
+                    "fs_copy_f32",
+                ))
+            })
+            .clone()
     }
 }

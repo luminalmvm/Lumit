@@ -28,7 +28,11 @@ impl Playback {
             && self
                 .audio_settles
                 .is_none_or(|at| web_time::Instant::now() >= at);
-        match if self.loop_from.is_some() { seconds(true) } else { clock_seconds() } {
+        match if self.loop_from.is_some() {
+            seconds(true)
+        } else {
+            clock_seconds()
+        } {
             Some(seconds) if ours => seconds * f64::from(self.slow),
             _ => self.started.elapsed().as_secs_f64() + self.from as f64 / self.fps,
         }

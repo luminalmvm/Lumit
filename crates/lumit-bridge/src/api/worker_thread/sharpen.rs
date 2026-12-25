@@ -215,7 +215,8 @@ pub(super) fn still_size(
     let now = Instant::now();
     let (comp, view, scale) = (req.comp.id, req.view, req.scale);
     BEGAN.set(Some((now, state.refusals.shown)));
-    let (_, recent, edited) = crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
+    let (_, recent, edited) =
+        crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
     let quality = super::still_quality(scale);
     state.pending_measure = None;
     let moving = dragged() && !draft;
@@ -332,6 +333,9 @@ pub(super) fn measure(state: &mut WorkerState) {
     }
     let started = Instant::now();
     super::measure_pending(state);
+    if state.pending_measure.is_some() {
+        return;
+    }
     let cost = started.elapsed().as_secs_f64();
     crate::preview_size::observe_measure(comp, view, scale, revision, cost);
 }

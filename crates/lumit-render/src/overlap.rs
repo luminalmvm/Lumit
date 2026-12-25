@@ -12,9 +12,9 @@ use std::sync::Arc;
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::temporal::FlowWant;
-use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::CameraPose;
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
@@ -328,9 +328,9 @@ pub(crate) fn mixed(
 }
 
 pub(crate) fn seen(
-    (doc,comp,layer): (&Document,&Composition,&Layer),
+    (doc, comp, layer): (&Document, &Composition, &Layer),
     clips: &lumit_core::sequence::list::Clips,
-    (lt, frame_lt, context): (f64,f64,Arc<ExpressionContext>),
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
     natural: (f32, f32),
     mut then: impl FnMut(&Clip) -> Option<Picture>,
 ) -> Option<(Vec<CompLayerDraw>, Option<CameraPose>)> {
@@ -348,11 +348,11 @@ pub(crate) fn seen(
             ..
         } => match (then(outgoing), then(incoming)) {
             (Some(going), Some(coming)) => Some(mixed(
-                (doc,comp,layer),
+                (doc, comp, layer),
                 (going, 1.0 - gain),
                 (coming, gain),
                 None,
-                (lt,frame_lt,context),
+                (lt, frame_lt, context),
                 |_, _, _| {},
             )),
             (Some(p), None) => Some(faded(layer, p, 1.0 - gain, lt)),

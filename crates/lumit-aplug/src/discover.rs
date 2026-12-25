@@ -38,7 +38,6 @@
 //! The two answer with the same [`ScanOutcome`], so nothing downstream can tell
 //! which one ran.
 
-use crate::ipc::broker::{BrokerError, HANDSHAKE_TIMEOUT};
 use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -47,13 +46,13 @@ use std::time::Duration;
 pub const SILENT_LINE: &str =
     "it isn't answering, so Lumit goes on without it and asks again at the next start";
 
-const PATIENCE_LATER: Duration = Duration::from_secs(30);
-
 use serde::{Deserialize, Serialize};
 
 use crate::abi::AnyModule;
 use crate::describe::{describe_module_except, PluginDescriptor, ScanReport};
-use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
+use crate::ipc::broker::{
+    Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT, OPEN_PATIENCE,
+};
 use crate::schema::{match_name, validate};
 
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
@@ -402,7 +401,7 @@ pub fn ask_again(
     cache: &mut ScanCache,
 ) -> ScanOutcome {
     let again = Asking {
-        patience: PATIENCE_LATER,
+        patience: OPEN_PATIENCE,
         again: true,
     };
     let mut outcome = ask(
@@ -560,6 +559,7 @@ fn describe_brokered(
     let mut config = BrokerConfig::new(binary);
     config.disabled = Arc::clone(disabled);
     config.exe = exe.map(Path::to_path_buf);
+    config.patience = patience;
     // The shipped quirks are keyed by plugin id and a scan does not know
     // one yet, so a describe runs on the defaults. The per-plugin entry
     // is read where it matters — when a layer opens a live instance.

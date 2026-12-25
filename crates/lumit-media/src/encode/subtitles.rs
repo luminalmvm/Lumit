@@ -19,6 +19,7 @@ use rsmpeg::avformat::AVFormatContextOutput;
 use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
+use super::sound::Sound;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
     VideoSettings,
@@ -44,7 +45,7 @@ impl Encoder {
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, video, audio, 0, languages, metadata)
+        open(path, video, audio.into(), languages, metadata)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -100,22 +101,17 @@ impl Encoder {
 pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
-    audio: Option<&AudioSettings>,
-    more_sound: usize,
+    sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
-    open_using(
-        path, video, audio, more_sound, languages, metadata, open_video,
-    )
+    open_using(path, video, sound, languages, metadata, open_video)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn open_using(
     path: &Path,
     video: Option<&VideoSettings>,
-    audio: Option<&AudioSettings>,
-    more_sound: usize,
+    sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
     make_video: impl FnOnce(
@@ -124,6 +120,7 @@ pub(super) fn open_using(
         bool,
     ) -> Result<super::VideoTrack, MediaError>,
 ) -> Result<Encoder, MediaError> {
+    let audio = sound.settings;
     if video.is_none() && audio.is_none() {
         return Err(MediaError::Ffmpeg(
             "an export must carry a video or an audio stream".into(),
@@ -144,7 +141,7 @@ pub(super) fn open_using(
     };
     let mut more_audio = Vec::new();
     if let Some(a) = audio {
-        for _ in 0..more_sound {
+        for _ in 0..sound.more {
             more_audio.push(open_audio(&mut output, a, global_header)?);
         }
     }
@@ -164,6 +161,9 @@ pub(super) fn open_using(
     let mut header_opts = global_header
         .then(|| dict_set(None, "movflags", "+faststart"))
         .flatten();
+    if sound.past_riff {
+        header_opts = dict_set(header_opts, "rf64", "auto");
+    }
     output
         .write_header(&mut header_opts)
         .map_err(at("writing the header"))?;

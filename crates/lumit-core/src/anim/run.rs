@@ -11,7 +11,7 @@ impl Property {
     pub fn run(&self, lt: f64) -> f64 {
         match &self.animation {
             Animation::Static(_) | Animation::Expression(_) => return self.value_at(lt) * lt,
-            _=>{},
+            _ => {}
         };
         let (from, to, sign) = if lt >= 0.0 {
             (0.0, lt, 1.0)
@@ -20,10 +20,12 @@ impl Property {
         };
         let mut cuts = vec![from];
         self.animation.visit_times(&mut |time| {
-            let at=time.to_f64();
-            if at>from && at<to { cuts.push(at); }
+            let at = time.to_f64();
+            if at > from && at < to {
+                cuts.push(at);
+            }
         });
-        if matches!(self.animation,Animation::Layered(_)) {
+        if matches!(self.animation, Animation::Layered(_)) {
             cuts.sort_by(f64::total_cmp);
             cuts.dedup();
         }

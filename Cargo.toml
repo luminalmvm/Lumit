@@ -24,8 +24,11 @@ unimplemented = "deny"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# Line numbers for backtraces, and no variables for a debugger. Full debug information adds
+# about 290 MB to lumit-core. CARGO_PROFILE_DEV_DEBUG=full brings it back for one build.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2

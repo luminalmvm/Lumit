@@ -11,7 +11,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::holographic_foil::{scratched, HOLOGRAPHIC_FOIL_ROWS};
 use super::lens_blur::{bind_layout, Slot};
@@ -196,8 +196,6 @@ impl HologramFx {
             halver: Halver::new(device),
         }
     }
-
-
 
     /// Kernel `at`, built on first use with FULL and SHARES fixed. A kernel
     /// another thread is building is waited for, never built twice.

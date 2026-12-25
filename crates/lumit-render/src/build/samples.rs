@@ -1,6 +1,5 @@
 use super::*;
 
-
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
 /// reads (docs/08 §3.2), empty when the layer carries no such effect.
 ///
@@ -334,7 +333,7 @@ mod tests {
             elsewhere: Vec::new(),
             width: 1,
             height: 1,
-            source:crate::decode::source::DecodedSource::Host(Arc::new(px.to_vec())),
+            source: crate::decode::source::DecodedSource::Host(Arc::new(px.to_vec())),
             format: PixelFormat::Srgb8,
             natural_w: 1,
             natural_h: 1,
@@ -384,7 +383,10 @@ mod tests {
                 (offsets[0], Some(Box::new(shown(red)))),
                 (offsets[1], clear),
             ];
-            assert_eq!(*super::super::decoded::shutter_average(&layer,&lp,&Arc::new(red.to_vec()),0.0), [255, 0, 0, 128]);
+            assert_eq!(
+                *super::super::decoded::shutter_average(&layer, &lp, &Arc::new(red.to_vec()), 0.0),
+                [255, 0, 0, 128]
+            );
         }
     }
 }

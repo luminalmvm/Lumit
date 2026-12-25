@@ -299,7 +299,8 @@ fn clip_json(
         issues.insert((Issue::Retime, label.to_owned()));
     }
     if !clip.effects.is_empty()
-        || clip.gain_keyed() || clip.gain_level() != 0.0
+        || clip.gain_keyed()
+        || clip.gain_level() != 0.0
         || (!disabled && clip.opacity != 1.0)
         || clip.fade_in != Fade::default()
         || clip.fade_out != Fade::default()

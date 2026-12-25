@@ -6,6 +6,105 @@ use crate::draw::{CompLayerDraw, DrawSource};
 use lumit_core::fx::temporal::FlowWant;
 
 impl Realiser<'_> {
+    /// **Motion measured between two composites** (docs/08 §3.2): the
+    /// picture this layer's effects run on, and the same picture built again at
+    /// each neighbour time ([`CompLayerDraw::flow_below`]).
+    ///
+    /// Returns the neighbour pictures and the fields measured against them, in
+    /// the same shape a footage layer's decoded neighbours and fields arrive in
+    /// — so nothing downstream knows where they came from. Both halves matter:
+    /// Motion blur reads only the field, Datamosh also drags the `-1`
+    /// picture along it, and the contract that each consumer gets the
+    /// measurement it asked for holds here because the builder emitted one
+    /// entry per offset the stack wanted.
+    ///
+    /// Empty in, empty out — and empty is the common case, so an ordinary
+    /// frame does not reach the flow engine at all.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn measure_below_flow(
+        &self,
+        l: &CompLayerDraw,
+        now: &wgpu::Texture,
+        width: u32,
+        height: u32,
+        background: [f64; 4],
+    ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
+        let mut neighbours = Vec::with_capacity(l.flow_below.len());
+        let mut fields = Vec::with_capacity(l.flow_below.len());
+        let drawn = l
+            .flow_below
+            .iter()
+            .filter(|(_, draws, ..)| !draws.is_empty());
+        for (offset, draws, camera, measure) in drawn {
+            let then = self.realise_moment(*camera, (width, height), background, draws);
+            // Only an offset a flow consumer asked for is measured. An Echo
+            // or a plugin reads the neighbour picture and nothing more. A
+            // field measured on the other side of the frame is turned round.
+            for &(under, want) in measure {
+                let field = match under == *offset && want != FlowWant::Still {
+                    true => self.rebuilt_field([now, &then], offset.unsigned_abs().into()),
+                    false => self.field_to(now, &then, under != *offset, want),
+                };
+                fields.extend(field.map(|field| (under, field)));
+            }
+            neighbours.push((*offset, then));
+        }
+        (neighbours, fields)
+    }
+
+    /// Motion between two rebuilt pictures `frames` apart. Both ways are kept:
+    /// a frame ahead asks for this pair the other way round.
+    fn rebuilt_field(&self, between: [&wgpu::Texture; 2], frames: u64) -> Option<wgpu::Texture> {
+        let [now, then] = between;
+        let carried = between.map(|t| self.fx_cache.borrow().carries(t));
+        if carried != [true; 2] {
+            return self.measure_flow(now, then, false);
+        }
+        let known = self.flow?.borrow_mut().neighbours.field(now, then);
+        if known.is_some() {
+            return known;
+        }
+        let set = neighbour_fields::settings();
+        let (on, back) =
+            self.measuring(|engine| engine.fields_both_ways(&self.ctx, between, &set))?;
+        let mut held = self.flow?.borrow_mut();
+        let store = &mut held.neighbours;
+        store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
+        store.keep_rebuilt(&self.ctx, between, &on, 0);
+        Some(on)
+    }
+
+    pub(super) fn measure_flow(
+        &self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        turned: bool,
+    ) -> Option<wgpu::Texture> {
+        let set = neighbour_fields::settings();
+        let scale = if turned { -1.0 } else { 1.0 };
+        self.measuring(|engine| engine.field_texture(&self.ctx, a, b, &set, scale))
+    }
+
+    // Half resolution (docs/impl/optical-flow.md §1): a wider patch relative to
+    // repeating detail, at a quarter of the cost. One setting for both is also
+    // what keeps a composite measured the way footage is.
+    fn measuring<T>(
+        &self,
+        measure: impl FnOnce(&mut lumit_flow::FlowEngine) -> Option<T>,
+    ) -> Option<T> {
+        let cell = self.flow?;
+        self.ctx.flush();
+        let mut held = cell.borrow_mut();
+        let engine = held.engine.get_or_insert_with(|| {
+            lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
+        });
+        measure(engine)
+    }
+
+    /// The field a footage layer's decode handed over for the neighbour at
+    /// `offset`, at the size it was filed at: the layer's raster for Motion
+    /// blur and Datamosh, which only bind one that matches it, the measured
+    /// size for Denoise. The confidence rides in the .z channel (FX-19).
     pub(super) fn decoded_field(
         &self,
         l: &CompLayerDraw,
@@ -22,10 +121,24 @@ impl Realiser<'_> {
             FlowFieldData::From(now) => now,
         };
         let (_, then, w, h) = l.neighbours.iter().find(|n| n.0 == offset)?;
-        let DrawSource::Pixels { format, colour_space, .. } = &l.source else { return None; };
+        let DrawSource::Pixels {
+            format,
+            colour_space,
+            ..
+        } = &l.source
+        else {
+            return None;
+        };
         let picture = |rgba: &Arc<Vec<u8>>| {
-            self.kept_source(&Arc::clone(rgba).into(), *w, *h, *format, colour_space, false,
-                |pixels, w, h| self.upload_source(pixels, w, h, *format, colour_space,false))
+            self.kept_source(
+                &Arc::clone(rgba).into(),
+                *w,
+                *h,
+                *format,
+                colour_space,
+                false,
+                |pixels, w, h| self.upload_source(pixels, w, h, *format, colour_space, false),
+            )
         };
         let (from, to) = (picture(now), picture(then));
         let store = || self.flow?.try_borrow_mut().ok();

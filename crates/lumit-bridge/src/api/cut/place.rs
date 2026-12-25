@@ -380,9 +380,7 @@ impl Edit<'_> {
             let source_in = trim.and_then(|t| t.in_point).unwrap_or(Rational::ZERO);
             let source_out = trim
                 .and_then(|t| t.out_point)
-                .or_else(|| {
-                    source.span.duration().filter(|&n| n > Rational::ZERO)
-                })
+                .or_else(|| source.span.duration().filter(|&n| n > Rational::ZERO))
                 .unwrap_or(Rational::new(5, 1)?);
             let end = at.checked_add(source_out.checked_sub(source_in)?)?;
             let video = !sound_only && source.picture();

@@ -25,7 +25,11 @@ pub(super) enum Frontend {
 
 pub(super) fn extract(x: &[f32], mode: Frontend) -> Result<(usize, Vec<f32>), MlError> {
     let cohere = matches!(mode, Frontend::Cohere);
-    let hop = if matches!(mode, Frontend::GigaSpeech) { 128 } else { HOP };
+    let hop = if matches!(mode, Frontend::GigaSpeech) {
+        128
+    } else {
+        HOP
+    };
     let minimum = if cohere { 480 } else { 320 };
     if x.len() < minimum || x.len() > MAX_SAMPLES {
         return Err(MlError::ShapeMismatch);

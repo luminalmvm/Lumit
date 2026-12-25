@@ -3,9 +3,9 @@
 //! over clip w beside the picture for the compositor to join it with the 3D
 //! layers by (`fx_particulate_scene.wgsl`).
 
-use crate::own_shader::OwnShaders as _;
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
@@ -67,21 +67,19 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl ScenePipelines {
     pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .own_shader(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-particulate-scene"),
-                source: wgpu::ShaderSource::Wgsl(
-                    [
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_particulate.wgsl"),
-                        include_str!("../fx_particulate_scene.wgsl"),
-                    ]
-                    .concat()
-                    .into(),
-                ),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-particulate-scene"),
+            source: wgpu::ShaderSource::Wgsl(
+                [
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_particulate.wgsl"),
+                    include_str!("../fx_particulate_scene.wgsl"),
+                ]
+                .concat()
+                .into(),
+            ),
+        });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,

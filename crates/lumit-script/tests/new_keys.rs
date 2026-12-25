@@ -36,7 +36,13 @@ impl Host for Keyed {
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
         none()
     }
-    fn layer_has_audio(&self, _: &lumit_core::model::Document, _: &lumit_core::model::Layer) -> bool {false}
+    fn layer_has_audio(
+        &self,
+        _: &lumit_core::model::Document,
+        _: &lumit_core::model::Layer,
+    ) -> bool {
+        false
+    }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         none()
     }

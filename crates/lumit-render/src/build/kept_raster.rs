@@ -43,7 +43,6 @@ pub(super) fn depth(deep: bool) -> PixelFormat {
 
 pub(crate) const RASTER_BYTES: usize = (256 << 20) - crate::gpufx::word::WORD_BYTES;
 
-
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
@@ -74,8 +73,28 @@ pub(super) fn generated(
     )
 }
 
+/// The last raster too large for the shelf, held until the frame ends so the
+/// layers and mattes that share it draw it once.
+static LARGE: std::sync::Mutex<Option<(u128, Arc<KeptRaster>)>> = std::sync::Mutex::new(None);
+
+pub(crate) fn let_go_of_large() {
+    if let Ok(mut large) = LARGE.lock() {
+        *large = None;
+    }
+}
+
 fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
-    crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
+    let large = LARGE.lock().ok().and_then(|large| large.clone());
+    if let Some((_, raster)) = large.filter(|(held, _)| *held == name) {
+        return raster;
+    }
+    let raster = crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make);
+    if raster.rgba.size() > RASTER_BYTES {
+        if let Ok(mut large) = LARGE.lock() {
+            *large = Some((name, Arc::clone(&raster)));
+        }
+    }
+    raster
 }
 
 pub(crate) fn coverage(masks: &[Mask], w: u32, h: u32, t: f64) -> (Arc<Vec<u8>>, u32, u32) {
@@ -86,7 +105,12 @@ pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
     let factor = crate::plan::draft_scale().unwrap_or(1.0);
     let scaled = |n: u32| (n as f32 * factor).ceil().max(1.0) as u32;
     let (tw, th) = (scaled(w), scaled(h));
-    (solid(LinearColour([0.0; 4]), tw, th, &[], 0.0).into(), tw, th, (w as f32, h as f32))
+    (
+        solid(LinearColour([0.0; 4]), tw, th, &[], 0.0).into(),
+        tw,
+        th,
+        (w as f32, h as f32),
+    )
 }
 
 pub(super) fn solid(
@@ -200,7 +224,9 @@ pub(super) fn shape(
     let size = (natural_w, natural_h);
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let reach = super::region::reach((comp, layer), lt, context, seen);
-    let region = reach.as_ref().and_then(|reach| super::region::frame(&sight, size, reach));
+    let region = reach
+        .as_ref()
+        .and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size);
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
@@ -284,7 +310,12 @@ pub(super) fn shape(
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
         None => make().bytes().into(),
     };
-    Some((((rgba, w, h, natural), name), (origin.0 + shift.0, origin.1 + shift.1), depth(deep), corner))
+    Some((
+        ((rgba, w, h, natural), name),
+        (origin.0 + shift.0, origin.1 + shift.1),
+        depth(deep),
+        corner,
+    ))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -367,7 +398,12 @@ mod tests {
 
     /// `document` on a layer drawn at layer time 1.
     fn drawn(document: &TextDocument) -> Drawn {
-        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let (((rgba, w, h, _), name), ..) = lifted_on(layer, document);
+        (rgba.to_vec(), w, h, name.unwrap())
+    }
+
+    fn lifted_on(mut layer: Layer, document: &TextDocument) -> Lifted {
         layer.kind = LayerKind::Text {
             document: document.clone(),
         };
@@ -408,16 +444,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), _, _, _) = super::super::text_raster::text(
-            &doc,
-            &comp,
-            &layer,
-            document,
-            (1.0, 1.0),
-            &context,
-            &seen,
-        );
-        (rgba.to_vec(), w, h, name.unwrap())
+        super::super::text_raster::text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
     }
 
     /// "hello" keyed at 0 and "goodbye" at 2, the first key leaving `out`.
@@ -483,5 +510,101 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn letters_pushed_left_of_a_magnified_layer_are_in_the_part_drawn() {
+        let mut layer = crate::build::render_below_at_tests::text_layer(600.0);
+        layer.transform.position_y = Property::fixed(-3600.0);
+        layer.transform.scale_x = Property::fixed(6000.0);
+        layer.transform.scale_y = Property::fixed(6000.0);
+        let LayerKind::Text { document } = &layer.kind else {
+            panic!("a text layer");
+        };
+        let mut document = document.clone();
+        let mut push = lumit_core::text::TextAnimator::new("Push");
+        push.position_x = Property::fixed(-100.0);
+        document.animators.push(push);
+        let (((_, _, _, natural), _), origin, ..) = lifted_on(layer, &document);
+        let (left, right) = (-origin.0, natural.0 - origin.0);
+        assert!(left <= -10.0 && right >= 22.0, "{left} to {right}");
+    }
+
+    #[test]
+    fn a_picture_too_large_for_the_shelf_is_drawn_once_a_frame() {
+        let makes = std::cell::Cell::new(0);
+        let ask = |name| {
+            kept(name, || {
+                makes.set(makes.get() + 1);
+                KeptRaster {
+                    rgba: Raster::Bytes(Arc::new(vec![0; RASTER_BYTES + 1])),
+                }
+            });
+        };
+        let once = (0..20).any(|turn| {
+            makes.set(0);
+            ask(u128::MAX - turn);
+            ask(u128::MAX - turn);
+            makes.get() == 1
+        });
+        assert!(
+            once,
+            "another test's frame may end between two asks, not every time"
+        );
+        let_go_of_large();
+        makes.set(0);
+        ask(u128::MAX);
+        assert_eq!(makes.get(), 1, "let go of when the frame ends");
+        let_go_of_large();
+    }
+
+    #[test]
+    fn a_raster_whose_picture_went_after_planning_draws_the_same() {
+        use lumit_core::mask::{BezierPath, Vertex};
+        let (Ok(mut kept), Ok(mut fresh)) = (
+            crate::headless::HeadlessRenderer::new(),
+            crate::headless::HeadlessRenderer::new(),
+        ) else {
+            return;
+        };
+        let mut doc = Document::new();
+        let settings = lumit_core::edits::CompSettings::default();
+        let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, settings, None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let corner = |x: f64, y: f64| Vertex {
+            pos: (x, y),
+            tan_in: (0.0, 0.0),
+            tan_out: (0.0, 0.0),
+        };
+        let vertices = vec![corner(0.0, 0.0), corner(300.0, 40.0), corner(120.0, 200.0)];
+        let path = BezierPath {
+            vertices,
+            closed: true,
+        };
+        let contents = vec![ShapeEntry::Item(lumit_core::shape::ShapeItem::filled(
+            "Corner",
+            path,
+            LinearColour([0.8, 0.3, 0.1, 1.0]),
+        ))];
+        let duration = doc.comp(comp).unwrap().duration.0;
+        let kind = LayerKind::Shape { contents };
+        let layer = lumit_core::edits::base_layer("Art".into(), kind, duration, Default::default());
+        let layer = Box::new(layer);
+        let add = lumit_core::ops::Op::AddLayer {
+            comp,
+            index: 0,
+            layer,
+        };
+        lumit_core::ops::apply(&mut doc, &add).unwrap();
+        kept.render_rgba(&Arc::new(doc.clone()), comp, 0, 1.0)
+            .unwrap();
+        *RASTERS.lock().unwrap() = None;
+        doc.colour_depth = lumit_core::model::ColourDepth::ThirtyTwo;
+        let doc = Arc::new(doc);
+        let again = kept.render_rgba(&doc, comp, 0, 1.0).unwrap();
+        assert!(RASTERS.lock().unwrap().is_some(), "made again when drawn");
+        assert_eq!(again, fresh.render_rgba(&doc, comp, 0, 1.0).unwrap());
     }
 }

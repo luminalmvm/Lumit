@@ -1,7 +1,6 @@
 //! The razor in the Cut workspace. A plain footage layer it falls inside is
 //! made a Sequence layer first, in the same undo step.
 
-
 use super::*;
 use crate::captioning;
 use lumit_core::captions::titles;
@@ -217,7 +216,10 @@ impl CompositionReference {
             });
         }
         let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidLayer)?;
-        ops.push(lumit_core::group::order::GroupOrder::add_above(comp,layer.id,tail).map_err(BridgeError::OpError)?);
+        ops.push(
+            lumit_core::group::order::GroupOrder::add_above(comp, layer.id, tail)
+                .map_err(BridgeError::OpError)?,
+        );
         Ok((
             LayerReference::new(self.project_id(), self.id(), tail_id),
             ops,

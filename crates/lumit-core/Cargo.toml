@@ -37,6 +37,27 @@ half = "2"
 # Already in the lock through lumit-audio, same version.
 realfft = "3.5"
 
+# Pinned features, not new dependencies. Cargo turns on only the features the packages it
+# was asked for need, so without these `cargo test -p lumit-text` and
+# `cargo build -p lumit_bridge` each compiled their own lumit-core.
+# `scripts/shared-features.py` names what to add when that slips.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+arrayvec = "0.7"
+bitflags = { version = "2", features = ["serde", "std"] }
+bytemuck = { version = "1", features = ["aarch64_simd", "extern_crate_alloc", "min_const_generics", "wasm_simd"] }
+either = { version = "1", features = ["use_std"] }
+getrandom = { version = "0.3", features = ["std"] }
+half = { version = "2", features = ["bytemuck"] }
+hashbrown = { version = "0.17", features = ["raw-entry"] }
+libc = { version = "0.2", features = ["extra_traits"] }
+memchr = "2"
+num-complex = { version = "0.4", features = ["bytemuck"] }
+once_cell = { version = "1", features = ["portable-atomic"] }
+portable-atomic = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+smallvec = { version = "1", features = ["const_new", "serde", "union"] }
+uuid = { version = "1", features = ["v5"] }
+
 [dev-dependencies]
 proptest = "1"
 tempfile = "3"

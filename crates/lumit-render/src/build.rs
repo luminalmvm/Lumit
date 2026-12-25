@@ -26,17 +26,17 @@ use crate::graph_draw::{GraphDraw, GraphStep};
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
-use lumit_core::model::MotionBlur;
 use lumit_core::expression::ExpressionContext;
-use lumit_core::pixels::{px_tile, solid_rgba};
 use lumit_core::group::retime::{GroupClocks, Moment, On};
+use lumit_core::model::MotionBlur;
+use lumit_core::pixels::{px_tile, solid_rgba};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 use walk::Walk;
 
-pub(crate) mod clip_placement;
 mod accumulation;
+pub(crate) mod clip_placement;
 use lumit_core::grade::groups;
 mod art;
 mod clone_deformer;
@@ -44,9 +44,8 @@ mod decoded;
 mod group_fx;
 use group_fx::{resolve_fx, resolve_layer_fx, GroupFx};
 pub(crate) mod fx_key;
-mod input_picture;
 mod graph_host;
-
+mod input_picture;
 
 mod graph_time;
 use graph_host::{graph_comp_draw, GraphLower, Landed, MAX_REPEAT_STEPS, MAX_TIMED_STEPS};
@@ -674,9 +673,12 @@ fn comp_walk(
     let seen_through = seen.camera;
     let inner = Walk {
         clone: clone_number,
-        values: &[],quiet:&[],
+        values: &[],
+        quiet: &[],
         rebuild: with.rebuild,
-        own_moment: with.own_moment, sampled:with.sampled, shifted:with.shifted,
+        own_moment: with.own_moment,
+        sampled: with.sampled,
+        shifted: with.shifted,
         seen_through: Some(seen),
         through: None,
         magnified: with.magnified,
@@ -1003,7 +1005,15 @@ fn comp_walk(
         if !puppet_warp::active(layer, lt) {
             source_at(layer, lt)
         } else {
-            warped(layer, true).map(|((bytes, w, h, n, f), margin)| (crate::draw::PicturePixels::from(bytes).with_margin(margin), w, h, n, f))
+            warped(layer, true).map(|((bytes, w, h, n, f), margin)| {
+                (
+                    crate::draw::PicturePixels::from(bytes).with_margin(margin),
+                    w,
+                    h,
+                    n,
+                    f,
+                )
+            })
         }
     };
     let input_pixels = |layer: &lumit_core::model::Layer, masks: bool| {
@@ -1180,7 +1190,12 @@ fn comp_walk(
                 paint: src.paint.clone(),
                 paint_time: clocks.local_time(src, t_comp),
                 mask_cov: (mode.applies_masks() && !src.masks.is_empty()).then(|| {
-                    kept_raster::coverage(&src.masks, nested.width, nested.height, clocks.local_time(src, t_comp))
+                    kept_raster::coverage(
+                        &src.masks,
+                        nested.width,
+                        nested.height,
+                        clocks.local_time(src, t_comp),
+                    )
                 }),
             }))
         };
@@ -1724,8 +1739,8 @@ fn comp_walk(
             // Effects and masks: the stack its own picture runs, as a track
             // matte's, at its decode scale so its px@comp radii stay honest.
             let slt = clocks.local_time(src, t_comp);
-        let src=&*groups::seen_at(doc,src,slt);
-        let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
+            let src = &*groups::seen_at(doc, src, slt);
+            let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -1936,7 +1951,8 @@ fn comp_walk(
                     let placed =
                         kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
                     let pre = parent_world_placement(comp, src, t_comp, context);
-                    return Some(Box::new(crate::draw::MapPlace { part:false,
+                    return Some(Box::new(crate::draw::MapPlace {
+                        part: false,
                         placed: Some(r.as_placed(room::raster(placed, pre))?),
                         ground,
                     }));
@@ -1960,7 +1976,11 @@ fn comp_walk(
                 })
             }
         };
-        Some(Box::new(crate::draw::MapPlace { part:false, placed, ground }))
+        Some(Box::new(crate::draw::MapPlace {
+            part: false,
+            placed,
+            ground,
+        }))
     };
 
     // **The slot everything reads**: the referenced layer as above, with the
@@ -2026,12 +2046,23 @@ fn comp_walk(
         let last = upto.map(|id| moments::index_of(id, src, stored));
         let context = context_of(src.id);
         let place = upto.is_none().then(|| {
-            Box::new(crate::draw::MapPlace { part:false,
+            Box::new(crate::draw::MapPlace {
+                part: false,
                 placed: Some(world_placement(comp, src, t_comp, context.clone())),
                 ground: [0.0; 4],
             })
         });
-        let mut input = match (below, nested_input_for(src, if upto.is_none() { Default::default() } else { lumit_core::model::LayerInputSource::None })) {
+        let mut input = match (
+            below,
+            nested_input_for(
+                src,
+                if upto.is_none() {
+                    Default::default()
+                } else {
+                    lumit_core::model::LayerInputSource::None
+                },
+            ),
+        ) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
             (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
@@ -2158,7 +2189,12 @@ fn comp_walk(
                         return LayerInputDraw::ThisLayer;
                     }
                     if p.clone.is_none() && p.at == Moment::plain(t_comp) {
-                        return layer_slot(e, p.row).map_or(LayerInputDraw::Absent, |mut d| {if let Some(place)=d.place.as_mut(){place.part=true;} LayerInputDraw::Layer(d)});
+                        return layer_slot(e, p.row).map_or(LayerInputDraw::Absent, |mut d| {
+                            if let Some(place) = d.place.as_mut() {
+                                place.part = true;
+                            }
+                            LayerInputDraw::Layer(d)
+                        });
                     }
                     // A copy with no number of its own keeps the one this walk
                     // is already rendered as.
@@ -2559,7 +2595,7 @@ fn comp_walk(
     .map(|s| s.filter(|_| !spliced));
     let maps = crate::cloud::map_layers(comp, spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
-    let lens=std::cell::OnceCell::new();
+    let lens = std::cell::OnceCell::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
         // the half-built list away (see `crate::cancel`).
@@ -2608,9 +2644,12 @@ fn comp_walk(
             _ => None,
         };
         let frame_lt = clocks.local_time(layer, frame_t);
-        let picture = clip_placement::prepare(doc,comp,layer,placement,(lt,frame_lt),&context,|l|drivers_for(l,lt,context.clone()));
-        let canvas_masks=&layer.masks;
-        let layer=picture.layer.as_ref().unwrap_or(layer);
+        let picture =
+            clip_placement::prepare(doc, comp, layer, placement, (lt, frame_lt), &context, |l| {
+                drivers_for(l, lt, context.clone())
+            });
+        let canvas_masks = &layer.masks;
+        let layer = picture.layer.as_ref().unwrap_or(layer);
         // Which frame of the **file** this layer is showing. The plan
         // worked it out to decide what to decode, the decode carried it here,
         // and a Roto brush's matte is indexed by it — the document holds no
@@ -2735,7 +2774,7 @@ fn comp_walk(
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
                 sources: Vec::new(),
-                    rgba: m_rgba,
+                rgba: m_rgba,
                 resident,
                 tex_w: m_w,
                 tex_h: m_h,
@@ -2794,8 +2833,8 @@ fn comp_walk(
         // members, and that picture is built again at each moment the effect
         // reads; the effect and every effect after it run on it, in comp
         // space (`follow`).
-        if !adjusts && !with.rebuild && !spliced && comp.graph.is_none() {
-            if let Some(split) = follow::split(doc, layer) {
+        if !adjusts && !spliced && comp.graph.is_none() {
+            if let Some(split) = follow::split_in(doc, layer, with.rebuild) {
                 if let Some(d) = follow::wrap(
                     follow::Frame {
                         doc,
@@ -2805,7 +2844,7 @@ fn comp_walk(
                         t: (t_comp, filed_t),
                         lt: (lt, effect_lt, frame_lt),
                     },
-                    pixels_by_layer,
+                    (placed.as_ref().unwrap_or(frame_pixels), pixels_by_layer),
                     visited,
                     &with,
                     |tail, at| resolve(tail, at, shared_at(layer.id)),
@@ -2955,7 +2994,14 @@ fn comp_walk(
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let mut now = |clip: &Clip| {
                     let lp = own_px.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
-                    picture(clip, (lt, t_comp), lp, None).map(|p| puppet_warp::clip_picture(p, clip, lt, puppet_warp::clip_reference(own_px, layer, clip, dt)))
+                    picture(clip, (lt, t_comp), lp, None).map(|p| {
+                        puppet_warp::clip_picture(
+                            p,
+                            clip,
+                            lt,
+                            puppet_warp::clip_reference(own_px, layer, clip, dt),
+                        )
+                    })
                 };
                 let (under, top) = match comp_clips {
                     Some(Shown::One { clip, gain }) => (None, now(clip).map(|p| (p, gain))),
@@ -3021,7 +3067,10 @@ fn comp_walk(
                 };
                 // Paint on the layer is stamped into the picture once it is
                 // rendered, as a Precomp layer's is.
-                if let DrawSource::Nested { paint, paint_time, .. } = &mut source {
+                if let DrawSource::Nested {
+                    paint, paint_time, ..
+                } = &mut source
+                {
                     *paint_time = lt;
                     paint.clone_from(&layer.paint);
                 }
@@ -3049,16 +3098,21 @@ fn comp_walk(
                             Some((_, p)) => p.as_deref(),
                             None => own_px.filter(|_| then.0),
                         };
-                        crate::overlap::seen((doc,comp,layer), clips, (lt,frame_lt,context.clone()), natural, |clip| {
-                            picture(clip, (lt, at), lp, Some(then))
-                        })
+                        crate::overlap::seen(
+                            (doc, comp, layer),
+                            clips,
+                            (lt, frame_lt, context.clone()),
+                            natural,
+                            |clip| picture(clip, (lt, at), lp, Some(then)),
+                        )
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .filter_map(|(o, measure)| {
-                        let lt = lt_at(o);
-                        let (draws,camera) = seen_then((lt,at(o)),f64::from(o),(true,None))?;
+                        let at = (lt_at(o), at(o));
+                        let filed = clocks.filed_at(layer.id, t_comp, o);
+                        let (draws, camera) = seen_then(at, filed, (false, None))?;
                         Some((o, draws, camera, measure))
                     })
                     .collect();
@@ -3188,7 +3242,9 @@ fn comp_walk(
                     .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
                 let named_at = |t: f64| {
                     let named = named.filter(|_| !nested::driven_inputs(layer));
-                    named.and_then(|k| k.draw_key(doc, nested, t, inputs, (group?, frame_st + t - st, gain)))
+                    named.and_then(|k| {
+                        k.draw_key(doc, nested, t, inputs, (group?, frame_st + t - st, gain))
+                    })
                 };
                 let key = named_at(st);
                 let nested_draws = comp_walk(
@@ -3201,7 +3257,8 @@ fn comp_walk(
                     named,
                     false,
                     Walk {
-                        values: &values.values, quiet: &values.quiet,
+                        values: &values.values,
+                        quiet: &values.quiet,
                         magnified: gain,
                         ..inner
                     },
@@ -3277,7 +3334,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .map(|(offset, measure)| {
                         let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
@@ -3289,7 +3346,8 @@ fn comp_walk(
                         .filter(|_| !with.rebuild && !with.shifted)
                         .and_then(|shutter| {
                             let name = |at, nt| {
-                                let keys = rebuild_keys.filter(|_| !nested::driven_inputs(layer))?;
+                                let keys =
+                                    rebuild_keys.filter(|_| !nested::driven_inputs(layer))?;
                                 repeats::name(keys, (project, comp), layer, *nested_id, (at, nt))
                             };
                             accumulation::precomp(shutter, (t_comp, st), name, |at, nt, force| {
@@ -3669,11 +3727,21 @@ fn comp_walk(
             }
         };
 
-        let (source,natural)=picture.compose((source,natural),comp,lt,|inner,d|{
-            extras(inner,(lt,frame_lt),Some(inner),(source_frame,plane_blend(pixels_by_layer,layer.id))).onto(d,resolve(inner,lt,&[]));
-            if let Some(lp)=pixels_by_layer.get(&layer.id){
-                d.neighbours=lp.temporal.iter().map(|(o,px)|(*o,Arc::clone(px),lp.width,lp.height)).collect();
-                d.flow_fields=lp.flow_fields.clone();
+        let (source, natural) = picture.compose((source, natural), comp, lt, |inner, d| {
+            extras(
+                inner,
+                (lt, frame_lt),
+                Some(inner),
+                (source_frame, plane_blend(pixels_by_layer, layer.id)),
+            )
+            .onto(d, resolve(inner, lt, &[]));
+            if let Some(lp) = pixels_by_layer.get(&layer.id) {
+                d.neighbours = lp
+                    .temporal
+                    .iter()
+                    .map(|(o, px)| (*o, Arc::clone(px), lp.width, lp.height))
+                    .collect();
+                d.flow_fields = lp.flow_fields.clone();
             }
         });
         // Spatial units are px@comp (docs/08 §2.3); the effect runs on the
@@ -3690,7 +3758,8 @@ fn comp_walk(
                 // returns the whole list before the layer walk starts.
                 DrawSource::Nested { .. }
                 | DrawSource::Adjust
-                | DrawSource::Transition(_) | DrawSource::Graph(_)
+                | DrawSource::Transition(_)
+                | DrawSource::Graph(_)
                 | DrawSource::Haze(_)
                 | DrawSource::Environment(_)
                 | DrawSource::Model(_) => 1.0,
@@ -3732,7 +3801,8 @@ fn comp_walk(
             DrawSource::Pixels { .. }
             | DrawSource::Resident { .. }
             | DrawSource::Adjust
-            | DrawSource::Transition(_) | DrawSource::Graph(_)
+            | DrawSource::Transition(_)
+            | DrawSource::Graph(_)
             | DrawSource::Haze(_)
             | DrawSource::Environment(_) => None,
         };
@@ -3743,7 +3813,7 @@ fn comp_walk(
         let fx_input_key = keys
             .is_none_or(|k| k.stores_pictures())
             .then(|| match &source {
-                    DrawSource::Nested { paint, .. } if !paint.is_empty() => None,
+                DrawSource::Nested { paint, .. } if !paint.is_empty() => None,
                 DrawSource::Pixels { tex_w, tex_h, .. } => fx_key::fx_input_key(
                     doc,
                     layer,
@@ -3758,7 +3828,8 @@ fn comp_walk(
                 DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
                 DrawSource::Resident { .. } => None,
                 DrawSource::Adjust
-                | DrawSource::Transition(_) | DrawSource::Graph(_)
+                | DrawSource::Transition(_)
+                | DrawSource::Graph(_)
                 | DrawSource::Haze(_)
                 | DrawSource::Environment(_)
                 | DrawSource::Model(_) => None,
@@ -3847,10 +3918,20 @@ fn comp_walk(
                 b => blend_of(b),
             },
             mask_cov: match &layer.kind {
-                _ if picture.inner.is_some() => (!canvas_masks.is_empty()).then(||kept_raster::coverage(canvas_masks,comp.width,comp.height,lt)),
+                _ if picture.inner.is_some() => (!canvas_masks.is_empty())
+                    .then(|| kept_raster::coverage(canvas_masks, comp.width, comp.height, lt)),
                 LayerKind::Precomp { .. } | LayerKind::Sequence { .. }
-                    if !layer.masks.is_empty() && (comp_clips.is_some() || matches!(layer.kind, LayerKind::Precomp { .. })) =>
-                    Some(kept_raster::coverage(&layer.masks,natural.0 as u32,natural.1 as u32,lt)),
+                    if !layer.masks.is_empty()
+                        && (comp_clips.is_some()
+                            || matches!(layer.kind, LayerKind::Precomp { .. })) =>
+                {
+                    Some(kept_raster::coverage(
+                        &layer.masks,
+                        natural.0 as u32,
+                        natural.1 as u32,
+                        lt,
+                    ))
+                }
                 _ => None,
             },
             pre,
@@ -3906,7 +3987,15 @@ fn comp_walk(
             fx_input_key,
             mb: match with.through {
                 Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
-                None => motion_blur::samples(comp, layer, t_comp, natural, &context, &clocks, (doc, &lens)),
+                None => motion_blur::samples(
+                    comp,
+                    layer,
+                    t_comp,
+                    natural,
+                    &context,
+                    &clocks,
+                    (doc, &lens),
+                ),
             }
             .into_iter()
             .map(lift)
@@ -3917,9 +4006,16 @@ fn comp_walk(
             accumulation_below,
             flow_below,
             before,
-            in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame, || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through)),
+            in_scene: crate::realise::scene::carried(
+                doc,
+                comp,
+                layer,
+                t_comp,
+                source_frame,
+                || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through),
+            ),
         };
-        if let Some(p) = picture.placement.filter(|_|picture.inner.is_none()) {
+        if let Some(p) = picture.placement.filter(|_| picture.inner.is_none()) {
             p.apply(&mut draw);
         }
         draws.push(crate::trails::with_sprites(draw));
@@ -4408,7 +4504,6 @@ mod points_projection_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 pub(crate) mod render_below_at_tests;
 
-
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod outline_tests {
@@ -4435,10 +4530,15 @@ mod graph_lower;
 mod graph_steps;
 
 mod parent_math;
-use parent_math::{orientation_edits, reparented_eye, made_up, invert3};
+use parent_math::{invert3, made_up, orientation_edits, reparented_eye};
 
 mod points;
-use points::{points_room, driven_rows, points_input_for, points_input_in, birth_schedule, text_carriage};
+use points::{
+    birth_schedule, driven_rows, points_input_for, points_input_in, points_room, text_carriage,
+};
 
 mod samples;
-use samples::{adjustment_flow_below, pixels_at_moment, plain_stack, rebuilt_as_itself, without_gaps, strip_temporal_inputs};
+use samples::{
+    adjustment_flow_below, pixels_at_moment, plain_stack, rebuilt_as_itself, strip_temporal_inputs,
+    without_gaps,
+};

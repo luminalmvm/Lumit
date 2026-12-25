@@ -40,65 +40,91 @@ pub(super) fn seed(item: Uuid, path: PathBuf) {
     }
 }
 
-fn sources(kind: &LayerKind) -> impl Iterator<Item = Uuid> + '_ {
-    let (one, clips): (_, &[lumit_core::sequence::Clip]) = match kind {
-        LayerKind::Footage { item } | LayerKind::Precomp { comp: item } => (Some(*item), &[]),
-        LayerKind::Sequence { clips } => (None, clips),
-        _ => (None, &[]),
-    };
-    one.into_iter()
-        .chain(
-            clips
-                .iter()
-                .filter(|clip| clip.audible)
-                .filter_map(|clip| match clip.source {
-                    ClipSource::Footage(id) | ClipSource::Comp(id) => Some(id),
-                    ClipSource::Solid(_) | ClipSource::Adjustment => None,
-                }),
-        )
-}
+/// The compositions already looked in, each in the document it was read from.
+type Seen = Vec<(Arc<Document>, Uuid)>;
 
 impl AudioJobsBuilder {
-    pub fn layer_has_audio(&mut self, doc: &Document, layer: &lumit_core::model::Layer) -> bool {
-        if layer.is_bus() {
-            return true;
-        }
-        let mut pending = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        let mut visit = |id, pending: &mut Vec<Uuid>| {
-            if !seen.insert(id) {
-                return false;
-            }
-            match doc.item(id) {
-                Some(ProjectItem::Footage(f)) => self.item_has_audio(id, &footage_path(f)),
-                Some(ProjectItem::Composition(_)) => {
-                    pending.push(id);
-                    false
-                }
-                _ => false,
-            }
+    /// Whether this layer could make a sound, which is when its row shows a
+    /// mute switch. The audible and solo switches are left out of it, or one
+    /// pressed could never be pressed back.
+    pub fn layer_has_audio(
+        &mut self,
+        doc: &Arc<Document>,
+        layer: &lumit_core::model::Layer,
+    ) -> bool {
+        let owner = doc.items.iter().find_map(|item| match item {
+            ProjectItem::Composition(c) if c.layers.iter().any(|l| l.id == layer.id) => Some(c),
+            _ => None,
+        });
+        layer.is_bus() || self.could_sound(doc, owner.map(|c| &**c), layer, &mut Seen::new())
+    }
+
+    fn could_sound(
+        &mut self,
+        doc: &Arc<Document>,
+        owner: Option<&Composition>,
+        layer: &lumit_core::model::Layer,
+        seen: &mut Seen,
+    ) -> bool {
+        use lumit_core::template::placed;
+        let first = layer.in_point.0.to_f64();
+        let local = |at: f64| lumit_core::time::layer_time(at, layer.start_offset.0);
+        let start = layer.start_offset.0.to_f64();
+        let file = |own: &mut Self, item: Uuid| match doc.item(item) {
+            Some(ProjectItem::Footage(f)) => own.item_has_audio(item, &footage_path(f)),
+            _ => false,
         };
-        if sources(&layer.kind).any(|id| visit(id, &mut pending)) {
-            return true;
-        }
-        while let Some(id) = pending.pop() {
-            let Some(comp) = doc.comp(id) else {
-                continue;
-            };
-            let placed = comp.layers.iter().flat_map(|l| sources(&l.kind));
-            let reads = comp
-                .graph
-                .iter()
-                .flat_map(|g| &g.nodes)
-                .filter_map(|node| match node {
-                    lumit_core::comp_graph::GraphNode::Read { item, .. } => Some(*item),
-                    _ => None,
-                });
-            if placed.chain(reads).any(|id| visit(id, &mut pending)) {
-                return true;
+        match &layer.kind {
+            LayerKind::Footage { item } => file(self, *item),
+            LayerKind::Precomp { comp } => {
+                // A copy of a template sounds as its own values make it.
+                let made =
+                    owner.and_then(|o| placed::for_layer(doc, o, layer, local(first), first, None));
+                self.comp_has_audio(made.as_ref().unwrap_or(doc), *comp, seen)
             }
+            LayerKind::Sequence { clips } => {
+                clips
+                    .iter()
+                    .filter(|clip| clip.audible)
+                    .any(|clip| match clip.source {
+                        ClipSource::Footage(item) => file(self, item),
+                        ClipSource::Comp(comp) => {
+                            let at = clip.place_start.to_f64();
+                            let made = owner.and_then(|o| {
+                                placed::for_clip(doc, o, layer, clip, at, at + start)
+                            });
+                            self.comp_has_audio(made.as_ref().unwrap_or(doc), comp, seen)
+                        }
+                        ClipSource::Solid(_) | ClipSource::Adjustment => false,
+                    })
+            }
+            _ => false,
         }
-        false
+    }
+
+    fn comp_has_audio(&mut self, doc: &Arc<Document>, id: Uuid, seen: &mut Seen) -> bool {
+        if seen.iter().any(|(d, c)| *c == id && Arc::ptr_eq(d, doc)) {
+            return false;
+        }
+        seen.push((Arc::clone(doc), id));
+        let Some(nested) = doc.comp(id) else {
+            return false;
+        };
+        // A node graph has no layers, so what could sound is its Read boxes,
+        // every one of them, so rewiring it never makes the switch come and go.
+        let mut boxes = nested.graph.iter().flat_map(|graph| &graph.nodes);
+        nested
+            .layers
+            .iter()
+            .any(|l| self.could_sound(doc, Some(nested), l, seen))
+            || boxes.any(|node| {
+                let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
+                    return false;
+                };
+                let item = doc.item(*item);
+                let read = item.and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
+                read.is_some_and(|l| self.could_sound(doc, Some(nested), &l, seen))
+            })
     }
 
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {

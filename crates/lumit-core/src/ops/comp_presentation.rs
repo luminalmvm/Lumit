@@ -130,8 +130,18 @@ pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 old_size,
                 (f64::from(*width), f64::from(*height)),
             );
-            if kept == work_area { return Ok(inverse); }
-            Ok(Op::Batch { ops: vec![inverse, Op::SetWorkArea { comp: *comp, work_area }] })
+            if kept == work_area {
+                return Ok(inverse);
+            }
+            Ok(Op::Batch {
+                ops: vec![
+                    inverse,
+                    Op::SetWorkArea {
+                        comp: *comp,
+                        work_area,
+                    },
+                ],
+            })
         }
         Op::SetAutomaticDuration { comp, fixed } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;

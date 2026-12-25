@@ -124,11 +124,11 @@ mod catalogue;
 
 mod browser;
 mod instance;
+mod lanes;
 mod parameters;
 pub(super) mod sampling;
 mod shader;
 mod values;
-mod lanes;
 
 use browser::badge_of;
 use parameters::{
@@ -169,7 +169,10 @@ pub struct BridgeScanProgress {
     pub total: u32,
 }
 
-pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>, again: bool) -> BridgePluginScan {
+pub fn rescan_plugins(
+    progress: Option<StreamSink<BridgeScanProgress>>,
+    again: bool,
+) -> BridgePluginScan {
     scan::run(progress, again)
 }
 

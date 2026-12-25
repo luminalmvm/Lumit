@@ -1,6 +1,6 @@
-use crate::own_shader::OwnShaders as _;
 use super::{work_texture, FxEngine};
-use crate::{GpuContext};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 

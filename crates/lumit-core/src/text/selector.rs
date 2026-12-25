@@ -281,7 +281,11 @@ pub struct RangeSelector {
     /// Seconds a spoken word takes to change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ease: f64,
-    #[serde(default, alias = "entrance_frames", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "entrance_frames",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub caption_frames: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_stagger: Option<u8>,
@@ -495,9 +499,10 @@ impl RangeSelector {
                 (graph.value_at(i as f64 / (CURVE_TABLE - 1) as f64) / 100.) as f32
             }));
         }
-        Some(curve_table(&crate::fx::params::CurvePoints::sanitised(&self.curve)))
+        Some(curve_table(&crate::fx::params::CurvePoints::sanitised(
+            &self.curve,
+        )))
     }
-
 
     #[must_use]
     pub fn wiggly_weights(&self, units: usize, lt: f64) -> Vec<f32> {
@@ -914,10 +919,12 @@ pub fn near_of(
     if ids.is_empty()
         && !document.animators.iter().any(|a| {
             a.enabled
-                && (a.selector.mode.whole_caption() || matches!(
-                    a.selector.basis,
-                    SelectorBasis::Words | SelectorBasis::Lines
-                ) || a.selectors.iter().any(|s| s.mode.whole_caption()))
+                && (a.selector.mode.whole_caption()
+                    || matches!(
+                        a.selector.basis,
+                        SelectorBasis::Words | SelectorBasis::Lines
+                    )
+                    || a.selectors.iter().any(|s| s.mode.whole_caption()))
                 && (a.scale_x.value_at(local) != 100.
                     || a.scale_y.value_at(local) != 100.
                     || a.rotation.value_at(local) != 0.

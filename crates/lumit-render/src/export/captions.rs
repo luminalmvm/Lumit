@@ -16,9 +16,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumit_core::captions::{cues::Cue, show, srt, vtt};
 #[cfg(test)]
 use lumit_core::captions::Captions;
+use lumit_core::captions::{cues::Cue, show, srt, vtt};
 use lumit_core::expression::ExpressionContext;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::time::Rational;
@@ -50,8 +50,9 @@ impl SubtitleFormat {
     }
 }
 
-fn is_caption(layer:&Layer)->bool{
-    lumit_core::captions::titles::is_row(layer) || matches!(&layer.kind, LayerKind::Text{document} if document.captions.is_some())
+fn is_caption(layer: &Layer) -> bool {
+    lumit_core::captions::titles::is_row(layer)
+        || matches!(&layer.kind, LayerKind::Text{document} if document.captions.is_some())
 }
 
 #[must_use]
@@ -83,9 +84,16 @@ pub(super) fn leave_out(
         if let ProjectItem::Composition(c) = item {
             if c.id == comp {
                 for layer in Arc::make_mut(c).layers.iter_mut().filter(|l| hides(l)) {
-                    if let LayerKind::Sequence{clips}=&mut layer.kind {
-                        *clips=clips.iter().filter(|c|!lumit_core::captions::titles::is_caption(c)).cloned().collect::<Vec<_>>().into();
-                    } else { layer.switches.visible = false; }
+                    if let LayerKind::Sequence { clips } = &mut layer.kind {
+                        *clips = clips
+                            .iter()
+                            .filter(|c| !lumit_core::captions::titles::is_caption(c))
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .into();
+                    } else {
+                        layer.switches.visible = false;
+                    }
                 }
             }
         }
@@ -131,7 +139,7 @@ fn streams(
     comp.layers
         .iter()
         .filter(|l| l.switches.visible && (!solo || l.switches.solo))
-        .filter_map(|l| Some((l.id, lumit_core::captions::titles::read(doc,l)?)))
+        .filter_map(|l| Some((l.id, lumit_core::captions::titles::read(doc, l)?)))
         .map(|(layer, captions)| {
             let context = ExpressionContext {
                 document: Arc::clone(doc),
@@ -173,7 +181,8 @@ fn sidecar_paths(out: &Path, format: SubtitleFormat, languages: &[&str]) -> Vec<
     let mut names: Vec<String> = Vec::new();
     for language in languages {
         let base = if language.is_empty() { "und" } else { language };
-        let mut name = base.to_owned();
+        let base = super::outputs::part_of_a_name(base);
+        let mut name = base.clone();
         let mut n = 1;
         while names.contains(&name) {
             n += 1;
@@ -326,6 +335,27 @@ mod tests {
     use super::*;
     use crate::export::{start, ExportEvent, ExportFormat};
     use lumit_core::captions::cues::CueWord;
+
+    #[test]
+    fn caption_files_go_beside_the_export() {
+        let out = Path::new("films").join("cut.mp4");
+        let said = ["en", "", r"a\b", "c/d", "e:f", "en"];
+        let files = sidecar_paths(&out, SubtitleFormat::Srt, &said);
+        assert!(files.iter().all(|file| file.parent() == out.parent()));
+        let names = files.iter().map(|file| file.file_name().unwrap());
+        let names: Vec<_> = names.map(|name| name.to_str().unwrap()).collect();
+        assert_eq!(
+            names,
+            [
+                "cut.en.srt",
+                "cut.und.srt",
+                "cut.a_b.srt",
+                "cut.c_d.srt",
+                "cut.e_f.srt",
+                "cut.en-2.srt"
+            ]
+        );
+    }
 
     fn caption_doc() -> (Arc<Document>, Uuid, Uuid) {
         let (doc, comp_id) = super::super::tests::solid_doc(32, 16);

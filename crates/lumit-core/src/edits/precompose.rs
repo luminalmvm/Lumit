@@ -597,7 +597,9 @@ pub(super) fn precompose_ops(
         own.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
         ));
-        ops.extend(crate::edits::comp_settings::through_lock(comp.id, layer, own));
+        ops.extend(crate::edits::comp_settings::through_lock(
+            comp.id, layer, own,
+        ));
     }
     ops.extend(group_order);
     Ok((ops, layer_id))

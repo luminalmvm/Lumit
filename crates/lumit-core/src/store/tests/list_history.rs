@@ -45,7 +45,13 @@ fn clip(at: i64) -> Clip {
 #[test]
 fn every_list_edit_undoes_and_redoes_to_the_same_bytes() {
     let (store, comp, layer) = doc_with_layer();
-    let row = added(&store, comp, LayerKind::Sequence { clips: Default::default() });
+    let row = added(
+        &store,
+        comp,
+        LayerKind::Sequence {
+            clips: Default::default(),
+        },
+    );
     let contents = Vec::new();
     let art = added(&store, comp, LayerKind::Shape { contents });
     let first = store.applied_steps();

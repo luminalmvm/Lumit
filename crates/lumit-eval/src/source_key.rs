@@ -333,7 +333,7 @@ pub(super) fn feed_source(
         LayerKind::Sequence { clips } => {
             use lumit_core::sequence::{Clip, ClipSource, Shown};
             let mut feed_clip = |h: &mut blake3::Hasher, clip: &Clip| -> Option<()> {
-                overlap_key::placement(h,clip);
+                overlap_key::placement(h, clip);
                 let st = clip.held_source_time(lt);
                 match clip.source {
                     ClipSource::Footage(item) => {

@@ -1,6 +1,7 @@
 pub(crate) mod sources;
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use lumit_core::anim::Animation;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
@@ -22,7 +23,8 @@ pub(crate) fn composition_has_audio(
     source: &Composition,
 ) -> bool {
     let precomp = crate::edits::precomp_layer(doc, host, source);
-    lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &precomp)
+    lumit_render::headless::AudioJobsBuilder::new()
+        .layer_has_audio(&Arc::new(doc.clone()), &precomp)
 }
 
 pub(crate) fn separate_precomp_sound(
@@ -30,7 +32,8 @@ pub(crate) fn separate_precomp_sound(
     mut picture: Layer,
     audio_name: String,
 ) -> Result<(Layer, Option<Layer>), BridgeError> {
-    if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &picture) {
+    if !lumit_render::headless::AudioJobsBuilder::new()
+        .layer_has_audio(&Arc::new(doc.clone()), &picture) {
         return Ok((picture, None));
     }
     let sound = lumit_core::edits::layers::split_precomp_sound(&mut picture, audio_name)
@@ -45,12 +48,13 @@ pub(crate) fn separate_precomposed_sound(
     ops: &mut Vec<Op>,
 ) -> Result<(), BridgeError> {
     let mut audio = lumit_render::headless::AudioJobsBuilder::new();
+    let held = Arc::new(doc.clone());
     let has_sound = ops.iter().any(|op| match op {
         Op::AddItem { item, .. } => match item.as_ref() {
             ProjectItem::Composition(inner) => inner
                 .layers
                 .iter()
-                .any(|layer| audio.layer_has_audio(doc, layer)),
+                .any(|layer| audio.layer_has_audio(&held, layer)),
             _ => false,
         },
         _ => false,

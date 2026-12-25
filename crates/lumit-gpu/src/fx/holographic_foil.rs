@@ -13,7 +13,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::{GpuContext};
+use crate::GpuContext;
 
 use super::hologram::{Copies, Halver};
 use super::lens_blur::{bind_layout, Slot};
@@ -221,8 +221,6 @@ impl HolographicFoilFx {
             halver: Halver::new(device),
         }
     }
-
-
 
     /// Pipeline `at` (kernel times two, plus one for the full one), built on
     /// first use with MATERIAL, FULL and SHARES fixed, so FXC compiles only

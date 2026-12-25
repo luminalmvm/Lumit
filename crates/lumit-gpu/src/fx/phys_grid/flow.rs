@@ -2,7 +2,7 @@ use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
 use super::AirWork;
-use crate::{GpuContext};
+use crate::GpuContext;
 
 pub const FLOW_STEPS: u32 = 24;
 const MOST_SEEDS: u64 = 40_000;

@@ -191,26 +191,31 @@ impl Realiser<'_> {
                 place,
                 of,
             ),
-            None => Some((crate::fxops::layer_input::render_layer_input(
-                self.compositor,
-                &self.ctx,
-                w,
-                h,
-                linear,
-                d.nested.is_some() || !d.fx.is_empty(),
-                d.tex_w as f32,
-                d.tex_h as f32,
-            ),None)),
+            None => Some((
+                crate::fxops::layer_input::render_layer_input(
+                    self.compositor,
+                    &self.ctx,
+                    w,
+                    h,
+                    linear,
+                    d.nested.is_some() || !d.fx.is_empty(),
+                    d.tex_w as f32,
+                    d.tex_h as f32,
+                ),
+                None,
+            )),
         };
-        let placed=|tex:&wgpu::Texture| match set_down(tex) {
-        Some((made, Some(part)))=>LayerInput::Part(made,part),
-        Some((made,None))=>LayerInput::Texture(made),
-        None=>LayerInput::Absent,
+        let placed = |tex: &wgpu::Texture| match set_down(tex) {
+            Some((made, Some(part))) => LayerInput::Part(made, part),
+            Some((made, None)) => LayerInput::Texture(made),
+            None => LayerInput::Absent,
         };
         let linear = if let Some(n) = d.nested.as_ref().filter(|n| n.reads_depth()) {
             let mut scene = None;
             let depth = self.realise_scene_depth(n, n.trace_layers.then_some(&mut scene));
-            return set_down(&depth).map_or(LayerInput::Absent,|(tex,_)|LayerInput::Depth(tex, scene.map(std::sync::Arc::new)));
+            return set_down(&depth).map_or(LayerInput::Absent, |(tex, _)| {
+                LayerInput::Depth(tex, scene.map(std::sync::Arc::new))
+            });
         } else if let Some((n, read)) = d.nested.as_ref().and_then(|n| Some((n, n.read.as_ref()?)))
         {
             return match self.realise_scene_pass(n, read) {
@@ -222,8 +227,9 @@ impl Realiser<'_> {
         } else if let Some(input) = &d.resident {
             self.linear_resident(&input.texture, &d.colour_space, input.coverage.as_deref())
         } else {
-            let upload =
-                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, d.format, &d.colour_space,false);
+            let upload = |rgba: &[u8], w, h| {
+                self.upload_source(rgba, w, h, d.format, &d.colour_space, false)
+            };
             self.kept_source(
                 &d.rgba,
                 d.tex_w,
@@ -273,13 +279,15 @@ impl Realiser<'_> {
                             .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
                     })
                     .collect();
-                let side = crate::fxops::Side {names:&[],
+                let side = crate::fxops::Side {
+                    names: &[],
                     auxiliary,
                     roto: &roto,
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    from: 0, most: None,
+                    from: 0,
+                    most: None,
                 };
                 let px = if d.natural[0] > 0.0 {
                     d.tex_w as f32 / d.natural[0]
@@ -322,7 +330,9 @@ impl Realiser<'_> {
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
         let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
         let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
-            Some(mask) => crate::fxops::layer_input::masked(self.compositor, &self.ctx, &linear, &mask),
+            Some(mask) => {
+                crate::fxops::layer_input::masked(self.compositor, &self.ctx, &linear, &mask)
+            }
             None => linear,
         };
         placed(&linear)
@@ -362,8 +372,9 @@ impl Realiser<'_> {
         } else if let Some(input) = &m.resident {
             self.linear_resident(&input.texture, &m.colour_space, input.coverage.as_deref())
         } else {
-            let upload =
-                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, m.format, &m.colour_space,false);
+            let upload = |rgba: &[u8], w, h| {
+                self.upload_source(rgba, w, h, m.format, &m.colour_space, false)
+            };
             self.kept_source(
                 &m.rgba,
                 m.tex_w,
@@ -398,33 +409,35 @@ impl Realiser<'_> {
                     self.fx.premultiply(&self.ctx, &linear)
                 };
                 let tables = self.load_tables(&m.own.colour_tables);
-                let roto: Vec<Option<wgpu::Texture>> = m.own
+                let roto: Vec<Option<wgpu::Texture>> = m
+                    .own
                     .roto_mattes
                     .iter()
                     .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                     .collect();
-                let planes: Vec<Option<wgpu::Texture>> = m.own
+                let planes: Vec<Option<wgpu::Texture>> = m
+                    .own
                     .planes
                     .iter()
-                    .map(|slot| {
-                        slot.as_ref()
-                            .map(|p| self.plane_texture(p, lw, lh))
-                    })
+                    .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
                     .collect();
-                let side = crate::fxops::Side {names:&[],
+                let side = crate::fxops::Side {
+                    names: &[],
                     auxiliary,
                     roto: &roto,
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    from: 0, most: None,
+                    from: 0,
+                    most: None,
                 };
                 let px = if m.natural_size.0 > 0.0 {
                     lw as f32 / m.natural_size.0
                 } else {
                     1.0
                 };
-                let plans: Vec<GraphClosure<'_>> = m.own
+                let plans: Vec<GraphClosure<'_>> = m
+                    .own
                     .graph_fx
                     .iter()
                     .map(|plan| {
@@ -463,7 +476,10 @@ impl Realiser<'_> {
             })
         };
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
-        let mask = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref())
+        let mask = m
+            .nested
+            .as_ref()
+            .and_then(|n| n.mask_cov.as_ref())
             .map(|cov| self.mask_texture(cov, (1.0, 1.0)));
         self.compositor.composite_seeded(
             &self.ctx,

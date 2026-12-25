@@ -134,8 +134,12 @@ impl Limits {
     }
 }
 
-fn default_pause() -> Rational { Rational::new(3, 2).unwrap_or(Rational::ONE) }
-fn is_balanced() -> bool { true }
+fn default_pause() -> Rational {
+    Rational::new(3, 2).unwrap_or(Rational::ONE)
+}
+fn is_balanced() -> bool {
+    true
+}
 
 #[must_use]
 pub(crate) fn unspaced(c: char) -> bool {
@@ -197,7 +201,12 @@ impl Cue {
         for &at in self.breaks.iter().chain(std::iter::once(&self.words.len())) {
             let at = at.clamp(from, self.words.len());
             if at > from {
-                let line = join(self.words[from..at].iter().map(|w| w.text.as_str()).filter(|s| !s.is_empty()));
+                let line = join(
+                    self.words[from..at]
+                        .iter()
+                        .map(|w| w.text.as_str())
+                        .filter(|s| !s.is_empty()),
+                );
                 if !line.is_empty() {
                     lines.push(line);
                 }
@@ -379,8 +388,9 @@ fn punctuation_break(word: &str, selected: u8) -> bool {
 }
 
 fn unquoted(word: &str) -> &str {
-    word
-        .trim_end_matches(['"', '\'', ')', ']', '”', '’', '»', '」', '』', '】', '）', '》'])
+    word.trim_end_matches([
+        '"', '\'', ')', ']', '”', '’', '»', '」', '』', '】', '）', '》',
+    ])
 }
 
 fn ending(word: &str) -> (bool, bool) {
@@ -523,7 +533,9 @@ fn breaks(words: &[CueWord], limits: &Limits, dashes: bool) -> Vec<usize> {
     if lines <= 1 {
         return Vec::new();
     }
-    if !limits.balance_lines { return starts[1..].to_vec() }
+    if !limits.balance_lines {
+        return starts[1..].to_vec();
+    }
     let per_line = limits.chars_per_line.max(1) as usize;
     // Every way to cut the words into exactly `lines` lines that each fit,
     // scored; two or three lines is all a caption ever has, so the search is
@@ -632,13 +644,23 @@ fn time(cues: &mut [Cue], limits: &Limits) {
     }
 }
 
-pub(super) fn reading_end(cue: &Cue, mut end: Rational, limits: &Limits, next: Option<Rational>) -> Rational {
+pub(super) fn reading_end(
+    cue: &Cue,
+    mut end: Rational,
+    limits: &Limits,
+    next: Option<Rational>,
+) -> Rational {
     let spoken_end = end;
     if let Ok(shortest) = cue.start.checked_add(limits.min_duration) {
         end = end.max(shortest);
     }
     if limits.reading_speed > 0 {
-        let chars: usize = cue.displayed(limits).lines().iter().map(|l| l.chars().count()).sum();
+        let chars: usize = cue
+            .displayed(limits)
+            .lines()
+            .iter()
+            .map(|l| l.chars().count())
+            .sum();
         let chars = i64::try_from(chars).unwrap_or(i64::MAX);
         if let Ok(needed) = Rational::new(chars, i64::from(limits.reading_speed)) {
             if let Ok(readable) = cue.start.checked_add(needed) {
@@ -662,7 +684,9 @@ pub(super) fn fill_gaps(cues: &mut [Cue], limits: &Limits, automatic: impl Fn(&C
     for i in 1..cues.len() {
         let next = cues[i].start;
         let cue = &mut cues[i - 1];
-        let Ok(gap) = next.checked_sub(cue.end) else { continue };
+        let Ok(gap) = next.checked_sub(cue.end) else {
+            continue;
+        };
         if gap <= limits.gap || gap > limits.fill_gaps_up_to || !automatic(cue) {
             continue;
         }

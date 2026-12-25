@@ -491,7 +491,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
 }
 
 pub enum LayerInput {
-    Part(Tex,layer_input::Part),
+    Part(Tex, layer_input::Part),
     /// Nothing to read: the effect degrades to its labelled no-op.
     Absent,
     /// The effect's **own input** at its point in the stack. There is no
@@ -537,7 +537,10 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Named(t, _) | LayerInput::Depth(t, _) | LayerInput::Part(t,_) => Some(t),
+            LayerInput::Texture(t)
+            | LayerInput::Named(t, _)
+            | LayerInput::Depth(t, _)
+            | LayerInput::Part(t, _) => Some(t),
         }
     }
 
@@ -552,7 +555,10 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Part(..) | LayerInput::Late => true,
+            LayerInput::Texture(_)
+            | LayerInput::Depth(..)
+            | LayerInput::Part(..)
+            | LayerInput::Late => true,
             LayerInput::Several(list) => list.iter().any(|(l, _)| l.binds_a_picture()),
         }
     }
@@ -595,7 +601,7 @@ pub struct Side<'a> {
     pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub names: &'a [Option<u128>],
     pub from: usize,
-    pub most: Option<[u32;2]>,
+    pub most: Option<[u32; 2]>,
 }
 
 impl Side<'static> {
@@ -742,7 +748,9 @@ pub fn run_ops(
     let missed_before = crate::gpufx::ofx::missed();
     let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
     let refused_before = ctx.frames_undrawable();
-    let most = side.most.filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
+    let most = side
+        .most
+        .filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
     let mut keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
         keys::op_keys(
             input_key,

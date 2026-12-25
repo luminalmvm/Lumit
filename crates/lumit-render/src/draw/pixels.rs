@@ -70,11 +70,14 @@ impl PicturePixels {
         }
     }
     pub(crate) fn generated(key: u128, make: MakePixels) -> Self {
-        Self(PictureData::Generated {
-            key,
-            raster: LazyLock::new(make),
-            expanded: OnceLock::new(),
-        }, [0; 2])
+        Self(
+            PictureData::Generated {
+                key,
+                raster: LazyLock::new(make),
+                expanded: OnceLock::new(),
+            },
+            [0; 2],
+        )
     }
     pub(crate) fn name(&self) -> Option<u128> {
         match &self.0 {
@@ -122,7 +125,13 @@ impl std::ops::Deref for PicturePixels {
 }
 
 impl PicturePixels {
-    pub(crate) fn with_margin(self, margin: [u32; 2]) -> Self { Self(self.0, margin) }
-    pub(crate) fn margin(&self) -> [u32; 2] { self.1 }
-    pub(crate) fn dimensions(&self, (w,h): (u32,u32)) -> (u32,u32) { (w + 2*self.1[0], h + 2*self.1[1]) }
+    pub(crate) fn with_margin(self, margin: [u32; 2]) -> Self {
+        Self(self.0, margin)
+    }
+    pub(crate) fn margin(&self) -> [u32; 2] {
+        self.1
+    }
+    pub(crate) fn dimensions(&self, (w, h): (u32, u32)) -> (u32, u32) {
+        (w + 2 * self.1[0], h + 2 * self.1[1])
+    }
 }

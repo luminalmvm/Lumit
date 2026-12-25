@@ -1,7 +1,6 @@
 use super::*;
 
 impl Compositor {
-
     /// Release the compositing attachments when the Viewer goes idle.
     pub fn drop_attachment(&self, ctx: &GpuContext) {
         ctx.scratch.clear();
@@ -170,7 +169,12 @@ impl Compositor {
     /// so they share one matrix rather than each restating the identity layer.
     /// The texture named here is only a placeholder: [`CompositeLayer::matrix`]
     /// reads the placement, never the pixels.
-    pub(super) fn full_frame_matrix(&self, width: u32, height: u32, region: Option<Region>) -> [[f32; 4]; 4] {
+    pub(super) fn full_frame_matrix(
+        &self,
+        width: u32,
+        height: u32,
+        region: Option<Region>,
+    ) -> [[f32; 4]; 4] {
         CompositeLayer {
             texture: &self.white,
             size: (width as f32, height as f32),

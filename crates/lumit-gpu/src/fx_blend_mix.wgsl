@@ -12,8 +12,8 @@
 // the same mode table (BlendMode::ALL order), the same domains as the
 // compositor's layer modes (docs/06 §blend domains — Add, Multiply, Lighten,
 // Darken and Subtract per channel in linear; the rest encoded to sRGB, the
-// W3C formula, decoded), alpha the effect's own. Never dispatched for Normal:
-// an unset Blend row runs no pass and renders byte for byte what it did.
+// W3C formula, decoded), alpha the effect's own. An unset Blend row runs no
+// pass. Normal here is a plain fade between two results.
 // Shares the adjustment blend's bind-group layout; the third sampled
 // slot is bound but unread. The mode table itself is `fx_blend_core.wgsl`,
 // prepended.
@@ -24,7 +24,7 @@
 @group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
 
 struct Params {
-    // BlendMode::ALL index (never 0 here).
+    // BlendMode::ALL index.
     mode: u32,
     // The effect's own Mix, 0..1.
     mix_amt: f32,

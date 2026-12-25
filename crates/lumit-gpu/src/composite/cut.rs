@@ -172,8 +172,7 @@ impl Compositor {
                     0.0,
                 ],
                 target: [tw as f32, th as f32, near, metres_per_w],
-                cut: [0.0; 4],
-                piece: [[0.0; 4]; PIECE_CORNERS / 2],
+                ..Default::default()
             };
             let buffer = wgpu::util::DeviceExt::create_buffer_init(
                 &ctx.device,
@@ -539,6 +538,7 @@ impl Compositor {
                     }),
                     _ => [[0.0; 4]; PIECE_CORNERS / 2],
                 },
+                ..Default::default()
             };
             bytes[i * stride as usize..][..size as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));

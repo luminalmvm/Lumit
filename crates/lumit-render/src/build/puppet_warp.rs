@@ -140,9 +140,14 @@ pub(super) fn clip_picture(
                 ))
             })
             .unwrap_or_else(|| pixels.clone());
-        let margin = apply_at(&mut pixels, clip.id, clip.puppet.as_deref(), local, |_| {
-            Some(reference)
-        }, true);
+        let margin = apply_at(
+            &mut pixels,
+            clip.id,
+            clip.puppet.as_deref(),
+            local,
+            |_| Some(reference),
+            true,
+        );
         *rgba = crate::draw::PicturePixels::from(pixels.0).with_margin(margin);
     }
     picture
@@ -193,11 +198,18 @@ pub(super) fn apply(
             |time| solo_at(layer, start + time),
             expand && layer.puppet.is_none(),
         );
-        if margin != [0; 2] { return margin; }
+        if margin != [0; 2] {
+            return margin;
+        }
     }
-    apply_at(pixels, layer.id, layer.puppet.as_ref(), lt, |time| {
-        solo_at(layer, time)
-    }, expand)
+    apply_at(
+        pixels,
+        layer.id,
+        layer.puppet.as_ref(),
+        lt,
+        |time| solo_at(layer, time),
+        expand,
+    )
 }
 
 pub(super) fn apply_at(
@@ -270,7 +282,11 @@ pub(super) fn apply_at(
             inert: solution.inert.clone(),
         },
     );
-    let margin = if expand { margin_of(&mesh, &solution, natural, (w, h)) } else { [0; 2] };
+    let margin = if expand {
+        margin_of(&mesh, &solution, natural, (w, h))
+    } else {
+        [0; 2]
+    };
     let deep = pixels.4 == lumit_media::decode::PixelFormat::Srgb16;
     let codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&pixels.0));
     let warp = match pixels.4 {

@@ -1,8 +1,8 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use super::{AudioReader, SoundReader, SoundSource};
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::{avformat::AVFormatContextInput, ffi};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
 const LEAST_APART_SECONDS: f64 = 0.002;
@@ -38,11 +38,22 @@ impl Track {
         (total + self.after).saturating_sub(self.before)
     }
 
-    fn part(&mut self, start: u64, frames: usize, exact: bool, cancel: &std::sync::atomic::AtomicBool) -> Result<(Vec<f32>, bool), MediaError> {
+    fn part(
+        &mut self,
+        start: u64,
+        frames: usize,
+        exact: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(Vec<f32>, bool), MediaError> {
         #[cfg(not(target_arch = "wasm32"))]
-        { self.reader.read_until(start, frames, exact, cancel) }
+        {
+            self.reader.read_until(start, frames, exact, cancel)
+        }
         #[cfg(target_arch = "wasm32")]
-        { let _ = cancel; self.reader.read(start, frames, exact) }
+        {
+            let _ = cancel;
+            self.reader.read(start, frames, exact)
+        }
     }
 
     fn read(
@@ -75,11 +86,10 @@ impl SoundReader {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn duration_hint(&self) -> Option<u64> {
-        self.tracks
-            .iter()
-            .try_fold(0, |longest, r| Some(longest.max(r.placed(r.reader.total.or(r.reader.hint)?))))
+        self.tracks.iter().try_fold(0, |longest, r| {
+            Some(longest.max(r.placed(r.reader.total.or(r.reader.hint)?)))
+        })
     }
-
 
     pub fn open(sound: &SoundSource, target_rate: u32) -> Result<Self, MediaError> {
         let mut tracks = Vec::with_capacity(sound.streams().len());
@@ -192,9 +202,7 @@ impl AudioReader {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn picture_starts(input: &AVFormatContextInput) -> Option<f64> {
     let streams = input.streams();
-    let picture = streams
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)?;
+    let picture = streams.get(crate::undated::picture(input)?)?;
     let still = picture.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
     let (num, den) = (picture.time_base.num, picture.time_base.den);
     if still || picture.start_time == ffi::AV_NOPTS_VALUE || num <= 0 || den <= 0 {

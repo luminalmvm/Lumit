@@ -39,8 +39,9 @@ impl EffectSchema {
                 .iter()
                 .any(|row| row.id == id && row.unit == Unit::Px)
         };
-        self.pairs()
-            .filter(move |pair| px(pair.x) && px(pair.y) && !is_distance(self.match_name,pair.stem))
+        self.pairs().filter(move |pair| {
+            px(pair.x) && px(pair.y) && !is_distance(self.match_name, pair.stem)
+        })
     }
 
     #[must_use]

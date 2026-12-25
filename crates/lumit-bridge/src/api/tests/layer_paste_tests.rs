@@ -33,7 +33,14 @@ fn layers_pasted_together_keep_their_parent_and_their_spacing() {
     for comp in [&comp, &elsewhere] {
         let before = comp.get_layers().expect("layers").len();
         let pasted = comp
-            .edit_layers(vec![], crate::api::composition::layer_edit::BridgeLayerEdit::Paste{documents:texts.clone(), at_frame:Some(at(2))},None)
+            .edit_layers(
+                vec![],
+                crate::api::composition::layer_edit::BridgeLayerEdit::Paste {
+                    documents: texts.clone(),
+                    at_frame: Some(at(2)),
+                },
+                None,
+            )
             .expect("pasted");
         assert_eq!(
             pasted[0].get_parent().expect("read"),
@@ -66,5 +73,9 @@ fn a_composition_is_not_pasted_or_swapped_into_itself() {
         crate::api::cut::BridgeCutResult::NestingLoop
     );
     let solid = inner.add_solid_layer(None).expect("a layer");
-    assert!(!inner.replacement_sources(vec![solid.id()]).expect("asked").iter().any(|(item,_)| matches!(item, ItemReference::Composition(c) if c.id==outer.id)));
+    assert!(!inner
+        .replacement_sources(vec![solid.id()])
+        .expect("asked")
+        .iter()
+        .any(|(item, _)| matches!(item, ItemReference::Composition(c) if c.id==outer.id)));
 }

@@ -106,8 +106,15 @@ pub(super) fn placement(
         (width * 0.5, height * 0.5)
     };
     Some(BridgePlacementTransform {
-        paint: clip.paint.iter().map(|s| BridgeStroke::read_at(s, offset)).collect(),
-        puppet: clip.puppet.as_deref().map(|p| BridgePuppet::read_at(p, offset)),
+        paint: clip
+            .paint
+            .iter()
+            .map(|s| BridgeStroke::read_at(s, offset))
+            .collect(),
+        puppet: clip
+            .puppet
+            .as_deref()
+            .map(|p| BridgePuppet::read_at(p, offset)),
         masks: clip
             .masks
             .iter()

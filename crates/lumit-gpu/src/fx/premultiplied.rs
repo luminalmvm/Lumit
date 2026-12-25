@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-
 use crate::{ColourEngine, DisplayParams, GpuContext, OcioArtefact};
 
 impl ColourEngine {
@@ -18,14 +17,36 @@ impl ColourEngine {
         };
         let format = ctx.working();
         let key = (format, entry);
-        let cached = self.premultiplied.lock().ok().and_then(|cache|cache.get(&key).cloned());
+        let cached = self
+            .premultiplied
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&key).cloned());
         let pipeline = cached.unwrap_or_else(|| {
-            let pipeline = Arc::new(crate::fullscreen_pipeline(&ctx.device,layout,&self.shader,format,entry,"vs_fullscreen",entry));
-            if let Ok(mut cache) = self.premultiplied.lock(){cache.insert(key,pipeline.clone());}
+            let pipeline = Arc::new(crate::fullscreen_pipeline(
+                &ctx.device,
+                layout,
+                &self.shader,
+                format,
+                entry,
+                "vs_fullscreen",
+                entry,
+            ));
+            if let Ok(mut cache) = self.premultiplied.lock() {
+                cache.insert(key, pipeline.clone());
+            }
             pipeline
         });
-        self.pass(ctx,&pipeline,src,format,wgpu::TextureUsages::COPY_SRC,"linearise",DisplayParams::NEUTRAL,ocio)
-
+        self.pass(
+            ctx,
+            &pipeline,
+            src,
+            format,
+            wgpu::TextureUsages::COPY_SRC,
+            "linearise",
+            DisplayParams::NEUTRAL,
+            ocio,
+        )
     }
 }
 

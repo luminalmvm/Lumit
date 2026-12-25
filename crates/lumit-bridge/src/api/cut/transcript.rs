@@ -874,7 +874,10 @@ impl ProjectReference {
         &self,
         edits: Vec<BridgeWordsEdit>,
     ) -> Result<BridgeCorrection, BridgeError> {
-        if edits.iter().all(|edit| edit.boundary.is_some() || edit.start.is_some() || edit.end.is_some()) {
+        if edits
+            .iter()
+            .all(|edit| edit.boundary.is_some() || edit.start.is_some() || edit.end.is_some())
+        {
             words::correct(self, edits, None)?;
             return Ok(BridgeCorrection::Applied);
         }

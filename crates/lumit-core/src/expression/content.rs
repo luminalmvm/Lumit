@@ -7,10 +7,12 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::ExpressionContext;
+use super::{ExpressionContext, OnLayer};
 use crate::anim::Property;
 use crate::group::retime::GroupClocks;
-use crate::model::{Composition, Document, Layer, LayerKind};
+use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem};
+use crate::shape::contents_bounds;
+use crate::text::{selector::SelectorKind, TextAnimator};
 
 type Found = (Weak<Document>, HashMap<Uuid, Arc<[Uuid]>>);
 
@@ -41,6 +43,52 @@ fn driven(layer: &Layer) -> bool {
         _ => false,
     };
     words || expressed(&(&layer.masks, &layer.paint, &layer.puppet))
+}
+
+impl OnLayer {
+    pub fn head(document: Arc<Document>, comp: Uuid, layer: &Layer) -> Self {
+        let context = ExpressionContext {
+            document,
+            comp: Some(comp),
+            layer: Some(layer.id),
+            comp_time: layer.start_offset.0.to_f64(),
+            current_depth: 0,
+            inputs: None,
+        };
+        Self::at(Arc::new(context), 0.0)
+    }
+}
+
+pub fn shape_corners(doc: &Document) -> Vec<(Uuid, Uuid, (f64, f64))> {
+    let mut held = None;
+    let mut moved = Vec::new();
+    for comp in doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    }) {
+        for layer in &comp.layers {
+            let LayerKind::Shape { contents } = &layer.kind else {
+                continue;
+            };
+            if !expressed(contents) {
+                continue;
+            }
+            let alone = {
+                let _off = OnLayer::none();
+                contents_bounds(contents, 0.0)
+            };
+            let whole = held.get_or_insert_with(|| Arc::new(doc.clone()));
+            let _on = OnLayer::head(Arc::clone(whole), comp.id, layer);
+            if let (Some((x0, y0, ..)), Some((x1, y1, ..))) =
+                (alone, contents_bounds(contents, 0.0))
+            {
+                if (x0, y0) != (x1, y1) {
+                    moved.push((comp.id, layer.id, (x0 - x1, y0 - y1)));
+                }
+            }
+        }
+    }
+    moved
 }
 
 fn driven_in(doc: &Arc<Document>, comp: Uuid) -> Arc<[Uuid]> {
@@ -85,6 +133,19 @@ fn settle<T: Serialize + DeserializeOwned>(held: &mut T, read: &dyn Fn(&Property
     }
 }
 
+fn settle_letters(held: &mut Vec<TextAnimator>, read: &dyn Fn(&Property) -> Property) {
+    let from = held.clone();
+    settle(held, read);
+    for (now, from) in held.iter_mut().zip(&from) {
+        let rows = std::iter::once(&mut now.selector).chain(&mut now.selectors);
+        for (now, from) in rows.zip(from.all_selectors()) {
+            if from.kind == SelectorKind::Stagger {
+                now.amount.clone_from(&from.amount);
+            }
+        }
+    }
+}
+
 #[must_use]
 pub fn keyed(layer: &Layer, read: &dyn Fn(&Property) -> Property) -> Option<Layer> {
     let art = match &layer.kind {
@@ -95,7 +156,7 @@ pub fn keyed(layer: &Layer, read: &dyn Fn(&Property) -> Property) -> Option<Laye
     let mut layer = art.then(|| layer.clone())?;
     match &mut layer.kind {
         LayerKind::Text { document } => {
-            settle(&mut document.animators, read);
+            settle_letters(&mut document.animators, read);
             settle(&mut document.path_offset, read);
         }
         LayerKind::Shape { contents } => settle(contents, read),
@@ -207,7 +268,7 @@ pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Settle
             (&mut layer.kind, &from.kind)
         {
             document.animators.clone_from(&from.animators);
-            settle(&mut document.animators, &read);
+            settle_letters(&mut document.animators, &read);
             document.number.clone_from(&from.number);
             settle(&mut document.number, &read);
             document.keys.clone_from(&from.keys);
@@ -223,12 +284,13 @@ pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Settle
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
     use crate::anim::Animation;
     use crate::edits::{new_comp_ops, null_layer, CompSettings};
     use crate::mask::Mask;
+    use crate::time::Rational;
 
     #[test]
     fn a_kept_copy_shows_the_moment_it_is_asked_for() {
@@ -266,5 +328,56 @@ mod tests {
         want.layers.pop();
         assert_eq!(*settled(&doc, &seen, 5.0), want);
         assert_eq!(*settled(&doc, comp, 6.0), at(6.0));
+    }
+
+    #[test]
+    fn a_stagger_reads_an_expression_on_amount_one_letter_after_another() {
+        let mut doc = Document::new();
+        let (id, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let comp = doc.comp_mut(id).unwrap();
+        let mut animator = TextAnimator::new("A");
+        animator.position_y = Property::fixed(100.0);
+        animator.selector.kind = SelectorKind::Stagger;
+        animator.selector.delay = Property::fixed(0.25);
+        animator
+            .selector
+            .amount
+            .set_animation(Animation::Expression("time * 10.0".into()));
+        let words = serde_json::json!({
+            "text": "abc",
+            "size": 72.0,
+            "fill": [1.0, 1.0, 1.0, 1.0],
+            "animators": [animator],
+        });
+        let mut layer = null_layer(comp);
+        layer.start_offset = crate::time::CompTime(Rational::new(1, 1).unwrap());
+        layer.kind = LayerKind::Text {
+            document: serde_json::from_value(words).unwrap(),
+        };
+        comp.layers.push(layer);
+        let doc = Arc::new(doc);
+        let comp = doc.comp(id).unwrap();
+        let now = settled(&doc, comp, 2.0);
+        let layer = &now.layers[0];
+        let LayerKind::Text { document } = &layer.kind else {
+            panic!("{:?}", layer.kind);
+        };
+        let letters = crate::text::ports::layer_glyph_xforms(
+            &doc,
+            &now,
+            layer,
+            document,
+            "abc",
+            (2.0, 2.0),
+            &[],
+        );
+        let down: Vec<f32> = letters.iter().map(|x| x.position[1]).collect();
+        for (got, want) in down.iter().zip([20.0, 17.5, 15.0]) {
+            assert!((got - want).abs() < 1e-3, "{down:?}");
+        }
+        assert_eq!(down.len(), 3);
     }
 }

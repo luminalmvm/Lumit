@@ -292,16 +292,7 @@ impl Instance {
             editor.window.sync_stacking();
             editor.sync_scale();
         }
-        if self
-            .host
-            .flags()
-            .wants_callback
-            .swap(false, Ordering::AcqRel)
-        {
-            if let Some(callback) = self.vtable().on_main_thread {
-                unsafe { callback(self.plugin) };
-            }
-        }
+        self.answer_callback();
         if self.host.flags().flush.swap(false, Ordering::AcqRel) {
             let params = self.extension(CLAP_EXT_PARAMS).cast::<clap_plugin_params>();
             if let Some(flush) = unsafe { params.as_ref() }.and_then(|params| params.flush) {

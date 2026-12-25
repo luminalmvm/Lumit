@@ -20,6 +20,8 @@
 //! Nothing here is clever, and nothing here recovers. Recovery is Lumit's job,
 //! and it does it by starting this program again and replaying what it holds.
 
+mod events;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -119,6 +121,7 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
     // only just said hello has not yet
     // told us which plugins the user switched off. It opens on the first
     // question that needs it, which is the describe that carries that list.
+    events::start();
     let mut session = Session {
         module_path,
         module: None,
@@ -330,6 +333,7 @@ impl Session {
         };
         match LocalHost::open_routed(&module, &setup, bring.ports) {
             Ok(host) => {
+                events::deliver();
                 let latency = host.latency();
                 let warning = host.warning().map(str::to_owned);
                 if !self.instances.insert(handle, Arc::new(host)) {
@@ -354,7 +358,13 @@ impl Session {
         at: Transport,
     ) -> Result<(), String> {
         match self.play(instance, input, sidechain, output, events, at) {
-            Ok(restart) => say(&mut self.sender, &BrokerMessage::Processed { slot: output, restart }),
+            Ok(restart) => say(
+                &mut self.sender,
+                &BrokerMessage::Processed {
+                    slot: output,
+                    restart,
+                },
+            ),
             Err(why) => self.failed("process", &why),
         }
     }

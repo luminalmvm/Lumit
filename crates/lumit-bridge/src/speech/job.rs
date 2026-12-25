@@ -448,6 +448,11 @@ fn heard_stream(doc: &Document, item: Uuid) -> u32 {
     0
 }
 
+fn hash_in_a_name(fingerprint: &lumit_core::model::Fingerprint) -> Option<&str> {
+    let hash = fingerprint.head_tail_hash.get(..32)?;
+    hash.bytes().all(|b| b.is_ascii_hexdigit()).then_some(hash)
+}
+
 /// Where what the model heard of one file is kept: named by the file's
 /// content, the stream, the pack, the processor it runs on and the
 /// options, so any change asks the model again.
@@ -473,7 +478,7 @@ fn cache_path(
                 .as_ref()
                 .map_or(0, model_key)
         };
-    let hash: String = fingerprint.head_tail_hash.chars().take(32).collect();
+    let hash = hash_in_a_name(fingerprint)?;
     let language = Some(options.language.trim())
         .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric()))
         .unwrap_or("auto");
@@ -740,5 +745,28 @@ fn transcript_of_heard(
         speakers,
         model: model.to_owned(),
         extra: serde_json::Map::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_heard_is_named_by_the_files_fingerprint() {
+        let named = |hash: &str| {
+            let print = lumit_core::model::Fingerprint {
+                size: 1,
+                mtime_secs: 1,
+                head_tail_hash: hash.into(),
+            };
+            hash_in_a_name(&print).map(str::to_owned)
+        };
+        let real = "0123456789abcdef".repeat(4);
+        assert_eq!(named(&real).as_deref(), Some(&real[..32]));
+        for wrong in ["a/b", "not a hash", "", "é"] {
+            assert_eq!(named(wrong), None);
+            assert_eq!(named(&wrong.repeat(32)), None);
+        }
     }
 }

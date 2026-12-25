@@ -200,7 +200,8 @@ impl Realiser<'_> {
                         (casters, own, maps.as_ref(), environment),
                         *grow,
                         size,
-                        depth.as_ref(),whole,
+                        depth.as_ref(),
+                        whole,
                     );
                     self.layer_done(l, clock);
                     lit

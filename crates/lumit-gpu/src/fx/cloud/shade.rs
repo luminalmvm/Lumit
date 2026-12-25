@@ -5,7 +5,7 @@ use super::{
 use crate::fx::lighting::{LightingKind, LightingLight};
 use crate::fx::FxEngine;
 use crate::pace::{tiles, Pace};
-use crate::{GpuContext, own_shader::OwnShaders as _};
+use crate::{own_shader::OwnShaders as _, GpuContext};
 use bytemuck::Zeroable;
 use glam::Vec3;
 use wgpu::util::DeviceExt;

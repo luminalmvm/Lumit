@@ -5078,7 +5078,9 @@ fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
     layer
         .load_preset(text, Some(clip.id), Some(clip.start_frame + 30), None)
         .expect("loaded");
-    let loaded = layer.get_clip_effects(clip.id, true,Some(false)).expect("stack");
+    let loaded = layer
+        .get_clip_effects(clip.id, true, Some(false))
+        .expect("stack");
     let Ok(BridgeEffectValue::Float(BridgeScalar::Keyframed(keys))) =
         loaded[0].get_value("radius".into())
     else {
@@ -9506,9 +9508,13 @@ fn a_layer_given_a_node_graph_as_its_source_gets_its_inputs() {
     let (project, graph, _) = node_graph_to_wire();
     let (comp, plain) = (add_comp(&project, "Scene"), add_comp(&project, "Plain"));
     a_graph_with_inputs(&graph, &["amount"]);
-    let layer = comp.add_precomp_layer(&plain, None,None).expect("placed");
+    let layer = comp.add_precomp_layer(&plain, None, None).expect("placed");
     let source = |to: &CompositionReference| {
-        let took = layer.edit_layer(crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource{item: ItemReference::Composition(to.clone())});
+        let took = layer.edit_layer(
+            crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource {
+                item: ItemReference::Composition(to.clone()),
+            },
+        );
         took.expect("replaced");
         layer.get_info().expect("info").graph_inputs.is_some()
     };
@@ -9523,8 +9529,8 @@ fn a_new_source_of_another_size_leaves_its_children_where_they_were() {
     let wide = add_comp(&project, "Wide");
     let mut settings = wide.get_settings().expect("settings");
     (settings.width, settings.height) = (3840, 2160);
-    wide.set_settings(settings,None).expect("resized");
-    let parent = comp.add_precomp_layer(&plain, None,None).expect("placed");
+    wide.set_settings(settings, None).expect("resized");
+    let parent = comp.add_precomp_layer(&plain, None, None).expect("placed");
     let child = comp.add_null_layer(None).expect("a null");
     child.set_parent(Some(parent.id()), 0).expect("parented");
     let read = |layer: &LayerReference| {
@@ -9535,7 +9541,11 @@ fn a_new_source_of_another_size_leaves_its_children_where_they_were() {
     };
     let from = |(child, parent): ((f64, f64), (f64, f64))| (child.0 - parent.0, child.1 - parent.1);
     let was = from((read(&child).0, read(&parent).1));
-    let took = parent.edit_layer(crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource{item: ItemReference::Composition(wide)});
+    let took = parent.edit_layer(
+        crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource {
+            item: ItemReference::Composition(wide),
+        },
+    );
     took.expect("replaced");
     assert_eq!(read(&parent).1, (1920.0, 1080.0));
     assert_eq!(from((read(&child).0, read(&parent).1)), was);
@@ -9582,7 +9592,7 @@ fn a_transition_keeps_an_effect_keyed_past_the_overlap() {
     seed_stack(&project, &coming, vec![blur]);
     let add = |kind: &str| {
         let comp = CompositionReference::new(project.id, going.comp_id);
-        let made = comp.transition_between(going.id(), coming.id(), kind.into(), None,None);
+        let made = comp.transition_between(going.id(), coming.id(), kind.into(), None, None);
         assert!(made.expect("made"));
         assert!(stack_of(&coming).iter().any(|e| e.id == id));
         stack_of(&coming).len() + stack_of(&going).len()
@@ -10101,7 +10111,13 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     // Stopped once the first file has been read, and again at the last ask.
     for stop_at in [1, 2] {
         let ended = project
-            .import_while(paths.clone(), Vec::new(), None, Default::default(), &mut |read, _| read < stop_at)
+            .import_while(
+                paths.clone(),
+                Vec::new(),
+                None,
+                Default::default(),
+                &mut |read, _| read < stop_at,
+            )
             .expect("a cancel is not an error");
         assert!(ended.cancelled);
         assert!(
@@ -10112,7 +10128,9 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     }
 
     let ended = project
-        .import_while(paths, Vec::new(), None, Default::default(), &mut |_, _| true)
+        .import_while(paths, Vec::new(), None, Default::default(), &mut |_, _| {
+            true
+        })
         .expect("the files import");
     assert!(!ended.cancelled);
     project.undo().expect("one import, one step");

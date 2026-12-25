@@ -304,6 +304,7 @@ fn layer(
     layer.in_point = CompTime(in_point);
     layer.start_offset = CompTime(start);
     layer.masks = masks;
+    lumit_core::held_masks::hold_to_a_fixed_point(&mut layer, cx.clock.rate);
     layer.effects = effects;
     layer.blend = blend(num(v.get("bm")).unwrap_or(0.0) as i64);
     layer.switches.visible = !on(v.get("hd")) && !matte;
@@ -670,7 +671,11 @@ pub(super) fn shift(p: &mut Property, by: f64) {
     match &mut p.animation {
         Animation::Static(v) => *v += by,
         Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
-        Animation::Layered(_) => { if let Some(next) = lumit_core::anim::remapped(&p.animation,1.0,by) {p.animation=next;} },
+        Animation::Layered(_) => {
+            if let Some(next) = lumit_core::anim::remapped(&p.animation, 1.0, by) {
+                p.animation = next;
+            }
+        }
         Animation::Expression(_) => {}
     }
 }

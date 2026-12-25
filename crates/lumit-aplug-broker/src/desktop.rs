@@ -18,6 +18,9 @@ impl Event {
     pub(super) fn wait(&self, open: bool) -> Result<(), String> {
         if open || native::has_sources() {
             std::thread::park_timeout(std::time::Duration::from_millis(8));
+        } else if cfg!(target_os = "macos") {
+            // Nothing wakes a parked thread for a plugin's own timers.
+            std::thread::park_timeout(std::time::Duration::from_millis(100));
         } else {
             std::thread::park();
         }
@@ -26,5 +29,6 @@ impl Event {
 
     pub(super) fn dispatch(&self, interrupt: impl Fn() -> bool) {
         native::dispatch_until(interrupt);
+        crate::events::deliver();
     }
 }

@@ -629,7 +629,9 @@ pub fn fit(
             {
                 continue;
             }
-            let offset = PLACES.iter().find(|(id, _)| *id == p.id)
+            let offset = PLACES
+                .iter()
+                .find(|(id, _)| *id == p.id)
                 .map_or(0.0, |&(_, axis)| (size[axis] - MADE_FOR[axis] * k) * 0.5);
             if let Some(mapped) = crate::anim::remapped(&prop.animation, k, offset) {
                 prop.animation = mapped;

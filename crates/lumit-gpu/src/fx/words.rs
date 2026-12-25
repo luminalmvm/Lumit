@@ -4,7 +4,7 @@ use wgpu::BindingResource::TextureView;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture_as, FxEngine};
-use crate::{GpuContext, own_shader::OwnShaders as _};
+use crate::{own_shader::OwnShaders as _, GpuContext};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const KEPT_BYTES: u64 = 64 << 20;
@@ -203,8 +203,16 @@ impl Words {
             .iter()
             .map(|v| super::common::f16_bits(*v))
             .collect();
-        ctx.queue.write_texture(texture.as_image_copy(), bytemuck::cast_slice(&halfs),
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w*8), rows_per_image: Some(h) }, texture.size());
+        ctx.queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(&halfs),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 8),
+                rows_per_image: Some(h),
+            },
+            texture.size(),
+        );
         let bytes = crate::texture_bytes(FORMAT, w, h);
         if let Some(key) = picture.key {
             let mut kept: u64 = self.held.iter().map(|h| h.room.bytes()).sum();

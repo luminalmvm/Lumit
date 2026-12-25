@@ -501,9 +501,13 @@ fn frame_tier(
         // A frame that cannot be named yet is not held anywhere under any
         // name, so it is neither.
         let key = if fast {
-            state
-                .names
-                .get(revision, state.view_id(), comp, frame, crate::names::tag(quality))
+            state.names.get(
+                revision,
+                state.view_id(),
+                comp,
+                frame,
+                crate::names::tag(quality),
+            )
         } else {
             frame_name(state, document, revision, comp, frame, quality)
         };

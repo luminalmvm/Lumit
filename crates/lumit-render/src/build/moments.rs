@@ -365,8 +365,16 @@ pub(super) fn own_moments_pictures(
             ..by
         };
         let from = (visited, keys);
-        own_picture_at(doc,comp,(at,frame_t),frame_pixels,from,by,(owner,e.id,true))
-            .map_or(LayerInputDraw::Absent,LayerInputDraw::Layer)
+        own_picture_at(
+            doc,
+            comp,
+            (at, frame_t),
+            frame_pixels,
+            from,
+            by,
+            (owner, e.id, true),
+        )
+        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
 }

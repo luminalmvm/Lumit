@@ -10,7 +10,9 @@ use std::ffi::c_char;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT};
+use lumit_aplug_testplug::{
+    Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT, SWEEP_START,
+};
 use lumit_core::fx::{params::ParamId, schema::ParamKind};
 
 use crate::abi::AnyModule;
@@ -269,6 +271,16 @@ fn a_row_is_named_by_the_plugins_own_parameter_id() {
         def.schema.category,
         lumit_core::fx::schema::FxCategory::Audio
     );
+}
+
+#[test]
+fn a_row_starts_at_the_value_the_plugin_starts_with() {
+    let _guard = fixture_lock();
+    let Some(module) = open_module() else {
+        return skipped("a_row_starts_at_the_value_the_plugin_starts_with");
+    };
+    let echo = describe(&module, &plugin_id(Kind::ParamEcho)).expect("the echo plugin");
+    assert_eq!(echo.defaults(), [(PARAM_SWEEP, SWEEP_START)]);
 }
 
 #[test]

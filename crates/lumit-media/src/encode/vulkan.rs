@@ -204,8 +204,7 @@ impl Encoder {
         super::subtitles::open_using(
             path,
             Some(v),
-            audio,
-            0,
+            audio.into(),
             languages,
             metadata,
             |out, v, global| {
@@ -267,7 +266,8 @@ impl Encoder {
                         v,
                         name,
                         ctx,
-                        Some(super::VideoInput::Vulkan(graph)),None,
+                        Some(super::VideoInput::Vulkan(graph)),
+                        None,
                     ),
                     Err(e) => {
                         use std::io::Write;

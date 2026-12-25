@@ -39,7 +39,8 @@ pub(super) fn words(
         if last.replace(id) == Some(id) || id == 145 {
             continue;
         }
-        let sentence = id != 0 && pieces[id].starts_with(char::is_alphabetic)
+        let sentence = id != 0
+            && pieces[id].starts_with(char::is_alphabetic)
             && text.ends_with(['.', '!', '?', '…'])
             && text.chars().filter(|ch| ch.is_alphabetic()).count() > 1;
         if id == 0 || sentence {

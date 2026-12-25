@@ -240,38 +240,6 @@ pub(crate) fn push_comp(doc: &mut Document, name: &str, w: u32, h: u32) -> Uuid 
     id
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn push_read_graph_comp(doc: &mut Document, item: Uuid, idle: Option<Uuid>) -> Uuid {
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
     let id = push_comp(doc, "graph", 32, 32);
@@ -312,60 +280,6 @@ fn push_read_graph_comp(doc: &mut Document, item: Uuid, idle: Option<Uuid>) -> U
     id
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 use super::replay::resident_frames;
 
@@ -388,8 +302,6 @@ fn footage_fixture() -> Option<(tempfile::TempDir, std::path::PathBuf)> {
     let clip = lumit_media::index::tests_support::fixture(dir.path())?;
     Some((dir, clip))
 }
-
-
 
 fn graph_composition(w: u32, h: u32, graph: lumit_core::comp_graph::CompGraph) -> Composition {
     Composition {
@@ -774,24 +686,6 @@ fn cloned_lattice(
     (vec![producer, consumer], graph)
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 fn matrix_top(doc: &mut Document, comp_id: Uuid, colour: LinearColour) -> (Uuid, Uuid) {
     let solid = Uuid::now_v7();
     doc.items.push(ProjectItem::Solid(SolidDef {
@@ -809,12 +703,6 @@ fn matrix_top(doc: &mut Document, comp_id: Uuid, colour: LinearColour) -> (Uuid,
     }
     (solid, layer_id)
 }
-
-
-
-
-
-
 
 fn matte_doc(
     w: u32,
@@ -883,12 +771,6 @@ fn matte_doc(
     (doc, comp_id, 0)
 }
 
-
-
-
-
-
-
 mod neutral_export;
 
 mod cache;
@@ -896,8 +778,8 @@ mod clip_shutter;
 mod depths;
 mod edges;
 mod fixtures;
-use fixtures::*;
 use audio_driven::audio_driven_doc;
+use fixtures::*;
 mod graph_host;
 mod graph_time;
 mod matrix;

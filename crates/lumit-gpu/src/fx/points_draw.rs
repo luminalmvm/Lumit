@@ -228,7 +228,13 @@ impl FxEngine {
             if ready.is_empty() {
                 return out;
             }
-            self.points_lay(ctx, &out, &ready, &self.particulate.draw, wgpu::LoadOp::Load);
+            self.points_lay(
+                ctx,
+                &out,
+                &ready,
+                &self.particulate.draw,
+                wgpu::LoadOp::Load,
+            );
             return out;
         }
         // Any other mode: the stamps meet each other on a clear layer of

@@ -250,8 +250,13 @@ pub(crate) fn valid(curve: &Property) -> bool {
 
 fn valid_animation(animation: &Animation) -> bool {
     match animation {
-        Animation::Layered(stack) => valid_animation(&stack.base) && stack.lanes.iter()
-            .all(|lane| valid_animation(&lane.value) && valid_animation(&lane.weight)),
+        Animation::Layered(stack) => {
+            valid_animation(&stack.base)
+                && stack
+                    .lanes
+                    .iter()
+                    .all(|lane| valid_animation(&lane.value) && valid_animation(&lane.weight))
+        }
         Animation::Static(value) => value.is_finite(),
         Animation::Keyframed(keys) => {
             !keys.is_empty()

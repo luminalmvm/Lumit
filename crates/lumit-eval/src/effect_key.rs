@@ -497,7 +497,16 @@ pub(super) fn feed_effect_stack(
                 let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 if e.layer_source(m.row).folds_effects() {
-                    effect_key::input(h, src, comp, doc, (at, clocks.comp_time(src.id, at), slt), quality, stamper, visited)?;
+                    effect_key::input(
+                        h,
+                        src,
+                        comp,
+                        doc,
+                        (at, clocks.comp_time(src.id, at), slt),
+                        quality,
+                        stamper,
+                        visited,
+                    )?;
                 }
             }
         }
@@ -526,7 +535,16 @@ pub(super) fn feed_effect_stack(
                 let slt = clocks.local_time(src, at);
                 let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
-                effect_key::input(h, src, comp, doc, (at, clocks.comp_time(src.id, at), slt), quality, stamper, visited)?;
+                effect_key::input(
+                    h,
+                    src,
+                    comp,
+                    doc,
+                    (at, clocks.comp_time(src.id, at), slt),
+                    quality,
+                    stamper,
+                    visited,
+                )?;
                 let tr = &src.transform;
                 let context = Arc::new(ExpressionContext {
                     layer: Some(src.id),
@@ -576,7 +594,16 @@ pub(super) fn feed_effect_stack(
                     let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                     feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                     if e.layer_source("sprite_layer").folds_effects() {
-                        effect_key::input(h, src, comp, doc, (at, clocks.comp_time(src.id, at), slt), quality, stamper, visited)?;
+                        effect_key::input(
+                            h,
+                            src,
+                            comp,
+                            doc,
+                            (at, clocks.comp_time(src.id, at), slt),
+                            quality,
+                            stamper,
+                            visited,
+                        )?;
                     }
                 }
             }
@@ -733,11 +760,12 @@ pub(super) fn feed_effect_stack(
                         h.update(&[2]);
                         continue;
                     }
-                    match lref
-                        .as_ref()
-                        .and_then(|id| comp.layers.iter().find(|l| l.id == *id ||
-                            lumit_core::sequence::list::picture_clip(l,*id,t).is_some()))
-                    {
+                    match lref.as_ref().and_then(|id| {
+                        comp.layers.iter().find(|l| {
+                            l.id == *id
+                                || lumit_core::sequence::list::picture_clip(l, *id, t).is_some()
+                        })
+                    }) {
                         Some(src) => {
                             h.update(&[1]);
                             h.update(src.id.as_bytes());

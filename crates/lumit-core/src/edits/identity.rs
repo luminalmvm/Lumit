@@ -195,7 +195,9 @@ impl Pass<'_> {
     fn groups(&mut self, groups: &mut [crate::group::LayerGroup]) {
         for group in groups {
             self.own(&mut group.id);
-            if let Some(place) = &mut group.position { self.reference(&mut place.parent); }
+            if let Some(place) = &mut group.position {
+                self.reference(&mut place.parent);
+            }
             for id in &mut group.members {
                 self.link(id);
             }

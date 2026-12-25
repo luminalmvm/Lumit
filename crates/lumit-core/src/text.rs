@@ -7,19 +7,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
 
+mod animator;
 pub mod emoji;
 pub mod keys;
 pub mod number;
 pub mod orientation;
+mod pivot;
 pub mod ports;
 pub mod selector;
-mod animator;
-mod pivot;
 mod spoken;
 #[cfg(test)]
 mod tests;
 
-use selector::{SelectorCombine, SelectorMode, Near, RangeSelector, SelectorBasis, SelectorKind};
+use selector::{Near, RangeSelector, SelectorBasis, SelectorCombine, SelectorKind, SelectorMode};
 
 /// One spoken word: which characters of the resolved text it is, and when it
 /// is said, in the layer's own seconds.

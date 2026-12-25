@@ -1559,13 +1559,17 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for (source, effects) in comp.layers.iter().flat_map(lumit_core::planes::sources::shown_by) {
+        for (source, effects) in comp
+            .layers
+            .iter()
+            .flat_map(lumit_core::planes::sources::shown_by)
+        {
             match source {
                 ClipSource::Comp(nested) => {
                     let found = lumit_core::roto::brushes(effects).filter(|fx| stroked(fx));
                     out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
                 }
-                ClipSource::Footage(media) => append(&mut out,media,effects),
+                ClipSource::Footage(media) => append(&mut out, media, effects),
                 _ => {}
             }
         }

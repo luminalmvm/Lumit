@@ -128,7 +128,7 @@ pub fn transcode(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
-    let source=source.into();
+    let source = source.into();
     let probe = crate::media_index::probe(&source).map_err(|e| e.to_string())?;
     let video = probe
         .video

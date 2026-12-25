@@ -637,7 +637,8 @@ impl Host for Headless {
     }
 
     fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
-        lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, layer)
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
@@ -826,7 +827,8 @@ impl Host for Headless {
     ) -> Result<(u32, u32), ScriptError> {
         let doc = self.store.snapshot();
         self.load_plugins(&doc);
-        crate::render::save_frame(&doc, comp, frame, scale, out).map_err(ScriptError::Failed)
+        let stop = super::interrupt::stop_flag();
+        crate::render::save_frame(&doc, comp, frame, scale, out, &stop).map_err(ScriptError::Failed)
     }
 
     fn parent_ops(&self, comp: Uuid, layer: Uuid, parent: Option<Uuid>, at: CompTime) -> Vec<Op> {

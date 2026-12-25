@@ -439,6 +439,8 @@ pub(super) fn shape_add(host: &dyn Host, a: ShapeArgs) -> Result<Value, ScriptEr
     // corner of its box. The anchor sits at the corner, as the pen tool's
     // layers do, or where it is asked for, and the position puts it back where
     // the paths have it, so the art draws where its paths say.
+    let context = lumit_core::model::comp_context(&doc, comp, 0.0);
+    let _on = lumit_core::expression::OnLayer::at(context, 0.0);
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, 0.0)
         .ok_or_else(|| bad("The paths draw nothing."))?;
     let (ax, ay) = match a.anchor {

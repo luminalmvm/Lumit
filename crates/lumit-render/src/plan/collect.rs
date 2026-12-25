@@ -1,6 +1,6 @@
-use lumit_core::fx::temporal::{shutter::Open, Hold};
-use super::outside::{outside_frame, faded_out};
+use super::outside::{faded_out, outside_frame};
 use super::*;
+use lumit_core::fx::temporal::{shutter::Open, Hold};
 use lumit_core::group::retime::Moment;
 use lumit_core::model::{BlendMode, Layer};
 
@@ -201,19 +201,26 @@ pub(super) fn walk(
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
-    let hosts = graph_time::Hosts {comp,clocks:&clocks,t,stepped:&sample_times,opened:&opened,moments:&layer_moments};
+    let hosts = graph_time::Hosts {
+        comp,
+        clocks: &clocks,
+        t,
+        stepped: &sample_times,
+        opened: &opened,
+        moments: &layer_moments,
+    };
     let inputs = inputs::collect(
         doc,
         comp,
         &sample_times,
-        [comp.environment_source(t),comp.environment_backdrop(t)],
+        [comp.environment_source(t), comp.environment_backdrop(t)],
         |idx, l| {
             !occluder.is_some_and(|o| idx > o)
                 && l.switches.visible
                 && !(any_solo && !l.switches.solo)
         },
         |idx, l| in_span(l) || moment_in_span(idx, l),
-        |idx, l, e, lt| hosts.on_layer(ctx,(idx,l),e,lt,jobs,visited),
+        |idx, l, e, lt| hosts.on_layer(ctx, (idx, l), e, lt, jobs, visited),
     );
     // **And the same effect on a live group's header** (docs/impl/
     // group-effects.md §2): the header's stack runs on the members' composite,
@@ -255,7 +262,12 @@ pub(super) fn walk(
             others.extend(moments::under_hold(doc, comp, &clocks, layer, t));
         }
         let needs_host = crate::build::needs_host_pixels(layer);
-        let only_drawn = flat && !input.referenced && placement.is_none() && layer_moments[idx].is_empty() && opened[idx].is_empty() && sample_times[idx] == t;
+        let only_drawn = flat
+            && !input.referenced
+            && placement.is_none()
+            && layer_moments[idx].is_empty()
+            && opened[idx].is_empty()
+            && sample_times[idx] == t;
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
@@ -326,7 +338,9 @@ pub(super) fn walk(
                         lumit_core::pixels::frame_pick(st, fps, src_frames, blend_on, sample_fps);
                     Some(CompJob {
                         layer: layer.id,
-                        needs_host: needs_host || clip.puppet.is_some() || !clip.paint.is_empty()
+                        needs_host: needs_host
+                            || clip.puppet.is_some()
+                            || !clip.paint.is_empty()
                             || crate::puppet::previewing(clip.id).is_some(),
                         at: t,
                         item,
@@ -534,8 +548,9 @@ pub(super) fn walk(
                         job.cuts.push(Cut::Moment(offset, clip_job(at, pick)));
                     }
                 }
-                puppet_reference::clip_frame(&mut job, shown, layer, comp_dt,
-                    |clip, at| footage_job(clip, at, whole));
+                puppet_reference::clip_frame(&mut job, shown, layer, comp_dt, |clip, at| {
+                    footage_job(clip, at, whole)
+                });
                 jobs.push(job);
             }
             LayerKind::Precomp { comp: nested_id } => {
@@ -720,7 +735,8 @@ pub(super) fn walk(
                 let Some((fps, nat_w, nat_h, src_frames)) = probe.video() else {
                     continue;
                 };
-                if only_drawn && (faded_out(layer, lt) || outside_frame(comp, layer, lt, nat_w, nat_h))
+                if only_drawn
+                    && (faded_out(layer, lt) || outside_frame(comp, layer, lt, nat_w, nat_h))
                 {
                     continue;
                 }

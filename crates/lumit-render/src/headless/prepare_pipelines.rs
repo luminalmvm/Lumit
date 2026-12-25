@@ -193,7 +193,7 @@ impl Discovery {
                     if !ready() {
                         return;
                     }
-                    let _ = engine.lfx_pipeline(gpu, text, i+1 == program.passes.len());
+                    let _ = engine.lfx_pipeline(gpu, text, i + 1 == program.passes.len());
                 }
             } else {
                 let _ = engine.prepare_shader(gpu, &program.assembled);

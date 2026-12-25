@@ -44,9 +44,9 @@ pub(crate) fn taken_by_another(
         || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
         || queue_list().iter().any(|row| {
             Some(row.id) != except
-                && files
-                    .iter()
-                    .any(|(p, _)| same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p)))
+                && files.iter().any(|(p, _)| {
+                    same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p))
+                })
                 && matches!(
                     row.state,
                     QueueRowState::Waiting | QueueRowState::Running { .. }

@@ -1,7 +1,8 @@
 use crate::mix::jobs::AudioJob;
-use format::{AudioDepth,ExportFormat};
+use format::{AudioDepth, ExportFormat};
 use lumit_core::model::{Document, ProjectItem};
 use lumit_media::encode::BitDepth;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,10 +19,10 @@ mod frame;
 mod held;
 mod options;
 pub mod outputs;
+pub mod own_footage;
 pub mod preview;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod resume;
-pub mod own_footage;
 mod sound_only;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -514,6 +515,8 @@ fn chime(rate: u32) -> lumit_media::audio::AudioBuffer {
     lumit_media::audio::AudioBuffer { rate, samples }
 }
 
+const PACK_RUN: usize = 65536;
+
 /// The pack stage: the finished display frame turned into the exact bytes the
 /// encoder is fed (docs/06 §7.4).
 ///
@@ -546,6 +549,11 @@ fn chime(rate: u32) -> lumit_media::audio::AudioBuffer {
 pub fn pack_frame_f32(px: &[f32], channels: Channels, alpha: AlphaMode) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs.map(|r| pack_frame_f32(r, channels, alpha)).collect();
+        return packed.concat();
+    }
     let mut out = Vec::with_capacity(px.len() * 4);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3];
@@ -585,7 +593,12 @@ pub fn letterbox_resize_f32(
     let (fit_w, fit_h, off_x, off_y) = lumit_core::pixels::fit_contain(src_w, src_h, dst_w, dst_h);
     let (sw, sh) = (src_w.max(1) as usize, src_h.max(1) as usize);
     let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
-    for y in 0..fit_h as usize {
+    let rows = out
+        .par_chunks_mut((dst_w as usize).max(1) * 4)
+        .skip(off_y as usize)
+        .take(fit_h as usize)
+        .enumerate();
+    rows.for_each(|(y, row)| {
         // The source row this output row sits on, in continuous coordinates.
         let sy = ((y as f64 + 0.5) * f64::from(src_h) / f64::from(fit_h.max(1)) - 0.5)
             .clamp(0.0, (sh - 1) as f64);
@@ -599,17 +612,29 @@ pub fn letterbox_resize_f32(
             let at = |px_i: usize, py: usize, c: usize| -> f64 {
                 f64::from(px.get((py * sw + px_i) * 4 + c).copied().unwrap_or(0.0))
             };
-            let to = ((y + off_y as usize) * dst_w as usize + x + off_x as usize) * 4;
+            let to = (x + off_x as usize) * 4;
             for c in 0..4 {
                 let top = at(x0, y0, c) * (1.0 - fx) + at(x1, y0, c) * fx;
                 let bot = at(x0, y1, c) * (1.0 - fx) + at(x1, y1, c) * fx;
-                if let Some(slot) = out.get_mut(to + c) {
+                if let Some(slot) = row.get_mut(to + c) {
                     *slot = (top * (1.0 - fy) + bot * fy) as f32;
                 }
             }
         }
-    }
+    });
     out
+}
+
+fn pack_whole<C: lumit_core::pixels::Channel>(mut px: Vec<C>, opaque: bool) -> Vec<u8> {
+    px.truncate(px.len() - px.len() % 4);
+    if opaque {
+        for pixel in px.chunks_exact_mut(4) {
+            if let [_, _, _, a] = pixel {
+                *a = C::FULL;
+            }
+        }
+    }
+    C::into_le_bytes(px)
 }
 
 pub fn pack_frame<C: lumit_core::pixels::Channel>(
@@ -620,25 +645,21 @@ pub fn pack_frame<C: lumit_core::pixels::Channel>(
 ) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
-    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     // No transform and no division, which is nearly every export: nothing
     // to work out a pixel at a time. The frame goes out in one copy and an
     // opaque file has its alpha written over afterwards. The loop below
     // took most of a 4K frame's time to give the same bytes.
     if colour.is_none() && !straight {
-        let whole = px.len() - px.len() % 4;
-        C::write_all_le(&px[..whole], &mut out);
-        if opaque {
-            let mut full = Vec::with_capacity(C::BYTES);
-            C::FULL.write_le(&mut full);
-            for pixel in out.chunks_exact_mut(4 * C::BYTES) {
-                if let Some(a) = pixel.get_mut(3 * C::BYTES..) {
-                    a.copy_from_slice(&full);
-                }
-            }
-        }
-        return out;
+        return pack_whole(px.to_vec(), opaque);
     }
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs
+            .map(|r| pack_frame(r, channels, alpha, colour))
+            .collect();
+        return packed.concat();
+    }
+    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3].to_f64();
         let mut rgba = [chunk[0], chunk[1], chunk[2], chunk[3]];

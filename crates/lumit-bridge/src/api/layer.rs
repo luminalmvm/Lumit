@@ -24,8 +24,8 @@ use crate::api::{
 pub mod clip_peaks;
 pub mod clip_transform;
 pub mod editorial_clips;
-pub mod property_edit;
 pub mod picture_tools;
+pub mod property_edit;
 pub mod puppet;
 pub(crate) mod read;
 mod stack_graph;
@@ -2676,7 +2676,11 @@ impl LayerReference {
         let preset: Preset = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidPreset)?;
         let clip = clip.or(self.graph_clip);
         if preset.wiring.is_some() {
-            return Self { graph_clip: clip, ..self.clone() }.apply_effects(text, None);
+            return Self {
+                graph_clip: clip,
+                ..self.clone()
+            }
+            .apply_effects(text, None);
         }
         let mut fresh: Vec<EffectInstance> = preset
             .effects
@@ -2686,7 +2690,7 @@ impl LayerReference {
                 effect
             })
             .collect();
-        self.fit_preset(&mut fresh,clip)?;
+        self.fit_preset(&mut fresh, clip)?;
         self.migrate_in(&mut fresh, &|_, _| false)?;
         let home = clip
             .map(InstanceHome::Clip)
@@ -2798,8 +2802,7 @@ impl LayerReference {
         before: &[lumit_core::shape::modifier::ShapeEntry],
         items: Vec<lumit_core::shape::modifier::ShapeEntry>,
     ) -> Vec<lumit_core::ops::Op> {
-        // Both boxes on the same clock, the head of the layer, so the delta
-        // is the edit's own, not the repeater's animation moving underneath it.
+        let _on = self.at_head(layer);
         let shift = lumit_core::shape::corner_shift(before, &items);
         self.shape_ops_by(layer, shift, items)
     }
@@ -2882,6 +2885,7 @@ impl LayerReference {
         if lumit_core::shape::contents_bounds(before, 0.0).is_none() {
             let offset = layer.start_offset.0;
             let items = crate::api::shape::write_entries(&contents, before, offset, None)?;
+            let _on = self.at_head(&layer);
             if let Some((x, y, ..)) = lumit_core::shape::contents_bounds(&items, 0.0) {
                 let ops = self.shape_ops_by(&layer, (x, y), items);
                 return self.commit(lumit_core::ops::Op::Batch { ops });
@@ -3372,7 +3376,8 @@ impl LayerReference {
         end_frame: i64,
     ) -> Result<(), BridgeError> {
         self.clip_in(self.document()?.as_ref(), clip)?;
-        let comp = crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
+        let comp =
+            crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
         match comp.cut_trim(clip, start_frame, end_frame, false, false, true, None)? {
             crate::api::cut::BridgeCutResult::Done => Ok(()),
             _ => Err(BridgeError::InvalidTime),
@@ -4640,8 +4645,11 @@ impl LayerReference {
         self.commit(lumit_core::ops::Op::SetLayerVolume {
             comp: self.comp_id,
             layer: self.layer_id,
-            slot:next.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
-            animation:next.animation,
+            slot: next
+                .extra
+                .get(lumit_core::expression::script::SLOT_KEY)
+                .cloned(),
+            animation: next.animation,
         })
     }
 
@@ -4710,7 +4718,11 @@ impl LayerReference {
         self.commit(lumit_core::ops::Op::SetLayerVolume {
             comp: self.comp_id,
             layer: self.layer_id,
-            animation: faded.animation,slot:faded.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
+            animation: faded.animation,
+            slot: faded
+                .extra
+                .get(lumit_core::expression::script::SLOT_KEY)
+                .cloned(),
         })
     }
 
@@ -4732,8 +4744,11 @@ impl LayerReference {
         self.commit(lumit_core::ops::Op::SetLayerPan {
             comp: self.comp_id,
             layer: self.layer_id,
-            slot:next.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
-            animation:next.animation,
+            slot: next
+                .extra
+                .get(lumit_core::expression::script::SLOT_KEY)
+                .cloned(),
+            animation: next.animation,
         })
     }
 
@@ -5402,9 +5417,7 @@ impl LayerReference {
     pub fn reveal_groups(&self, kind: BridgeRevealKind) -> Result<BridgeRevealGroups, BridgeError> {
         let layer = self.item()?;
         let comp = self.composition()?;
-        let animated = |p: &lumit_core::anim::Property| {
-            p.is_animated()
-        };
+        let animated = |p: &lumit_core::anim::Property| p.is_animated();
 
         // What this layer's transform would be had nobody touched it. Natural
         // size is not known here (it is the source's), and it only seeds the

@@ -136,7 +136,7 @@ struct AdjustParams {
     opacity: f32,
     masked: u32,
     _pad: [f32; 2],
-    background:[f32;4],
+    background: [f32; 4],
 }
 
 /// The generic Matte dissolve's one number: 1 to invert the matte.
@@ -494,7 +494,7 @@ impl FxEngine {
             bytemuck::bytes_of(&AdjustParams {
                 opacity,
                 masked: u32::from(coverage.is_some()),
-                background:background.map(|v|v as f32),
+                background: background.map(|v| v as f32),
                 _pad: [0.0; 2],
             }),
         )
@@ -634,7 +634,7 @@ impl FxEngine {
     /// becomes `input * (1 - mix) + blend(input, processed) * mix` for `mode`
     /// a `BlendMode::ALL` index. The op-for-op twin of
     /// [`lumit_core::fx::cpu::blend_mix`](../../../lumit_core/fx/cpu/fn.blend_mix.html).
-    /// Never called for Normal, which runs no pass at all.
+    /// Normal is a plain fade between the two; an effect left on it runs no pass.
     #[allow(clippy::too_many_arguments)]
     pub fn blend_mix(
         &self,

@@ -358,8 +358,14 @@ mod tests {
             let layers = &doc.comp(comp_id).unwrap().layers;
             let row = layers.iter().position(|l| l.id == id).unwrap();
             let old = layers.iter().map(|l| l.id).collect::<Vec<_>>();
-            assert!(change(doc,comp_id,row,&streams,Change::Split).unwrap());
-            doc.comp(comp_id).unwrap().layers.iter().find(|l| !old.contains(&l.id)).unwrap().id
+            assert!(change(doc, comp_id, row, &streams, Change::Split).unwrap());
+            doc.comp(comp_id)
+                .unwrap()
+                .layers
+                .iter()
+                .find(|l| !old.contains(&l.id))
+                .unwrap()
+                .id
         };
         let one = split(&mut doc, first);
         let two = split(&mut doc, second);
@@ -367,8 +373,8 @@ mod tests {
         let late = comp.layers.iter_mut().find(|l| l.id == one).unwrap();
         late.out_point = at(5, 2);
 
-        let row = comp.layers.iter().position(|l| l.id==second).unwrap();
-        assert!(change(&mut doc,comp_id,row,&streams,Change::Merge).unwrap());
+        let row = comp.layers.iter().position(|l| l.id == second).unwrap();
+        assert!(change(&mut doc, comp_id, row, &streams, Change::Merge).unwrap());
         let ids: Vec<Uuid> = doc
             .comp(comp_id)
             .unwrap()

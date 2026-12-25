@@ -3,7 +3,7 @@ use lumit_core::model::Layer;
 
 pub(crate) fn feed_puppet(h: &mut blake3::Hasher, layer: &Layer, lt: f64) {
     if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
-        use lumit_core::sequence::{Shown, shown_at};
+        use lumit_core::sequence::{shown_at, Shown};
         let mut feed = |clip: &lumit_core::sequence::Clip| {
             if let Some(block) = &clip.puppet {
                 h.update(b"clip-puppet");

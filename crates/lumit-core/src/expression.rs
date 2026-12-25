@@ -28,8 +28,8 @@ use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
-mod budget;
 pub(crate) mod ahead;
+mod budget;
 pub mod channel;
 mod comp;
 pub mod content;
