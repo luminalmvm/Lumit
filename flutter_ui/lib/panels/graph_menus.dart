@@ -344,7 +344,7 @@ extension _GraphMenus on GraphEditorFrbState {
     final fresh = _defaultOf(channel);
     if (fresh == null) return null;
     return () {
-      commitChannelEdits({channel: BridgeScalar.static_(fresh)});
+      commitChannelEdits({channel: BridgeScalar.static_(fresh)}, replace: true);
     };
   }
 

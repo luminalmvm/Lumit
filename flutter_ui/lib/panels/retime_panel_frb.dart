@@ -367,8 +367,11 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           final last = outFrame - 1 < inFrame ? inFrame : outFrame - 1;
           final top = _ui.model.durationFrames - 1;
           final frame = (inFrame + share * (outFrame - inFrame)).round();
-          _scrub.seek(_ui, frame.clamp(inFrame, last).clamp(0, top < 0 ? 0 : top),
-              press: press);
+          final held = frame.clamp(inFrame, last);
+          final at = layer == null
+              ? held
+              : compFrameOf(layer, held, near: _ui.playheadFrame.value);
+          _scrub.seek(_ui, at.clamp(0, top < 0 ? 0 : top), press: press);
         }
 
         return GestureDetector(

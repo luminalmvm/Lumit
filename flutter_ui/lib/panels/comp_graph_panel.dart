@@ -2880,6 +2880,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       DragTarget<Object>(
         onWillAcceptWithDetails: (details) =>
             details.data is FootageDragData || details.data is TemplateDragData ||
+            details.data is SolidDragData ||
+            details.data is ProjectItemsDragData ||
             (details.data is CompDragData &&
                 (details.data as CompDragData).comp != widget.comp) ||
             (details.data is PresetDrag ? (details.data as PresetDrag).item.composition : details.data is EffectDragData),
@@ -2894,7 +2896,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           onPointerDown: (e) => _pressed(e, layout),
           onPointerMove: (e) => _move(e, layout),
           onPointerUp: (e) => _up(e, layout),
-              onPointerCancel: (_) => _marquee.cancel(),
+          onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) {
             final at = _toCanvas(e.localPosition);
             tieHover(at, _wiresOf(layout));
