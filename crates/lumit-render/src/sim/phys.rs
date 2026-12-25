@@ -123,18 +123,16 @@ pub(super) fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let mut s = now
         .rows
         .physical_settings_with(1.0, &super::forces::placed(src, lt));
+    let p = now.rows.physical_particle;
+    if p.ribbon_seconds {
+        s.ribbon_points = (f64::from(p.ribbon_duration) / src.dt).round() as i32;
+    }
     let ppm = now.rows.physical_time.pixels_per_metre.max(0.001);
     let [w, h] = now.frame();
     s.edge_box[1] -= h / ppm;
     s.edge_box[2] += w / ppm;
     s.solids = u32::from(super::colliders::has_solids(src));
     Some(s)
-}
-
-fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
-    src.inputs(lt)
-        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
-        .max(0.001)
 }
 
 pub(crate) fn map_pipe(ctx: &GpuContext) -> Option<Arc<PhysMap>> {
@@ -171,11 +169,8 @@ fn named(name: [u8; 32], map: Option<&Map>) -> [u8; 32] {
 }
 
 pub(super) fn cap_of(src: &Source<'_>, s: &Settings) -> (u32, u32) {
-    let hist = if s.ribbon_points >= 2 {
-        s.ribbon_points.min(32) as u32
-    } else {
-        0
-    };
+    let hist = u32::try_from(s.ribbon_points).unwrap_or(0);
+    let hist = if hist >= 2 { hist } else { 0 };
     let most = u64::try_from(s.most_alive.max(1)).unwrap_or(1);
     let cap = super::alive::most(src, s).map_or(most, |n| n.clamp(1, most));
     (u32::try_from(cap).unwrap_or(u32::MAX), hist)
@@ -232,7 +227,7 @@ pub(crate) fn parts(s: &Settings) -> u32 {
 }
 
 pub(crate) fn parts_at(src: &Source<'_>, walked: &Walked) -> Option<u32> {
-    settings_at(src, walked.walk.clock.frame).map(|s| parts(&s))
+    settings_at(src, walked.walk.clock.frame).map(|s| maps::parts_in(src, &s))
 }
 
 fn pipes_for(ctx: &GpuContext, blurred: bool, first: Option<u32>) -> Option<Arc<PhysPipes>> {
@@ -589,18 +584,21 @@ fn stepped(
     let walk = live.walk?;
     let s = settings_at(src, walk.clock.frame)?;
     let (next, plan) = walk.next(timing, s, &bursts(src, walk.clock), live.work.cap);
-    let step = pipes.step(parts(&plan.settings), stop)?;
-    let launches = launches(&plan);
+    let step = pipes.step(maps::parts_in(src, &plan.settings), stop)?;
+    let mut launches = launches(&plan);
     let from = walk.clock.frame.max(0) as f64 * src.dt;
     let span = plan.span.end - plan.span.begin;
     let (cards, masks) = super::colliders::cards(src, from, from + src.dt, span);
-    let (solids, solid_words) = super::colliders::solids(ctx, src, from, from + src.dt);
-    let ppm = ppm_at(src, from);
+    let (solids, mut solid_words) = super::colliders::solids(ctx, src, from, from + src.dt);
+    let ppm = maps::ppm_at(src, from);
     let trace = if plan.settings.shape == 7 {
-        maps::trace(&maps::emitter_path(src, from), ppm)
+        maps::path_trace(src, from, ppm)
     } else {
         crate::gpufx_phys::arcs::sparks(ctx.ledger(), &plan, stop)?
     };
+    if maps::missing_path(src, plan.settings.shape, &trace) {
+        launches.clear();
+    }
     let map_words = maps::words(
         map.filter(|_| !launches.is_empty()),
         [
@@ -639,6 +637,7 @@ fn stepped(
         spawn: emit_plan::spawns(&plan.settings, !cards.is_empty() || !solids.is_empty()),
         flock: plan.settings.flock[0] > 0.0,
         solids: &solids,
+        follow: maps::follow(src, plan.settings.shape, &trace, &mut solid_words),
         solid_words: &solid_words,
         ppm: ppm as f32,
         grid: None,
@@ -712,7 +711,7 @@ fn walked(
     let target = target.max(start.clock.frame);
     let blur = src.comp.motion_blur;
     let blurred = blur.enabled && src.layer.switches.motion_blur && first.drawn_as == 0;
-    let at = settings_at(src, target).map_or_else(|| parts(&first), |s| parts(&s));
+    let at = maps::parts_in(src, &settings_at(src, target).unwrap_or(first));
     let pipes = pipes_for(ctx, blurred, Some(at))?;
     let mut live = take_live(ctx, name, cap_of(src, &first))?;
     start_from(ctx, src, &mut live, target, start);
@@ -940,7 +939,7 @@ pub(crate) fn draw_layer(
         return None;
     }
     let (picture, size) = emitter_picture(aux)?;
-    let q = maps::quad(src, Some(size), t, ppm_at(src, t), [0.0; 3]);
+    let q = maps::quad(src, Some(size), t, maps::ppm_at(src, t), [0.0; 3]);
     if q[3] <= 0.0 || q[7] <= 0.0 {
         return None;
     }

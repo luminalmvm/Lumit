@@ -159,6 +159,31 @@ pub const DOF_PRO_ENABLED_WHEN: &[EnabledWhen] = &[
         cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
     },
     EnabledWhen {
+        param: "range_edge",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "flat_middle",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "tilt",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "swing",
+        on: "method",
+        cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
+    },
+    EnabledWhen {
+        param: "focal_mm",
+        on: "at_focal",
+        cond: EnabledCond::BoolIs(true),
+    },
+    EnabledWhen {
         param: "miniature",
         on: "method",
         cond: EnabledCond::ChoiceIs(METHOD_SHAPES),
@@ -210,10 +235,10 @@ pub const DEPTH_AUTO: u32 = 0;
 #[effect(
     match_name = "dof_pro",
     label = "Depth of field pro",
-    version = 2,
+    version = 3,
     category = BlurSharpen,
     cost = Heavy,
-    roi = PaddedPx(256.0), // lens_blur::MAX_SPAN_PX
+    roi = PaddedPx(1024.0), // lens_blur::MAX_SPAN_PX
     premultiplied = true,
     groups = DOF_PRO_GROUPS,
     enabled_when = DOF_PRO_ENABLED_WHEN,
@@ -267,6 +292,20 @@ pub struct DofPro {
     #[action(label = "Edit lens…")]
     pub edit_lens: (),
 
+    #[toggle(label = "Scale to focal length", default = false)]
+    pub at_focal: bool,
+
+    #[slider(
+        label = "Focal length (mm)",
+        min = 8.0,
+        max = 300.0,
+        default = 50.0,
+        hard_min = 1.0,
+        hard_max = 2000.0,
+        unit = Raw
+    )]
+    pub focal_mm: f32,
+
     /// The working f-stop. It cannot open wider than the lens does.
     #[slider(
         label = "F-stop",
@@ -309,6 +348,9 @@ pub struct DofPro {
     )]
     pub focus_range: f32,
 
+    #[toggle(label = "Blur from range edge", default = false)]
+    pub range_edge: bool,
+
     /// The sensor the frame was shot on. A smaller one sees less of the lens,
     /// so the frame's edge has less of its edge character, and blurs less.
     #[choice(
@@ -336,17 +378,27 @@ pub struct DofPro {
     pub far_blur: f32,
 
     #[slider(
+        label = "Max blur radius",
         min = 1.0,
-        max = 256.0,
+        max = 1024.0,
         default = 256.0,
         hard_min = 0.0,
-        hard_max = 256.0,
+        hard_max = 1024.0,
         unit = Px
     )]
     pub max_blur: f32,
 
     #[slider(min = -1.0, max = 1.0, default = 0.0, hard_min = -4.0, hard_max = 4.0, unit = Raw)]
     pub field_curvature: f32,
+
+    #[slider(min = 0.0, max = 90.0, default = 0.0, hard_min = 0.0, hard_max = 95.0, unit = Percent)]
+    pub flat_middle: f32,
+
+    #[slider(min = -10.0, max = 10.0, default = 0.0, hard_min = -60.0, hard_max = 60.0, unit = Degrees)]
+    pub tilt: f32,
+
+    #[slider(min = -10.0, max = 10.0, default = 0.0, hard_min = -60.0, hard_max = 60.0, unit = Degrees)]
+    pub swing: f32,
 
     #[slider(
         label = "Miniature scale",
@@ -531,6 +583,11 @@ impl DofPro {
             glass_dirt: self.glass_dirt.clamp(0.0, 1.0),
             sensor_w_mm: self.sensor_w_mm(),
             aspect: h as f32 / w.max(1) as f32,
+            focal_mm: if self.at_focal {
+                self.focal_mm.clamp(1.0, 2000.0)
+            } else {
+                0.0
+            },
             aperture: Aperture {
                 shape: self.shape.min(2),
                 wear: self.wear.clamp(0.0, 1.0),
@@ -568,6 +625,7 @@ impl EffectDef for DofProDef {
             ("lens_model", R::Lens),
             ("fstop", R::FStop),
             ("focus_m", R::FocusM),
+            ("focal_mm", R::FocalMm),
             ("sensor", R::Sensor(&lens_blur::SENSOR_WIDTHS_MM)),
             ("squeeze", R::BokehSqueeze),
             ("blades", R::Blades),

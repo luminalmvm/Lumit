@@ -5,13 +5,25 @@ use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
 const INK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 2] =
-    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
+const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4, 2 => Float32x4, 3 => Float32];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TurbiniuStyle {
+    pub five_samples: bool,
+    pub soft: bool,
+    pub add_up_to: f32,
+    pub core_colour: [f32; 3],
+    pub core_strength: f32,
+    pub core_width: f32,
+    pub core_mixing: u32,
+}
 
 pub(super) struct TurbiniuPipelines {
     draw_layout: wgpu::BindGroupLayout,
     normal: wgpu::RenderPipeline,
     add: wgpu::RenderPipeline,
+    sum: wgpu::RenderPipeline,
     resolve_layout: wgpu::BindGroupLayout,
     resolve: wgpu::ComputePipeline,
 }
@@ -21,9 +33,13 @@ impl TurbiniuPipelines {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
-            source: wgpu::ShaderSource::Wgsl(
-                at_depth(ctx.working(), include_str!("../fx_turbiniu.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(at_depth(
+                ctx.working(),
+                concat!(
+                    include_str!("../fx_colour_mix.wgsl"),
+                    include_str!("../fx_turbiniu.wgsl")
+                ),
+            ).into()),
         });
         let layout = |bind| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -36,7 +52,7 @@ impl TurbiniuPipelines {
             device,
             "turbiniu-draw",
             &[(0, Slot::Uniform)],
-            wgpu::ShaderStages::VERTEX,
+            wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
         let draw = |blend| {
             device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -46,7 +62,7 @@ impl TurbiniuPipelines {
                     module: &module,
                     entry_point: Some("draw_vertex"),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 24,
+                        array_stride: 44,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &VERTEX_ATTRIBUTES,
                     }],
@@ -70,13 +86,18 @@ impl TurbiniuPipelines {
             })
         };
         let normal = draw(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let sum_component = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
         let add = draw(wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
+            color: sum_component,
             alpha: wgpu::BlendComponent::OVER,
+        });
+        let sum = draw(wgpu::BlendState {
+            color: sum_component,
+            alpha: sum_component,
         });
         let resolve_layout = bind_layout(
             device,
@@ -101,6 +122,7 @@ impl TurbiniuPipelines {
             draw_layout,
             normal,
             add,
+            sum,
             resolve_layout,
             resolve,
         }
@@ -112,17 +134,17 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
-        vertices: &[[f32; 6]],
+        vertices: &[[f32; 11]],
         additive: bool,
-        five_samples: bool,
         mix: f32,
+        style: &TurbiniuStyle,
     ) -> wgpu::Texture {
         if mix <= 0.0 {
             return src.clone();
         }
         let (w, h) = (src.width(), src.height());
         let max_dimension = ctx.device.limits().max_texture_dimension_2d;
-        let five_samples = five_samples && w.max(h) <= max_dimension / 2;
+        let five_samples = style.five_samples && w.max(h) <= max_dimension / 2;
         let oversample = if five_samples { 2 } else { 1 };
         let fx = self.turbiniu.get_or_init(|| TurbiniuPipelines::new(ctx));
         let buffer = |label, contents: &[u8], usage| {
@@ -133,12 +155,25 @@ impl FxEngine {
                     usage,
                 })
         };
+        let limit = if additive {
+            style.add_up_to.max(0.0)
+        } else {
+            0.0
+        };
         let params = [
             w as f32,
             h as f32,
             f32::from(five_samples),
             mix,
             f32::from(additive),
+            f32::from(style.soft),
+            limit,
+            style.core_strength.clamp(0.0, 1.0),
+            style.core_colour[0],
+            style.core_colour[1],
+            style.core_colour[2],
+            style.core_width.clamp(0.0, 1.0),
+            style.core_mixing as f32,
             0.0,
             0.0,
             0.0,
@@ -198,7 +233,13 @@ impl FxEngine {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(if additive { &fx.add } else { &fx.normal });
+            pass.set_pipeline(if limit > 0.0 {
+                &fx.sum
+            } else if additive {
+                &fx.add
+            } else {
+                &fx.normal
+            });
             pass.set_bind_group(0, &draw_group, &[]);
             if let Some(geometry) = geometry {
                 pass.set_vertex_buffer(0, geometry.slice(..));

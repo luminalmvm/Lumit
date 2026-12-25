@@ -570,13 +570,13 @@ pub fn rasterise_paths(
 ) -> Vec<u8> {
     let mut coverage = vec![0u8; (w * h) as usize];
 
-    scan::paint::<1>(
+    scan::rows::<1>(
         paths,
         (w, h),
         (sx, sy),
         nonzero,
         &mut coverage,
-        |px, _, _, c| px[0] = c,
+        |px, _, _, c| px.copy_from_slice(c),
     );
     coverage
 }

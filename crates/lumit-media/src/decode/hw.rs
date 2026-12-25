@@ -724,6 +724,8 @@ mod tests {
                     );
                     assert!(!sw.is_hardware());
                     assert_eq!((a.width, a.height), (b.width, b.height));
+                    let a = a.narrowed();
+                    let b = b.narrowed();
                     let worst = a
                         .rgba
                         .iter()

@@ -6,37 +6,35 @@ use crate::fx::{
 };
 use crate::mask::MaskPolyline;
 
+use super::mesh::{centred, Mesh, Station, TurbiniuVertex, MAX_VERTICES};
 use super::noise::{random as hashed, Perlin};
 use super::Turbiniu;
 
-pub type TurbiniuVertex = [f32; 6];
-
-const MAX_VERTICES: usize = 1_500_000;
 const MARKER_SALT: u64 = 0x4d41_524b_0000_0000;
-type Vec2 = [f32; 2];
-type Color = [f32; 4];
+pub(super) type Vec2 = [f32; 2];
+pub(super) type Color = [f32; 4];
 
 pub(super) fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn add(a: Vec2, b: Vec2) -> Vec2 {
+pub(super) fn add(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] + b[0], a[1] + b[1]]
 }
 
-fn sub(a: Vec2, b: Vec2) -> Vec2 {
+pub(super) fn sub(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn scale(a: Vec2, k: f32) -> Vec2 {
+pub(super) fn scale(a: Vec2, k: f32) -> Vec2 {
     [a[0] * k, a[1] * k]
 }
 
-fn length(a: Vec2) -> f32 {
+pub(super) fn length(a: Vec2) -> f32 {
     a[0].hypot(a[1])
 }
 
-fn unit(a: Vec2) -> Vec2 {
+pub(super) fn unit(a: Vec2) -> Vec2 {
     let n = length(a);
     if n > 1e-5 {
         scale(a, n.recip())
@@ -45,7 +43,7 @@ fn unit(a: Vec2) -> Vec2 {
     }
 }
 
-fn normal(a: Vec2) -> Vec2 {
+pub(super) fn normal(a: Vec2) -> Vec2 {
     [-a[1], a[0]]
 }
 
@@ -173,6 +171,7 @@ pub(super) struct Guide {
     pub(super) thickness: f32,
     pub(super) thickness_ramp: Ramp,
     pub(super) feather: f32,
+    pub(super) feather_ramp: Ramp,
     pub(super) opacity: f32,
     pub(super) opacity_ramp: Ramp,
     pub(super) gradient: Gradient,
@@ -214,12 +213,13 @@ impl Guide {
         (xy, tangent)
     }
 
-    fn appearance(&self, t: f32, random: f32) -> (f32, Color, f32) {
+    fn appearance(&self, t: f32, random: f32) -> (f32, Color, f32, f32) {
         (
             self.thickness.max(0.0) * self.thickness_ramp.at(t) * 0.5,
             self.gradient
                 .at(mix(t, random, self.gradient_random / 100.0)),
             self.opacity * self.opacity_ramp.at(t),
+            self.feather.max(0.0) * self.feather_ramp.at(t),
         )
     }
 }
@@ -244,162 +244,6 @@ fn grain(field: &Perlin, x: f32, lap: f32, line: usize, salt: f32) -> f32 {
         field.sample(x.clamp(-1e6, 1e6), y, salt * 0.5, 0.0)
     };
     (value * 2.0 + 0.5).clamp(0.0, 1.0)
-}
-
-fn centred(s: Station, n: Vec2) -> Station {
-    Station {
-        xy: add(s.xy, scale(n, s.shift)),
-        shift: 0.0,
-        ..s
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Station {
-    xy: Vec2,
-    shift: f32,
-    half: f32,
-    feather: f32,
-    color: Color,
-    opacity: f32,
-}
-
-struct Mesh {
-    vertices: Vec<TurbiniuVertex>,
-}
-
-fn vertex(p: Vec2, mut c: Color, opacity: f32) -> TurbiniuVertex {
-    c[3] = (c[3] * opacity).clamp(0.0, 1.0);
-    [p[0], p[1], c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]
-}
-
-fn row(s: Station, n: Vec2) -> [TurbiniuVertex; 4] {
-    let band = s.feather.max(0.5);
-    let inner = (s.half - band * 0.5).max(0.0);
-    let outer = s.half + band * 0.5;
-    let coverage = s.opacity * (s.half * 2.0 / band).clamp(0.0, 1.0);
-    let centre = add(s.xy, scale(n, s.shift));
-    [
-        vertex(add(centre, scale(n, -outer)), s.color, 0.0),
-        vertex(add(centre, scale(n, -inner)), s.color, coverage),
-        vertex(add(centre, scale(n, inner)), s.color, coverage),
-        vertex(add(centre, scale(n, outer)), s.color, 0.0),
-    ]
-}
-
-impl Mesh {
-    fn triangles(&mut self, vertices: &[TurbiniuVertex]) {
-        if self.vertices.len() + vertices.len() <= MAX_VERTICES
-            && vertices.iter().flatten().all(|n| n.is_finite())
-        {
-            self.vertices.extend_from_slice(vertices);
-        }
-    }
-
-    fn quad(&mut self, a: TurbiniuVertex, b: TurbiniuVertex, c: TurbiniuVertex, d: TurbiniuVertex) {
-        self.triangles(&[a, b, c, b, d, c]);
-    }
-
-    fn strip(&mut self, stations: &[Station], before_start: Option<Vec2>, after_end: Option<Vec2>) {
-        let Some(first) = stations.first() else {
-            return;
-        };
-        let last = stations.len() - 1;
-        let before = before_start.unwrap_or(first.xy);
-        let mut previous = row(*first, normal(unit(sub(stations[1].xy, before))));
-        for i in 1..=last {
-            let before = stations[i - 1].xy;
-            let after = stations
-                .get(i + 1)
-                .map_or(after_end.unwrap_or(stations[last].xy), |station| station.xy);
-            let current = row(stations[i], normal(unit(sub(after, before))));
-            for band in 0..3 {
-                self.quad(
-                    previous[band],
-                    previous[band + 1],
-                    current[band],
-                    current[band + 1],
-                );
-            }
-            previous = current;
-        }
-    }
-
-    fn disk(&mut self, s: Station, segments: usize, angle: f32, sweep: f32) {
-        let feather = s.feather.max(0.5);
-        let outer = s.half + feather * 0.5;
-        let inner = (s.half - feather * 0.5).max(0.0);
-        let alpha = s.opacity * (s.half * 2.0 / feather).clamp(0.0, 1.0);
-        let centre = vertex(s.xy, s.color, alpha);
-        let pair = |i| {
-            let t = angle + sweep * i as f32 / segments as f32;
-            let direction = [t.cos(), t.sin()];
-            [
-                vertex(add(s.xy, scale(direction, inner)), s.color, alpha),
-                vertex(add(s.xy, scale(direction, outer)), s.color, 0.0),
-            ]
-        };
-        let mut previous = pair(0);
-        for i in 1..=segments {
-            let next = pair(i);
-            self.triangles(&[centre, previous[0], next[0]]);
-            self.quad(previous[0], previous[1], next[0], next[1]);
-            previous = next;
-        }
-    }
-
-    fn cap(&mut self, s: Station, outward: Vec2, kind: u32, size: f32, angle: f32) {
-        match kind {
-            1 | 2 if size > 0.0 => {
-                let wing = angle.to_radians();
-                let tip = add(s.xy, scale(outward, size * wing.cos()));
-                let arms = [-1.0, 1.0].map(|sign| {
-                    add(
-                        tip,
-                        add(
-                            scale(outward, -size * wing.cos()),
-                            scale(normal(outward), sign * size * wing.sin()),
-                        ),
-                    )
-                });
-                if kind == 1 {
-                    let alpha = s.opacity * (s.half * 2.0 / s.feather.max(0.5)).clamp(0.0, 1.0);
-                    if alpha <= 0.0 {
-                        return;
-                    }
-                    self.triangles(&[
-                        vertex(tip, s.color, alpha),
-                        vertex(arms[0], s.color, alpha),
-                        vertex(arms[1], s.color, alpha),
-                    ]);
-                } else {
-                    self.strip(
-                        &[
-                            Station {
-                                xy: arms[0],
-                                shift: 0.0,
-                                ..s
-                            },
-                            Station {
-                                xy: tip,
-                                shift: 0.0,
-                                ..s
-                            },
-                            Station {
-                                xy: arms[1],
-                                shift: 0.0,
-                                ..s
-                            },
-                        ],
-                        None,
-                        None,
-                    );
-                }
-            }
-            3 => self.disk(s, 12, outward[1].atan2(outward[0]) - TAU * 0.25, TAU * 0.5),
-            _ => {}
-        }
-    }
 }
 
 impl Turbiniu {
@@ -464,6 +308,7 @@ impl Turbiniu {
             3 => 108,
             _ => 0,
         };
+        let extra = if self.edge == 1 { 2 } else { 0 };
         let estimate = |plan: &StrokePlan, steps, sides| {
             plan.spans
                 .iter()
@@ -473,7 +318,7 @@ impl Turbiniu {
                     if points {
                         (((end - start) * steps as f32).ceil() as usize + 1) * 9 * sides
                     } else {
-                        18 * pieces
+                        18 * (pieces + extra)
                             + if plan.leading(i) {
                                 cap_cost(self.cap_begin)
                             } else {
@@ -526,6 +371,8 @@ impl Turbiniu {
         let steps = low;
         let mut mesh = Mesh {
             vertices: Vec::with_capacity(total(&plans, steps, sides)),
+            soft: self.edge == 1,
+            scratch: Vec::new(),
         };
         let mut stations = Vec::with_capacity(steps + 1);
         let size = dimensions.map(|x| x.max(1) as f32);
@@ -579,8 +426,9 @@ impl Turbiniu {
             };
             let station = |u: f32| {
                 let sample = warped_sample(u);
-                let (half_a, color_a, opacity_a) = look.guides[0].appearance(u, random(3));
-                let (half_b, color_b, opacity_b) = second_look.appearance(u, random(5));
+                let (half_a, color_a, opacity_a, feather_a) =
+                    look.guides[0].appearance(u, random(3));
+                let (half_b, color_b, opacity_b, feather_b) = second_look.appearance(u, random(5));
                 let mut color = blend(color_a, color_b, shade);
                 for channel in 0..3 {
                     color[channel] = if self.gradient_blending == 1 {
@@ -675,7 +523,7 @@ impl Turbiniu {
                         shift,
                         color,
                         half,
-                        feather: mix(look.guides[0].feather, second_look.feather, between).max(0.0),
+                        feather: mix(feather_a, feather_b, between),
                         opacity,
                     },
                     sample,
@@ -770,7 +618,15 @@ impl Turbiniu {
                             }
                         }
                     }
-                    mesh.strip(&stations, before, after);
+                    mesh.strip(
+                        &stations,
+                        before,
+                        after,
+                        [
+                            plan.leading(span_idx) && self.cap_begin == 0,
+                            plan.trailing(span_idx) && self.cap_end == 0,
+                        ],
+                    );
                     if plan.leading(span_idx) {
                         let outward = unit(sub(stations[0].xy, stations[1].xy));
                         mesh.cap(

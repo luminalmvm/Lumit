@@ -61,7 +61,7 @@ impl RibbonDraw {
         camera: &DrawCamera,
         light: &DrawLight,
         from: &FloorState<'_>,
-        occluder: Option<&wgpu::Texture>,
+        (occluder, history): (Option<&wgpu::Texture>, u32),
     ) {
         let view = pipes.view_buffer(ctx, sum, camera, light);
         let look = ctx
@@ -77,7 +77,7 @@ impl RibbonDraw {
             .create_view(&Default::default());
         let mut first = 0;
         while first < from.slots {
-            let part = (from.slots - first).min(QUEUE_JOBS);
+            let part = (from.slots - first).min((QUEUE_JOBS / (3 * history.max(1))).max(1));
             let picked = ctx
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {

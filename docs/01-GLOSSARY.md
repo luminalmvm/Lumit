@@ -52,6 +52,7 @@ composites over it.
 | **Sequence layer** | Clips cut back to back on one row, each with its own source, trim and Retime. The layer's own effects apply to the whole output |
 | **Precomp layer** | Another comp as a source. The verb is **precompose**. Has Retime |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, a transform-only rig |
+| **Strands** | Lines Particulate draws along a mask, a Shape outline or a motion path |
 | **Vertical type** | A Text layer set in columns, top to bottom, the columns right to left. Chinese, Japanese and Korean letters stand upright, others lie on their side. `TextOrientation::Vertical` in code |
 | **Caption layer** | A Text layer that shows **captions**: a few timed words at a time, styled like any text. One made from a layer follows that layer's clips, trims and Retime, so its words stay on the speech through any edit. In code one caption is a `Cue` |
 | **Adjustment layer** | Applies its effects to everything below. Also a switch any drawing layer can carry |
@@ -105,8 +106,8 @@ composites over it.
 - **Anchor point**: the point the transform pivots around. Position places it.
 - **Orient**: whether a layer turns by itself, along its motion path or towards the camera.
 - **Parenting**: a layer can follow another layer's transform. No cycles.
-- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, quality, motion blur,
-  adjustment, 3D, collapse.
+- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, effects, motion blur,
+  adjustment, 3D, collapse, guide, accepts lights, effect room.
 
 ## 3. Animation
 

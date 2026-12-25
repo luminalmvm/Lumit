@@ -125,7 +125,7 @@ mod catalogue;
 mod browser;
 mod instance;
 mod parameters;
-mod sampling;
+pub(super) mod sampling;
 mod shader;
 mod values;
 mod lanes;

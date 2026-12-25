@@ -396,7 +396,7 @@ pub(super) fn shape(
     (lt, t_comp): (f64, f64),
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-) -> Option<(LayerRaster, Option<u128>)> {
+) -> Option<((LayerRaster, Option<u128>), (f32, f32))> {
     let contents = lumit_core::shape::contents_at(contents, lt, context);
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
     let natural_w = (x1 - x0).max(1.0);
@@ -410,24 +410,43 @@ pub(super) fn shape(
     // its parents show it, a collapsed precomp and the camera
     // included, so scaling it up never blurs it. The effects read
     // the raster factor off the texture, so they keep their size.
-    let shown = seen.scale(
-        world_placement(comp, layer, t_comp, context.clone()),
-        layer.switches.three_d,
-        (natural_w, natural_h),
-    );
+    let (shown, part) =
+        super::region::seen_part((comp, layer), t_comp, context, seen, (natural_w, natural_h));
     let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
         .sqrt()
         .max(1.0);
-    let k = f64::from(shown)
-        .clamp(1.0, most)
+    let scale = f64::from(crate::plan::draft_scale().unwrap_or_else(crate::plan::output_scale));
+    let want = f64::from(shown) * scale;
+    let k = want
+        .clamp(scale, most)
         .min(widest_zoom(natural_w, natural_h));
-    let w = (natural_w * k).round().max(1.0) as u32;
-    let h = (natural_h * k).round().max(1.0) as u32;
+    let region = part
+        .filter(|_| want > k * (1.0 + 1e-6) && !super::region::whole_only(comp, layer))
+        .and_then(|part| super::region::pick(want, part, (natural_w, natural_h)));
+    let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
+        Some(r) => {
+            let [u0, v0, u1, v1] = r.part;
+            (
+                (x0 + u0, y0 + v0, x0 + u1, y0 + v1),
+                r.size,
+                ((u1 - u0) as f32, (v1 - v0) as f32),
+                (-u0 as f32, -v0 as f32),
+            )
+        }
+        None => (
+            (x0, y0, x1, y1),
+            (
+                (natural_w * k).round().max(1.0) as u32,
+                (natural_h * k).round().max(1.0) as u32,
+            ),
+            (natural_w as f32, natural_h as f32),
+            (0.0, 0.0),
+        ),
+    };
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let project = doc.colour_mixing;
     let at = matches!(contents, Cow::Borrowed(_)).then_some(lt);
     let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
-    let natural = (natural_w as f32, natural_h as f32);
     let contents = contents.into_owned();
     let make = move || {
         let raster = || KeptRaster {
@@ -442,7 +461,7 @@ pub(super) fn shape(
             w,
             h,
             natural,
-            origin: (0.0, 0.0),
+            origin,
         };
         match name {
             Some(key) => kept(key, raster).rgba.clone(),
@@ -453,7 +472,7 @@ pub(super) fn shape(
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
         None => make().bytes().into(),
     };
-    Some(((rgba, w, h, natural), name))
+    Some((((rgba, w, h, natural), name), origin))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -513,23 +532,11 @@ pub(super) fn prepare(
     }
     let gated = match format {
         PixelFormat::Srgb8 => layer.masks.iter().any(|m| m.does_something_at(lt)),
-        PixelFormat::LinearF32 => !layer.masks.is_empty(),
+        PixelFormat::Srgb16 | PixelFormat::LinearF32 => !layer.masks.is_empty(),
     };
     if !masked_solid && (!layer.paint.is_empty() || gated) {
-        let (masks, paint) = moved_art(layer, origin);
         let mut bytes = rgba.into_bytes();
-        let data = Arc::make_mut(&mut bytes);
-        let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
-        let strokes = match format {
-            PixelFormat::LinearF32 => lumit_core::paint::apply_strokes_f32,
-            PixelFormat::Srgb8 => lumit_core::paint::apply_strokes,
-        };
-        strokes(data, w, h, nw, nh, &paint, lt);
-        let gate = match format {
-            PixelFormat::LinearF32 => lumit_core::mask::apply_masks_f32,
-            PixelFormat::Srgb8 => lumit_core::mask::apply_masks,
-        };
-        gate(data, w, h, nw, nh, &masks, lt);
+        super::art::stamp(layer, lt, origin, &mut bytes, (w, h, natural), format);
         rgba = bytes.into();
     }
     (rgba, w, h, natural, format)

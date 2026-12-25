@@ -479,6 +479,7 @@ pub fn keeps_own_comp(l: &Layer) -> bool {
         && (l.blend != crate::model::BlendMode::Normal
             || (l.switches.fx && l.effects.iter().any(|e| e.enabled))))
         || on_layer(l).is_some()
+        || crate::fx::effects::cloud::on_layer(l).is_some()
 }
 
 #[must_use]

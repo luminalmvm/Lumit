@@ -16,7 +16,23 @@
 //! build and the composite — the video frames underneath are never decoded
 //! again. That is what makes a value drag feel instant.
 
+impl MatteDraw {
+    pub(crate) fn chain(
+        comp: &lumit_core::model::Composition,
+        layer: &lumit_core::model::Layer,
+        mut draw: impl FnMut(lumit_core::model::MatteRef, &lumit_core::model::Layer) -> Option<Self>,
+    ) -> Option<Self> {
+        let mut chain = lumit_eval::matte::sources(comp, layer)
+            .take_while(|_| !crate::cancel::requested())
+            .map_while(|(link, src)| draw(link, src));
+        let mut first = chain.next()?;
+        first.sources.extend(chain);
+        Some(first)
+    }
+}
+
 pub struct MatteDraw {
+    pub(crate) sources: Vec<MatteDraw>,
     pub(crate) rgba: PicturePixels,
     pub(crate) resident: Option<ResidentInput>,
     pub tex_w: u32,
@@ -258,7 +274,7 @@ pub enum LayerInputDraw {
     /// below it: how far the layers below are from the camera, metres, as the
     /// comp draws them. Made beside the composite below, so only an effect that
     /// asks for it pays. Carries the comp's pixels per metre.
-    Below(f64),
+    Below(f64, bool),
     /// The picture an effect above this one in the same stack made, wired into
     /// this one's Matte. `run_ops` keeps it from when that effect ran.
     EffectOutput(uuid::Uuid),

@@ -38,6 +38,7 @@ Parts of the image brighter than the threshold emit a glow.
 | **Tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Rolloff** | Slider | 0 to 1 | 0 | - |
 | **Repeat edge pixels** | Checkbox | On or off | On | - |
+| **Halo only** | Checkbox | On or off | Off | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -68,6 +69,8 @@ In the Effect Controls panel:
 - **Rolloff**: how much of the top of the bloom bends towards white instead of clipping.
 - **Repeat edge pixels**: on keeps the bloom inside the layer's edges. Off spreads it past
   them, and the layer grows to hold it.
+- **Halo only** leaves the bloom on a clear background at full **Mix**. At zero
+  **Intensity** the whole layer is clear.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

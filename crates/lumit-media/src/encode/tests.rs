@@ -179,7 +179,7 @@ fn prores_round_trips_through_our_own_probe() {
     let mut v = video_settings(VideoCodec::ProRes422Hq, 320, 240);
     v.depth = BitDepth::Sixteen;
     let mut enc = Encoder::open(&path, Some(&v), None, &Metadata::new()).unwrap();
-    let grey = [0x6000u16, 0x6000, 0x6000, 0xffff]
+    let grey = [0x60e0u16, 0x60e0, 0x60e0, 0xffff]
         .map(u16::to_le_bytes)
         .concat()
         .repeat(320 * 240);
@@ -187,8 +187,10 @@ fn prores_round_trips_through_our_own_probe() {
     enc.finish().unwrap();
     let index = crate::index::build_frame_index(&path).unwrap();
     let mut dec = crate::decode::VideoDecoder::open(&path, index).unwrap();
-    let red = dec.frame_rgba(0, None).unwrap().rgba[0];
-    assert!(red.abs_diff(0x60) <= 2, "read back {red}");
+    let frame = dec.frame_rgba(0, None).unwrap();
+    assert_eq!(frame.format, crate::decode::PixelFormat::Srgb16);
+    let red = u16::from_le_bytes([frame.rgba[0], frame.rgba[1]]);
+    assert!(red.abs_diff(0x60e0) <= 160, "read back {red:#x}");
 }
 
 #[test]

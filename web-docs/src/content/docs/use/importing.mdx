@@ -82,6 +82,8 @@ Lumit reads the file rather than its extension, so a container or codec the list
 name opens if the build can decode it. A file the build cannot decode still imports as an
 item; it never gets a picture on its row, and the row wears an `unreadable` badge.
 
+Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
+
 ## Organise the panel
 
 Use **folders** to group assets. A folder groups assets in the panel and nothing more;
@@ -313,11 +315,10 @@ picture, which doesn't stick to what moves, and a projected model's take doesn't
 motion.
 A faded model's shadow doesn't fade, and a holdout's outline doesn't blur with motion.
 Expressions can't name a part's rows. FBX in-between shapes use the final shape. An
-orthographic camera gets the default lens. A glTF file's lens doesn't animate. A particle
-shape or emitter surface from a model stays at rest. Materials don't change the shadow a
-model casts, so glass casts a whole shadow, and they don't reach a model used as a particle's
-shape. Glass does not bend the model itself, and shadows and haze from 3D layers below a 2D
-layer don't reach a run with glass in it.
+orthographic camera gets the default lens. A glTF file's lens doesn't animate. Materials
+don't change the shadow a model casts, so glass casts a whole shadow. Glass does not bend
+the model itself, and shadows and haze from 3D layers below a 2D layer don't reach a run
+with glass in it.
 :::
 
 ## Interpretation
@@ -335,7 +336,7 @@ opens on every selected footage item at once.
 | Setting | Does |
 | --- | --- |
 | **Render pass** | Which pass of a multi-pass EXR is shown. **Auto** picks the beauty pass. Cryptomatte passes are not listed. |
-| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. **Guess** reads it from the file's frames. |
+| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. An EXR with alpha imports as *Premultiplied* against black. **Guess** reads it from the file's frames. |
 | **Invert alpha** | Swaps opaque and clear. |
 | **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. A rate outside 0.01 to 999 fps is refused. |
 | **Start timecode** | The timecode of the first frame, which the source view counts from. |

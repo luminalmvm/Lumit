@@ -56,7 +56,8 @@ fn audio_spectrum(@builtin(global_invocation_id) gid: vec3<u32>) {
             let t = clamp((rv.x * d.x + rv.y * d.y) / len2, 0.0, 1.0);
             let o = rv - t * d;
             let dist = sqrt(o.x * o.x + o.y * o.y);
-            let cover = clamp((p.half - dist) / p.edge + 0.5, 0.0, 1.0);
+            let half = p.half * (a.w + (b.w - a.w) * t);
+            let cover = clamp((half - dist) / p.edge + 0.5, 0.0, 1.0);
             if (cover > best) {
                 best = cover;
                 colour = a.rgb + (b.rgb - a.rgb) * t;

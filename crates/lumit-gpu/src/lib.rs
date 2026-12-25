@@ -1530,6 +1530,7 @@ fn fullscreen_pipeline(
 /// on its first draw at this working format.
 struct LinearisePair {
     plain: DeferredRenderPipeline,
+    decode: DeferredRenderPipeline,
     ocio: DeferredRenderPipeline,
 }
 
@@ -1544,7 +1545,9 @@ pub struct ColourEngine {
     /// bakes the target format into a pipeline, so a project working at
     /// thirty-two bits needs its own pair — the same reason the composite keeps
     /// a pipeline set per multisample count, and the same lazy map.
-    linearise: std::sync::Mutex<std::collections::HashMap<wgpu::TextureFormat, LinearisePair>>,
+    linearise: std::sync::Mutex<
+        std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<LinearisePair>>,
+    >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
     /// asked for yet can still be built later.
     shader: wgpu::ShaderModule,
@@ -1749,7 +1752,7 @@ pub(crate) const WORK_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_
 pub fn texture_bytes(format: wgpu::TextureFormat, width: u32, height: u32) -> u64 {
     let per_texel: u64 = match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4,
-        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba16Unorm => 8,
         wgpu::TextureFormat::Rgba32Float => 16,
         wgpu::TextureFormat::R8Unorm => 1,
         wgpu::TextureFormat::R16Float => 2,
@@ -2196,24 +2199,15 @@ impl ColourEngine {
     /// must not panic if it somehow did, so the fallback builds an uncached
     /// pair: a slower frame, never a dead engine (docs/14 — no panics in engine
     /// crates), which is the composite's rule for the same map.
-    fn with_linearise<R>(
-        &self,
-        ctx: &GpuContext,
-        format: wgpu::TextureFormat,
-        ocio: bool,
-        with: impl FnOnce(&wgpu::RenderPipeline) -> R,
-    ) -> R {
-        let build = || self.build_linearise(ctx, format);
-        match self.linearise.lock() {
-            Ok(mut map) => {
-                let pair = map.entry(format).or_insert_with(build);
-                with(if ocio { &pair.ocio } else { &pair.plain })
-            }
-            Err(_) => {
-                let pair = build();
-                with(if ocio { &pair.ocio } else { &pair.plain })
-            }
+    fn linearise_pipelines(&self,ctx:&GpuContext,format:wgpu::TextureFormat) -> std::sync::Arc<LinearisePair> {
+        if let Some(pair) = self.linearise.lock().ok().and_then(|map|map.get(&format).cloned()) {
+            return pair;
         }
+        let pair = std::sync::Arc::new(self.build_linearise(ctx,format));
+        if let Ok(mut map) = self.linearise.lock() {
+            return map.entry(format).or_insert(pair).clone();
+        }
+        pair
     }
 
     fn build_linearise(&self, ctx: &GpuContext, format: wgpu::TextureFormat) -> LinearisePair {
@@ -2229,6 +2223,7 @@ impl ColourEngine {
             )
         };
         LinearisePair {
+            decode: make(&self.pipeline_layout, "linearise-decode","fs_decode"),
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
             ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio"),
         }
@@ -2566,7 +2561,8 @@ impl ColourEngine {
         ocio: Option<&OcioArtefact>,
         format: wgpu::TextureFormat,
     ) -> wgpu::Texture {
-        self.with_linearise(ctx, format, ocio.is_some(), |pipeline| {
+        let pair = self.linearise_pipelines(ctx, format);
+        let pipeline = if ocio.is_some() { &pair.ocio } else { &pair.plain };
             self.pass(
                 ctx,
                 pipeline,
@@ -2581,7 +2577,6 @@ impl ColourEngine {
                 DisplayParams::NEUTRAL,
                 ocio,
             )
-        })
     }
 
     /// Linear working texture → sRGB display texture (register this with the
@@ -3163,6 +3158,7 @@ pub mod composite;
 pub mod desktop_device;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod desktop_vulkan;
+mod deep_source;
 pub mod device;
 pub mod drm;
 pub mod frame_budget;

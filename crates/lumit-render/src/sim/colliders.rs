@@ -39,7 +39,7 @@ fn mat_rows(m: &Mat4) -> [[f32; 4]; 3] {
     [r[0], r[1], r[2]]
 }
 
-fn place_mat(p: &Place) -> Mat4 {
+pub(super) fn place_mat(p: &Place) -> Mat4 {
     let [a, b, c] = rows(p);
     Mat4::from_cols_array_2d(&[a, b, c, [0.0, 0.0, 0.0, 1.0]]).transpose()
 }

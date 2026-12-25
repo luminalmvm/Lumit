@@ -70,6 +70,7 @@ impl HeadlessRenderer {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }
+        let _shown = crate::plan::shown_at(composite_scale(quality));
         let _foreground = lumit_gpu::pipeline_cache::foreground(&self.gpu.device);
         let _trace = self.gpu.trace_session();
         let planning = lumit_gpu::GpuContext::trace_cpu_phase("plan");

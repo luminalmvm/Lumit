@@ -329,6 +329,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         tint: [1.0; 4],
         mix: 1.0,
         rolloff: 0.0,
+        halo_only: false,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2193,6 +2194,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             tint,
             mix,
             rolloff: 0.0,
+            halo_only: false,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2263,6 +2265,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("fringe", 8.0, 0.0, 3.0, 0.0, false, 16),
         ("fringe-angled", 8.0, 0.0, 3.0, 35.0, false, 16),
         ("both", 8.0, 4.0, 3.0, 120.0, false, 16),
+        ("halo", 8.0, 0.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2279,6 +2282,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             fringe_wavelength: wavelength,
             fringe_samples: samples,
             rolloff: if name == "both" { 0.6 } else { 0.0 },
+            halo_only: name == "halo",
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2318,6 +2322,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             tint: [1.0; 4],
             mix: 1.0,
             rolloff: halo.rolloff,
+            halo_only: halo.halo_only,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -16347,69 +16352,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
 
 mod depth_of_field;
 
-#[test]
-fn turbiniu_draws_over_the_layer() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    let (w, h) = (16u32, 16u32);
-    let img: Vec<f32> = (0..w * h).flat_map(|_| [0.25f32, 0.5, 0.75, 1.0]).collect();
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let white = |x: f32, y: f32| [x, y, 1.0, 1.0, 1.0, 1.0];
-    let square = [
-        white(0.0, 0.0),
-        white(8.0, 0.0),
-        white(0.0, 16.0),
-        white(8.0, 0.0),
-        white(8.0, 16.0),
-        white(0.0, 16.0),
-    ];
-    let px = |out: &[f32], x: u32| {
-        let i = ((8 * w + x) * 4) as usize;
-        [out[i], out[i + 1], out[i + 2], out[i + 3]]
-    };
-    let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(&b).all(|(p, q)| (p - q).abs() < 2e-3);
-
-    let none = fx.turbiniu(&ctx, &tex, &[], false, false, 1.0);
-    let none = readback_linear_f32(&ctx, &none, w, h).unwrap();
-    assert_eq!(none, img, "no strokes leave the layer as it was");
-
-    let full = fx.turbiniu(&ctx, &tex, &square, false, false, 1.0);
-    let full = readback_linear_f32(&ctx, &full, w, h).unwrap();
-    assert!(
-        close(px(&full, 4), [1.0, 1.0, 1.0, 1.0]),
-        "{:?}",
-        px(&full, 4)
-    );
-    assert!(
-        close(px(&full, 12), [0.25, 0.5, 0.75, 1.0]),
-        "{:?}",
-        px(&full, 12)
-    );
-
-    let half = fx.turbiniu(&ctx, &tex, &square, false, false, 0.5);
-    let half = readback_linear_f32(&ctx, &half, w, h).unwrap();
-    assert!(
-        close(px(&half, 4), [0.625, 0.75, 0.875, 1.0]),
-        "{:?}",
-        px(&half, 4)
-    );
-    assert!(
-        close(px(&half, 12), [0.25, 0.5, 0.75, 1.0]),
-        "{:?}",
-        px(&half, 12)
-    );
-
-    let added = fx.turbiniu(&ctx, &tex, &square, true, false, 1.0);
-    let added = readback_linear_f32(&ctx, &added, w, h).unwrap();
-    assert!(
-        close(px(&added, 4), [1.25, 1.5, 1.75, 1.0]),
-        "{:?}",
-        px(&added, 4)
-    );
-}
+mod turbiniu;
 
 #[test]
 fn wgsl_shatter_burst_matches_the_cpu_oracle() {

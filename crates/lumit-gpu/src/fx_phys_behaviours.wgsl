@@ -57,6 +57,35 @@ fn phys_flock_air(pos: vec3<f32>, vel: vec3<f32>, air: vec3<f32>) -> vec3<f32> {
     return sim_steer(pos, vel, r, 16.0 / r, ways) * 0.25 + air;
 }
 
+fn phys_path_node(i: u32) -> vec4<f32> {
+    let offset = arrayLength(&phys_solid_words) - 4u * (ps.base - i);
+    return bitcast<vec4<f32>>(vec4<u32>(phys_solid_words[offset], phys_solid_words[offset+1u],
+        phys_solid_words[offset+2u], phys_solid_words[offset+3u]));
+}
+
+fn phys_follow(id: u32, age: f32) -> vec3<f32> {
+    var st = phys_mix32(phys_du(PD_SEED_HASH) ^ (id * 625341585u));
+    let birth = phys_draw01(&st);
+    var lo = 0u;
+    var hi = ps.base - 1u;
+    let end = phys_path_node(hi);
+    let length_m = max(end.w, 1e-8);
+    let share = phys_draw01(&st) + age * phys_sf(PS_LAUNCH_SPEED) / length_m;
+    let closed = distance(phys_path_node(0u).xyz, end.xyz) < 1e-6;
+    let at = length_m * select(clamp(share, 0.0, 1.0), fract(share), closed);
+    while (hi - lo > 1u) {
+        let mid = (lo + hi) >> 1u;
+        if (phys_path_node(mid).w < at) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let a = phys_path_node(lo);
+    let b = phys_path_node(hi);
+    return a.xyz + (b.xyz - a.xyz) * clamp((at - a.w) / max(b.w - a.w, 1e-8), 0.0, 1.0);
+}
+
 fn phys_behaves() -> bool {
     return true;
 }

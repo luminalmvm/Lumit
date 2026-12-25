@@ -337,7 +337,7 @@ impl FxEngine {
             "fx-shadow-highlight",
         );
         let fill_mod = module(include_str!("../fx_fill.wgsl"), "fx-fill");
-        let gradient_mod = module(include_str!("../fx_gradient.wgsl"), "fx-gradient");
+        let gradient_mod = module(concat!(include_str!("../fx_colour_mix.wgsl"),include_str!("../fx_gradient.wgsl")), "fx-gradient");
         let noise_mod = module(include_str!("../fx_noise.wgsl"), "fx-noise");
         // The noise core is not a kernel: it is prepended to every kernel that
         // reads the noise field, which is WGSL's only way of having a shared
@@ -722,6 +722,7 @@ impl FxEngine {
             exposure,
             lighting: std::sync::Arc::new(super::lighting::LightingFx::deferred(ctx)),
             haze: super::volumetric::HazeFx::deferred(ctx),
+            cloud: Default::default(),
             ground,
             temperature,
             invert,
@@ -842,6 +843,7 @@ impl FxEngine {
             particulate_sim: Default::default(),
             smoke: Default::default(),
             depth_points: Default::default(),
+            depth_in_scene: Default::default(),
             sprite_flare: Default::default(),
             energy_line: Default::default(),
             turbiniu: Default::default(),

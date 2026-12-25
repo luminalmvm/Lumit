@@ -12,6 +12,7 @@
 pub mod working;
 use std::sync::Arc;
 
+use super::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use super::markers::MarkerContext;
 use super::params::{ParamId, Params, Value};
 use super::schema::EffectSchema;
@@ -264,6 +265,18 @@ pub trait AudioTap: Sync {
     ) -> bool {
         let _ = (layer, clip, band, until, out);
         false
+    }
+
+    fn stretch(&self, want: Stretch, out: &mut Vec<f32>) -> Option<f64> {
+        match (want.reach, want.channel) {
+            (Reach::Around(half), Channel::Both) => self.strip(want.layer, want.clip, half, out),
+            _ => None,
+        }
+    }
+
+    fn peaks(&self, want: Stretch, count: usize, out: &mut Vec<f32>) -> bool {
+        let mut samples = Vec::new();
+        self.stretch(want, &mut samples).is_some() && Blocks::fill(&samples, count, out)
     }
 }
 

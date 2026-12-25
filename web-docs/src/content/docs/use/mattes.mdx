@@ -17,7 +17,7 @@ dropdown on the layer that should be gated.
 | Kind | Gates by |
 | --- | --- |
 | **Alpha matte** | The matte layer's transparency. |
-| **Luma matte** | The matte layer's luminance. |
+| **Luma matte** | The matte layer's luma, read in sRGB. A grey at 50% linear light lets about 74% through. |
 
 Both can be inverted.
 
@@ -35,12 +35,9 @@ With a matte set, two marks sit beside the dropdown:
 
 <Shot file="mattes-column.webp" caption="The Matte column: the lower layer matted by the upper, with the two marks beside its dropdown." />
 
-The matte follows the source layer’s transform, masks and effects. On a video
-track it also follows the active clip’s effects and any transition between clips.
-For example, adding **Invert** to one clip changes a luma matte during that shot.
-
-You can hide the source layer and keep using it as a matte. Deleting the source
-removes the matte from every layer that uses it.
+On a video track the matte also follows the active clip’s effects and any transition between clips. The matte layer is read with its own transform, masks, effects and matte. The chain stops
+at the layer whose matte would close a loop. Setting a matte does not hide the matte layer.
+A layer whose matte layer is deleted has no matte.
 
 ## The Layer menu
 
@@ -53,7 +50,7 @@ every selected layer.
 | The matte layer's number and name | Lists every layer that can be a matte. A pick keeps the kind in force, or makes an alpha matte. |
 | **Alpha matte** | Gates by the transparency of the matte layer. |
 | **Alpha inverted matte** | The same, inverted. |
-| **Luma matte** | Gates by the luminance of the matte layer. |
+| **Luma matte** | Gates by the matte layer's luma in sRGB. |
 | **Luma inverted matte** | The same, inverted. |
 
 On a layer with no matte, the four matte rows use the nearest layer above it that has a

@@ -3,6 +3,7 @@ use super::{
     scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
     PIECE_CORNERS,
 };
+use crate::fx::cloud::Gas;
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use glam::Mat4;
@@ -131,6 +132,7 @@ impl Compositor {
                 1,
                 format,
                 None,
+                "fs_layer",
             ))
         };
         let pipelines = match self.pipelines.lock() {
@@ -359,6 +361,40 @@ impl Compositor {
         cuts: &[Option<Cut>],
         models: &[ModelPicture],
         display: bool,
+    ) -> wgpu::Texture {
+        self.composite_drawn(
+            ctx,
+            (width, height),
+            background,
+            layers,
+            camera,
+            seed,
+            render_scale,
+            samples,
+            region,
+            cuts,
+            models,
+            display,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn composite_drawn(
+        &self,
+        ctx: &GpuContext,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+        layers: &[CompositeLayer<'_>],
+        camera: Option<Mat4>,
+        seed: Option<&wgpu::Texture>,
+        render_scale: f32,
+        samples: u32,
+        region: Option<Region>,
+        cuts: &[Option<Cut>],
+        models: &[ModelPicture],
+        display: bool,
+        gas: Option<&Gas>,
     ) -> wgpu::Texture {
         let shown = f32::from(u8::from(display));
         let background = if display {
@@ -656,8 +692,19 @@ impl Compositor {
                 depth,
             )
         });
-        let joins =
-            (cut_depth.is_some() && !models.is_empty()).then(|| self.join_set(ctx, samples));
+        let joins = (cut_depth.is_some() && !models.is_empty()).then(|| match gas {
+            Some(g) => self.gas_join_set(ctx, samples, g),
+            None => self.join_set(ctx, samples),
+        });
+        let gassed = gas.map(|g| {
+            let sets = [
+                None,
+                Some(wgpu::CompareFunction::Less),
+                Some(wgpu::CompareFunction::Equal),
+            ]
+            .map(|cut| self.gas_set(ctx, samples, cut, g));
+            (sets, g)
+        });
         let joined: Vec<Option<wgpu::BindGroup>> = match joins {
             Some(_) => layers
                 .iter()
@@ -773,6 +820,8 @@ impl Compositor {
                         rpass.set_pipeline(
                             &j[match (go, holdout) {
                                 (Go::Depth, _) => 0,
+                                (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
+                                _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
                                 (Go::Front, true) => 5,
                                 (_, false) => 2,
@@ -780,12 +829,24 @@ impl Compositor {
                             }],
                         );
                         rpass.set_bind_group(0, group, &[]);
+                        if let Some(g) = gas {
+                            rpass.set_bind_group(1, &g.group, &[]);
+                        }
                         rpass.draw(0..6, 0..1);
                         continue;
                     }
-                    let set = match (go, &cut_depth) {
-                        (Go::Behind, Some((behind, ..))) => behind,
-                        (Go::Depth | Go::Front, Some((_, front, ..))) => front,
+                    let which = match (go, &cut_depth) {
+                        (Go::Behind, Some(_)) => 1,
+                        (Go::Depth | Go::Front, Some(_)) => 2,
+                        _ => 0,
+                    };
+                    let through = gassed
+                        .as_ref()
+                        .filter(|_| layers[idx].three_d && model_of(&layers[idx]).is_none());
+                    let set = match (through, &cut_depth) {
+                        (Some((sets, _)), _) => &sets[which],
+                        (None, Some((behind, _, _, _))) if which == 1 => behind,
+                        (None, Some((_, front, _, _))) if which == 2 => front,
                         _ => &pipelines,
                     };
                     let pipeline = match (go, layers[idx].blend) {
@@ -794,6 +855,7 @@ impl Compositor {
                         (_, Blend::Add) => Some(&set.add),
                         (_, Blend::Multiply) => Some(&set.multiply),
                         (_, Blend::Plus) => Some(&set.plus),
+                        (_, Blend::Erase) => Some(&set.erase),
                         _ => Some(&set.snapshot),
                     };
                     let Some(pipeline) = pipeline else {
@@ -809,6 +871,9 @@ impl Compositor {
                         &groups[picture_of[idx]],
                         &[(idx as u64 * stride) as u32],
                     );
+                    if let Some((_, g)) = through {
+                        rpass.set_bind_group(1, &g.group, &[]);
+                    }
                     rpass.draw(0..vertices, 0..1);
                 }
             }

@@ -139,7 +139,8 @@ pub fn transcode(
     // frames actually arrive in.
     let first = decoder
         .frame_rgba(0, Some(target_w))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .narrowed();
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
     let settings = VideoSettings {
         codec: VideoCodec::H264,
@@ -165,7 +166,8 @@ pub fn transcode(
         }
         let frame = decoder
             .frame_rgba(n, Some(target_w))
-            .map_err(|e| format!("proxy frame {n}: {e}"))?;
+            .map_err(|e| format!("proxy frame {n}: {e}"))?
+            .narrowed();
         encoder.write_rgba(&frame.rgba).map_err(|e| e.to_string())?;
         progress(n + 1, total);
     }

@@ -276,6 +276,80 @@ pub(super) fn words(
     out
 }
 
+pub(super) fn missing_path(src: &Source<'_>, shape: u32, trace: &[[f32; 4]]) -> bool {
+    shape == 7
+        && trace.len() < 2
+        && matches!(
+            src.inst.param("path_from"),
+            Some(lumit_core::model::EffectValue::Choice(2))
+        )
+}
+
+pub(crate) fn path_trace(src: &Source<'_>, lt: f64, ppm: f64) -> Vec<[f32; 4]> {
+    use lumit_core::model::EffectValue;
+    if !matches!(src.inst.param("path_from"), Some(EffectValue::Choice(2))) {
+        return trace(&emitter_path(src, lt), ppm);
+    }
+    let Some(layer) = src
+        .inst
+        .layer_ref("motion_path_layer")
+        .and_then(|id| src.comp.layers.iter().find(|l| l.id == id))
+    else {
+        return Vec::new();
+    };
+    let tc = lt + src.layer.start_offset.0.to_f64();
+    let mut points = lumit_core::motion_path::trace(src.comp, src.layer, layer, &src.context(tc));
+    if super::drape::lay(src, lt, &mut points).is_none() {
+        return Vec::new();
+    }
+    let mut out: Vec<[f32; 4]> = Vec::with_capacity(points.len());
+    for [x, y, z] in points {
+        let [x, y, z] = [x, -y, -z].map(|v| (v / ppm) as f32);
+        let mut arc = 0.;
+        if let Some(&[a, b, c, last]) = out.last() {
+            arc = last + ((x - a).powi(2) + (y - b).powi(2) + (z - c).powi(2)).sqrt();
+            if arc <= last {
+                continue;
+            }
+        }
+        if ![x, y, z, arc].iter().all(|v| v.is_finite()) {
+            return Vec::new();
+        }
+        out.push([x, y, z, arc]);
+    }
+    out
+}
+
+pub(super) fn follow(
+    src: &Source<'_>,
+    shape: u32,
+    trace: &[[f32; 4]],
+    words: &mut Vec<u32>,
+) -> u32 {
+    if shape != 7 || trace.len() < 2 || !follows(src) {
+        return 0;
+    }
+    words.extend(trace.iter().flatten().map(|v| v.to_bits()));
+    trace.len() as u32
+}
+
+pub(super) fn parts_in(src: &Source<'_>, s: &lumit_core::fx::phys::settings::Settings) -> u32 {
+    let behaves = s.shape == 7 && follows(src);
+    let extra = if behaves {
+        lumit_gpu::fx::phys_pipes::STEP_BEHAVIOURS
+    } else {
+        0
+    };
+    super::phys::parts(s) | extra
+}
+
+fn follows(src: &Source<'_>) -> bool {
+    matches!(
+        src.inst.param("follow_path"),
+        Some(lumit_core::model::EffectValue::Bool(true))
+    )
+}
+
 pub(super) fn emitter_path(src: &Source<'_>, lt: f64) -> lumit_core::mask::MaskPolyline {
     lumit_core::mask::effect_path_at(src.inst, "mask_path", true, Some(src.layer), lt)
 }
@@ -317,6 +391,12 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
         ];
     }
     out
+}
+
+pub(super) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
+    src.inputs(lt)
+        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
+        .max(0.001)
 }
 
 #[cfg(test)]

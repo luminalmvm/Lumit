@@ -1,0 +1,71 @@
+---
+title: Depth in scene
+description: "Places each pixel of a picture in the composition's 3D space by its depth pass."
+---
+
+Depth in scene is a **Utility** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Turns on **3D** for the layer. Each pixel covers what is behind it in the same run of 3D
+layers. A 2D layer breaks the run. The picture fills the active camera's frame, regardless
+of the layer's position, scale and rotation. Lights in the composition leave it as it is,
+and so does the camera's own depth of field. Depth of field pro focuses through it.
+
+With no **Depth** layer the effect leaves the picture alone. With a depth pass, the
+camera's **Pixels per metre** sets the scale. A camera move leaves the picture fixed in
+the frame.
+
+A partly transparent pixel lets the picture behind it show through. Where its depth is
+missing, it takes the nearest depth within one pixel. A pass holds one distance per
+pixel. An edge inside an opaque picture cuts at whole pixels.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Depth** | Layer | Any layer in the composition | None | - |
+| **Depth is** | Dropdown | Auto · Metres · White far · White near · 1 over distance | Metres | - |
+| **Depth channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Red | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Nearest (m)** | Slider | 0.1 to 20; down to 0.01 and higher | 0.5 | - |
+| **Farthest (m)** | Slider | 1 to 1000; down to 0.02 and higher | 30 | - |
+| **Measured from the camera point** | Checkbox | On or off | Off | - |
+
+In the Effect Controls panel:
+
+- **Depth channel** is editable while **Depth is** is anything but Metres.
+- **Invert** is editable while **Depth is** is set to Auto.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Depth** names the layer with the depth pass. A Precomp with 3D layers supplies its
+  scene depth in metres.
+- **Depth is** sets how to read a picture. **Metres** reads the distance from red.
+  **White far** and **White near** put white at the far or near end of the range.
+  Black in White far means no surface. **1 over distance** reads the reciprocal of
+  the distance in metres. **Auto** maps black to the near end and white to the far end.
+- **Depth channel** picks the channel of a grey or reciprocal pass.
+- **Invert** reverses the range in Auto.
+- **Nearest (m)** sets the near end of a grey pass.
+- **Farthest (m)** sets its far end.
+- **Measured from the camera point** converts distance along each camera ray to
+  distance along the camera's viewing direction.
+
+## Related
+
+- [Place a 3D layer behind part of a picture](/tutorials/depth-in-scene/)
+- [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+- [Scene pass](/effects/utility/scene-pass/)
+- [Cameras and 3D](/use/camera/)
+- [Utility](/effects/#utility)

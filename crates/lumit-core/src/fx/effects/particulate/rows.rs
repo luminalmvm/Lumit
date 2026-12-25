@@ -36,6 +36,17 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
     physical("", false, &["particle_blend"]),
     physical("", false, &["path_from", "mask_path"]),
     physical(
+        "",
+        false,
+        &[
+            "motion_path_layer",
+            "hug_surface",
+            "path_height",
+            "follow_path",
+        ],
+    ),
+    physical("Strands", true, super::rows_strands::ROWS),
+    physical(
         "Emitter",
         false,
         &[
@@ -186,6 +197,8 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
         false,
         &[
             "ribbon_length",
+            "ribbon_seconds",
+            "ribbon_duration",
             "ribbon_brightness",
             "ribbon_breadth",
             "ribbon_narrowing",
@@ -421,7 +434,10 @@ pub fn on_its_layer(inst: &crate::model::EffectInstance) -> bool {
 
 #[must_use]
 pub fn is_scene(e: &crate::model::EffectInstance) -> bool {
-    e.enabled && (e.effect.match_name == crate::planes::DEPTH_POINTS || on_camera(e))
+    e.enabled
+        && (e.effect.match_name == crate::planes::DEPTH_POINTS
+            || e.effect.match_name == crate::fx::effects::depth_in_scene::DEPTH_IN_SCENE
+            || on_camera(e))
 }
 
 fn holds_3d(layer: &crate::model::Layer, effects: &[crate::model::EffectInstance]) -> bool {

@@ -101,14 +101,18 @@ struct Params {
     squeeze: f32,
     cats_eye: f32,
     aperture: u32,
+    range_edge: u32,
+    flat_middle: f32,
+    tilt: f32,
+    swing: f32,
     pad: [u32; 3],
 }
 
 pub(super) const TILE: u32 = 16;
 const ATLAS_COLS: u32 = 32;
-/// Block sizes the highlight sprites are drawn in, 1 to 32 px, as
+/// Block sizes the highlight sprites are drawn in, 1 to 128 px, as
 /// `fx_lens_blur.wgsl` has it.
-const SPRITE_LEVELS: u32 = 6;
+const SPRITE_LEVELS: u32 = 8;
 /// The most work one submission holds. Windows resets the driver when one
 /// submission keeps the card for about two seconds, so a heavy frame goes in
 /// pieces: the gather in bands of rows, priced at its most samples a pixel, and
@@ -446,6 +450,10 @@ impl FxEngine {
             squeeze: op.prep.squeeze,
             cats_eye: op.prep.cats_eye,
             aperture: u32::from(aperture.is_some()),
+            range_edge: u32::from(op.prep.range_edge),
+            flat_middle: op.prep.flat_middle,
+            tilt: op.prep.tilt_deg.to_radians().tan(),
+            swing: op.prep.swing_deg.to_radians().tan(),
             pad: [0; 3],
         };
         let uniform = |params: &Params| {
@@ -708,6 +716,7 @@ impl FxEngine {
         // Highlights go on after, so the smoothing leaves their edges sharp.
         if ray.is_none() && !op.display_depth {
             let blocks: u32 = (0..SPRITE_LEVELS)
+                .take_while(|&l| l == 0 || (8 << l) as f32 <= op.max_span_px.ceil())
                 .map(|l| w.div_ceil(1 << l) * h.div_ceil(1 << l))
                 .sum();
             let v_mask = view(mask.as_ref().unwrap_or(&info));

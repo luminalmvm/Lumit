@@ -19,6 +19,7 @@ impl Compositor {
                 samples,
                 ctx.working(),
                 cut,
+                "fs_layer",
             ))
         };
         if let Some(pipeline) = self

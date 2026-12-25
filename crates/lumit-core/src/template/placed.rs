@@ -61,8 +61,21 @@ pub fn with(doc: &Arc<Document>, comp: Uuid, settings: &[Setting]) -> Option<Arc
     if settings.is_empty() {
         return None;
     }
-    static MEMO: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
     let written = serde_json::to_vec(settings).ok()?;
+    cached(doc, comp, written, |made| {
+        for setting in settings {
+            super::rows::write(made, comp, &setting.target, &setting.value);
+        }
+    })
+}
+
+fn cached(
+    doc: &Arc<Document>,
+    comp: Uuid,
+    written: Vec<u8>,
+    apply: impl FnOnce(&mut Document),
+) -> Option<Arc<Document>> {
+    static MEMO: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
     let same = |kept: &Kept| {
         kept.1 == comp && kept.2 == written && std::ptr::eq(kept.0.as_ptr(), Arc::as_ptr(doc))
     };
@@ -77,9 +90,7 @@ pub fn with(doc: &Arc<Document>, comp: Uuid, settings: &[Setting]) -> Option<Arc
         }
     }
     let mut made = Document::clone(doc);
-    for setting in settings {
-        super::rows::write(&mut made, comp, &setting.target, &setting.value);
-    }
+    apply(&mut made);
     let made = Arc::new(made);
     if let Ok(mut memo) = MEMO.lock() {
         memo.retain(|kept| kept.0.strong_count() > 0);
@@ -103,12 +114,34 @@ pub fn for_layer(
     if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
         return for_clip(doc, owner, layer, clip, lt, comp_time);
     }
-    let inst = layer.graph_inputs.as_ref()?;
     let LayerKind::Precomp { comp: nested } = &layer.kind else {
         return None;
     };
-    let context = context_of(doc, owner, layer, comp_time);
-    document(doc, *nested, Some(inst), lt, Some(&context), drivers)
+    let copy = layer.graph_inputs.as_ref().and_then(|inst| {
+        let context = context_of(doc, owner, layer, comp_time);
+        document(doc, *nested, Some(inst), lt, Some(&context), drivers)
+    });
+    if !layer.extra.contains_key(crate::precomp_camera::FIELD) {
+        return copy;
+    }
+    let source = copy.as_ref().unwrap_or(doc);
+    let Some(camera) = source
+        .comp(*nested)
+        .and_then(|comp| crate::precomp_camera::chosen(comp, layer))
+    else {
+        return copy;
+    };
+    let id = camera.id;
+    cached(
+        source,
+        *nested,
+        format!("camera/{id}").into_bytes(),
+        |made| {
+            if let Some(comp) = made.comp_mut(*nested) {
+                crate::precomp_camera::apply(comp, id);
+            }
+        },
+    )
 }
 
 /// The document a `clip` on Sequence `layer` reads its composition from at

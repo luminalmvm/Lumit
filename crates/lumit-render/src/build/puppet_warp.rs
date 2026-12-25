@@ -104,12 +104,18 @@ pub(super) fn clip_picture(
             *format,
         );
         if !clip.paint.is_empty() {
+            let mut linear = (*format == PixelFormat::Srgb16)
+                .then(|| lumit_media::decode::depth::linear_f32_of(&pixels.0));
             let paint = match *format {
-                PixelFormat::LinearF32 => lumit_core::paint::apply_strokes_f32,
+                PixelFormat::Srgb16 | PixelFormat::LinearF32 => {
+                    lumit_core::paint::apply_strokes_f32
+                }
                 PixelFormat::Srgb8 => lumit_core::paint::apply_strokes,
             };
             paint(
-                Arc::make_mut(&mut pixels.0).as_mut_slice(),
+                linear
+                    .as_deref_mut()
+                    .unwrap_or_else(|| Arc::make_mut(&mut pixels.0).as_mut_slice()),
                 *tex_w,
                 *tex_h,
                 f64::from(natural.0),
@@ -117,6 +123,9 @@ pub(super) fn clip_picture(
                 &clip.paint,
                 local,
             );
+            if let Some(linear) = linear {
+                pixels.0 = Arc::new(lumit_media::decode::depth::srgb16_of_linear(&linear));
+            }
         }
         let reference = reference
             .and_then(|lp| {
@@ -222,6 +231,10 @@ pub(super) fn apply_at(
         lumit_media::decode::PixelFormat::Srgb8 => {
             lumit_core::puppet::alpha_at_natural(&reference, rw, rh, nw, nh)
         }
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            let floats = lumit_media::decode::depth::f32_codes_of(&reference);
+            lumit_core::puppet::alpha_at_natural_f32(&floats, rw, rh, nw, nh)
+        }
     };
     let Ok(mesh) = PUPPET.mesh(&alpha, nw, nh, block.density, block.expansion) else {
         crate::puppet::forget(owner);
@@ -251,12 +264,18 @@ pub(super) fn apply_at(
             inert: solution.inert.clone(),
         },
     );
+    let mut made = std::mem::take(&mut pixels.0);
+    let deep = pixels.4 == lumit_media::decode::PixelFormat::Srgb16;
+    let mut codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&made));
     let warp = match pixels.4 {
-        lumit_media::decode::PixelFormat::LinearF32 => lumit_core::puppet::apply_puppet_f32,
         lumit_media::decode::PixelFormat::Srgb8 => lumit_core::puppet::apply_puppet,
+        _ => lumit_core::puppet::apply_puppet_f32,
     };
     warp(
-        Arc::make_mut(&mut pixels.0).as_mut_slice(),
+        match codes.as_mut() {
+            Some(codes) => codes.as_mut_slice(),
+            None => Arc::make_mut(&mut made).as_mut_slice(),
+        },
         w,
         h,
         f64::from(natural.0),
@@ -264,6 +283,10 @@ pub(super) fn apply_at(
         &mesh,
         &solution,
     );
+    if let Some(codes) = codes {
+        made = Arc::new(lumit_media::decode::depth::srgb16_of_codes(&codes));
+    }
+    pixels.0 = made;
 }
 
 /// The unmoved mesh of a layer a puppet tool is armed on but nobody has pinned,
@@ -275,15 +298,19 @@ pub(super) fn apply_at(
 /// away rather than leaving the last one lying over a picture it no longer fits;
 /// that absence is what the first click reads as its refusal.
 pub(super) fn preview_puppet(pixels: &LayerPixels, layer: Uuid, density: f64, expansion: f64) {
-    let (rgba, w, h, natural, _) = pixels;
+    let (rgba, w, h, natural, format) = pixels;
     let nw = natural.0.round().max(1.0) as u32;
     let nh = natural.1.round().max(1.0) as u32;
-    let alpha = match pixels.4 {
+    let alpha = match format {
+        lumit_media::decode::PixelFormat::Srgb8 => {
+            lumit_core::puppet::alpha_at_natural(rgba, *w, *h, nw, nh)
+        }
         lumit_media::decode::PixelFormat::LinearF32 => {
             lumit_core::puppet::alpha_at_natural_f32(rgba, *w, *h, nw, nh)
         }
-        lumit_media::decode::PixelFormat::Srgb8 => {
-            lumit_core::puppet::alpha_at_natural(rgba, *w, *h, nw, nh)
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            let floats = lumit_media::decode::depth::f32_codes_of(rgba);
+            lumit_core::puppet::alpha_at_natural_f32(&floats, *w, *h, nw, nh)
         }
     };
     let Ok(mesh) = PUPPET.mesh(&alpha, nw, nh, density, expansion) else {

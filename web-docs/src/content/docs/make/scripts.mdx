@@ -167,6 +167,15 @@ In `layer.get`, `properties` holds `anchor`, `position`, `scale`, `rotation`, `r
 row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 `{expression}`. One with several values is a list with one of these for each.
 
+For a [text layer](/use/text/), `layer.add` and `layer.write` take the text settings in
+`fields.kind.Text.document`. Set `style.features` to a list of OpenType tags such as
+`["zero", "tnum"]` for slashed zeros and tabular figures. An empty `style.face` selects
+Regular where the family has it.
+
+Set `number.format` to `"Timecode"` to show `number.value` as a frame count in
+`HH:MM:SS:FF`. The clock uses the comp's rate unless `number.rate` gives another, such
+as `{num: 25, den: 1}`. Set `number.format` to `"Number"` for a decimal number.
+
 ## What commands refuse
 
 - `comp.frame`: a time past the comp's last frame, a file that is already there and, in
@@ -237,6 +246,53 @@ lumit.effect.get({ ...at, effect: 0 }).params;
 ```
 
 [Blinds](/make/lfx-effects/#your-first-effect) is the first example in LFX effects.
+
+On an adjustment layer, [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+reads the scene below when `depth` names the adjustment layer itself. `max_blur` limits
+the radius in composition pixels. `tilt` and `swing` take degrees, `flat_middle` a
+percentage. `range_edge` starts the blur at the edge of `focus_range`.
+
+```js
+const lens = { comp: "Shot", layer: "Lens", effect: "dof_pro" };
+lumit.effect.add(lens);
+lumit.effect.set({ ...lens, param: "depth", value: lens.layer });
+lumit.effect.set({ ...lens, param: "max_blur", value: 400 });
+lumit.effect.set({ ...lens, param: "tilt", value: 8 });
+lumit.effect.set({ ...lens, param: "ignore_camera", value: true });
+lumit.effect.set({ ...lens, param: "at_focal", value: true });
+lumit.effect.set({ ...lens, param: "focal_mm", value: 38 });
+```
+
+Where two rows have the same label, use their ids. On [Turbiniu](/effects/generate/turbiniu/)
+the two **Softness profile** curves are `mask_1_feather_ramp` and `mask_2_feather_ramp`.
+
+```js
+const lines = { comp: "Lines", layer: "Strokes", effect: "Turbiniu" };
+lumit.effect.set({ ...lines, param: "mask_1_feather_ramp", value: [[0, 0], [1, 1]] });
+lumit.effect.set({ ...lines, param: "edge", value: "Soft" });
+lumit.effect.set({ ...lines, param: "core_width", value: 40 });
+lumit.effect.set({ ...lines, param: "core_colour", value: [1, 1, 1] });
+lumit.effect.set({ ...lines, param: "core_strength", value: 60 });
+lumit.effect.set({ ...lines, param: "blending", value: "Additive" });
+lumit.effect.set({ ...lines, param: "add_up_to", value: 130 });
+lumit.effect.set({ ...lines, effect: "Glow", param: "halo_only", value: true });
+```
+
+For [Hatch](/effects/stylise/hatch/) and [Contours](/effects/stylise/contours/), the
+layer row is `input2`. This draws strokes down the slope of Height and a contour every
+50 metres, with a heavier line every 100 metres. Height holds the elevation in metres.
+
+```js
+const at = { comp: "Print", layer: "Shading" };
+function addLines(name, rows) {
+  const effect = lumit.effect.add({ ...at, effect: name }).index;
+  for (const [param, value] of Object.entries(rows)) {
+    lumit.effect.set({ ...at, effect, param, value });
+  }
+}
+addLines("Hatch", { input2: "Height", direction: "Map slope", angle: 90 });
+addLines("Contours", { input2: "Height", interval: 50, index_every: 2 });
+```
 
 A menu choice that sets other rows sets them from a script as it does in Effect controls:
 a Light rays colouring, an Energy line preset, a plugin's own.

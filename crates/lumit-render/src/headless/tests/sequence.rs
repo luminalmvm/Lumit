@@ -166,7 +166,7 @@ fn a_sequence_layer_fades_at_a_lone_end_and_dissolves_across_an_overlap() {
         dir.path(),
         bin,
         "blue.png",
-        "color=c=blue:s=64x64",
+        "color=c=blue:s=64x64,format=rgb48be",
     );
 
     let at = |n: i64| Rational::new(n, 1).unwrap();

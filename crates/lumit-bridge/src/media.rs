@@ -142,6 +142,9 @@ pub(crate) fn thumb_decode(
 pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
     match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            lumit_media::decode::depth::srgb8_of(&decoded.rgba)
+        }
         lumit_media::decode::PixelFormat::LinearF32 => (0..decoded.rgba.len() / 16)
             .flat_map(|n| {
                 let px = lumit_core::pixels::f32_px(&decoded.rgba, n);

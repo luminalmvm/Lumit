@@ -5,6 +5,16 @@ use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+const CLEAR: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    ..OVER
+};
+
+pub(super) const ERASE: wgpu::BlendState = wgpu::BlendState {
+    color: CLEAR,
+    alpha: CLEAR,
+};
+
 /// What a model's picture joins a run with: its shader, its layout, and per
 /// sample count and format the draw that lays its depth, the two that draw it
 /// in front of and behind what the run laid, the two scene depth draws, and
@@ -18,7 +28,7 @@ pub(super) struct Joins {
         wgpu::PipelineLayout,
     )>,
     #[allow(clippy::type_complexity)]
-    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 7]>>>,
+    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 9]>>>,
 }
 
 #[repr(C)]
@@ -93,7 +103,7 @@ impl Compositor {
         &self,
         ctx: &GpuContext,
         samples: u32,
-    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
         self.join_set_as(ctx, samples, ctx.working())
     }
 
@@ -102,9 +112,39 @@ impl Compositor {
         ctx: &GpuContext,
         samples: u32,
         format: wgpu::TextureFormat,
-    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
         let (shader, _, layout) = self.join_shader(ctx);
-        let build = || {
+        let build = || Self::join_pipelines(ctx, samples, format, shader, layout, "fs_join");
+        let key = (samples, format);
+        if let Some(pipeline) = self
+            .joins
+            .sets
+            .lock()
+            .ok()
+            .and_then(|sets| sets.get(&key).cloned())
+        {
+            return pipeline;
+        }
+        let built = build();
+        self.joins.sets.lock().map_or_else(
+            |_| built.clone(),
+            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
+        )
+    }
+
+    pub(super) fn join_layout(&self, ctx: &GpuContext) -> &wgpu::BindGroupLayout {
+        &self.join_shader(ctx).1
+    }
+
+    pub(super) fn join_pipelines(
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        drawn: &str,
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
+        {
             let make = |entry: &str,
                         blend: Option<wgpu::BlendState>,
                         write_mask: wgpu::ColorWrites,
@@ -162,8 +202,8 @@ impl Compositor {
                     W::empty(),
                     Some((true, C::GreaterEqual)),
                 ),
-                make("fs_join", over, W::ALL, Some((false, C::Equal))),
-                make("fs_join", over, W::ALL, Some((false, C::Less))),
+                make(drawn, over, W::ALL, Some((false, C::Equal))),
+                make(drawn, over, W::ALL, Some((false, C::Less))),
                 make(
                     "fs_join_depth",
                     Some(wgpu::BlendState {
@@ -177,23 +217,10 @@ impl Compositor {
                 // A holdout puts back what was under the run, so it replaces.
                 make("fs_join", None, W::ALL, Some((false, C::Equal))),
                 make("fs_join", None, W::ALL, Some((false, C::Less))),
+                make(drawn, Some(ERASE), W::ALL, Some((false, C::Equal))),
+                make(drawn, Some(ERASE), W::ALL, Some((false, C::Less))),
             ])
-        };
-        let key = (samples, format);
-        if let Some(pipeline) = self
-            .joins
-            .sets
-            .lock()
-            .ok()
-            .and_then(|sets| sets.get(&key).cloned())
-        {
-            return pipeline;
         }
-        let built = build();
-        self.joins.sets.lock().map_or_else(
-            |_| built.clone(),
-            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
-        )
     }
 
     pub(super) fn join_group(

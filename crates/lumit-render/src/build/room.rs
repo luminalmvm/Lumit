@@ -1,0 +1,123 @@
+use lumit_gpu::composite::{concat_place, invert_place, place_matrix};
+
+type Place = [[f32; 4]; 4];
+
+#[derive(Clone, Copy)]
+pub(super) struct Room {
+    pub(super) texels: [u32; 2],
+    natural: (f32, f32),
+    inset: [f32; 2],
+    raster: Place,
+}
+
+fn effect_room(
+    frame: (f32, f32),
+    raster: Place,
+    natural: (f32, f32),
+    tex: (u32, u32),
+) -> Option<Room> {
+    let [a, c, ..] = raster[0];
+    let [b, d, ..] = raster[1];
+    let [tx, ty, ..] = raster[3];
+    let det = a * d - b * c;
+    if !det.is_finite() || det.abs() < 1e-9 {
+        return None;
+    }
+    let back = |x: f32, y: f32| {
+        let (x, y) = (x - tx, y - ty);
+        ((d * x - b * y) / det, (a * y - c * x) / det)
+    };
+    let corners = [
+        back(0.0, 0.0),
+        back(frame.0, 0.0),
+        back(0.0, frame.1),
+        back(frame.0, frame.1),
+    ];
+    let reach = |at: fn(&(f32, f32)) -> f32, art: f32| {
+        let lo = corners.iter().map(at).fold(f32::INFINITY, f32::min);
+        let hi = corners.iter().map(at).fold(f32::NEG_INFINITY, f32::max);
+        (-lo).max(hi - art).max(0.0)
+    };
+    let scale = tex.0 as f32 / natural.0.max(1.0);
+    let texels = |px: f32, n: u32| lumit_core::largest_picture::room((px * scale).ceil() as u32, n);
+    let texels = [
+        texels(reach(|p| p.0, natural.0), tex.0),
+        texels(reach(|p| p.1, natural.1), tex.1),
+    ];
+    Some(Room {
+        texels,
+        natural,
+        inset: [texels[0] as f32 / scale, texels[1] as f32 / scale],
+        raster,
+    })
+}
+
+impl Room {
+    fn onto(&self, place: Place) -> Place {
+        let moved = place_matrix(
+            (self.inset[0], self.inset[1]),
+            (0.0, 0.0),
+            (100.0, 100.0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        concat_place(moved, place)
+    }
+
+    pub(super) fn as_placed(&self, to_comp: Place) -> Option<Place> {
+        Some(self.onto(concat_place(invert_place(self.raster)?, to_comp)))
+    }
+
+    pub(super) fn stretched(&self, size: [f32; 2]) -> Place {
+        let scale = (
+            self.natural.0 / size[0].max(1.0) * 100.0,
+            self.natural.1 / size[1].max(1.0) * 100.0,
+        );
+        self.onto(place_matrix(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            scale,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ))
+    }
+}
+
+pub(super) fn raster(p: lumit_gpu::composite::MbSample, pre: Option<Place>) -> Place {
+    let own = place_matrix(
+        p.position,
+        p.anchor,
+        p.scale,
+        p.rotation_deg,
+        p.z,
+        p.rotation_x_deg,
+        p.rotation_y_deg,
+    );
+    pre.map_or(own, |pre| concat_place(pre, own))
+}
+
+pub(super) fn of(
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    source: &crate::draw::DrawSource,
+    natural: (f32, f32),
+    placed: lumit_gpu::composite::MbSample,
+    pre: Option<Place>,
+) -> Option<Room> {
+    let crate::draw::DrawSource::Pixels { tex_w, tex_h, .. } = source else {
+        return None;
+    };
+    if !lumit_core::fx::room::wanted(layer) || *tex_w == 0 || *tex_h == 0 {
+        return None;
+    }
+    effect_room(
+        (comp.width as f32, comp.height as f32),
+        raster(placed, pre),
+        natural,
+        (*tex_w, *tex_h),
+    )
+}

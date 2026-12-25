@@ -38,6 +38,7 @@ pub mod presets;
 pub mod reference;
 pub mod registry;
 pub mod resolved;
+pub mod room;
 pub mod schema;
 pub mod spatial;
 pub mod settle;

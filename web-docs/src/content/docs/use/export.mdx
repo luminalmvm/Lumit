@@ -161,7 +161,8 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 
 HEVC is tagged `hvc1`, so Apple's players open it.
 
-ProRes files are ten-bit. At **16 bit** they are filled from the sixteen-bit picture.
+ProRes files carry a ten-bit picture even when 4444 reads as twelve-bit. At **16 bit**
+they are filled from the sixteen-bit picture.
 Their sound is uncompressed PCM, at 16 or 24 bit.
 
 QuickTime Animation is lossless, with uncompressed PCM sound at 16 or 24 bit. A VP9 file's

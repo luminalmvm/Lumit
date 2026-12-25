@@ -154,6 +154,32 @@ pub(super) fn paint_ramped(
     }
 }
 
+pub(super) fn ramped_outline(
+    rgba: &mut [u8],
+    (w, h): (u32, u32),
+    contours: &[Vec<(f64, f64)>],
+    (ramp, lines): (&Ramp, &[Vec<(f64, f64)>]),
+    (sx, sy, reach): (f64, f64, f64),
+    opacity: f32,
+) {
+    let field = ramp
+        .along()
+        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
+    let rows = super::coverage::ROWS;
+    crate::mask::scan::contour_rows::<4>(contours, (w, h), true, rows, rgba, |dst, y, x, row| {
+        for (i, (px, &c)) in dst.chunks_exact_mut(4).zip(row).enumerate() {
+            if c == 0 {
+                continue;
+            }
+            let [r,g,b,a] = match &field {
+                Some(field) => ramp.at_place(field.place(x + i, y)),
+                None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
+            };
+            over(px, [r,g,b], f32::from(c) / 255.0 * opacity * (f32::from(a) / 255.0));
+        }
+    });
+}
+
 /// How far along its line each pixel near an outline is, 0..1, over the box
 /// the lines and their reach cover.
 struct Field {

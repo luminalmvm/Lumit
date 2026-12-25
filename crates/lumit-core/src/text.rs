@@ -21,11 +21,11 @@
 //!   where the shape says so. The properties are applied *times* the weight, so
 //!   a letter half in the range is moved half as far.
 //!
-//! **Deliberately small for v1** (the decision entry argues it): one selector
-//! per animator, four shapes rather than After Effects' six, no random order, no
-//! wiggle, and every animator carries the same five property groups rather than
-//! a menu of thirty. The shape of the model is AE's, so the rest bolts on; what
-//! is here is the part that makes cascade titles.
+//! **What an animator holds.** As many selectors as it needs, each a Range,
+//! Proximity or Wiggly one with nine shapes and an optional random order, and
+//! properties from position and rotation through fill, tracking, blur and
+//! character offset. It started as the part that makes cascade titles and grew
+//! from there.
 
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,7 @@ mod spoken;
 #[cfg(test)]
 mod tests;
 
-use selector::{Near, RangeSelector, SelectorBasis, SelectorCombine, SelectorKind, SelectorMode};
+use selector::{SelectorCombine, SelectorMode, Near, RangeSelector, SelectorBasis, SelectorKind};
 
 /// One spoken word: which characters of the resolved text it is, and when it
 /// is said, in the layer's own seconds.
@@ -474,42 +474,6 @@ pub struct GlyphAxes {
     pub len: u8,
 }
 
-impl GlyphAxes {
-    /// Move the letter towards `value` on `tag` by `weight`. A ninth axis is
-    /// dropped.
-    pub fn mix(&mut self, tag: [u8; 4], value: f32, weight: f32) {
-        let len = usize::from(self.len);
-        let i = match self.tags[..len].iter().position(|t| *t == tag) {
-            Some(i) => i,
-            None if len < MAX_ANIMATED_AXES => {
-                self.tags[len] = tag;
-                self.keep[len] = 1.0;
-                self.add[len] = 0.0;
-                self.len += 1;
-                len
-            }
-            None => return,
-        };
-        self.keep[i] *= 1.0 - weight;
-        self.add[i] = self.add[i] * (1.0 - weight) + weight * value;
-    }
-
-    pub fn resolved<'a>(
-        &'a self,
-        base: &'a dyn Fn([u8; 4]) -> f32,
-    ) -> impl Iterator<Item = ([u8; 4], f32)> + 'a {
-        (0..usize::from(self.len)).map(move |i| {
-            let tag = self.tags[i];
-            (tag, self.keep[i] * base(tag) + self.add[i])
-        })
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-}
-
 impl GlyphXform {
     #[must_use]
     pub fn is_identity(&self) -> bool {
@@ -786,6 +750,8 @@ pub struct TextStyle {
     pub faux_italic: bool,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub ligatures: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
     /// Off draws the outline alone.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub fill_on: bool,
@@ -845,6 +811,7 @@ impl Default for TextStyle {
             faux_bold: false,
             faux_italic: false,
             ligatures: true,
+            features: Vec::new(),
             fill_on: true,
             stroke_on: false,
             stroke: crate::model::LinearColour::BLACK,

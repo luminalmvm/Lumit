@@ -87,6 +87,12 @@ impl Turbiniu {
                         self.mask_1_thickness_ramp_loop,
                     ),
                     feather: self.mask_1_feather,
+                    feather_ramp: Ramp::new(
+                        self.mask_1_feather_ramp,
+                        self.mask_1_feather_ramp_offset,
+                        self.mask_1_feather_ramp_scale,
+                        self.mask_1_feather_ramp_loop,
+                    ),
                     opacity: self.mask_1_opacity,
                     opacity_ramp: Ramp::new(
                         self.mask_1_opacity_ramp,
@@ -134,6 +140,12 @@ impl Turbiniu {
                         self.mask_2_thickness_ramp_loop,
                     ),
                     feather: self.mask_2_feather,
+                    feather_ramp: Ramp::new(
+                        self.mask_2_feather_ramp,
+                        self.mask_2_feather_ramp_offset,
+                        self.mask_2_feather_ramp_scale,
+                        self.mask_2_feather_ramp_loop,
+                    ),
                     opacity: self.mask_2_opacity,
                     opacity_ramp: Ramp::new(
                         self.mask_2_opacity_ramp,

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::selector::{near_weight, SelectorShape};
+use super::selector::{near_weight, SelectorMode, SelectorShape};
 use super::*;
 
 mod captions;

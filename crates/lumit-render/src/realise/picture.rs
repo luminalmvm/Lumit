@@ -642,10 +642,10 @@ impl Realiser<'_> {
                 // resampled to this layer's working raster (w, h), 1:1 with the
                 // stack's consuming ops (§3.22, §3.28); the same render export
                 // runs.
-                let layer_inputs = prepared.unwrap_or_else(|| {
-                    self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None)
-                });
-                let mattes = self.render_layer_inputs(&l.mattes, w, h, l.natural_size, None);
+                let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
+                let layer_inputs = prepared
+                    .unwrap_or_else(|| self.render_layer_inputs(&l.dof_inputs, iw, ih, of, None));
+                let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
                 let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is
                 // about to run on (a Precomp layer's, under reduced-resolution
@@ -747,4 +747,16 @@ impl Realiser<'_> {
         let colour = format!("{}/{space:?}", config.hash);
         crate::cache::folded(b"colour/", key, colour.as_bytes())
     }
+}
+
+fn roomed(room: [u32; 2], (w, h): (u32, u32), (nw, nh): (f32, f32)) -> (u32, u32, (f32, f32)) {
+    let per = nw.max(1.0) / w.max(1) as f32;
+    (
+        w + room[0] * 2,
+        h + room[1] * 2,
+        (
+            nw + (room[0] * 2) as f32 * per,
+            nh + (room[1] * 2) as f32 * per,
+        ),
+    )
 }

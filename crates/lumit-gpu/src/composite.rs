@@ -14,6 +14,7 @@ use glam::Mat4;
 pub(crate) mod attachments;
 mod cut;
 mod display;
+mod gas;
 mod join;
 mod kept;
 mod motion_blur;
@@ -59,6 +60,7 @@ pub enum Blend {
     /// layer can choose it. A Sequence layer's dissolve draws with it where
     /// a composition is one of the two clips.
     Plus,
+    Erase,
     /// Shader-computed via the dst snapshot (perceptual — 06 §blend domains).
     Screen,
     Overlay,
@@ -94,10 +96,7 @@ pub enum Blend {
 
 impl Blend {
     fn uses_snapshot(self) -> bool {
-        !matches!(
-            self,
-            Blend::Normal | Blend::Add | Blend::Multiply | Blend::Plus
-        )
+        self.snapshot_mode() >= 0.0
     }
 
     /// Shader selector (composite.wgsl blend_encoded / fs_layer_snapshot).
@@ -128,7 +127,7 @@ impl Blend {
             Blend::Saturation => 20.0,
             Blend::Colour => 21.0,
             Blend::Luminosity => 22.0,
-            Blend::Normal | Blend::Add | Blend::Multiply | Blend::Plus => -1.0,
+            Blend::Normal | Blend::Add | Blend::Multiply | Blend::Plus | Blend::Erase => -1.0,
         }
     }
 }
@@ -492,6 +491,7 @@ struct PipelineSet {
     add: crate::DeferredRenderPipeline,
     multiply: crate::DeferredRenderPipeline,
     plus: crate::DeferredRenderPipeline,
+    erase: crate::DeferredRenderPipeline,
     snapshot: crate::DeferredRenderPipeline,
     /// The adjustment-layer seed, as a **draw** rather than a copy (trap 1):
     /// `copy_texture_to_texture` cannot cross sample counts, and copying into
@@ -557,6 +557,7 @@ pub struct Compositor {
     /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
+    gases: gas::Gases,
 }
 
 impl Compositor {
@@ -764,8 +765,24 @@ impl Compositor {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        // Count 1 — today's picture, and every path that anti-aliasing is off
+        // for — is built up front so an un-anti-aliased frame costs exactly what
+        // it always did. Higher counts arrive on first use.
+        let mut pipelines = std::collections::HashMap::new();
+        pipelines.insert(
+            (1, ctx.working(), None),
+            std::sync::Arc::new(Self::build_set(
+                &ctx.device,
+                &shader,
+                &pipeline_layout,
+                1,
+                ctx.working(),
+                None,
+                "fs_layer",
+            )),
+        );
         Self {
-            pipelines: Default::default(),
+            pipelines: std::sync::Mutex::new(pipelines),
             shader,
             pipeline_layout,
             accum_layout,
@@ -778,6 +795,7 @@ impl Compositor {
             black,
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
+            gases: Default::default(),
         }
     }
 

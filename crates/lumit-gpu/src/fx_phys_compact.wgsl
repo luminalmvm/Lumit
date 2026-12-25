@@ -130,6 +130,10 @@ fn phys_place(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
     let row = 1u + ps.room * 4u + i * ps.hist;
     let into = 1u + ps.cap * 4u + slot * ps.hist;
     for (var k = 0u; k < ps.hist; k++) {
-        state[into + k] = moved[row + k];
+        if (i < ps.cap) {
+            state[into + k] = moved[row + k];
+        } else {
+            state[into + k] = select(vec4<u32>(0u), vec4<u32>(moved[was].xyz, 0x3F800000u), k == 0u);
+        }
     }
 }

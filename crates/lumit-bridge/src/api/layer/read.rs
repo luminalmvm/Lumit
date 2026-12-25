@@ -40,6 +40,7 @@ pub(crate) fn info<'a>(
     let occupied = layer.occupied_span();
     let caption_row = lumit_core::captions::titles::is_row(layer);
     BridgeLayerInfo {
+        precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
         has_timeline_span: occupied.is_some(),
         name: layer.name.clone(),

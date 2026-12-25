@@ -16,11 +16,13 @@ mod baker;
 pub mod blur;
 mod clone_deformer;
 pub mod camera_sensor;
+pub mod cloud;
 pub mod colour;
 pub mod common;
 pub mod correction;
 pub mod custom_shader;
 pub mod denoise;
+pub mod depth_in_scene;
 pub mod depth_points;
 pub mod distort;
 pub mod dof;
@@ -172,6 +174,7 @@ pub struct FxEngine {
     /// layout, for the shadow casters it reads.
     pub(crate) lighting: std::sync::Arc<OnFirstUse<lighting::LightingFx>>,
     haze: OnFirstUse<volumetric::HazeFx>,
+    cloud: cloud::CloudSlot,
     ground: EffectPipeline,
     temperature: EffectPipeline,
     invert: EffectPipeline,
@@ -450,6 +453,7 @@ pub struct FxEngine {
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
     smoke: std::sync::OnceLock<smoke::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
+    depth_in_scene: std::sync::OnceLock<depth_in_scene::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump
     /// flooding. Its three passes share one layout of their own.
     points_field: OnFirstUse<points_field::PointsFieldPipelines>,
@@ -491,12 +495,14 @@ impl FxEngine {
         self.lens_blur_bakes
             .deferred
             .store(deferred, std::sync::atomic::Ordering::Relaxed);
+        self.cloud.set_deferred(deferred);
     }
 
     pub fn drop_project_textures(&mut self) {
         if let Some(haze) = std::sync::LazyLock::get_mut(&mut self.haze) {
             haze.drop_textures();
         }
+        self.cloud.drop_grids();
     }
 
     /// Forget everything this engine remembers between frames — flare bakes,
@@ -505,6 +511,7 @@ impl FxEngine {
     pub fn reset(&self) {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();
+        self.cloud.set_deferred(false);
         self.custom_shader.reset();
         self.let_go_of_lens_scatter();
     }
@@ -546,6 +553,7 @@ impl FxEngine {
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
             .wrapping_add(self.warms().iter().map(|w| w.generation()).sum())
+            .wrapping_add(self.cloud.generation())
     }
 
     /// How many times a frame has drawn a lens flare with **other** optics
@@ -576,6 +584,7 @@ impl FxEngine {
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
             .wrapping_add(self.warms().iter().map(|w| w.substitutions()).sum())
+            .wrapping_add(self.cloud.substitutions())
     }
 
     /// Start making a lens's bake now, before any frame asks to draw it.

@@ -271,6 +271,22 @@ trait Sample {
 
 struct Byte;
 struct Float;
+struct Short;
+
+impl Sample for Short {
+    const BYTES: usize = 2;
+    fn read(px: &[u8], channel: usize) -> f32 {
+        px.get(channel * 2..channel * 2 + 2)
+            .and_then(|b| <[u8; 2]>::try_from(b).ok())
+            .map_or(0.0, |b| f32::from(u16::from_le_bytes(b)) / 65535.0)
+    }
+    fn write(px: &mut [u8], channel: usize, value: f32) {
+        if let Some(slot) = px.get_mut(channel * 2..channel * 2 + 2) {
+            let v = (value.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+            slot.copy_from_slice(&v.to_le_bytes());
+        }
+    }
+}
 
 impl Sample for Byte {
     const BYTES: usize = 1;
@@ -303,6 +319,7 @@ macro_rules! by_format {
         match $format {
             PixelFormat::Srgb8 => $call::<Byte>($($arg),*),
             PixelFormat::LinearF32 => $call::<Float>($($arg),*),
+            PixelFormat::Srgb16 => $call::<Short>($($arg),*),
         }
     };
 }
@@ -357,6 +374,11 @@ pub fn finish(mut frame: DecodedFrame, it: &Interpretation) -> DecodedFrame {
                 .iter()
                 .flat_map(|v| (f32::from(*v) / 255.0).to_le_bytes())
                 .collect(),
+            format: PixelFormat::LinearF32,
+            ..frame
+        },
+        (Some(true), PixelFormat::Srgb16) => DecodedFrame {
+            rgba: crate::decode::depth::f32_codes_of(&frame.rgba),
             format: PixelFormat::LinearF32,
             ..frame
         },

@@ -51,6 +51,10 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
   bool _more = false;
 
+  final _features = TextEditingController();
+  final _featureFocus = ControlFocusNode();
+  String _shownFeatures = '';
+
   bool _variableOnly = false;
   List<String>? _variableFamilies;
   final _artworkWords = TextEditingController();
@@ -69,6 +73,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     LibraryState.fontsChanged.removeListener(_readFamilies);
     _artworkWords.dispose();
     _wordsFocus.dispose();
+    _featureFocus.dispose();
+    _features.dispose();
     super.dispose();
   }
 
@@ -540,6 +546,11 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
   List<Widget> _moreRows(LumitTheme t, LumitUiState ui, TextTarget target) {
     final style = target.document.style;
+    final tags = style.features.join(' ');
+    if (tags != _shownFeatures || !_featureFocus.hasFocus) {
+      _shownFeatures = tags;
+      if (_features.text != tags) _features.text = tags;
+    }
     Widget toggle({
       required String keyName,
       required LumitIcon icon,
@@ -733,6 +744,45 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         on: style.ligatures,
         set: (s, v) => s.copyWith(ligatures: v),
       ),
+      for (final (tag, label) in [
+        ('zero', l10n.textSlashedZero),
+        ('tnum', l10n.textTabularFigures),
+      ])
+        tick(
+          keyName: 'text-feature-$tag',
+          label: label,
+          on: style.features.contains(tag),
+          set: (s, v) => s.copyWith(features: [
+            for (final f in s.features)
+              if (f != tag) f,
+            if (v) tag,
+          ]),
+        ),
+      ...textRows(widget.section != null, [
+        textCell(
+          t,
+          l10n.textFeatures,
+          HouseTextField(
+            key: const ValueKey('text-features'),
+            controller: _features,
+            focusNode: _featureFocus,
+            width: 120,
+            submitOnLostFocus: true,
+            onCancelled: () {
+              _features.text = tags;
+              _featureFocus.unfocus();
+            },
+            onSubmitted: (v) {
+              if (v == tags) return;
+              final features = v
+                  .split(RegExp(r'[\s,]+'))
+                  .where((f) => f.isNotEmpty)
+                  .toList();
+              commitText(ui, target, restyle((s) => s.copyWith(features: features)));
+            },
+          ),
+        ),
+      ]),
       tick(
         keyName: 'text-leading-auto',
         label: l10n.textLeadingAuto,

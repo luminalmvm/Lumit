@@ -11,6 +11,8 @@ A **script** is a JavaScript file that edits the open project. After Effects scr
 (`.jsx`) run as they are. A script also runs Lumit's own commands, listed in the
 [Scripting reference](/reference/scripting/).
 
+[Lines along a 3D path](/tutorials/particle-strands/#from-a-script) sets a motion path and Particulate’s Strands from a script.
+
 ## Run one
 
 1. Choose **File ▸ Scripts ▸ Run script…**.
@@ -99,6 +101,20 @@ and the save made before a project closes, run none.
 
 On the [command line](/use/command-line/#run-a-script), a script's saves, footage and
 exports go where it says.
+
+## Place a picture by depth
+
+On a layer called `Plate` with no effects, use the layer called `Z` as its depth in metres.
+[Depth in scene](/effects/utility/depth-in-scene/) turns on 3D for the picture.
+
+```js
+const comp = "Scene";
+const layer = "Plate";
+const depth = lumit.layer.read({ comp, layer: "Z" });
+lumit.layer.set({ comp, layer: depth.id, switches: { visible: false } });
+lumit.effect.add({ comp, layer, effect: "depth_in_scene" });
+lumit.effect.set({ comp, layer, effect: 0, param: "depth", value: depth.id });
+```
 
 ## In the browser
 

@@ -355,6 +355,7 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
       'faux_bold': s.fauxBold,
       'faux_italic': s.fauxItalic,
       'ligatures': s.ligatures,
+      if (s.features.isNotEmpty) 'features': s.features,
       'fill_on': s.fillOn,
       'stroke_on': s.strokeOn,
       'stroke': _rgba(s.stroke),
@@ -398,6 +399,10 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
     fauxBold: flag(s, 'faux_bold', p.fauxBold),
     fauxItalic: flag(s, 'faux_italic', p.fauxItalic),
     ligatures: flag(s, 'ligatures', p.ligatures),
+    features: [
+      for (final f in s['features'] is List ? s['features'] as List : const [])
+        if (f is String) f,
+    ],
     fillOn: flag(s, 'fill_on', p.fillOn),
     strokeOn: flag(s, 'stroke_on', p.strokeOn),
     stroke: _colour(s['stroke'], p.stroke),

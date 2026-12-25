@@ -22,6 +22,7 @@ mod lit;
 mod mirror;
 mod path;
 mod sprites;
+mod strands;
 pub(crate) mod trails;
 
 use crate::gpufx::AuxSlot;
@@ -571,7 +572,17 @@ pub(crate) fn draw_with(
             if work.hist > 1 && s.ribbon_brightness > 0.0 {
                 ribbons
                     .get_or_insert_with(|| lumit_gpu::fx::phys_ribbon::RibbonDraw::new(ctx))
-                    .lay(ctx, (pipes, sum), &camera, &light, &state, occluder);
+                    .lay(
+                        ctx,
+                        (pipes, sum),
+                        &camera,
+                        &light,
+                        &state,
+                        (occluder, work.hist),
+                    );
+            }
+            if show != SHOW_MOTION && s.shape == 7 && inst.strands.strand_count > 0 {
+                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t, ppm)?;
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;

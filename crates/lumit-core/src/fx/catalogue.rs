@@ -95,6 +95,7 @@ use super::effects::{
     chromatic_aberration::{ChromaticAberration, ChromaticAberrationDef},
     clone_deformer::{CloneDeformer, CloneDeformerDef},
     clone_to_points::{CloneToPoints, CloneToPointsDef},
+    cloud::{Cloud, CloudDef},
     colour_balance::{ColourBalance, ColourBalanceDef},
     colour_control::{ColourControl, ColourControlDef},
     colour_warper::{ColourWarper, ColourWarperDef},
@@ -111,6 +112,7 @@ use super::effects::{
     datamosh::{Datamosh, DatamoshDef},
     denoise::{Denoise, DenoiseDef},
     depth::{Depth, DepthDef},
+    depth_in_scene::{DepthInScene, DepthInSceneDef},
     depth_points::{DepthPoints, DepthPointsDef},
     directional_blur::{DirectionalBlur, DirectionalBlurDef},
     displacement_map::{DisplacementMap, DisplacementMapDef},
@@ -405,7 +407,9 @@ crate::catalogue![
     // shot rather than a look laid over one.
     DepthDef => Depth,
     DepthPointsDef => DepthPoints,
+    DepthInSceneDef => DepthInScene,
     SmokeDef => Smoke,
+    CloudDef => Cloud,
     // Remove background (docs/08 §3.105), beside Depth: the same tier, the
     // same shape and the other thing a model reads out of a shot. A matte
     // rather than a reading, so it draws its answer into the layer's own alpha

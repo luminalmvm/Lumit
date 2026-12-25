@@ -71,7 +71,7 @@ const RIBBONS: [EnabledWhen; 3] = each(
     &["ribbon_brightness", "ribbon_breadth", "ribbon_narrowing"],
     0,
     "ribbon_length",
-    SET,
+    EnabledCond::Or("ribbon_seconds", &SET),
 );
 
 const RAGGED: [EnabledWhen; 3] = each(
@@ -109,7 +109,24 @@ const TRAIL_GRAINS: [EnabledWhen; 5] = each(
 const ARC: [EnabledWhen; super::rows_arc::ARC_ROWS.len() - 1] =
     each(super::rows_arc::ARC_ROWS, 1, "arc", NOT_NONE);
 
+const STRANDS: [EnabledWhen; super::rows_strands::ROWS.len() - 1] =
+    each(super::rows_strands::ROWS, 1, "strand_count", SET);
 const SINGLES: &[EnabledWhen] = &[
+    one(
+        "ribbon_seconds",
+        "ribbon_length",
+        EnabledCond::Or("ribbon_seconds", &SET),
+    ),
+    one(
+        "ribbon_duration",
+        "ribbon_seconds",
+        EnabledCond::BoolIs(true),
+    ),
+    one(
+        "ribbon_length",
+        "ribbon_seconds",
+        EnabledCond::BoolIs(false),
+    ),
     one("gust_rate", "gusts", SET),
     one("rising_air_width", "rising_air", SET),
     one("ragged_fade_size", "ragged_fade", SET),
@@ -134,6 +151,7 @@ const PARTS: &[&[EnabledWhen]] = &[
     &FLOOR_GLOW,
     &TRAIL_GRAINS,
     &ARC,
+    &STRANDS,
     SINGLES,
 ];
 

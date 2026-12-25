@@ -321,6 +321,18 @@ pub struct PhysicalParticle {
         unit = Frames
     )]
     pub ribbon_length: i32,
+    #[toggle(label = "Use seconds", default = false)]
+    pub ribbon_seconds: bool,
+    #[slider(
+        label = "Ribbon duration",
+        min = 0.0,
+        max = 10.0,
+        default = 2.0,
+        hard_min = 0.0,
+        hard_max = 60.0,
+        unit = Seconds
+    )]
+    pub ribbon_duration: f32,
 
     #[slider(
         label = "Ribbon brightness",

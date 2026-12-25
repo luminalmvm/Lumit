@@ -839,12 +839,17 @@ class _OutlineRowState extends State<OutlineRow> {
                   widget.onChanged();
                 })
               : blank,
-          ModeCell.collapse => info.kind == BridgeLayerKind.precomp
-              ? _switch(context, id, 'collapse', switches.collapse,
-                  BridgeLayerSwitch.collapse,
+          ModeCell.collapse => switch (info.kind) {
+              BridgeLayerKind.precomp => _switch(context, id, 'collapse',
+                  switches.collapse, BridgeLayerSwitch.collapse,
                   mark: LumitIcons.collapseTransformations,
-                  tip: l10n.tipCollapseTransformations)
-              : blank,
+                  tip: l10n.tipCollapseTransformations),
+              BridgeLayerKind.shape || BridgeLayerKind.text => _switch(context,
+                  id, 'room', switches.effectRoom, BridgeLayerSwitch.effectRoom,
+                  mark: LumitIcons.collapseTransformations,
+                  tip: l10n.tipEffectRoom),
+              _ => blank,
+            },
         };
     final shown = modeCellsFor(width);
     return SizedBox(

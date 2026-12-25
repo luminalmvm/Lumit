@@ -37,7 +37,10 @@ void main() {
   Future<void> typeInto(WidgetTester tester, String name, String value) async {
     await tester.tap(find.byKey(ValueKey<String>(name)));
     await tester.pump();
-    await tester.enterText(find.byType(EditableText).last, value);
+    await tester.enterText(
+        find.byWidgetPredicate(
+            (w) => w is EditableText && w.focusNode.hasFocus),
+        value);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
   }
@@ -51,7 +54,11 @@ void main() {
     final engine = defaultTextStyle();
     expect(plainTextStyle.axes, isEmpty);
     expect(engine.axes, isEmpty);
-    expect(plainTextStyle.copyWith(axes: engine.axes), engine);
+    expect(plainTextStyle.features, isEmpty);
+    expect(engine.features, isEmpty);
+    expect(
+        plainTextStyle.copyWith(axes: engine.axes, features: engine.features),
+        engine);
     expect(plainParagraphStyle, defaultParagraphStyle());
   });
 

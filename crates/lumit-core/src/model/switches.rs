@@ -16,6 +16,7 @@ impl Default for Switches {
             accepts_lights: true,
             solo_safe: false,
             exclude_from_ripple: false,
+            effect_room: true,
         }
     }
 }

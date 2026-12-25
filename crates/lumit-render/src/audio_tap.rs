@@ -45,6 +45,8 @@ use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_media::audio::SoundSource;
 use uuid::Uuid;
 
+mod stretch;
+
 /// The rate the tap decodes at, in hertz.
 ///
 /// A **constant**, deliberately, and not the audio device's rate: the level a
@@ -55,8 +57,21 @@ pub const TAP_RATE: u32 = crate::mix::waveform::RATE;
 
 static TOUCH: AtomicU64 = AtomicU64::new(0);
 
-/// One filtered mix, named by the mix's fingerprint, whether it is heard
-/// before any duck, and the strip and clip it was filtered to.
+thread_local! {
+    static CACHE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CACHE_ONLY.set(self.0);
+        }
+    }
+    let _restore = Restore(CACHE_ONLY.replace(true));
+    read()
+}
+
 type AnalysisKey = (u64, bool, Option<Uuid>, Option<Uuid>);
 
 /// When an analysed mix was last read, and the analysis.
@@ -144,6 +159,9 @@ impl<'a> DocumentAudio<'a> {
                 *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
                 return hit.clone();
             }
+        }
+        if CACHE_ONLY.get() {
+            return None;
         }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
@@ -257,7 +275,8 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         let rate = f64::from(TAP_RATE);
         let index = |t: f64| (t * rate).ceil().max(0.0) as usize;
         let (first, last) = (index(from), index(to));
-        let samples = source.read(first, last.saturating_sub(first), true);
+        if CACHE_ONLY.get() && !source.ready(first,last.saturating_sub(first)) {return None;}
+        let samples = source.read(first, last.saturating_sub(first), !CACHE_ONLY.get());
         if samples.is_empty() && first < last && source.frames().is_none() {
             return None;
         }
@@ -280,9 +299,30 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             ((self.t_comp - half) * rate).ceil() as i64,
             ((self.t_comp + half) * rate).ceil() as i64,
         );
+        if CACHE_ONLY.get() { return None; }
         let mixed = self.sum(&self.filtered(layer, clip), first, last)?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
         Some(rate)
+    }
+
+    fn stretch(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        if CACHE_ONLY.get() {
+            return None;
+        }
+        self.stretched(want, out)
+    }
+
+    fn peaks(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        count: usize,
+        out: &mut Vec<f32>,
+    ) -> bool {
+        !CACHE_ONLY.get() && self.peaks_of(want, count, out)
     }
 
     fn onsets(
@@ -523,6 +563,10 @@ mod tests {
 
         let (mut first, mut second) = (Vec::new(), Vec::new());
         let sound = lumit_audio::stream::pool().source(&tap.sound_of(layer).unwrap(), TAP_RATE);
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut first)),
+            None
+        );
         let rate = tap.samples(layer, 0.4, 0.45, &mut first).expect("a rate");
         assert!(sound.ready(19_200, 2_400));
         assert_eq!(
@@ -530,7 +574,10 @@ mod tests {
             f64::from(TAP_RATE),
             "the tap's own rate, not a device's"
         );
-        assert_eq!(tap.samples(layer, 0.4, 0.45, &mut second), Some(rate));
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut second)),
+            Some(rate)
+        );
         assert_eq!(first, second, "the same window reads the same samples");
         assert!(!first.is_empty(), "a tone is not silence");
         assert!(

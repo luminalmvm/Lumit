@@ -585,7 +585,7 @@ impl ProjectReference {
             extra: serde_json::Map::new(),
             colour_space: None,
             source_layer: None,
-            interpretation: Default::default(),
+            interpretation: lumit_render::source::imported_interpretation(&file),
         })
     }
 

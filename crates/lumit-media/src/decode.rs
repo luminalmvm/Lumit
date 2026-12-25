@@ -39,6 +39,7 @@ mod hw;
 pub mod vulkan;
 #[cfg(not(target_arch = "wasm32"))]
 use fields::{field_planes, weave_planes};
+pub mod depth;
 #[cfg(not(target_arch = "wasm32"))]
 mod float;
 #[cfg(not(target_arch = "wasm32"))]
@@ -68,6 +69,7 @@ pub enum PixelFormat {
     /// ordinary distance in a depth pass, and a depth pass that quantises is
     /// worse than useless for the effects that read it.
     LinearF32,
+    Srgb16,
 }
 
 impl PixelFormat {
@@ -76,6 +78,7 @@ impl PixelFormat {
         match self {
             PixelFormat::Srgb8 => 4,
             PixelFormat::LinearF32 => 16,
+            PixelFormat::Srgb16 => 8,
         }
     }
 }
@@ -819,6 +822,10 @@ pub(crate) fn luma_of(frame: &DecodedFrame) -> LumaFrame {
             .get(c * 4..c * 4 + 4)
             .and_then(|b| <[u8; 4]>::try_from(b).ok())
             .map_or(0.0, f32::from_le_bytes),
+        PixelFormat::Srgb16 => px
+            .get(c * 2..c * 2 + 2)
+            .and_then(|b| <[u8; 2]>::try_from(b).ok())
+            .map_or(0.0, |b| f32::from(u16::from_le_bytes(b)) / 65535.0),
     };
     LumaFrame {
         width: frame.width,

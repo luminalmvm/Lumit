@@ -982,6 +982,7 @@ class BridgeTextStyle {
   final bool fauxBold;
   final bool fauxItalic;
   final bool ligatures;
+  final List<String> features;
 
   /// Off draws the outline alone.
   final bool fillOn;
@@ -1027,6 +1028,7 @@ class BridgeTextStyle {
     required this.fauxBold,
     required this.fauxItalic,
     required this.ligatures,
+    required this.features,
     required this.fillOn,
     required this.strokeOn,
     required this.stroke,
@@ -1058,6 +1060,7 @@ class BridgeTextStyle {
       fauxBold.hashCode ^
       fauxItalic.hashCode ^
       ligatures.hashCode ^
+      features.hashCode ^
       fillOn.hashCode ^
       strokeOn.hashCode ^
       stroke.hashCode ^
@@ -1091,6 +1094,7 @@ class BridgeTextStyle {
           fauxBold == other.fauxBold &&
           fauxItalic == other.fauxItalic &&
           ligatures == other.ligatures &&
+          features == other.features &&
           fillOn == other.fillOn &&
           strokeOn == other.strokeOn &&
           stroke == other.stroke &&

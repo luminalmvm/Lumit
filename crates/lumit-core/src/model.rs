@@ -493,8 +493,8 @@ impl Default for MotionBlur {
 }
 
 impl MotionBlur {
-    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI clamps its
-    /// own control to 2–64, but `samples` is plain saved data: a hand-edited or
+    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI holds its
+    /// own control to 1–256, but `samples` is plain saved data: a hand-edited or
     /// damaged project could carry any u32, and every offset returned here
     /// becomes a full draw of the layer per frame — so the budget is enforced
     /// where the offsets are made, not just at the control (docs/14 §5,
@@ -1790,6 +1790,8 @@ pub struct Switches {
     pub solo_safe: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exclude_from_ripple: bool,
+    #[serde(default)]
+    pub effect_room: bool,
 }
 
 impl Layer {
@@ -1948,6 +1950,7 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
     comp.layers.iter().any(|l| l.switches.solo && !l.audio_only)
 }
 
+
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).
 ///
@@ -2026,6 +2029,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // collapse would skip, so a placed graph never splices
         // (docs/impl/node-graph-comp.md §5.9).
         nested.graph.is_some()
+            || crate::precomp_camera::chosen(nested, layer).is_some()
             || nested.layers.iter().any(|l| {
                 l.switches.visible
                     && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l)
@@ -2555,12 +2559,9 @@ impl Composition {
     /// for which camera is active has to serve both readings.
     #[must_use]
     pub fn active_camera(&self, t: f64) -> Option<&Layer> {
-        self.layers.iter().find(|l| {
-            matches!(l.kind, LayerKind::Camera { .. })
-                && l.switches.visible
-                && t >= l.in_point.0.to_f64()
-                && t < l.out_point.0.to_f64()
-        })
+        self.layers
+            .iter()
+            .find(|l| crate::precomp_camera::active(l, t))
     }
 
     /// The active camera's placement at comp time `t`, read off its **own**
@@ -2745,9 +2746,7 @@ impl TextDocument {
                 Ok(words) => std::borrow::Cow::Owned(words),
                 Err(_) => std::borrow::Cow::Borrowed(&self.text),
             },
-            (None, Some(n), _) => {
-                std::borrow::Cow::Owned(n.text_at(crate::text::keys::layer_time(&context)))
-            }
+            (None, Some(n), _) => std::borrow::Cow::Owned(n.text_in(&context)),
             (None, None, Some(keys)) => {
                 std::borrow::Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
             }

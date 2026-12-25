@@ -431,6 +431,7 @@ struct SwitchArgs {
     fx: Option<bool>,
     accepts_lights: Option<bool>,
     collapse: Option<bool>,
+    effect_room: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -571,7 +572,7 @@ pub(super) fn layer_set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptErro
         });
     }
     type Switch = fn(Uuid, Uuid, bool) -> Op;
-    let switches: [(Option<bool>, Switch); 9] = [
+    let switches: [(Option<bool>, Switch); 10] = [
         (s.visible, |comp, layer, visible| Op::SetLayerVisible {
             comp,
             layer,
@@ -616,6 +617,13 @@ pub(super) fn layer_set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptErro
             comp,
             layer,
             collapse,
+        }),
+        (s.effect_room, |comp, layer, effect_room| {
+            Op::SetLayerEffectRoom {
+                comp,
+                layer,
+                effect_room,
+            }
         }),
     ];
     for (on, op) in switches {

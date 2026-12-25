@@ -24,6 +24,22 @@ pub fn wanted(inst: &EffectInstance) -> bool {
 /// so a change to them keeps every state and bake. A row not named here renames
 /// the walk, which is the safe way round for a new one.
 pub const LOOK_ROWS: &[&str] = &[
+    "strand_count",
+    "strand_radius",
+    "strand_twist",
+    "strand_turn",
+    "strand_spread",
+    "strand_width",
+    "strand_taper_in",
+    "strand_taper_out",
+    "strand_start",
+    "strand_end",
+    "strand_offset",
+    "strand_stagger",
+    "strand_brightness",
+    "strand_seed",
+    "strand_start_colour",
+    "strand_end_colour",
     "size",
     "size_jitter",
     "size_over_life",
@@ -321,7 +337,20 @@ pub fn definition(
     let hits_any = on(inst, "floor_on")
         || on(inst, "physical_collide_all")
         || inst.layer_ref("physical_collide_with").is_some();
-    if hits_any {
+    let path = inst
+        .layer_ref("motion_path_layer")
+        .and_then(|id| comp.layers.iter().find(|l| l.id == id));
+    if let Some(source) = path {
+        feed_place(comp, source, &mut h);
+    }
+    if let Some(surface) = inst
+        .layer_ref("hug_surface")
+        .and_then(|id| comp.layers.iter().find(|l| l.id == id))
+    {
+        feed_shape(doc, surface, &mut h);
+        feed_place(comp, surface, &mut h);
+    }
+    if hits_any || path.is_some() {
         feed_place(comp, layer, &mut h);
     }
     for l in hit_layers(comp, inst, layer.id) {

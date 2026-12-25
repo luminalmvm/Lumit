@@ -56,6 +56,8 @@ use rows_overall::Overall;
 use rows_particle::PhysicalParticle;
 use rows_reflect::PhysicalReflect;
 use rows_shapes::PhysicalShapes;
+use rows_strands::Strands;
+pub mod rows_strands;
 use rows_time::PhysicalTime;
 
 pub mod convert;
@@ -155,6 +157,9 @@ pub struct Particulate {
 
     #[rows]
     pub emitter: ClassicEmitter,
+
+    #[rows]
+    pub strands: Strands,
 
     #[rows]
     pub particle: ClassicParticle,

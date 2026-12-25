@@ -2359,11 +2359,14 @@ class EffectParamRowFrb extends StatelessWidget {
         // below it. A Lens flare added to one starts here.
         //
         // A row called camera is the other way about: only cameras.
-        offered: (l) => param.id == 'camera'
-            ? l.info.kind == BridgeLayerKind.camera
-            : sound ||
-                l.layer.internallayerId == ownerLayerId ||
-                media.hasPicture(l),
+        offered: (l) => switch (param.id) {
+          'camera' => l.info.kind == BridgeLayerKind.camera,
+          'motion_path_layer' => true,
+          'hug_surface' => l.info.kind == BridgeLayerKind.model,
+          _ => sound ||
+              l.layer.internallayerId == ownerLayerId ||
+              media.hasPicture(l),
+        },
         onChanged: (picked) => _set(BridgeEffectValue.layer(picked)),
       ),
     );

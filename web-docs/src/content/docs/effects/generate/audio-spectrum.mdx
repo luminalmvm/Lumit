@@ -16,13 +16,19 @@ Audio spectrum is a **Generate** effect.
 ## What it does
 
 Measures the sound around the frame into a row of bands, spaced evenly in pitch, and draws one
-bar for each along a line, a circle or a mask. A band's level is read from 60 dB below full
-scale to full scale, and a quieter band has no height. **Line** draws one line through the
-bars' tips and **Waveform** draws the wave itself. A sound that has been deleted reads as
+bar for each along a line, a circle, a mask or a shape. A band's level is read from 60 dB
+below full scale to full scale, and a quieter band has no height. **Line** joins the bars'
+tips and **Waveform** draws the wave itself. A sound that has been deleted reads as
 silence. A layer's and a clip's [audio effects](/use/audio/#audio-effects) are not heard.
 
 The **Points** socket hands on one point at each band's tip, for
-[Particulate](/effects/generate/particulate/) to emit from.
+[Particulate](/effects/generate/particulate/) to emit from. The points follow **Channel**
+and **Span**. With **Whole sound**, [Connect points](/effects/points/connect-points/) set
+to **In order** below Audio spectrum draws a whole song's waveform on a 3D layer under a
+camera.
+
+In a script, `lumit.effect.set({comp, layer, effect, param: 'span', value: 'Whole sound'})`
+sets **Span** on **Waveform**.
 
 ## Parameters
 
@@ -33,11 +39,15 @@ The **Points** socket hands on one point at each band's tip, for
 | **Source** | Dropdown | This comp · Layer · Clip | This comp | - |
 | **Audio** | Layer | Any layer in the composition | None | - |
 | **Clip** | clip | - | - | - |
+| **Channel** | Dropdown | Both · Left · Right | Both | - |
 | **Shape** | Dropdown | Bars · Line · Ring · Waveform | Bars | - |
-| **Bands** | Slider, whole numbers | 2 to 256; up to 512 | 64 | - |
+| **Bands** | Slider, whole numbers | 2 to 256; up to 16384 | 64 | - |
 | **Start frequency** | Slider | 20 to 20000; down to 1 and higher | 40 | - |
 | **End frequency** | Slider | 20 to 20000; down to 1 and higher | 16000 | - |
-| **Draw along** | Dropdown | Line · Mask | Line | - |
+| **Span** | Dropdown | Around the frame · Whole sound · From and to | Around the frame | - |
+| **From** | Slider | 0 to 600; higher | 0 | Seconds |
+| **To** | Slider | 0 to 600; higher | 10 | Seconds |
+| **Draw along** | Dropdown | Line · Mask · Shape | Line | - |
 | **From x** | Slider | 0 to 3840; any value by typing | 360 | Pixels at composition size |
 | **From y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **To x** | Slider | 0 to 3840; any value by typing | 1560 | Pixels at composition size |
@@ -45,6 +55,7 @@ The **Points** socket hands on one point at each band's tip, for
 | **Path** | Masks | This layer's masks | First mask | - |
 | **Height** | Slider | 0 to 1080; higher | 320 | Pixels at composition size |
 | **Thickness** | Slider | 0.5 to 100; down to 0.1 and higher | 10 | Pixels at composition size |
+| **Taper** | Slider | 0 to 50 | 0 | Per cent |
 | **Softness** | Slider | 0 to 100 | 0 | Per cent |
 | **Inside colour** | Colour | Each channel 0 to 4, scene-linear | 0.05, 0.3, 1, 1 | - |
 | **Outside colour** | Colour | Each channel 0 to 4, scene-linear | 1, 0.15, 0.5, 1 | - |
@@ -60,6 +71,8 @@ The **Points** socket hands on one point at each band's tip, for
 
 In the Effect Controls panel:
 
+- **From** is editable while **Span** is set to From and to.
+- **To** is editable while **Span** is set to From and to.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -70,26 +83,37 @@ In the Effect Controls panel:
   layer of it, **Clip** one clip of that layer. The rows a choice does not use are hidden.
 - **Audio**: the layer **Layer** and **Clip** measure.
 - **Clip**: the clip **Clip** measures.
+- **Channel**: **Left** or **Right** for any shape. **Both** averages the two.
 - **Shape**: **Bars**, **Line**, **Ring** or **Waveform**. **Ring** is bars round a circle half
-  as wide as **From** is from **To**, centred between them. Along a mask it draws as
-  **Bars**.
-- **Bands**: how many bars, or points along a line.
+  as wide as **From** is from **To**, centred between them. Along a mask **Ring** draws as
+  **Bars**. **Line** and **Waveform** follow the mask.
+- **Bands**: how many bars, or points along **Line** or **Waveform**, up to 16384.
 - **Start frequency** and **End frequency**: the lowest and highest pitch drawn, in hertz.
   **Waveform** hides them.
+- **Span** (Waveform only): how much sound one sweep shows. Only **Around the frame**
+  follows the playhead. **Whole sound** draws **This comp** from start to end, or a
+  **Layer** or **Clip** from its first sound to its last within the comp.
+  **From and to** draws the stretch between **From** and **To**, up to the end of the sound.
+- **From** and **To**: seconds from the start of **Whole sound**. Both are greyed out unless
+  **Span** is **From and to**. Keyframe **To** to draw the waveform on.
 - **Draw along**: **Line** lays the bands between **From** and **To**, **Mask** along a mask.
-  Each hides the other's rows.
+  **Shape** follows a Shape layer's own paths after trims. The layer grows to hold the
+  drawing. On other layers the waveform follows the line between **From** and **To**.
+  The rows a choice does not use are hidden.
 - **From x**, **From y**, **To x** and **To y**: where the line runs.
 - **Path**: which mask to follow. **First mask** is the layer's first.
 - **Height**: how far a band at full level reaches.
 - **Thickness**: how wide a bar or the line is.
+- **Taper**: how much of each end narrows to a point. Both height and thickness taper.
+  Points move in towards the path and shrink with the taper.
 - **Softness**: how much of the width its edge fades over.
 - **Inside colour**: the colour where a bar starts. Its
   [swap button](/panels/effect-controls/#parameter-rows) swaps it with Outside colour.
 - **Outside colour**: the colour a band at full level reaches.
 - **Hue spread**: how far the colours turn round the wheel from the first band to the last.
 - **Mirror**: each band reaches both ways from the line.
-- **Smoothing**: how many frames before this one are averaged in. On **Waveform**, how much
-  sound one sweep shows.
+- **Smoothing**: how many frames before this one are averaged in. On **Waveform** with
+  **Around the frame**, how much sound one sweep shows.
 - **Composite on original**: on, the layer this effect is applied to is drawn underneath.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

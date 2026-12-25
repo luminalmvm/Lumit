@@ -128,7 +128,7 @@ pub(super) fn wrap(
             visited,
             None,
             false,
-            Walk { rebuild, ..*with },
+            Walk { rebuild, through: None, ..*with },
             None,
         )
     };

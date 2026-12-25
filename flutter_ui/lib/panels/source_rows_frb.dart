@@ -33,6 +33,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/comp_settings_frb.dart' show compRatePresets;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -124,7 +125,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     final t = ThemeScope.of(context).theme;
     final info = widget.info;
     final rows = <Widget>[
-      if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
+      if (info.kind == BridgeLayerKind.precomp) ..._cameraRows(t),
+        if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
       if ((info.source, info.solidSource) case (ItemReference_Solid(:final field0), final definition?))
         ..._solidRows(context, t, field0, definition, widget.onChanged),
       if (widget.artwork == null) ..._retimeRows(t),
@@ -454,6 +456,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? prefix,
       String? suffix,
       bool? separator,
+      BridgeNumberFormat? format,
+      (int, int)? rate,
     }) =>
         write(
           number: BridgeTextNumber(
@@ -462,8 +466,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             prefix: prefix ?? number.prefix,
             suffix: suffix ?? number.suffix,
             separator: separator ?? number.separator,
+            format: format ?? number.format,
+            rateNum: rate?.$1 ?? number.rateNum,
+            rateDen: rate?.$2 ?? number.rateDen,
           ),
         );
+    final clock = number.format == BridgeNumberFormat.timecode;
     _prefix = _held(_prefix, number.prefix);
     _suffix = _held(_suffix, number.suffix);
     final playhead = _playhead;
@@ -511,6 +519,48 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         [widget.artwork?.placement.onProgrammeClock(number.value) ?? number.value],_seek,widget.onChanged),
       _row(
         t,
+        l10n.sourceTextFormat,
+        SizedBox(
+          width: _cellWidth + 40,
+          child: BareDropdown<BridgeNumberFormat>(
+            key: const ValueKey('src-number-format'),
+            value: number.format,
+            options: BridgeNumberFormat.values,
+            label: (f) => switch (f) {
+              BridgeNumberFormat.number => l10n.sourceTextNumber,
+              BridgeNumberFormat.timecode => l10n.sourceTextTimecode,
+            },
+            onChanged: (f) => put(format: f),
+          ),
+        ),
+      ),
+      if (clock)
+        _row(
+          t,
+          l10n.sourceTextRate,
+          SizedBox(
+            width: _cellWidth + 40,
+            child: BareDropdown<(int, int)>(
+              key: const ValueKey('src-number-rate'),
+              value: (number.rateNum, number.rateDen),
+              options: [
+                (0, 0),
+                for (final (_, n, d) in compRatePresets) (n, d),
+              ],
+              label: (r) => r == (0, 0)
+                  ? l10n.sourceTextRateComp
+                  : compRatePresets
+                          .where((p) => (p.$2, p.$3) == r)
+                          .firstOrNull
+                          ?.$1 ??
+                      (r.$1 / r.$2).toStringAsFixed(r.$2 == 1 ? 0 : 3),
+              onChanged: (r) => put(rate: r),
+            ),
+          ),
+        ),
+      if (!clock)
+      _row(
+        t,
         l10n.sourceTextDecimals,
         SizedBox(
           width: _cellWidth,
@@ -545,6 +595,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           onSubmitted: (value) => put(suffix: value),
         ),
       ),
+      if (!clock)
       _row(
         t,
         l10n.sourceTextSeparator,
@@ -630,6 +681,39 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             },
             onChanged: (i) {
               widget.layer.setInterpolation(interpolation: i);
+              widget.onChanged();
+            },
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _cameraRows(LumitTheme t) {
+    final camera = widget.info.precompCamera;
+    if (camera == null) return const [];
+    final layer = widget.layer;
+    return [
+      _row(
+        t,
+        l10n.sourcePrecompCamera,
+        SizedBox(
+          width: _cellWidth + 60,
+          child: BareLazyDropdown<UuidValue?>(
+            key: const ValueKey('src-precomp-camera'),
+            value: camera.id,
+            label: camera.id == null
+                ? l10n.sourcePrecompCameraActive
+                : camera.name,
+            options: () => [
+              (null, l10n.sourcePrecompCameraActive),
+              for (final c in layer.precompCameras()) (c.id, c.name),
+            ],
+            onChanged: (picked) {
+              if (!mounted || widget.layer != layer || picked == camera.id) {
+                return;
+              }
+              layer.setPrecompCamera(camera: picked);
               widget.onChanged();
             },
           ),

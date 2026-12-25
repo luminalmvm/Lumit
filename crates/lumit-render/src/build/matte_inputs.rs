@@ -10,7 +10,7 @@ pub(super) fn build(
     owner: Uuid,
     effects: &[EffectInstance],
     graph: &LayerGraph,
-    place: impl Fn(&EffectInstance, &str) -> Option<Box<MapPlace>>,
+    place: impl Fn(&EffectInstance, &str, [f32; 2]) -> Option<Box<MapPlace>>,
     picture: impl Fn(&EffectInstance, &str) -> Option<DofInputDraw>,
 ) -> Vec<LayerInputDraw> {
     let mut placed = Vec::new();
@@ -42,13 +42,17 @@ pub(super) fn build(
             if source == owner {
                 return LayerInputDraw::ThisLayer;
             }
-            let key = (source, e.layer_source(param), place(e, param));
-            if let Some((_, first)) = placed.iter().find(|(other, _)| *other == key) {
-                return LayerInputDraw::Reused(*first);
-            }
             let Some(input) = picture(e, param) else {
                 return LayerInputDraw::Absent;
             };
+            let key = (
+                source,
+                e.layer_source(param),
+                place(e, param, input.natural),
+            );
+            if let Some((_, first)) = placed.iter().find(|(other, _)| *other == key) {
+                return LayerInputDraw::Reused(*first);
+            }
             placed.push((key, index));
             LayerInputDraw::Layer(input)
         })

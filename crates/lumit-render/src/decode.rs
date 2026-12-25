@@ -988,6 +988,7 @@ pub(crate) fn opened(
     door.as_mut().map_err(|why| synthesis_refusal_of(why))
 }
 
+mod deep_pair;
 mod flow_engine;
 mod flow_store;
 mod held;

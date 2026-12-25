@@ -26,6 +26,7 @@ pub(super) struct Walk<'a> {
     /// layers' placement. `None` is this comp's own.
     pub(super) seen_through: Option<super::raster_scale::Seen>,
     pub(super) magnified: f32,
+    pub(super) through: Option<&'a super::motion_blur::Through<'a>>,
 }
 
 impl Walk<'static> {
@@ -37,5 +38,44 @@ impl Walk<'static> {
         own_moment: false,
         seen_through: None,
         magnified: 1.0,
+        through: None,
     };
+}
+
+impl super::motion_blur::Through<'_> {
+    pub(super) fn splice(
+        &self,
+        doc: &std::sync::Arc<lumit_core::model::Document>,
+        spliced_in: &mut [crate::draw::CompLayerDraw],
+    ) {
+        let (comp, layer, context, t_comp, parent) =
+            (self.comp, self.layer, self.context, self.t, self.parent);
+        let read = lumit_core::model::context_reader(context, t_comp);
+        let lights = comp.lights_at(
+            t_comp,
+            &read,
+            crate::track::solves_for(doc),
+            doc.colour_mixing,
+        );
+        for d in spliced_in {
+            if d.three_d {
+                super::shading::add_lights(d, &lights);
+            }
+            if layer.switches.three_d && !d.three_d {
+                d.three_d = true;
+                d.ends_run = true;
+                d.z = 0.0;
+                d.rotation_x_deg = 0.0;
+                d.rotation_y_deg = 0.0;
+            }
+            crate::realise::scene::collapsed(d, doc, comp, layer, parent, t_comp);
+            d.pre = Some(match d.pre {
+                Some(p) => lumit_gpu::composite::concat_place(parent, p),
+                None => parent,
+            });
+            d.temporal_below = None;
+            d.accumulation_below = None;
+            d.flow_below = Vec::new();
+        }
+    }
 }

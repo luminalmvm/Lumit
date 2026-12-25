@@ -52,6 +52,7 @@ import 'package:uuid/uuid.dart';
 import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
+import 'precomp_camera.dart';
 import 'project_item.dart';
 import 'remote.dart';
 import 'retime.dart';

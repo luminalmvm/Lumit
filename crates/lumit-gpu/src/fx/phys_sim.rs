@@ -45,7 +45,7 @@ pub fn work_bytes(cap: u32, hist: u32) -> u64 {
     state_bytes(cap)
         + hist_bytes(cap, hist)
         + state_bytes(room(cap))
-        + hist_bytes(room(cap), hist)
+        + hist_bytes(cap, hist)
         + counts_bytes(room(cap))
         + u64::from(kid_cap(cap)) * (PART_BYTES + 8)
         + KID_HEAD_BYTES
@@ -79,6 +79,7 @@ pub struct PhysFrame<'a> {
     pub spawn: bool,
     pub flock: bool,
     pub solids: &'a [super::particulate_sim::SimCollider],
+    pub follow: u32,
     pub solid_words: &'a [u32],
     pub ppm: f32,
     pub grid: Option<PhysGrid<'a>>,
@@ -123,7 +124,7 @@ impl PhysWork {
         let limits = ctx.device.limits();
         let most = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
         let room = room(cap);
-        let biggest = (state_bytes(room) + hist_bytes(room, hist))
+        let biggest = (state_bytes(room) + hist_bytes(cap, hist))
             .max(counts_bytes(room))
             .max(u64::from(kid_cap(cap)) * PART_BYTES);
         if biggest > most {
@@ -141,7 +142,7 @@ impl PhysWork {
             return None;
         }
         let room = room(cap);
-        let moved = state_bytes(room) + hist_bytes(room, hist);
+        let moved = state_bytes(room) + hist_bytes(cap, hist);
         let held = ctx
             .ledger()
             .reserve(Tier::Vram, work_bytes(cap, hist))
@@ -481,6 +482,7 @@ impl PhysPipes {
             cuts.push((passes.len(), n));
             passes.push(PhysPass {
                 first: at,
+                base: f.follow,
                 count: n,
                 ..base
             });
@@ -904,6 +906,7 @@ mod tests {
                     } else {
                         &[]
                     },
+                    follow: 0,
                     solid_words: &words,
                     ppm: 100.0,
                     grid: None,

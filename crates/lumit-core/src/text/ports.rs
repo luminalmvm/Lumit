@@ -1,4 +1,5 @@
-use super::{glyph_xforms_near, GlyphXform, SelectorKind, SpokenWord, TextAnimator};
+use super::glyph_xforms_near;
+use super::{GlyphXform, SelectorKind, SpokenWord, TextAnimator};
 use crate::anim::Property;
 
 /// What a text animator's numbers are called on its layer's Source box:

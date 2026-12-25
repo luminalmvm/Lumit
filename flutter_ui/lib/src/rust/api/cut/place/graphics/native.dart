@@ -20,6 +20,7 @@ import '../../../mixer.dart';
 import '../../../model_rows.dart';
 import '../../../multicam.dart';
 import '../../../orient.dart';
+import '../../../precomp_camera.dart';
 import '../../../project_item.dart';
 import '../../../retime.dart';
 import '../../../routes.dart';

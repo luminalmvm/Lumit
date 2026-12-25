@@ -43,6 +43,54 @@ mod synthesis_key;
 /// moment they stop). Chosen to keep even 4K sources instant to draft.
 pub const DRAFT_MAX_WIDTH: u32 = 640;
 
+thread_local! {
+    static DRAFT_SCALE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn draft_scale() -> Option<f32> {
+    DRAFT_SCALE.get()
+}
+
+thread_local! {
+    static OUTPUT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+pub(crate) fn output_scale() -> f32 {
+    OUTPUT_SCALE.get()
+}
+
+#[must_use]
+pub(crate) fn shown_at(scale: f32) -> impl Drop {
+    struct Restore(f32, std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OUTPUT_SCALE.set(self.0);
+        }
+    }
+    let scale = if scale.is_finite() {
+        scale.clamp(f32::EPSILON, 1.0)
+    } else {
+        1.0
+    };
+    Restore(OUTPUT_SCALE.replace(scale), std::marker::PhantomData)
+}
+
+#[must_use]
+pub fn drag_preview(scale: f32) -> impl Drop {
+    struct Restore(Option<f32>, std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DRAFT_SCALE.set(self.0);
+        }
+    }
+    let scale = if scale.is_finite() {
+        scale.clamp(f32::EPSILON, 1.0)
+    } else {
+        1.0
+    };
+    Restore(DRAFT_SCALE.replace(Some(scale)), std::marker::PhantomData)
+}
+
 /// A decode width that also fits the largest picture. `target` is what the
 /// quality policy asked for (`None` for native); the answer is the same
 /// unless the source at that width would still be wider or taller than
@@ -450,27 +498,3 @@ impl CompJob {
 mod tests;
 
 mod collect;
-
-thread_local! {
-    static DRAFT_SCALE: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
-}
-
-pub(crate) fn draft_scale() -> Option<f32> {
-    DRAFT_SCALE.get()
-}
-
-#[must_use]
-pub fn drag_preview(scale: f32) -> impl Drop {
-    struct Restore(Option<f32>, std::marker::PhantomData<std::rc::Rc<()>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            DRAFT_SCALE.set(self.0);
-        }
-    }
-    let scale = if scale.is_finite() {
-        scale.clamp(f32::EPSILON, 1.0)
-    } else {
-        1.0
-    };
-    Restore(DRAFT_SCALE.replace(Some(scale)), std::marker::PhantomData)
-}

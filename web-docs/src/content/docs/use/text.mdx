@@ -72,6 +72,7 @@ as one undo step. `Ctrl+6` shows or hides the panel.
 | **Font** | The font family, from the fonts installed on this computer and the fonts in the [library](/use/library/), each listed in its own face. A library font is used in place of an installed one of the same name. **Inter (built in)** is the one Lumit carries. **Inter** lists its Regular, Bold and Black, which Lumit also carries. The list has a search box. |
 | **Emoji Style** | Choose **Android** (Noto Color Emoji), **Windows** (Microsoft Fluent Flat) or **Monochrome** (the text fill colour). **iOS** uses Apple Color Emoji when available on the system or in the Library. On Windows and Linux, choose **iOS → Get font…** for the installation steps and the [download page](https://github.com/samuelngs/apple-emoji-ttf/releases/latest). Install the file for your system and restart Lumit. Keep the system font in place. Missing styles use Android. The regular font stays the same. |
 | **Style** | The face inside the family: Regular, Bold, Italic. |
+| **Style** | The face inside the family, such as Regular, Bold or Italic. Left empty, it uses the family's Regular face. |
 | **Size** | The letter size in pixels. |
 | **Leading** | The distance from one baseline to the next, in pixels. |
 | **Kerning** | **Metrics** uses the pair spacing the font carries, and is what new text starts on. **Off** uses none. |
@@ -106,10 +107,16 @@ letters make room for each other while an [animator](#animators) moves them on a
 | **All caps**, **Small caps** | Set every letter as a capital, or the lower-case ones as small capitals. |
 | **Superscript**, **Subscript** | Set the letters small and raised, or small and lowered. |
 | **Ligatures** | Join pairs such as *fi* into the font's combined shape. |
+| **Slashed zero** | Draw a stroke through the zero (`zero`). |
+| **Tabular figures** | Give every digit the same width (`tnum`). |
+| **Features** | The font's four-character OpenType tags, separated by spaces. `ss01` turns a feature on, `-calt` turns one off and `cv01=2` picks a value. |
 | **Auto leading** | Keep the leading at 120 % of the size. |
 
 **Faux bold** to **Subscript** are a row of six buttons, in that order, named in their
 tooltips.
+
+**Slashed zero**, **Tabular figures** and **Features** edit the same list for the whole
+layer. A tag the font lacks does nothing.
 
 Right-click a number for **Reset**. With a text layer selected, the menu of **Font**,
 **Style**, **Size**, **Tracking**, **Width** and the three colours also has **Add to
@@ -187,7 +194,7 @@ or **Value** on **Number**, with its stopwatch and keyframe arrows.
 | --- | --- |
 | **Content** | **Text** shows the words. **Number** shows [a number](#a-number) in their place. |
 | **Text** | The words. Has a stopwatch, and keyframe arrows once the words are [keyed](#keyed-words). With an expression on the layer it has neither. Shown on **Text**. |
-| **Value**, **Decimal places**, **Prefix**, **Suffix**, **Thousands separator** | The number and how it is printed. Shown on **Number**. |
+| **Value**, **Format**, **Frame rate**, **Decimal places**, **Prefix**, **Suffix**, **Thousands separator** | The number and how it is printed. Shown on **Number**. |
 | **Expression** | An expression that gives the words. |
 | **Size**, **Fill** | The size and colour the Text panel sets. Shown in Effect controls. |
 | **Path** | The mask the words run along. |
@@ -254,9 +261,14 @@ when they read as a number, and as 0 otherwise.
 | Row | What it does |
 | --- | --- |
 | **Value** | The number. Has a stopwatch, keyframe arrows and a lane. |
-| **Decimal places** | The digits after the point, 0 to 10. The value is rounded to them. |
-| **Prefix**, **Suffix** | Words printed before and after the number. |
-| **Thousands separator** | Puts a comma between every three digits of the whole part. |
+| **Format** | **Number** or **Timecode**. |
+| **Frame rate** | How many frames make a second on **Timecode**. The default is **Composition**, the comp's own rate. The other rates are 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 and 120 fps. |
+| **Decimal places** | The digits after the point, 0 to 10. The value is rounded to them. Shown on **Number** only. |
+| **Prefix**, **Suffix** | Words printed before and after the number or timecode. |
+| **Thousands separator** | Puts a comma between every three digits of the whole part. Shown on **Number** only. |
+
+On **Timecode**, **Value** is a count of frames, rounded to the nearest frame and printed as
+`HH:MM:SS:FF`. The clock never drops frame numbers, even at 29.97 or 59.94 fps.
 
 With keys on **Value** the layer counts: it shows the value at each frame, between the keys
 as well as on them. Right-click a key in the lane for **Hold**, **Linear** and **Easy
@@ -304,7 +316,8 @@ The mask stays an ordinary mask: drag its points, keyframe it, and the words fol
 Deleting it lays the line straight again.
 
 :::note[Limitation]
-**Path offset** has no stopwatch and holds one value.
+**Path offset** has no stopwatch. Keyframes set by a script play, but the row reads
+**animated** and can't be dragged.
 :::
 
 ## Animators

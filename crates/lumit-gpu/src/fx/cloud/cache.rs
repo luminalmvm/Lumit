@@ -1,0 +1,571 @@
+use super::{
+    bake_key, entry, field_entries, sampled, shader_source, written, CloudFx, GpuCloud, GpuGas,
+    Noise,
+};
+use crate::fx::environment::{self, EnvironmentLight, EnvironmentMaps};
+use crate::fx::FxEngine;
+use crate::GpuContext;
+use bytemuck::Zeroable;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+pub(super) const CELLS: [u32; 2] = [128, 32];
+const PLANES: u32 = 5;
+const PATHS: u32 = 256;
+const PATHS_PER_RUN: u32 = 1;
+const SLICES_PER_RUN: u32 = 32;
+const RUNS_PER_FRAME: u32 = 32;
+const TABLE: usize = 65_536;
+
+pub(super) struct Kept {
+    key: Vec<u8>,
+    env: Option<Arc<EnvironmentMaps>>,
+    texture: wgpu::Texture,
+    _held: Option<lumit_budget::Reservation>,
+}
+
+pub(super) struct Running {
+    key: Vec<u8>,
+    env: Option<Arc<EnvironmentMaps>>,
+    work: Option<Work>,
+}
+
+pub(super) struct Work {
+    texture: wgpu::Texture,
+    run: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    done: u32,
+    kept_held: Option<lumit_budget::Reservation>,
+    _work_held: Option<lumit_budget::Reservation>,
+}
+
+struct Stopped;
+
+pub(super) struct Bake {
+    layout: wgpu::BindGroupLayout,
+    occupy: wgpu::ComputePipeline,
+    need: wgpu::ComputePipeline,
+    trace: wgpu::ComputePipeline,
+    resolve: wgpu::ComputePipeline,
+    table: wgpu::Buffer,
+}
+
+fn storage(read_only: bool) -> wgpu::BindingType {
+    wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Storage { read_only },
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    }
+}
+
+fn draine_table() -> Vec<f32> {
+    const STEPS: usize = 500_001;
+    let d = 10.0f64;
+    let g = (-2.20679 / (d + 3.91029) - 0.428934).exp();
+    let a = (3.62489 - 8.29288 / (d + 5.52825)).exp();
+    let dt = std::f64::consts::PI / (STEPS - 1) as f64;
+    let weight = |k: usize| {
+        let t = k as f64 * dt;
+        let c = t.cos();
+        t.sin() * (1.0 - g * g) * (1.0 + a * c * c)
+            / ((1.0 + a * (1.0 + 2.0 * g * g) / 3.0) * (1.0 + g * g - 2.0 * g * c).powf(1.5))
+            / 2.0
+    };
+    let mut cdf = Vec::with_capacity(STEPS);
+    let mut sum = 0.0;
+    let mut before = weight(0);
+    cdf.push(0.0);
+    for k in 1..STEPS {
+        let now = weight(k);
+        sum += 0.5 * (before + now) * dt;
+        cdf.push(sum);
+        before = now;
+    }
+    let total = sum.max(f64::MIN_POSITIVE);
+    let mut k = 1;
+    (0..TABLE)
+        .map(|j| {
+            let u = j as f64 / (TABLE - 1) as f64;
+            while k < STEPS - 1 && cdf[k] / total < u {
+                k += 1;
+            }
+            let (lo, hi) = (cdf[k - 1] / total, cdf[k] / total);
+            let f = if hi > lo {
+                ((u - lo) / (hi - lo)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (c0, c1) = (((k - 1) as f64 * dt).cos(), (k as f64 * dt).cos());
+            (c0 + f * (c1 - c0)) as f32
+        })
+        .collect()
+}
+
+impl Bake {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        use wgpu::TextureViewDimension as D;
+        let comp = wgpu::ShaderStages::COMPUTE;
+        let mut entries = field_entries(comp);
+        entries.extend((5..=8).map(|b| entry(b, comp, sampled(D::D3))));
+        entries.extend(environment::layout(9, comp));
+        entries.push(entry(21, comp, storage(false)));
+        entries.push(entry(22, comp, storage(false)));
+        entries.push(entry(23, comp, storage(true)));
+        entries.push(entry(
+            24,
+            comp,
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        ));
+        entries.push(entry(25, comp, written(D::D3)));
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cloud-cache"),
+            entries: &entries,
+        });
+        let source = shader_source("", include_str!("../../cloud_cache_bake.wgsl"))
+            .replace("@group(1)", "@group(0)");
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("cloud-cache"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cloud-cache"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let make = |e: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(e),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some(e),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let table = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("cloud-cache-turns"),
+                contents: bytemuck::cast_slice(&draine_table()),
+                usage: wgpu::BufferUsages::STORAGE,
+            },
+        );
+        Self {
+            occupy: make("gas_cache_occupy"),
+            need: make("gas_cache_need"),
+            trace: make("gas_cache_trace"),
+            resolve: make("gas_cache_resolve"),
+            layout,
+            table,
+        }
+    }
+}
+
+fn cache_key(cloud: &GpuCloud, environment: Option<&EnvironmentLight>) -> Vec<u8> {
+    let mut key = bake_key(cloud);
+    key.extend(PATHS.to_le_bytes());
+    if let Some(e) = environment {
+        key.extend(e.turn.iter().flatten().flat_map(|v| v.to_le_bytes()));
+    }
+    key
+}
+
+fn same_env(a: Option<&Arc<EnvironmentMaps>>, b: Option<&Arc<EnvironmentMaps>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn held(ctx: &GpuContext, bytes: u64) -> Option<lumit_budget::Reservation> {
+    let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+    if held.is_none() {
+        ctx.charge_vram(bytes);
+    }
+    held
+}
+
+fn cache_texture(
+    ctx: &GpuContext,
+    label: &str,
+    height: u32,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: CELLS[0],
+            height,
+            depth_or_array_layers: CELLS[0],
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+        view_formats: &[],
+    })
+}
+
+fn texture_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: wgpu::BindingResource::TextureView(view),
+    }
+}
+
+fn cache_bytes(planes: u32) -> u64 {
+    crate::texture_bytes(
+        wgpu::TextureFormat::Rgba16Float,
+        CELLS[0],
+        CELLS[1] * planes,
+    ) * u64::from(CELLS[0])
+}
+
+fn runs() -> (u32, u32) {
+    let slabs = CELLS[0].div_ceil(SLICES_PER_RUN);
+    (slabs, PATHS.div_ceil(PATHS_PER_RUN) * slabs)
+}
+
+fn dispatch(
+    ctx: &GpuContext,
+    work: &Work,
+    passes: &[(&wgpu::ComputePipeline, [u32; 3])],
+    at: [u32; 4],
+) {
+    ctx.queue
+        .write_buffer(&work.run, 0, bytemuck::cast_slice(&at));
+    {
+        let mut encoder = ctx.encoder("cloud-cache");
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cloud-cache"),
+            timestamp_writes: None,
+        });
+        pass.set_bind_group(0, &work.group, &[]);
+        for (pipeline, [x, y, z]) in passes {
+            pass.set_pipeline(pipeline);
+            pass.dispatch_workgroups(*x, *y, *z);
+        }
+    }
+    ctx.flush();
+    let _ = ctx.device.poll(wgpu::Maintain::Wait);
+}
+
+fn whole() -> [u32; 3] {
+    [
+        CELLS[0].div_ceil(4),
+        CELLS[1].div_ceil(4),
+        CELLS[0].div_ceil(4),
+    ]
+}
+
+fn advance(
+    ctx: &GpuContext,
+    bake: &Bake,
+    work: &mut Work,
+    most: Option<u32>,
+    stop: &dyn Fn() -> bool,
+    report: &dyn Fn(f32),
+) -> Result<bool, Stopped> {
+    let (slabs, total) = runs();
+    let mut left = most.unwrap_or(u32::MAX);
+    while work.done < total {
+        if left == 0 {
+            return Ok(false);
+        }
+        if stop() {
+            return Err(Stopped);
+        }
+        report(work.done as f32 / total as f32);
+        let (b, s) = (work.done / slabs, work.done % slabs);
+        let first = b * PATHS_PER_RUN;
+        let size = [
+            CELLS[0].div_ceil(4),
+            CELLS[1].div_ceil(4),
+            SLICES_PER_RUN.div_ceil(4),
+        ];
+        dispatch(
+            ctx,
+            work,
+            &[(&bake.trace, size)],
+            [
+                first,
+                PATHS_PER_RUN.min(PATHS - first),
+                s * SLICES_PER_RUN,
+                SLICES_PER_RUN,
+            ],
+        );
+        work.done += 1;
+        left -= 1;
+    }
+    dispatch(ctx, work, &[(&bake.resolve, whole())], [PATHS, 0, 0, 0]);
+    report(1.0);
+    Ok(true)
+}
+
+impl FxEngine {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cloud_caches(
+        &self,
+        ctx: &GpuContext,
+        fx: &CloudFx,
+        noise: &Noise,
+        bakes: &[GpuCloud],
+        grids: &[wgpu::TextureView],
+        environment: Option<&EnvironmentLight>,
+        light: &super::CloudLight<'_>,
+    ) -> Option<Vec<Option<wgpu::Texture>>> {
+        let maps = environment.map(|e| &e.maps);
+        let keys: Vec<Vec<u8>> = bakes.iter().map(|b| cache_key(b, environment)).collect();
+        let mut found: Vec<Option<wgpu::Texture>> = match self.cloud.caches.lock() {
+            Ok(kept) => keys
+                .iter()
+                .map(|key| {
+                    kept.iter()
+                        .find(|k| &k.key == key && same_env(k.env.as_ref(), maps))
+                        .map(|k| k.texture.clone())
+                })
+                .collect(),
+            Err(_) => vec![None; keys.len()],
+        };
+        let super::CloudLight::Final { stop, report } = light else {
+            return Some(found);
+        };
+        let count = bakes.len();
+        let deferred = self.cloud.deferred.load(Ordering::Relaxed);
+        let mut running = self.cloud.running.lock().ok().and_then(|mut r| r.take());
+        for k in 0..count {
+            if found[k].is_some() {
+                continue;
+            }
+            let mine = running
+                .as_ref()
+                .is_some_and(|r| r.key == keys[k] && same_env(r.env.as_ref(), maps));
+            if !mine {
+                if deferred && running.as_ref().is_some_and(|r| keys.contains(&r.key)) {
+                    continue;
+                }
+                running = Some(Running {
+                    key: keys[k].clone(),
+                    env: maps.cloned(),
+                    work: None,
+                });
+                if deferred {
+                    continue;
+                }
+            }
+            let Some(job) = running.as_mut() else {
+                continue;
+            };
+            let work = match job.work.as_mut() {
+                Some(work) => work,
+                None => job.work.insert(self.cloud_cache_work(
+                    ctx,
+                    fx,
+                    noise,
+                    &bakes[k],
+                    &grids[k],
+                    environment,
+                )),
+            };
+            let part = |f: f32| report((k as f32 + f) / count as f32);
+            let most = deferred.then_some(RUNS_PER_FRAME);
+            match advance(ctx, &fx.cache, work, most, *stop, &part) {
+                Ok(true) => {
+                    if let Some(Running {
+                        key,
+                        env,
+                        work: Some(work),
+                    }) = running.take()
+                    {
+                        found[k] = Some(work.texture.clone());
+                        if let Ok(mut kept) = self.cloud.caches.lock() {
+                            kept.push(Kept {
+                                key,
+                                env,
+                                texture: work.texture,
+                                _held: work.kept_held,
+                            });
+                        }
+                    }
+                }
+                Ok(false) => {}
+                Err(Stopped) => {
+                    if let Ok(mut slot) = self.cloud.running.lock() {
+                        *slot = running;
+                    }
+                    return None;
+                }
+            }
+        }
+        if let Ok(mut slot) = self.cloud.running.lock() {
+            *slot = running;
+        }
+        if let Ok(mut kept) = self.cloud.caches.lock() {
+            kept.retain(|k| keys.contains(&k.key));
+        }
+        if found.iter().any(Option::is_none) {
+            self.cloud.substitutions.fetch_add(1, Ordering::Relaxed);
+            self.cloud.generation.fetch_add(1, Ordering::Relaxed);
+        }
+        Some(found)
+    }
+
+    pub(super) fn cloud_cache_view(
+        &self,
+        ctx: &GpuContext,
+        made: &[Option<wgpu::Texture>],
+    ) -> Option<wgpu::TextureView> {
+        if let [one] = made {
+            return one.as_ref().map(|t| t.create_view(&Default::default()));
+        }
+        if made.iter().all(Option::is_none) {
+            return None;
+        }
+        let height = CELLS[1] * PLANES;
+        ctx.charge_vram(cache_bytes(PLANES) * made.len() as u64);
+        let joined = cache_texture(
+            ctx,
+            "cloud-cache-joined",
+            height * made.len() as u32,
+            wgpu::TextureUsages::COPY_DST,
+        );
+        let mut encoder = ctx.encoder("cloud-cache-joined");
+        for (k, t) in made.iter().enumerate() {
+            let Some(t) = t else {
+                continue;
+            };
+            encoder.copy_texture_to_texture(
+                t.as_image_copy(),
+                wgpu::TexelCopyTextureInfo {
+                    texture: &joined,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: height * k as u32,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                t.size(),
+            );
+        }
+        drop(encoder);
+        Some(joined.create_view(&Default::default()))
+    }
+
+    fn cloud_cache_work(
+        &self,
+        ctx: &GpuContext,
+        fx: &CloudFx,
+        noise: &Noise,
+        cloud: &GpuCloud,
+        grid: &wgpu::TextureView,
+        environment: Option<&EnvironmentLight>,
+    ) -> Work {
+        let [nx, ny] = CELLS;
+        let cells = u64::from(nx) * u64::from(ny) * u64::from(nx);
+        let kept_held = held(ctx, cache_bytes(PLANES));
+        let work_held = held(ctx, cells * 88);
+        let texture = cache_texture(
+            ctx,
+            "cloud-cache",
+            ny * PLANES,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        );
+        let view = texture.create_view(&Default::default());
+        let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
+            ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let acc = buffer("cloud-cache-sums", cells * 80, wgpu::BufferUsages::STORAGE);
+        let occ = buffer("cloud-cache-cells", cells * 8, wgpu::BufferUsages::STORAGE);
+        let run = buffer(
+            "cloud-cache-run",
+            16,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let mut one = GpuGas::zeroed();
+        one.clouds[0] = *cloud;
+        let uniform = wgpu::util::DeviceExt::create_buffer_init(
+            &ctx.device,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("cloud-cache"),
+                contents: bytemuck::bytes_of(&one),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
+        let views = environment.map(|e| environment::Views::of(ctx, e));
+        let env = views
+            .as_ref()
+            .unwrap_or(&fx.no_environment.views)
+            .entries(9, &fx.no_environment);
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            texture_entry(1, &noise.shape),
+            texture_entry(2, &noise.detail),
+            texture_entry(3, &noise.weather),
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&fx.sampler),
+            },
+            texture_entry(5, grid),
+            texture_entry(6, &fx.no_grid),
+            texture_entry(7, &fx.no_grid),
+            texture_entry(8, &fx.no_grid),
+        ];
+        entries.extend(env);
+        entries.extend([
+            wgpu::BindGroupEntry {
+                binding: 21,
+                resource: acc.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 22,
+                resource: occ.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 23,
+                resource: fx.cache.table.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 24,
+                resource: run.as_entire_binding(),
+            },
+            texture_entry(25, &view),
+        ]);
+        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud-cache"),
+            layout: &fx.cache.layout,
+            entries: &entries,
+        });
+        let work = Work {
+            texture,
+            run,
+            group,
+            done: 0,
+            kept_held,
+            _work_held: work_held,
+        };
+        let bake = &fx.cache;
+        dispatch(
+            ctx,
+            &work,
+            &[(&bake.occupy, whole()), (&bake.need, whole())],
+            [0; 4],
+        );
+        work
+    }
+}

@@ -125,6 +125,9 @@ pub(super) fn shutter_average(
     if offsets.is_empty() {
         return Arc::clone(rgba);
     }
+    if lp.format != lumit_media::decode::PixelFormat::Srgb8 {
+        return wide_average(lp, rgba, &offsets, mix);
+    }
     let n = rgba.len();
     let mut sum = vec![0u32; n];
     for bits in offsets.iter().map(|off| off.to_bits()) {
@@ -147,4 +150,69 @@ pub(super) fn shutter_average(
     } else {
         lumit_core::pixels::blend_rgba(rgba, &average, mix as f32)
     })
+}
+
+fn wide_average(
+    lp: &CompLayerPixels,
+    rgba: &Arc<Vec<u8>>,
+    offsets: &[f64],
+    mix: f64,
+) -> Arc<Vec<u8>> {
+    let deep = lp.format == lumit_media::decode::PixelFormat::Srgb16;
+    let bytes = if deep { 2 } else { 4 };
+    let read = |v: &[u8]| {
+        if deep {
+            f32::from(u16::from_le_bytes([v[0], v[1]]))
+        } else {
+            f32::from_le_bytes([v[0], v[1], v[2], v[3]])
+        }
+    };
+    let moments: Vec<_> = offsets
+        .iter()
+        .filter_map(|off| {
+            match lp
+                .shutter
+                .iter()
+                .find(|(o, _)| o.to_bits() == off.to_bits())
+            {
+                Some((_, None)) => None,
+                Some((_, Some(m))) if m.format == lp.format => Some(
+                    m.source
+                        .host()
+                        .filter(|v| v.len() == rgba.len())
+                        .unwrap_or(rgba)
+                        .as_slice(),
+                ),
+                _ => Some(rgba.as_slice()),
+            }
+        })
+        .collect();
+    let count = offsets.len() as f32;
+    let mix = mix.clamp(0.0, 1.0) as f32;
+    let mut out = rgba.as_ref().clone();
+    let mut sum = [0.0f32; 4096];
+    for (i, dst) in out.chunks_mut(bytes * sum.len()).enumerate() {
+        let start = i * bytes * sum.len();
+        sum.fill(0.0);
+        for moment in &moments {
+            let src = &moment[start..start + dst.len()];
+            for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
+                *s += read(v);
+            }
+        }
+        for (v, s) in dst.chunks_exact_mut(bytes).zip(&sum) {
+            let average = *s / count;
+            let value = if mix >= 1.0 {
+                average
+            } else {
+                read(v) * (1.0 - mix) + average * mix
+            };
+            if deep {
+                v.copy_from_slice(&(value.round() as u16).to_le_bytes());
+            } else {
+                v.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+    }
+    Arc::new(out)
 }

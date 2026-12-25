@@ -624,7 +624,10 @@ pub fn wants_carriage_of(def: &dyn crate::fx::registry::EffectDef) -> bool {
 
 #[must_use]
 pub fn keeps_its_picture(match_name: &str) -> bool {
-    matches!(match_name, "scatter" | "emit_from_image" | "particulate")
+    matches!(
+        match_name,
+        "scatter" | "emit_from_image" | "particulate" | "audio_spectrum"
+    )
 }
 
 /// A mask path in the raster the frame is being drawn at.

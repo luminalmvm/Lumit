@@ -24,6 +24,7 @@ use wgpu::util::DeviceExt;
 
 mod blur;
 pub mod deform;
+pub mod denoise;
 pub mod display;
 pub mod lens;
 pub mod look;

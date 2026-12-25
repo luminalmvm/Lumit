@@ -78,7 +78,7 @@ const double compShutterGap = 24;
 
 /// The frame rates worth one click. The `1001` denominators are the NTSC family,
 /// which is the whole reason the rate crosses the bridge as a pair.
-const List<(String, int, int)> _ratePresets = [
+const List<(String, int, int)> compRatePresets = [
   ('23.976', 24000, 1001),
   ('24', 24, 1),
   ('25', 25, 1),
@@ -516,7 +516,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   String? get _presetLabel {
     final rate = parseRate(_fps.text);
     if (rate == null) return null;
-    return _ratePresets
+    return compRatePresets
         .where((p) => p.$2 == rate.$1 && p.$3 == rate.$2)
         .map((p) => p.$1)
         .firstOrNull;
@@ -845,7 +845,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             // invitation: the list is where you *change* the rate, and what it
             // shows is what the field beside it currently says.
             value: _presetLabel ?? l10n.custom,
-            options: [..._ratePresets.map((p) => p.$1)],
+            options: [...compRatePresets.map((p) => p.$1)],
             label: (s) => s,
             onChanged: (picked) => setState(() => _fps.text = picked),
             width: compRateList,
@@ -1080,7 +1080,7 @@ String formatRate(int num, int den) {
 (int, int)? parseRate(String text) {
   final value = parseNumberField(text.trim())?.toDouble();
   if (value == null || value <= 0 || value > 1000000) return null;
-  for (final (label, num, den) in _ratePresets) {
+  for (final (label, num, den) in compRatePresets) {
     if ((value - double.parse(label)).abs() < 0.0005) return (num, den);
   }
   const den = 1000;

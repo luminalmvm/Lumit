@@ -22,6 +22,7 @@ use order::{draw_order, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
 pub(crate) mod auxiliary_cache;
+pub(crate) mod below;
 mod bounds;
 mod frame;
 mod grow;
@@ -305,7 +306,7 @@ impl Realiser<'_> {
         let metres_per_w = camera.and_then(|pose| {
             let ppm = layers
                 .iter()
-                .find_map(|l| below_px_per_metre(&l.dof_inputs))?;
+                .find_map(|l| below::px_per_metre(&l.dof_inputs))?;
             Some((pose.zoom / ppm.max(1e-6)) as f32)
         });
         let mut depth: Option<wgpu::Texture> = None;
@@ -322,6 +323,7 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
+            let mut particles = None;
             let mut below_key = (!haze && !glass)
                 .then(|| {
                     let at = (width, height);
@@ -339,7 +341,12 @@ impl Realiser<'_> {
                     region,
                     None,
                     None,
-                    metres_per_w.map(|m| (m, &mut depth)),
+                    metres_per_w.map(|metres_per_w| below::Scene {
+                        metres_per_w,
+                        depth: &mut depth,
+                        particles: &mut particles,
+                        exclude: below::exclude(l),
+                    }),
                     if haze { ground.take() } else { None },
                     environment,
                 )
@@ -462,41 +469,25 @@ impl Realiser<'_> {
             let processed = if l.blend == lumit_gpu::composite::Blend::Normal {
                 processed
             } else {
-                let over = lumit_gpu::composite::CompositeLayer {
-                    texture: &processed,
-                    size: (width as f32, height as f32),
-                    position: (0.0, 0.0),
-                    anchor: (0.0, 0.0),
-                    scale: (100.0, 100.0),
-                    rotation_deg: 0.0,
-                    opacity: 100.0,
-                    matte: None,
-                    blend: l.blend,
-                    z: 0.0,
-                    rotation_x_deg: 0.0,
-                    rotation_y_deg: 0.0,
-                    three_d: false,
-                    layer_mask: None,
-                    pre: None,
-                    premultiplied: true,
-                };
-                self.compositor.composite_joined(
-                    &self.ctx,
-                    width,
-                    height,
-                    [0.0; 4],
-                    &[over],
-                    None,
-                    Some(&below),
-                    self.render_scale,
-                    1,
-                    None,
-                    &[],
-                    &[],
+                self.overlay(
+                    &below,
+                    &processed,
+                    l.blend,
                     l.display_blend,
+                    (width, height),
                 )
             };
-            acc = Some(self.blend_adjustment(camera, (width, height), l, &below, processed));
+            let adjusted = self.blend_adjustment(camera, (width, height), l, &below, processed);
+            acc = Some(match particles {
+                Some(ref colour) => self.overlay(
+                    &adjusted,
+                    colour,
+                    lumit_gpu::composite::Blend::Normal,
+                    l.display_blend,
+                    (width, height),
+                ),
+                None => adjusted,
+            });
             self.layer_done(l, clock);
             // Handed to the card now, and the card kept close behind. Recorded
             // as one batch, every adjustment layer's pictures stay alive until
@@ -549,14 +540,6 @@ pub(crate) fn placed_in_3d<'a>(
         pre: l.pre,
         premultiplied: l.picture_premultiplied(false),
     }
-}
-
-fn below_px_per_metre(slots: &[LayerInputDraw]) -> Option<f64> {
-    slots.iter().find_map(|s| match s {
-        LayerInputDraw::Below(ppm) => Some(*ppm),
-        LayerInputDraw::Several(list) => below_px_per_metre(list),
-        _ => None,
-    })
 }
 
 /// Whether this layer's picture goes straight from its upload to the composite

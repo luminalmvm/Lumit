@@ -175,6 +175,13 @@ fn effects_and_masks_matte_keys_on_the_source_stack() {
         }));
     assert_ne!(key(&doc, &animated, 1.0), key(&doc, &animated, 3.0));
 
+    let mut middle = text_layer("middle", 0.0, 10.0, 0.0);
+    middle.switches.visible = false;
+    middle.matte = animated.layers[0].matte;
+    animated.layers[0].matte.as_mut().unwrap().layer = middle.id;
+    animated.layers.push(middle);
+    assert_ne!(key(&doc, &animated, 1.0), key(&doc, &animated, 3.0));
+
     let mut bypassed = after.clone();
     bypassed.layers[1].effects[0].enabled = false;
     assert_eq!(

@@ -90,6 +90,8 @@ impl Op {
             | Self::SetLayerGradeVersions { comp, layer, .. }
             | Self::SetLayerGraph { comp, layer, .. }
             | Self::SetLayerFx { comp, layer, .. }
+            | Self::SetLayerEffectRoom { comp, layer, .. }
+            | Self::SetLayerCamera { comp, layer, .. }
             | Self::SetLayerThreeD { comp, layer, .. }
             | Self::SetSequenceClips { comp, layer, .. }
             | Self::SpliceSequence { comp, layer, .. }

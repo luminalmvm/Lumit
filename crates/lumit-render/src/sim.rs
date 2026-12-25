@@ -11,6 +11,7 @@ pub mod alive;
 pub mod bake;
 pub(crate) mod colliders;
 mod distances;
+mod drape;
 mod forces;
 mod joint;
 pub(crate) mod maps;

@@ -152,6 +152,18 @@ pub fn effective_media<'a>(
     }
 }
 
+#[must_use]
+pub fn imported_interpretation(
+    file: &std::path::Path,
+) -> lumit_core::interpretation::Interpretation {
+    use lumit_core::interpretation::{AlphaMode, Interpretation};
+    let mut interpretation = Interpretation::default();
+    if lumit_media::exr::is_exr(file) {
+        interpretation.alpha = AlphaMode::Premultiplied { matte: [0; 3] };
+    }
+    interpretation
+}
+
 /// How the decoder is told to read this item's file: the item's
 /// interpretation, in the media crate's terms.
 ///

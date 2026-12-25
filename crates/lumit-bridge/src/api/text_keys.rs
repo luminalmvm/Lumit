@@ -5,8 +5,8 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::{LayerKind, TextDocument};
 use lumit_core::text::keys::TextKeys;
-use lumit_core::text::number::TextNumber;
-use lumit_core::time::Rational;
+use lumit_core::text::number::{NumberFormat, TextNumber};
+use lumit_core::time::{FrameRate, Rational};
 
 use crate::api::{effect::BridgeScalar, layer::LayerReference, BridgeError};
 
@@ -56,6 +56,12 @@ pub(crate) fn write(
     })))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeNumberFormat {
+    Number,
+    Timecode,
+}
+
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeTextNumber {
@@ -64,6 +70,9 @@ pub struct BridgeTextNumber {
     pub prefix: String,
     pub suffix: String,
     pub separator: bool,
+    pub format: BridgeNumberFormat,
+    pub rate_num: u32,
+    pub rate_den: u32,
 }
 
 #[frb(ignore)]
@@ -77,6 +86,12 @@ pub(crate) fn read_number(
         prefix: n.prefix.clone(),
         suffix: n.suffix.clone(),
         separator: n.separator,
+        format: match n.format {
+            NumberFormat::Number => BridgeNumberFormat::Number,
+            NumberFormat::Timecode => BridgeNumberFormat::Timecode,
+        },
+        rate_num: n.rate.map_or(0, FrameRate::num),
+        rate_den: n.rate.map_or(0, FrameRate::den),
     })
 }
 
@@ -97,6 +112,11 @@ pub(crate) fn write_number(
         prefix: n.prefix,
         suffix: n.suffix,
         separator: n.separator,
+        format: match n.format {
+            BridgeNumberFormat::Number => NumberFormat::Number,
+            BridgeNumberFormat::Timecode => NumberFormat::Timecode,
+        },
+        rate: FrameRate::new(n.rate_num, n.rate_den).ok(),
     })))
 }
 
@@ -146,8 +166,13 @@ impl LayerReference {
     #[frb(sync)]
     pub fn text_at(&self, frame: i64) -> Result<String, BridgeError> {
         let (document, lt) = self.text_at_frame(frame)?;
+        let rate = self
+            .document()?
+            .comp(self.comp_id)
+            .ok_or(BridgeError::InvalidComp)?
+            .frame_rate;
         Ok(match (&document.number, &document.keys) {
-            (Some(number), _) => number.text_at(lt.to_f64()),
+            (Some(number), _) => number.text_at(lt.to_f64(), rate),
             (None, Some(keys)) => keys.word_at(lt.to_f64()).to_owned(),
             (None, None) => document.text,
         })

@@ -784,7 +784,8 @@ fn has_face(fonts: &[fontique::FontInfo], face: &str) -> bool {
 fn load(fonts: &[fontique::FontInfo], face: &str) -> Option<Arc<Face>> {
     // The first pass looks for the face by name. The second takes the family's
     // regular, and the last whatever the family holds.
-    for wanted in [face, "Regular", ""] {
+    let named = (!face.is_empty()).then_some(face);
+    for wanted in named.into_iter().chain(["Regular", ""]) {
         for font in fonts {
             let Some(blob) = font.load(None) else {
                 continue;

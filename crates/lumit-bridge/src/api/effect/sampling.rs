@@ -52,10 +52,10 @@ pub(super) fn keys_of(keys: Option<&[BridgeKeyframe]>) -> Option<Vec<Keyframe>> 
 /// `seconds`, with no expression context.
 pub(super) fn sample_at(scalar: BridgeScalar, seconds: f64) -> f64 {
     match scalar {
-        BridgeScalar::Layered(base,lanes) => {
-            let v = sample_at(*base,seconds);
-            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes,Rational::ZERO) {
-                Ok(Animation::Layered(s)) => s.apply(v,seconds),
+        BridgeScalar::Layered(base, lanes) => {
+            let v = sample_at(*base, seconds);
+            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes, Rational::ZERO) {
+                Ok(Animation::Layered(s)) => s.apply(v, seconds),
                 _ => v,
             }
         }
@@ -119,39 +119,37 @@ impl BridgeExpressionRow {
 /// What a wire into `row` on `layer` carries at comp time `time`, or `None`
 /// when no wire drives it. The engine reads this in the row's place, so the
 /// interface shows it too (as copy 0, for a driver that reads the copy).
-fn driven_value(
+pub(in crate::api) fn driven_value(
     layer: &LayerReference,
-    time: &BridgeRational,
+    time: Rational,
     row: Option<&BridgeExpressionRow>,
 ) -> Option<f64> {
     let Some(BridgeExpressionRow::Effect { effect, param }) = row else {
         return None;
     };
-    use lumit_core::graph::{InputRef, NodeRef};
-    let node = NodeRef::Effect(*effect);
+    let comp_time = time.to_f64();
     let doc = document_for(layer)?;
     let comp = doc.comp(layer.comp_id)?;
     let owner = comp.layers.iter().find(|l| l.id == layer.layer_id)?;
-    owner.graph.wire_into(&InputRef::Param {
-        node,
-        port: param.clone(),
-    })?;
-    let t = Rational::new(time.num, time.den).unwrap_or(Rational::ZERO);
-    let lt = lumit_core::time::layer_time(t.to_f64(), owner.start_offset.0);
     let context = Arc::new(ExpressionContext {
         document: doc.clone(),
         comp: Some(layer.comp_id),
         layer: Some(layer.layer_id),
-        comp_time: t.to_f64(),
+        comp_time,
         current_depth: 0,
         inputs: None,
     });
-    let resolved = lumit_core::fx::drivers::resolve_drivers(&owner.graph, lt, context, None);
-    match resolved.param(node, lumit_core::fx::params::ParamId::new(param))? {
-        lumit_core::fx::params::Value::Float(v) => Some(f64::from(v)),
-        lumit_core::fx::params::Value::Int(v) => Some(f64::from(v)),
-        _ => None,
-    }
+    let tap = lumit_render::audio_tap::DocumentAudio::new(&doc, comp, comp_time);
+    lumit_render::audio_tap::with_cached_audio(|| {
+        lumit_core::fx::drivers::driven_param(
+            &owner.graph,
+            *effect,
+            param,
+            lumit_core::time::layer_time(comp_time, owner.start_offset.0),
+            context,
+            Some(&tap),
+        )
+    })
 }
 
 #[frb(ignore)]
@@ -163,15 +161,19 @@ pub(super) fn sample_scalar_with_context(
     row: Option<BridgeExpressionRow>,
 ) -> f64 {
     // A wire wins over whatever the row holds, as it does in the render.
-    if let Some(v) = driven_value(&layer, &time, row.as_ref()) {
+    if let Some(v) = driven_value(
+        &layer,
+        Rational::new(time.num, time.den).unwrap_or(Rational::ZERO),
+        row.as_ref(),
+    ) {
         return v;
     }
     let seconds = seconds_of(time);
     match scalar {
-        BridgeScalar::Layered(base,lanes) => {
-            let v = sample_scalar_with_context(*base,time,layer,held,row);
-            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes,Rational::ZERO) {
-                Ok(Animation::Layered(s)) => s.apply(v,seconds),
+        BridgeScalar::Layered(base, lanes) => {
+            let v = sample_scalar_with_context(*base, time, layer, held, row);
+            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes, Rational::ZERO) {
+                Ok(Animation::Layered(s)) => s.apply(v, seconds),
                 _ => v,
             }
         }

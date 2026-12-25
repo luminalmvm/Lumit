@@ -14,16 +14,6 @@ impl Realiser<'_> {
     /// at. Every picture that comes from a file goes through here — a layer's
     /// own, a matte source's, a depth pass fed to an effect — so there is one
     /// answer to "what happens to a float plate" rather than three.
-    ///
-    /// **Eight-bit** is uploaded sRGB-encoded and decoded by the linearise
-    /// pass, as it always was.
-    ///
-    /// **Float** is already scene-linear, so with no colour space assigned the
-    /// upload *is* the answer and no pass runs at all. With one assigned — an
-    /// ACEScg render, say — the same pass runs on the float values as they
-    /// stand: an input transform is a colour conversion, not a decode, and
-    /// `lumit_gpu::unencoded` leaves a float format alone, which is what makes
-    /// the one pass right for both widths.
     pub(super) fn upload_source(
         &self,
         rgba: &[u8],
@@ -32,21 +22,24 @@ impl Realiser<'_> {
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
     ) -> wgpu::Texture {
+        use lumit_media::decode::PixelFormat;
         let ocio = self.input_transform(colour_space);
-        match (format, ocio) {
-            (lumit_media::decode::PixelFormat::LinearF32, None) => {
-                self.engine.upload_float_frame(&self.ctx, rgba, w, h)
-            }
-            (lumit_media::decode::PixelFormat::LinearF32, ocio) => {
+        match format {
+            PixelFormat::LinearF32 => {
                 let src = self.engine.upload_float_frame(&self.ctx, rgba, w, h);
-                // Into the source's own format, not the narrower working one:
-                // the transform must not be where the precision goes.
-                let format = src.format();
-                self.engine.linearise_into(&self.ctx, &src, ocio, format)
+                if ocio.is_none() {
+                    return src;
+                }
+                self.engine
+                    .linearise_into(&self.ctx, &src, ocio, src.format())
             }
-            (lumit_media::decode::PixelFormat::Srgb8, ocio) => {
+            PixelFormat::Srgb8 => {
                 let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
                 self.engine.linearise_through(&self.ctx, &src, ocio)
+            }
+            PixelFormat::Srgb16 => {
+                let src = self.engine.upload_srgb16(&self.ctx, rgba, w, h);
+                self.engine.linearise_codes(&self.ctx, &src, ocio)
             }
         }
     }

@@ -31,6 +31,13 @@ the composition, with no depth of field, as in After Effects.
 If you have multiple cameras in your scene, the topmost visible camera is the active one.
 A camera counts while the playhead is inside its bar and its visibility switch is on.
 
+Each Precomp layer can look through a different Camera layer in the nested composition.
+In **Properties ▸ Source**, **Camera** lists **Active camera** (the default) and each
+Camera layer by name. The Precomp layer follows the chosen camera's keys even when it is
+hidden or the playhead is outside its bar. Deleting that camera restores Active camera.
+In a script, `lumit.layer.write({ comp, layer, fields: { camera: cameraId } })` takes the
+Camera layer's id, or `null` for Active camera.
+
 ## 3D layers
 
 The **3D switch**, in the Modes column of the Timeline or as **Layer ▸ 3D layer**, places a
@@ -42,9 +49,13 @@ and backwards in the composition space. See [Transforming layers](/use/transform
 Camera and [Light](/use/layers/#light-layers) layers,
 [Model layers](/use/importing/#3d-models) and [3D shapes](/use/layers/#3d-shapes) are
 always 3D and have no switch. A Text or Shape layer's
-[Geometry options](/use/text/#give-it-depth) make its outline a solid. A 3D Text, Shape or
-Precomp layer the camera magnifies is drawn at the size the camera shows it, measured over
-the part of it in frame, up to about 4096 × 4096 pixels.
+[Geometry options](/use/text/#give-it-depth) make its outline a solid.
+
+Lumit draws a Text layer or an ordinary Precomp layer at the size the camera shows it,
+up to about 4096 × 4096 pixels for the whole layer. For a
+[Shape layer](/use/shapes/) the limit usually applies only to the part in frame. If that
+part exceeds the limit, as it can on a plane seen nearly edge-on, it is drawn smaller and
+scaled up.
 
 Nearer 3D layers draw in front of farther ones, whatever their stack order, and 3D layers
 that pass through each other cut where they meet. A 2D layer or an adjustment layer between
@@ -65,7 +76,7 @@ carries:
 | **Zoom** | The distance, in pixels, from the camera to the plane that draws at its own size. |
 | **Focus distance** | The distance from the camera to the plane in focus. |
 | **Aperture** | The size of the depth-of-field blur. |
-| **Blur level** | Scales the depth-of-field blur, from 0 to 100%. |
+| **Blur level** | Scales the focal length used for depth of field. The row runs from 0% (no blur) to 100%. A script can set it higher. |
 
 The last four sit under a **Camera options** heading. Every row can be keyframed.
 
@@ -109,6 +120,7 @@ A camera keeps its point of interest when it is switched to one-node.
 
 With **Depth of field** on in the camera's settings, each part of a 3D layer is blurred by
 how far it is from **Focus distance**. Layers without the 3D switch stay sharp.
+At the same distance a small 3D layer blurs as much as a large one.
 
 <Shot file="camera-depth-of-field.webp" caption="Three 3D layers through a camera with depth of field on, the one at the focus distance sharp." />
 

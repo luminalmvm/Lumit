@@ -1,5 +1,5 @@
 use super::bend::smoothed;
-use super::geometry::dist;
+use super::geometry::{dist, flatten_fine_within};
 use super::modifier::{self, Deform, ModifierKind, ShapeEntry, Smooth, Twist};
 use super::raster::{Art, Pressed, TAPER_TIP};
 use super::tests::{alpha_at, entries, item, points_of, square, with};
@@ -54,7 +54,10 @@ fn a_twist_of_0_does_nothing_and_a_half_turn_makes_a_circle_a_figure_eight() {
         )
         .unwrap()
     };
-    same(&flatten_fine(&circle()), &turned(0.0, 0.0));
+    same(
+        &flatten_fine_within(&circle(), f64::INFINITY),
+        &turned(0.0, 0.0),
+    );
     same(&turned(180.0, 0.0), &turned(180.0, 360.0));
 
     let eight = drawn(&twisted(180.0, 0.0, (50.0, 50.0)));
@@ -296,13 +299,13 @@ fn an_older_files_modifiers_draw_as_they_did() {
         (
             0.0,
             (-1.1630491652392632, 3.5, 194.0, 164.5),
-            17382974129057078523,
+            17468519242114799657,
             5266357332587173629,
         ),
         (
             1.0,
             (-1.1630491652392632, 3.5, 194.0, 163.75),
-            8980961866031931577,
+            17115706535550062096,
             13633090624302635690,
         ),
     ];

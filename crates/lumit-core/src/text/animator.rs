@@ -350,3 +350,39 @@ pub(super) fn glyph_xforms_near(
     }
     out
 }
+
+impl GlyphAxes {
+    /// Move the letter towards `value` on `tag` by `weight`. A ninth axis is
+    /// dropped.
+    pub fn mix(&mut self, tag: [u8; 4], value: f32, weight: f32) {
+        let len = usize::from(self.len);
+        let i = match self.tags[..len].iter().position(|t| *t == tag) {
+            Some(i) => i,
+            None if len < MAX_ANIMATED_AXES => {
+                self.tags[len] = tag;
+                self.keep[len] = 1.0;
+                self.add[len] = 0.0;
+                self.len += 1;
+                len
+            }
+            None => return,
+        };
+        self.keep[i] *= 1.0 - weight;
+        self.add[i] = self.add[i] * (1.0 - weight) + weight * value;
+    }
+
+    pub fn resolved<'a>(
+        &'a self,
+        base: &'a dyn Fn([u8; 4]) -> f32,
+    ) -> impl Iterator<Item = ([u8; 4], f32)> + 'a {
+        (0..usize::from(self.len)).map(move |i| {
+            let tag = self.tags[i];
+            (tag, self.keep[i] * base(tag) + self.add[i])
+        })
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}

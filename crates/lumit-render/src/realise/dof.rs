@@ -13,8 +13,11 @@ pub(crate) const DOF_SOFTNESS: f64 = 1.37;
 fn draws_own_lens(l: &crate::draw::CompLayerDraw) -> bool {
     use lumit_core::fx::effects::particulate::Particulate;
     use lumit_core::fx::registry::EffectMetadata;
-    l.fx.iter()
-        .any(|op| op.def.schema().match_name == <Particulate as EffectMetadata>::SCHEMA.match_name)
+    l.fx.iter().any(|op| {
+        let name = op.def.schema().match_name;
+        name == <Particulate as EffectMetadata>::SCHEMA.match_name
+            || name == lumit_core::fx::effects::depth_in_scene::DEPTH_IN_SCENE
+    })
 }
 
 /// Comp pixels as the camera's eye sees them: the eye at nought, looking
@@ -198,12 +201,7 @@ pub(super) fn dof_blur(
     } else {
         0.0
     };
-    let step = if least > DOF_REACH {
-        (least / 32.0).min(tw.max(th))
-    } else {
-        1.0
-    };
-    let reach = DOF_REACH.min(tw.max(th) / step);
+    let step = if least > DOF_REACH { least / 32.0 } else { 1.0 };
     // The widest blur along each side is at one of its corners in front of
     // the eye, as what is behind it never shows. Never past the widest picture
     // the card takes.
@@ -213,9 +211,12 @@ pub(super) fn dof_blur(
             .filter(|c| c.z > 0.0)
             .map(|&c| texels(c, s))
             .fold(0.0, f32::max);
-        lumit_core::largest_picture::room(widest.min(reach * step).ceil() as u32, n as u32)
+        lumit_core::largest_picture::room(widest.min(DOF_REACH * step).ceil() as u32, n as u32)
     };
     let room = (room(x, tw), room(y, th));
+    let padded = (tw + 2.0 * room.0 as f32).max(th + 2.0 * room.1 as f32);
+    let step = step.min(padded);
+    let reach = DOF_REACH.min(padded / step);
     let corner = corner - x * room.0 as f32 - y * room.1 as f32;
     Some((
         reach,

@@ -24,6 +24,8 @@ pixel coordinates.
 1. Select a layer.
 2. Choose **Effect**, then a category, then the effect.
 
+A new effect's points are placed to fit the layer.
+
 An effect is also applied from:
 
 - **Effect ▸** on a layer's right-click menu in the Timeline.
@@ -151,8 +153,16 @@ system clipboard as text, and `Ctrl+V` in another Lumit window pastes them.
 
 ## Past the layer's edges
 
-A layer's picture is the size of the layer, and a shape or text layer's is the size of its
-art. Some effects reach past it, and the layer grows to hold them:
+**Effect room** extends a Shape or Text layer's picture to cover the comp frame before
+the first effect. The switch is in the Timeline's modes column, on for new layers and
+off for layers saved before it was added.
+
+Each picture in the stack takes about a frame of card memory, more near the edge of
+the comp. A **Layer** row without **Map placement** reads the layer where it stands in
+the comp. **Stretch to fit** still stretches it over the art.
+
+With **Effect room** off, the picture starts at the size of the art. These effects
+and styles can grow it.
 
 <Shot file="effects-past-edges.webp" caption="Glow on a shape layer with Repeat edge pixels off, reaching past the shape's edges." />
 
@@ -168,8 +178,8 @@ art. Some effects reach past it, and the layer grows to hold them:
   **Stroke** style set Outside or Centre.
 
 An effect after one of these works on the grown layer. Its points and mask paths stay
-where they were on the layer. A **Matte** is black past the layer's edges. On an
-adjustment layer nothing reaches past the frame.
+where they were on the layer. With **Effect room** off, a **Matte** is black past the
+layer's edges. On an adjustment layer nothing reaches past the frame.
 
 ## Adjustment layers
 

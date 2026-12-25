@@ -2045,12 +2045,8 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
             &cpu::GlowHalo {
                 radius_px: 16.0,
                 falloff,
-                chromatic_px: 0.0,
-                fringe_angle_deg: 0.0,
                 fringe_tints: cpu::HALO_FRINGE_TINTS,
-                fringe_wavelength: false,
-                fringe_samples: 16,
-                rolloff: 0.0,
+                ..Default::default()
             },
             0.0,
             0.0,
@@ -3806,15 +3802,17 @@ fn a_saved_wave_holds_still() {
 }
 
 #[test]
-fn a_saved_distortion_keeps_its_edges() {
-    for (name, drew_with) in [
-        ("warp", 0),
-        ("spherize", 0),
-        ("twirl", 0),
-        ("polar_coordinates", 0),
-        ("ripple", 1),
+fn a_saved_effect_keeps_its_edges() {
+    for (name, drew_with, default) in [
+        ("warp", 0, 2),
+        ("spherize", 0, 2),
+        ("twirl", 0, 2),
+        ("polar_coordinates", 0, 2),
+        ("ripple", 1, 2),
+        ("turbiniu", 0, 1),
     ] {
         let mut saved = instantiate(name).unwrap();
+        saved.effect.version = saved.effect.version.saturating_sub(1);
         saved.params.retain(|p| p.id != "edge");
         let mut effects = vec![saved, instantiate(name).unwrap()];
         backfill_builtin_params(&mut effects);
@@ -3826,7 +3824,7 @@ fn a_saved_distortion_keeps_its_edges() {
         );
         assert_eq!(
             edge(&effects[1]),
-            Some(EffectValue::Choice(2)),
+            Some(EffectValue::Choice(default)),
             "{name} added now"
         );
     }
@@ -6086,6 +6084,9 @@ fn every_parameter_declares_a_unit() {
             ("particulate", "height"),
             ("particulate", "depth"),
             ("particulate", "initial_speed"),
+            ("particulate", "path_height"),
+            ("particulate", "strand_radius"),
+            ("particulate", "strand_width"),
             ("particulate", "size"),
             ("particulate", "speed_min"),
             ("particulate", "speed_max"),
@@ -6237,6 +6238,10 @@ fn every_parameter_declares_a_unit() {
             ("planar_track", "point2_y"),
             ("planar_track", "region"),
             ("depth_points", "point_size"),
+            ("cloud", "cloud_size"),
+            ("cloud", "detail_size"),
+            ("cloud", "wind_speed"),
+            ("cloud", "fade_distance"),
             ("correction", "qual_blur"),
             ("correction", "qual_grow"),
             ("correction", "win1_x"),
@@ -6809,7 +6814,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "force" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "cloud" | "force" | "grade_group"
             )
         {
             assert_eq!(
@@ -6858,18 +6863,21 @@ fn every_effect_carries_a_matte_row() {
         //
         // Anything else that wants to opt out is argued for here, in these
         // words, before it may.
-        if matches!(
+        let takes_layer = matches!(
             s.match_name,
-            "matte_key"
-                | "set_matte"
-                | "roto_brush"
-                | "depth"
-                | "remove_background"
+            "set_matte"
                 | "depth_points"
+                | "depth_in_scene"
                 | "scene_pass"
                 | "part_matte"
                 | "stabilise"
-        ) {
+        );
+        if takes_layer
+            || matches!(
+                s.match_name,
+                "matte_key" | "roto_brush" | "depth" | "remove_background"
+            )
+        {
             assert_eq!(
                 s.matte,
                 MatteRole::None,
@@ -6886,10 +6894,7 @@ fn every_effect_carries_a_matte_row() {
             // is the layer a Reverse puts the shake of back.
             assert_eq!(
                 s.layer_input().is_some(),
-                matches!(
-                    s.match_name,
-                    "set_matte" | "depth_points" | "scene_pass" | "part_matte" | "stabilise"
-                ),
+                takes_layer,
                 "{}: Set matte keeps its source on the layer-input carriage, as Depth points does its depth",
                 s.match_name
             );
@@ -10131,9 +10136,18 @@ fn clone_deformer_subtract_from_layer_keeps_the_layer() {
 fn clone_to_points_places_the_clone_rows() {
     use crate::fx::builtins::{map_placement, MapPlacement};
     let mut e = instantiate("clone_to_points").expect("Clone to points is declared");
-    assert_eq!(map_placement(&e, "clone_layer"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "clone_layer_8"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "path_layer"), MapPlacement::Stretch);
+    assert_eq!(
+        map_placement(&e, "clone_layer", false),
+        MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "clone_layer_8", false),
+        MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "path_layer", false),
+        MapPlacement::Stretch
+    );
     e.params.push(crate::model::EffectParam::new(
         "layer_transform",
         EffectValue::Bool(false),
@@ -10142,7 +10156,7 @@ fn clone_to_points_places_the_clone_rows() {
     crate::fx::builtins::backfill_builtin_params(&mut stack);
     assert!(stack[0].param("layer_transform").is_none());
     assert_eq!(
-        map_placement(&stack[0], "clone_layer"),
+        map_placement(&stack[0], "clone_layer", false),
         MapPlacement::AsPlaced
     );
 }

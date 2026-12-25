@@ -293,8 +293,8 @@ Each new layer starts on its kind's colour:
 Each layer has two runs of switches in the Timeline outline.
 
 The **switches** column holds what the Timeline keeps about a layer: visibility, mute, solo,
-lock, shy, and guide. The **modes** column holds how the layer is rendered: collapse, flow,
-disable effects, motion blur, 3D, and adjustment.
+lock, shy, and guide. The **modes** column holds how the layer is rendered: collapse or
+effect room, flow, disable effects, motion blur, 3D, and adjustment.
 
 The columns open on visibility, mute, solo and lock, and on disable effects, 3D and motion
 blur. Drag a column's seam wider to show the rest.
@@ -313,6 +313,7 @@ blur. Drag a column's seam wider to show the rest.
 | **Adjustment** | See [Adjustment](#adjustment). |
 | **Flow** | Footage and Precomp layers. See [Retime](/use/retime/#frames-in-between). |
 | **Collapse** | Precomp layers. See [Collapse transformations](#collapse-transformations). |
+| **Effect room** | Shape and Text layers. Lets effects reach [past the layer's edges](/use/effects/#past-the-layers-edges). |
 
 `Ctrl+L` locks or unlocks the selected layers, and `Ctrl+Shift+L` unlocks every layer.
 Both are in the **Layer** menu, as **Lock** and **Unlock all layers**. A locked layer
@@ -344,6 +345,12 @@ The shutter is the composition's: **Shutter angle** and **Samples**, in
 moments the faster it moves, its parents and the camera included, from **Samples** up to
 the count after **to**.
 
+With **Collapse** on, a nested layer blurs only when its own motion blur switch is on.
+The nested composition's master controls blur from the layer's own movement. Movement
+of the Precomp layer, its parents or, in 3D, the outer camera blurs the layer when the
+Precomp layer's motion blur switch and the outer composition's master are both on.
+The outermost composition taking part sets the shutter angle and sample counts.
+
 The Motion blur effect is different, see
 [Effects](/use/effects/#the-three-kinds-of-motion-blur).
 
@@ -360,8 +367,9 @@ size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and sc
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
 
-- The Precomp layer has a mask, a paint stroke, an enabled effect, Flow on, a blend mode
-  other than Normal, or an opacity under 100%.
+- The Precomp layer has a mask, a paint stroke, an enabled effect, Flow on, a
+  [chosen camera](/use/camera/#the-active-camera), a blend mode other than Normal, or an
+  opacity under 100%.
 - Another layer uses it as a [matte](/use/mattes/).
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
   enabled effect or a blend mode other than Normal, or carries
@@ -442,7 +450,8 @@ linearised.
 - **Colour**: the colour of the light.
 - **Cone angle** and **Cone feather**, on a spot: the cone's full angle, and how much of its
   edge fades.
-- **Size**, on an area light: its width and height.
+- **Size** sets the width and height of an area light. On a 3D model, the highlight
+  follows the shape of the light.
 - **Falloff**: **None**, **Smooth** or **Inverse square clamped**. **Radius** is how far the
   light keeps its full strength, and **Falloff distance** how far past it a smooth falloff
   takes to fade out.

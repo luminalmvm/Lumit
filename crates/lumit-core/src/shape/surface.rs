@@ -1,5 +1,4 @@
 use super::modifier::ShapeEntry;
-use crate::mask::BezierPath;
 use crate::paint::{PaintStroke, StrokeBuffer};
 
 pub enum Image {
@@ -48,7 +47,7 @@ pub fn rasterise(
         rows: Some((0..h).map(|_| Row::default()).collect()),
         bytes: Vec::new(),
     };
-    super::draw_contents(contents, (w, h), bounds, t, blend, &mut surface);
+    super::draw::contents(contents, (w, h), bounds, t, blend, &mut surface);
     if let Some(rows) = &surface.rows {
         if let Some(runs) = encode(rows, w, h) {
             return Image::Spans(Spans {
@@ -96,19 +95,19 @@ impl Row {
         &mut self,
         mut x: usize,
         y: usize,
-        mut cells: &[f32],
+        mut cells: &[u8],
         opaque: Option<Pixel>,
         pixel: &impl Fn(&mut [u8], usize, usize, u8),
     ) {
         while !cells.is_empty() {
             let i = x % BLOCK;
             let (values, rest) = cells.split_at((BLOCK - i).min(cells.len()));
-            if let Some(solid) = opaque.filter(|_| values == [1.0; BLOCK]) {
+            if let Some(solid) = opaque.filter(|_| values == [255; BLOCK]) {
                 *self.block(x) = Block::Flat(solid);
-            } else if values != [0.0; BLOCK] {
+            } else if values != [0; BLOCK] {
                 let block = self.block(x).pixels();
                 for ((px, &v), j) in block[i..].iter_mut().zip(values).zip(x..) {
-                    let c = crate::mask::scan::coverage(v);
+                    let c = v;
                     if c != 0 {
                         pixel(px, j, y, c);
                     }
@@ -209,27 +208,30 @@ impl Surface {
 
     pub(super) fn fill(
         &mut self,
-        paths: &[BezierPath],
+        contours: &[Vec<(f64, f64)>],
         size: (u32, u32),
-        scale: (f64, f64),
-        gradient: bool,
         opaque: Option<Pixel>,
         pixel: impl Fn(&mut [u8], usize, usize, u8) + Sync,
     ) {
-        if gradient
-            && self.rows.is_some()
-            && super::box_of(paths.iter().flat_map(super::control_points)).is_some_and(
-                |(x, y, x1, y1)| (x1 - x) * scale.0 * (y1 - y) * scale.1 >= 512.0 * 1024.0,
-            )
-        {
-            self.bytes(size.0, size.1);
-        }
+        let sub = super::coverage::ROWS;
         match &mut self.rows {
-            None => crate::mask::scan::paint::<4>(paths, size, scale, true, &mut self.bytes, pixel),
+            None => crate::mask::scan::contour_rows::<4>(
+                contours,
+                size,
+                true,
+                sub,
+                &mut self.bytes,
+                |dst, y, x, span| {
+                    for ((px, &c), j) in dst.chunks_exact_mut(4).zip(span).zip(x..) {
+                        if c != 0 {
+                            pixel(px, j, y, c);
+                        }
+                    }
+                },
+            ),
             Some(rows) => {
-                crate::mask::scan::rows(paths, size, scale, true, (rows, 1), |r, x, y, c| {
+                crate::mask::scan::scan(contours, size, true, sub, (rows, 1), |r, y, x, c| {
                     r[0].fill(x, y, c, opaque, &pixel);
-                    c.fill(0.0);
                 })
             }
         }

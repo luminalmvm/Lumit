@@ -1,0 +1,64 @@
+---
+title: Contours
+description: "Draws contour lines at regular intervals in one channel of a picture."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Contours is a **Stylise** effect.
+
+<Compare label="Contours" category="stylise" slug="contours" />
+
+## What it does
+
+Draws a line wherever the chosen channel crosses a multiple of **Interval**. On steeper
+slopes the lines come closer together and keep their width. Lines closer than about their
+own width fade out.
+
+On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a line every
+50 metres. Key **Offset** from 0 to 50 to move the lines through one interval.
+
+## Parameters
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Source** | Layer | Any layer in the composition | None | - |
+| **Channel** | Dropdown | Luminance · Red · Green · Blue · Alpha | Luminance | - |
+| **Interval** | Slider | 0 to 0.5; any value by typing | 0.1 | Channel units |
+| **Offset** | Slider | -1 to 1; any value by typing | 0 | Channel units |
+| **Width** | Slider | 0 to 10; any value by typing | 1.5 | Pixels at composition size |
+| **Index every** | Slider, whole numbers | 0 to 20; any value by typing | 5 | - |
+| **Index width** | Slider | 0 to 20; any value by typing | 3 | Pixels at composition size |
+| **Softness** | Slider | 0 to 10; any value by typing | 0 | Pixels at composition size |
+| **Smoothing** | Slider | 0 to 20; any value by typing | 1 | Pixels at composition size |
+| **Colour** | Colour | Each channel 0 to 1 | Black | - |
+| **Composite on original** | Checkbox | On or off | On | - |
+
+## What each control does
+
+- **Source**: the picture to take the levels from. With none picked, it is this layer's
+  own picture. A flat area has no lines, even when it lies exactly on a level.
+- **Channel**: the channel of the source to read. **Alpha** draws lines through changes
+  in opacity. The other channels take the opacity of the source into account.
+- **Interval**: the step between levels, in the channel's own units. 0 draws no lines.
+- **Offset**: how much to add to each level.
+- **Width**: how wide the ordinary lines are.
+- **Index every**: 5 makes every fifth line an index line. 0 leaves only ordinary lines.
+- **Index width**: how wide the index lines are.
+- **Softness**: how far the edge of each line fades. 0 is a crisp one-pixel edge.
+- **Smoothing**: how much the source is blurred before the levels are found.
+- **Colour**: the colour of the lines.
+- **Composite on original**: keeps the layer's picture under the lines. Off leaves only
+  the lines.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Related
+
+- [Hatch](/effects/stylise/hatch/)
+- [Halftone](/effects/stylise/halftone/)
+- [Vegas](/effects/generate/vegas/)
+- [Stylise](/effects/#stylise)
+- [Effects](/use/effects/)

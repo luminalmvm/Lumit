@@ -151,6 +151,8 @@ pub struct BridgeLayerSwitches {
     pub adjustment: bool,
     #[frb(default = false)]
     pub exclude_from_ripple: bool,
+    #[frb(default = false)]
+    pub effect_room: bool,
 }
 
 /// One vertex of a mask's path: where it sits in **layer space**, and
@@ -872,6 +874,7 @@ pub enum BridgeLayerSwitch {
     /// with no picture to set aside — Camera, Light, Null, Audio.
     Adjustment,
     ExcludeFromRipple,
+    EffectRoom,
 }
 
 /// Where a layer sits on the comp timeline, in exact rational seconds.
@@ -978,6 +981,7 @@ pub(crate) fn bridge_switches(layer: &lumit_core::model::Layer) -> BridgeLayerSw
         // Not in `Switches` — it is a field on the layer, and this is
         // the one answer for both the flag and the legacy Adjustment kind.
         adjustment: layer.is_adjustment(),
+        effect_room: s.effect_room,
     }
 }
 
@@ -1178,6 +1182,7 @@ pub struct BridgeLayerInfo {
     /// The parent layer's current name, so the outline's parent picker renders
     /// with no second lookup. None when there is no parent, or it is dangling.
     pub parent_name: Option<String>,
+    pub precomp_camera: Option<crate::api::precomp_camera::BridgePrecompCamera>,
     /// The whole transform, one scalar per property.
     pub transform: BridgeTransform,
     /// How each two-axis property is shown — which decides how many

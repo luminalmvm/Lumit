@@ -222,6 +222,13 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
         features.push(off(b"liga"));
         features.push(off(b"clig"));
     }
+    features.extend(
+        style
+            .features
+            .iter()
+            .filter_map(|f| f.parse::<harfrust::Feature>().ok())
+            .map(|f| harfrust::Feature::new(f.tag, f.value, ..)),
+    );
     let setting = shape::Setting {
         shaper: harfrust::ShaperFont::new(&face.shaper),
         size,

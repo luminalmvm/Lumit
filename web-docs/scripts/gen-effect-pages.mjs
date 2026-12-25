@@ -184,6 +184,7 @@ function defaultCell(p) {
       if (p.id === "mask_2") return "First path";
       return p.self_default ? "First mask" : "None";
     case "curve":
+      if (p.default?.length && p.default.every(([, y]) => y === 1)) return "A flat line at 1";
       // A hue curve rests as a flat line across the middle, a tone curve as
       // the diagonal.
       return p.default?.every(([, y]) => y === 0.5)

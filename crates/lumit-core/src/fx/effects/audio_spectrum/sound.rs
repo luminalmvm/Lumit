@@ -12,7 +12,9 @@ use crate::fx::fft::{fft_inplace, Cx};
 use crate::fx::registry::AudioTap;
 use crate::model::{EffectInstance, EffectValue};
 
-use super::{AudioSpectrum, SHAPE_WAVEFORM};
+use super::{
+    AudioSpectrum, BANDS_MAX, CHANNEL_LEFT, CHANNEL_RIGHT, SHAPE_WAVEFORM, SPAN_BETWEEN, SPAN_WHOLE,
+};
 
 /// The samples one measurement takes. At the tap's 48 kHz that is 85 ms, which
 /// tells 12 Hz apart at the low end and still follows a drum.
@@ -45,7 +47,7 @@ pub fn reading(
         inst.float_at_with_context(id, lt, context.clone())
             .unwrap_or(or)
     };
-    let bands = (row("bands", 64.0).round() as i64).clamp(2, 512) as usize;
+    let bands = (row("bands", 64.0).round() as i64).clamp(2, i64::from(BANDS_MAX)) as usize;
     let quiet = vec![0.0; bands];
     let Some(tap) = tap else {
         return quiet;
@@ -61,15 +63,56 @@ pub fn reading(
     } else {
         step * frames as f64 + WINDOW as f64 / 48_000.0
     };
+    let channel = match inst.param("channel") {
+        Some(EffectValue::Choice(CHANNEL_LEFT)) => Channel::Left,
+        Some(EffectValue::Choice(CHANNEL_RIGHT)) => Channel::Right,
+        _ => Channel::Both,
+    };
+    let (layer, clip) = filters(inst);
+    if wave {
+        let reach = match inst.param("span") {
+            Some(EffectValue::Choice(SPAN_WHOLE)) => Reach::Whole,
+            Some(EffectValue::Choice(SPAN_BETWEEN)) => {
+                Reach::Between(row("span_from", 0.0), row("span_to", 10.0))
+            }
+            _ => Reach::Around(half),
+        };
+        let mut peaks = Vec::with_capacity(bands);
+        let heard = layer.is_some_and(|layer| {
+            tap.peaks(
+                Stretch {
+                    layer,
+                    clip,
+                    reach,
+                    channel,
+                },
+                bands,
+                &mut peaks,
+            )
+        });
+        return if heard && peaks.len() == bands {
+            peaks
+        } else {
+            quiet
+        };
+    }
     let mut samples = Vec::new();
-    let Some(rate) = read(inst, tap, half, &mut samples) else {
+    let Some(rate) = layer.and_then(|layer| {
+        let reach = Reach::Around(half);
+        tap.stretch(
+            Stretch {
+                layer,
+                clip,
+                reach,
+                channel,
+            },
+            &mut samples,
+        )
+    }) else {
         return quiet;
     };
     if samples.is_empty() || rate <= 0.0 {
         return quiet;
-    }
-    if wave {
-        return blocks(&samples, bands);
     }
     let low = row("start_frequency", 40.0).max(1.0);
     let high = row("end_frequency", 16000.0).max(low + 1.0);
@@ -96,16 +139,15 @@ pub fn reading(
     sum
 }
 
-fn read(inst: &EffectInstance, tap: &dyn AudioTap, half: f64, out: &mut Vec<f32>) -> Option<f64> {
+fn filters(inst: &EffectInstance) -> (Option<Option<uuid::Uuid>>, Option<uuid::Uuid>) {
     let layer = inst.layer_ref("audio");
     match inst.param("source") {
-        Some(EffectValue::Choice(SOURCE_LAYER)) => {
-            layer.and_then(|l| tap.strip(Some(l), None, half, out))
-        }
-        Some(EffectValue::Choice(SOURCE_CLIP)) => layer
-            .zip(inst.clip_ref("clip"))
-            .and_then(|(l, c)| tap.strip(Some(l), Some(c), half, out)),
-        _ => tap.mix(half, out),
+        Some(EffectValue::Choice(SOURCE_LAYER)) => (layer.map(Some), None),
+        Some(EffectValue::Choice(SOURCE_CLIP)) => match (layer, inst.clip_ref("clip")) {
+            (Some(l), Some(c)) => (Some(Some(l)), Some(c)),
+            _ => (None, None),
+        },
+        _ => (Some(None), None),
     }
 }
 
@@ -162,22 +204,87 @@ fn band_level(bins: &[f32], low: f64, high: f64, rate: f64) -> f32 {
     ((20.0 * peak.log10() - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reach {
+    Around(f64),
+    Whole,
+    Between(f64, f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Channel {
+    Both,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stretch {
+    pub layer: Option<uuid::Uuid>,
+    pub clip: Option<uuid::Uuid>,
+    pub reach: Reach,
+    pub channel: Channel,
+}
+
 /// The wave cut into `count` blocks, each giving the sample furthest from nought
 /// with its sign, so a short sound still fills the line and a peak isn't averaged
 /// away.
-fn blocks(samples: &[f32], count: usize) -> Vec<f32> {
-    let n = samples.len();
-    (0..count)
-        .map(|i| {
-            let (a, b) = (i * n / count, ((i + 1) * n / count).max(i * n / count + 1));
-            samples[a..b.min(n)]
-                .iter()
-                .copied()
-                .fold(
-                    0.0f32,
-                    |held, s| if s.abs() > held.abs() { s } else { held },
-                )
-                .clamp(-1.0, 1.0)
-        })
-        .collect()
+pub struct Blocks {
+    n: usize,
+    held: Vec<f32>,
+    next: usize,
+}
+
+impl Blocks {
+    #[must_use]
+    pub fn new(n: usize, count: usize) -> Self {
+        Self {
+            n,
+            held: vec![0.0; count],
+            next: 0,
+        }
+    }
+
+    fn range(&self, i: usize) -> (usize, usize) {
+        let count = self.held.len();
+        let a = i * self.n / count;
+        (a, ((i + 1) * self.n / count).max(a + 1).min(self.n))
+    }
+
+    pub fn feed(&mut self, at: usize, chunk: &[f32]) {
+        let end = at + chunk.len();
+        for i in self.next..self.held.len() {
+            let (a, b) = self.range(i);
+            if a >= end {
+                break;
+            }
+            let (from, to) = (a.max(at) - at, b.min(end).saturating_sub(at));
+            if let Some(part) = chunk.get(from..to.max(from)) {
+                let held = &mut self.held[i];
+                for &s in part {
+                    if s.abs() > held.abs() {
+                        *held = s;
+                    }
+                }
+            }
+            if b <= end {
+                self.next = i + 1;
+            }
+        }
+    }
+
+    pub fn fill(samples: &[f32], count: usize, out: &mut Vec<f32>) -> bool {
+        if samples.is_empty() {
+            return false;
+        }
+        let mut blocks = Self::new(samples.len(), count);
+        blocks.feed(0, samples);
+        out.extend(blocks.peaks());
+        true
+    }
+
+    #[must_use]
+    pub fn peaks(&self) -> Vec<f32> {
+        self.held.iter().map(|s| s.clamp(-1.0, 1.0)).collect()
+    }
 }

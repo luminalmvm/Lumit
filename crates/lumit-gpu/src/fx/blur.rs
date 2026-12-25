@@ -227,8 +227,8 @@ pub enum GlowFringe {
 
 /// One resolved glow (docs/08 §3.3, v1 core): bright-pass with a soft knee,
 /// the shared gaussian on the leftover light, additive recombine. The
-/// radius is already in raster pixels; intensity 0 is the neutral point
-/// (bit-exact passthrough, matching the CPU reference's short-circuit).
+/// radius is already in raster pixels. At zero intensity Halo only leaves
+/// the layer clear at full Mix, and ordinary Glow keeps the original.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlowOp {
     pub shape: GlowShape,
@@ -245,6 +245,7 @@ pub struct GlowOp {
     pub mix: f32,
     /// 0..1, how much of the top bends towards white (== cpu::GlowHalo's).
     pub rolloff: f32,
+    pub halo_only: bool,
 }
 
 #[repr(C)]
@@ -260,7 +261,8 @@ pub(super) struct GlowParams {
     pub(super) matte_on: f32,
     /// Read by the combine pass only. Was Invert's slot.
     pub(super) rolloff: f32,
-    pub(super) _pad: [f32; 2],
+    pub(super) halo_only: f32,
+    pub(super) _pad: f32,
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
@@ -766,7 +768,8 @@ impl FxEngine {
             // finished glow.
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
-            _pad: [0.0; 2],
+            halo_only: f32::from(op.halo_only),
+            _pad: 0.0,
         };
         self.dispatch(
             ctx,

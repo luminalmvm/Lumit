@@ -21,6 +21,7 @@ impl Compositor {
         samples: u32,
         format: wgpu::TextureFormat,
         cut: Option<wgpu::CompareFunction>,
+        entry: &'static str,
     ) -> PipelineSet {
         let blend = wgpu::BlendState {
             color: OVER,
@@ -116,10 +117,11 @@ impl Compositor {
             operation: wgpu::BlendOperation::Min,
         };
         PipelineSet {
-            normal: make("fs_layer", Some(blend), "composite-normal"),
-            add: make("fs_layer", Some(blend_add), "composite-add"),
-            multiply: make("fs_layer", Some(blend_multiply), "composite-multiply"),
-            plus: make("fs_layer", Some(blend_plus), "composite-plus"),
+            normal: make(entry, Some(blend), "composite-normal"),
+            add: make(entry, Some(blend_add), "composite-add"),
+            multiply: make(entry, Some(blend_multiply), "composite-multiply"),
+            plus: make(entry, Some(blend_plus), "composite-plus"),
+            erase: make(entry, Some(join::ERASE), "composite-erase"),
             // Snapshot blends: no fixed-function blending — the fragment
             // composites itself from the dst snapshot and writes the final value.
             snapshot: make("fs_layer_snapshot", None, "composite-snapshot"),
@@ -180,6 +182,12 @@ impl Compositor {
         .to_cols_array_2d()
     }
 
+    /// The pipeline set for `samples`, building and keeping it on first use.
+    ///
+    /// A poisoned lock cannot happen (nothing here panics while holding it) but
+    /// must not panic if it somehow did, so the fallback is to build a set and
+    /// not cache it: a slower frame, never a dead engine
+    /// (docs/14-ENGINEERING-RULES.md — no panics in engine crates).
     /// Render layers bottom-up over a linear background colour; returns the
     /// linear fp16 comp frame (feed to ColourEngine::display for the screen).
     pub fn composite(

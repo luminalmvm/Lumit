@@ -55,6 +55,75 @@ pub(crate) fn set(
 
 type Point = [f64; 3];
 
+#[must_use]
+pub fn trace(
+    comp: &crate::model::Composition,
+    owner: &crate::model::Layer,
+    source: &crate::model::Layer,
+    context: &crate::expression::ExpressionContext,
+) -> Vec<[f64; 3]> {
+    use crate::expression::space;
+    let t = context.comp_time;
+    let read = space::reader(context, comp.id, t);
+    let Some(back) = space::space(&context.document, comp, owner, t, &read)
+        .world
+        .invert()
+    else {
+        return Vec::new();
+    };
+    let solves = crate::track::solve_store().map(|store| (&context.document, store));
+    let place = crate::model::parent_space(comp, source, t, &read, solves)
+        .map_or(back, |p| p.within(&back));
+    let tr = &source.transform;
+    let mut times = Vec::new();
+    let mut smooth = tr.motion_path == MotionPath::Curved;
+    let axes = [&tr.position_x, &tr.position_y, &tr.position_z];
+    let axes = &axes[..if source.is_3d() { 3 } else { 2 }];
+    for axis in axes {
+        match &axis.animation {
+            Animation::Keyframed(keys) => {
+                smooth &= !keys.iter().any(|k| k.is_hold());
+                times.extend(keys.iter().map(|k| k.time.to_f64()));
+            }
+            Animation::Expression(_) => return Vec::new(),
+            Animation::Layered(_) => axis.animation.visit_times(&mut |t| times.push(t.to_f64())),
+            Animation::Static(_) => {}
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    if times.len() < 2 {
+        return Vec::new();
+    }
+    let keys: Vec<Point> = times
+        .iter()
+        .map(|&time| {
+            let mut p = [0.; 3];
+            for (v, axis) in p.iter_mut().zip(axes) {
+                *v = axis.value_at(time);
+            }
+            p
+        })
+        .collect();
+    let at = |i: usize| keys[i];
+    let local = |[x, y, z]: Point| {
+        let (x, y, z) = place.point((x, y, z));
+        [x, y, z]
+    };
+    let mut points = vec![local(keys[0])];
+    for i in 0..keys.len() - 1 {
+        if smooth && keys.len() > 2 {
+            let curve = segment(&at, i, keys.len() - 1);
+            for j in 1..=STEPS {
+                points.push(local(bezier(curve, j as f64 / STEPS as f64)));
+            }
+        } else {
+            points.push(local(keys[i + 1]));
+        }
+    }
+    points
+}
+
 /// Position at layer time `lt`, each property read by `read`. A `flat` (2D)
 /// layer counts its z as nought.
 #[must_use]
@@ -123,6 +192,11 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     // How far along the span the eases have it: the straight position laid on
     // the chord. Exact for keys that ease alike on every axis.
     let share = dot(sub(straight, a), chord) / length;
+    Some(along(segment(&at, i, last), share))
+}
+
+fn segment(at: &impl Fn(usize) -> Point, i: usize, last: usize) -> [Point; 4] {
+    let (a, b) = (at(i), at(i + 1));
     // A path that ends where it starts goes round smoothly through that key.
     let closed = dist(at(0), at(last)) <= 1e-6;
     let before = match i.checked_sub(1) {
@@ -144,7 +218,7 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     if after.is_none() {
         back = lerp(b, out, 0.5);
     }
-    Some(along([a, out, back, b], share))
+    [a, out, back, b]
 }
 
 /// Where a key's handle on one side sits: along the line from the key before
@@ -318,5 +392,106 @@ mod tests {
             y.atan2(x).to_degrees()
         };
         assert!((angle(3.5) - 157.5).abs() < 0.5, "{}", angle(3.5));
+    }
+
+    fn keyed(values: &[f64]) -> Property {
+        Property {
+            animation: Animation::Keyframed(
+                values
+                    .iter()
+                    .zip(0_i64..)
+                    .map(|(&value, k)| Keyframe {
+                        time: Rational::new(k, 1).unwrap(),
+                        value,
+                        interp_in: SideInterp::Linear,
+                        interp_out: SideInterp::Linear,
+                    })
+                    .collect(),
+            ),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn a_traced_motion_path_runs_through_its_keys_in_the_reading_layer() {
+        use crate::model::{Composition, LinearColour, ProjectItem};
+        use crate::time::{Duration, FrameRate};
+        use std::sync::Arc;
+
+        let mut comp = Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: Uuid::now_v7(),
+            name: "Comp 1".into(),
+            width: 1920,
+            height: 1080,
+            frame_rate: FrameRate::new(25, 1).unwrap(),
+            duration: Duration(Rational::new(10, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: Vec::new(),
+            markers: Vec::new(),
+            motion_blur: Default::default(),
+            extra: serde_json::Map::new(),
+        };
+        let mut owner = crate::edits::null_layer(&comp);
+        owner.transform.position_x = Property::fixed(100.0);
+        owner.transform.position_y = Property::fixed(0.0);
+        let mut source = crate::edits::null_layer(&comp);
+        source.switches.three_d = true;
+        source.transform.position_x = keyed(&[100.0, 500.0, 900.0]);
+        source.transform.position_y = keyed(&[100.0, 300.0, 100.0]);
+        source.transform.position_z = keyed(&[0.0, 200.0, 0.0]);
+        comp.layers = vec![owner.clone(), source.clone()];
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(Arc::new(comp.clone())));
+        let context = crate::expression::ExpressionContext {
+            document: Arc::new(doc),
+            comp: Some(comp.id),
+            layer: Some(owner.id),
+            comp_time: 0.0,
+            current_depth: 0,
+            inputs: None,
+        };
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-6);
+
+        let straight = trace(&comp, &owner, &source, &context);
+        assert_eq!(straight.len(), 3);
+        assert!(near(straight[0], [0.0, 100.0, 0.0]), "{:?}", straight[0]);
+        assert!(
+            near(straight[1], [400.0, 300.0, 200.0]),
+            "{:?}",
+            straight[1]
+        );
+        assert!(near(straight[2], [800.0, 100.0, 0.0]), "{:?}", straight[2]);
+
+        source.transform.motion_path = MotionPath::Curved;
+        let curved = trace(&comp, &owner, &source, &context);
+        assert_eq!(curved.len(), 1 + 2 * STEPS);
+        assert!(near(curved[0], straight[0]));
+        assert!(near(curved[STEPS], straight[1]), "{:?}", curved[STEPS]);
+        assert!(near(curved[2 * STEPS], straight[2]));
+        assert!(curved.windows(2).all(|w| w[1][0] > w[0][0]));
+        assert!(curved[STEPS / 2][2] > 0.0);
+
+        source.transform.position_z = Property::fixed(0.0);
+        source.transform.position_x = keyed(&[100.0]);
+        source.transform.position_y = keyed(&[100.0]);
+        assert!(trace(&comp, &owner, &source, &context).is_empty());
+
+        source.transform.position_x = Property {
+            animation: Animation::Expression(Default::default()),
+            extra: serde_json::Map::new(),
+        };
+        assert!(trace(&comp, &owner, &source, &context).is_empty());
     }
 }

@@ -148,7 +148,10 @@ pub fn transcode(
         .filter(|w| *w < video.width);
     // The first frame says what size the frames arrive in, which is the size
     // the file is opened at.
-    let first = decoder.frame_rgba(0, across).map_err(|e| e.to_string())?;
+    let first = decoder
+        .frame_rgba(0, across)
+        .map_err(|e| e.to_string())?
+        .narrowed();
     let (width, height) = (first.width, first.height);
     let pictures = fps.max(1.0) / f64::from(smaller.every);
     let pixels = f64::from(width) * f64::from(height) * pictures;
@@ -246,11 +249,11 @@ pub fn transcode(
                     Some((fresh, frame))
                 };
                 match decoder.frame_rgba(n, across) {
-                    Ok(frame) => held = frame.rgba,
+                    Ok(frame) => held = frame.narrowed().rgba,
                     Err(_) => {
                         if let Some((fresh, frame)) = again(n) {
                             decoder = fresh;
-                            held = frame.rgba;
+                            held = frame.narrowed().rgba;
                         }
                     }
                 }

@@ -138,67 +138,16 @@ pub(super) fn feed_layer_clocked(
     material::feed(h, comp, layer, lt);
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
-    if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
+    if lumit_core::model::collapse_state(doc, comp, layer, lt)
+        == lumit_core::model::CollapseState::Active
+    {
         h.update(b"collapsed");
     }
-
-    // Per-layer motion blur (docs/06 §4): the layer's switch is content
-    // only while the comp master is on (else the layer renders normally). When
-    // it blurs, the pixels are the layer's transform sampled across the open
-    // shutter and averaged — so the evaluated sub-frame transforms join the
-    // key. Two comp times sharing this frame's instantaneous transform but
-    // differing in motion (a same-position/different-velocity frame) smear
-    // differently and MUST key apart; hashing only the frame-time transform
-    // would collide them (the sub-frame lesson at the shutter samples).
-    // Hashed only when the layer actually blurs, so every non-blurring key
-    // stays valid, and a static blurring layer (constant transform) hashes the
-    // same constant samples across its span — no over-invalidation.
-    if comp.motion_blur.enabled && layer.switches.motion_blur {
-        let offsets = comp.motion_blur.sample_offsets();
-        if !offsets.is_empty() {
-            h.update(b"mblur-layer/");
-            let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-            for off in offsets {
-                let slt = lt + off * dt;
-                for v in [
-                    tr.position_x.value_at(slt),
-                    tr.position_y.value_at(slt),
-                    tr.position_z.value_at(slt),
-                    tr.anchor_x.value_at(slt),
-                    tr.anchor_y.value_at(slt),
-                    tr.scale_x.value_at(slt),
-                    tr.scale_y.value_at(slt),
-                    tr.rotation.value_at(slt),
-                    tr.rotation_x.value_at(slt),
-                    tr.rotation_y.value_at(slt),
-                ] {
-                    feed_f64(h, v);
-                }
-                feed_depth(h, tr, slt, &|p| p.value_at(slt));
-                // Its parents and the camera move the copies too, and how far
-                // they all go picks how many there are.
-                let st = t + off * dt;
-                if layer.parent.is_some() {
-                    feed_parents(h, doc, comp, layer, st, stamper);
-                }
-                if layer.switches.three_d {
-                    if let Some(pose) = stamper.camera(doc, comp, st) {
-                        for v in [
-                            pose.zoom,
-                            pose.position.0,
-                            pose.position.1,
-                            pose.position.2,
-                            pose.rotation_deg.0,
-                            pose.rotation_deg.1,
-                            pose.rotation_deg.2,
-                        ] {
-                            feed_f64(h, v);
-                        }
-                    }
-                }
-            }
-        }
+    if lumit_core::fx::room::wanted(layer) {
+        h.update(b"effect-room");
     }
+
+    super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
 
     // The effect stack (docs/08): each live effect's identity, version and
     // evaluated parameters are content — the version bump is what retires
@@ -487,108 +436,74 @@ pub(super) fn feed_layer_clocked(
     // nobody has pinned — which is nearly all of them — keeps the name it had.
     puppet_key::feed_puppet(h, layer, lt);
 
-    // Masks: static paths are plain data, so the serialised list names them.
-    //
-    // A *keyframed* path serialises identically at every frame, and this key
-    // deliberately carries no time of its own (see the module header: no
-    // timeline position), so the stored keys alone would give every frame of an
-    // animated mask the same name — the mask would sit still through playback
-    // while the cache handed back the first frame it drew. The evaluated shape
-    // is therefore fed as well, at the layer's own local time. Only for masks
-    // that are actually animated: an unanimated mask must keep the exact name it
-    // already had, or every frame every existing project has banked is retired.
-    if layer.masks.is_empty() {
-        h.update(b"nomask");
-    } else {
-        h.update(b"masks");
-        let _ = serde_json::to_writer(&mut *h, &layer.masks);
-        for mask in layer.masks.iter().filter(|m| m.path_is_animated()) {
-            h.update(b"maskpath");
-            let path = mask.path_at(lt);
-            for v in &path.vertices {
-                for c in [
-                    v.pos.0,
-                    v.pos.1,
-                    v.tan_in.0,
-                    v.tan_in.1,
-                    v.tan_out.0,
-                    v.tan_out.1,
-                ] {
-                    feed_f64(h, c);
-                }
-            }
-            h.update(&[u8::from(path.closed)]);
-        }
-        // The same argument, for the same reason, about the three numbers a
-        // mask can now animate: a keyed opacity serialises identically
-        // at every frame, so without its evaluated value here the mask would
-        // hold one opacity for the whole of playback. Fed only when the
-        // property actually holds keys, so a still mask keeps the exact name it
-        // already had and nothing banked is retired.
-        for mask in &layer.masks {
-            for property in [&mask.opacity, &mask.feather, &mask.expansion] {
-                if matches!(property.animation, lumit_core::anim::Animation::Static(_)) {
-                    continue;
-                }
-                h.update(b"maskvalue");
-                feed_f64(h, property.value_at(lt));
-            }
-        }
-    }
+    matte::feed_masks(h, layer, lt);
 
     // Matte: the matte source's content at this time, plus the mode flags.
     // The source layer's own visibility is irrelevant (mattes render alone).
-    match &layer.matte {
-        None => {
-            h.update(b"nomatte");
+    for (mr, src) in matte::sources(comp, layer) {
+        if !clocks.in_span(src, t) {
+            break;
         }
-        Some(mr) => match comp.layers.iter().find(|l| l.id == mr.layer) {
-            None => {
-                h.update(b"nomatte"); // dangling ref degrades to no matte
-            }
-            Some(src) => {
-                h.update(b"matte");
-                h.update(&[
-                    u8::from(matches!(mr.channel, MatteChannel::Luma)),
-                    u8::from(mr.inverted),
-                    // The three-way source mode: switching None / Masks /
-                    // Effects and masks must retire stale frames, so the mode
-                    // discriminant joins the key (replacing the older bool byte).
-                    mr.source.key_byte(),
-                ]);
-                let mlt = clocks.local_time(src, t);
-                feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
-                let mtr = &src.transform;
-                for v in [
-                    mtr.position_x.value_at(mlt),
-                    mtr.position_y.value_at(mlt),
-                    mtr.position_z.value_at(mlt),
-                    mtr.anchor_x.value_at(mlt),
-                    mtr.anchor_y.value_at(mlt),
-                    mtr.scale_x.value_at(mlt),
-                    mtr.scale_y.value_at(mlt),
-                    mtr.rotation.value_at(mlt),
-                    mtr.rotation_x.value_at(mlt),
-                    mtr.rotation_y.value_at(mlt),
-                    mtr.opacity.value_at(mlt),
-                ] {
-                    feed_f64(h, v);
-                }
-                feed_depth(h, mtr, mlt, &|p| p.value_at(mlt));
-                h.update(&[u8::from(src.switches.three_d)]);
-                // Effects-and-masks matte: the matte gates by the
-                // source's *processed* pixels, so the source's own effect stack
-                // is content — fold it into the key at the source's local time,
-                // the same way the source's own draw would. None / Masks leave
-                // the key untouched (a bypassed source stack too).
-                if mr.source.folds_effects() {
-                    // false: the matte render runs the source's stack with no
-                    // layer-inputs (v1), so the source's own layer-input refs
-                    // are passthrough — don't fold them, matching the render.
-                    effect_key::input(h, src, comp, doc, (t, mlt), quality, stamper, visited)?;
-                }
-            }
-        },
+        h.update(b"matte");
+        h.update(&[
+            u8::from(matches!(mr.channel, MatteChannel::Luma)),
+            u8::from(mr.inverted),
+            // The three-way source mode: switching None / Masks /
+            // Effects and masks must retire stale frames, so the mode
+            // discriminant joins the key (replacing the older bool byte).
+            mr.source.key_byte(),
+        ]);
+        let mlt = clocks.local_time(src, t);
+        feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
+        if mr.source.applies_masks() {
+            matte::feed_masks(h, src, mlt);
+        }
+        if src.parent.is_some() {
+            feed_parents(h, doc, comp, src, t, stamper);
+        }
+        let mtr = &src.transform;
+        for v in [
+            mtr.position_x.value_at(mlt),
+            mtr.position_y.value_at(mlt),
+            mtr.position_z.value_at(mlt),
+            mtr.anchor_x.value_at(mlt),
+            mtr.anchor_y.value_at(mlt),
+            mtr.scale_x.value_at(mlt),
+            mtr.scale_y.value_at(mlt),
+            mtr.rotation.value_at(mlt),
+            mtr.rotation_x.value_at(mlt),
+            mtr.rotation_y.value_at(mlt),
+            mtr.opacity.value_at(mlt),
+        ] {
+            feed_f64(h, v);
+        }
+        feed_depth(h, mtr, mlt, &|p| p.value_at(mlt));
+        h.update(&[u8::from(src.switches.three_d)]);
+        // Effects-and-masks matte: the matte gates by the
+        // source's *processed* pixels, so the source's own effect stack
+        // is content — fold it into the key at the source's local time,
+        // the same way the source's own draw would. None / Masks leave
+        // the key untouched (a bypassed source stack too).
+        if mr.source.folds_effects() {
+            // false: the matte render runs the source's stack with no
+            // layer-inputs (v1), so the source's own layer-input refs
+            // are passthrough — don't fold them, matching the render.
+            feed_effect_stack(
+                h,
+                src.switches.fx,
+                &src.effects,
+                Some((src, t)),
+                comp,
+                doc,
+                t,
+                mlt,
+                quality,
+                stamper,
+                visited,
+                false,
+            )?;
+        }
     }
+    h.update(b"nomatte");
     Some(())
 }

@@ -43,6 +43,11 @@ fn a_precomp_track_matte_gates_the_layer() {
             inverted: false,
             source: lumit_core::model::LayerInputSource::default(),
         });
+        let mut middle = matrix_layer("Middle", comp.layers[0].kind.clone(), cw, ch);
+        middle.switches.visible = false;
+        middle.matte = comp.layers[0].matte;
+        comp.layers[0].matte.as_mut().unwrap().layer = middle.id;
+        comp.layers.push(middle);
         comp.layers.push(matte);
     }
 

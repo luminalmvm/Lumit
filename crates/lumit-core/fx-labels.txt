@@ -40,6 +40,7 @@ Add grain
 Add input
 Add to picked
 Add up
+Add up to
 Additive
 Adjust
 Adjust time by
@@ -123,6 +124,7 @@ Arc motion blur
 Arc points
 Arc upper
 Arch
+Around the frame
 Arrive in sheets
 As placed in comp
 As set
@@ -226,6 +228,7 @@ Bias
 Big grains
 Bilinear
 Billow
+Billows
 Birth colour
 Birth patch drift
 Birth patch size
@@ -266,6 +269,7 @@ Blues
 Blur
 Blur & sharpen
 Blur dissolve
+Blur from range edge
 Blur quality
 Blur radius
 Blur size
@@ -328,6 +332,7 @@ Brushed
 Brushed metal
 Bubbles
 Bulge
+Bundle radius
 Buoyancy
 Burn
 Burning
@@ -436,6 +441,8 @@ Clone layer 7
 Clone layer 8
 Clone to points
 Closed
+Cloud
+Cloud size
 Cloudy
 Coarse
 Coat
@@ -533,6 +540,7 @@ Core heat
 Core radius
 Core size
 Core softness
+Core strength
 Core width
 Corner pin
 Corner point
@@ -635,6 +643,7 @@ Depth Anything V3
 Depth Pro 2
 Depth and colour
 Depth channel
+Depth in scene
 Depth is
 Depth layer
 Depth map
@@ -652,6 +661,7 @@ Despill bias
 Despot black
 Despot white
 Detail
+Detail size
 Detect edge threshold
 Detected beats
 Detector
@@ -816,6 +826,7 @@ End size
 End thickness
 End x
 End y
+Endless
 Ends move apart
 Energy
 Energy line
@@ -856,6 +867,7 @@ Face on
 Facets
 Fade
 Fade curve
+Fade distance
 Fade from
 Fade in
 Fade length
@@ -945,6 +957,7 @@ Flash
 Flash colour
 Flashes per strike
 Flat
+Flat middle
 Flicker
 Flicker speed
 Flight
@@ -988,6 +1001,7 @@ Foil only
 Follow
 Follow layer rotation
 Follow motion
+Follow path
 Follow tangent
 Follow the vectors
 For
@@ -1032,6 +1046,7 @@ Frequency x
 Frequency y
 Friction
 From
+From and to
 From group
 From layer
 From map
@@ -1148,6 +1163,7 @@ Half diagonal
 Half speed
 Half width
 Halo
+Halo only
 Hama
 Hammered
 Hard
@@ -1234,6 +1250,7 @@ Hue v hue
 Hue v lum
 Hue v sat
 Hue width
+Hug surface
 Hum only
 Hum removal
 Hysteresis
@@ -1506,7 +1523,7 @@ Matte key
 Matte mode
 Max
 Max area
-Max blur
+Max blur radius
 Max clones
 Max connections
 Max distance
@@ -1568,6 +1585,7 @@ More options
 Mosaic
 Motion
 Motion blur
+Motion path
 Motion repeats every
 Motion vectors
 Mouth clicks
@@ -1989,6 +2007,7 @@ Repeat coverage profile
 Repeat edge pixels
 Repeat end
 Repeat profile
+Repeat softness profile
 Repeat splits
 Repeat start
 Repeat width profile
@@ -2013,6 +2032,7 @@ Reverse
 Reverse guide
 Revolutions in loop
 Ribbon brightness
+Ribbon duration
 Ribbon length
 Ribbon narrowing
 Ribbon width
@@ -2106,6 +2126,7 @@ Scale
 Scale and rotation
 Scale height
 Scale sizes
+Scale to focal length
 Scale width
 Scale x
 Scale x %
@@ -2241,6 +2262,7 @@ Side
 Sides
 Signage
 Silver glitter
+Silver lining
 Silver shatter
 Simple
 Simulate
@@ -2267,6 +2289,8 @@ Size with distance
 Skew
 Skew axis
 Skip core
+Sky colour
+Sky light
 Sky sparkle
 Slice end
 Slice glitch
@@ -2313,6 +2337,9 @@ Soft pastel satin
 Soft reflections
 Softbox
 Softness
+Softness profile
+Softness profile shift
+Softness profile span
 Solar
 Solid arrow
 Sort
@@ -2340,6 +2367,7 @@ Spacing profile
 Spacing x
 Spacing y
 Spacing z
+Span
 Span mode
 Spark inherit
 Spark life
@@ -2465,6 +2493,7 @@ Stripes
 Strobe
 Stroke
 Stroke colour
+Stroke core
 Stroke count
 Stroke emboss
 Stroke spacing
@@ -2493,6 +2522,8 @@ Subscale
 Subtract
 Subtract from layer
 Sum
+Sun direction
+Sun elevation
 Sunburst
 Super 16
 Super 35
@@ -2519,6 +2550,8 @@ Sync
 Take
 Tangential
 Taper
+Taper in
+Taper out
 Target x
 Target y
 Target z
@@ -2598,6 +2631,7 @@ Top right tangent x
 Top right tangent y
 Top to bottom
 Torch
+Towering
 Toxic
 Trace the mask
 Traced
@@ -2623,10 +2657,14 @@ Triangles
 Trigger
 Trim
 Trim bottom
+Trim end
 Trim in
 Trim left
+Trim offset
 Trim out
 Trim right
+Trim spread
+Trim start
 Trim top
 Tritone
 True peak
@@ -2699,6 +2737,7 @@ Use middle colour
 Use point colour
 Use point size
 Use saturation
+Use seconds
 Use source colour
 Use this frame
 Utility

@@ -1,4 +1,6 @@
-use super::geometry::{densified, dist, flatten_path, polyline_path, transform_path, Affine};
+use super::geometry::{
+    densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
+};
 use super::gradient::{ALONG, ANGLE, RADIAL};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
@@ -192,15 +194,15 @@ pub(super) fn runs(items: &[Lowered]) -> Vec<std::ops::Range<usize>> {
 /// Degenerate input is a **no-op** rather than a refusal: a member with fewer
 /// than three points has no area to combine, and dropping the whole run over it
 /// would make a half-drawn path erase the art it was being joined to.
-fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
+fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> {
     use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::overlay_rule::OverlayRule;
     use i_overlay::float::single::SingleFloatOverlay;
 
     /// A polygon the boolean can be handed: closed, at least a triangle, and
     /// finite. Anything else is nothing to combine with.
-    fn polygon(item: &ShapeItem, t: f64) -> Option<Vec<[f64; 2]>> {
-        let points = flatten_path(&item.path_at(t));
+    fn polygon(item: &ShapeItem, t: f64, tolerance: f64) -> Option<Vec<[f64; 2]>> {
+        let points = flatten_within(&item.path_at(t), tolerance);
         let out: Vec<[f64; 2]> = points
             .iter()
             .filter(|(x, y)| x.is_finite() && y.is_finite())
@@ -212,7 +214,7 @@ fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
     let Some((first, rest)) = run.split_first() else {
         return Vec::new();
     };
-    let Some(subject) = polygon(first.item, t) else {
+    let Some(subject) = polygon(first.item, t, tolerance) else {
         return Vec::new();
     };
     let mut acc: Vec<Vec<[f64; 2]>> = vec![subject];
@@ -227,7 +229,7 @@ fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
             // combine with, which is the answer that shows something.
             _ => continue,
         };
-        let Some(clip) = polygon(item, t) else {
+        let Some(clip) = polygon(item, t, tolerance) else {
             continue;
         };
         // **Non-zero**, the rule a shape's fill is drawn by, so a combine reads
@@ -256,6 +258,7 @@ pub(super) struct Art<'a> {
     /// has changed it", which draws the bezier itself.
     lines: Option<Vec<Vec<(f64, f64)>>>,
     ring: bool,
+    px: Option<f64>,
 }
 
 impl<'a> Art<'a> {
@@ -267,20 +270,36 @@ impl<'a> Art<'a> {
         run: std::ops::Range<usize>,
         t: f64,
     ) -> Option<Self> {
+        Self::at_within(items, run, t, None)
+    }
+
+    pub(super) fn at_within(
+        items: &'a [Lowered<'a>],
+        run: std::ops::Range<usize>,
+        t: f64,
+        px: Option<f64>,
+    ) -> Option<Self> {
         let members = items.get(run)?;
         let first = members.first()?;
         let (item, mods) = (first.item, first.mods.as_slice());
         let ring = members.len() > 1;
         let drawn = item.path_at(t);
+        let tolerance = px.map_or(f64::INFINITY, |px| {
+            let most = modifier::copies_at(mods, t)
+                .iter()
+                .map(|(copy, _)| copy.scale())
+                .fold(1.0f64, f64::max);
+            0.1 / (px * most)
+        });
         let lines: Option<Vec<Vec<(f64, f64)>>> = if ring {
             Some(
-                combined_at(members, t)
+                combined_at(members, t, tolerance)
                     .into_iter()
                     .map(|c| modifier::shaped(mods, c, true, &drawn, t))
                     .collect(),
             )
         } else {
-            item.trimmed_at(mods, t).map(|p| vec![p])
+            item.trimmed_within(mods, t, tolerance).map(|p| vec![p])
         };
         let lines = match lines {
             Some(lines) => {
@@ -298,6 +317,7 @@ impl<'a> Art<'a> {
             drawn,
             lines,
             ring,
+            px,
         })
     }
 
@@ -373,7 +393,10 @@ impl<'a> Art<'a> {
             .map(|path| {
                 let mut points: Vec<(f64, f64)> = match &self.lines {
                     Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
-                    None => flatten_path(path),
+                    None => match self.px {
+                        Some(px) => flatten_within(path, 0.1 / px),
+                        None => flatten_path(path),
+                    },
                 };
                 if let (true, Some(&first)) = (self.ring, points.first()) {
                     points.push(first);

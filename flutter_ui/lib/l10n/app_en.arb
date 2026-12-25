@@ -915,6 +915,10 @@
   "@fxCamera": {
     "description": "Effect controls: on Depth points, the Camera layer the points line up from."
   },
+  "fxDepthInScene": "Depth in scene",
+  "@fxDepthInScene": {
+    "description": "Effect that places a picture in the 3D scene by its depth pass."
+  },
   "fxDepthPoints": "Depth points",
   "@fxDepthPoints": {
     "description": "An effect's name: a shot drawn as points in 3D space from its depth."
@@ -1506,6 +1510,18 @@
   "fxAudioSpectrum": "Audio spectrum",
   "@fxAudioSpectrum": {
     "description": "Effect name: draws a sound as bars, a line, a ring of bars or a waveform."
+  },
+  "fxSpan": "Span",
+  "@fxSpan": {
+    "description": "Effect controls: a choice on Audio spectrum: how much of the sound one Waveform shows."
+  },
+  "fxAroundTheFrame": "Around the frame",
+  "@fxAroundTheFrame": {
+    "description": "Effect controls: a Span option on Audio spectrum: the sound just before and after the current frame."
+  },
+  "fxFromAndTo": "From and to",
+  "@fxFromAndTo": {
+    "description": "Effect controls: a Span option on Audio spectrum: the sound between two times, in seconds from its start."
   },
   "fxBands": "Bands",
   "@fxBands": {
@@ -6385,6 +6401,54 @@
   "fxEmitterAngle": "Emitter angle",
   "@fxEmitterAngle": {
     "description": "Effect controls — a control on Particulate: rotates the shape particles are born along."
+  },
+  "fxFollowPath": "Follow path",
+  "@fxFollowPath": {
+    "description": "Particulate switch that keeps particles moving along the emitter path."
+  },
+  "fxMotionPath": "Motion path",
+  "@fxMotionPath": {
+    "description": "Particulate Follow option: the curve a layer's Position keys trace."
+  },
+  "fxBundleRadius": "Bundle radius",
+  "@fxBundleRadius": {
+    "description": "Particulate control for bundle radius along an emitter path."
+  },
+  "fxTaperIn": "Taper in",
+  "@fxTaperIn": {
+    "description": "Particulate control for taper in along an emitter path."
+  },
+  "fxTaperOut": "Taper out",
+  "@fxTaperOut": {
+    "description": "Particulate control for taper out along an emitter path."
+  },
+  "fxTrimStart": "Trim start",
+  "@fxTrimStart": {
+    "description": "Particulate control for trim start along an emitter path."
+  },
+  "fxTrimEnd": "Trim end",
+  "@fxTrimEnd": {
+    "description": "Particulate control for trim end along an emitter path."
+  },
+  "fxTrimOffset": "Trim offset",
+  "@fxTrimOffset": {
+    "description": "Particulate control for trim offset along an emitter path."
+  },
+  "fxTrimSpread": "Trim spread",
+  "@fxTrimSpread": {
+    "description": "Particulate control for trim spread along an emitter path."
+  },
+  "fxHugSurface": "Hug surface",
+  "@fxHugSurface": {
+    "description": "Particulate control: the Model layer a motion path is laid over."
+  },
+  "fxUseSeconds": "Use seconds",
+  "@fxUseSeconds": {
+    "description": "Particulate switch that sets a ribbon's length in seconds, not frames."
+  },
+  "fxRibbonDuration": "Ribbon duration",
+  "@fxRibbonDuration": {
+    "description": "Particulate control for ribbon duration."
   },
   "fxEmitterLayer": "Emitter layer",
   "@fxEmitterLayer": {
@@ -12969,6 +13033,14 @@
   "@sourceInBetweenFrames": {
     "description": "Field label: how frames between the source's own frames are made when a layer is retimed."
   },
+  "sourcePrecompCamera": "Camera",
+  "@sourcePrecompCamera": {
+    "description": "Field label on a Precomp layer: the camera the layer sees its composition through."
+  },
+  "sourcePrecompCameraActive": "Active camera",
+  "@sourcePrecompCameraActive": {
+    "description": "Choice in a Precomp layer's Camera field: the composition's own active camera, its topmost visible Camera layer."
+  },
   "sourceSection": "Source",
   "@sourceSection": {
     "description": "Heading over the rows describing where a layer's picture comes from."
@@ -12993,6 +13065,10 @@
   "@sourceTextDecimals": {
     "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
   },
+  "sourceTextFormat": "Format",
+  "@sourceTextFormat": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether it is printed as a number or as a timecode clock."
+  },
   "sourceTextNumber": "Number",
   "@sourceTextNumber": {
     "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
@@ -13013,6 +13089,14 @@
   "@sourceTextPrefix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
   },
+  "sourceTextRate": "Frame rate",
+  "@sourceTextRate": {
+    "description": "Field label in the Source rows of a text layer showing a timecode: how many frames make a second of the clock."
+  },
+  "sourceTextRateComp": "Composition",
+  "@sourceTextRateComp": {
+    "description": "Option in the text layer's Frame rate picker: the timecode counts at the composition's own frame rate."
+  },
   "sourceTextSeparator": "Thousands separator",
   "@sourceTextSeparator": {
     "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
@@ -13020,6 +13104,10 @@
   "sourceTextSuffix": "Suffix",
   "@sourceTextSuffix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextTimecode": "Timecode",
+  "@sourceTextTimecode": {
+    "description": "Option in the text layer's Format picker: the number is a count of frames, printed as hours, minutes, seconds and frames."
   },
   "sourceTextValue": "Value",
   "@sourceTextValue": {
@@ -13683,6 +13771,10 @@
   "tipCollapseTransformations": "Collapse transformations",
   "@tipCollapseTransformations": {
     "description": "Tooltip on the Flow switch. One or two words."
+  },
+  "tipEffectRoom": "Effect room",
+  "@tipEffectRoom": {
+    "description": "Tooltip on the switch of a shape or text layer that lets its effects reach past the layer's own art, anywhere in the composition frame. One or two words."
   },
   "tipDisplayTransform": "Display transform",
   "@tipDisplayTransform": {
@@ -22860,6 +22952,14 @@
   "@histCollapseSwitch": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "histEffectRoomSwitch": "Effect room switch",
+  "@histEffectRoomSwitch": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "histSetPrecompCamera": "Set Precomp camera",
+  "@histSetPrecompCamera": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
   "histCompMotionBlur": "Composition motion blur",
   "@histCompMotionBlur": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
@@ -24604,6 +24704,18 @@
   "textLigatures": "Ligatures",
   "@textLigatures": {
     "description": "Text panel: tick box for joining letter pairs such as fi into the font's own combined shape."
+  },
+  "textSlashedZero": "Slashed zero",
+  "@textSlashedZero": {
+    "description": "Text panel: tick box for the font's zero with a stroke through it, so it is not read as the letter O."
+  },
+  "textTabularFigures": "Tabular figures",
+  "@textTabularFigures": {
+    "description": "Text panel: tick box for digits that are all the same width, so numbers in a column or a counting clock do not shift."
+  },
+  "textFeatures": "Features",
+  "@textFeatures": {
+    "description": "Text panel: label beside a field of the font's OpenType feature tags to turn on, such as ss01, separated by spaces."
   },
   "textMore": "More",
   "@textMore": {
@@ -32001,6 +32113,22 @@
   "@fxPaper": {
     "description": "Effect controls: a control on Halftone."
   },
+  "fxContours": "Contours",
+  "@fxContours": {
+    "description": "Effect name: the Contours effect, which draws evenly spaced level lines of a picture or a height pass, one of the effects that come with Lumit."
+  },
+  "fxHatch": "Hatch",
+  "@fxHatch": {
+    "description": "Effect name: the Hatch effect, which draws parallel engraving strokes whose direction follows a map and whose weight follows tone, one of the effects that come with Lumit."
+  },
+  "fxIndexEvery": "Index every",
+  "@fxIndexEvery": {
+    "description": "Effect controls: a control on Contours, how many lines apart the heavier index lines are drawn. 0 draws none."
+  },
+  "fxIndexWidth": "Index width",
+  "@fxIndexWidth": {
+    "description": "Effect controls: a control on Contours, the width in pixels of the heavier index lines."
+  },
   "fxDithering": "Dithering",
   "@fxDithering": {
     "description": "Effect name: the Dithering effect, one of the effects that come with Lumit."
@@ -32573,6 +32701,54 @@
   "fxShadowStrength": "Shadow strength",
   "@fxShadowStrength": {
     "description": "Effect controls: a control on Smoke and fire: how dark the smoke's shadows are, on itself and on what is under it."
+  },
+  "fxCloud": "Cloud",
+  "@fxCloud": {
+    "description": "Effect controls: the name of the effect that fills a 3D layer's box with lit cloud."
+  },
+  "fxCloudSize": "Cloud size",
+  "@fxCloudSize": {
+    "description": "Effect controls: a control on Cloud: how wide each cloud is."
+  },
+  "fxTowering": "Towering",
+  "@fxTowering": {
+    "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
+  },
+  "fxBillows": "Billows",
+  "@fxBillows": {
+    "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
+  },
+  "fxDetailSize": "Detail size",
+  "@fxDetailSize": {
+    "description": "Effect controls: a control on Cloud: how large the small wisps on the clouds' edges are."
+  },
+  "fxSunDirection": "Sun direction",
+  "@fxSunDirection": {
+    "description": "Effect controls: a control on Cloud: the compass angle the sunlight comes from."
+  },
+  "fxSunElevation": "Sun elevation",
+  "@fxSunElevation": {
+    "description": "Effect controls: a control on Cloud: how high the sun is above the horizon, in degrees."
+  },
+  "fxSkyLight": "Sky light",
+  "@fxSkyLight": {
+    "description": "Effect controls: a control on Cloud: how much light the sky sheds on the clouds' shaded sides."
+  },
+  "fxSkyColour": "Sky colour",
+  "@fxSkyColour": {
+    "description": "Effect controls: a control on Cloud: the colour of the light the sky sheds on the clouds."
+  },
+  "fxSilverLining": "Silver lining",
+  "@fxSilverLining": {
+    "description": "Effect controls: a control on Cloud: how brightly the clouds' edges glow when the sun is behind them."
+  },
+  "fxEndless": "Endless",
+  "@fxEndless": {
+    "description": "Effect controls: a control on Cloud: when on, the clouds carry on past the layer's box to the horizon."
+  },
+  "fxFadeDistance": "Fade distance",
+  "@fxFadeDistance": {
+    "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {
@@ -37301,6 +37477,38 @@
   "@fxRepeatCoverageProfile": {
     "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
   },
+  "fxSoftnessProfile": "Softness profile",
+  "@fxSoftnessProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how soft the stroke's edge is along its length."
+  },
+  "fxSoftnessProfileShift": "Softness profile shift",
+  "@fxSoftnessProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the softness profile is moved along the stroke, per cent."
+  },
+  "fxSoftnessProfileSpan": "Softness profile span",
+  "@fxSoftnessProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the stroke the softness profile covers, per cent."
+  },
+  "fxRepeatSoftnessProfile": "Repeat softness profile",
+  "@fxRepeatSoftnessProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the softness profile repeats past its span."
+  },
+  "fxStrokeCore": "Stroke core",
+  "@fxStrokeCore": {
+    "description": "Effect controls: a group heading on Turbiniu, the brighter middle of each stroke."
+  },
+  "fxCoreStrength": "Core strength",
+  "@fxCoreStrength": {
+    "description": "Effect controls: a control on Turbiniu, how far the middle of each stroke turns to the core colour, per cent."
+  },
+  "fxHaloOnly": "Halo only",
+  "@fxHaloOnly": {
+    "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
+  },
+  "fxAddUpTo": "Add up to",
+  "@fxAddUpTo": {
+    "description": "Effect controls: a control on Turbiniu, in Additive the most that overlapping strokes add up to, as a share of one stroke. 0 is no limit."
+  },
   "fxAlongPathColourProfile": "Along-path colour profile",
   "@fxAlongPathColourProfile": {
     "description": "Effect controls: a curve on Turbiniu, how the palette is spread along each stroke."
@@ -38310,13 +38518,25 @@
   "@fxFocusRangeM": {
     "description": "Effect controls — a control on Depth of field pro: a band of distance in metres around the focus distance that stays sharp."
   },
-  "fxMaxBlur": "Max blur",
-  "@fxMaxBlur": {
-    "description": "Effect controls — a control on Depth of field pro: the widest the blur can grow, in pixels."
+  "fxMaxBlurRadius": "Max blur radius",
+  "@fxMaxBlurRadius": {
+    "description": "Effect controls — a control on Depth of field pro: the largest radius a blur can grow to, in pixels."
   },
   "fxFieldCurvature": "Field curvature",
   "@fxFieldCurvature": {
     "description": "Effect controls — a control on Depth of field pro: bends the plane of focus so the corners focus nearer or farther than the middle."
+  },
+  "fxFlatMiddle": "Flat middle",
+  "@fxFlatMiddle": {
+    "description": "Effect controls, a control on Depth of field pro: how much of the middle of the frame Field curvature leaves flat, as a share of the way to the corner."
+  },
+  "fxScaleToFocalLength": "Scale to focal length",
+  "@fxScaleToFocalLength": {
+    "description": "Effect controls, a switch on Depth of field pro: draws the chosen lens scaled to the focal length in the row below it, or the camera's when the camera's lens drives the effect."
+  },
+  "fxBlurFromRangeEdge": "Blur from range edge",
+  "@fxBlurFromRangeEdge": {
+    "description": "Effect controls, a switch on Depth of field pro: the blur outside Focus range grows from nothing at the edge of the range, rather than from the focus distance."
   },
   "fxMiniatureScale": "Miniature scale",
   "@fxMiniatureScale": {

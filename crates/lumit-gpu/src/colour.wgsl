@@ -7,9 +7,6 @@
 //    values land in the working format untouched.
 //  - display pass: source is the linear Rgba16Float; the render target is
 //    Rgba8UnormSrgb, so hardware encodes linear → sRGB on write.
-// One shader, zero hand-rolled gamma curves, no chance of drift between
-// decode and encode — the auditable single place the design doc demands.
-
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -74,6 +71,19 @@ fn tone_map_rgb(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
     return shade(in);
+}
+
+@fragment
+fn fs_decode(in: VsOut) -> @location(0) vec4<f32> {
+    let s = shade(in);
+    return vec4<f32>(srgb_decode(s.r), srgb_decode(s.g), srgb_decode(s.b), s.a);
+}
+
+fn srgb_decode(c: f32) -> f32 {
+    if (c <= 0.04045) {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
 }
 
 // ---------------------------------------------------------------------------
