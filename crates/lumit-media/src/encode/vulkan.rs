@@ -272,7 +272,7 @@ impl Encoder {
                     Err(e) => {
                         use std::io::Write;
                         let _ = writeln!(std::io::stderr(), "Vulkan export unavailable: {e}");
-                        super::open_video(out, v, global)
+                        super::open_video(out, v, global, None)
                     }
                 }
             },
