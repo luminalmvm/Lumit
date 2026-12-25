@@ -54,15 +54,6 @@ pub enum TangentMode {
 }
 
 impl SideInterp {
-    #[must_use]
-    pub fn tangent_mode(self) -> TangentMode {
-        match self {
-            SideInterp::Auto { clamped: false, .. } => TangentMode::Auto,
-            SideInterp::Auto { clamped: true, .. } => TangentMode::Clamp,
-            _ => TangentMode::Free,
-        }
-    }
-
     /// This side put into [`mode`](TangentMode) — the strip's three buttons.
     ///
     /// The ease is never destroyed by the switch: going automatic files the
@@ -155,22 +146,6 @@ pub fn ae_ease(speed: Option<f64>, influence: Option<f64>) -> SideInterp {
 }
 
 impl Keyframe {
-    pub fn to_linear(self) -> Keyframe {
-        Keyframe {
-            interp_in: SideInterp::Linear,
-            interp_out: SideInterp::Linear,
-            ..self
-        }
-    }
-
-    pub fn to_bezier(self) -> Keyframe {
-        Keyframe {
-            interp_in: EASY_EASE,
-            interp_out: EASY_EASE,
-            ..self
-        }
-    }
-
     /// This keyframe held on both sides: the value stays exactly at the key
     /// until the next key's time, then steps to it — no interpolation in
     /// between. This is the discrete/stepped key, and the only animation a
@@ -182,19 +157,6 @@ impl Keyframe {
             interp_out: SideInterp::Hold,
             ..self
         }
-    }
-
-    /// True when either side is a bezier (an eased key), so the UI can show it
-    /// as a circle and give it tangent handles. An automatic side counts: it
-    /// has a tangent, the neighbours simply choose where it points.
-    pub fn is_bezier(&self) -> bool {
-        matches!(
-            self.interp_in,
-            SideInterp::Bezier { .. } | SideInterp::Auto { .. }
-        ) || matches!(
-            self.interp_out,
-            SideInterp::Bezier { .. } | SideInterp::Auto { .. }
-        )
     }
 
     /// True when the out-side holds, so the value steps at the next key rather
@@ -295,20 +257,6 @@ fn flatten(side: &mut SideInterp) {
     }
 }
 
-/// The instantaneous speed dv/dt at time `t` (value-units per second) — the
-/// exact derivative of what [`evaluate`] returns, so the speed lens draws the
-/// true derivative of the value bezier rather than a finite-difference guess.
-/// Held past the ends (the value is clamped there, so the slope is 0)
-/// and 0 across a Hold-out span. `None` only when the key list is empty.
-pub fn evaluate_speed(keys: &[Keyframe], t: f64) -> Option<f64> {
-    let first = keys.first()?;
-    let last = keys.last()?;
-    if t <= first.time.to_f64() || t >= last.time.to_f64() {
-        return Some(0.0);
-    }
-    Some(evaluate_speed_span(keys, span_index(keys, t), t))
-}
-
 /// The index of the span containing `t` — the first `i` with
 /// `t < keys[i + 1].time` — by binary search, for callers that have already
 /// handled `t` at or beyond the ends.
@@ -325,21 +273,6 @@ fn span_index(keys: &[Keyframe], t: f64) -> usize {
     // span leaving `keys[p - 1]` is the one `t` sits on.
     let p = keys.partition_point(|k| k.time.to_f64() <= t);
     p.saturating_sub(1).min(keys.len().saturating_sub(2))
-}
-
-fn evaluate_speed_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
-    let (a, b) = (&keys[i], &keys[i + 1]);
-    let (t1, t2) = (a.time.to_f64(), b.time.to_f64());
-    let dt = t2 - t1;
-    if dt <= 0.0 {
-        return 0.0;
-    }
-    match (a.interp_out, b.interp_in) {
-        (SideInterp::Hold, _) => 0.0,
-        (SideInterp::Dynamic(ease), _) => ease.slope_at((t - t1) / dt) * (b.value - a.value) / dt,
-        (SideInterp::Linear, SideInterp::Linear) => (b.value - a.value) / dt,
-        _ => span_cubic(keys, i).speed_at(t),
-    }
 }
 
 /// One span, honouring the pair of adjacent sides. Hold-out wins the span
@@ -529,16 +462,6 @@ impl CubicSpan {
             speed: (self.y[3] - self.y[2]) / dx,
             influence: (dx / dt).clamp(MIN_INFLUENCE, MAX_INFLUENCE),
         }
-    }
-
-    /// The instantaneous slope dv/dt at time `t` — the value curve's derivative,
-    /// `y′(u)/x′(u)` at the parameter with `x(u) = t`. `x′` can touch zero at a
-    /// 100%-influence handle, so it is floored to keep the speed finite (the
-    /// curve is simply "very fast" there). This is what the speed lens draws so
-    /// its curve is the exact derivative of the value bezier.
-    pub fn speed_at(&self, t: f64) -> f64 {
-        let u = self.solve_u(t);
-        Self::bezier_deriv(&self.y, u) / Self::bezier_deriv(&self.x, u).max(1e-12)
     }
 }
 

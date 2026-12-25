@@ -1648,7 +1648,7 @@ fn follow_points(
         if analysis.blobs {
             blobs.push(n as i64, plane)
         } else {
-            features.push(n as i64, plane, None)
+            features.push(n as i64, plane)
         }
         .map_err(AnalysisError::Tracking)?;
         pushed += 1;

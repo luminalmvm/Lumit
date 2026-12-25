@@ -87,7 +87,7 @@ pub(super) fn track_frames(
         }
         let plane = FramePlane::new(&luma, w, h).map_err(AnalysisError::Tracking)?;
         tracker
-            .push(n as i64, plane, None)
+            .push(n as i64, plane)
             .map_err(AnalysisError::Tracking)?;
         // Nothing carries into the first frame, so there is nothing to judge
         // until the second one. A shape needs fewer than a camera does, and

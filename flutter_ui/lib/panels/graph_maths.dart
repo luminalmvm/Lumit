@@ -135,7 +135,7 @@ class CubicSpan {
   double valueAt(double t) => _bezier(y, solveU(t));
 
   /// dv/dt at `t` — y′(u)/x′(u), floored so a 100%-influence handle reads as
-  /// "very fast" rather than infinite (anim.rs `speed_at`).
+  /// "very fast" rather than infinite.
   double speedAt(double t) {
     final u = solveU(t);
     final dx = _bezierDeriv(x, u);
@@ -325,7 +325,7 @@ double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
       BridgeScalar_Expression() => 0.0,
     };
 
-/// dv/dt at `t` seconds — the engine's `evaluate_speed`: 0 outside the keys
+/// dv/dt at `t` seconds, the slope of [evaluateKeys]: 0 outside the keys
 /// and across a hold span, the chord on a straight span, the exact derivative
 /// on a bezier one.
 double evaluateKeysSpeed(List<BridgeKeyframe> keys, double t) {

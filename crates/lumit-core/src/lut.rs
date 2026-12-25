@@ -6,9 +6,9 @@
 //! common `.cube` text format stores that recipe as a cube of sample points: a
 //! 3D LUT is a grid (say 33×33×33) of "this colour in, that colour out", a 1D
 //! LUT is three per-channel curves. This module parses such a file into an
-//! immutable [`Lut`] and answers the one question the effect will ask millions
-//! of times a frame — "what does this LUT turn *this* colour into?" — by
-//! **trilinear interpolation** (3D) or per-channel linear interpolation (1D).
+//! immutable [`Lut`] and, for a 3D cube, answers the one question the effect
+//! will ask millions of times a frame — "what does this LUT turn *this* colour
+//! into?" — by **trilinear interpolation**.
 //!
 //! The sampler is deliberately the simplest continuous maths that does the job,
 //! because it is also the CPU reference *oracle* the GPU shader will be checked
@@ -17,8 +17,8 @@
 //! that a shader cannot mirror, no branchy special cases.
 //!
 //! Thread role: pure and deterministic, with no I/O or shared state. A [`Lut`]
-//! is immutable once parsed and therefore `Send + Sync`; [`Lut3d::sample`] and
-//! [`Lut1d::sample`] may run on any worker thread.
+//! is immutable once parsed and therefore `Send + Sync`; [`Lut3d::sample`] may
+//! run on any worker thread.
 
 /// Adobe caps a 3D cube at 256 points per axis. At three `f32` per point that is
 /// already ~200 MB for a full 256³ table, so anything larger is refused rather
@@ -54,15 +54,6 @@ pub struct Lut1d {
 pub enum Lut {
     Cube3d(Lut3d),
     Cube1d(Lut1d),
-}
-
-impl Lut {
-    pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3] {
-        match self {
-            Lut::Cube3d(lut) => lut.sample(rgb),
-            Lut::Cube1d(lut) => lut.sample(rgb),
-        }
-    }
 }
 
 /// Everything that can go wrong reading a `.cube` file. Never a panic: the LUT
@@ -409,43 +400,6 @@ impl Lut3d {
     }
 }
 
-impl Lut1d {
-    /// Per-channel linear interpolation across the 1D table. Each input channel
-    /// is mapped through its own `[domain_min, domain_max]` (clamped) and read
-    /// from the matching column of the table.
-    pub fn sample(&self, rgb: [f32; 3]) -> [f32; 3] {
-        [
-            self.sample_channel(0, rgb[0]),
-            self.sample_channel(1, rgb[1]),
-            self.sample_channel(2, rgb[2]),
-        ]
-    }
-
-    fn sample_channel(&self, ch: usize, value: f32) -> f32 {
-        let n = self.size;
-        if n == 0 {
-            return value;
-        }
-        let max_idx = n - 1;
-        let lo = self.domain_min.get(ch).copied().unwrap_or(0.0);
-        let hi = self.domain_max.get(ch).copied().unwrap_or(1.0);
-        let (i0, i1, frac) = axis(value, lo, hi, max_idx);
-        let v0 = self
-            .data
-            .get(i0)
-            .and_then(|c| c.get(ch))
-            .copied()
-            .unwrap_or(value);
-        let v1 = self
-            .data
-            .get(i1)
-            .and_then(|c| c.get(ch))
-            .copied()
-            .unwrap_or(value);
-        v0 + (v1 - v0) * frac
-    }
-}
-
 /// Map one input channel onto its grid, returning the two bracketing indices and
 /// the fraction between them. Out-of-domain values clamp to the edge cell.
 fn axis(value: f32, lo: f32, hi: f32, max_idx: usize) -> (usize, usize, f32) {
@@ -534,7 +488,7 @@ mod tests {
             let row = format!("{} {} {}\r\n", i & 1, (i >> 1) & 1, i >> 2);
             file.extend(row.as_bytes());
         }
-        let lut = parse_cube(&crate::text_file::text_of(&file)).unwrap();
+        let lut = expect_3d(&crate::text_file::text_of(&file));
         assert_eq!(lut.sample([1.0, 2.0, 4.0]), [0.25, 0.5, 1.0]);
         file.splice(..18, b"\xef\xbb\xbf".iter().copied());
         assert!(parse_cube(&crate::text_file::text_of(&file)).is_ok());

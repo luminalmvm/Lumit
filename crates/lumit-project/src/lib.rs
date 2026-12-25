@@ -669,20 +669,6 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
     Ok(newest)
 }
 
-#[must_use]
-pub fn latest_autosave(project_path: &Path) -> Option<PathBuf> {
-    let dir = project_path
-        .parent()
-        .unwrap_or(Path::new("."))
-        .join("autosaves");
-    let stem = project_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "project".into());
-    let slot1 = dir.join(format!("{stem}.autosave-1.lum"));
-    lumit_ingress::files::is_file(&slot1).then_some(slot1)
-}
-
 pub fn journal_path(doc_id: Uuid) -> Option<PathBuf> {
     journal_path_for(doc_id, None)
 }
@@ -1550,15 +1536,6 @@ pub fn apply_mapping(mapping: &(PathBuf, PathBuf), sibling_old: &Path) -> Option
         .map(|rest| to.join(rest))
 }
 
-pub struct Collected {
-    /// The document with every located reference rewritten to the collected
-    /// copy under `media/`. The caller saves this into the destination folder.
-    pub doc: Document,
-    /// Names of footage items whose media could not be located, left referenced
-    /// as-is so the shared project still opens (they show the relink slate).
-    pub missing: Vec<String>,
-}
-
 fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> String {
     if used.insert(base.to_string()) {
         return base.to_string();
@@ -1580,64 +1557,6 @@ fn unique_name(base: &str, used: &mut std::collections::HashSet<String>) -> Stri
         }
         i += 1;
     }
-}
-
-/// Copy the project's referenced media into `dest_dir/media/` and return a
-/// document whose references point there, project-relative — the mechanism
-/// behind sharing a project (docs/10 §2). `source_dir` is the current
-/// project folder, used to locate each file with the same resolver `open` uses.
-///
-/// Nothing machine-specific survives: both the relative and the former absolute
-/// path of each reference become the collected `media/<name>` path, and colliding
-/// file names are disambiguated. Files that cannot be located are left as-is and
-/// listed in [`Collected::missing`], so a partial collect still opens. The
-/// existing fingerprint is preserved (a copy has the same content). The caller
-/// writes the returned document into `dest_dir`.
-pub fn collect_for_sharing(
-    doc: &Document,
-    source_dir: &Path,
-    dest_dir: &Path,
-) -> Result<Collected, ProjectError> {
-    let media_dir = dest_dir.join("media");
-    fs::create_dir_all(&media_dir)?;
-    let mut out = doc.clone();
-    let mut used = std::collections::HashSet::new();
-    let mut missing = Vec::new();
-    // Proxies do not travel. A collected project is a copy of the
-    // *work*: the stand-ins are local convenience files, regenerable in one
-    // action from the originals that are being copied, and carrying them would
-    // double the size of the folder to ship pictures nobody delivers. Dropping
-    // them here rather than leaving dangling references also means the copy
-    // opens with no missing-proxy state to explain.
-    out.proxies.clear();
-    // The OCIO config does not travel either, and is **kept referenced** rather
-    // than cleared. It is not one file: it is a text file plus whatever
-    // look-up tables its own `search_path` points at, so copying the one file
-    // into `media/` would produce a config that parses and then cannot find a
-    // single table. Clearing it instead would silently change what the copy
-    // looks like, which is worse. So the name goes with the project and the
-    // copy either finds the config on the other machine or degrades calmly and
-    // says so — the same answer a missing config gets anywhere else.
-    for item in &mut out.items {
-        let lumit_core::model::ProjectItem::Footage(f) = item else {
-            continue;
-        };
-        match resolve_media(&f.media, source_dir, &[]) {
-            Resolved::Found { path, .. } => {
-                let base = Path::new(&f.media.relative_path)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| format!("{}.bin", f.id));
-                let name = unique_name(&base, &mut used);
-                fs::copy(&path, media_dir.join(&name))?;
-                let rel = format!("media/{name}");
-                f.media.absolute_path.clone_from(&rel);
-                f.media.relative_path = rel;
-            }
-            Resolved::Missing => missing.push(f.name.clone()),
-        }
-    }
-    Ok(Collected { doc: out, missing })
 }
 
 /// Append-only op log between saves; truncated on successful save.

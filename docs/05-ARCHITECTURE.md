@@ -24,7 +24,7 @@ for each remote export this computer does for another.
 | Thread | Role |
 |---|---|
 | UI | Input, edits, painting. Never evaluates, decodes, runs expressions or waits on a frame |
-| Worker pool | `cores - 3`, at least 2. Interactive jobs pre-empt background ones at job boundaries |
+| Worker pool | rayon's shared pool. An OFX plugin's threads are a pool of their own: `cores - 3`, at least 2 |
 | Decode | One per active stream, never on the pool, because a long-GOP seek would stall it |
 | IO | Disk cache, journal, export files |
 | Analysis | Camera tracking, one at a time |

@@ -239,58 +239,6 @@ fn for_each_property_mut(
     }
 }
 
-/// One preset shown in the Effects & Presets browser (docs/07-UI-SPEC.md §7):
-/// its file path and the name to display — the preset's own `name` when the
-/// file parses, otherwise the file stem, so a hand-copied or partly written
-/// file still lists under a sensible label rather than vanishing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresetEntry {
-    pub path: std::path::PathBuf,
-    pub name: String,
-}
-
-/// Scan `dir` for `*.lumfx` presets and return them for the browser, sorted by
-/// display name (case-insensitive) so the list is stable between paints. A
-/// missing directory or an unreadable entry yields fewer results, never an
-/// error — the browser then shows a hint rather than a failure. Each entry's
-/// display name is the preset's own `name` when the file parses, else the file
-/// stem.
-pub fn list_presets(dir: &std::path::Path) -> Vec<PresetEntry> {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut out: Vec<PresetEntry> = Vec::new();
-    for entry in read.flatten() {
-        let path = entry.path();
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_none_or(|e| !e.eq_ignore_ascii_case(PRESET_EXTENSION))
-        {
-            continue;
-        }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("preset")
-            .to_owned();
-        let name = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| from_json(&t).ok())
-            .map(|p| p.name)
-            .filter(|n| !n.trim().is_empty())
-            .unwrap_or(stem);
-        out.push(PresetEntry { path, name });
-    }
-    out.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then_with(|| a.path.cmp(&b.path))
-    });
-    out
-}
-
 // --- Node groups ----------------------------------------------------------
 //
 // **In plain terms.** A group preset is to the Graph panel what an effect

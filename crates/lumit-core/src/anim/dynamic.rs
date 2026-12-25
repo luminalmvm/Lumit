@@ -119,13 +119,6 @@ impl DynamicEase {
         }
     }
 
-    #[must_use]
-    pub fn slope_at(self, u: f64) -> f64 {
-        let h = 1e-4;
-        let (lo, hi) = ((u - h).max(0.0), (u + h).min(1.0));
-        (self.shape(hi) - self.shape(lo)) / (hi - lo)
-    }
-
     fn one_sided_slope(self, u: f64, h: f64) -> f64 {
         let f = |k: f64| self.shape(u + k * h);
         (-11.0 * f(0.0) + 18.0 * f(1.0) - 9.0 * f(2.0) + 2.0 * f(3.0)) / (6.0 * h)

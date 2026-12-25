@@ -4,7 +4,7 @@
 //!
 //! Every band of the EQ, every octave of the graphic EQ and the tone control
 //! inside the distortion is one of these: two poles, two zeros, and five
-//! numbers built from a frequency, a Q and a gain. The eight builders are the
+//! numbers built from a frequency, a Q and a gain. The six builders are the
 //! cookbook's, unchanged, because they are what every other product's bands
 //! are and a band that measures differently would sound wrong to a hand
 //! arriving from one.
@@ -108,14 +108,6 @@ impl Coeffs {
         )
     }
 
-    /// A band around the centre, unity at the centre whatever the Q. The
-    /// cookbook's 0 dB peak form, which is the one a wah wants.
-    #[must_use]
-    pub fn band_pass(freq_hz: f64, q: f64, rate: f64) -> Self {
-        let (cos_w0, _, alpha) = shape(freq_hz, q, rate);
-        Self::normalised(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * cos_w0, 1.0 - alpha)
-    }
-
     #[must_use]
     pub fn notch(freq_hz: f64, q: f64, rate: f64) -> Self {
         let (cos_w0, _, alpha) = shape(freq_hz, q, rate);
@@ -173,21 +165,6 @@ impl Coeffs {
             (a + 1.0) - (a - 1.0) * cos_w0 + root,
             2.0 * ((a - 1.0) - (a + 1.0) * cos_w0),
             (a + 1.0) - (a - 1.0) * cos_w0 - root,
-        )
-    }
-
-    /// Level everywhere, phase turned through 360 degrees around the centre.
-    /// The phaser is a row of these.
-    #[must_use]
-    pub fn all_pass(freq_hz: f64, q: f64, rate: f64) -> Self {
-        let (cos_w0, _, alpha) = shape(freq_hz, q, rate);
-        Self::normalised(
-            1.0 - alpha,
-            -2.0 * cos_w0,
-            1.0 + alpha,
-            1.0 + alpha,
-            -2.0 * cos_w0,
-            1.0 - alpha,
         )
     }
 }

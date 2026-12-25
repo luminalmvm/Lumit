@@ -250,7 +250,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 |---|---|
 | `lumit-core` | Rational time, the document, ops and undo, the snapshot store, expressions, the effect declarations |
 | `lumit-project` | The `.lum` file and the footage packed into it, the op journal, autosave, crash recovery |
-| `lumit-eval` | Frame keys, the graph compiler, epochs, the worker pool, the scheduler core |
+| `lumit-eval` | Frame keys, the graph compiler, epochs, the worker thread count, the scheduler core |
 | `lumit-render` | The pixel pass: decode worker, draw lists, compositor, effect dispatch, cache tiers, export, the headless renderer |
 | `lumit-gpu` | The one wgpu device, the WGSL kernels, the compositor, colour, readback |
 | `lumit-cache` | The frame cache: RAM and disk tiers with byte budgets |

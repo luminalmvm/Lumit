@@ -310,13 +310,8 @@ impl GpuFlow {
     }
 
     /// Both flow directions for a luma pair (A→B, B→A), matching the CPU
-    /// `flow_pair` bit-closely. Degenerate sizes return the same zeroed
+    /// `flow_pair_with` bit-closely. Degenerate sizes return the same zeroed
     /// fields the CPU does.
-    pub fn flow_pair(&mut self, a: &Gray, b: &Gray) -> Result<(FlowField, FlowField), FlowError> {
-        self.flow_pair_with(a, b, &crate::FlowSettings::default())
-    }
-
-    /// Both directions under explicit settings.
     ///
     /// Every knob the settings carry is expressed on the GPU: the pyramid
     /// floor shapes the plan, the iteration cap and the smoothing sigma ride

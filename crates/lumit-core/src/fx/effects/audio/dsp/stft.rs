@@ -1,5 +1,5 @@
 //! Short-time Fourier analysis and overlap-add synthesis, streamed a block at
-//! a time or run over a whole span.
+//! a time, and the analysis alone over a whole span.
 //!
 //! # In plain terms
 //!
@@ -12,8 +12,8 @@
 //! scratch, so a frame costs no allocation. [`Framer`] is the streaming half:
 //! it takes interleaved blocks, hands the effect each windowed frame as it
 //! completes, and adds what comes back into the output, which runs exactly
-//! `n - 1` frames late. [`frame_at`] and [`overlap_add`] are the same
-//! framing over a whole span, for the analysis an effect does in its look.
+//! `n - 1` frames late. [`frame_at`] is the same framing over a whole span,
+//! for the analysis an effect does in its look.
 //! Frame `j` covers the same samples in both, so a statistic gathered over the
 //! span lines up with the frame the stream is about to process.
 //!
@@ -396,21 +396,6 @@ pub fn mono_frame_at(
         } else {
             0.0
         };
-    }
-}
-
-/// Add synthesised frame `j` (already windowed for synthesis) into a mono
-/// span, the part that falls outside it dropped. The inverse of
-/// [`frame_at`]: every frame of a span added back this way rebuilds it.
-pub fn overlap_add(span: &mut [f32], j: usize, hop: usize, frame: &[f32]) {
-    let start = (j * hop + hop) as i64 - frame.len() as i64;
-    for (i, x) in frame.iter().enumerate() {
-        let t = start + i as i64;
-        if t >= 0 {
-            if let Some(slot) = span.get_mut(t as usize) {
-                *slot += x;
-            }
-        }
     }
 }
 

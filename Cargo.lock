@@ -2494,7 +2494,6 @@ version = "0.12.1"
 dependencies = [
  "blake3",
  "lumit-core",
- "rayon",
  "serde_json",
  "uuid",
 ]

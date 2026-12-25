@@ -164,7 +164,7 @@ fn run(motions: &[Motion], settings: TrackSettings, masks: Vec<ExclusionMask>) -
     for (i, m) in motions.iter().enumerate() {
         let f = render(m, None);
         let plane = FramePlane::new(&f, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     tracker.finish()
 }
@@ -277,7 +277,7 @@ fn run_planes(planes: &[Vec<f32>], settings: TrackSettings) -> TrackSet {
     let mut tracker = Tracker::new(settings);
     for (i, f) in planes.iter().enumerate() {
         tracker
-            .push(i as i64, FramePlane::new(f, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(f, W, H).unwrap())
             .unwrap();
     }
     tracker.finish()
@@ -367,9 +367,9 @@ fn a_track_wandering_into_a_mask_ends() {
 #[test]
 fn the_pyramid_carries_a_jump_a_single_level_would_miss() {
     // The other half of the seeding story, and the one that says the pyramid is
-    // load-bearing rather than decorative: the same 11 px jump, no flow seed at
-    // all, solved once with a single level and once with three. If the
-    // coarse-to-fine carry-down ever breaks, this is the test that notices —
+    // load-bearing rather than decorative: the same 11 px jump, solved
+    // once with a single level and once with three. If the coarse-to-fine
+    // carry-down ever breaks, this is the test that notices —
     // nothing else in this file moves a feature further than a level-0 search
     // can reach on its own.
     let motions = [
@@ -408,26 +408,15 @@ fn the_boundary_refuses_what_it_cannot_use() {
 
     let a = vec![0.5f32; W * H];
     let mut tracker = Tracker::new(TrackSettings::default());
-    tracker
-        .push(4, FramePlane::new(&a, W, H).unwrap(), None)
-        .unwrap();
+    tracker.push(4, FramePlane::new(&a, W, H).unwrap()).unwrap();
     assert!(matches!(
-        tracker.push(4, FramePlane::new(&a, W, H).unwrap(), None),
+        tracker.push(4, FramePlane::new(&a, W, H).unwrap()),
         Err(TrackError::FrameOrder { got: 4, last: 4 })
     ));
     let small = vec![0.5f32; 64 * 64];
     assert!(matches!(
-        tracker.push(5, FramePlane::new(&small, 64, 64).unwrap(), None),
+        tracker.push(5, FramePlane::new(&small, 64, 64).unwrap()),
         Err(TrackError::SizeChanged { .. })
-    ));
-    let flow = vec![[0.0f32, 0.0f32]; 64 * 64];
-    assert!(matches!(
-        tracker.push(
-            5,
-            FramePlane::new(&a, W, H).unwrap(),
-            Some(FlowSeed::new(&flow, 64, 64).unwrap())
-        ),
-        Err(TrackError::SeedSize { .. })
     ));
 }
 
@@ -745,7 +734,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
     for (i, m) in motions.iter().enumerate() {
         let f = render(m, None);
         tracker
-            .push(i as i64, FramePlane::new(&f, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(&f, W, H).unwrap())
             .unwrap();
     }
     let following = tracker.carried_count();
@@ -761,7 +750,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
     // signal a job stops on.
     let blank = vec![0.5f32; W * H];
     tracker
-        .push(3, FramePlane::new(&blank, W, H).unwrap(), None)
+        .push(3, FramePlane::new(&blank, W, H).unwrap())
         .unwrap();
     assert_eq!(
         tracker.carried_count(),
@@ -771,7 +760,7 @@ fn the_carried_count_falls_where_the_live_count_recovers() {
 
     let after = render(&motions[2], None);
     tracker
-        .push(4, FramePlane::new(&after, W, H).unwrap(), None)
+        .push(4, FramePlane::new(&after, W, H).unwrap())
         .unwrap();
     let live = tracker.live_count();
     assert!(
@@ -1745,7 +1734,7 @@ fn run_planar(
     for (i, w) in warps.iter().enumerate() {
         let frame = render_warp(w, occluder);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     let set = tracker.finish();
     solve_planar(&set, 0, quad, (W, H), &PlanarSettings::default())
@@ -1878,7 +1867,7 @@ fn a_planar_track_stops_between_frames_when_cancelled() {
     for (i, w) in warps.iter().enumerate() {
         let frame = render_warp(w, None);
         tracker
-            .push(i as i64, FramePlane::new(&frame, W, H).unwrap(), None)
+            .push(i as i64, FramePlane::new(&frame, W, H).unwrap())
             .unwrap();
     }
     let set = tracker.finish();
@@ -1947,7 +1936,7 @@ fn run_points(paths: &[Vec<[f64; 2]>], radius: f64) -> Result<PlanarTrack, Plana
     for (i, centres) in paths.iter().enumerate() {
         let frame = render_patches(centres, &reference);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i as i64, plane, None).unwrap();
+        tracker.push(i as i64, plane).unwrap();
     }
     let set = tracker.finish();
     solve_points(
@@ -2038,7 +2027,7 @@ fn a_point_on_nothing_is_refused() {
     for i in 0..6 {
         let frame = render_patches(&[P1], &[P1]);
         let plane = FramePlane::new(&frame, W, H).unwrap();
-        tracker.push(i, plane, None).unwrap();
+        tracker.push(i, plane).unwrap();
     }
     let set = tracker.finish();
     assert_eq!(
