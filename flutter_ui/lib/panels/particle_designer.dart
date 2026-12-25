@@ -90,7 +90,6 @@ Future<bool> showParticleDesigner({
   final project = app.project;
   var landed = false;
   bool? used;
-  final steps = project?.appliedSteps() ?? 0;
   project?.beginUndoGroup();
   try {
     used = await showLumitModal<bool>(
@@ -116,11 +115,11 @@ Future<bool> showParticleDesigner({
       ),
     );
   } finally {
-    project?.endUndoGroup();
+    used == true ? project?.endUndoGroup() : project?.abandonUndoGroup();
   }
   if (used == true) return true;
-  if (landed && (project?.appliedSteps() ?? 0) > steps) {
-    app.undo();
+  if (landed) {
+    app.notifyDocumentChanged();
   } else {
     home.draw?.call(home.read());
   }

@@ -51,7 +51,6 @@ Future<void> saveGraphicsTemplate(
   name.selection =
       TextSelection(baseOffset: 0, extentOffset: name.text.length);
   final group = TextEditingController(text: saved?.group ?? '');
-  if (!context.mounted) return;
   final done = await showLumitModal<bool>(
     context: context,
     id: 'save-graphics-template',

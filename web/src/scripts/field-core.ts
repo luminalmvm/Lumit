@@ -14,8 +14,6 @@ export const RAMPS: Record<string, Ramp> = {
   pro: ["#0b1a1f", "#0f4b52", "#2fae88", "#6fdca8", "#a9ecff"].map(hex),
   // The same, held right down for a ground under body copy.
   quiet: ["#0b0c0e", "#0b2227", "#104339", "#1a5a6b", "#2f3d7c"].map(hex),
-  // The Stella film's own colours.
-  star: ["#0a0820", "#2b1d78", "#c23fb0", "#59c9e6", "#ffe58a"].map(hex),
 };
 
 const smooth = (s: number) => s * s * (3 - 2 * s);
@@ -38,7 +36,7 @@ function pale(d: number) {
   return look(PALE, Math.max(Math.min(d * 0.95, 1), 0));
 }
 
-export function draw(img: { width: number; height: number; data: Uint8ClampedArray }, phase: number, ramp: Ramp, deepBelow: boolean) {
+export function draw(img: { width: number; height: number; data: Uint8ClampedArray }, phase: number, ramp: Ramp) {
   const { width, height, data } = img;
   const turn = phase * 2 * Math.PI;
   const aspect = width / height;
@@ -81,7 +79,7 @@ export function draw(img: { width: number; height: number; data: Uint8ClampedArr
     const dy = y - bloomY;
     const bloomRow = Math.exp(-(dy * dy) / 0.07);
     for (let i = 0; i < width; i++) {
-      const d = deepBelow ? 1 - y - fold[i] : y - (1 - fold[i]);
+      const d = 1 - y - fold[i];
       const soft = blend[i];
       let t: number;
       if (d > soft) {

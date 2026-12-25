@@ -1,19 +1,5 @@
 // Looking for a newer Lumit, and fetching it.
 //
-// # In plain terms
-//
-// Releases are published as GitHub Releases on a `v*` tag, and every one of
-// them carries the finished installers as attachments: a `setup.exe` for
-// Windows, a `.dmg` for macOS, a `.flatpak` and an `.AppImage` for Linux. So
-// "is there a newer Lumit?" is one small web request — GitHub will say what the
-// latest release is called and what is attached to it — and "get it" is an
-// ordinary download of the attachment that suits this machine.
-//
-// This file is that, and nothing else: it knows the versions, the download and
-// the file on disk. It draws no windows and it never quits the application; the
-// shell does both (`shell/update_dialog_frb.dart`), because *when* to ask the
-// user something is a question about the interface, not about updating.
-//
 // **Patched where it can be, whole where it can't.** What ends up on disk is
 // always the full installer or archive, checked against the published digest
 // before anything runs it. The file from the last update is kept, and most of
@@ -69,10 +55,6 @@ bool isNightlyVersion(String version) => version.contains('-nightly.');
 /// the day after it lands.
 const Duration updateCheckInterval = Duration(hours: 24);
 
-/// Where the state machine has got to.
-///
-/// The order is the order a successful update walks through them; [upToDate]
-/// and [failed] are both endings that go back to being able to check again.
 enum UpdateStage {
   idle,
 
@@ -110,11 +92,6 @@ enum UpdateDelivery {
 class UpdateRelease {
   /// The version without its leading `v` — `0.2.0`.
   final String version;
-
-  /// The tag as GitHub has it — `v0.2.0`.
-  final String tag;
-
-  final String pageUrl;
 
   final String assetName;
   final Uri assetUrl;
@@ -155,8 +132,6 @@ class UpdateRelease {
 
   const UpdateRelease({
     required this.version,
-    required this.tag,
-    required this.pageUrl,
     required this.assetName,
     required this.assetUrl,
     required this.assetBytes,
@@ -245,8 +220,6 @@ class UpdateRelease {
     final body = json['body'] is String ? json['body'] as String : '';
     return UpdateRelease(
       version: versionFromTag(tag),
-      tag: tag,
-      pageUrl: json['html_url'] is String ? json['html_url'] as String : '',
       assetName: name,
       assetUrl: Uri.parse(url),
       assetBytes: size is int ? size : 0,
@@ -420,14 +393,14 @@ UpdateDelivery deliveryFor(
       : UpdateDelivery.installer;
 }
 
-/// `v0.2.0` → `0.2.0`. Anything else is handed back unchanged, so an oddly
-/// named tag is compared rather than silently treated as version zero.
 /// Whether [name] is a bare file name, so a separator, a `..` or a drive
 /// letter in it can't name a file outside the download folder.
 bool isPlainFileName(String name) => _plainFileName.hasMatch(name);
 
 final RegExp _plainFileName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$');
 
+/// `v0.2.0` → `0.2.0`. Anything else is handed back unchanged, so an oddly
+/// named tag is compared rather than silently treated as version zero.
 String versionFromTag(String tag) =>
     tag.startsWith('v') ? tag.substring(1) : tag;
 
@@ -504,11 +477,6 @@ typedef InstallerLauncher = Future<void> Function(File file, String platform);
 /// tree it made itself.
 typedef ArchiveExtractor = Future<void> Function(File archive, Directory into);
 
-/// Fetching a small file whole — the signed release manifest and its signature.
-/// Capped rather than streamed, because both are a few hundred bytes and a
-/// server that says otherwise is not one to keep reading from.
-typedef SmallFileFetcher = Future<List<int>> Function(Uri url, int maxBytes);
-
 typedef Relauncher = Future<void> Function(File launcher);
 
 typedef Quitter = void Function();
@@ -539,7 +507,6 @@ class UpdateService extends ChangeNotifier {
 
   final ReleaseFetcher _fetch;
   final AssetDownloader _download;
-  final SmallFileFetcher _fetchBytes;
   final InstallerLauncher _launch;
   final ArchiveExtractor _extract;
   final Relauncher _relaunch;
@@ -567,11 +534,10 @@ class UpdateService extends ChangeNotifier {
     InstallSite? site,
     ReleaseFetcher? fetch,
     AssetDownloader? download,
-    SmallFileFetcher? fetchBytes,
     InstallerLauncher? launch,
     ArchiveExtractor? extract,
     Relauncher? relaunch,
-    Quitter? quit,
+    required Quitter quit,
     int Function()? now,
     Directory Function()? downloadFolder,
     List<String> signingKeys = updateSigningKeys,
@@ -581,12 +547,11 @@ class UpdateService extends ChangeNotifier {
         macArch = macArch ?? currentMacArch(),
         site = site ?? InstallSite.detect(),
         _fetch = fetch ?? _fetchReleaseJson,
-        _fetchBytes = fetchBytes ?? _fetchSmallFile,
         _download = download ?? downloadAsset,
         _launch = launch ?? _launchInstaller,
         _extract = extract ?? _extractArchive,
         _relaunch = relaunch ?? _relaunchLumit,
-        _quit = quit ?? _exitProcess,
+        _quit = quit,
         _now = now ?? _epochMillis,
         _downloadFolder = downloadFolder ?? _defaultDownloadFolder;
 
@@ -880,8 +845,8 @@ class UpdateService extends ChangeNotifier {
     if (map == null || !base.existsSync()) return false;
     if (!_checkable(release)) return false;
     try {
-      final wanted =
-          decodeBlockmap(utf8.decode(await _fetchBytes(map, blockmapMaxBytes)));
+      final wanted = decodeBlockmap(
+          utf8.decode(await _fetchSmallFile(map, blockmapMaxBytes)));
       if (wanted == null) return false;
       final plan = patchPlan(wanted, await piecesInBackground(base.path));
       final total = bytesToFetch(plan);
@@ -992,9 +957,10 @@ class UpdateService extends ChangeNotifier {
     final List<int> manifestBytes;
     final String signature;
     try {
-      manifestBytes = await _fetchBytes(manifestUrl, releaseManifestMaxBytes);
+      manifestBytes =
+          await _fetchSmallFile(manifestUrl, releaseManifestMaxBytes);
       signature = utf8.decode(
-          await _fetchBytes(signatureUrl, releaseManifestMaxBytes));
+          await _fetchSmallFile(signatureUrl, releaseManifestMaxBytes));
     } catch (_) {
       // A manifest that will not come down is not a release to install. The
       // network is the ordinary cause and the answer is the same either way:
@@ -1016,8 +982,6 @@ class UpdateService extends ChangeNotifier {
       case ReleaseTrust.badSignature:
       case ReleaseTrust.malformed:
         return l10n.updateSignatureMismatch;
-      case ReleaseTrust.notInManifest:
-        return l10n.updateNotInManifest;
       case ReleaseTrust.trusted:
         break;
     }
@@ -1174,14 +1138,9 @@ int _epochMillis() => DateTime.now().millisecondsSinceEpoch;
 
 bool? _noChoice() => null;
 
-void _exitProcess() => exit(0);
-
 Directory _defaultDownloadFolder() =>
     Directory('${lumitCacheDir().path}${Platform.pathSeparator}update');
 
-/// GitHub answers JSON and wants a media type named. The fetch itself is
-/// `download.dart`'s; what comes back has to be a release or a list of them
-/// for the parser above to read it.
 Future<Object?> _fetchReleaseJson(Uri url) async {
   final body = await fetchText(url, accept: 'application/vnd.github+json');
   final json = jsonDecode(body);
@@ -1221,7 +1180,6 @@ Future<List<int>> _fetchSmallFile(Uri url, int maxBytes) async {
     client.close(force: true);
   }
 }
-
 
 /// Start the installer, detached, so it outlives the process that started it —
 /// which it has to, since that process is about to end.

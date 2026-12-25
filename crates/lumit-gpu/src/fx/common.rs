@@ -344,6 +344,7 @@ fn readback_rows(
     rx.recv()
         .map_err(|e| GpuError::Readback(e.to_string()))?
         .map_err(|e| GpuError::Readback(e.to_string()))?;
+    ctx.readable()?;
     let data = slice.get_mapped_range();
     // A row at a time, straight out of the mapped bytes: same widening, eight
     // values an instruction where the host has F16C. The chunk is the padded

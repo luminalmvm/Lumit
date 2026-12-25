@@ -1,7 +1,5 @@
 // The windows an update puts up, and the order they come in.
 //
-// # In plain terms
-//
 // `state/updates.dart` knows how to find a newer Lumit and fetch it. This file
 // is the part the user sees: the one question before a few hundred megabytes
 // are downloaded, the progress while it comes, and the restart at the end —
@@ -9,10 +7,6 @@
 // running and nobody should lose an evening's work to a version number. A
 // release with something to say before it is applied says it ahead of the
 // restart question, on a window of its own.
-//
-// Nothing here decides anything about updating. It asks, it shows, and it calls
-// back into the service, so the two can be read separately: what an update *is*
-// over there, what it *looks like* here.
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';

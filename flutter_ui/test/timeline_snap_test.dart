@@ -265,7 +265,7 @@ void main() {
   /// keyframe targets for the two thousand frames they sit on — a list rebuilt
   /// with the panel and walked again on every pointer move of a drag.
   group('The keyframe places the gatherer offers', () {
-    List<double> keyFrames(List<SnapKeyRow> rows, {String? exceptRow}) =>
+    List<double> keyFrames(List<Iterable<double>> rows) =>
         snapTargetsOf(
           layers: const [],
           compMarkers: const [],
@@ -273,21 +273,18 @@ void main() {
           playheadFrame: 0,
           work: (start: 0, end: 100, whole: true),
           fps: 25,
-          exceptRow: exceptRow,
         )
             .where((t) => t.kind == SnapKind.keyframe)
             .map((t) => t.frame)
             .toList();
 
-    test('a frame the dragged lane shares with another is still offered', () {
-      // Leaving the dragged row out may not take away a place another lane
-      // also has: frame four stands because `b` is keyed there too.
+    test('a frame two lanes are keyed on is offered once', () {
       expect(
         keyFrames(const [
-          (rowId: 'a', frames: [4.0, 9.0]),
-          (rowId: 'b', frames: [4.0]),
-        ], exceptRow: 'a'),
-        [4.0],
+          [4.0, 9.0],
+          [4.0],
+        ]),
+        [4.0, 9.0],
       );
     });
   });

@@ -8,15 +8,9 @@ import IOSurface
 // `linux/runner/viewer_texture_bridge.cc`, on the same 'lumit/viewer_texture'
 // method channel with the same `register` / `frameReady` / `unregister` methods.
 //
-// In plain terms: the engine draws the Viewer's picture into a piece of graphics
-// memory called an IOSurface and sends us the number that names it. We look that
-// number up, wrap the surface in a CVPixelBuffer — a wrapper, not a copy — and
-// register it with Flutter as an external texture. Flutter then draws that
-// memory directly. No pixel is copied anywhere on this side.
-//
-// The `register` payload is the Windows one (`handle`, `width`, `height`),
-// because the two are genuinely the same shape: one opaque integer naming a
-// surface, plus its size. Here the integer is an IOSurfaceID.
+// The `register` payload is the Windows one (`handle`, `width`, `height`), but
+// here the integer is an IOSurfaceID, and the surface is wrapped in a
+// CVPixelBuffer — a wrapper, not a copy.
 
 /// One registered surface. `copyPixelBuffer` is called by the engine's raster
 /// thread whenever it draws the texture, which is also how we count draws.
@@ -109,9 +103,6 @@ final class ViewerTextureBridge {
         return
       }
       registry.textureFrameAvailable(id)
-      // Answer with how many times Flutter has actually drawn this texture, so
-      // the caller can tell "registered and working" from "registered and
-      // silently never drawn" — the two look identical otherwise.
       result(texture.drawCount)
     case "unregister":
       let id = (args?["textureId"] as? NSNumber)?.int64Value ?? 0

@@ -1,7 +1,5 @@
 // About Lumit — the window Help ▸ About Lumit opens.
 //
-// It used to be a section at the bottom of Settings ▸ General, which is where
-// nobody looks for it: Settings is for things you change, and none of this is.
 // The boot log is here rather than in the Debug panel because the first line of
 // it *is* the version, and the rest is what someone pastes into a bug report.
 
@@ -36,15 +34,10 @@ String lumitVersion() => bootLog().isEmpty ? 'unknown' : bootLog().first;
 
 /// **The product's version**, as somebody would say it out loud: `Lumit 0.2.0`.
 ///
-/// The number is the boot line's, and that is not a shortcut: the whole
-/// repository is versioned together — `Cargo.toml`'s `workspace.package` and
-/// `flutter_ui/pubspec.yaml` carry the same three digits, and the release tag
-/// the updater compares against is the same number again. So there is one
-/// version, and only the crate's name was leaking out of the boot line.
-///
-/// Written here rather than in each caller: Settings ▸ General and the welcome
-/// screen both say it, and two spellings of the same fact is one bug report
-/// nobody can read.
+/// The number is the boot line's, because the whole repository is versioned
+/// together: `Cargo.toml`'s `workspace.package` and `flutter_ui/pubspec.yaml`
+/// carry the same three digits, and the release tag the updater compares
+/// against is the same number.
 String lumitProductVersion() =>
     'Lumit ${versionFromBootLine(lumitVersion()) ?? '?'}';
 

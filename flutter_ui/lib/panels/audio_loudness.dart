@@ -18,14 +18,11 @@ class LoudnessReadout extends StatelessWidget {
   /// read against it, or null when the comp has none.
   final double? target;
 
-  final bool targetBeside;
-
   const LoudnessReadout(
       {super.key,
       required this.feed,
       this.layout = LoudnessLayout.row,
-      this.target,
-      this.targetBeside = true});
+      this.target});
 
   @override
   Widget build(BuildContext context) {
@@ -99,9 +96,8 @@ class LoudnessReadout extends StatelessWidget {
             l10n.loudnessIntegratedMark, l10n.loudnessIntegrated, i,
             onTap: resetLoudness,
             ink: ink,
-            after: aim == null || !targetBeside
-                ? null
-                : aim.toStringAsFixed(aim.truncateToDouble() == aim ? 0 : 1));
+            after: aim?.toStringAsFixed(
+                aim.truncateToDouble() == aim ? 0 : 1));
         if (layout == LoudnessLayout.integrated) return integrated;
         final column = layout == LoudnessLayout.column;
         final cells = [

@@ -16,12 +16,9 @@ const double marqueeWashAlpha = 0.12;
 
 /// The box's painted face, on its own.
 ///
-/// [MarqueeSelect] draws it, and so does any surface that cannot use that
-/// widget — the Node graph reads its pointers through one raw `Listener` so
-/// that a socket can be grabbed without a gesture detector per socket, and a
-/// `GestureDetector` laid over that would take the grabs. It sweeps its box in
-/// its own handlers and puts this face on it, so there is still one description
-/// of what a selection box looks like.
+/// [MarqueeSelect] draws it, and so does the Node graph, which reads its pointers
+/// through one raw `Listener` so that a socket can be grabbed: a
+/// `GestureDetector` laid over that would take the grabs.
 class MarqueeBox extends StatelessWidget {
   const MarqueeBox({super.key});
 
@@ -32,11 +29,8 @@ class MarqueeBox extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           // **What is selected is one colour, and it is not the accent**
-          // (docs/impl/timeline-interaction.md P4): the box that says what is
-          // about to be selected draws in the same `text_primary` the selection
-          // it makes will, over the drawings' 12% wash. The accent's list is
-          // closed — the playhead, one filled button, the active tab's tick —
-          // and a box in it read as a second playhead being dragged out.
+          // (docs/impl/timeline-interaction.md P4): the box draws in the same
+          // `text_primary` the selection it makes will.
           color: t.textPrimary.withValues(alpha: marqueeWashAlpha),
           border: Border.all(color: t.textPrimary, width: 1),
         ),
@@ -67,12 +61,8 @@ class MarqueeOverlay extends StatelessWidget {
 
 class MarqueeSelect extends StatefulWidget {
   /// The finished box, in this widget's own coordinates, and whether the drag
-  /// was **additive** — `Shift` or `Ctrl` held when it started.
-  ///
-  /// Read at the drag's *start* rather than at its release, because that is
-  /// when the gesture was decided: letting go of Shift half way through a box
-  /// should not turn an adding drag into a replacing one, and neither should
-  /// pressing it.
+  /// was **additive**: `Shift` or `Ctrl` held when it started, not at its
+  /// release.
   final void Function(Rect rect, bool additive) onSelect;
 
   final VoidCallback onClear;

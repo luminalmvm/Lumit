@@ -5,15 +5,13 @@
 // cannot hold another toolkit's widget among its own. So the page's view is
 // laid over the window, in a GtkOverlay that has Flutter's view as its base,
 // and the Dart side (lib/panels/extension_page.dart) says where the panel is
-// after every frame that moves it. While something Flutter draws is over the
-// panel the Dart side asks for a picture of the page, shows that, and has the
-// view hidden, since a view on top would cover a menu or a dialogue.
+// after every frame that moves it.
 //
 // One channel, 'lumit/extension_views', for every page, each named by a
 // number the Dart side picks:
 //
-//   create   {view, id, folder, data, bootstrap, inspect}
-//   place    {view, x, y, width, height, scale, shown}
+//   create   {view, id, folder, data, bootstrap, rules, policy, inspect}
+//   place    {view, x, y, width, height, scale, shown, cuts, input}
 //   load     {view, url}
 //   run      {view, script}
 //   picture  {view}  ->  {width, height, pixels}, RGBA
