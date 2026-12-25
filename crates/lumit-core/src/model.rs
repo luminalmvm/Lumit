@@ -2031,7 +2031,8 @@ pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
         );
         let start = layer.in_point.0.to_f64() - layer.start_offset.0.to_f64();
         let length = layer.out_point.0.to_f64() - layer.in_point.0.to_f64();
-        return crate::template::time::copy_time(timing, ends, length, lt - start).clamp(0.0, last);
+        let along = crate::time::on_grid(lt - start);
+        return crate::template::time::copy_time(timing, ends, length, along).clamp(0.0, last);
     }
     layer.source_time_at(lt).clamp(0.0, last)
 }
