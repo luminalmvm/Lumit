@@ -137,6 +137,8 @@ section below, and when the release note is written the lines move into it.
 - See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
 - An export with transparency keeps the colour of soft edges and part-clear areas, where **Straight** came out too bright and **Premultiplied** left a pale fringe. EXR files were already right. A new export looks different from an older one at its soft edges, glows and shadows.
 - A WAV export over 4 GB says how long it is, where other programs could read only part of it.
+- An imported Lottie keeps the keyframes on a gradient's colours, a hard edge where two colours meet, an off-centre highlight and a gradient outline, and its keyframed colours change as a Lottie player shows them. Import the file again to pick this up.
+- A mask on a Shape layer from After Effects or a Lottie stays in place while the shape under it changes size, where it moved with the shape. Import the file again to pick this up.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
