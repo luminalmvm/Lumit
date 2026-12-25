@@ -648,21 +648,17 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
       [
         _row('shots-version-new', l10n.gradeVersionNew, close,
             () => run(() =>
-                shot.layer.addGradeVersion(clip: shot.clip, copy: false)),
-            ticked: versions.isEmpty ? null : false),
+                shot.layer.addGradeVersion(clip: shot.clip, copy: false))),
         _row('shots-version-copy', l10n.gradeVersionDuplicate, close,
             () => run(() =>
-                shot.layer.addGradeVersion(clip: shot.clip, copy: true)),
-            ticked: versions.isEmpty ? null : false),
+                shot.layer.addGradeVersion(clip: shot.clip, copy: true))),
         if (live != null)
           _row('shots-version-rename', l10n.renameEllipsis, close,
-              () => _renameVersion(shot, live),
-              ticked: false),
+              () => _renameVersion(shot, live)),
         if (live != null)
           _row('shots-version-delete', l10n.gradeVersionDelete, close,
               () => run(() => shot.layer
-                  .deleteGradeVersion(clip: shot.clip, version: live.id)),
-              ticked: false),
+                  .deleteGradeVersion(clip: shot.clip, version: live.id))),
       ],
     ]);
   }
@@ -702,8 +698,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
                           layer: s.layer.internallayerId,
                           clip: s.clip),
                   ]);
-                }),
-            ticked: groups.isEmpty ? null : false),
+                })),
       ],
       [
         for (final g in groups)
@@ -719,11 +714,9 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
       [
         if (groups.where((g) => g.id == one).firstOrNull case final g?) ...[
           _row('shots-group-rename', l10n.gradeGroupRename, close,
-              () => _renameGroup(g),
-              ticked: false),
+              () => _renameGroup(g)),
           _row('shots-group-delete', l10n.gradeGroupDelete, close,
-              () => _deleteGroup(g),
-              ticked: false),
+              () => _deleteGroup(g)),
         ],
         if (inGroups.any((g) => g != null))
           _row('shots-group-leave', l10n.gradeGroupLeave, close,
@@ -732,8 +725,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
                       if (_heldShut(s)) continue;
                       s.layer.setGradeGroup(clip: s.clip, group: null);
                     }
-                  }),
-              ticked: groups.isEmpty ? null : false),
+                  })),
       ],
     ]);
   }

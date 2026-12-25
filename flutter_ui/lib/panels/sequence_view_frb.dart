@@ -770,7 +770,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         enabled: enabled,
         onPressed: () => close(answer),
         child:
-            MenuLabel(label, action: action, enabled: enabled, ticked: false),
+            MenuLabel(label, action: action, enabled: enabled),
       );
 
   bool get _clipsHeld => cutClipsHeld(
@@ -883,7 +883,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   sequenceShapeClipboard =
                       widget.entry.layer.copySequenceShape();
                 },
-                child: MenuLabel(l10n.clipCopyLayerCuts, ticked: false),
+                child: MenuLabel(l10n.clipCopyLayerCuts),
               ),
               MenuRow(
                 key: const ValueKey('seq-menu-paste-shape'),
@@ -893,7 +893,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   _pasteShape();
                 },
                 child: MenuLabel(l10n.clipPasteLayerCuts,
-                    enabled: sequenceShapeClipboard != null, ticked: false),
+                    enabled: sequenceShapeClipboard != null),
               ),
             ]);
   }

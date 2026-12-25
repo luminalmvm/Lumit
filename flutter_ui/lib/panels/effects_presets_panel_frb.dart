@@ -706,7 +706,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             enabled: canApply,
             onPressed: () => run(() => _applyPreset(ui, preset)),
             child: MenuLabel(l10n.effectAddToSelected,
-                enabled: canApply, ticked: false),
+                enabled: canApply),
           ),
           MenuRow(
             key: const ValueKey('preset-favourite'),
@@ -719,12 +719,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-rename'),
               onPressed: () => run(() => renamePreset(context, ui, preset)),
-              child: MenuLabel(l10n.renameEllipsis, ticked: false),
+              child: MenuLabel(l10n.renameEllipsis),
             ),
           MenuRow(
             key: const ValueKey('preset-reveal'),
             onPressed: () => run(() => revealInFolder(path: preset.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           if (own)
             presetMoveToRow(
@@ -741,7 +741,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-delete'),
               onPressed: () => run(() => deletePreset(context, ui, preset)),
-              child: MenuLabel(l10n.delete, ticked: false),
+              child: MenuLabel(l10n.delete),
             ),
           ],
         ];
@@ -1199,7 +1199,7 @@ class _EffectRow extends StatelessWidget {
                   onApply();
                 },
                 child: MenuLabel(l10n.effectAddToSelected,
-                    enabled: applies, ticked: false),
+                    enabled: applies),
               ),
               MenuRow(
                 key: ValueKey<String>('fx-favourite-${effect.name}'),
@@ -1216,12 +1216,12 @@ class _EffectRow extends StatelessWidget {
                     close(null);
                     openExternalLink(page);
                   },
-                  child: MenuLabel(l10n.effectManualPage, ticked: false),
+                  child: MenuLabel(l10n.effectManualPage),
                 ),
               if (effect.namespace != 'builtin') ...[
                 const MenuDivider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 4, 10, 4),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                   child: Text(
                     audio
                         ? l10n.effectFromAudioPlugin
@@ -1259,7 +1259,7 @@ class _EffectRow extends StatelessWidget {
                     effectSchema.forget();
                     onCatalogueChanged();
                   },
-                  child: MenuLabel(l10n.switchPluginOff, ticked: false),
+                  child: MenuLabel(l10n.switchPluginOff),
                 ),
             ],
           ),

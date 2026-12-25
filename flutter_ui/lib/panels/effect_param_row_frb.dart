@@ -4479,7 +4479,7 @@ class _PartsFieldState extends State<_PartsField> {
                       },
                       child: Row(
                         children: [
-                          menuTick(_kept(kept).contains(part.key)),
+                          MenuTick(_kept(kept).contains(part.key)),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(part.value,
@@ -4834,8 +4834,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               close();
               _edit();
             },
-            child: MenuLabel(l10n.expressionEdit,
-                ticked: false),
+            child: MenuLabel(l10n.expressionEdit),
           ),
           MenuRow(
             onPressed: () {
@@ -4851,7 +4850,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                   row: widget.row);
               if (keys != null) widget.set(BridgeEffectValue.float(keys));
             },
-            child: MenuLabel(l10n.expressionConvertToKeyframes, ticked: false),
+            child: MenuLabel(l10n.expressionConvertToKeyframes),
           ),
           MenuRow(
             onPressed: () {
@@ -4863,7 +4862,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               }
               close();
             },
-            child: MenuLabel(l10n.removeExpression, ticked: false),
+            child: MenuLabel(l10n.removeExpression),
           ),
           const MenuDivider(),
           // A row has no room for a dropdown, so the language is two
