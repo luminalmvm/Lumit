@@ -175,6 +175,7 @@ section below, and when the release note is written the lines move into it.
 - A Node graph effect below one that spreads past the layer, such as Light rays or Drop shadow, keeps its effects where they are placed. They were drawn up and to the left.
 - Words stay still while an expression takes a text animator's Box opacity to 0. They moved by the box's padding.
 - A clip in the NLE timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
+- Text on a path is drawn whole where its letters pass the layer's left or top edge, where it was cut off in a straight line there.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
 - The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain, Gradient's Scatter, Scribble's waver and Turbiniu's noise in **Image coordinates** stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
