@@ -794,8 +794,6 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
     driving::queue_again(id)
 }
 
-/// `relink` has ended. The exports queued while it ran are let go, with the
-/// edits `ops` answers made to each of their documents.
 pub(crate) fn relinked(
     relink: uuid::Uuid,
     ops: Option<&dyn Fn(&lumit_core::model::Document) -> Vec<lumit_core::ops::Op>>,

@@ -125,8 +125,6 @@ class LumitState extends ChangeNotifier {
     };
   }
 
-  /// The relinks still finding files, each with the project it is for. One
-  /// left by a project that has been closed holds nothing in the next.
   final _relinks = <(ProjectReference?, Future<void>)>{};
 
   bool get relinking => _relinks.any((r) => r.$1 == project);
@@ -141,8 +139,6 @@ class LumitState extends ChangeNotifier {
     }
   }
 
-  /// Wait for the relinks under way in the open project. False when it has
-  /// been closed or replaced meanwhile.
   Future<bool> settleRelinks() async {
     final of = project;
     while (relinking) {
@@ -162,7 +158,6 @@ class LumitState extends ChangeNotifier {
 
   void _step(void Function(ProjectReference) take) {
     if (_historyHolds > 0) return;
-    // The step to take back is the relink itself, once it has landed.
     if (relinking) {
       final of = project;
       if (_stepWaits == of) return;
@@ -369,8 +364,6 @@ class LumitState extends ChangeNotifier {
     return holdsUnsaved;
   }
 
-  /// Whether closing the open project now would lose something: an edit
-  /// since the last save, or a relink that has yet to land.
   bool get holdsUnsaved {
     if (relinking) return true;
     try {

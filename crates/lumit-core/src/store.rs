@@ -573,9 +573,6 @@ impl DocumentStore {
         self.commit_as(op, None, false)
     }
 
-    /// [`Self::commit`] as a step of its own even while a group is open. It
-    /// goes onto the history before the group does, so neither closing the
-    /// group nor taking it back touches it.
     pub fn commit_apart(&self, op: Op) -> Result<Arc<Document>, OpError> {
         self.commit_as(op, None, true)
     }
@@ -1074,8 +1071,6 @@ impl DocumentStore {
             });
         }
         shared.link = Link::Guest { pending };
-        // A group still open holds edits from before, and taking those back
-        // must not write over what the host's side changed.
         let at = self.revision() + 1;
         let changed = changed.into_iter().flatten().map(|key| (key, at));
         shared.touched = changed.collect();

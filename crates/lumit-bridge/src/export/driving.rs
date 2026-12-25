@@ -55,8 +55,6 @@ struct Item {
     /// other item.
     version: Vec<lumit_core::ops::Op>,
     group: Option<u32>,
-    /// The relinks that were still finding files when this was queued. It is
-    /// passed over until each has landed in its document too.
     relinks: Vec<Uuid>,
 }
 
@@ -616,9 +614,8 @@ pub(super) fn queue_done_for_test(id: u32) {
 
 /// Start the next waiting item when the queue is running and nothing is in
 /// flight. An item that cannot start at all is marked failed and the one
-/// behind it is tried, so a bad path cannot stall the whole queue. A held
-/// item, a remote export whose files are not all here, and one waiting for a
-/// relink are passed over.
+/// behind it is tried, so a bad path cannot stall the whole queue. An item held,
+/// short of files or waiting for a relink is passed over.
 ///
 /// The pump is turned by the interface's own polling rather than by a
 /// thread of its own: every caller here already holds the lock, and the
@@ -667,7 +664,6 @@ pub(super) fn relinked(
 ) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let mut waited = false;
-    // The rows of a template share one snapshot, and go on sharing it.
     let mut last = None;
     for item in &mut guard.queue {
         let before = item.relinks.len();

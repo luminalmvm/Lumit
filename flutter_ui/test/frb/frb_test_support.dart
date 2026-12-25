@@ -464,7 +464,6 @@ String silentWavFile() {
   return file.path;
 }
 
-/// Footage on a drive that is slow to answer: its relink ends when [done] does.
 class SlowFootage implements FootageReference {
   final done = Completer<void>();
 

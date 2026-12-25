@@ -31,8 +31,6 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A relink on its way, from being asked for until it has landed. The relinks
-/// of one project go one at a time, in the order they were asked for.
 struct Turn {
     id: Uuid,
     project: Uuid,
@@ -72,8 +70,6 @@ impl Drop for Going {
     }
 }
 
-/// The relinks of `document` that have yet to land. An export queued
-/// meanwhile waits for them.
 pub(crate) fn under_way(document: Uuid) -> Vec<Uuid> {
     held(&UNDER_WAY)
         .iter()
@@ -111,9 +107,6 @@ pub(crate) fn relink(
     Ok(())
 }
 
-/// Write what was found into the project. A relink that ran off the
-/// interface's thread is a step of its own whatever else is open by then, so
-/// a Cancel does not take it back.
 fn commit(
     of: &FootageReference,
     pick: &Pick,
@@ -286,7 +279,6 @@ fn ops(
         };
         let is_target = item.id == target;
         let untouched = found.was == item.media;
-        // A stand-in that has come in since moves only the absolute path.
         let edited = found.was.relative_path != item.media.relative_path
             || found.was.fingerprint != item.media.fingerprint;
         if !is_target && edited {
@@ -372,8 +364,6 @@ mod tests {
         queue_add, queue_document_for_test, queue_list, queue_remove, QueueRowState,
     };
 
-    /// Two clips that moved from `old` to `new`, and the first of them found
-    /// there, as far as a relink gets before it writes anything.
     struct Moved {
         dir: tempfile::TempDir,
         project: ProjectReference,
@@ -454,8 +444,6 @@ mod tests {
         let going = moved.going();
 
         let (doc, _) = moved.picked.snapshot().expect("read");
-        // A composition that is not there, so it fails as soon as it starts
-        // and no encoder is asked for.
         let add = || {
             let spec = crate::api::export::BridgeExportSpec::default();
             let out = "never.mp4";

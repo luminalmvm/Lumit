@@ -1,5 +1,3 @@
-// What can be done while a relink is still finding files: save, undo, and
-// leave the project.
 
 import 'dart:async';
 import 'dart:io';
@@ -20,7 +18,6 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = '${dir.path}/scene.lum';
     final footage = project.importFootage(path: '${dir.path}/shot.mov');
-    // What a text box in a copy does on the first letter typed into it.
     project.beginUndoGroup();
     await tester.runAsync(() async {
       unawaited(p.state.relink(footage, silentWavFile()));
