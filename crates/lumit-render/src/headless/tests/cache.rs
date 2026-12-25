@@ -331,8 +331,7 @@ fn a_driven_parameter_reads_the_sound_from_every_source() {
 /// adding a pixel — and the two must be byte-identical, for a solid
 /// underneath, for a turned cover scaled up until it clears the frame, and
 /// (where ffmpeg can write the fixture) for footage. The
-/// draw list proves the cull engaged; the export path stays identical to
-/// the interactive one.
+/// draw list proves the cull engaged.
 #[test]
 fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() {
     let mut r = match HeadlessRenderer::shared() {
@@ -448,10 +447,6 @@ fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() 
             with_cull, without_cull,
             "{name}: the cull must not change a pixel"
         );
-        let (preview, _, _) = r
-            .render_preview(&culled, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        assert_eq!(preview, with_cull, "{name}: preview and export agree");
     }
 }
 

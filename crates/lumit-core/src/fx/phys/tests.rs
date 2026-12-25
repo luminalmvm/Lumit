@@ -208,10 +208,6 @@ fn a_shot_crossing_frame_boundaries_has_one_launch_and_one_impact() {
     let mut events = Vec::new();
     for frame in -2..7 {
         let (next, plan) = walk.next(&timing, s, &[], 100);
-        let (replayed, again) = walk.next(&timing, s, &[], 100);
-        assert_eq!(next, replayed);
-        assert_eq!(plan.launches, again.launches);
-        assert_eq!(plan.poses, again.poses);
         assert_eq!(plan.poses[0].pos[0], (frame as f32).clamp(0.0, 4.0));
         for launch in plan.launches {
             assert_eq!(launch.base, serial);

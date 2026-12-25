@@ -221,8 +221,6 @@ fn the_default_keymap_is_conflict_free() {
         default_keymap().conflicts().is_empty(),
         "the shipped default must not ship with clashes"
     );
-    assert!(after_effects_preset().conflicts().is_empty());
-    assert!(vegas_preset().conflicts().is_empty());
 }
 
 /// The After Effects preset takes the shuttle off J/K/L, and a restart

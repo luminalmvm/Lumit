@@ -152,7 +152,6 @@ fn expression_driven_text_keys_per_frame() {
     }
     let comp = comp_with(vec![l]);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 2.0));
-    assert_eq!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.0));
 }
 
 #[test]

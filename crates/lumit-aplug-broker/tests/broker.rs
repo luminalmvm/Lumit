@@ -205,9 +205,7 @@ fn first_of(outputs: &[f32], index: usize) -> f32 {
 
 #[test]
 fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     if a_module_in(root.path()).is_none() {
         return skipped("a_brokered_scan_offers_the_effects_without_opening_a_module_here");
     }
@@ -243,9 +241,7 @@ fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
 
 #[test]
 fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(module) = a_module_in(root.path()) else {
         return skipped("a_verified_module_is_offered_from_the_cache_without_a_broker");
     };
@@ -295,9 +291,7 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
 
 #[test]
 fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(source) = built_cdylib() else {
         return skipped("modules_that_hang_cost_one_wait_and_are_asked_again_later");
     };
@@ -347,9 +341,7 @@ fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
 
 #[test]
 fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let disabled: DisableList = Arc::new(Mutex::new([plugin_id(Kind::Gain)].into_iter().collect()));
     let Some(broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_switched_off_plugin_is_never_described_in_the_broker_either");
@@ -366,9 +358,7 @@ fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
 
 #[test]
 fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker(root.path(), &[(HANG_ENV, "1")], &nothing_disabled()) else {
         return skipped("a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin");
     };
@@ -406,9 +396,7 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 
 #[test]
 fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
@@ -434,9 +422,7 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
 
 #[test]
 fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker_given(
         root.path(),
         &[(CRASH_ON_BLOCK_ENV, "1"), (SLOW_ENV, "300")],
@@ -457,9 +443,7 @@ fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
 
 #[test]
 fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let disabled = nothing_disabled();
     let Some(broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch");
@@ -500,20 +484,16 @@ fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
 
 #[test]
 fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_vst3_broker(root.path(), &[(CRASH_ON_BLOCK_ENV, "1")]) else {
         return skipped("a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole");
     };
-    let Some(crash) = broker
+    let crash = broker
         .descriptors()
         .iter()
         .find(|descriptor| descriptor.label == name_of(Kind::Crash))
         .map(|descriptor| descriptor.id.clone())
-    else {
-        return;
-    };
+        .expect("the fixture lists the crash plugin");
     let broker = Arc::new(Mutex::new(broker));
     let setup = InstanceSetup {
         plugin_id: crash,
@@ -555,9 +535,7 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
 
 #[test]
 fn a_broker_that_speaks_another_protocol_is_refused() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(module) = a_module_in(root.path()) else {
         return skipped("a_broker_that_speaks_another_protocol_is_refused");
     };
@@ -577,9 +555,7 @@ fn a_broker_that_speaks_another_protocol_is_refused() {
 
 #[test]
 fn sound_and_state_cross_the_boundary_intact() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
         return skipped("sound_and_state_cross_the_boundary_intact");
     };
@@ -610,9 +586,7 @@ fn sound_and_state_cross_the_boundary_intact() {
 
 #[test]
 fn a_handle_the_broker_never_minted_is_answered_rather_than_followed() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
+    let root = tempfile::tempdir().expect("a folder");
     let Some(mut broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
         return skipped("a_handle_the_broker_never_minted_is_answered_rather_than_followed");
     };

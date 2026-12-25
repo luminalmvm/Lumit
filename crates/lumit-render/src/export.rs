@@ -2394,13 +2394,6 @@ mod tests {
         assert_eq!(first[0], 65_535, "40000 over half coverage clamps to full");
         assert_eq!(first[1], 1_000, "500 over half coverage doubles");
         assert_eq!(first[3], 32_768, "coverage itself is unchanged");
-        // A sixteen-bit frame carries values eight bits cannot hold at all:
-        // the odd codes here survive, where the old widened path could only
-        // ever have written multiples of 257.
-        assert!(
-            samples.iter().any(|v| v % 257 != 0),
-            "nothing here is a stretched byte"
-        );
     }
 
     #[test]

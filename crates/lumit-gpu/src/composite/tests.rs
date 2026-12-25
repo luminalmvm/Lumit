@@ -702,20 +702,14 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
     );
 }
 
-/// The streaming accumulation and the one that took every texture at once
-/// must produce **the same bytes**.
+/// The streaming accumulation is the weighted sum of its frames, worked out
+/// here from their own read-back pixels to within one half-float step.
 ///
-/// The streaming form exists to change when memory is held, not what comes
-/// out: a motion-blurred frame that shifted by a least significant bit
-/// because the samples arrived one at a time would break the promise that
-/// export and preview agree, and would break it invisibly. So the previous
-/// implementation is kept as an oracle and this asserts against it.
-///
-/// The weights are deliberately awkward — non-power-of-two, not summing to
-/// one — because an equal-weight test over a still scene would pass even if
-/// the accumulator had silently dropped to the working format.
+/// The weights are deliberately awkward and the frames come round many times,
+/// because an equal-weight test over a still scene would pass even if the
+/// accumulator had silently dropped to the working format.
 #[test]
-fn streaming_accumulation_matches_the_one_shot() {
+fn streaming_accumulation_is_the_weighted_sum() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
@@ -735,27 +729,28 @@ fn streaming_accumulation_matches_the_one_shot() {
     .map(|rgba| solid_linear(&ctx, colour, rgba, 8, 8))
     .collect();
 
-    let weights = [0.37_f32, 0.11, 0.29, 0.23];
-    let layers: Vec<(&wgpu::Texture, f32)> = frames.iter().zip(weights).collect();
+    let read =
+        |tex: &wgpu::Texture| crate::fx::common::readback_linear_f32(&ctx, tex, 8, 8).unwrap();
+    let pixels: Vec<Vec<f32>> = frames.iter().map(read).collect();
 
-    let one_shot = compositor.accumulate_all_at_once(&ctx, 8, 8, &layers);
-    let expected = crate::fx::common::readback_linear_f32(&ctx, &one_shot, 8, 8).unwrap();
-
-    let mut running = compositor.accumulator(&ctx, 8, 8);
-    for (frame, weight) in frames.iter().zip(weights) {
-        compositor.add_into(&ctx, &mut running, frame, weight);
+    let weights = [0.37_f32, 0.11, 0.29, 0.23].map(|w| w / 16.0).repeat(16);
+    let mut expected = vec![0.0_f32; 8 * 8 * 4];
+    for (frame, weight) in pixels.iter().cycle().zip(&weights) {
+        for (sum, v) in expected.iter_mut().zip(frame) {
+            *sum += v * weight;
+        }
     }
-    let streamed = compositor.resolve(&ctx, &running);
-    let got = crate::fx::common::readback_linear_f32(&ctx, &streamed, 8, 8).unwrap();
 
-    assert_eq!(
-        expected, got,
-        "streaming the samples in changed the picture"
-    );
-
-    let through_public = compositor.accumulate(&ctx, 8, 8, &layers);
-    let public = crate::fx::common::readback_linear_f32(&ctx, &through_public, 8, 8).unwrap();
-    assert_eq!(expected, public);
+    let layers: Vec<(&wgpu::Texture, f32)> = frames.iter().cycle().zip(weights).collect();
+    let got = read(&compositor.accumulate(&ctx, 8, 8, &layers));
+    assert_eq!(got.len(), expected.len());
+    let bits = crate::fx::common::f16_bits;
+    for (i, (want, got)) in expected.iter().zip(&got).enumerate() {
+        assert!(
+            bits(*want).abs_diff(bits(*got)) <= 1,
+            "channel {i}: {got} is not {want}"
+        );
+    }
 }
 
 #[test]

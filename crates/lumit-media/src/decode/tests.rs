@@ -328,6 +328,21 @@ fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
     }
 }
 
+fn assert_seeks_match(file: &std::path::Path, index: FrameIndex, probes: &[usize]) {
+    let mut sequential = VideoDecoder::open(file, index.clone()).unwrap();
+    let mut truth = Vec::new();
+    for n in 0..sequential.frame_count() {
+        truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
+    }
+
+    let mut seeker = VideoDecoder::open(file, index).unwrap();
+    for &n in probes {
+        let f = seeker.frame_rgba(n, None).unwrap();
+        assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
+        assert_eq!((f.width, f.height), (320, 240));
+    }
+}
+
 #[test]
 fn seeked_frames_match_sequential_decode_exactly() {
     for format in ["yuv420p", "yuv420p10le"] {
@@ -337,19 +352,7 @@ fn seeked_frames_match_sequential_decode_exactly() {
             return;
         };
         let index = build_frame_index(&file).unwrap();
-
-        let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
-        let mut truth = Vec::new();
-        for n in 0..sequential.frame_count() {
-            truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
-        }
-
-        let mut seeker = VideoDecoder::open(&file, index).unwrap();
-        for n in [0usize, 31, 45, 90, 119, 30, 0, 119] {
-            let f = seeker.frame_rgba(n, None).unwrap();
-            assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
-            assert_eq!((f.width, f.height), (320, 240));
-        }
+        assert_seeks_match(&file, index, &[0, 31, 45, 90, 119, 30, 0, 119]);
     }
 }
 
@@ -471,16 +474,6 @@ fn seeking_still_lands_exactly_on_a_vfr_source() {
     let count = index.frame_count();
     assert!(count > 10, "expected several selected frames, got {count}");
 
-    let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
-    let mut truth = Vec::new();
-    for n in 0..count {
-        truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
-    }
-
-    let mut seeker = VideoDecoder::open(&file, index).unwrap();
-    let probes = [0usize, count / 2, count - 1, count / 3, 1, count - 1, 0];
-    for n in probes {
-        let f = seeker.frame_rgba(n, None).unwrap();
-        assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
-    }
+    let probes = [0, count / 2, count - 1, count / 3, 1, count - 1, 0];
+    assert_seeks_match(&file, index, &probes);
 }

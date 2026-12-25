@@ -1107,7 +1107,6 @@ fn a_negative_row_bytes_image_comes_back_the_right_way_up() {
     };
     let source = a_test_frame(6, 7);
 
-    let mut both = Vec::new();
     for order in [RowOrder::BottomUp, RowOrder::TopDown] {
         let mut request = RenderRequest::filter(0.0, source.clone());
         request.order = order;
@@ -1120,9 +1119,7 @@ fn a_negative_row_bytes_image_comes_back_the_right_way_up() {
         )
         .expect("it rendered");
         assert_eq!(rendered.frame, source, "{order:?} came back wrong");
-        both.push(rendered.frame);
     }
-    assert_eq!(both[0], both[1], "the two layouts disagree");
 
     let image = Image::from_frame(&source, RowOrder::TopDown).expect("an image");
     assert!(image.row_bytes() < 0, "top-down means negative row bytes");

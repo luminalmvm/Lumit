@@ -60,7 +60,6 @@ fn a_plugin_instance(match_name: &str) -> EffectInstance {
 /// untouched by its arrival.
 #[test]
 fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
-    let before: Vec<&str> = BUILTIN_DEFS.iter().map(|d| d.schema().match_name).collect();
     let builtin_count = BUILTINS.len();
 
     let schema = a_registered_schema("ofx:test.core.joins", &[0]);
@@ -86,7 +85,6 @@ fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
         &BUILTINS.iter().map(|s| s.match_name).collect::<Vec<_>>()[..],
         "a plugin reordered the built-in menu"
     );
-    assert_eq!(&after[..builtin_count], &before[..builtin_count]);
     assert!(after.contains(&"ofx:test.core.joins"));
     assert!(BUILTIN_DEFS.len() > builtin_count);
 

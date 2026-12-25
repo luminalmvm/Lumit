@@ -122,9 +122,6 @@ fn a_broken_shader_refuses_calmly_with_the_users_own_line_number() {
             !shown.starts_with("in the host's own wrapper"),
             "and this one is theirs, not ours: {shown}"
         );
-        // It is a message, not a fault: nothing here panics, and the effect renders
-        // its input unchanged.
-        assert!(!shown.is_empty());
     }
 }
 

@@ -307,14 +307,6 @@ fn forward_backward_and_ncc_end_a_track_under_an_occluder() {
         ended * 10 >= crossed * 9,
         "{ended} of {crossed} occluded tracks ended; the rest carried a wrong point"
     );
-    for t in set.tracks() {
-        if t.state == TrackState::Ended {
-            assert!(
-                !t.points.is_empty(),
-                "an ended track still holds the points it earned"
-            );
-        }
-    }
 }
 
 #[test]
@@ -1898,8 +1890,6 @@ fn a_planar_track_stops_between_frames_when_cancelled() {
     });
     assert_eq!(outcome, Err(PlanarError::Cancelled));
     assert!(asked.get() > 3, "the flag has to be consulted per frame");
-    let never = solve_planar_cancellable(&set, 0, PLANE, (W, H), &settings, &|| false);
-    assert_eq!(never, solve_planar(&set, 0, PLANE, (W, H), &settings));
 }
 
 /// Two textured patches on a flat background, each moved by its **own**

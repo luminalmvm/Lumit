@@ -337,6 +337,14 @@ fn a_worker_waiting_for_its_card_serves_nothing_until_it_answers() {
     );
 }
 
+#[test]
+fn a_caught_panic_keeps_its_own_words() {
+    use super::panics::panic_message;
+    assert_eq!(panic_message(&"gave up mid-frame"), "gave up mid-frame");
+    let formatted = String::from("gave up on frame 7");
+    assert_eq!(panic_message(&formatted), "gave up on frame 7");
+}
+
 /// A worker's state around a real renderer, built as `worker_loop` builds
 /// it. `None` where there is no graphics adapter to build one on.
 pub(super) fn worker_state(

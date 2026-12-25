@@ -156,10 +156,7 @@ fn pixels(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
 /// picture cached.
 fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> {
     let mut renderer = HeadlessRenderer::new().ok()?;
-    renderer
-        .render_rgba(doc, comp, frame, 1.0)
-        .ok()
-        .map(|f| f.0)
+    Some(renderer.render_rgba(doc, comp, frame, 1.0).unwrap().0)
 }
 
 /// A frame reached from a kept state, after playing past it and coming back, is

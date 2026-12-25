@@ -289,12 +289,8 @@ fn the_starter_shader_compiles_and_changes_nothing() {
         .expect("the catalogue knows it");
     let source =
         crate::fx::effects::custom_shader::source_of(&inst).expect("a fresh instance has one");
-    assert!(
-        crate::fx::shader::program_for(source).is_ok(),
-        "the starter must pass every refusal the host makes"
-    );
-
-    let program = crate::fx::shader::program_for(source).expect("compiled");
+    let program = crate::fx::shader::program_for(source)
+        .expect("the starter must pass every refusal the host makes");
     let ids: Vec<String> = program.params.iter().map(|p| p.id.to_string()).collect();
     assert_eq!(ids, vec!["gain", "tint"], "the example declares both kinds");
 

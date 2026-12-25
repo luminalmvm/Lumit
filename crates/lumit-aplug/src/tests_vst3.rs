@@ -99,12 +99,13 @@ fn open_module() -> Option<AnyModule> {
     AnyModule::open(fixture()?).ok()
 }
 
-fn class_of(module: &AnyModule, kind: Kind) -> Option<String> {
+fn class_of(module: &AnyModule, kind: Kind) -> String {
     module
         .entries()
         .iter()
         .find(|entry| entry.name == name_of(kind))
         .map(|entry| entry.id.clone())
+        .expect("the fixture lists every kind")
 }
 
 fn name_of(kind: Kind) -> String {
@@ -119,9 +120,10 @@ fn a_scan_offers_the_vst3_effects_and_reports_the_refusals() {
     let Some(bundle) = fixture() else {
         return skipped("a_scan_offers_the_vst3_effects_and_reports_the_refusals");
     };
-    let Some(dir) = bundle.parent().and_then(Path::parent) else {
-        return;
-    };
+    let dir = bundle
+        .parent()
+        .and_then(Path::parent)
+        .expect("the bundle sits two folders down");
     let outcome = scan(&ScanOptions {
         paths: vec![dir.to_path_buf()],
         ..ScanOptions::default()
@@ -163,9 +165,7 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     let Some(module) = open_module() else {
         return skipped("a_described_vst3_plugin_lands_as_ordinary_properties");
     };
-    let Some(gain) = class_of(&module, Kind::Gain) else {
-        return;
-    };
+    let gain = class_of(&module, Kind::Gain);
     let descriptor = describe(&module, &gain).expect("the gain plugin is an effect");
     assert_eq!(descriptor.abi, Abi::Vst3);
 
@@ -192,9 +192,7 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
     let Some(module) = open_module() else {
         return skipped("a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step");
     };
-    let Some(reporter) = class_of(&module, Kind::Reporter) else {
-        return;
-    };
+    let reporter = class_of(&module, Kind::Reporter);
     let descriptor = describe(&module, &reporter).expect("the reporter is an effect");
     let schema = schema_of(&descriptor).expect("one row");
     let kind = schema.params.first().expect("one row").kind;
@@ -227,9 +225,7 @@ fn the_vst3_order_of_actions_is_the_one_written_down() {
     };
     let _ = describe_module(&module);
 
-    let Some(reporter) = class_of(&module, Kind::Reporter) else {
-        return;
-    };
+    let reporter = class_of(&module, Kind::Reporter);
     let setup = InstanceSetup {
         plugin_id: reporter,
         state: Some(join_state(&[1, 2, 3, 4], &[9, 9])),
@@ -257,9 +253,7 @@ fn a_vst3_gain_plugin_multiplies_every_sample_exactly() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_gain_plugin_multiplies_every_sample_exactly");
     };
-    let Some(gain) = class_of(&module, Kind::Gain) else {
-        return;
-    };
+    let gain = class_of(&module, Kind::Gain);
     let setup = InstanceSetup {
         plugin_id: gain,
         params: vec![(PARAM_GAIN, 0.5)],
@@ -286,9 +280,7 @@ fn a_vst3_state_blob_round_trips_both_halves() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_state_blob_round_trips_both_halves");
     };
-    let Some(echo) = class_of(&module, Kind::StateEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::StateEcho);
     let processor: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
     let controller: Vec<u8> = b"the controller's own memory".to_vec();
     let blob = join_state(&processor, &controller);
@@ -329,9 +321,7 @@ fn a_vst3_param_sweep_arrives_as_sorted_per_block_points() {
     let (Some(module), Some(binary)) = (open_module(), loaded_binary()) else {
         return skipped("a_vst3_param_sweep_arrives_as_sorted_per_block_points");
     };
-    let Some(echo) = class_of(&module, Kind::ParamEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::ParamEcho);
     let host = LocalHost::open(
         &module,
         &InstanceSetup {
