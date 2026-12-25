@@ -33,7 +33,8 @@
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, listEquals, setEquals;
-import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -1014,6 +1015,7 @@ class VolumeBandState extends State<VolumeBand> {
         if (_drag == null) _hover.value = null;
       },
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         key: ValueKey<String>(
             _pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
         behavior: HitTestBehavior.deferToChild,

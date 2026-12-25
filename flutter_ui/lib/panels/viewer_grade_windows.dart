@@ -15,6 +15,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -757,6 +758,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       child: MouseRegion(
         cursor: cursor,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onTap: onTap,

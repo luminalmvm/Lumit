@@ -17,6 +17,7 @@
 // holds the whole mesh, as After Effects' stopwatch on Distortion Mesh does.
 // With it off, a row already keyed takes a key and the others stay still.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -229,6 +230,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
       child: MouseRegion(
         cursor: SystemMouseCursors.move,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (_) => _start(m, i, grip),
