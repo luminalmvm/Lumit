@@ -1268,9 +1268,7 @@ class LayerArea extends StatelessWidget {
         valueListenable: dragPreview,
         builder: (context, preview, _) {
           // Whether the drag in flight carries **this** layer — its own bar,
-          // or a selection-mate's move it rides along with. The three
-          // deltas are the mover's, which for the only plural grab (a move)
-          // are one number for the whole set, or this layer's share of a fan.
+          // or a selection-mate's drag it rides along with.
           final p = preview != null && preview.layers.contains(id) ? preview : null;
           final fanned = p?.fan?[id];
           final span = entry.info.span;
@@ -1279,15 +1277,17 @@ class LayerArea extends StatelessWidget {
           // carries its transients with it in realtime.
           final ownShift = ownKeyShift(preview, entry, fps);
           final clocked = clockOf(entry.layer) != null;
-          final (num inFrame, num outFrame) = !clocked
-              ? (
-                  entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
-                  entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
-                )
-              : (id == p?.layerId ? p?.own : null) ??
-                  switch (ownSpan(entry, fps)) {
-                    (final from, final to) => (from + ownShift, to + ownShift),
-                  };
+          final (num inFrame, num outFrame) = p?.trims[id] ??
+              (!clocked
+                  ? (
+                      entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
+                      entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
+                    )
+                  : (id == p?.layerId ? p?.own : null) ??
+                      switch (ownSpan(entry, fps)) {
+                        (final from, final to) =>
+                          (from + ownShift, to + ownShift),
+                      });
           final startOffset = rationalSeconds(span.startOffset) +
               (clocked ? ownShift : fanned ?? p?.offsetShift ?? 0) / fps;
           final mode = laneModes.of(id);

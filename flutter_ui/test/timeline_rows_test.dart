@@ -31,6 +31,10 @@ void main() {
       expect(keyShiftOf(barDragPreview('a', BarGrab.move, 12), 'a'), 12);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimIn, 12), 'a'), 0);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimOut, 12), 'a'), 0);
+      final both = barDragPreview('a', BarGrab.trimOut, 12,
+          trims: {'b': (0, 30)});
+      expect(both.layers, {'a', 'b'});
+      expect(keyShiftOf(both, 'b'), 0);
     });
   });
 

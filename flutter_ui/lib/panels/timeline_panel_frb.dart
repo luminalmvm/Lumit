@@ -1784,11 +1784,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     onChanged();
   }
 
-  bool _moveOrTrimShown(LumitUiState ui, CompositionReference comp,
+  BridgeSpan? _moveOrTrimShown(LumitUiState ui, CompositionReference comp,
       BridgeLayerEntry entry, BarGrab grab, int frame,
       {required bool atIn}) {
     final clock = clockOf(entry.layer);
-    if (clock == null) return false;
+    if (clock == null) return null;
     final span = entry.info.span;
     final fps = ui.model.fps;
     final (ownIn, ownOut) = ownSpan(entry, fps);
@@ -1808,22 +1808,19 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       } else if (!atIn && most != null && own > max(most, ownOut)) {
         to = on.timeOfOwn(own = max(most.toDouble(), ownOut));
       }
-      if (atIn ? own >= ownOut : own <= ownIn) return false;
+      if (atIn ? own >= ownOut : own <= ownIn) return null;
     }
     if (rationalSeconds(to) ==
         rationalSeconds(atIn ? span.inPoint : span.outPoint)) {
-      return false;
+      return null;
     }
-    entry.layer.setSpan(
-      span: grab == BarGrab.move
-          ? spanMoved(span, from: atIn ? span.inPoint : span.outPoint, to: to)
-          : BridgeSpan(
-              inPoint: atIn ? to : span.inPoint,
-              outPoint: atIn ? span.outPoint : to,
-              startOffset: span.startOffset,
-            ),
-    );
-    return true;
+    return grab == BarGrab.move
+        ? spanMoved(span, from: atIn ? span.inPoint : span.outPoint, to: to)
+        : BridgeSpan(
+            inPoint: atIn ? to : span.inPoint,
+            outPoint: atIn ? span.outPoint : to,
+            startOffset: span.startOffset,
+          );
   }
 
   /// `[` and `]`: move the selected layers so that end lands on the playhead;
@@ -1847,7 +1844,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final atIn = action == 'layer.move.in' || action == 'layer.trim.in';
     final frame = ui.playheadFrame.value;
 
-    var changed = false;
+    final spans = <UuidValue, BridgeSpan>{};
     for (final entry in ui.model.layers) {
       if (!selected.contains(entry.layer.internallayerId) ||
           entry.info.switches.locked) {
@@ -1855,9 +1852,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
       final span = entry.info.span;
       if (clockOf(entry.layer) != null) {
-        if (_moveOrTrimShown(ui, comp, entry, grab, frame, atIn: atIn)) {
-          changed = true;
-        }
+        final shown =
+            _moveOrTrimShown(ui, comp, entry, grab, frame, atIn: atIn);
+        if (shown != null) spans[entry.layer.internallayerId] = shown;
         continue;
       }
       final inFrame = entry.info.inFrame;
@@ -1878,20 +1875,19 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final newOut = outFrame + (grab == BarGrab.trimIn ? 0 : delta);
       if (newOut <= newIn) continue;
       final to = comp.timeOfFrame(frame: atIn ? newIn : newOut);
-      entry.layer.setSpan(
-        span: grab == BarGrab.move
-            ? spanMoved(span,
-                from: atIn ? span.inPoint : span.outPoint, to: to)
-            : BridgeSpan(
-                inPoint: atIn ? to : span.inPoint,
-                outPoint: atIn ? span.outPoint : to,
-                startOffset: span.startOffset,
-              ),
-      );
-      changed = true;
+      spans[entry.layer.internallayerId] = grab == BarGrab.move
+          ? spanMoved(span, from: atIn ? span.inPoint : span.outPoint, to: to)
+          : BridgeSpan(
+              inPoint: atIn ? to : span.inPoint,
+              outPoint: atIn ? span.outPoint : to,
+              startOffset: span.startOffset,
+            );
     }
-    if (changed) ui.model.refresh();
-    return changed;
+    if (spans.isEmpty) return false;
+    comp.setLayerSpans(
+        layerIds: spans.keys.toList(), spans: spans.values.toList());
+    ui.model.refresh();
+    return true;
   }
 
   /// One reveal key: the selected layers open showing exactly what the key
@@ -2148,7 +2144,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return SelectionMove(moving, ins, max(minIn ?? 0, 0),
         staggerOrder: inStaggerOrder(
             [for (final e in moving) e.layer.internallayerId], ui.workspace.staggerOrder,
-            clicked: ui.selectionInClickOrder, layerOf: (id) => id));
+            clicked: ui.selectionInClickOrder, layerOf: (id) => id),
+        bounds: [
+          for (final e in moving)
+            _barBounds['${e.layer.internallayerId}'] ?? BarBounds.free,
+        ]);
   }
 
   /// The block stretch in flight, on the same terms and for the same
@@ -3461,10 +3461,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         action == 'layer.move.out' ||
         action == 'layer.trim.in' ||
         action == 'layer.trim.out') {
-      var moved = false;
-      asOneUndoStep(
-          _project, () => moved = _moveOrTrimSelection(ui, action!));
-      return moved;
+      return _moveOrTrimSelection(ui, action!);
     }
     // The single-property reveals (docs/07 §4.3). `layer.retime.enable` is the
     // shell's command, not this panel's — it lands here only to *show* the row

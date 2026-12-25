@@ -2818,6 +2818,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeSourceSpan> dco_decode_list_bridge_source_span(dynamic raw);
 
   @protected
+  List<BridgeSpan> dco_decode_list_bridge_span(dynamic raw);
+
+  @protected
   List<BridgeSpeaker> dco_decode_list_bridge_speaker(dynamic raw);
 
   @protected
@@ -6618,6 +6621,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   List<BridgeSourceSpan> sse_decode_list_bridge_source_span(
       SseDeserializer deserializer);
+
+  @protected
+  List<BridgeSpan> sse_decode_list_bridge_span(SseDeserializer deserializer);
 
   @protected
   List<BridgeSpeaker> sse_decode_list_bridge_speaker(
@@ -10735,6 +10741,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_source_span(
       List<BridgeSourceSpan> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_span(
+      List<BridgeSpan> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_speaker(

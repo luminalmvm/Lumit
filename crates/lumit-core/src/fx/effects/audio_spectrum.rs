@@ -45,11 +45,9 @@ pub const SHAPE_LINE: u32 = 1;
 pub const SHAPE_RING: u32 = 2;
 pub const SHAPE_WAVEFORM: u32 = 3;
 
-pub const SPAN_AROUND: u32 = 0;
 pub const SPAN_WHOLE: u32 = 1;
 pub const SPAN_BETWEEN: u32 = 2;
 
-pub const CHANNEL_BOTH: u32 = 0;
 pub const CHANNEL_LEFT: u32 = 1;
 pub const CHANNEL_RIGHT: u32 = 2;
 

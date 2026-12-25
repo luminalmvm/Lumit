@@ -198,7 +198,7 @@ impl HeadlessRenderer {
             arts.dedup_by_key(|a| a.name());
             if let Some(parts) = &self.parts {
                 let mut flow = parts.flow.borrow_mut();
-                arts.retain(|a| a.name().is_some_and(|n| !flow.holds_raster(n)));
+                arts.retain(|a| !flow.holds_raster(a.name()));
             }
             let mut room = crate::build::kept_raster::PLANNED_BYTES;
             arts.retain(|a| {
@@ -210,7 +210,7 @@ impl HeadlessRenderer {
             let make = move || {
                 let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     arts.par_iter()
-                        .filter_map(crate::build::kept_raster::ShapeArt::keep)
+                        .map(crate::build::kept_raster::ShapeArt::keep)
                         .collect::<Vec<_>>()
                 }));
                 if let Ok(kept) = kept {

@@ -370,11 +370,7 @@ pub fn corners(m: &Mat4, b: &Bounds) -> [Vec3; 8] {
 /// `channel`'s numbers at `at` into `run`, left as it was if the lists don't
 /// add up.
 fn sample_into(channel: &Channel, at: f32, run: &mut [f32]) {
-    let mut held = vec![0.0; run.len()];
-    let done = sample(channel, at, run.len(), |(i, v)| held[i] = v);
-    if done.is_some() {
-        run.copy_from_slice(&held);
-    }
+    sample(channel, at, run.len(), |(i, v)| run[i] = v);
 }
 
 fn sample_vec3(channel: &Channel, at: f32) -> Option<Vec3> {

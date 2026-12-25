@@ -61,7 +61,6 @@ impl Stage {
             ("checking", _) => Stage::Checking,
             ("sending", _) => Stage::Sending,
             ("queued", _) | ("", "waiting") => Stage::Queued,
-            ("paused", _) => Stage::Paused,
             ("exporting", _) | ("", "running") => Stage::Exporting,
             ("returning", _) => Stage::Returning,
             ("done" | "landed" | "kept", _) | ("", "done") => Stage::Done,
