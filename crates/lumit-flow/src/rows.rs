@@ -25,7 +25,7 @@ pub(crate) fn rows<T: Send>(data: &mut [T], len: usize, each: impl Fn(usize, &mu
 }
 
 fn encoded(v: f32) -> f32 {
-    let v = v.max(0.0).min(65504.0);
+    let v = if v > 0.0 { v.min(65504.0) } else { 0.0 };
     if v <= 0.003_130_8 {
         v * 12.92
     } else {
