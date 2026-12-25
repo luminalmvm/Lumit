@@ -3086,6 +3086,30 @@ fn a_lens_file_is_coated_like_the_library_lens_it_names() {
     }
 }
 
+#[test]
+fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in 0..crate::fx::lens_library::LENS_LIBRARY.len() as u32 {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let own = bake_glass(&picked, None);
+        let copy = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        let name = lens_entry(lens).name;
+        let ratio = copy.native_fstop / own.native_fstop;
+        assert!((0.9..1.12).contains(&ratio), "{name} reads {ratio} as slow");
+        let open = own.focal_mm / (2.0 * own.native_fstop);
+        let front = own.front_semi_ap / open;
+        assert!(
+            (0.9..2.5).contains(&front),
+            "{name}'s front is {front} wide"
+        );
+        assert!(!own.pairs.is_empty(), "{name} has no ghosts");
+        assert_eq!(own.pairs.len(), copy.pairs.len(), "{name}");
+    }
+}
+
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
 /// the probe is shot at the prescription's native stop, so two working
 /// f-stops on one lens close the loop to bit-identically the same gain — and
