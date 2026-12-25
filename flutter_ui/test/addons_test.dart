@@ -232,6 +232,31 @@ void main() {
           reason: 'nothing is left behind');
     });
 
+    test('what arrived before the network went is kept, and never trusted',
+        () async {
+      final had = <int>[];
+      final service = serviceWith(download: (url, into,
+          {required onProgress, required cancelled}) async {
+        had.add(downloadStarted(into) ? into.lengthSync() : 0);
+        File('${into.path}.etag').writeAsStringSync('"one"');
+        if (had.length == 1) {
+          into.writeAsBytesSync(List.filled(9, 1));
+          throw const SocketException('gone');
+        }
+        into.writeAsBytesSync(body.sublist(had.last),
+            mode: had.last == 0 ? FileMode.write : FileMode.append);
+      });
+      await service.check();
+      await service.install('rife');
+      expect(service.failure, AddonFailure.network);
+
+      service.refresh();
+      await service.install('rife');
+      expect(had, [0, 9, 0]);
+      expect(service.stage, AddonStage.done);
+      expect(installs, hasLength(1));
+    });
+
     test('cancel stops between chunks and takes the part file with it',
         () async {
       late AddonService service;
