@@ -296,7 +296,7 @@ impl IComponentTrait for Plug {
             return 0;
         }
         if direction == BusDirections_::kInput as i32 {
-            self.inputs()
+            self.kind.inputs() as i32
         } else {
             1
         }
@@ -312,7 +312,12 @@ impl IComponentTrait for Plug {
         note(self.kind, "getBusInfo");
         let is_input = direction == BusDirections_::kInput as i32;
         if media != MediaTypes_::kAudio as i32
-            || !(0..if is_input { self.inputs() } else { 1 }).contains(&index)
+            || !(0..if is_input {
+                self.kind.inputs() as i32
+            } else {
+                1
+            })
+                .contains(&index)
             || bus.is_null()
         {
             return kInvalidArgument;
@@ -408,9 +413,9 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host says there is one arrangement each way.
         let out = unsafe { *outputs };
-        let ins_ok = if self.kind.has_input() {
+        let ins_ok = if self.kind.inputs() > 0 {
             // SAFETY: as above.
-            num_ins == self.inputs()
+            num_ins == self.kind.inputs() as i32
                 && !inputs.is_null()
                 && unsafe { *inputs } == SpeakerArr::kStereo
         } else {
@@ -475,7 +480,7 @@ impl IAudioProcessorTrait for Plug {
         let data = unsafe { &*data };
         // SAFETY: the same live process data.
         let silent = unsafe { side_is_silent(data) };
-        if data.numInputs != self.inputs() || !silent {
+        if data.numInputs != self.kind.inputs() as i32 || !silent {
             return kInvalidArgument;
         }
         let block = self.block.get();
@@ -523,13 +528,6 @@ unsafe fn side_is_silent(data: &ProcessData) -> bool {
 }
 
 impl Plug {
-    fn inputs(&self) -> i32 {
-        match self.kind {
-            Kind::Gain => 2,
-            kind => i32::from(kind.has_input()),
-        }
-    }
-
     /// Take every point out of the host's queues, newest last.
     ///
     /// # Safety

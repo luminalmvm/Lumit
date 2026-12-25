@@ -62,6 +62,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod abi;
 #[cfg(not(target_arch = "wasm32"))]
+mod clap_buses;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod def;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod describe;
@@ -120,7 +122,7 @@ mod tests_vst3;
 /// The list assumes one plugin with one input port, one output port, one
 /// parameter and one block; the reporter personality of the test plugin records
 /// exactly this.
-pub const HOST_ACTIONS: [&str; 21] = [
+pub const HOST_ACTIONS: [&str; 25] = [
     "factory",
     // Describe: create it, ask, destroy it. The latency is deliberately *not*
     // asked for here — CLAP's `latency.get` is an active-state call, and a
@@ -140,6 +142,10 @@ pub const HOST_ACTIONS: [&str; 21] = [
     "state.load",
     // …then the project's values over the top of it: properties win.
     "params.flush",
+    "audio_ports.count",
+    "audio_ports.get",
+    "audio_ports.count",
+    "audio_ports.get",
     "activate",
     "start_processing",
     // Now that it is active, and only now, it can be asked how far behind it
