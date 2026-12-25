@@ -127,6 +127,16 @@ impl Projection {
         *self == Projection::FLAT
     }
 
+    #[must_use]
+    pub fn moved_by(self, by: [f32; 2]) -> Self {
+        let [mut x, mut y, w] = self.m;
+        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
+            *x += by[0] * w;
+            *y += by[1] * w;
+        }
+        Projection { m: [x, y, w] }
+    }
+
     /// Where `p` lands, and by how much it foreshortens: `([x, y], scale)`.
     ///
     /// A particle at or behind the camera's own plane answers a **scale of

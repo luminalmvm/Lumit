@@ -618,10 +618,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
   Widget _commands(LumitTheme t, List<BridgeLayerEntry> targets,
       List<RetimeClip> clips, double speed, bool retimed) {
     final onClip = clips.isNotEmpty;
-    bool insideClip(int frame) => clips.any((c) {
-          final own = ownFrameOf(c.layer, frame).floorNear;
-          return own >= c.clip.startFrame && own < c.clip.endFrame;
-        });
+    bool insideClip(int frame) =>
+        clips.any((c) => frameUnder(_ui, c, frame) != null);
     bool insideLayer(int frame) => targets.any((e) => _ui.covers(e, frame));
     return Wrap(
       spacing: 4,

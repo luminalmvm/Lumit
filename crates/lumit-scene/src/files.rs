@@ -85,7 +85,7 @@ impl<'a> Reader<'a> {
             self.take(bytes.len())?;
             return Ok(Some(bytes));
         }
-        match find(&self.dir, &unescape(uri)) {
+        match find(&self.dir, &lumit_ingress::unescape(uri)) {
             Some(file) => self.read_file(&file).map(Some),
             None => {
                 self.missing.push(uri.to_string());
@@ -165,30 +165,6 @@ pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
         .into_iter()
         .map(|d| d.join(name))
         .find(|p| p.is_file())
-}
-
-/// A URI's `%20`-style escapes, undone. Anything malformed is left as it is.
-pub(crate) fn unescape(uri: &str) -> String {
-    let bytes = uri.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(b)) => {
-                out.push(b);
-                i += 3;
-            }
-            (b, _) => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| uri.to_string())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
