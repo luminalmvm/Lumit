@@ -545,6 +545,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
                 value = EffectValue::Bool(true);
             } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
                 value = EffectValue::Float(Property::fixed(0.0));
+            } else if p.id == "frames" && e.effect.match_name == "stabilise" {
+                value = EffectValue::Choice(0);
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }

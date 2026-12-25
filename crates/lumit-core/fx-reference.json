@@ -13019,7 +13019,7 @@
       "slug": "stabilise",
       "match_name": "stabilise",
       "label": "Stabilise",
-      "version": 1,
+      "version": 2,
       "category": "Distortion",
       "category_slug": "distortion",
       "params": [
@@ -13269,7 +13269,7 @@
           "label": "Frames",
           "kind": "choice",
           "unit": "raw",
-          "default": 0,
+          "default": 1,
           "options": [
             "All frames",
             "Layer in to out",

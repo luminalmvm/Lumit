@@ -104,7 +104,8 @@ fn job(frames: usize) -> (Job, Shaken) {
         masks: MaskTrack::default(),
         open: Box::new(move || Some(Box::new(copy) as Box<dyn LumaFrames>)),
         fresh: true,
-        range: None,
+        reads: Reads::Whole,
+        family: [0; 32],
         rate: None,
         rate_scale: 1.0,
     };
