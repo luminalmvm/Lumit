@@ -441,8 +441,8 @@ fn tap_at(j: vec2<i32>, lvl: u32) -> Tap {
     if (HALVED) {
         return Tap(load_at(info, j, lvl), vec2<u32>(0u));
     }
-    if (lvl > 0u) {
-        let t = textureLoad(blocks, (j >> vec2<u32>(lvl)) + block_corner(lvl), 0);
+    for (var l = lvl; l > 0u; l--) {
+        let t = textureLoad(blocks, (j >> vec2<u32>(l)) + block_corner(l), 0);
         let o = vec4<f32>(unpack2x16float(t.z), unpack2x16float(t.w));
         if (o.x != NO_BLOCK) {
             return Tap(o, t.xy);
