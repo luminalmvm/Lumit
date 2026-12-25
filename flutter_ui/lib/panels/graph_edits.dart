@@ -423,10 +423,14 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// expression off.
 bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false, PropertyChanges? changes, bool sourceKeys = false}) {
-  edits = {
-    for (final MapEntry(:key, :value) in edits.entries)
-      if (key.groupRetime != null || !key.entry.info.switches.locked) key: value,
-  };
+  bool clipCurve(GraphChannel c) => (c.laneOwner ?? c).retime && c.clip != null;
+  if (!edits.keys.any(clipCurve)) {
+    edits = {
+      for (final MapEntry(:key, :value) in edits.entries)
+        if (key.groupRetime != null || !key.entry.info.switches.locked)
+          key: value,
+    };
+  }
   if (edits.isEmpty) return false;
   final first = edits.keys.first;
   final scope = first.scope ?? first.artwork?.target.scope;
@@ -450,7 +454,7 @@ bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     if (channel.artwork case (target: final target, source: final source)) {
       (artwork[target] ??= {})[source] =
           sourceKeys ? scalar : target.onSourceClock(scalar, scalar is BridgeScalar_Layered ? source.stored : source.scalar);
-    } else if ((channel.laneOwner ?? channel).retime && channel.clip != null) {
+    } else if (clipCurve(channel)) {
       timing[channel]=scalar;
     } else {
       ordinary[channel] = scalar;
