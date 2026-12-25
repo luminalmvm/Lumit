@@ -11,7 +11,9 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use lumit_core::model::Document;
+use lumit_core::comp_graph::CompGraph;
+use lumit_core::model::{Document, EffectInstance, Layer, LayerKind, ProjectItem};
+use lumit_core::ops::Op;
 use uuid::Uuid;
 
 use crate::{planes, roto, sidecar, track};
@@ -123,6 +125,68 @@ fn keep(doc: &Document, id: Uuid, bytes: &[u8]) -> Option<Kept> {
     let (dir, key) = (track::cache_dir()?, job.key?);
     sidecar::write(&dir, &key.file_name(), bytes);
     Some(Kept::Track(job))
+}
+
+#[must_use]
+pub fn introduced(op: &Op) -> HashSet<Uuid> {
+    let mut ids = HashSet::new();
+    worn(op, &mut ids);
+    ids.retain(|id| planes::analysed(*id).is_none() && roto::propagated(*id).is_none());
+    ids
+}
+
+fn worn(op: &Op, ids: &mut HashSet<Uuid>) {
+    match op {
+        Op::Batch { ops } => ops.iter().for_each(|op| worn(op, ids)),
+        Op::AddItem { item, .. } => {
+            if let ProjectItem::Composition(comp) = &**item {
+                comp.layers.iter().for_each(|layer| on_layer(layer, ids));
+                comp.graph.iter().for_each(|graph| on_graph(graph, ids));
+            }
+        }
+        Op::AddLayer { layer, .. } => on_layer(layer, ids),
+        Op::SetLayerEffects { effects, .. } => on_stack(effects, ids),
+        Op::SetSequenceClips { clips, .. } => clips.iter().for_each(|c| on_stack(&c.effects, ids)),
+        Op::SetCompGraph { graph, .. } => on_graph(graph, ids),
+        _ => {}
+    }
+}
+
+fn on_layer(layer: &Layer, ids: &mut HashSet<Uuid>) {
+    on_stack(&layer.effects, ids);
+    if let LayerKind::Sequence { clips, .. } = &layer.kind {
+        clips.iter().for_each(|c| on_stack(&c.effects, ids));
+    }
+}
+
+fn on_stack(effects: &[EffectInstance], ids: &mut HashSet<Uuid>) {
+    let planes = lumit_core::planes::analyses(effects);
+    ids.extend(
+        planes
+            .chain(lumit_core::roto::brushes(effects))
+            .map(|e| e.id),
+    );
+}
+
+fn on_graph(graph: &CompGraph, ids: &mut HashSet<Uuid>) {
+    ids.extend(graph.analysis_boxes().map(|(e, _, _)| e.id));
+}
+
+#[must_use]
+pub fn read(doc: &Document, ids: &HashSet<Uuid>) -> bool {
+    let never = AtomicBool::new(false);
+    for job in planes::warm_jobs(doc) {
+        if ids.contains(&job.instance) {
+            planes::run(job, &never);
+        }
+    }
+    for job in roto::warm_jobs(doc) {
+        if ids.contains(&job.instance) {
+            roto::run(job, &never);
+        }
+    }
+    ids.iter()
+        .any(|id| planes::analysed(*id).is_some() || roto::propagated(*id).is_some())
 }
 
 /// Read every analysis `doc` has in this machine's sidecar folders into the
