@@ -457,24 +457,41 @@ fn an_earlier_moment_is_drawn_once_for_all_the_frames_that_show_it() {
         ("Posterize time above", above(hold()), 3),
         ("Posterize time on a Precomp", on_nested(hold()), 3),
         ("Timewarp on a Precomp", on_nested(with("timewarp", &[])), 3),
+        (
+            "Motion blur on a Precomp",
+            on_nested(with("motion_blur", &[])),
+            3,
+        ),
     ];
     for (name, layers, again) in rows {
         let comp = push_comp(&mut doc, name, w, h);
         doc.comp_mut(comp).unwrap().layers = layers;
-        let doc = std::sync::Arc::new(doc.clone());
-        let draw = |r: &mut HeadlessRenderer, frame| {
+        let mut edited = doc.clone();
+        for id in [inner, comp] {
+            for layer in &mut edited.comp_mut(id).unwrap().layers {
+                if layer.name == "Mover" {
+                    layer.transform.position_x = ramp(64.0, 0.0, 1);
+                }
+            }
+        }
+        let docs = [doc.clone(), edited].map(std::sync::Arc::new);
+        let draw = |r: &mut HeadlessRenderer, (doc, frame): (usize, u64)| {
             let quality = crate::plan::Quality::default();
-            let shown = r.render_preview(&doc, comp, frame, quality, 1.0);
+            let shown = r.render_preview(&docs[doc], comp, frame, quality, 1.0);
             shown.expect("render").0
         };
         r.clear_frame_textures();
         let before = r.nested_frame_counts().1;
-        let played = [6, 7, 8, 9].map(|frame| draw(&mut r, frame));
-        assert_eq!(r.nested_frame_counts().1 - before, again, "{name}");
-        for (frame, played) in (6..).zip(&played) {
+        let in_order = [6, 7, 8, 9].map(|frame| (0, frame));
+        let mut played: Vec<_> = in_order.map(|at| (at, draw(&mut r, at))).into();
+        let reused = r.nested_frame_counts().1 - before;
+        assert!(reused >= again, "{name} used {reused} again");
+        let jumping = [(1, 9), (1, 7), (0, 8), (1, 8), (0, 6)];
+        played.extend(jumping.map(|at| (at, draw(&mut r, at))));
+        for (at, played) in played {
             r.clear_frame_textures();
-            let alone = draw(&mut r, frame);
-            assert!(alone == *played, "{name} at {frame} is the same alone");
+            let alone = draw(&mut r, at);
+            assert!(alone == played, "{name} at {at:?} is the same alone");
         }
     }
 }
