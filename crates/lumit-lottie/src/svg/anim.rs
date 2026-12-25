@@ -611,10 +611,14 @@ pub fn write_steps(out: &mut String, attr: &str, times: &[f64], values: &[String
             }
         })
         .collect();
+    let shown: Vec<&str> = values
+        .iter()
+        .map(|v| if v.is_empty() { "M0,0" } else { v.as_str() })
+        .collect();
     let _ = write!(
         out,
         "<animate attributeName=\"{attr}\" values=\"{}\" keyTimes=\"{}\" calcMode=\"discrete\"{}/>",
-        values.join(";"),
+        shown.join(";"),
         key_times.join(";"),
         timing(span)
     );
@@ -626,6 +630,20 @@ mod tests {
     use super::*;
     use lumit_core::anim::{evaluate, Keyframe, SideInterp};
     use lumit_core::time::Rational;
+
+    #[test]
+    fn a_path_that_ends_empty_keeps_a_value_for_every_time() {
+        let span = Span {
+            start: 0.0,
+            end: 1.0,
+            grid: vec![0.0, 0.5, 1.0],
+            looping: false,
+        };
+        let mut out = String::new();
+        let steps = ["M1,1L2,2".to_owned(), String::new()];
+        write_steps(&mut out, "d", &[0.0, 0.5], &steps, &span);
+        assert!(out.contains("values=\"M1,1L2,2;M0,0\""), "{out}");
+    }
 
     #[test]
     fn a_limit_holds_all_along_an_ease_that_passes_it() {

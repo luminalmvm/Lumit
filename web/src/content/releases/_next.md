@@ -150,6 +150,7 @@ section below, and when the release note is written the lines move into it.
 - The first frame of a clip on **Flow** is the footage's own frame at 100% speed or faster, where Flow could make one up. The same goes for the frame where a speed ramp turns.
 - An expression on a shape's size, position or stroke width no longer moves the shape out of place when it is typed in, or when it comes in from After Effects reading another layer.
 - A freeze frame is silent, where a clip that keeps its pitch buzzed for as long as it was frozen.
+- Letters that slide off the end of a path in an SVG export move until they go, where they stood still at the start.
 - Text animators are kept in an SVG export whatever the font, kerning, alignment or number of lines. The letters stood still in almost all text.
 - An expression on the Amount of a Stagger selector moves the letters one after another, where they all moved at once.
 - A reversed clip that keeps its pitch sounds reversed, where it played short forward pieces in reverse order.
@@ -166,4 +167,7 @@ section below, and when the release note is written the lines move into it.
 - Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
 - A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
 - Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- Letters that a text animator moves past the layer's left or top edge are drawn whole in a layer shown very large, where they could be cut off.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
+- Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
+- A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
