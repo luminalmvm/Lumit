@@ -357,12 +357,11 @@ pub fn number(cell: &str) -> Option<f64> {
         .chars()
         .filter(|c| !c.is_whitespace())
         .collect();
-    // A comma is the decimal mark when it is the only mark there is. With a
-    // point as well it parts thousands, as in 1,250.5.
-    let plain = if digits.contains('.') {
-        digits.replace(',', "")
-    } else if digits.matches(',').count() == 1 {
-        digits.replace(',', ".")
+    // The mark that comes last is the decimal one, as in 1,250.5 and 1.250,5.
+    // Alone, a comma is the decimal mark, unless there are several.
+    let last_comma = digits.rfind(',') > digits.rfind('.');
+    let plain = if last_comma && digits.matches(',').count() == 1 {
+        digits.replace('.', "").replace(',', ".")
     } else {
         digits.replace(',', "")
     };
@@ -488,6 +487,7 @@ mod tests {
         assert_eq!(semicolons.rows, [vec!["Ada", "1,5"]]);
         assert_eq!(number("1,5"), Some(1.5));
         assert_eq!(number("1,250.5 px"), Some(1250.5));
+        assert_eq!(number("1.250,5"), Some(1250.5));
     }
 
     #[test]
