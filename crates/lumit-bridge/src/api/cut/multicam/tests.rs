@@ -267,3 +267,38 @@ fn switches_reach_only_the_rows_they_change() {
     assert_eq!(painted, BridgeCutResult::Done);
     assert_eq!(angles(&heard)[..2], [Some(other), after]);
 }
+
+#[test]
+fn a_multicam_clip_in_a_slowed_group_cuts_at_the_frame_on_screen() {
+    let (project, edit, picture, sound, _mc, [a, b, _]) = placed();
+    let rows = vec![picture.id(), sound.id()];
+    let group = edit.group_layers(rows, "Slow".into()).expect("grouped");
+    let key = |second: i64, value: f64| lumit_core::anim::Keyframe {
+        time: Rational::new(second, 1).expect("a time"),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    commit(
+        &project,
+        Op::SetGroupRetime {
+            comp: edit.id(),
+            group,
+            retime: Some(lumit_core::anim::Property {
+                animation: lumit_core::anim::Animation::Keyframed(
+                    [key(0, 0.0), key(10, 5.0)].into(),
+                ),
+                ..lumit_core::anim::Property::fixed(0.0)
+            }),
+        },
+    );
+    let there = edit.multicam_at(60, false).expect("read").expect("a clip");
+    assert_eq!(there.frame, 30);
+    let done = edit.cut_to_angle(60, b, BridgeAngleSwitch::Both, None, true);
+    assert_eq!(done.expect("answered"), BridgeCutResult::Done);
+    let half = Rational::new(1, 2).expect("a time");
+    for row in [&picture, &sound] {
+        assert_eq!(angles(row), [Some(a), Some(b)]);
+        assert_eq!(clips(row)[1].place_start, half);
+    }
+}
