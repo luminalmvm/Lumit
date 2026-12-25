@@ -1,13 +1,6 @@
 // How big a layer is, in its own pixels — the rectangle the Viewer draws a
 // wireframe round and hit-tests a click against.
 //
-// **In plain terms.** A layer's transform says where it sits, how big it is
-// drawn and which way up. It does not say how big the *thing* is: that comes
-// from what the layer is made of — a clip's video is 1920×1080, a solid is
-// whatever it was made at, a precomp is the size of the comp inside it. Without
-// that, "draw a box round this layer" and "is the pointer over this layer?"
-// have no answer.
-//
 // **Why the answers are cached.** A clip's size is a question about a *file*,
 // and the only honest way to answer it is to open the file and look — which is
 // disk work, and asynchronous. So each footage item is probed once and
@@ -641,11 +634,9 @@ class LayerBoundsCache extends ChangeNotifier {
         final item = field0.internalid;
         if (!_probed.contains(item)) _probe(field0, item);
         return _media[item] ?? _compSize(compSize);
-      // Text, Sequence, Adjustment, Camera and anything sourceless: the comp.
-      // An adjustment layer genuinely is comp-sized (it is a container for
-      // effects over everything below it); text has no measured bounds on this
-      // frontend yet, and guessing a smaller box would put the handles
-      // somewhere the glyphs are not.
+      // Sequence, Adjustment, Camera and anything sourceless: the comp. An
+      // adjustment layer genuinely is comp-sized (it is a container for
+      // effects over everything below it).
       case _:
         return _compSize(compSize);
     }

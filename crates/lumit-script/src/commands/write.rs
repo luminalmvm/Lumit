@@ -384,7 +384,6 @@ fn font_warning(layer: &Layer) -> Option<String> {
     }
 }
 
-/// Whether `fields` set the anchor themselves.
 fn sets_anchor(fields: &Map<String, Value>) -> bool {
     fields
         .get("transform")

@@ -8,7 +8,7 @@ Workers (static assets - the successor to Pages).
 | `web/`      | `lumitlab.com`        | Marketing site and the download page |
 | `web-docs/` | `docs.lumitlab.com`   | Starlight documentation             |
 
-They are separate Pages projects because a real subdomain needs its own deployment
+They are separate Workers because a real subdomain needs its own deployment
 target. Each is small and builds in about a second.
 
 ```bash
@@ -16,9 +16,6 @@ cd web && npm install && npm run dev      # http://localhost:4321
 ```
 
 ## Deploying
-
-The domain is already on Cloudflare, so Pages is the path of least resistance: it is
-free, has no bandwidth cap, and serves from Cloudflare's CDN.
 
 Each directory is its own Worker, with a `wrangler.jsonc` declaring `dist` as its
 static asset directory. There is no server code - Cloudflare serves the built files
@@ -84,11 +81,6 @@ Markdown file per release under `web/src/content/releases`, named for its versio
 its own. The frontmatter is `title`, `description`, `versionNumber` and `date`;
 `_template.md` in that directory is the file to copy, and the leading underscore
 keeps it out of the collection.
-
-The notes are written by hand and there are none yet, so the page shows a short
-line pointing at GitHub releases instead. That empty state is a supported build,
-not a broken one - the only sign of it is Astro warning during `npm run build` that the
-glob matched nothing and that the collection is empty.
 
 This is separate from the download page, which reads the GitHub releases API: the
 API gives the assets, these files give the prose. Nothing here needs a tag to exist,

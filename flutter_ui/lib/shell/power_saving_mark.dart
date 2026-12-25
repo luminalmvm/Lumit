@@ -1,11 +1,6 @@
-// The status line's word for a laptop on battery or saving power.
-//
-// **In plain terms.** A laptop on battery, or with its power saver on, holds
-// the graphics card at low clocks, and a frame that takes a few milliseconds
-// plugged in can take ten times that. Somebody whose editor has gone slow
-// rarely suspects the power plan, so the status line says it, with the way
-// out in the tooltip. Nothing shows while the machine is plugged in and at
-// full power, or where the system cannot be asked.
+// The status line's word for a laptop on battery or saving power: that holds
+// the graphics card at low clocks, and somebody whose editor has gone slow
+// rarely suspects the power plan.
 
 import 'dart:async';
 
@@ -15,8 +10,6 @@ import '../l10n/strings.dart';
 import '../src/rust/api/system.dart' show powerSaving;
 import '../widgets/controls.dart';
 
-/// Asks the system every few seconds whether it is saving power, and shows
-/// [wrap] of a short warning while it is.
 class PowerSavingMark extends StatefulWidget {
   final Widget Function(Widget mark) wrap;
 

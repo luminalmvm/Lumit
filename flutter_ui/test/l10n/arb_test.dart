@@ -40,15 +40,13 @@ const _banned = {
 /// The glossary bans "track" where Lumit means a **layer**. It says nothing
 /// about tracking as a verb (§9), and these are features whose names contain
 /// it: following a camera, following motion, and the matte that After Effects
-/// calls a track matte. The menu rows are for work not built yet;
-/// `fxCameraTrack` is the effect itself, which is built.
+/// calls a track matte.
 ///
 /// The Audio timeline and Cut timeline panels are the two places a row is
 /// called a track in what the user reads (docs/01-GLOSSARY.md), so those
 /// panels' own strings are the exception the glossary already grants.
 const _bannedWordIsAnotherSense = {
   'menuTrackCamera',
-  'menuTrackMotion',
   'menuTrackMatte',
   'toolCameraPan',
   'fxCameraTrack',

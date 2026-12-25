@@ -473,14 +473,9 @@ class _RowsExportState extends State<_RowsExport> {
                         box.localToGlobal(Offset(0, box.size.height + 2)),
                     rows: (close) {
                       Widget token(String id, String label, String token) =>
-                          MenuRow(
-                            key: ValueKey<String>('template-rows-token-$id'),
-                            onPressed: () {
-                              close(null);
-                              _insert(token);
-                            },
-                            child: MenuLabel(label),
-                          );
+                          commandRow(
+                              label, () => _insert(token), () => close(null),
+                              id: 'template-rows-token-$id');
                       return [
                         for (final (i, column) in widget.data.columns.indexed)
                           token('$i', column.name, '{${column.name}}'),

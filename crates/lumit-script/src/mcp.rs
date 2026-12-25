@@ -10,9 +10,8 @@
 //!
 //! Both ways a client can start are answered: the `initialize` handshake of
 //! the 2025 revisions, and the 2026 one where every request names its
-//! version. Nothing here reads, writes or waits, beyond the frame a client
-//! asks to see, so the command line's standard input and Lumit's own
-//! endpoint can share it.
+//! version. The command line's standard input and Lumit's own endpoint share
+//! this module.
 
 use serde_json::{json, Value};
 

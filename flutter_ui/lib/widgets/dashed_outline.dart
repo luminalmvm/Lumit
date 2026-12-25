@@ -1,14 +1,6 @@
-// A dashed border drawn around whatever it wraps.
-//
-// **In plain terms.** Something switched off should still be readable. Dimming
-// it — dropping the whole thing to 40% — makes the words hard to read at the
-// moment you most want to check what you turned off. So the state is shown by a
-// dashed line around the thing instead, and nothing inside changes colour
-// (docs/15 §5: "a bypassed effect draws as a dashed outline, not a dimmed row").
-//
-// The dashes are cut out of the rounded rectangle's own path, so the corners
-// stay round in Round mode and square in Sharp without the painter knowing
-// which mode it is in.
+// A dashed border drawn around whatever it wraps (docs/15 §5: "a bypassed effect
+// draws as a dashed outline, not a dimmed row"). The dashes are cut out of the
+// rounded rectangle's own path, so the corners follow it in Round and in Sharp.
 
 import 'package:flutter/widgets.dart';
 

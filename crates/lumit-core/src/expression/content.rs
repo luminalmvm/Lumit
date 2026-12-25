@@ -284,7 +284,7 @@ pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Settle
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
     use crate::anim::Animation;

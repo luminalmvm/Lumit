@@ -277,7 +277,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                                 .clamp(_stripLeast, _stripMost)
                                 .toDouble()
                             : _stripLeast,
-                        onSpeed: clip == null && targets.isNotEmpty
+                        onSpeed: clip == null
                             ? (v) => setSpeedAtPlayhead(context, targets, v)
                             : null),
                           const SizedBox(height: 10),
@@ -302,7 +302,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                             runSpacing: 2,
                             children: [
                               for (final chip in _speedChips)
-                                _chip(t, on, toSpeed, speed, chip),
+                                _chip(t, toSpeed, speed, chip),
                             ],
                           ),
                           const SizedBox(height: 10),
@@ -343,9 +343,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
       {ValueChanged<double>? onSpeed}) {
     final keys = clip != null
         ? keysOf(clip.retime)
-        : entry == null
-            ? const <BridgeKeyframe>[]
-            : retimeKeysOf(entry);
+        : retimeKeysOf(entry!);
     final inFrame = clip?.startFrame.toInt() ?? entry?.info.inFrame ?? 0;
     final outFrame = clip?.endFrame.toInt() ?? entry?.info.outFrame ?? 1;
     final fps = _ui.model.fps;
@@ -409,27 +407,21 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                     builder: (context, now, _) {
                       final frame = own(now);
                       final at = (fps <= 0 ? 0.0 : frame / fps) - zero;
-                      final inside = (entry != null || clip != null) &&
-                          frame >= inFrame &&
-                          frame <= outFrame;
+                      final inside = frame >= inFrame && frame <= outFrame;
+                      if (!inside) return const SizedBox.shrink();
                       // On a clip's first or last frame, the speed of its
                       // first or last stretch, not the stillness past it.
-                      final speed = !inside
-                          ? null
-                          : keys.length < 2
-                              ? 100.0
-                              : evaluateKeysSpeed(
-                                      keys,
-                                      at.clamp(
-                                          rationalSeconds(keys.first.time) +
-                                              1e-6,
-                                          rationalSeconds(keys.last.time) -
-                                              1e-6)) *
-                                  100;
-                      if (speed == null) return const SizedBox.shrink();
-                      final source = keys.isEmpty || !inside
-                          ? null
-                          : evaluateKeys(keys, at);
+                      final speed = keys.length < 2
+                          ? 100.0
+                          : evaluateKeysSpeed(
+                                  keys,
+                                  at.clamp(
+                                      rationalSeconds(keys.first.time) + 1e-6,
+                                      rationalSeconds(keys.last.time) -
+                                          1e-6)) *
+                              100;
+                      final source =
+                          keys.isEmpty ? null : evaluateKeys(keys, at);
                       final span = outFrame - inFrame;
                       final x = span <= 0
                           ? 0.0
@@ -559,15 +551,15 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     );
   }
 
-  Widget _chip(LumitTheme t, bool on, void Function(double) toSpeed,
-      double speed, int percent) {
+  Widget _chip(LumitTheme t, void Function(double) toSpeed, double speed,
+      int percent) {
     final current = (speed.abs() - percent).abs() < 0.01;
     return HouseButton(
       key: ValueKey<String>('retime-chip-$percent'),
       small: true,
       frameless: !current,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      onPressed: on ? () => toSpeed(percent.toDouble()) : null,
+      onPressed: () => toSpeed(percent.toDouble()),
       child: Text('$percent',
           style: t.mono.copyWith(
               fontSize: wellTextSize,
@@ -577,7 +569,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
   /// How long a freeze holds, beside its button: the length last set, for a
   /// layer or for a clip, each its own.
-  Widget _holdWell(LumitTheme t, bool onClip, bool live) {
+  Widget _holdWell(LumitTheme t, bool onClip) {
     final settings = _ui.workspace.interface;
     final (fpsNum, fpsDen) = _ui.model.fpsExact;
     final fps = _ui.model.fps <= 0 ? 1.0 : _ui.model.fps;
@@ -585,31 +577,28 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         onClip ? settings.cutFreezeSeconds : settings.retimeHoldSeconds;
     return SizedBox(
       width: 100,
-      child: Inert(
-        inert: !live,
-        child: LumitTooltip(
-          message: l10n.duration,
-          child: TimeReadout(
-          key: const ValueKey('retime-hold'),
-          frame: (seconds * fps).round(),
-          format: (f) => timecodeOfRateSigned(f, fpsNum, fpsDen),
-          parse: (text) => framesOfTimecodeSigned(text, fpsNum, fpsDen),
-          widthChars: timecodeChars(fpsNum, fpsDen),
-          style: t.mono.copyWith(fontSize: wellTextSize),
-          well: true,
-          wellFaceHeight: wellHeight,
-          minFrame: 1,
-          maxFrame: 1000000,
-          draggable: true,
-          onCommit: (f) => setState(() {
-            if (onClip) {
-              settings.cutFreezeSeconds = f / fps;
-            } else {
-              settings.retimeHoldSeconds = f / fps;
-            }
-            _ui.workspace.settingsChanged();
-          }),
-          ),
+      child: LumitTooltip(
+        message: l10n.duration,
+        child: TimeReadout(
+        key: const ValueKey('retime-hold'),
+        frame: (seconds * fps).round(),
+        format: (f) => timecodeOfRateSigned(f, fpsNum, fpsDen),
+        parse: (text) => framesOfTimecodeSigned(text, fpsNum, fpsDen),
+        widthChars: timecodeChars(fpsNum, fpsDen),
+        style: t.mono.copyWith(fontSize: wellTextSize),
+        well: true,
+        wellFaceHeight: wellHeight,
+        minFrame: 1,
+        maxFrame: 1000000,
+        draggable: true,
+        onCommit: (f) => setState(() {
+          if (onClip) {
+            settings.cutFreezeSeconds = f / fps;
+          } else {
+            settings.retimeHoldSeconds = f / fps;
+          }
+          _ui.workspace.settingsChanged();
+        }),
         ),
       ),
     );
@@ -647,7 +636,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                   child: Text(l10n.retimeFreeze),
                 ),
                 const SizedBox(width: 2),
-                _holdWell(t, onClip, targets.isNotEmpty || onClip),
+                _holdWell(t, onClip),
               ],
             );
           },
@@ -675,9 +664,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           active: speed < 0,
           onPressed: onClip
               ? () => reverseClips(context, clips)
-              : targets.isEmpty
-                  ? null
-                  : () => reverseLayers(context, targets),
+              : () => reverseLayers(context, targets),
           child: Text(l10n.easingReverse),
         ),
         HouseButton(

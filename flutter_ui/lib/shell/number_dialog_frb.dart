@@ -4,11 +4,6 @@
 // keyframe's influence — and a menu row cannot carry a drag field. So it asks:
 // the dialogue pattern's row with a single well in it, Enter to apply
 // and Escape to leave everything as it was.
-//
-// It decides nothing and knows nothing about what it is asking for. One
-// dialogue rather than one per value, because "type a number" is one question
-// however many places ask it, and three copies of it would be three chances to
-// drift apart.
 
 import 'package:flutter/widgets.dart';
 
@@ -17,9 +12,6 @@ import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
 /// Ask for a number, seeded with [value]. Completes with null when dismissed.
-///
-/// [title] is what is being asked for — the property's own name, so the
-/// dialogue reads as that row lifted off the Timeline.
 Future<double?> askNumberFrb({
   required BuildContext context,
   required String title,

@@ -112,10 +112,6 @@ Future<void> main() async {
   /// Where the picture sits on screen — the Viewer's own picture area, with the
   /// composition fitted into the middle of it. Worked out the way the Viewer
   /// works it out, so a click lands where the picture really is.
-  ///
-  /// The area is measured off the stage rather than taken as the panel less a
-  /// 26px bar: under Round the bar is parted from the picture by the tile gap
-  /// and sits below it, so the arithmetic that fitted Sharp is short by the gap.
   Rect stage() {
     final area = boxOf('viewer-stage')!;
     final size = comp.getSize();
@@ -155,12 +151,11 @@ Future<void> main() async {
   // the workspace buttons. A 45:1 picture is scaled down by the page until
   // nothing on it can be read. Clamped to the window all the same — a crop one
   // pixel wider than the picture is a crop ffmpeg refuses outright.
-  //
+  final windowWidth = shotRootKey.currentContext!.size!.width;
   // Where the options *end* is asked of the options themselves. A fixed reach
   // past the last tool cut the brush's Hardness field in half the moment the
-  // options row grew a control, and would do it again; `_ToolOptions` is
-  // private to `tool_bar_frb.dart`, which is what the `Named` span is for.
-  final windowWidth = shotRootKey.currentContext!.size!.width;
+  // options row grew a control. `_ToolOptions` is private to
+  // `tool_bar_frb.dart`, which is what the `Named` span is for.
   final options = spanOfTypeNamed('_ToolOptions');
   await captureUi(
     'toolbar.png',
@@ -310,10 +305,6 @@ Future<void> main() async {
       2,
       boxOf('tl-ruler')!.top,
       boxOf('tl-ruler')!.left + 420,
-      // The panel's own floor. It used to end under the Title layer's row —
-      // but Contents twirled open pushes that row below the fold, where its box
-      // is hundreds of pixels past the bottom of the window, and the crop then
-      // asked for a rectangle that is not in the picture at all.
       timelinePanelBox().bottom,
     ),
   );

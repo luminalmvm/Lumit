@@ -1,11 +1,5 @@
 // Opening a web page in the machine's own browser.
 //
-// In plain terms: Lumit has no browser of its own and is never going to grow
-// one. Help ▸ Lumit help hands a web address to the desktop and lets whatever
-// the user already reads the web with open it — the same thing the update
-// download does when it reveals a file (state/updates.dart), through the same
-// per-platform launcher.
-//
 // **Nothing here goes through a shell.** `Process.start` is given a program and
 // a list of arguments, so a URL is one argument whatever punctuation it
 // contains; there is no command line for it to be part of. The scheme is

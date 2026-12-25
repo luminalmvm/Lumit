@@ -22,9 +22,7 @@ pub(crate) fn mix_peaks(
         let st = lock();
         // Not `worker_busy`: a prepare marks the worker busy the moment it is
         // kicked, and the row asks for one on every poll, so refusing while
-        // one runs is refusing always. The loaded plan is only ever replaced
-        // by a prepare that finished, so the worst this answers is the mix as
-        // it stood one poll ago.
+        // one runs is refusing always.
         if st.loaded_comp != Some(comp) {
             return None;
         }

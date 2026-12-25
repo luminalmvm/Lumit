@@ -3,8 +3,6 @@
 @group(0) @binding(2) var weather_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var weather_in: texture_2d<f32>;
 @group(0) @binding(4) var room_out: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(5) var shape_in: texture_3d<f32>;
-@group(0) @binding(6) var shape_room_out: texture_storage_3d<rgba16float, write>;
 
 fn pcg3d(v0: vec3<u32>) -> vec3<u32> {
   var v = v0 * 1664525u + 1013904223u;
@@ -138,22 +136,4 @@ fn gen_room(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   textureStore(room_out, vec2<i32>(id.xy), vec4<f32>(top, 0.0, 1.0));
-}
-
-@compute @workgroup_size(4, 4, 4)
-fn gen_shape_room(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (any(id >= vec3<u32>(32u))) { return; }
-  let lo = vec3<i32>(id) * 4 - vec3<i32>(1);
-  var top = 0.0;
-  var low = 1e9;
-  for (var z = 0; z < 6; z = z + 1) {
-    for (var y = 0; y < 6; y = y + 1) {
-      for (var x = 0; x < 6; x = x + 1) {
-        let s = textureLoad(shape_in, (lo + vec3<i32>(x, y, z) + vec3<i32>(128)) % vec3<i32>(128), 0);
-        top = max(top, s.r);
-        low = min(low, s.g * 0.625 + s.b * 0.25 + s.a * 0.125);
-      }
-    }
-  }
-  textureStore(shape_room_out, vec3<i32>(id), vec4<f32>(top, low, 0.0, 1.0));
 }
