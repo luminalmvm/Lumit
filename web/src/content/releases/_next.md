@@ -148,6 +148,7 @@ section below, and when the release note is written the lines move into it.
 - A clip or layer with a new speed plays its sound in step with its picture. It came early on slowed clips, by 60 milliseconds at 25%, and late on fast ones. Playing the Viewer slowly had the same fault.
 - Cutting a clip with a new speed no longer puts a click in its sound at the cut.
 - The first frame of a clip on **Flow** is the footage's own frame at 100% speed or faster, where Flow could make one up. The same goes for the frame where a speed ramp turns.
+- An expression on a shape's size, position or stroke width no longer moves the shape out of place when it is typed in, or when it comes in from After Effects reading another layer.
 - A freeze frame is silent, where a clip that keeps its pitch buzzed for as long as it was frozen.
 - A reversed clip that keeps its pitch sounds reversed, where it played short forward pieces in reverse order.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
