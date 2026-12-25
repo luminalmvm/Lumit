@@ -435,8 +435,13 @@ fn a_linked_edge_is_not_pulled_over_the_neighbour_on_its_own_row() {
     assert_eq!(rolled(false).expect("answered"), BridgeCutResult::Done);
 
     grouped(0);
-    let done = comp.cut_trim(under[1], length - 2, 2 * length, false, false, false, None);
-    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    for (clip, start, end) in [
+        (under[0], 0, length - 14),
+        (under[1], length - 12, 2 * length),
+    ] {
+        let done = comp.cut_trim(clip, start, end, false, false, false, None);
+        assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    }
     let pulled = comp.cut_trim(above[0], 0, length, true, true, false, None);
     assert_eq!(pulled.expect("answered"), BridgeCutResult::Overlap);
 }
