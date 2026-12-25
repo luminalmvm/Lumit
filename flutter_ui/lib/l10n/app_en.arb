@@ -20149,18 +20149,6 @@
   "@exportCaptionsEmbed": {
     "description": "Export dialog, Captions row: the captions are left out of the picture and carried inside the video file as subtitles that can be switched on and off."
   },
-  "exportDiskCache": "Disk cache",
-  "@exportDiskCache": {
-    "description": "Export dialog, Composition group: whether the export reads frames already banked on disk."
-  },
-  "exportDiskCacheOff": "Off",
-  "@exportDiskCacheOff": {
-    "description": "Export dialog, Disk cache list: neither read nor written, which is what an export wants — a single pass would evict the frames you are working with."
-  },
-  "exportDiskCacheReadOnly": "Read only",
-  "@exportDiskCacheReadOnly": {
-    "description": "Export dialog, Disk cache list: read frames already banked, but bank nothing new."
-  },
   "exportColourDepth": "Colour depth",
   "@exportColourDepth": {
     "description": "Export dialog, Composition group: how many bits each colour channel of the written file carries. The same setting as the Picture group's Depth row."
