@@ -144,9 +144,11 @@ Future<void> _start(List<String> args) async {
     }
   }
   if (fromArgs != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(state.openProject(fromArgs, launch: true).whenComplete(() async {
       if (state.project == null) await state.newProject(ask: false, blank: true);
     }));
+    });
   }
   // Where a new project's template is, which is the workspace's to say. The
   // project Lumit starts on is a new one too, unless something else was asked

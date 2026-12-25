@@ -8,6 +8,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipName;
@@ -144,6 +145,7 @@ class GraphChannel {
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
   final PropertyScope? scope;
+  final (CompositionReference, UuidValue)? groupRetime;
 
   bool get volume => property is FoldVolumeRow || property is FoldSendRow;
   final LayerFoldRow? property;
@@ -232,6 +234,7 @@ class GraphChannel {
     this.retime = false,
     this.scope,
     this.property,
+    this.groupRetime,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,

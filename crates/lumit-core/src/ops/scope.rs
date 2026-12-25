@@ -64,6 +64,10 @@ impl Op {
             Self::AddLayer { comp, .. }
             | Self::GroupLayers { comp, .. }
             | Self::UngroupLayers { comp, .. }
+            | Self::MoveGroupEntries { comp, .. }
+            | Self::SetGroupOrder { comp, .. }
+            | Self::SetGroupPassThrough { comp, .. }
+            | Self::SetGroupRetime { comp, .. }
             | Self::SetGroupName { comp, .. }
             | Self::SetGroupLabel { comp, .. }
             | Self::SetGroupEffects { comp, .. } => Target::Stack(*comp),

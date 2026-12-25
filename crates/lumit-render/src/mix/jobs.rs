@@ -397,6 +397,7 @@ pub struct Carrier {
 #[derive(Clone, PartialEq)]
 pub struct BusRetime {
     pub retime: Retimed,
+    pub separate_strips: bool,
     /// Where the comp's own time 0 sits on the mixed timeline.
     pub zero_s: f64,
     /// The layer's or clip's span on the mixed timeline.

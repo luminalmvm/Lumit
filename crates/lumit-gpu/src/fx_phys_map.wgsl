@@ -196,14 +196,14 @@ fn phys_stack(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let b = textureLoad(stack_over, p, 0);
     let db = textureLoad(stack_over_depth, p, 0).x;
-    let over_near = db >= da;
+    let over_near = stack_pass.mode.y != 0u || db >= da;
     let near = select(a, b, over_near);
     let far = select(b, a, over_near);
     let wn = near.a;
     let wf = far.a * (1.0 - near.a);
     var d = max(da, db);
     if (wn + wf > 1e-6) {
-        d = (wn * max(da, db) + wf * min(da, db)) / (wn + wf);
+        d = (wn * select(da, db, over_near) + wf * select(db, da, over_near)) / (wn + wf);
     }
     var out = near + far * (1.0 - near.a);
     if (stack_pass.mode.x != 0u && over_near) {

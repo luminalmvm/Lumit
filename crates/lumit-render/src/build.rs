@@ -34,9 +34,10 @@ use uuid::Uuid;
 use walk::Walk;
 
 pub(crate) mod clip_placement;
-use clip_placement::resolve_layer_fx;
 mod clone_deformer;
 mod decoded;
+mod group_fx;
+use group_fx::{resolve_layer_fx, GroupFx};
 pub(crate) mod fx_key;
 mod input_picture;
 pub(crate) mod kept_raster;
@@ -1502,7 +1503,8 @@ fn comp_walk(
     let fetched = pixels_by_layer;
     let shown = without_gaps(comp, fetched);
     let pixels_by_layer = shown.as_ref().unwrap_or(fetched);
-    let in_span = |l: &lumit_core::model::Layer| l.occupies_time(t_comp);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t_comp);
     // Occlusion cull (docs/06 §1.1): the same question the decode
     // planner asks, so a layer skipped here was never decoded either.
     let occluder = (!spliced)
@@ -1513,6 +1515,36 @@ fn comp_walk(
     // shares one rather than deep-cloning the project per build (and per
     // nesting level — this function recurses through Precomps).
     let expr_doc = doc;
+    let group_context = || {
+        Arc::new(ExpressionContext {
+            document: expr_doc.clone(),
+            comp: Some(comp.id),
+            layer: None,
+            comp_time: t_comp,
+            current_depth: 0,
+            inputs: None,
+        })
+    };
+    let mut live_spans = lumit_core::group::order::GroupOrder::live_spans(comp);
+    let mut shared: Vec<_> = live_spans
+        .iter()
+        .filter(|(_, group)| group.pass_through)
+        .map(|(span, group)| {
+            (
+                *span,
+                GroupFx::new(group, comp, t_comp, frame_t, group_context()),
+            )
+        })
+        .filter(|(_, stack)| !stack.is_empty())
+        .collect();
+    shared.sort_unstable_by_key(|(span, _)| std::cmp::Reverse(span.depth));
+    let mut shared_rows = HashMap::<Uuid, Vec<&GroupFx<'_>>>::new();
+    for (span, stack) in &shared {
+        for layer in comp.layers.get(span.start..span.end).unwrap_or_default() {
+            shared_rows.entry(layer.id).or_default().push(stack);
+        }
+    }
+    let shared_at = |layer| shared_rows.get(&layer).map_or(&[][..], Vec::as_slice);
 
     // Where the Audio level driver's samples come from. Made here,
     // from the document this walk already holds, so the preview and the export
@@ -1654,6 +1686,7 @@ fn comp_walk(
                     // pixels for the same reason an effected one does — an
                     // 8 × 8 tile has no edge for a shadow to fall off.
                     && !layer.styles.iter().any(|e| e.enabled)
+                    && !shared_at(layer.id).iter().any(|group| group.needs_native_raster())
                     // A light falls differently on every pixel, so lit on the
                     // tile its pool would come out as a smear of sixty-four
                     // pixels stretched over the whole solid. So does a shadow.
@@ -1726,7 +1759,7 @@ fn comp_walk(
         // The layer's own clock, the same one its transform, its masks and its
         // paint are read at — a keyframed shape modifier travels with
         // the layer exactly as a keyframed mask does.
-        let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+        let lt = clocks.local_time(layer, t_comp);
         let mut pixels = solo_at(layer, lt)?;
         // Puppet last of the three (docs/impl/puppet.md §3): paint and masks
         // decide what the picture *is*, and the puppet carries that picture
@@ -1823,7 +1856,7 @@ fn comp_walk(
     let sources = input_picture::Sources::new(doc, comp, t_comp);
     let clip_source_draw =
         |src: &lumit_core::model::Layer, mode| -> Option<Box<crate::draw::NestedInputDraw>> {
-            let lt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+            let lt = clocks.local_time(src, t_comp);
             let within = input_picture::isolated(
                 doc,
                 comp,
@@ -1874,7 +1907,7 @@ fn comp_walk(
                 doc,
                 comp,
                 src,
-                lumit_core::time::layer_time(t_comp, src.start_offset.0),
+                clocks.local_time(src, t_comp),
                 t_comp,
                 None,
             );
@@ -1882,16 +1915,10 @@ fn comp_walk(
             let nested = doc.comp(*nested_id).unwrap_or(nested);
             // The Retime map (§5.6): a matte source and a background plate read
             // the moment their layer shows, exactly as the picture road does.
-            let slt = lumit_core::model::nested_source_time(
-                src,
-                nested,
-                lumit_core::time::layer_time(t_comp, src.start_offset.0),
-            );
-            let frame_slt = lumit_core::model::nested_source_time(
-                src,
-                nested,
-                lumit_core::time::layer_time(frame_t, src.start_offset.0),
-            );
+            let slt =
+                lumit_core::model::nested_source_time(src, nested, clocks.local_time(src, t_comp));
+            let frame_slt =
+                lumit_core::model::nested_source_time(src, nested, clocks.local_time(src, frame_t));
             // A placed node graph is walked with its own Input values
             // (§5.3). It goes through the nested comp's own walk like any
             // other, so its Reads of footage are found at this moment too.
@@ -1923,7 +1950,7 @@ fn comp_walk(
                 read: None,
                 trace_layers: false,
                 paint: src.paint.clone(),
-                paint_time: lumit_core::time::layer_time(t_comp, src.start_offset.0),
+                paint_time: clocks.local_time(src, t_comp),
             }))
         };
     let nested_input_for = |src: &lumit_core::model::Layer, mode| -> Option<DofInputDraw> {
@@ -2473,7 +2500,7 @@ fn comp_walk(
             // Effects and masks: the referenced layer's own stack at its layer
             // time, at its decode scale so its px@comp radii stay honest.
             let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() && src.switches.fx {
-                let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+                let slt = clocks.local_time(src, t_comp);
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -2530,7 +2557,7 @@ fn comp_walk(
             let (points_schedules, mask_paths) = if fx.is_empty() {
                 (Vec::new(), Vec::new())
             } else {
-                let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+                let slt = clocks.local_time(src, t_comp);
                 (
                     points_schedules_for(Some(src), &src.effects, slt, slt, None),
                     mask_paths_for(&src.effects, Some(src), slt),
@@ -2775,10 +2802,10 @@ fn comp_walk(
             .and_then(|id| sources.layer(id, e.layer_source(param)))
             .filter(|_| !input.fx.is_empty());
         if let Some(src) = src {
-            let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+            let slt = clocks.local_time(src, t_comp);
             // The frame's own time on the layer's clock, so a comp the graph
             // reads finds its clips at this walk's moment as well.
-            let frame_slt = lumit_core::time::layer_time(frame_t, src.start_offset.0);
+            let frame_slt = clocks.local_time(src, frame_t);
             input.graph_fx =
                 graph_fx_with(Some(src), &src.effects, slt, frame_slt, &layer_slot_plain);
         }
@@ -2847,7 +2874,7 @@ fn comp_walk(
                 },
                 ..src.clone()
             };
-            let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+            let slt = clocks.local_time(src, t_comp);
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = input.tex_w as f32 / input.natural[0].max(1.0);
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -2861,6 +2888,7 @@ fn comp_walk(
                 scale,
                 &markers,
                 context,
+                &[],
             )
             .1;
             let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
@@ -2892,9 +2920,7 @@ fn comp_walk(
      -> LayerInputDraw {
         use lumit_core::fx::effects::clone_to_points::CloneToPoints as C;
         let host = comp.layers.iter().find(|l| l.id == owner);
-        let lt = host.map_or(t_comp, |l| {
-            lumit_core::time::layer_time(t_comp, l.start_offset.0)
-        });
+        let lt = host.map_or(t_comp, |l| clocks.local_time(l, t_comp));
         // The whole comp, which is what the effect's own resolve reads. A walk
         // of the layers below an adjustment is handed only some of it.
         let whole = doc.comp(comp.id).unwrap_or(comp);
@@ -2993,9 +3019,7 @@ fn comp_walk(
                 .layers
                 .iter()
                 .find(|l| l.id == owner)
-                .map_or(t_comp, |l| {
-                    lumit_core::time::layer_time(t_comp, l.start_offset.0)
-                });
+                .map_or(t_comp, |l| clocks.local_time(l, t_comp));
             let whole = doc.comp(comp.id).unwrap_or(comp);
             LayerInputDraw::Several(
                 TimeLoop::planned(e, whole, t_comp, lt)
@@ -3257,28 +3281,9 @@ fn comp_walk(
     // This is the only reading of `Composition.groups` the render ever makes,
     // so on every frame where no header is live the walk stays group-blind
     // and the byte-identical promise holds.
-    let stack_ids: Vec<uuid::Uuid> = comp.layers.iter().map(|l| l.id).collect();
-    let mut live_spans: Vec<(usize, usize, &lumit_core::group::LayerGroup)> = Vec::new();
-    for g in &comp.groups {
-        if !lumit_core::group::header_live(g) {
-            continue;
-        }
-        let run = lumit_core::group::drawn_members(&stack_ids, g);
-        let Some(first) = run.first() else {
-            continue;
-        };
-        let Some(start) = stack_ids.iter().position(|id| id == first) else {
-            continue;
-        };
-        let end = start + run.len();
-        // A layer sits in one group's run (`group_of`'s first-wins rule); a
-        // hand-edited overlap keeps the first span and reads the loser as the
-        // ungrouped layers it looks like — degrade, not fault.
-        if live_spans.iter().any(|(s, e, _)| start < *e && *s < end) {
-            continue;
-        }
-        live_spans.push((start, end, g));
-    }
+    live_spans.retain(|(_, group)| !group.pass_through);
+    live_spans.sort_unstable_by_key(|(span, _)| (std::cmp::Reverse(span.end), span.depth));
+    let mut live_spans = live_spans.into_iter().peekable();
     // A group carries no driver graph (§1), so its matte carriage resolves
     // against an empty one.
     let group_graph = lumit_core::graph::LayerGraph::default();
@@ -3289,110 +3294,89 @@ fn comp_walk(
     // (eyes off, solo elsewhere), or the stack resolves to no op at all, the
     // group contributes nothing / the members stay as they were: no members,
     // no act, and no op, no isolation.
-    let wrap_unit =
-        |draws: &mut Vec<CompLayerDraw>, mark: usize, group: &lumit_core::group::LayerGroup| {
-            if draws.len() <= mark {
-                return;
-            }
-            let context = Arc::new(ExpressionContext {
-                document: expr_doc.clone(),
-                comp: Some(comp.id),
-                layer: None,
-                comp_time: t_comp,
-                current_depth: 0,
-                inputs: None,
-            });
-            let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
-            // Resolve time is comp time (§1): a group has no in point, start
-            // offset or Retime, so there is no layer clock to convert through,
-            // and its marker context is the comp's own.
-            let markers = lumit_core::fx::markers::MarkerContext::for_comp(comp);
-            let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-                &group.effects,
-                lumit_core::fx::drivers::ResolvedDrivers::NONE,
-                t_comp,
-                frame_t,
-                comp_diag,
-                1.0,
-                &markers,
-                context,
-            );
-            if fx.is_empty() {
-                // Enabled instances that all resolve to nothing (a Posterize
-                // Time alone, an unknown plugin): no op would run, so wrapping
-                // would isolate the members' blends for no picture gain.
-                return;
-            }
-            let members = draws.split_off(mark);
-            let (w, h) = (comp.width as f32, comp.height as f32);
-            draws.push(CompLayerDraw {
-                layer: group.id,
-                source: DrawSource::Nested {
-                    width: comp.width,
-                    height: comp.height,
-                    background: [0.0, 0.0, 0.0, 0.0],
-                    draws: members,
-                    // The comp's own active camera, so 3D members land exactly
-                    // where they did; the finished slab is one 2D picture.
-                    camera: Some(crate::track::camera_pose(doc, comp, t_comp)),
-                    key: None,
-                    paint: Vec::new(),
-                    paint_time: t_comp,
-                    flow: None,
-                    scale: 1.0,
-                },
-                natural_size: (w, h),
-                position: (w * 0.5, h * 0.5),
-                anchor: (w * 0.5, h * 0.5),
-                scale: (100.0, 100.0),
-                rotation_deg: 0.0,
-                // Pinned 100/Normal (the owner's answer in the note's Open
-                // questions): effects only, no group opacity or blend dial.
-                opacity: 100.0,
-                z: 0.0,
-                rotation_x_deg: 0.0,
-                rotation_y_deg: 0.0,
-                three_d: false,
-                ends_run: false,
-                matte: None,
-                display_blend: false,
-                blend: lumit_gpu::composite::Blend::Normal,
-                mask_cov: None,
-                pre: None,
-                fx,
-                fx_ids,
-                neighbours: Vec::new(),
-                flow_fields: Vec::new(),
-                colour_tables: colour_tables(&group.effects, t_comp),
-                dof_inputs: dof_inputs_for(group.id, &group.effects, None),
-                mattes: mattes_for(group.id, &group.effects, &group_graph),
-                mask_paths: mask_paths_for(&group.effects, None, t_comp),
-                // No source frames of a group's own, so nothing was ever
-                // propagated: a Roto brush on a header passes through.
-                roto_mattes: roto_mattes_for(&group.effects, 0),
-                planes: planes_for(&group.effects, 0, None),
-                points_schedules: points_schedules_for(None, &group.effects, t_comp, frame_t, None),
-                flare_lens_files: flare_lens_files(&group.effects, t_comp, comp, t_comp),
-                graph_fx: graph_fx_for(None, &group.effects, t_comp, frame_t),
-                // The stack resolved at comp scale but runs on the render
-                // target — realise rescales, exactly the adjustment
-                // arm's setting.
-                fx_ref_width: Some(comp.width as f32),
-                fx_input_key: None,
-                mb: Vec::new(),
-                // The members were each already lit; shading the slab would
-                // light them twice.
-                lights: Vec::new(),
-                material: Default::default(),
-                temporal_below: None,
-                accumulation_below: None,
-                flow_below: Vec::new(),
-                in_scene: None,
-            });
-        };
+    let wrap_unit = |draws: &mut Vec<CompLayerDraw>,
+                     mark: usize,
+                     group: &lumit_core::group::LayerGroup| {
+        if draws.len() <= mark {
+            return;
+        }
+        let (fx_ids, fx) = GroupFx::new(group, comp, t_comp, frame_t, group_context()).into_stack();
+        if fx.is_empty() {
+            // Enabled instances that all resolve to nothing (a Posterize
+            // Time alone, an unknown plugin): no op would run, so wrapping
+            // would isolate the members' blends for no picture gain.
+            return;
+        }
+        let members = draws.split_off(mark);
+        let (w, h) = (comp.width as f32, comp.height as f32);
+        draws.push(CompLayerDraw {
+            layer: group.id,
+            source: DrawSource::Nested {
+                width: comp.width,
+                height: comp.height,
+                background: [0.0, 0.0, 0.0, 0.0],
+                draws: members,
+                // The comp's own active camera, so 3D members land exactly
+                // where they did; the finished slab is one 2D picture.
+                camera: Some(crate::track::camera_pose(doc, comp, t_comp)),
+                key: None,
+                paint: Vec::new(),
+                paint_time: t_comp,
+                flow: None,
+                scale: 1.0,
+            },
+            natural_size: (w, h),
+            position: (w * 0.5, h * 0.5),
+            anchor: (w * 0.5, h * 0.5),
+            scale: (100.0, 100.0),
+            rotation_deg: 0.0,
+            // Pinned 100/Normal (the owner's answer in the note's Open
+            // questions): effects only, no group opacity or blend dial.
+            opacity: 100.0,
+            z: 0.0,
+            rotation_x_deg: 0.0,
+            rotation_y_deg: 0.0,
+            three_d: false,
+            ends_run: false,
+            matte: None,
+            display_blend: false,
+            blend: lumit_gpu::composite::Blend::Normal,
+            mask_cov: None,
+            pre: None,
+            fx,
+            fx_ids,
+            neighbours: Vec::new(),
+            flow_fields: Vec::new(),
+            colour_tables: colour_tables(&group.effects, t_comp),
+            dof_inputs: dof_inputs_for(group.id, &group.effects, None),
+            mattes: mattes_for(group.id, &group.effects, &group_graph),
+            mask_paths: mask_paths_for(&group.effects, None, t_comp),
+            // No source frames of a group's own, so nothing was ever
+            // propagated: a Roto brush on a header passes through.
+            roto_mattes: roto_mattes_for(&group.effects, 0),
+            planes: planes_for(&group.effects, 0, None),
+            points_schedules: points_schedules_for(None, &group.effects, t_comp, frame_t, None),
+            flare_lens_files: flare_lens_files(&group.effects, t_comp, comp, t_comp),
+            graph_fx: graph_fx_for(None, &group.effects, t_comp, frame_t),
+            // The stack resolved at comp scale but runs on the render
+            // target — realise rescales, exactly the adjustment
+            // arm's setting.
+            fx_ref_width: Some(comp.width as f32),
+            fx_input_key: None,
+            mb: Vec::new(),
+            // The members were each already lit; shading the slab would
+            // light them twice.
+            lights: Vec::new(),
+            material: Default::default(),
+            temporal_below: None,
+            accumulation_below: None,
+            flow_below: Vec::new(),
+            in_scene: None,
+        });
+    };
     // The open unit while the walk is inside a live span: the span's start
     // index, its group, and where in `draws` its members began.
-    let mut open_unit: Option<(usize, &lumit_core::group::LayerGroup, usize)> = None;
+    let mut open_units = Vec::<(usize, &lumit_core::group::LayerGroup, usize)>::new();
 
     let any_solo = lumit_core::model::any_picture_solo(comp);
     // An Environment light's picture is drawn for it, shown or not. A collapsed
@@ -3409,26 +3393,22 @@ fn comp_walk(
         // closes the moment the walk moves above its top — checked before any
         // of this row's own gates, so a skipped row still closes a unit it
         // does not belong to.
-        if let Some((start, group, mark)) = open_unit {
-            if idx < start {
-                open_unit = None;
-                wrap_unit(&mut draws, mark, group);
-            }
+        while let Some((_, group, mark)) = open_units.pop_if(|(start, _, _)| idx < *start) {
+            wrap_unit(&mut draws, mark, group);
         }
-        if open_unit.is_none() {
-            if let Some((start, _, g)) = live_spans
-                .iter()
-                .find(|(s, e, _)| (*s..*e).contains(&idx))
-                .copied()
-            {
-                open_unit = Some((start, g, draws.len()));
+        while live_spans
+            .peek()
+            .is_some_and(|(span, _)| span.end == idx + 1)
+        {
+            if let Some((span, group)) = live_spans.next() {
+                open_units.push((span.start, group, draws.len()));
             }
         }
         let context = Arc::new(ExpressionContext {
             document: expr_doc.clone(),
             comp: Some(comp.id),
             layer: Some(layer.id),
-            comp_time: t_comp,
+            comp_time: clocks.comp_time(layer.id, t_comp),
             current_depth: 0,
             inputs: None,
         });
@@ -3450,12 +3430,12 @@ fn comp_walk(
         if occluder.is_some_and(|o| idx > o) {
             continue;
         }
-        let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+        let lt = clocks.local_time(layer, t_comp);
         let placement = match &layer.kind {
             LayerKind::Sequence { clips } => Some(lumit_core::sequence::shown_at(clips, lt)),
             _ => None,
         };
-        let frame_lt = lumit_core::time::layer_time(frame_t, layer.start_offset.0);
+        let frame_lt = clocks.local_time(layer, frame_t);
         let picture = clip_placement::prepare(doc,comp,layer,placement,(lt,frame_lt),&context,|l|drivers_for(l,lt,context.clone()));
         let canvas_masks=&layer.masks;
         let layer=picture.layer.as_ref().unwrap_or(layer);
@@ -3521,7 +3501,7 @@ fn comp_walk(
             } else {
                 input_pixels(src, mr.source.applies_masks())?
             };
-            let mlt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
+            let mlt = clocks.local_time(src, t_comp);
             let mtr = &src.transform;
             // Effects and masks matte: resolve the matte source's own
             // stack at its layer time so gpu.rs runs it on the matte texture
@@ -3530,7 +3510,7 @@ fn comp_walk(
             // §1.4 markers and the same resolve export uses. Empty for
             // None / Masks or when the source's fx switch is off.
             let sequence = matches!(src.kind, LayerKind::Sequence { .. });
-            let (fx, colour_tables, flare_lens_files) = if nested.is_some() && !sequence {
+            let (mut fx, colour_tables, flare_lens_files) = if nested.is_some() && !sequence {
                 // The nested render already ran every layer's own stack.
                 Default::default()
             } else if mr.source.folds_effects() && src.switches.fx {
@@ -3557,6 +3537,14 @@ fn comp_walk(
             } else {
                 Default::default()
             };
+            if mr.source.folds_effects() {
+                let scale = m_w as f32 / m_nat.0.max(1.0);
+                let mut shared_fx = (Vec::new(), fx);
+                for group in shared_at(src.id) {
+                    group.append_effects(&mut shared_fx, scale);
+                }
+                fx = shared_fx.1;
+            }
             // The matte source's own baked pictures, on the same two
             // predicates and the same (instance, source frame) lookup the
             // layer-input path uses. Empty when its stack is not being folded
@@ -3636,7 +3624,17 @@ fn comp_walk(
             let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, tail);
             let d = drivers_for(tail, at, context.clone());
-            resolve_layer_fx(tail, &d, at, frame_lt, diag, 1.0, &markers, context.clone())
+            resolve_layer_fx(
+                tail,
+                &d,
+                at,
+                frame_lt,
+                diag,
+                1.0,
+                &markers,
+                context.clone(),
+                &[],
+            )
         };
         let extras =
             |tail: &lumit_core::model::Layer,
@@ -3731,6 +3729,9 @@ fn comp_walk(
                                 && !puppet_warp::clip_active(clip)
                                 && !layer.effects.iter().any(|e| e.enabled)
                                 && !layer.styles.iter().any(|e| e.enabled)
+                                && !shared_at(layer.id)
+                                    .iter()
+                                    .any(|group| group.needs_native_raster())
                                 && !clip.effects.iter().any(|e| e.enabled);
                             let (tw, th) = if plain { (8, 8) } else { (sd.width, sd.height) };
                             return Some((
@@ -4114,10 +4115,7 @@ fn comp_walk(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        lumit_core::time::layer_time(
-                            t_comp + f64::from(offset) * dt,
-                            layer.start_offset.0,
-                        ),
+                        clocks.local_time(layer, t_comp + f64::from(offset) * dt),
                     )
                 };
                 let crosses =
@@ -4142,7 +4140,7 @@ fn comp_walk(
                             project,
                             comp,
                             layer,
-                            lumit_core::time::layer_time(at, layer.start_offset.0),
+                            clocks.local_time(layer, at),
                             at,
                             None,
                         );
@@ -4307,6 +4305,7 @@ fn comp_walk(
                         1.0,
                         &markers,
                         context.clone(),
+                        &[],
                     )
                 } else {
                     Default::default()
@@ -4591,7 +4590,7 @@ fn comp_walk(
                 | DrawSource::Environment(_)
                 | DrawSource::Model(_) => 1.0,
             };
-            if layer.switches.fx {
+            if layer.switches.fx || !shared_at(layer.id).is_empty() {
                 // scale doubles as the §2.3 preview-resolution factor:
                 // raster pixels per comp pixel for px@comp parameters. The
                 // §1.4 marker context comes from the same shared
@@ -4609,6 +4608,7 @@ fn comp_walk(
                     scale,
                     &markers,
                     context.clone(),
+                    shared_at(layer.id),
                 )
             } else {
                 Default::default()
@@ -4753,7 +4753,21 @@ fn comp_walk(
             // §3.22, §3.28); built the same way export does, so the two blur
             // identically.
             dof_inputs: dof_inputs_for(layer.id, &layer.effects, None),
-            mattes: mattes_for(layer.id, &layer.effects, &layer.graph),
+            mattes: {
+                let mut mattes = if layer.switches.fx {
+                    mattes_for(layer.id, &layer.effects, &layer.graph)
+                } else {
+                    Vec::new()
+                };
+                for group in shared_at(layer.id) {
+                    mattes.extend(mattes_for(
+                        group.group.id,
+                        &group.group.effects,
+                        &group_graph,
+                    ));
+                }
+                mattes
+            },
             mask_paths: mask_paths_for(&layer.effects, Some(layer), lt),
             roto_mattes: roto_mattes_for(&layer.effects, source_frame),
             planes: planes_for(
@@ -4788,7 +4802,7 @@ fn comp_walk(
         draws.push(crate::trails::with_sprites(draw));
     }
     // A live span reaching the top of the stack closes with the walk itself.
-    if let Some((_, group, mark)) = open_unit {
+    while let Some((_, group, mark)) = open_units.pop() {
         wrap_unit(&mut draws, mark, group);
     }
     // A plain solid is a flat 8 x 8 tile stretched to size, with no outline
@@ -6298,6 +6312,7 @@ fn below_draws_cloned(
     // time instead of the sample time `tau` (docs/impl/temporal-rerender.md §5).
     let mut below_comp = comp.clone();
     below_comp.layers = below.to_vec();
+    let _ = lumit_core::group::order::GroupOrder::restrict_to_layers(comp, &mut below_comp);
     // Accumulation MB *Force on all layers* (docs/08 §3.26): drop the effect's
     // shutter onto this SAMPLE-ONLY comp clone and turn every layer's own
     // motion-blur switch on, so per-layer motion blur smears each layer
@@ -6649,7 +6664,13 @@ fn rebuilt_as_itself(
     // A node graph files its clips under its own boxes, a group's effects
     // are a stack nobody asked about here, and a cycle has no answer. None is
     // worth following.
-    if comp.graph.is_some() || comp.groups.iter().any(|g| !g.effects.is_empty()) || depth > 8 {
+    if comp.graph.is_some()
+        || comp
+            .groups
+            .iter()
+            .any(|g| !g.effects.is_empty() || lumit_core::group::retime::active(g))
+        || depth > 8
+    {
         return false;
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);

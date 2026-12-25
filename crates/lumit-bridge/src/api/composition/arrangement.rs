@@ -12,31 +12,6 @@ impl CompositionReference {
     /// The name is the caller's, so the one place that decides what an untitled
     /// group is called is the interface, in the reader's own language.
     #[frb(sync)]
-    pub fn group_layers(&self, layer_ids: Vec<Uuid>, name: String) -> Result<Uuid, BridgeError> {
-        let comp = self.composition()?;
-        let group = lumit_core::group::LayerGroup {
-            id: Uuid::now_v7(),
-            name,
-            label: 0,
-            members: layer_ids,
-            effects: Vec::new(),
-        };
-        let id = group.id;
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::GroupLayers {
-                comp: self.id,
-                index: comp.groups.len(),
-                group: Box::new(group),
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(id)
-    }
-
-    /// Take a group's fold away. Every layer it held stays exactly where and
-    /// what it was; only the band goes.
-    #[frb(sync)]
     pub fn ungroup(&self, group: Uuid) -> Result<(), BridgeError> {
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -131,6 +106,15 @@ impl CompositionReference {
         {
             return Err(BridgeError::UnknownEffectName);
         }
+        let is_style = lumit_core::fx::styles::style_index(&name).is_some();
+        if is_style
+            && (lumit_core::fx::styles::UNRENDERED.contains(&name.as_str())
+                || g.effects
+                    .iter()
+                    .any(|effect| effect.effect.match_name == name))
+        {
+            return Err(BridgeError::UnknownEffectName);
+        }
         let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
             &name,
             f64::from(comp.width),
@@ -170,21 +154,16 @@ impl CompositionReference {
         on: bool,
     ) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
         let switch = match switch {
             BridgeGroupSwitch::Visible => BridgeLayerSwitch::Visible,
             BridgeGroupSwitch::Audible => BridgeLayerSwitch::Audible,
             BridgeGroupSwitch::Solo => BridgeLayerSwitch::Solo,
             BridgeGroupSwitch::Locked => BridgeLayerSwitch::Locked,
         };
-        let ops: Vec<lumit_core::ops::Op> = comp
-            .layers
+        let ops: Vec<lumit_core::ops::Op> = members
             .iter()
-            .filter(|l| members.contains(&l.id))
             .filter_map(|l| switches::layer_switch_op(self.id, l, switch, on))
             .collect();
         if ops.is_empty() {
@@ -338,16 +317,9 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn shift_group(&self, group: Uuid, delta: i64) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
-        let moving: Vec<&lumit_core::model::Layer> = comp
-            .layers
-            .iter()
-            .filter(|l| members.contains(&l.id))
-            .collect();
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
+        let moving: Vec<_> = members.iter().collect();
         self.commit_slide(&comp, &moving, delta, 0)
     }
 

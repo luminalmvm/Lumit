@@ -184,7 +184,7 @@ List<SnapTarget> timelineSnapTargets({
     snapTargetsOf(
       captions: captions,
       wordRows: {for (final row in rows) if (row.captions && row.sequenceExtra != null) row.id},
-      layers: [for (final row in rows) row.entry],
+      layers: [for (final row in rows) if (row.bodyDrawn) row.entry],
       compMarkers: markersOf(comp),
       keyRows: [
         for (final layer in rows)

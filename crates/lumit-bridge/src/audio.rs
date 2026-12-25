@@ -79,6 +79,7 @@ enum Cmd {
         plan: Arc<MixPlan>,
         start: Option<f64>,
         play: bool,
+        looping: Option<(f64, f64)>,
     },
     /// Replace the plan without touching the clock or play state — the
     /// instant-edit path (docs/09 §6).
@@ -97,7 +98,7 @@ enum Cmd {
     Seek(f64),
     /// Seek and play, the sound there made ready first so it is heard from
     /// its first frame ([`lumit_audio::AudioEngine::start_at`]).
-    Start(f64),
+    Start(f64, Option<(f64, f64)>),
     Scrub {
         frame: u64,
         rate: lumit_core::time::FrameRate,
@@ -163,6 +164,7 @@ struct AudioState {
     /// Where a fresh load should start, in seconds — set by `audio_play` when
     /// the wanted comp is not loaded yet.
     pending_start: Option<f64>,
+    looping: Option<(f64, f64)>,
     /// One prepare worker at a time; a request landing while it runs parks in
     /// the one-slot latest-wins mailbox.
     worker_busy: bool,
@@ -225,6 +227,7 @@ impl AudioState {
             slow: 1,
             offset_ms: 0,
             pending_start: None,
+            looping: None,
             worker_busy: false,
             wanted_preview: None,
             skim: None,
@@ -484,22 +487,26 @@ fn forget(st: &mut AudioState) {
     st.start_held = None;
 }
 
-/// Where the sound is heard now, in comp seconds, and whether it is playing.
-/// None with no engine.
 fn heard(st: &AudioState) -> Option<(f64, bool)> {
+    heard_at(st, false)
+}
+
+fn heard_at(st: &AudioState, timeline: bool) -> Option<(f64, bool)> {
     let Device::Ready { clock, .. } = &st.device else {
         return None;
     };
     let playing = clock.is_playing();
-    // Only while playing: a stopped clock is where the playhead sits. The
-    // sound heard now left the mix that long ago, which is less of the mix
-    // when it is slowed.
     let late = if playing {
         f64::from(st.offset_ms) / 1000.0 / f64::from(st.slow.max(1))
     } else {
         0.0
     };
-    Some((clock.seconds() - late, playing))
+    let seconds = if timeline {
+        clock.timeline_seconds()
+    } else {
+        clock.seconds()
+    };
+    Some((seconds - late, playing))
 }
 
 /// Prepare the output and warm the first second at the restored playhead.
@@ -647,8 +654,19 @@ pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, doc: Arc<Do
 /// `slow` is how many times slower than the comp it plays, 1 for its own
 /// speed, with its pitch kept: the Viewer's playback speed.
 pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
+    play_in(comp, start, doc, slow, None);
+}
+
+pub(crate) fn play_in(
+    comp: Uuid,
+    start: f64,
+    doc: Arc<Document>,
+    slow: u32,
+    looping: Option<(f64, f64)>,
+) {
     let mut st = lock();
     st.scrub_held = None;
+    st.looping = looping;
     st.playing = true;
     st.slow = slow;
     send(&st, Cmd::Slow(slow));
@@ -664,7 +682,7 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
             kick_prepare(&mut st, comp, doc);
             return;
         }
-        send(&st, Cmd::Start(start.max(0.0)));
+        send(&st, Cmd::Start(start.max(0.0), st.looping));
         automation::start_pass(&mut st, start.max(0.0), Some(&doc));
         return;
     }
@@ -815,49 +833,12 @@ pub(crate) fn set_device(id: Option<String>) {
 
 /// The playback clock: `(seconds, is_playing, loaded)`.
 ///
-/// Allocation-free - the state lock plus two atomic reads - because it is
-/// polled every tick, save for the point a control held while recording
-/// notes here now and then ([`automation::sample`]). With no device, or nothing loaded, it reads
-/// `(0.0, false, false)` and the caller keeps its own clock.
-///
-/// It is also where a lost output is noticed: the engine is dropped, the
-/// mix is prepared again on whatever output is there now, and it plays on
-/// from where it was if it was playing.
 pub(crate) fn clock() -> (f64, bool, bool) {
-    let mut st = lock();
-    let (answer, starved, lost) = match (&st.device, heard(&st)) {
-        (Device::Ready { clock, .. }, Some((seconds, playing))) => (
-            (seconds, playing, st.loaded_comp.is_some()),
-            clock.starved_frames(),
-            clock.device_lost(),
-        ),
-        _ => return (0.0, false, false),
-    };
-    if lost {
-        reopen(&mut st);
-        return (0.0, false, false);
-    }
-    if answer.1 {
-        automation::sample(&mut st, answer.0);
-    }
-    // The engine plays silence where a block was not decoded in time and
-    // counts the frames. Said here, once per shortfall, because this is the
-    // one place that already looks at the engine every tick: nothing is
-    // written unless the count has moved.
-    if starved != st.starved {
-        let rate = match &st.device {
-            Device::Ready { rate, .. } => f64::from(*rate),
-            _ => 48_000.0,
-        };
-        let ms = (starved.saturating_sub(st.starved)) as f64 * 1000.0 / rate;
-        note!(
-            "sound: {ms:.0} ms played as silence near {:.2} s, the decode fell behind the playhead",
-            answer.0
-        );
-        st.starved_ms = st.starved_ms.saturating_add(ms.round() as u32);
-        st.starved = starved;
-    }
-    answer
+    clock_for(false)
+}
+
+pub(crate) fn clock_for(timeline: bool) -> (f64, bool, bool) {
+    engine::clock_for(timeline)
 }
 
 /// The output went away: drop the engine and prepare the comp again, which
@@ -867,7 +848,7 @@ fn reopen(st: &mut AudioState) {
     // Where the mix had got to, not where it was heard: the offset is the
     // picture's to apply.
     let at = match &st.device {
-        Device::Ready { clock, .. } => clock.seconds().max(0.0),
+        Device::Ready { clock, .. } => clock.timeline_seconds().max(0.0),
         _ => 0.0,
     };
     // The newest document asked for: one waiting, one being built, else the

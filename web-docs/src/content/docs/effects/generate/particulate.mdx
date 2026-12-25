@@ -211,6 +211,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Motion repeats every** | Slider | 0 to 10; up to 1000 | 0 | Seconds |
 | **Emitter layer** | Layer | Any layer in the composition | None | - |
 | **Map placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
+| **Resolution** | Dropdown | Standard · High · Very high | Standard | - |
 | **Emit from** | Dropdown | Alpha · Brightness · Dark | Alpha | - |
 | **Threshold** | Slider | 0 to 0.99 | 0 | - |
 | **Contrast** | Slider | 0.1 to 8 | 1 | - |
@@ -495,7 +496,7 @@ In the Effect Controls panel:
 - **Circle and sphere** groups **Circle spin**, **Launch outward**, **Launch forward**, **Opening time**, **Opening turns**, **Bright points**, **Bright point width**, **Launch along surface**, **Dome**, **Sphere fill time**, **Sphere grow time**.
 - **Shot** groups **Shot time**, **Shot wobble**, **Burst at launch**, **Burst at impact**, **Shot burst speed**.
 - **Arc** groups **Arc**, **Arc brightness**, **Core heat**, **Core width**, **Arc glow width**, **Arc glow brightness**, **Arc glow colour**, **Strands**, **Tip wander**, **Bend**, **Arc jaggedness**, **Arc points**, **Branching**, **Branches**, **Sub-branches**, **Branch angle**, **Branch length**, **Branch width**, **Branch glow**, **Writhe speed**, **Flicker**, **Arc climb**, **Pulse rate**, **Strike rate**, **Flashes per strike**, **Lead-in**, **Afterglow**, **Crackle jitter**, **Arc motion blur**, **Drift x**, **Drift y**, **Drift z**, **Ends move apart**, **Motion repeats every**.
-- **Layer emission** groups **Emitter layer**, **Map placement**, **Emit from**, **Threshold**, **Contrast**, **Layer colour**, **Show the layer**, **Wear softness**, **Sweep from**, **Sweep width**.
+- **Layer emission** groups **Emitter layer**, **Map placement**, **Resolution**, **Emit from**, **Threshold**, **Contrast**, **Layer colour**, **Show the layer**, **Wear softness**, **Sweep from**, **Sweep width**.
 - **Particle** groups **Material**, **Life**, **Life jitter**, **Size**, **Size jitter**, **Particle edge style**, **Feather**, **Size at birth**, **Size at death**, **Fade in**, **Fade out**.
 - **Grain** groups **Grain size**, **Big grains**, **Grain weight**, and starts closed.
 - **Burning** groups **Burning time**, **Burning time jitter**, **Goes dark below**, **Heat jitter**, **Holds heat**, **Glow strength**, and starts closed.
@@ -765,6 +766,7 @@ In the Effect Controls panel:
 - **Map placement** is editable while **Layer sets density** is on.
 - **Map placement** is editable while **Shape** is anything but Layer.
 - **Feather** is editable while **Particle edge style** is set to Feather.
+- **Resolution** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
 - **Emit from** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
 - **Threshold** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
 - **Contrast** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
@@ -951,7 +953,8 @@ In the Effect Controls panel:
 - **Seed**: changes the randomness. Particles already alive change at a Seed keyframe.
 - **Composite on original**: on, the particles are drawn over the layer's own picture. Off,
   the layer is clear wherever no particle is. With Composition camera on, the picture stays
-  where the layer sits in the scene, under the particles.
+  where the layer sits in the scene, under the particles and their reflections. Other
+  3D layers can still hide particles behind them.
 - **Mix**: how much of the result replaces the picture underneath.
 - **Blend**: how the particles composite with the layer they are drawn over.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness.
@@ -1195,6 +1198,11 @@ the composition, with its own effects and masks.
 
 - **Emitter layer**: the layer. With none, the layer the effect is on is read, as it was under
   the first Particulate, so every system in a stack shares one picture.
+- **Resolution** controls how finely Particulate samples the emitter picture. Standard samples
+  up to 256 pixels along the longer side, High up to 512 and Very high up to 1024. Use High
+  or Very high for thin outlines and small colour details. Finer maps take more memory and
+  can slow playback, especially when the picture changes every frame. The source picture
+  limits the available detail.
 - **Emit from**: the picture's alpha, its brightness or its darkness.
 - **Threshold**: with Brightness or Dark, leaves out what is below it.
 - **Contrast**: with Brightness or Dark, gathers births into the strongest parts.

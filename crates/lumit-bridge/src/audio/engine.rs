@@ -3,7 +3,7 @@
 //! there is only the page's thread. Either way the engine is touched only
 //! here, by the commands sent to it.
 
-use super::Cmd;
+use super::{automation, heard, heard_at, lock, reopen, Cmd, Device};
 use lumit_audio::meter::Meters;
 use lumit_audio::{AudioEngine, ClockHandle};
 use std::sync::mpsc::Receiver;
@@ -87,7 +87,7 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
 
 fn apply(engine: &AudioEngine, cmd: Cmd) {
     match cmd {
-        Cmd::Load { plan, start, play } => engine.load_plan_at(plan, start.unwrap_or(0.0), play),
+        Cmd::Load { plan, start, play, looping } => engine.load_plan_in(plan, start.unwrap_or(0.0), play, looping),
         Cmd::Swap { plan, preview, seq } => {
             engine.swap_plan(plan);
             if preview.active() {
@@ -100,7 +100,7 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
         Cmd::ListenSidechain(monitor) => engine.listen_sidechain(monitor),
         Cmd::Slow(s) => engine.set_slow(s),
         Cmd::Seek(s) => engine.seek_seconds(s),
-        Cmd::Start(s) => engine.start_at(s),
+        Cmd::Start(s, looping) => engine.start_in(s, looping),
         Cmd::Scrub { frame, rate, dragging } => {
             if let Some(range) = super::scrub::samples(frame, rate, engine.device_rate()) {
                 engine.scrub(range, dragging);
@@ -194,4 +194,42 @@ pub(super) fn stop(cancel: &std::sync::atomic::AtomicBool) {
             let _ = unsafe { SetThreadPriority(handle, THREAD_PRIORITY_ABOVE_NORMAL) };
         }
     }
+}
+
+pub(super) fn clock_for(timeline: bool) -> (f64, bool, bool) {
+    let mut st = lock();
+    let (answer, starved, lost) = match (&st.device, heard(&st)) {
+        (Device::Ready { clock, .. }, Some((seconds, playing))) => (
+            (seconds, playing, st.loaded_comp.is_some()),
+            clock.starved_frames(),
+            clock.device_lost(),
+        ),
+        _ => return (0.0, false, false),
+    };
+    if lost {
+        reopen(&mut st);
+        return (0.0, false, false);
+    }
+    if answer.1 {
+        automation::sample(&mut st, answer.0);
+    }
+    if starved != st.starved {
+        let rate = match &st.device {
+            Device::Ready { rate, .. } => f64::from(*rate),
+            _ => 48_000.0,
+        };
+        let ms = (starved.saturating_sub(st.starved)) as f64 * 1000.0 / rate;
+        note!(
+            "sound: {ms:.0} ms played as silence near {:.2} s, the decode fell behind the playhead",
+            answer.0
+        );
+        st.starved_ms = st.starved_ms.saturating_add(ms.round() as u32);
+        st.starved = starved;
+    }
+    if timeline && st.looping.is_some() {
+        if let Some((seconds, _)) = heard_at(&st, true) {
+            return (seconds, answer.1, answer.2);
+        }
+    }
+    answer
 }

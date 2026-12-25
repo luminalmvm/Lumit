@@ -39,6 +39,8 @@ pub mod epoch;
 pub mod exec;
 mod file_stamp;
 pub mod graph;
+mod layer;
+use layer::{feed_layer, feed_parents};
 mod lights;
 mod material;
 mod model;
@@ -428,6 +430,7 @@ fn feed_comp(
     // crossing `t` changes no key, and soloing the only contributing layer
     // (same picture) keeps its cached frames valid.
     let any_solo = lumit_core::model::any_picture_solo(comp);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for layer in &comp.layers {
         // An Audio layer is sound and nothing else, so it is skipped
         // BEFORE the switch gate above rather than after it. That order is the
@@ -438,7 +441,7 @@ fn feed_comp(
         if layer.audio_only {
             continue;
         }
-        let in_span = layer.occupies_time(t);
+        let in_span = clocks.in_span(layer, t);
         // `out_unwired` sits with the visibility switch on purpose: a
         // layer whose Layer out is unplugged draws nothing, so like a hidden one
         // it is fed to this key not at all - which is what makes unplugging it
@@ -453,13 +456,15 @@ fn feed_comp(
         if matches!(layer.kind, LayerKind::Camera { .. }) {
             continue; // folded in through camera_pose above
         }
-        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let lt = clocks.local_time(layer, t);
         // As the build draws it: a Sequence layer wearing its clip's effects
         // and blend mode, so a change to either retires the frame.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         moments::feed_own_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
         let layer = worn.as_ref().unwrap_or(layer);
-        feed_layer(h, doc, comp, layer, t, lt, quality, stamper, visited)?;
+        feed_layer_clocked(
+            h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks,
+        )?;
     }
     // **Live group headers** (docs/impl/group-effects.md §4). A group
     // whose header stack has an enabled instance and whose drawn run is
@@ -469,24 +474,18 @@ fn feed_comp(
     // the stack itself, fed exactly as a layer's effects feed (resolved
     // values at comp time, live instances only). A group that is not live
     // feeds nothing, so every key ever made holds bit-for-bit.
-    let stack_ids: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-    for g in &comp.groups {
-        if !lumit_core::group::header_live(g) {
-            continue;
-        }
-        let run = lumit_core::group::drawn_members(&stack_ids, g);
-        if run.is_empty() {
-            continue;
-        }
+    for (span, g) in lumit_core::group::order::GroupOrder::live_spans(comp) {
         h.update(b"group-fx/");
+        if g.pass_through {
+            h.update(b"pass-through/");
+        }
         // The run feeds by stack POSITION, never by id — identity never feeds
         // a key (a duplicated comp shares its original's cache). The span's
         // start and length say exactly which of the drawn rows the header's
         // stack reaches, and they move the moment a member drifts out of the
         // run or back in.
-        let start = stack_ids.iter().position(|id| Some(id) == run.first());
-        h.update(&(start.unwrap_or(0) as u32).to_le_bytes());
-        h.update(&(run.len() as u32).to_le_bytes());
+        h.update(&(span.start as u32).to_le_bytes());
+        h.update(&((span.end - span.start) as u32).to_le_bytes());
         feed_effect_stack(
             h, true, &g.effects, None, comp, doc, t, t, quality, stamper, visited, true,
         )?;
@@ -655,7 +654,7 @@ fn feed_effect_stack(
     // `None` for a stack with no layer at all — a group header's
     // (docs/impl/group-effects.md §4): no driver graph to fold, and the marker
     // context is the comp's own, unshifted.
-    marker_layer: Option<&lumit_core::model::Layer>,
+    marker: Option<(&lumit_core::model::Layer, f64)>,
     comp: &Composition,
     doc: &Arc<Document>,
     t: f64,
@@ -669,11 +668,12 @@ fn feed_effect_stack(
         return Some(());
     }
     h.update(b"effects/");
+    let marker_layer = marker.map(|(layer, _)| layer);
     let context = Arc::new(ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
         layer: marker_layer.map(|l| l.id),
-        comp_time: t,
+        comp_time: marker.map_or(t, |(_, time)| time),
         current_depth: 0,
         inputs: None,
     });
@@ -1542,44 +1542,8 @@ fn feed_points_rows_at(
     }
 }
 
-fn feed_parents(
-    h: &mut blake3::Hasher,
-    doc: &Arc<Document>,
-    comp: &Composition,
-    layer: &lumit_core::model::Layer,
-    t: f64,
-    stamper: &dyn SourceStamper,
-) {
-    let context = lumit_core::model::comp_context(doc, comp, t);
-    let read = lumit_core::model::context_reader(&context, t);
-    let solves = stamper.solves().map(|store| (doc, store));
-    for (_, p) in lumit_core::model::parent_placements(comp, layer, t, &read, solves) {
-        for v in [
-            p.position.0,
-            p.position.1,
-            p.position.2,
-            p.anchor.0,
-            p.anchor.1,
-            p.scale.0,
-            p.scale.1,
-            p.rotation_deg.2,
-            p.rotation_deg.0,
-            p.rotation_deg.1,
-        ]
-        .into_iter()
-        .chain(
-            (p.anchor.2 != 0.0 || p.scale.2 != 100.0)
-                .then_some([p.anchor.2, p.scale.2])
-                .into_iter()
-                .flatten(),
-        ) {
-            feed_f64(h, v);
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
-fn feed_layer(
+fn feed_layer_clocked(
     h: &mut blake3::Hasher,
     doc: &Arc<Document>,
     comp: &Composition,
@@ -1589,6 +1553,7 @@ fn feed_layer(
     quality: Quality,
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
+    clocks: &lumit_core::group::retime::GroupClocks<'_>,
 ) -> Option<()> {
     h.update(b"layer/");
     feed_source(h, doc, comp, layer, lt, t, quality, stamper, visited)?;
@@ -1597,7 +1562,7 @@ fn feed_layer(
         document: doc.clone(),
         comp: Some(comp.id),
         layer: Some(layer.id),
-        comp_time: t,
+        comp_time: clocks.comp_time(layer.id, t),
         current_depth: 0,
         inputs: None,
     });
@@ -1725,7 +1690,7 @@ fn feed_layer(
         h,
         layer.switches.fx,
         &layer.effects,
-        Some(layer),
+        Some((layer, context.comp_time)),
         comp,
         doc,
         t,
@@ -1743,7 +1708,7 @@ fn feed_layer(
         h,
         layer.switches.fx,
         &layer.styles,
-        Some(layer),
+        Some((layer, context.comp_time)),
         comp,
         doc,
         t,
@@ -1753,7 +1718,7 @@ fn feed_layer(
         visited,
         true,
     )?;
-    let (m, l) = (lumit_core::model_material::stored(layer), Some(layer));
+    let (m, l) = (lumit_core::model_material::stored(layer), Some((layer, t)));
     let named = lumit_core::model_material::unheld(&m, comp, lt);
     feed_effect_stack(
         h, true, &named, l, comp, doc, t, lt, quality, stamper, visited, true,
@@ -1778,9 +1743,11 @@ fn feed_layer(
             .into_iter()
             .enumerate()
         {
-            let llt = lumit_core::time::layer_time(tau, layer.start_offset.0);
+            let llt = clocks.local_time(layer, tau);
             h.update(&(i as u32).to_le_bytes());
-            feed_layer(h, doc, comp, &above, tau, llt, quality, stamper, visited)?;
+            feed_layer_clocked(
+                h, doc, comp, &above, tau, llt, quality, stamper, visited, clocks,
+            )?;
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
@@ -1858,13 +1825,14 @@ fn feed_layer(
                     !l.audio_only
                         && l.switches.visible
                         && !l.graph.out_unwired
-                        && tau >= l.in_point.0.to_f64()
-                        && tau < l.out_point.0.to_f64()
+                        && clocks.in_span(l, tau)
                         && !(any_solo && !l.switches.solo)
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
-                    let llt = lumit_core::time::layer_time(tau, l.start_offset.0);
-                    feed_layer(h, doc, comp, l, tau, llt, quality, stamper, visited)?;
+                    let llt = clocks.local_time(l, tau);
+                    feed_layer_clocked(
+                        h, doc, comp, l, tau, llt, quality, stamper, visited, clocks,
+                    )?;
                 }
             }
         } else if let LayerKind::Precomp { comp: nested_id } = &layer.kind {
@@ -1877,10 +1845,7 @@ fn feed_layer(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        lumit_core::time::layer_time(
-                            t + f64::from(o) * comp_dt,
-                            layer.start_offset.0,
-                        ),
+                        clocks.local_time(layer, t + f64::from(o) * comp_dt),
                     )
                 };
                 let crosses = |o| {
@@ -1899,7 +1864,7 @@ fn feed_layer(
                         doc,
                         comp,
                         layer,
-                        lumit_core::time::layer_time(at, layer.start_offset.0),
+                        clocks.local_time(layer, at),
                         at,
                         None,
                     );
@@ -2071,7 +2036,7 @@ fn feed_layer(
                     // discriminant joins the key (replacing the older bool byte).
                     mr.source.key_byte(),
                 ]);
-                let mlt = lumit_core::time::layer_time(t, src.start_offset.0);
+                let mlt = clocks.local_time(src, t);
                 feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
                 let mtr = &src.transform;
                 for v in [
@@ -2394,7 +2359,7 @@ fn feed_source(
                     h,
                     true,
                     std::slice::from_ref(inputs),
-                    Some(layer),
+                    Some((layer, comp_time)),
                     owner,
                     doc,
                     comp_time,
@@ -4492,12 +4457,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 50, which renamed every frame.
+        // Pinned under ALGO_VERSION 53, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                52_608_719_602_475_600_655_569_177_384_695_582_921,
-                31_586_954_748_042_278_175_239_566_670_307_474_002
+                33_037_041_180_653_921_606_726_592_611_864_398_043,
+                186_570_279_937_113_296_908_103_558_503_659_573_995
             )
         );
 

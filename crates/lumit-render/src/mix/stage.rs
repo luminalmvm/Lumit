@@ -106,7 +106,7 @@ fn runs_at(
     // The buses already summed, so the rest of a bus's jobs are passed over
     // rather than summed again. Two Precomp layers at the same depth are two
     // buses, which is why the chain itself is the mark and not the depth.
-    let mut summed: Vec<(usize, *const ())> = Vec::new();
+    let mut summed = Vec::new();
     for &i in which {
         let job = placed[i].job;
         let carriers = &job.carriers[depth.min(job.carriers.len())..];
@@ -132,16 +132,23 @@ fn runs_at(
         let Some(mark) = bus_mark(carrier) else {
             continue;
         };
-        if summed.contains(&(at, mark)) {
+        let strip = carrier
+            .retime
+            .as_ref()
+            .is_some_and(|bus| bus.separate_strips)
+            .then_some(job.layer);
+        let key = (at, mark, strip);
+        if summed.contains(&key) {
             continue;
         }
-        summed.push((at, mark));
+        summed.push(key);
         let group: Vec<usize> = which
             .iter()
             .copied()
             .filter(|&j| {
                 bus_at(placed[j].job, depth) == Some(at)
                     && bus_mark(&placed[j].job.carriers[at]) == Some(mark)
+                    && strip.is_none_or(|strip| placed[j].job.layer == strip)
             })
             .collect();
         let inner = runs_at(placed, &group, at + 1, rate, offline, cancel);

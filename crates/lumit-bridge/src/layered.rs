@@ -740,6 +740,9 @@ fn psd_ops(
                     id: Uuid::now_v7(),
                     name: record.name.clone(),
                     label: 0,
+                    position: None,
+                    pass_through: false,
+                    retime: None,
                     members: Vec::new(),
                     effects: Vec::new(),
                 };

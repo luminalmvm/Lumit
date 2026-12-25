@@ -493,6 +493,12 @@ impl FxEngine {
             .store(deferred, std::sync::atomic::Ordering::Relaxed);
     }
 
+    pub fn drop_project_textures(&mut self) {
+        if let Some(haze) = std::sync::LazyLock::get_mut(&mut self.haze) {
+            haze.drop_textures();
+        }
+    }
+
     /// Forget everything this engine remembers between frames — flare bakes,
     /// compiled custom shaders, their counts — so an engine handed on
     /// ([`crate::engines::SharedGpu`]) gives the next renderer what a new engine would.

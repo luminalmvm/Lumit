@@ -241,7 +241,9 @@ typedef ClipLane = ({BridgeClip clip, int label, int slot, int count});
 /// other, and nothing would say so. Decided once here, the halves can differ in
 /// what they draw but not in what a layer *is*.
 class LayerRow {
-  final BridgeLayerEntry entry;
+  final BridgeLayerEntry? layerEntry;
+  BridgeLayerEntry get entry => layerEntry!;
+  final int depth;
 
   /// The layer's id as a string, which is the key everything else is filed
   /// under — worked out once rather than at each of the dozen places that
@@ -452,28 +454,15 @@ class LayerRow {
   /// put a small diamond behind every large one.
   final List<BridgeKeyframe> summaryKeys;
 
-  /// The **layer group's header row**, when this layer is the topmost member of
-  /// one, or null for every other layer.
-  ///
-  /// Carried on the carrier layer rather than standing as a row of its own,
-  /// which is what let groups arrive without touching the drag arithmetic, the
-  /// row seams or either half's window: `rows` is still one entry per visible
-  /// layer, and the header is simply drawn above its carrier's row inside the
-  /// carrier's own block.
   final GroupHeader? groupHeader;
 
-  /// The header's own fold-out: its effect headings and their
-  /// parameter rows, riding the carrier's block exactly as the header itself
-  /// does — so the drag arithmetic and both halves' windows still see one
-  /// entry per visible layer. Empty for every layer that carries no header,
-  /// and for a header with an empty wardrobe.
   final List<LayerFoldRow> groupFoldRows;
 
   List<LayerFoldRow> get drawnGroupRows =>
-      (groupHeader?.fxOpen ?? false) ? groupFoldRows : const [];
+      (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
   const LayerRow({
-    required this.entry,
+    required BridgeLayerEntry entry,
     required this.id,
     required this.open,
     required this.layerPropertiesOpen,
@@ -492,12 +481,36 @@ class LayerRow {
     this.hasPicture = true,
     this.groupHeader,
     this.groupFoldRows = const [],
-  });
+    this.depth = 0,
+  }) : layerEntry = entry;
+
+  LayerRow.group({
+    required GroupHeader header,
+    required this.layerEntry,
+    required this.rowHeight,
+    required this.groupFoldRows,
+  })  : groupHeader = header,
+        id = header.id,
+        depth = header.group.depth,
+        layerPropertiesOpen = false,
+        laneGroups = const {},
+        artwork = const {},
+        presentation = const {},
+        openClips = const {},
+        placements = const {},
+        shared = const {},
+        open = false,
+        foldRows = const [],
+        summaryKeys = const [],
+        sequenceExtra = null,
+        captions = false,
+        hasAudio = false,
+        hasPicture = false;
 
   /// Whether the layer's **own** row draws at all. A shut group's carrier
   /// draws the header and nothing else — its bar, its switches and its
   /// fold-out are what the fold hid, along with the members below it.
-  bool get bodyDrawn => !(groupHeader?.folded ?? false);
+  bool get bodyDrawn => groupHeader == null;
 
   double get groupHeight =>
       groupHeader == null ? 0 : rowHeight * (1 + drawnGroupRows.length);
@@ -509,39 +522,35 @@ class LayerRow {
       propertiesTop + (bodyDrawn ? rowHeight * drawnRows.length : 0);
 }
 
-/// Where a comp's groups land on its rows: the header each carrier layer
-/// draws, and the layers a shut fold takes off the list.
-///
-/// **Both answers in one walk, decided once for the panel.** The two are the
-/// same question asked from either end — which layer carries a band, and which
-/// layers that band swallowed — and answering them apart is how the outline and
-/// the lanes end up disagreeing about how many rows a comp has.
-///
-/// The engine has already resolved each group to the unbroken run it actually
-/// draws over (`BridgeLayerGroup.members`, in stack order), so there is no
-/// membership arithmetic here at all: the first member carries the header, and
-/// a shut fold hides every member including that one's own row.
-({Map<String, GroupHeader> headers, Set<String> hidden}) groupFolds({
+({Map<int, List<GroupHeader>> headers, Set<String> hidden, Map<int, int> depthChanges}) groupFolds({
   required List<BridgeLayerGroup> groups,
   required Set<String> folded,
-  Set<String> fxOpen = const {},
 }) {
-  final headers = <String, GroupHeader>{};
+  final headers = <int, List<GroupHeader>>{};
   final hidden = <String>{};
+  final closed = <UuidValue>{};
+  final depths = <int, int>{};
   for (final g in groups) {
-    if (g.members.isEmpty) continue;
+    if (closed.contains(g.parent)) {
+      closed.add(g.id);
+      continue;
+    }
     final shut = folded.contains(g.id.toString());
-    headers[g.members.first.toString()] =
-        GroupHeader(g, shut, fxOpen: fxOpen.contains(g.id.toString()));
+    headers.putIfAbsent(g.stackIndex, () => []).add(
+        GroupHeader(g, shut));
     if (shut) {
-      // Every member but the first: the first stays in the list as the row
-      // the header is drawn on, with its own body standing down.
-      for (final m in g.members.skip(1)) {
+      closed.add(g.id);
+      for (final m in g.members) {
         hidden.add(m.toString());
       }
+    } else if (g.members.isNotEmpty) {
+      final start = g.stackIndex;
+      final end = start + g.members.length;
+      depths[start] = (depths[start] ?? 0) + 1;
+      depths[end] = (depths[end] ?? 0) - 1;
     }
   }
-  return (headers: headers, hidden: hidden);
+  return (headers: headers, hidden: hidden, depthChanges: depths);
 }
 
 /// How faint a dimmed row is drawn ([LayerRow.dimmed]): read, not
@@ -601,7 +610,7 @@ List<LayerRow> layerRows({
   Map<String, bool> revealFolds = const {},
   Set<String> lanesShut = const {},
   Set<String> revealPicked = const {},
-  Map<String, GroupHeader> groupHeaders = const {},
+  Map<String, int> depths = const {},
   double compWidth = 0,
   double compHeight = 0,
 }) {
@@ -739,15 +748,7 @@ List<LayerRow> layerRows({
       // the visibility switch is the one every layer but a music track uses,
       // so appearing and then going is far less startling than the reverse.
       hasPicture: timelinePicture(entry.info, audioOnly),
-      groupHeader: groupHeaders[id],
-      // The header's own fold-out, built from the read model's
-      // listing with the same open set the layer folds use — a header
-      // effect's twirl is remembered under its group-prefixed path.
-      groupFoldRows: switch (groupHeaders[id]) {
-        final gh? when gh.group.effects.isNotEmpty =>
-          groupHeaderFoldRows(group: gh.group, open: open),
-        _ => const [],
-      },
+      depth: depths[id] ?? 0,
     ));
   }
   return out;

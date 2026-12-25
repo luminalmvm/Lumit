@@ -3696,6 +3696,7 @@ Map<String, String> get _built => {
       "Set layer colour": l10n.histSetLayerColour,
       "Group layers": l10n.histGroupLayers,
       "Ungroup layers": l10n.histUngroupLayers,
+      "Change group compositing": l10n.histChangeGroupCompositing,
       "Rename group": l10n.histRenameGroup,
       "Set group colour": l10n.histSetGroupColour,
       "Collapse switch": l10n.histCollapseSwitch,

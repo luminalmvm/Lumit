@@ -45,7 +45,11 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     // inputs can read a layer below. Over-cautious by design, like everything
     // here: while any header is live, nothing culls — and the decode planner,
     // which asks this same function, keeps decoding what the unit will draw.
-    if comp.groups.iter().any(crate::group::header_live) {
+    if comp
+        .groups
+        .iter()
+        .any(|g| crate::group::header_live(g) || crate::group::retime::active(g))
+    {
         return None;
     }
     // An Environment light's picture is a layer that is never drawn, so a
@@ -488,6 +492,9 @@ mod tests {
                         id: Uuid::now_v7(),
                         name: "g".into(),
                         label: 0,
+                        position: None,
+                        pass_through: false,
+                        retime: None,
                         members: vec![member],
                         effects: vec![layer_ref_effect(member)],
                     });

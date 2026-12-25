@@ -22,6 +22,8 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod adaptive_preview;
 mod ahead;
 mod cache_bar;
 use cache_bar::*;
@@ -461,12 +463,6 @@ fn still_quality(scale: f32) -> lumit_render::plan::Quality {
     quality_for(scale)
 }
 
-/// The quality one **playback** frame is made and named under: the run's scale,
-/// coarsened by the adaptive tier when the run is Adaptive.
-///
-/// `tier` is passed rather than read so the trade is visible at the call site,
-/// where the cost it explains is measured — and so the distinction from
-/// [`still_quality`] can be tested without a global.
 #[frb(ignore)]
 fn playback_quality(
     scale: f32,
@@ -610,6 +606,7 @@ pub struct PlayRequest {
     /// Without it the frames past the end of a loop were composited every
     /// time round and never shown.
     pub until: Option<u64>,
+    pub loop_from: Option<u64>,
     /// The document the mix is to be built from, snapshotted where play was
     /// asked for rather than read on this thread — the mix must be of the comp
     /// as it was when the button was pressed. The sound itself is started here,
@@ -705,6 +702,7 @@ struct Playback {
     /// and ends where the leg before it did. Nobody says a run loops, the
     /// frontend simply asks for the same leg again.
     loops_to: Option<u64>,
+    loop_from: Option<u64>,
     /// How far into the next lap the tiers have been climbed for.
     turn_lined_to: Option<u64>,
     /// The mix waiting for the sound to be started, once the picture has

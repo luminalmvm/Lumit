@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use lumit_budget::{Reservation, Tier};
 use lumit_core::fx::params::{ParamId, ResolvedFx, ResolvedStack};
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::points::stepped::collider::Collider;
@@ -14,12 +17,13 @@ const COLOUR: u32 = 1;
 const EMPTY: u32 = 2;
 const EDGE: u32 = 25;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone)]
 pub(super) struct Map {
     pub(super) name: [u8; 32],
     pub(super) size: [f32; 2],
     head: [u32; 8],
-    body: Vec<u32>,
+    body: Arc<Vec<u32>>,
+    _held: Arc<Reservation>,
 }
 
 pub(super) fn emitter<'a>(src: &Source<'a>) -> Option<&'a Layer> {
@@ -60,18 +64,25 @@ pub(super) fn read(
     picture: &wgpu::Texture,
     size: [f32; 2],
     s: &Settings,
+    src: &Source<'_>,
 ) -> Option<Map> {
     let cells = pipe.cells(
         ctx,
         picture,
+        match src.inst.param("emitter_resolution") {
+            Some(lumit_core::model::EffectValue::Choice(value)) => *value,
+            _ => 0,
+        },
         s.layer_reads,
         s.layer_contrast,
         s.layer_threshold,
     )?;
-    Some(made(&cells, size, s.layer_colour > 0.0))
+    let bytes = cells.cells.len() as u64 * 8;
+    let held = ctx.ledger().reserve(Tier::Ram, bytes).ok()?;
+    Some(made(&cells, size, s.layer_colour > 0.0, held))
 }
 
-fn made(m: &MapCells, size: [f32; 2], colour: bool) -> Map {
+fn made(m: &MapCells, size: [f32; 2], colour: bool, held: Reservation) -> Map {
     let weight = |c: u32| c >> 24;
     let total: u64 = m.cells.iter().map(|&c| u64::from(weight(c))).sum();
     let mut sum = 0u64;
@@ -83,7 +94,8 @@ fn made(m: &MapCells, size: [f32; 2], colour: bool) -> Map {
             ((sum as f64 / total as f64) as f32).to_bits()
         }
     });
-    let mut body: Vec<u32> = cdf.collect();
+    let mut body = Vec::with_capacity(m.cells.len() * 2);
+    body.extend(cdf);
     body.extend_from_slice(&m.cells);
     let w = m.w.max(1) as usize;
     let mut lo = [u32::MAX; 2];
@@ -127,7 +139,8 @@ fn made(m: &MapCells, size: [f32; 2], colour: bool) -> Map {
         name: *h.finalize().as_bytes(),
         size,
         head,
-        body,
+        body: Arc::new(body),
+        _held: Arc::new(held),
     }
 }
 
@@ -379,8 +392,8 @@ mod tests {
 
     fn document() -> (Arc<Document>, Uuid) {
         let mut doc = Document::new();
-        let mut mark = solid(&mut doc, 160, 60, [0.9, 0.3, 0.1, 1.0]);
-        mark.masks = vec![lumit_core::mask::Mask::star(80.0, 30.0, 70.0, 20.0, 5)];
+        let mut mark = solid(&mut doc, 320, 120, [0.9, 0.3, 0.1, 1.0]);
+        mark.masks = vec![lumit_core::mask::Mask::star(160.0, 60.0, 140.0, 40.0, 5)];
         let mut ground = solid(&mut doc, 320, 180, [0.0; 4]);
         ground.transform.rotation = Property::fixed(0.0);
         let mut e = lumit_core::fx::builtins::instantiate("particulate").unwrap();
@@ -481,6 +494,29 @@ mod tests {
             .0;
         assert!(last != still, "particles were born");
         assert!(jump == last, "the jump drew what the play drew");
+
+        let mut fine = (*doc).clone();
+        let layers = &mut fine.comp_mut(comp).unwrap().layers;
+        let params = &mut layers[0].effects[0].params;
+        let resolution = params
+            .iter_mut()
+            .find(|p| p.id == "emitter_resolution")
+            .unwrap();
+        resolution.value = EffectValue::Choice(2);
+        let fine = Arc::new(fine);
+        let detail = played
+            .render_preview_linear(&fine, comp, 0, quality)
+            .unwrap()
+            .0;
+        assert!(detail != still, "the finer emitter reused the standard map");
+        let fresh = jumped
+            .render_preview_linear(&fine, comp, 0, quality)
+            .unwrap()
+            .0;
+        assert!(
+            fresh == detail,
+            "the finer map depended on playback history"
+        );
 
         let mut plain = (*doc).clone();
         let mut e = lumit_core::fx::builtins::instantiate("particulate").unwrap();

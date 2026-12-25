@@ -18,6 +18,9 @@ use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
 use uuid::Uuid;
 
+mod precompose;
+mod precompose_group;
+
 pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> TransformGroup {
     use lumit_core::anim::Property;
     TransformGroup {
@@ -442,25 +445,14 @@ pub struct Precompose<'a> {
 /// A parent or matte link that would cross the new comp's edge is kept by
 /// a hidden copy of the layer at the far end, made on the near side with
 /// its parent chain ([`link_copies`]), so the picture does not change.
-/// `group` names the layer group being pre-composed, when the command came
-/// from a group header's *Pre-compose group*: the header's
-/// effect stack moves onto the new Precomp layer — where it means exactly
-/// what it meant, because a live group renders as that precompose already —
-/// and the emptied band is ungrouped in the same batch, so one undo puts
-/// the band, its wardrobe and the layers all back.
-///
-/// Refused with `UnknownLayer` when none of the layers is in the comp or
-/// more than one leaves its attributes, `UnknownGroup` for a group the comp
-/// does not have, and `InvalidSpan` when a time falls out of range.
 pub fn precompose_ops(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
     asked: Precompose<'_>,
 ) -> Result<(Vec<Op>, Uuid), lumit_core::ops::OpError> {
-    precomposition::build(doc, comp, asked)
+    precompose::precompose_ops(doc, comp, asked)
 }
 
-mod precomposition;
 
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
 /// clip's, a node graph Read box's (which may be any project item) and a Node

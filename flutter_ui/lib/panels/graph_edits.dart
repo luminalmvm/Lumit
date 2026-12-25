@@ -263,7 +263,10 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   (replace ? merged : withLinkedPartners(merged)).forEach((channel, next) {
     final writer = artworkLayer ?? changes.bind(channel.entry.layer);
     final layerId = writer.internallayerId.toString();
-    if (channel.prop != null) {
+    if (channel.groupRetime case (final comp, final id)) {
+      comp.setGroupRetime(group: id, enabled: true, value: next);
+    } else if (channel.prop != null) {
+
       final slot = transforms[(layerId, channel.clip?.id)] ??= (writer, [], []);
       slot.$2.add(channel.prop!);
       slot.$3.add(next);

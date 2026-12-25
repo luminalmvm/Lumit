@@ -201,6 +201,7 @@ impl Playback {
         } else {
             None
         };
+        let frame = self.source_frame(frame);
         picture.present(renderer, frame, stream, self.view);
         Some(Shown {
             frame,

@@ -95,6 +95,37 @@ fn callback_plays_advances_clock_and_stops_at_end() {
 }
 
 #[test]
+fn callback_wraps_the_samples_without_resetting_the_audible_clock() {
+    let source = tone(2000);
+    let shared = Shared::new(Some(plan_of(Arc::clone(&source))));
+    let span = looping::Span {
+        first: 300,
+        end: 1000,
+    };
+    shared.looping.store(Some(Arc::new(span)));
+    shared.playhead.store(950, Ordering::Relaxed);
+    shared.playing.store(true, Ordering::Relaxed);
+    let mut plans = held::Plans::new(48_000, &shared);
+    let mut scrub = Scrub::new(48_000);
+    let mut work = block::MixWork::new(48_000);
+    let mut out = vec![0.0; 1024 * 2];
+    fill(
+        &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+    );
+    let span = shared.looping.load();
+    let span = span.as_ref().unwrap();
+    let delay = work.latency() as usize;
+    for n in delay..1024 {
+        let expected = source.samples[span.frame(950 + n - delay) * 2];
+        assert!((out[n * 2] - expected).abs() < 1e-5, "sample {n}");
+    }
+    assert_eq!(shared.playhead.load(Ordering::Relaxed), 1974);
+    assert_eq!(shared.step.load(Ordering::Relaxed), 1024);
+    assert_eq!(shared.mix_position(), 574);
+    assert!(shared.playing.load(Ordering::Relaxed));
+}
+
+#[test]
 fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
     let steady = Arc::new(AudioBuffer {
         rate: 48_000,

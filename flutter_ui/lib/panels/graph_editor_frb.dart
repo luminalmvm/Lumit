@@ -672,7 +672,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _everyFrame.clear();
     }
     for (final channel in _channels) {
-      if (!channel.retime) continue;
+      if (!channel.retime || channel.groupRetime != null) continue;
       final source = channel.entry.info.source;
       if (source is! ItemReference_Footage) continue;
       final id = source.field0.internalid.toString();
@@ -691,7 +691,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// Where [channel]'s every-frame guide stands, in per cent, or null when it
   /// draws none: not an envelope, or footage no faster than the comp.
   double? _guideOf(GraphChannel channel) =>
-      (isEnvelope(channel) ? channel.clip?.everyFrameSpeed : null) ?? switch ((isEnvelope(channel), channel.entry.info.source)) {
+      (isEnvelope(channel) ? channel.clip?.everyFrameSpeed : null) ?? switch ((isEnvelope(channel) && channel.groupRetime == null, channel.entry.info.source)) {
         (true, ItemReference_Footage(:final field0)) =>
           _everyFrame[field0.internalid.toString()],
         _ => null,

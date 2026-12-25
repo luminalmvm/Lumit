@@ -55,7 +55,7 @@ composites over it.
 | **Vertical type** | A Text layer set in columns, top to bottom, the columns right to left. Chinese, Japanese and Korean letters stand upright, others lie on their side. `TextOrientation::Vertical` in code |
 | **Caption layer** | A Text layer that shows **captions**: a few timed words at a time, styled like any text. One made from a layer follows that layer's clips, trims and Retime, so its words stay on the speech through any edit. In code one caption is a `Cue` |
 | **Adjustment layer** | Applies its effects to everything below. Also a switch any drawing layer can carry |
-| **Layer group** | A header row folding layers together in the Timeline. Organisation only, the render never reads it |
+| **Layer group** | A Timeline header that holds layers and other groups. **Mode** sets how effects and styles apply, and **Retime** sets the time its layers read |
 | **Audio layer** | An audio item, or footage's audio |
 | **Bus layer** | Sound routed to it from other layers, through its own effects and Volume. A layer's **output** goes to the master or a bus, and a **send** copies its sound to a bus, before or after its Volume. A bus can feed another bus, and passes sound for the whole composition |
 | **Gain** | A layer's or clip's level before its effects and Volume, set by hand or by Normalise. Volume is the fader |

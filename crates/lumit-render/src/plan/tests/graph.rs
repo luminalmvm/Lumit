@@ -294,6 +294,9 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
     let member_id = member.id;
     let mut grouped = comp_of(vec![member], None);
     grouped.groups = vec![lumit_core::group::LayerGroup {
+        position: None,
+        pass_through: false,
+        retime: None,
         id: Uuid::now_v7(),
         name: "band".into(),
         label: 0,

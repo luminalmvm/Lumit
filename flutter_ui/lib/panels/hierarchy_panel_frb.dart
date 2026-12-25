@@ -26,7 +26,9 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../widgets/controls.dart';
 import 'timeline_extras_frb.dart';
+import 'timeline_group_row_frb.dart' show moveTimelineEntries, moveToGroupEntries;
 import 'timeline_layer_menu_frb.dart' show revealInProject, showMenuEntriesAt;
+import 'timeline_metrics_frb.dart' show groupFolds;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 
 const int _maxDepth = 10;
@@ -42,14 +44,16 @@ class HierarchyPanelFrb extends StatefulWidget {
 
 class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
   final Set<String> _open = {};
+  final Set<String> _closedGroups = {};
+  final Set<String> _groupIds = {};
 
   final Set<String> _openable = {};
-  final _branches = <CompositionReference, List<BridgeLayerEntry>>{};
+  final _branches = <CompositionReference, BridgeCompModel>{};
   (CompositionReference?, int?)? _loaded;
   bool _scheduled = false;
 
   void _loadBranches(LumitUiState ui) {
-    final nested = <CompositionReference, List<BridgeLayerEntry>>{};
+    final nested = <CompositionReference, BridgeCompModel>{};
     final revision = (ui.selectedComp, ui.model.heldRevision);
     void collect(List<BridgeLayerEntry> entries, int depth) {
       if (depth >= _maxDepth) return;
@@ -58,8 +62,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         final child = _compOf(entry.info);
         if (child == null || nested.containsKey(child)) continue;
         final held = _loaded == revision ? _branches[child] : null;
-        final children = nested[child] = held ?? child.layerOverview();
-        collect(children, depth + 1);
+        final children = nested[child] = held ?? child.getModel();
+        collect(children.layers, depth + 1);
       }
     }
 
@@ -83,7 +87,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     // The fronted comp's rows come from the read model — zero bridge calls;
     // an expanded precomp's inside is read as it opens.
     return ListenableBuilder(
-      listenable: ui.model,
+      listenable: Listenable.merge([ui.model, ui.selectedGroupHeader]),
       builder: (context, _) {
         final revision = (ui.selectedComp, ui.model.heldRevision);
         if (_open.isNotEmpty && _loaded != revision && !_scheduled) {
@@ -98,7 +102,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         }
         final rows = <Widget>[];
         _openable.clear();
-        _walkEntries(context, ui.model.layers, ui, rows, 0);
+        _groupIds.clear();
+        _walkEntries(context, ui.model.layers, ui.model.groups, ui, rows, 0, 0);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
@@ -129,14 +134,16 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             () => setState(() {
                   _open.addAll(_openable);
                   _loadBranches(ui);
+                    _closedGroups.clear();
                 })),
         MenuEntry(
             l10n.collapseAll,
-            _open.isEmpty
+            _open.isEmpty && _closedGroups.containsAll(_groupIds)
                 ? null
                 : () => setState(() {
                       _open.clear();
                       _branches.clear();
+                    _closedGroups.addAll(_groupIds);
                     })),
       ],
     ];
@@ -179,16 +186,50 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
   void _walkEntries(
     BuildContext context,
     List<BridgeLayerEntry> entries,
+    List<BridgeLayerGroup> groups,
     LumitUiState ui,
     List<Widget> rows,
-    int depth, [
+    int depth,
+    int compDepth, [
     String parentPath = '',
   ]) {
-    if (depth >= _maxDepth) return;
+    if (compDepth >= _maxDepth) return;
 
-    for (final entry in entries) {
+    final folds = groupFolds(groups: groups, folded: _closedGroups);
+    var groupDepth = 0;
+    for (var index = 0; index <= entries.length; index++) {
+      for (final header in folds.headers[index] ?? const []) {
+        final group = header.group;
+        final id = header.id;
+        _openable.add(id);
+        _groupIds.add(id);
+        rows.add(_HierarchyRow(
+          key: ValueKey<String>('hierarchy-group-$id'),
+          name: group.name,
+          label: group.label,
+          depth: (depth + group.depth).clamp(0, _maxDepth).toInt(),
+          selected: ui.selectedGroupHeader.value == group.id,
+          expandable: true,
+          open: !header.folded,
+          onTap: () {
+            ui.setSelection([
+              for (final entry in entries)
+                if (group.members.contains(entry.layer.internallayerId)) entry.layer,
+            ]);
+            ui.selectedGroupHeader.value = group.id;
+          },
+          onToggle: () => setState(() {
+            if (!_closedGroups.remove(id)) _closedGroups.add(id);
+          }),
+          onMenu: (at) => _groupMenu(context, at, ui, group),
+        ));
+      }
+      if (index == entries.length) break;
+      groupDepth += folds.depthChanges[index] ?? 0;
+      final entry = entries[index];
       final layer = entry.layer;
       final id = layer.internallayerId.toString();
+      if (folds.hidden.contains(id)) continue;
       final info = entry.info;
       final kind = info.kind;
       final nested = _compOf(info);
@@ -200,7 +241,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         name: shownLayerName(info),
         kind: kind,
         label: info.label,
-        depth: depth,
+        depth: (depth + groupDepth).clamp(0, _maxDepth).toInt(),
         // The whole selection, not just the primary: a layer chosen in
         // the Timeline with Ctrl held reads as chosen here too, or the two
         // panels would be showing two different answers to one question.
@@ -224,9 +265,27 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
 
       final children = open ? _branches[nested] : null;
       if (children != null) {
-        _walkEntries(context, children, ui, rows, depth + 1, '$parentPath$id/');
+        _walkEntries(context, children.layers, children.groups, ui, rows,
+            depth + groupDepth + 1, compDepth + 1, '$parentPath$id/');
       }
     }
+  }
+
+  void _groupMenu(BuildContext context, Offset at, LumitUiState ui, BridgeLayerGroup group) {
+    if (!ui.model.groups.any((front) => front.id == group.id)) return;
+    final comp = ui.selectedComp;
+    if (comp == null) return;
+    final entries = [group.id];
+    final destinations = moveToGroupEntries(context, comp, entries, source: group);
+    showMenuEntriesAt(context, at, [
+      if (destinations.isNotEmpty) MenuEntry.submenu(l10n.moveToGroup, destinations),
+      if (group.parent != null) MenuEntry(l10n.moveOutOfGroup, () =>
+          moveTimelineEntries(context, comp, entries, group.id, BridgeGroupDrop.outside)),
+      MenuEntry(l10n.menuUngroup, () {
+        comp.ungroup(group: group.id);
+        ui.model.refresh();
+      }),
+    ]);
   }
 
   CompositionReference? _compOf(BridgeLayerInfo info) {
@@ -237,7 +296,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
 
 class _HierarchyRow extends StatelessWidget {
   final String name;
-  final BridgeLayerKind kind;
+  final BridgeLayerKind? kind;
   final int label;
   final int depth;
   final bool selected;
@@ -251,7 +310,7 @@ class _HierarchyRow extends StatelessWidget {
   const _HierarchyRow({
     super.key,
     required this.name,
-    required this.kind,
+    this.kind,
     required this.label,
     required this.depth,
     required this.selected,
@@ -326,7 +385,7 @@ class _HierarchyRow extends StatelessWidget {
                           onDoubleTap: onOpenComp,
                           child: Row(
                             children: [
-                              lumitIcon(iconForKind(kind),
+                              lumitIcon(kind == null ? LumitIcon.folder : iconForKind(kind!),
                                   size: iconSize,
                                   color: label != 0
                                       ? t.labelColour(label)

@@ -32,7 +32,7 @@ pub(crate) fn feed(
         h,
         true,
         &rows,
-        Some(layer),
+        Some((layer, t)),
         comp,
         doc,
         t,

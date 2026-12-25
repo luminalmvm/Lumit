@@ -39,7 +39,10 @@ impl HeadlessRenderer {
 
     #[must_use]
     pub fn into_engines(self) -> Option<Engines> {
-        let parts = self.parts?;
+        let mut parts = self.parts?;
+        if let Some(effects) = std::sync::Arc::get_mut(&mut parts.fx) {
+            effects.drop_project_textures();
+        }
         parts.compositor.drop_attachment(&self.gpu);
         Some(Engines {
             gpu: SharedGpu {

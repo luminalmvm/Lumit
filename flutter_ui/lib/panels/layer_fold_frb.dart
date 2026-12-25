@@ -190,6 +190,15 @@ final class FoldClipSourceRow extends LayerFoldRow {
   const FoldClipSourceRow(this.clip, this.field, {required int depth}) : super(depth);
 }
 
+enum GroupSetting { mode, retime }
+
+final class FoldGroupSettingRow extends LayerFoldRow {
+  final BridgeLayerGroup group;
+  final GroupSetting setting;
+  const FoldGroupSettingRow(this.group, this.setting, {required int depth})
+      : super(depth);
+}
+
 final class FoldSettingRow extends LayerFoldRow {
   final LayerSetting setting;
   final BridgeLayerInfo info;
@@ -1505,6 +1514,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldClipSourceRow() ||
       FoldWaveformRow() ||
       FoldSettingRow() ||
+      FoldGroupSettingRow() ||
       FoldExpressionRow() ||
       FoldTextRow() =>
         false,
@@ -2882,6 +2892,8 @@ String _foldPath(String layerId, LayerFoldRow row) => switch (row) {
         '${foldRowPath(layerId, parent)}/expression',
       FoldSettingRow(:final setting) =>
         '${transformPath(layerId)}/${setting.name}',
+      FoldGroupSettingRow(:final group, :final setting) =>
+        '${groupParamsPath(group.id)}/${setting.name}',
       FoldAnimatorLinkRow(:final index, :final offset) =>
         '${animatorPath(layerId, index)}/${offset ? 'linkOffset' : 'link'}',
       FoldAnimatorSettingRow(:final index, :final setting, :final selector) =>
@@ -2958,37 +2970,56 @@ String effectPath(String layerId, String effectId) =>
 /// for it — `layerIdOfPath` on a group path answers a string no layer has.
 String groupFoldPrefix(UuidValue group) => 'g:$group';
 
-/// The rows a group header's twirl shows (docs/impl/group-effects.md
-/// §6): one heading per header effect, and the ordinary [FoldEffectParamRow]s
-/// under whichever are open — the layer Effects arm's own shape, rooted under
-/// [groupFoldPrefix] and drawn inside the carrier layer's block. No Transform,
-/// Masks or Audio: a band has none of those, only the wardrobe.
+String groupParamsPath(UuidValue group) => '${groupFoldPrefix(group)}/params';
+
 List<LayerFoldRow> groupHeaderFoldRows({
   required BridgeLayerGroup group,
   required Set<String> open,
 }) {
   final gid = groupFoldPrefix(group.id);
-  final rows = <LayerFoldRow>[];
-  for (final fx in group.effects) {
-    final path = effectPath(gid, fx.id.toString());
-    final fxOpen = open.contains(path);
-    rows.add(FoldGroupRow(
-        path: path,
-        label: fx.customName ?? effectLabelOf(fx.name),
-        open: fxOpen,
-        depth: 1,
-        named: fx.customName != null));
-    if (fxOpen) {
-      final values = {for (final v in fx.values) v.id: v.value};
-      rows.addAll(effectFoldRows(fx, values,
+  final params = groupParamsPath(group.id);
+  final paramsOpen = open.contains(params);
+  final rows = <LayerFoldRow>[
+    FoldGroupRow(
+        path: params, label: l10n.groupParameters, open: paramsOpen, depth: 1),
+  ];
+  if (!paramsOpen) return rows;
+  rows
+    ..add(FoldGroupSettingRow(group, GroupSetting.mode, depth: 2))
+    ..add(FoldGroupSettingRow(group, GroupSetting.retime, depth: 2));
+  final styleNames = {for (final style in offeredStyles()) style.name};
+  final isStyle = [for (final fx in group.effects) styleNames.contains(fx.name)];
+  void arm(String heading, String label, bool styles) {
+    if (!isStyle.contains(styles)) return;
+    final headingOpen = open.contains(heading);
+    rows.add(FoldGroupRow(path: heading, label: label, open: headingOpen, depth: 2));
+    if (!headingOpen) return;
+    for (var i = 0; i < group.effects.length; i++) {
+      if (isStyle[i] != styles) continue;
+      final fx = group.effects[i];
+      final path = effectPath(gid, fx.id.toString());
+      final fxOpen = open.contains(path);
+      rows.add(FoldGroupRow(
           path: path,
-          depth: 2,
-          open: open,
-          row: (param, depth) => FoldEffectParamRow(
-              fx, param, values[param.id],
-              depth: depth, group: group.id)));
+          label: fx.customName ?? effectLabelOf(fx.name),
+          open: fxOpen,
+          depth: 3,
+          named: fx.customName != null));
+      if (fxOpen) {
+        final values = {for (final v in fx.values) v.id: v.value};
+        rows.addAll(effectFoldRows(fx, values,
+            path: path,
+            depth: 4,
+            open: open,
+            row: (param, depth) => FoldEffectParamRow(
+                fx, param, values[param.id],
+                depth: depth, group: group.id)));
+      }
     }
   }
+
+  arm(effectsPath(gid), l10n.workspaceEffects, false);
+  arm(stylesPath(gid), l10n.foldStyles, true);
   return rows;
 }
 

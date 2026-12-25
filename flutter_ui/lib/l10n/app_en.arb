@@ -11814,6 +11814,14 @@
     "description": "Pre-compose option: make the new composition exactly as long as what went into it."
   },
   "precomposeFailed": "Those layers could not be precomposed.",
+  "precomposeGroupFailed": "The group could not be precomposed.",
+  "@precomposeGroupFailed": {
+    "description": "Reason summary when preserving a group through precompose is unsupported"
+  },
+  "precomposeGroupLinksQuestion": "Duplicate the linked layers?",
+  "@precomposeGroupLinksQuestion": {
+    "description": "Confirmation before copying layers linked across a group precompose boundary"
+  },
   "@precomposeFailed": {
     "description": "Shown when pre-composing did not work."
   },
@@ -23008,10 +23016,6 @@
   "@tipUnfoldGroup": {
     "description": "Tooltip on the triangle at the left of a layer group's header row in the Timeline, when the group is folded shut: pressing it shows the layers inside the group again. Two words."
   },
-  "tipGroupEffects": "Group effects",
-  "@tipGroupEffects": {
-    "description": "Tooltip on the small fx mark at the right of a layer group's header row in the Timeline, shown only while the group's header carries effects; pressing it twirls the header's effect lanes open or shut. Two words."
-  },
   "tipGroupColour": "Group colour",
   "@tipGroupColour": {
     "description": "Tooltip on the small coloured tick on a layer group's header row in the Timeline; pressing it opens an eight-colour picker. Two words."
@@ -23031,6 +23035,46 @@
   "tipGroupLocked": "Group locked",
   "@tipGroupLocked": {
     "description": "Tooltip on the padlock switch on a layer group's header row in the Timeline. A locked layer cannot be edited or moved; pressing this sets every layer in the group at once."
+  },
+  "moveToGroup": "Move to group",
+  "@moveToGroup": {
+    "description": "Opens the list of groups that can receive the selection."
+  },
+  "moveOutOfGroup": "Move out of group",
+  "@moveOutOfGroup": {
+    "description": "Moves an entry out of its group to the enclosing level."
+  },
+  "groupDuplicateRefused": "The group could not be duplicated.",
+  "@groupDuplicateRefused": {
+    "description": "Notice after a group copy fails"
+  },
+  "groupMoveRefused": "The selection cannot be moved there.",
+  "groupPassThrough": "Pass through",
+  "groupRetimeRefused": "The group Retime could not be updated.",
+  "@groupRetimeRefused": {
+    "description": "Notice after a group Retime curve is rejected"
+  },
+  "@groupPassThrough": {
+    "description": "Group compositing mode that applies effects to each layer"
+  },
+  "groupParameters": "Group parameters",
+  "@groupParameters": {
+    "description": "Timeline: the heading under a layer group that holds its own settings (mode, Retime), its effects and its styles."
+  },
+  "groupMode": "Mode",
+  "@groupMode": {
+    "description": "Effect controls: the label of a group's Pass through or Composite choice"
+  },
+  "groupComposite": "Composite",
+  "@groupComposite": {
+    "description": "Group compositing mode that applies effects to the combined picture"
+  },
+  "groupEffectRefused": "This effect needs Composite mode.",
+  "@groupEffectRefused": {
+    "description": "Notice after attempting to add an unsupported effect to a Pass through group"
+  },
+  "@groupMoveRefused": {
+    "description": "Notice after the engine refuses a layer group move."
   },
   "menuGroupLayers": "Group layers",
   "@menuGroupLayers": {
@@ -23063,6 +23107,10 @@
   "histUngroupLayers": "Ungroup layers",
   "@histUngroupLayers": {
     "description": "A row of the Edit > History window: the name of one edit that was made (taking a layer group away; the layers themselves stay). Sent by the engine as English and looked up here."
+  },
+  "histChangeGroupCompositing": "Change group compositing",
+  "@histChangeGroupCompositing": {
+    "description": "A row of the Edit > History window: the name of one edit that was made (switching a layer group between Pass through and Composite). Sent by the engine as English and looked up here."
   },
   "histRenameGroup": "Rename group",
   "@histRenameGroup": {

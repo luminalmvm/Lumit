@@ -15,7 +15,6 @@ class PanelFolds {
   final Set<String> foldedGroups = {};
 
   /// Timeline group headers with their effect lanes open, by group id.
-  final Set<String> groupFxOpen = {};
 
   /// Effect Controls sections twirled shut, by path.
   final Set<String> effectsShut = {};
@@ -28,7 +27,6 @@ class PanelFolds {
         'timeline_open': timelineOpen.toList(),
         'lanes_shut': lanesShut.toList(),
         'folded_groups': foldedGroups.toList(),
-        'group_fx_open': groupFxOpen.toList(),
         'effects_shut': effectsShut.toList(),
         'param_groups_open': Map.of(paramGroupsOpen),
       };
@@ -37,7 +35,6 @@ class PanelFolds {
     timelineOpen.clear();
     lanesShut.clear();
     foldedGroups.clear();
-    groupFxOpen.clear();
     effectsShut.clear();
     paramGroupsOpen.clear();
   }
@@ -54,7 +51,6 @@ class PanelFolds {
     fill(timelineOpen, raw['timeline_open']);
     fill(lanesShut, raw['lanes_shut']);
     fill(foldedGroups, raw['folded_groups']);
-    fill(groupFxOpen, raw['group_fx_open']);
     fill(effectsShut, raw['effects_shut']);
     final groups = raw['param_groups_open'];
     if (groups is Map) {

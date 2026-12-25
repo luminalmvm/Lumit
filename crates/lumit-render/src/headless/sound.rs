@@ -180,10 +180,12 @@ impl AudioJobsBuilder {
             return;
         }
 
+        let group_buses = super::group_retime::GroupBuses::new(comp, base_s);
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
+                let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
                 self.walk_layer(
-                    doc, comp, layer, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, layer, false, base_s, span, &chain, strip, visited, jobs,
                 );
             }
             return;
@@ -197,8 +199,9 @@ impl AudioJobsBuilder {
         for layer in &comp.layers {
             let from = jobs.len();
             let any_solo = any_solo && !routes::feeds_solo(&buses, layer);
+            let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
             self.walk_layer(
-                doc, comp, layer, any_solo, base_s, window, carriers, strip, visited, jobs,
+                doc, comp, layer, any_solo, base_s, span, &chain, strip, visited, jobs,
             );
             routes::route(
                 &buses,
@@ -293,6 +296,7 @@ impl AudioJobsBuilder {
 
                 let retime = retime.map(|retime| {
                     Arc::new(crate::mix::jobs::BusRetime {
+                        separate_strips: false,
                         retime,
                         zero_s: offset_s,
                         span: (in_s, out_s),
@@ -501,6 +505,7 @@ impl AudioJobsBuilder {
 
                 let retime = retime.map(|retime| {
                     Arc::new(crate::mix::jobs::BusRetime {
+                        separate_strips: false,
                         retime,
                         zero_s: nested_s,
                         span: (clip_in, clip_out),

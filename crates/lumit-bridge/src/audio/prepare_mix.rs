@@ -40,7 +40,7 @@ pub(super) fn run(
                     }
                     if let Some(at) = st.start_held.take() {
                         if st.loaded_comp == Some(comp) && st.playing {
-                            send(&st, Cmd::Start(at));
+                            send(&st, Cmd::Start(at, st.looping));
                             automation::start_pass(&mut st, at, None);
                         }
                     }
@@ -310,6 +310,7 @@ fn prepare_once(
         }
         let start = st.pending_start.take();
         let _ = tx.send(Cmd::Load {
+            looping: st.looping,
             plan,
             start,
             play: st.playing,

@@ -44,10 +44,17 @@ pub struct PhysMap {
 }
 
 #[must_use]
-pub fn map_size(w: u32, h: u32) -> (u32, u32) {
-    let k = (f64::from(MAP_SIDE) / f64::from(w.max(h).max(1))).min(1.0);
+pub fn map_size(w: u32, h: u32, resolution: u32) -> (u32, u32) {
+    let limit = MAP_SIDE << resolution.min(2);
+    let k = (f64::from(limit) / f64::from(w.max(h).max(1))).min(1.0);
     let side = |n: u32| ((f64::from(n) * k) as u32).max(1);
     (side(w), side(h))
+}
+
+pub enum StackBase<'a> {
+    Original([f32; 3]),
+    Plane([f32; 3]),
+    Scene(&'a wgpu::Texture),
 }
 
 impl PhysMap {
@@ -227,10 +234,15 @@ impl PhysMap {
     pub fn stack(
         &self,
         ctx: &GpuContext,
-        (under, under_depth): (&wgpu::Texture, Option<&wgpu::Texture>),
-        (plane, mode): ([f32; 3], u32),
+        (under, base): (&wgpu::Texture, StackBase<'_>),
+        mode: u32,
         (over, over_depth): (&wgpu::Texture, &wgpu::Texture),
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        let (plane, under_depth, original) = match base {
+            StackBase::Original(plane) => (plane, None, true),
+            StackBase::Plane(plane) => (plane, None, false),
+            StackBase::Scene(depth) => ([0.0; 3], Some(depth), false),
+        };
         let (w, h) = (over.width(), over.height());
         let size = |t: &wgpu::Texture| (t.width(), t.height()) == (w, h);
         if ctx.working() != self.format
@@ -250,7 +262,7 @@ impl PhysMap {
                 plane[2].to_bits(),
                 f32::to_bits(flat),
                 mode,
-                0,
+                u32::from(original),
                 0,
                 0,
             ]),
@@ -302,13 +314,18 @@ impl PhysMap {
         &self,
         ctx: &GpuContext,
         picture: &wgpu::Texture,
+        resolution: u32,
         from: u32,
         contrast: f32,
         threshold: f32,
     ) -> Option<MapCells> {
         use wgpu::BufferUsages as U;
-        let (w, h) = map_size(picture.width(), picture.height());
+        let (w, h) = map_size(picture.width(), picture.height(), resolution);
         let bytes = u64::from(w) * u64::from(h) * 4;
+        let _buffers = ctx
+            .ledger()
+            .reserve(lumit_budget::Tier::Vram, bytes * 2)
+            .ok()?;
         let device = &ctx.device;
         let pass = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fx-phys-map-pass"),

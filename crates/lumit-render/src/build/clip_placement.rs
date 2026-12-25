@@ -8,7 +8,6 @@ use lumit_core::model::{Composition, Layer};
 use lumit_core::sequence::effect_stack::is_intrinsic;
 use lumit_gpu::composite::{concat_place, invert_place, place_matrix, MbSample};
 use std::sync::Arc;
-use uuid::Uuid;
 
 type Matrix = [[f32; 4]; 4];
 
@@ -148,55 +147,6 @@ impl Placement {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_layer_fx(
-    layer: &lumit_core::model::Layer,
-    drivers: &lumit_core::fx::drivers::ResolvedDrivers,
-    effect_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &lumit_core::fx::markers::MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> (Vec<Uuid>, lumit_core::fx::params::ResolvedStack) {
-    let (mut ids, mut ops) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-        &layer.effects,
-        drivers,
-        effect_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context.clone(),
-    );
-    if layer.styles.is_empty() {
-        let still = ops.iter().all(|op| op.def.leaves_picture(op.params));
-        return if still {
-            Default::default()
-        } else {
-            (ids, ops)
-        };
-    }
-    let outers = lumit_core::fx::styles::outer_prefix(&layer.styles);
-    let (outer, interior) = layer.styles.split_at(outers);
-
-    let walks = std::iter::once(interior).chain((0..outer.len()).rev().map(|i| &outer[i..=i]));
-    for slice in walks {
-        let (style_ids, style_ops) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-            slice,
-            drivers,
-            effect_lt,
-            frame_lt,
-            diag_px,
-            px_scale,
-            markers,
-            context.clone(),
-        );
-        ids.extend(style_ids);
-        ops.append(style_ops);
-    }
-    (ids, ops)
-}
-
 pub(super) struct Picture {
     pub layer: Option<Layer>,
     pub inner: Option<Layer>,

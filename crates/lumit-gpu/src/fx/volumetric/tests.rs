@@ -89,6 +89,25 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
 }
 
 #[test]
+fn closing_the_viewer_releases_haze_textures_without_rebuilding_the_pipelines() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let mut slot = super::HazeFx::deferred(&ctx);
+    let compiled = std::ptr::from_ref(&*slot);
+    assert!(slot.textures.get().is_none());
+    let _ = slot.textures(&ctx);
+    assert!(slot.textures.get().is_some());
+    std::sync::LazyLock::force_mut(&mut slot).drop_textures();
+    ctx.settle();
+    assert!(slot.textures.get().is_none());
+    assert_eq!(std::ptr::from_ref(&*slot), compiled);
+    let _ = slot.textures(&ctx);
+    assert!(slot.textures.get().is_some());
+}
+
+#[test]
 fn haze_matches_the_oracle_and_a_caster_cuts_the_beam() {
     use lumit_core::haze::{jitter, march, HazeLook, HazeView};
     use lumit_core::lighting::{

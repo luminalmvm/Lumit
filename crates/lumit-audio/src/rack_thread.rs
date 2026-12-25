@@ -235,6 +235,7 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     if plan.racks.is_empty() {
         return false;
     }
+    racks.puller.looping = shared.looping.load_full();
     racks.plan_order(&plan);
     let fresh = std::mem::replace(&mut racks.seen, plan.id) != plan.id;
     if fresh {

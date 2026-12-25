@@ -52,6 +52,7 @@ pub trait RackSource {
 /// Frames not there yet are silence, and counted.
 #[derive(Debug, Default)]
 pub struct RingSource {
+    pub(crate) timeline_offset: usize,
     /// Frames of rack output that were due and not in the ring. Only grows.
     pub missed: usize,
     /// Frames silent by design: the ring was started again ahead of them
@@ -71,7 +72,7 @@ impl RackSource for RingSource {
     ) -> bool {
         let frames = out.len() / 2;
         let ring = plan.racks.get(usize::from(rack)).map(|r| &r.ring);
-        let at = start as i64;
+        let at = start.saturating_add(self.timeline_offset) as i64;
         let got = ring.map_or(0, |ring| ring.read(at, frames, out));
         if let Some(rest) = out.get_mut(got * 2..) {
             rest.fill(0.0);

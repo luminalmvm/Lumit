@@ -211,6 +211,7 @@ impl CompositionReference {
         shuttle_audio: Option<BridgeShuttleAudio>,
         slow: u32,
         until: Option<u64>,
+        loop_from: Option<u64>,
     ) -> Result<(), BridgeError> {
         let shuttle_audio = shuttle_audio.unwrap_or_default();
         let audio = if reverse || speed != 1 {
@@ -249,6 +250,7 @@ impl CompositionReference {
                 shuttle_audio,
                 slow,
                 until,
+                loop_from,
                 audio,
                 view,
             },

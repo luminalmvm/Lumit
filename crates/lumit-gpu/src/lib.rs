@@ -1930,6 +1930,15 @@ pub struct SpareReadback {
     charge: lumit_budget::Reservation,
 }
 
+pub struct MappedReadback {
+    buffer: wgpu::Buffer,
+    width: u32,
+    height: u32,
+    padded: u32,
+}
+
+mod pending_readback;
+
 impl PendingReadback {
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
@@ -1950,39 +1959,8 @@ impl PendingReadback {
         // Progress the queue without waiting on it: `Poll` returns whatever has
         // already completed. `Wait` here would defeat the whole point.
         ctx.device.poll(wgpu::Maintain::Poll);
-        match self.done.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                self.taken = true;
-                return Some(Err(GpuError::Readback(e.to_string())));
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.taken = true;
-                return Some(Err(GpuError::Readback("mapping abandoned".into())));
-            }
-        }
-        self.taken = true;
-        let slice = self.buffer.slice(..);
-        let data = slice.get_mapped_range();
-        let row = (self.width * 4) as usize;
-        let mut out = Vec::with_capacity(row * self.height as usize);
-        for r in 0..self.height as usize {
-            let start = r * self.padded as usize;
-            match data.get(start..start + row) {
-                Some(bytes) => out.extend_from_slice(bytes),
-                // A buffer shorter than its own stride promises cannot happen,
-                // but an engine crate answers rather than indexes off the end.
-                None => {
-                    drop(data);
-                    self.buffer.unmap();
-                    return Some(Err(GpuError::Readback("short read-back buffer".into())));
-                }
-            }
-        }
-        drop(data);
-        self.buffer.unmap();
-        Some(Ok(out))
+        self.take_mapped()
+            .map(|pixels| pixels.and_then(MappedReadback::copy))
     }
 
     /// The bytes, waiting for the copy but not for anything queued after it.

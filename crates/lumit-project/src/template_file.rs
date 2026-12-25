@@ -284,7 +284,7 @@ pub fn write_from(
     let mut info = info.clone();
     let manifest = Manifest {
         format: FORMAT.into(),
-        ..Manifest::current()
+        ..Manifest::for_document(&written)
     };
     let mut more = |zip: &mut ZipWriter<File>,
                     packed: &BTreeMap<Uuid, PackedMedia>|

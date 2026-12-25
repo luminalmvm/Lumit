@@ -277,8 +277,8 @@ pub fn collect_comp_jobs(
                 .magnified(ctx.magnified)
         })
     });
-    let in_span =
-        |l: &lumit_core::model::Layer| t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t);
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
     // opaque layer are never seen, so their footage is never decoded. The
     // predicate refuses whenever anything above could reach a layer below,
@@ -314,7 +314,7 @@ pub fn collect_comp_jobs(
         .enumerate()
         .filter(|(idx, l)| drawn(*idx, l))
         .flat_map(|(_, l)| {
-            let lt = lumit_core::time::layer_time(t, l.start_offset.0);
+            let lt = clocks.local_time(l, t);
             l.effects
                 .iter()
                 .filter(|e| e.enabled)
@@ -369,7 +369,7 @@ pub fn collect_comp_jobs(
             && in_span(l)
             && !(any_solo && !l.switches.solo)
         {
-            let lt = lumit_core::time::layer_time(t, l.start_offset.0);
+            let lt = clocks.local_time(l, t);
             let below = &comp.layers[idx + 1..];
             let crosses = |o| {
                 lumit_core::fx::temporal::cut_between(
@@ -390,18 +390,16 @@ pub fn collect_comp_jobs(
     // cut, which is the neighbour a temporal effect above the two reads. It
     // is planned all the same, or that neighbour is drawn without it.
     let moment_in_span = |idx: usize, l: &lumit_core::model::Layer| {
-        layer_moments.get(idx).is_some_and(|moments| {
-            moments
-                .iter()
-                .any(|tau| *tau >= l.in_point.0.to_f64() && *tau < l.out_point.0.to_f64())
-        })
+        layer_moments
+            .get(idx)
+            .is_some_and(|moments| moments.iter().any(|tau| clocks.in_span(l, *tau)))
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
     let graph_moments = |idx: usize, l: &lumit_core::model::Layer| -> Vec<f64> {
         layer_moments[idx]
             .iter()
-            .map(|tau| lumit_core::time::layer_time(*tau, l.start_offset.0))
+            .map(|tau| clocks.local_time(l, *tau))
             .collect()
     };
     // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
@@ -446,7 +444,7 @@ pub fn collect_comp_jobs(
         if !input.decode {
             continue;
         }
-        let lt = lumit_core::time::layer_time(sample_times[idx], layer.start_offset.0);
+        let lt = clocks.local_time(layer, sample_times[idx]);
         let placement = input.picture;
         let layer = input.effective.as_deref().unwrap_or(layer);
         let needs_host = crate::build::needs_host_pixels(layer);
@@ -582,7 +580,7 @@ pub fn collect_comp_jobs(
                 let shown_at = |lt| lumit_core::sequence::shown_at(clips, lt);
                 let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
                 let whole = Some(&Interpolation::Nearest);
-                let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
+                let lt_of = |tau: f64| clocks.local_time(layer, tau);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let shutter = shutter_offsets[idx].iter().map(|&off| {
@@ -794,7 +792,7 @@ pub fn collect_comp_jobs(
                             lumit_core::model::nested_source_time(
                                 layer,
                                 nested,
-                                lumit_core::time::layer_time(tau, layer.start_offset.0),
+                                clocks.local_time(layer, tau),
                             )
                         };
                         nested_moments.extend(layer_moments[idx].iter().map(|&tau| nested_at(tau)));
@@ -1012,10 +1010,7 @@ pub fn collect_comp_jobs(
                 let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
                     .iter()
                     .map(|&off| {
-                        let slt = lumit_core::time::layer_time(
-                            sample_times[idx] + off * comp_dt,
-                            layer.start_offset.0,
-                        );
+                        let slt = clocks.local_time(layer, sample_times[idx] + off * comp_dt);
                         let sst = layer.source_time_at(slt);
                         let (source_frame, blend) =
                             lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);

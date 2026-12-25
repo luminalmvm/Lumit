@@ -1378,6 +1378,15 @@ class LumitUiState extends ChangeNotifier {
   /// One view plays and the others hold the picture they were last given
   /// (docs/impl/multi-viewer.md §2.5): the view named by "always preview this
   /// view" when there is one, otherwise the active view.
+  int? get _engineLoopStart => _shuttlePercent == 0 &&
+          _slow == 1 &&
+          workspace.performance.playback == PlaybackMode.adaptive &&
+          (_loopModeOverride ?? workspace.performance.loop) == LoopMode.workArea &&
+          _loop != null &&
+          _loop!.start < _loop!.end
+      ? _loop!.start
+      : null;
+
   void _playFrom(CompositionReference comp, int frame) {
     comp.play(
         from: frame,
@@ -1391,6 +1400,7 @@ class LumitUiState extends ChangeNotifier {
         shuttleAudio: _shuttlePercent == 0 ? null : workspace.shuttleAudio,
         slow: _slow,
         until: _clockEnd,
+        loopFrom: _engineLoopStart,
       );
     playbackRate.value = (_reverse ? -_speed : _speed, _slow);
   }
@@ -2039,10 +2049,12 @@ class LumitUiState extends ChangeNotifier {
       stopPlayback(restorePlayhead: false);
       return;
     }
+    final engineLoop = _engineLoopStart != null;
+    final wrapped = engineLoop && (_clockAnchor?.frame ?? frame) > frame;
     _clockAnchor = (frame: frame, micros: _clockWatch.elapsedMicroseconds);
     // The adaptive clock may already stand a frame past this picture, and pulling
     // the playhead back would make it twitch at every present.
-    if (_ahead(frame) || !_clock.isActive) {
+    if (wrapped || _ahead(frame) || !_clock.isActive) {
       playheadFrame.value = frame;
     }
     // The end of the work area: the frame there is shown, then the loop mode
@@ -2051,7 +2063,7 @@ class LumitUiState extends ChangeNotifier {
     // scheduler's clock both take their baseline from the frame play was
     // asked for.
     final comp = selectedComp;
-    if (loop == null || comp == null || _shuttlePercent < 0) return;
+    if (engineLoop || loop == null || comp == null || _shuttlePercent < 0) return;
     switch (_loopModeOverride ?? workspace.performance.loop) {
       case LoopMode.workArea:
         if (frame >= loop.end) {

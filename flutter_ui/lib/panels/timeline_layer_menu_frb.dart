@@ -38,7 +38,8 @@ import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
 import 'timeline_group_row_frb.dart'
-    show groupSelectedLayers, ungroupSelection;
+    show groupSelectedLayers, ungroupSelection, moveTimelineEntries,
+        moveToGroupEntries;
 import 'timeline_razor.dart' show splitSelectionAtPlayhead;
 import 'transform_rows_frb.dart' show hasThreeDSwitch;
 
@@ -154,6 +155,9 @@ List<MenuEntry> layerMenuEntries(
 }) {
   final comp = ui.selectedComp!;
   final layer = entry.layer;
+  final containingGroup = ui.model.groups
+      .where((group) => group.members.contains(layer.internallayerId))
+      .lastOrNull;
   final info = entry.info;
   final kind = info.kind;
   final entries = selectedEntries(ui);
@@ -333,6 +337,13 @@ List<MenuEntry> layerMenuEntries(
               ])),
     ]),
     MenuEntry.divider(),
+    if (ui.model.groups.isNotEmpty)
+      MenuEntry.submenu(l10n.moveToGroup, moveToGroupEntries(context, comp,
+          [for (final entry in unlocked) entry.layer.internallayerId])),
+    if (containingGroup != null)
+      MenuEntry(l10n.moveOutOfGroup, info.switches.locked ? null : () =>
+        moveTimelineEntries(context, comp, [layer.internallayerId],
+            layer.internallayerId, BridgeGroupDrop.outside)),
     if (ui.model.groups.any((g) => g.members.any(ui.selectedLayerIds.contains)))
       MenuEntry(l10n.menuUngroup, () {
         if (ungroupSelection(comp: comp, layerIds: ui.selectedLayerIds)) {

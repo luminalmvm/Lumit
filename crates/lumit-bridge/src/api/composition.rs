@@ -201,6 +201,12 @@ pub struct BridgeLayerEntry {
 pub struct BridgeLayerGroup {
     pub id: Uuid,
     pub name: String,
+    pub parent: Option<Uuid>,
+    pub stack_index: u32,
+    pub depth: u32,
+    pub pass_through: bool,
+    pub can_pass_through: bool,
+    pub retime: Option<crate::api::effect::BridgeScalar>,
     /// Index into the theme's label palette, like a layer's own.
     pub label: u8,
     /// The layers the header actually spans, topmost first. Empty for a group
@@ -236,6 +242,15 @@ pub enum BridgeGroupSwitch {
     Audible,
     Solo,
     Locked,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupDrop {
+    Before,
+    Inside,
+    After,
+    Outside,
 }
 
 /// The comp read model: what one `get_model` crossing carries. Dart

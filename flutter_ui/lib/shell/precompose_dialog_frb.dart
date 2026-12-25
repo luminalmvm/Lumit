@@ -31,10 +31,6 @@ import 'dialog_frame.dart';
 
 /// Show the dialogue and, on confirm, precompose. Returns when it closes.
 ///
-/// [group] names the layer group being packed when the command came from a
-/// group header's *Pre-compose group*: the engine moves the header's
-/// effect stack onto the new Precomp layer and takes the emptied band away in
-/// the same undo step.
 Future<void> showPrecomposeDialogFrb({
   required BuildContext context,
   required CompositionReference comp,
@@ -63,6 +59,7 @@ Future<void> showPrecomposeDialogFrb({
     context: context,
     id: 'precompose',
     builder: (close) => _PrecomposeBody(
+      isGroup: group != null,
       parentCompName: parentName,
       selectedCount:
           selectedClips.isEmpty ? layers.length : selectedClips.length,
@@ -105,16 +102,20 @@ Future<void> showPrecomposeDialogFrb({
           final go = await askLumitChoice<bool>(
             context: context,
             title: l10n.precomposeLinksTitle,
-            question: l10n.precomposeLinksQuestion,
+            question: group == null
+                ? l10n.precomposeLinksQuestion
+                : l10n.precomposeGroupLinksQuestion,
             answers: [(l10n.precomposeDuplicate, true)],
           );
           if (go != true) return null;
         }
-        workspace.setPrecomposeSettings(
-          moveAttributes: moveAttributes,
-          adjustDuration: adjustDuration,
-          openNewComp: openNewComp,
-        );
+        if (group == null) {
+          workspace.setPrecomposeSettings(
+            moveAttributes: moveAttributes,
+            adjustDuration: adjustDuration,
+            openNewComp: openNewComp,
+          );
+        }
         late final LayerReference precomp;
         try {
           asOneUndoStep(
@@ -133,7 +134,9 @@ Future<void> showPrecomposeDialogFrb({
           }
           // The dialogue stays open saying so, rather than closing on a move
           // that never happened.
-          return l10n.precomposeFailed;
+          return group == null
+              ? l10n.precomposeFailed
+              : l10n.precomposeGroupFailed;
         }
         ui.setSelection([precomp]);
         ui.model.refresh();
@@ -172,6 +175,7 @@ typedef _Confirm = Future<String?> Function(
 );
 
 class _PrecomposeBody extends StatefulWidget {
+  final bool isGroup;
   final String parentCompName;
   final int selectedCount;
   final bool clips;
@@ -183,6 +187,7 @@ class _PrecomposeBody extends StatefulWidget {
   final VoidCallback onCancel;
 
   const _PrecomposeBody({
+    required this.isGroup,
     required this.parentCompName,
     required this.selectedCount,
     required this.clips,
@@ -213,8 +218,9 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
     _name = TextEditingController(text: widget.defaultName);
     // Remembered, except where the selection makes the remembered answer
     // impossible: a stack always moves.
-    _moveAttributes = _single ? widget.initialMoveAttributes : true;
-    _adjustDuration = widget.initialAdjustDuration;
+    _moveAttributes =
+        widget.isGroup || !_single || widget.initialMoveAttributes;
+    _adjustDuration = !widget.isGroup && widget.initialAdjustDuration;
     _openNewComp = widget.initialOpenNewComp;
   }
 
@@ -264,8 +270,8 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                   ),
                   labelColumn: 60,
                 ),
-                const SizedBox(height: 8),
-                if (!widget.clips) ...[
+                if (!widget.isGroup && !widget.clips) ...[
+                  const SizedBox(height: 8),
                   _choice(
                     t,
                     key: 'precompose-leave',
@@ -291,8 +297,11 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                     onChanged: (v) => setState(() => _adjustDuration = v),
                     label: l10n.precomposeAdjustDuration,
                   ),
+                ] else if (_refusal != null) ...[
                   const SizedBox(height: 8),
+                  Text(_refusal!, style: t.body),
                 ],
+                const SizedBox(height: 8),
                 _check(
                   t,
                   key: 'precompose-open-new-comp',
@@ -306,7 +315,7 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
           dialogFooter(
             t,
             keyPrefix: 'precompose',
-            summary: _refusal ?? '',
+            summary: widget.isGroup ? '' : _refusal ?? '',
             actions: [
               HouseButton(
                 key: const ValueKey('precompose-cancel'),

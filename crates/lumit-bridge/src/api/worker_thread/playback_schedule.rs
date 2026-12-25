@@ -13,7 +13,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             let start = playback.sound_at(playback.from as f64 / playback.fps);
 
             playback.started = web_time::Instant::now();
-            start_audio(playback.comp.id, start, document, playback.slow);
+            start_audio(playback.comp.id, start, document, playback.slow, playback.audio_span());
             playback.settle_audio();
         }
         shuttle::follow(playback);
@@ -119,34 +119,8 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 state.renderer.sync_colour(&document);
             }
 
-            let quality = if preview_cache
-                && matches!(playback.mode, BridgePlaybackMode::Adaptive)
-                && tier > 1
-            {
-                let own = quality_for(playback.scale);
-                let (next, view) = (
-                    playback.next,
-                    state.view_id.load(std::sync::atomic::Ordering::Relaxed),
-                );
-                let name =
-                    state
-                        .names
-                        .get_or_compute(revision, view, comp_id, next, own.tag(), || {
-                            state
-                                .renderer
-                                .frame_key_presynced(&document, comp_id, next, own)
-                        });
-                if name.is_some_and(|key| held_in_a_tier(&state.renderer, &state.disk, key, bgra)) {
-                    own
-                } else {
-                    quality
-                }
-            } else {
-                quality
-            };
-
             if preview_cache && matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
-                let peek = playback.next;
+                let peek = playback.source_frame(playback.next);
 
                 let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
                 let name = state.names.get_or_compute(
@@ -185,7 +159,26 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                     }
                 }
             }
-            if let Some(frame) = playback.advance() {
+            if let Some(position) = playback.advance() {
+                let frame = playback.source_frame(position);
+                #[cfg(not(target_arch = "wasm32"))]
+                let (quality, observed_tier) =
+                    if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                        adaptive_preview::ready_quality(
+                            state, &document, frame, quality, tier, bgra,
+                        )
+                    } else {
+                        (quality, tier)
+                    };
+                #[cfg(target_arch = "wasm32")]
+                let observed_tier = tier;
+                let Some(playback) = &mut state.playback else {
+                    return;
+                };
+
+                if position > playback.last && playback.source_frame(position - 1) >= frame {
+                    playback.prefetched_to = None;
+                }
                 let rate = playback.rate;
                 let tick = rate.ticks(playback.from.abs_diff(frame));
                 let mut coming: Vec<u64> = (1..=crate::playback::PREFETCH_AHEAD)
@@ -369,14 +362,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                             playback.view,
                         );
                         let cost = started.elapsed().as_secs_f64();
-                        playback.ring.push_back((frame, picture));
+                        playback.ring.push_back((position, picture));
                         playback.costs.push(cost);
 
                         if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
                             crate::realtime::observe(
                                 playback.observed_cost(cost),
                                 playback.fps,
-                                crate::realtime::tier_scale(tier),
+                                crate::realtime::tier_scale(observed_tier),
                             );
                         }
                     }
@@ -384,7 +377,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         if state.renderer.frames_yielded() != yields
                             && state.renderer.frames_over_budget() == before.0 =>
                     {
-                        playback.retry_frame(frame);
+                        playback.retry_frame(position);
                         frame_trace::mark("play_retry", playback.session, frame, 0);
                         crate::turns::pause(std::time::Duration::from_millis(2));
                     }
@@ -482,6 +475,18 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         1
     };
     let session = frame_trace::play_start(req.view, from, rate.frames(1));
+    let loop_from = req.loop_from.filter(|&first| {
+        first < last
+            && !req.reverse
+            && rate.percent() == 100
+            && slow == 1
+            && matches!(req.mode, BridgePlaybackMode::Adaptive)
+    });
+    let from = if req.from == last {
+        loop_from.unwrap_or(from)
+    } else {
+        from
+    };
     let leg = (comp_id, from, last);
     let loops_to =
         (state.last_leg == Some(leg) && !req.reverse && rate.percent() == 100).then_some(from);
@@ -568,7 +573,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,
-        loops_to,
+        loops_to: loop_from.or(loops_to),
+        loop_from,
         turn_lined_to: None,
         audio_held_for_picture: false,
         on_time_run: 0,

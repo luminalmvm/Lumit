@@ -157,7 +157,7 @@ fn map_of(
         return None;
     }
     let pipe = map_pipe(ctx)?;
-    maps::read(ctx, &pipe, picture, size, &s)
+    maps::read(ctx, &pipe, picture, size, &s, src)
 }
 
 fn named(name: [u8; 32], map: Option<&Map>) -> [u8; 32] {
@@ -602,7 +602,7 @@ fn stepped(
         crate::gpufx_phys::arcs::sparks(ctx.ledger(), &plan, stop)?
     };
     let map_words = maps::words(
-        map,
+        map.filter(|_| !launches.is_empty()),
         [
             maps::quad(src, map.map(|m| m.size), from, ppm, plan.poses[0].pos),
             maps::quad(

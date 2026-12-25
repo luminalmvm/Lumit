@@ -28,7 +28,7 @@ impl Playback {
             && self
                 .audio_settles
                 .is_none_or(|at| web_time::Instant::now() >= at);
-        match clock_seconds() {
+        match if self.loop_from.is_some() { seconds(true) } else { clock_seconds() } {
             Some(seconds) if ours => seconds * f64::from(self.slow),
             _ => self.started.elapsed().as_secs_f64() + self.from as f64 / self.fps,
         }
@@ -217,6 +217,10 @@ impl Playback {
         // A shuttle strides over frames and a clock can run past them, and
         // either would end the leg without showing its last frame. The
         // frontend's loop turns on seeing the end, so every leg is held to it.
+        if self.loop_from.is_some() {
+            self.next = frame.saturating_add(1);
+            return Some(frame);
+        }
         let frame = frame.min(self.last);
         self.next = if frame < self.last {
             frame.saturating_add(stride).min(self.last)
@@ -233,7 +237,21 @@ impl Playback {
 
     /// Whether the leg has frames left to render.
     pub(super) fn has_more(&self) -> bool {
-        !self.ended && self.next <= self.last
+        !self.ended && (self.loop_from.is_some() || self.next <= self.last)
+    }
+
+    pub(super) fn audio_span(&self) -> Option<(f64, f64)> {
+        self.loop_from
+            .map(|first| (first as f64 / self.fps, (self.last + 1) as f64 / self.fps))
+    }
+
+    pub(super) fn source_frame(&self, frame: u64) -> u64 {
+        match self.loop_from {
+            Some(first) if frame > self.last => {
+                first + (frame - self.last - 1) % (self.last - first + 1)
+            }
+            _ => frame,
+        }
     }
 
     /// What the last frame really cost, for the realtime controller.
@@ -264,14 +282,15 @@ pub(super) fn start_audio(
     start: f64,
     document: Option<std::sync::Arc<lumit_core::model::Document>>,
     slow: u32,
+    looping: Option<(f64, f64)>,
 ) {
     let Some(document) = document else {
         return;
     };
     #[cfg(feature = "media")]
-    crate::audio::play(comp, start, document, slow);
+    crate::audio::play_in(comp, start, document, slow, looping);
     #[cfg(not(feature = "media"))]
-    let _ = (comp, start, document, slow);
+    let _ = (comp, start, document, slow, looping);
 }
 
 /// Bring the sound up to date with an edit that landed while `playback` runs:
@@ -307,7 +326,7 @@ pub(super) fn refresh_audio(
                 .front()
                 .map_or(playback.next, |(frame, _)| *frame);
             let start = playback.sound_at(frame as f64 / playback.fps + heard_late());
-            crate::audio::play(comp, start, document, playback.slow);
+            crate::audio::play_in(comp, start, document, playback.slow, playback.audio_span());
             playback.settle_audio();
         }
     }
@@ -514,4 +533,18 @@ fn heard_late() -> f64 {
 fn resume_audio() {
     #[cfg(feature = "media")]
     crate::audio::resume();
+}
+
+#[frb(ignore)]
+pub(super) fn seconds(timeline: bool) -> Option<f64> {
+    #[cfg(feature = "media")]
+    {
+        let (seconds, playing, loaded) = crate::audio::clock_for(timeline);
+        (loaded && playing).then_some(seconds)
+    }
+    #[cfg(not(feature = "media"))]
+    {
+        let _ = timeline;
+        None
+    }
 }

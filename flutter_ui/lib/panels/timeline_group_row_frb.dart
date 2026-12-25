@@ -1,30 +1,163 @@
-// The Timeline's **layer group** rows: the header row in the outline,
-// and the combined bar the lane half draws beside it.
-//
-// A group is a labelled band over a run of layers, and nothing more — it moves
-// no layer, changes no blend, and the renderer has never heard of it. The row
-// here is therefore deliberately thinner than a layer's: a twirl, a colour
-// tick, a name, the four switches that broadcast to its members, and a bar
-// spanning from the earliest member's in point to the latest one's out.
-//
-// **Precompose sits on this row's own menu.** The group is the light fold; the
-// heavy one — packing the layers into a comp of their own, which does change
-// the picture — is one click away on the same row, wired to the precompose
-// road that already existed.
-
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/menu_bar_frb.dart' show MenuEntry, duplicateGroupFrb;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+
+const groupIndent = 12.0;
+
+/// The member count's own cell at the end of a group header's name column.
+const groupCountCellWidth = 24.0;
+
+typedef GroupEntryDrag = ({UuidValue id, bool group});
+
+String groupModeLabel(bool passThrough) =>
+    passThrough ? l10n.groupPassThrough : l10n.groupComposite;
+
+void setGroupRetime(BuildContext context, CompositionReference comp,
+    BridgeLayerGroup group, bool enabled, [BridgeScalar? value]) {
+  try {
+    comp.setGroupRetime(group: group.id, enabled: enabled, value: value);
+    context.read<LumitUiState>().model.refreshIfMoved();
+  } catch (_) {
+    context.read<LumitState>().postNotice(l10n.groupRetimeRefused);
+  }
+}
+
+void setGroupMode(BuildContext context, CompositionReference comp,
+    BridgeLayerGroup group, bool passThrough) {
+  try {
+    comp.setGroupPassThrough(group: group.id, enabled: passThrough);
+    context.read<LumitUiState>().model.refreshIfMoved();
+  } catch (_) {
+    context.read<LumitState>().postNotice(l10n.groupEffectRefused);
+  }
+}
+
+void moveTimelineEntries(BuildContext context, CompositionReference comp,
+    List<UuidValue> entries, UuidValue target, BridgeGroupDrop drop) {
+  final ui = context.read<LumitUiState>();
+  final app = context.read<LumitState>();
+  try {
+    comp.moveGroupEntries(entries: entries, target: target, drop: drop);
+    ui.model.refreshIfMoved();
+  } catch (_) {
+    app.postNotice(l10n.groupMoveRefused);
+  }
+}
+
+List<MenuEntry> moveToGroupEntries(BuildContext context, CompositionReference comp,
+    List<UuidValue> entries, {BridgeLayerGroup? source}) {
+  final groups = context.read<LumitUiState>().model.groups;
+  final blocked = <UuidValue>{if (source != null) source.id};
+  final destinations = <MenuEntry>[];
+  for (final group in groups) {
+    if (blocked.contains(group.parent)) blocked.add(group.id);
+    if (blocked.contains(group.id)) continue;
+    destinations.add(MenuEntry('${'  ' * group.depth}${group.name}',
+        () => moveTimelineEntries(context, comp, entries, group.id, BridgeGroupDrop.inside)));
+  }
+  return destinations;
+}
+
+class TimelineEntryDrag extends StatelessWidget {
+  final GroupEntryDrag entry;
+  final String label;
+  final Widget child;
+
+  const TimelineEntryDrag({super.key, required this.entry,
+    required this.label, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeScope.of(context).theme;
+    return Draggable<GroupEntryDrag>(
+      data: entry,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: DecoratedBox(
+        decoration: BoxDecoration(color: theme.m.fill),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Text(label, style: theme.bodyPrimary)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class TimelineEntryDrop extends StatefulWidget {
+  final CompositionReference comp;
+  final UuidValue id;
+  final bool group;
+  final Widget child;
+
+  const TimelineEntryDrop({super.key, required this.comp, required this.id,
+    this.group = false, required this.child});
+
+  @override
+  State<TimelineEntryDrop> createState() => _TimelineEntryDropState();
+}
+
+class _TimelineEntryDropState extends State<TimelineEntryDrop> {
+  BridgeGroupDrop? _drop;
+
+  BridgeGroupDrop _slot(Offset global) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || box.size.height == 0) return BridgeGroupDrop.before;
+    final fraction = box.globalToLocal(global).dy / box.size.height;
+    if (widget.group && fraction >= .25 && fraction <= .75) return BridgeGroupDrop.inside;
+    return fraction < .5 ? BridgeGroupDrop.before : BridgeGroupDrop.after;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ThemeScope.of(context).theme;
+    return DragTarget<GroupEntryDrag>(
+      onWillAcceptWithDetails: (details) => details.data.id != widget.id,
+      onMove: (details) {
+        final next = _slot(details.offset);
+        if (next != _drop) setState(() => _drop = next);
+      },
+      onLeave: (_) => setState(() => _drop = null),
+      onAcceptWithDetails: (details) {
+        final ui = context.read<LumitUiState>();
+        final drag = details.data;
+        final entries = !drag.group && ui.selectedLayerIds.contains(drag.id)
+            ? ui.selectedLayerIds.toList() : [drag.id];
+        setState(() => _drop = null);
+        moveTimelineEntries(context, widget.comp, entries, widget.id, _slot(details.offset));
+      },
+      builder: (_, candidates, __) {
+        final slot = candidates.isEmpty ? null : _drop;
+        return Stack(
+          children: [
+            widget.child,
+            if (slot != null)
+              Positioned(
+                left: 0, right: 0,
+                top: slot == BridgeGroupDrop.after ? null : 0,
+                bottom: slot == BridgeGroupDrop.before ? null : 0,
+                height: slot == BridgeGroupDrop.inside ? null : 2,
+                child: IgnorePointer(child: ColoredBox(
+                  color: slot == BridgeGroupDrop.inside ? theme.m.wash : theme.textPrimary)),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 /// Fold the given layers into a new group, and answer whether it happened.
 ///
@@ -79,13 +212,7 @@ class GroupHeader {
   final BridgeLayerGroup group;
   final bool folded;
 
-  /// Whether the header's **effect lanes** are twirled open: the
-  /// header twirls like a layer, showing its stack's rows and keyframes
-  /// beneath it. Session state beside [folded], and independent of it — the
-  /// wardrobe's lanes belong to the band, not to the members it may have
-  /// folded away.
-  final bool fxOpen;
-  const GroupHeader(this.group, this.folded, {this.fxOpen = false});
+  const GroupHeader(this.group, this.folded);
 
   String get id => group.id.toString();
 
@@ -93,11 +220,10 @@ class GroupHeader {
   bool operator ==(Object other) =>
       other is GroupHeader &&
       other.group == group &&
-      other.folded == folded &&
-      other.fxOpen == fxOpen;
+      other.folded == folded;
 
   @override
-  int get hashCode => Object.hash(group, folded, fxOpen);
+  int get hashCode => Object.hash(group, folded);
 }
 
 /// What the group header row can be asked to do. One object rather than eight
@@ -123,8 +249,6 @@ class GroupActions {
   /// The combined bar was dragged by this many frames — every member moves.
   final void Function(BridgeLayerGroup group, int deltaFrames) onShift;
 
-  final ValueChanged<String> onToggleFxFold;
-
   const GroupActions({
     required this.onToggleFold,
     required this.onSelect,
@@ -134,7 +258,6 @@ class GroupActions {
     required this.onUngroup,
     required this.onPrecompose,
     required this.onShift,
-    required this.onToggleFxFold,
   });
 }
 
@@ -226,7 +349,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return GestureDetector(
+    return ValueListenableBuilder<UuidValue?>(
+      valueListenable: context.read<LumitUiState>().selectedGroupHeader,
+      builder: (_, selected, __) => GestureDetector(
       key: ValueKey<String>('tl-group-row-${widget.header.id}'),
       behavior: HitTestBehavior.opaque,
       // Choosing the header chooses the band: every command that runs over the
@@ -247,7 +372,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
           // A shade above the panel's ground, so a band of rows reads as one
           // region without a border round it. `surface_2` is the raised value
           // the mockup gives a grouping strip.
-          color: _hover ? t.m.fill : t.m.wash,
+          color: _hover || selected == _group.id ? t.m.fill : t.m.wash,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
@@ -271,13 +396,14 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         ),
       ),
       ),
-    );
+    ));
   }
 
   Widget _identity(LumitTheme t) {
     final folded = widget.header.folded;
     return Row(
       children: [
+        SizedBox(width: _group.depth.clamp(0, 6).toDouble() * groupIndent),
         LumitTooltip(
           message: folded ? l10n.tipUnfoldGroup : l10n.tipFoldGroup,
           child: HoverMark(
@@ -314,42 +440,16 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         ),
         Expanded(child: _name(t)),
         // How many layers the fold holds — the one number worth showing on a
-        // shut group, because it is the thing the fold hid.
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
+        // shut group, because it is the thing the fold hid. In a cell of its
+        // own at the column's end, so the counts of every header stand in one
+        // column whatever the names' lengths.
+        SizedBox(
+          key: ValueKey<String>('tl-group-count-${widget.header.id}'),
+          width: groupCountCellWidth,
           child: Text('${_group.members.length}',
+              textAlign: TextAlign.center,
               style: t.mono.copyWith(fontSize: 10, color: t.textMuted)),
         ),
-        // **The fx tick**: an effected group is visible in the
-        // outline, and the tick doubles as the header's own twirl — pressing
-        // it opens the wardrobe's lanes beneath the header, the way a layer's
-        // caret opens its property lanes. Absent entirely while the header
-        // carries nothing, which is most groups.
-        if (_group.effects.isNotEmpty)
-          LumitTooltip(
-            message: l10n.tipGroupEffects,
-            child: HoverMark(
-              builder: (context, lit) => GestureDetector(
-                key: ValueKey<String>('tl-group-fx-${widget.header.id}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => widget.actions.onToggleFxFold(widget.header.id),
-                child: SizedBox(
-                  width: 16,
-                  height: t.density.laneRow,
-                  child: Center(
-                    child: lumitToggle(
-                      LumitIcon.fx,
-                      on: widget.header.fxOpen,
-                      size: iconSize,
-                      color: widget.header.fxOpen
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit)!,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
@@ -366,7 +466,10 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         onCancelled: _cancelRename,
       );
     }
-    return GestureDetector(
+    return TimelineEntryDrag(
+      entry: (id: _group.id, group: true),
+      label: _group.name,
+      child: GestureDetector(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
       behavior: HitTestBehavior.opaque,
       onDoubleTap: () =>
@@ -382,7 +485,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
               style: t.bodyPrimary, overflow: TextOverflow.ellipsis),
         ),
       ),
-    );
+    ));
   }
 
   /// The colour tick: the same eight-colour picker a layer's label dot opens,
@@ -453,7 +556,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         // rows has an opinion about.
         _ => (false, null, null, null),
       };
-      if (sw == null || !shown.contains(which)) {
+      if (sw == null || !shown.contains(which) || _group.members.isEmpty) {
         return SizedBox(width: switchCellWidth, height: t.density.laneRow);
       }
       return LumitTooltip(
@@ -532,6 +635,10 @@ Future<void> showGroupMenuFrb(
   VoidCallback? onRename,
 }) async {
   final group = header.group;
+  final ui = context.read<LumitUiState>();
+  final comp = ui.selectedComp;
+  final destinations = comp == null ? const <MenuEntry>[] :
+      moveToGroupEntries(context, comp, [group.id], source: group);
   final picked = await showMenuAt<String>(
     context: context,
     position: position,
@@ -543,16 +650,36 @@ Future<void> showGroupMenuFrb(
             onPressed: () => close('rename'),
             child: MenuLabel(l10n.menuRenameGroup, action: 'layer.rename')),
       MenuRow(
+          key: const ValueKey('tl-group-menu-duplicate'),
+          onPressed: () => close('duplicate'),
+          child: MenuLabel(l10n.menuDuplicate, action: 'layer.duplicate')),
+      MenuRow(
           key: const ValueKey('tl-group-menu-select'),
           onPressed: () => close('select'),
           child: Text(l10n.menuSelectAll)),
       const MenuDivider(),
+      if (destinations.isNotEmpty)
+        MenuRow(onPressed: () => close('move'), child: Text(l10n.moveToGroup)),
+      if (comp != null && group.parent != null)
+        MenuRow(onPressed: () => close('outside'), child: Text(l10n.moveOutOfGroup)),
+      if (comp != null)
+        MenuRow(onPressed: () => close('retime'),
+            child: MenuLabel(l10n.retime, ticked: group.retime != null)),
+      if (comp != null)
+        for (final passThrough in [true, false])
+          MenuRow(
+            enabled: !passThrough || group.canPassThrough,
+            onPressed: () => close(passThrough ? 'pass-through' : 'composite'),
+            child: MenuLabel(groupModeLabel(passThrough),
+                ticked: group.passThrough == passThrough),
+          ),
       MenuRow(
           key: const ValueKey('tl-group-menu-ungroup'),
           onPressed: () => close('ungroup'),
           child: MenuLabel(l10n.menuUngroup, action: 'layer.ungroup')),
       MenuRow(
           key: const ValueKey('tl-group-menu-precompose'),
+          enabled: group.members.isNotEmpty,
           onPressed: () => close('precompose'),
           child: MenuLabel(l10n.menuPrecomposeGroup,
               action: 'layer.precompose')),
@@ -567,12 +694,29 @@ Future<void> showGroupMenuFrb(
   switch (picked) {
     case 'rename':
       onRename?.call();
+    case 'duplicate':
+      duplicateGroupFrb(context.read<LumitState>(), ui, group.id);
     case 'select':
       actions.onSelect(group);
     case 'ungroup':
       actions.onUngroup(group);
     case 'precompose':
       actions.onPrecompose(group);
+    case 'outside':
+      moveTimelineEntries(context, comp!, [group.id], group.id, BridgeGroupDrop.outside);
+    case 'retime':
+      setGroupRetime(context, comp!, group, group.retime == null);
+    case 'pass-through':
+    case 'composite':
+      setGroupMode(context, comp!, group, picked == 'pass-through');
+    case 'move':
+      final destination = await showMenuAt<int>(
+          context: context, position: position, width: 220,
+          rows: (close) => [
+            for (final (i, entry) in destinations.indexed)
+              MenuRow(onPressed: () => close(i), child: Text(entry.label!)),
+          ]);
+      if (context.mounted && destination != null) destinations[destination].onPressed?.call();
     case 'label':
       final colour =
           await showLabelPicker(context, position, keyPrefix: 'tl-group-label');
@@ -617,6 +761,7 @@ class _GroupBarState extends State<GroupBar> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final g = widget.header.group;
+    if (g.members.isEmpty) return SizedBox(height: t.density.laneRow);
     final left = widget.xOfFrame(g.inFrame + _delta);
     final right = widget.xOfFrame(g.outFrame + _delta);
     return SizedBox(

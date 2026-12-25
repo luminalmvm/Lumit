@@ -7,13 +7,15 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The **Hierarchy** panel draws the active composition as an indented tree of its layers,
-top to bottom. Use it to see what a comp contains without opening anything. Open it with
-**Window ▸ Panels ▸ Hierarchy**.
+The **Hierarchy** panel shows the active composition's layers and groups in stack order.
+Open it with **Window ▸ Panels ▸ Hierarchy**.
 
 <Shot file="hierarchy.png" caption="The Hierarchy panel, with a precomp twirled open." eager/>
 
-Each row is one layer: an icon for its kind, in the layer's label colour, and its name.
+A layer row shows its name and an icon in its label colour. Click a [group](/use/layer-groups/)
+header to select the group and its layers. The arrow folds or unfolds the group.
+Right-click a group in the active comp to move it into or out of another group or to
+ungroup it.
 
 ## Precomps expand
 
@@ -39,8 +41,8 @@ Selection is shared with the Timeline, so a layer selected here is selected ther
 
 ## What stays in the Timeline
 
-Layers are not reordered here. **Rename** on the row menu opens the name on the layer's row
-in the [Compositing timeline](/panels/timeline/).
+**Rename** on the row menu opens the name on the layer's row
+in the [Timeline](/panels/timeline/).
 
 The [flowchart](/use/compositions/#the-flowchart) draws the nesting as a graph.
 

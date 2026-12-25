@@ -12,6 +12,7 @@ use lumit_gpu::fx::phys_draw::{
     exposure_gain, DrawCamera, DrawLight, DrawPipelines, Iris, LightSum, Pose, StatePick,
     DEPTH_COVERED, DEPTH_SUM, DEPTH_VIEW, EXPOSURE_FSTOP, EXPOSURE_ISO, MOTION_VIEW,
 };
+use lumit_gpu::fx::phys_map::StackBase;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -140,14 +141,19 @@ pub(crate) fn stacked(
     let joined = if let Some((before, _, _)) = crate::realise::scene::earlier() {
         map.stack(
             ctx,
-            (input, Some(&before)),
-            ([0.0; 3], mode),
+            (input, StackBase::Scene(&before)),
+            mode,
             (&out, &depth),
         )
     } else if keep {
         placed(fx, ctx, &map, input, to_frame, (out.width(), out.height())).and_then(
             |(under, plane)| {
-                let joined = map.stack(ctx, (&under, None), (plane, mode), (&out, &depth));
+                let joined = map.stack(
+                    ctx,
+                    (&under, StackBase::Original(plane)),
+                    mode,
+                    (&out, &depth),
+                );
                 ctx.recycle(under);
                 joined
             },
@@ -663,7 +669,7 @@ pub(crate) fn draw_with(
                     let (flat, plane) = placed(fx, ctx, &map, &out, to_frame, size)?;
                     ctx.recycle(out);
                     let (joined, depth) =
-                        map.stack(ctx, (&flat, None), (plane, 0), (input, &before))?;
+                        map.stack(ctx, (&flat, StackBase::Plane(plane)), 0, (input, &before))?;
                     ctx.recycle(flat);
                     crate::realise::scene::join(depth, middle, Some((to_frame, raster)));
                     Some(joined)

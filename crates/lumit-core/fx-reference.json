@@ -19986,6 +19986,19 @@
           "dividers_after": []
         },
         {
+          "id": "emitter_resolution",
+          "label": "Resolution",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Standard",
+            "High",
+            "Very high"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "layer_reads",
           "label": "Emit from",
           "kind": "choice",
@@ -23216,6 +23229,7 @@
           "params": [
             "physical_emitter_layer",
             "density_placement",
+            "emitter_resolution",
             "layer_reads",
             "emit_threshold",
             "emit_contrast",
@@ -25562,6 +25576,16 @@
           "on": "particle_edge",
           "cond": "choice_is",
           "value": 2
+        },
+        {
+          "param": "emitter_resolution",
+          "on": "emitter_shape",
+          "cond": "or",
+          "value": {
+            "cond": "choice_is",
+            "or": "emitter_density",
+            "value": 5
+          }
         },
         {
           "param": "layer_reads",

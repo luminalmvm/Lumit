@@ -188,15 +188,10 @@ impl Pass<'_> {
         self.grades(&mut layer.grade_versions);
     }
 
-    fn composition(&mut self, comp: &mut Composition) {
-        for layer in &mut comp.layers {
-            self.layer(layer);
-        }
-        for marker in &mut comp.markers {
-            self.own(&mut marker.id);
-        }
-        for group in &mut comp.groups {
+    fn groups(&mut self, groups: &mut [crate::group::LayerGroup]) {
+        for group in groups {
             self.own(&mut group.id);
+            if let Some(place) = &mut group.position { self.reference(&mut place.parent); }
             for id in &mut group.members {
                 self.link(id);
             }
@@ -204,6 +199,16 @@ impl Pass<'_> {
                 self.effect(fx);
             }
         }
+    }
+
+    fn composition(&mut self, comp: &mut Composition) {
+        for layer in &mut comp.layers {
+            self.layer(layer);
+        }
+        for marker in &mut comp.markers {
+            self.own(&mut marker.id);
+        }
+        self.groups(&mut comp.groups);
         if let Some(graph) = &mut comp.graph {
             for node in &mut graph.nodes {
                 match node {
@@ -301,4 +306,13 @@ pub fn layers(originals: &[&Layer]) -> Vec<Layer> {
         }
     });
     copies
+}
+
+pub(crate) fn renew_group(layers: &mut [Layer], groups: &mut [crate::group::LayerGroup]) {
+    renew(|pass| {
+        for layer in &mut *layers {
+            pass.layer(layer);
+        }
+        pass.groups(groups);
+    });
 }

@@ -370,20 +370,7 @@ pub struct Composition {
     pub work_area: Option<(CompTime, CompTime)>,
     /// Index 0 = top of the stack.
     pub layers: Vec<Layer>,
-    /// **Layer groups** ([`crate::group`]): named folds over runs of
-    /// [`Self::layers`], drawn as a header row in the Timeline's outline with
-    /// its members indented beneath it.
-    ///
-    /// Purely organisational — the render walk never reads this, and a comp
-    /// renders identically whether its layers are grouped, ungrouped, folded
-    /// or open. **Precompose** is the collapse that *does* change the picture,
-    /// and stays the separate thing it was; a group's own menu offers it.
-    ///
-    /// A list beside the layers rather than a mark on each one, so a group is
-    /// invisible to every path that reads a layer to draw it — see the module
-    /// docs for why, and for what happens to a member that is deleted or
-    /// dragged out of the run (it leaves the group, quietly, with nothing to
-    /// repair).
+    /// Layer groups in the Timeline, with an explicit position and membership.
     // Skipped while empty so a project saved before groups existed re-saves
     // byte-identical (docs/10 §1.1; the round-trip test pins it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -430,7 +430,8 @@ Future<void> showTimelineMoreMenu(
                     dismiss();
                     newLayerFrb(context, ui, comp, action);
                   },
-                  child: MenuLabel(label, action: action),
+                  child: MenuLabel(label,
+                      action: action == 'layer.new.group' ? 'layer.group' : action),
                 ),
             ],
           ),
@@ -543,6 +544,7 @@ List<(String, String)> _newLayerKinds() => [
       ('layer.new.light.point', l10n.menuLight),
       ('layer.new.adjustment', l10n.menuAdjustment),
       ('layer.new.null', l10n.menuNull),
+      ('layer.new.group', l10n.groupDefaultName),
       ('layer.new.sequence', l10n.cutInsertVideoTrack),
       ('layer.new.bus', l10n.menuBus),
     ];

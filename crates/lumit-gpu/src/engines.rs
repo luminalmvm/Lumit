@@ -24,6 +24,14 @@ pub struct EffectEngines {
 }
 
 impl EffectEngines {
+    pub fn drop_project_textures(&mut self) {
+        for fx in [&mut self.eight, &mut self.sixteen, &mut self.thirty_two] {
+            if let Some(engine) = fx.get_mut() {
+                engine.drop_project_textures();
+            }
+        }
+    }
+
     fn slot(&self, format: wgpu::TextureFormat) -> &OnceLock<FxEngine> {
         match format {
             wgpu::TextureFormat::Rgba8Unorm => &self.eight,

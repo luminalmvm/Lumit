@@ -326,6 +326,22 @@ pub fn resolve_stack_temporal_named(
     markers: &MarkerContext,
     context: Arc<ExpressionContext>,
 ) -> (Vec<Uuid>, ResolvedStack) {
+    resolve_effects_temporal_named(
+        effects, drivers, sample_lt, frame_lt, diag_px, px_scale, markers, context,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_effects_temporal_named<'a>(
+    effects: impl IntoIterator<Item = &'a EffectInstance>,
+    drivers: &ResolvedDrivers,
+    sample_lt: f64,
+    frame_lt: f64,
+    diag_px: f32,
+    px_scale: f32,
+    markers: &MarkerContext,
+    context: Arc<ExpressionContext>,
+) -> (Vec<Uuid>, ResolvedStack) {
     let mut ids = Vec::new();
     let mut out = ResolvedStack::new();
     // Built-ins and the plugins that registered at run time — the
@@ -333,7 +349,7 @@ pub fn resolve_stack_temporal_named(
     // either way. A Placeholder is excluded by name: it is a name this build
     // does not know, and asking the catalogue for it would be asking whether
     // some unrelated effect happens to share it.
-    for e in effects.iter().filter(|e| {
+    for e in effects.into_iter().filter(|e| {
         e.enabled
             && matches!(
                 e.effect.namespace,

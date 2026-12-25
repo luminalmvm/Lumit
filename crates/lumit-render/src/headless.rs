@@ -60,6 +60,7 @@ mod faults;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod prepare_pipelines;
 mod preview_codec;
+mod group_retime;
 mod reuse;
 mod routes;
 mod shed;
@@ -3954,7 +3955,9 @@ pub(crate) mod tests {
         let first = r
             .frame_key(&std::sync::Arc::new(doc.clone()), comp_id, 0, q)
             .expect("a solid-only comp is nameable");
-        assert!(r.has_frame_texture(first, false));
+        let (_, _, expected) = r
+            .read_back_frame_texture(first, false)
+            .expect("reference pixels");
 
         // A different picture of the same frame — a dimmed solid — so the name
         // differs and the first entry is evicted rather than replaced.
@@ -3990,6 +3993,8 @@ pub(crate) mod tests {
             .expect("a demoted frame can be promoted again");
         assert_eq!(back.size(), (8, 8));
         assert!(r.has_frame_texture(first, false), "held on the card again");
+        let (_, _, restored) = r.read_back_frame_texture(first, false).expect("restored pixels");
+        assert_eq!(expected, restored);
 
         assert!(
             r.upload_frame_texture(Promotion {

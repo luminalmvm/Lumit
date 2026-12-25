@@ -158,6 +158,11 @@ export 'timeline_key_block_frb.dart';
 export 'timeline_lane_bottom_bar_frb.dart';
 
 part 'timeline_cut_rows.dart';
+bool _canInsertAsset(Object data) =>
+    data is LibraryDragData || data is FootageDragData ||
+    data is CompDragData ||
+    data is SolidDragData ||
+    data is TemplateDragData;
 
 class TimelinePanelFrb extends StatefulWidget {
   const TimelinePanelFrb({super.key});
@@ -202,12 +207,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// for exactly the same ones. Not document state — whether a band is twirled
   /// open is no more part of the composition than whether a layer is.
   late final Set<String> _foldedGroups = _folds.foldedGroups;
-
-  /// Which group headers have their **effect lanes** twirled open, by
-  /// group id — the fx tick's own fold, session state like the two above.
-  /// The per-effect twirls under it live in [_open] under the header's
-  /// group-prefixed paths, so the ordinary toggle road serves them unchanged.
-  late final Set<String> _openGroupFx = _folds.groupFxOpen;
 
   /// The project's folds, which the three sets above are part of, so they
   /// outlive the panel and are saved with the project's view.
@@ -833,7 +832,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           ]);
           // After the write, not before: setting the selection notifies the
           // listener that clears this, so the order is what leaves it set.
-          _selectedGroup = g.id;
           // The header is now the Effect controls panel's subject —
           // after setSelection for the same clears-then-sets reason above.
           ui.selectedGroupHeader.value = g.id;
@@ -865,10 +863,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           _foldedGroups.remove(g.id.toString());
           ui.model.refresh();
         },
-        // The heavy fold, from the light one's own menu: the group's members
-        // handed to the precompose dialogue that already existed, so there is
-        // one implementation of "pack these into a comp" rather than a
-        // group-shaped copy of one.
         onPrecompose: (g) {
           final byId = {
             for (final e in ui.model.layers) e.layer.internallayerId: e.layer,
@@ -884,8 +878,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             selectedLayers: layers,
             ui: ui,
             workspace: ui.workspace,
-            // Named so the engine carries the header's effect stack onto the
-            // new Precomp layer and retires the emptied band.
             group: g.id,
           );
         },
@@ -893,9 +885,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           comp.shiftGroup(group: g.id, delta: delta);
           ui.model.refresh();
         },
-        onToggleFxFold: (id) => setState(() {
-          if (!_openGroupFx.remove(id)) _openGroupFx.add(id);
-        }),
       );
 
   void _selectLayer(LumitUiState ui, LayerReference? layer,
@@ -1257,7 +1246,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     var y = 0.0;
     for (final (i, row) in rows.indexed) {
       if (row.bodyDrawn && picked.contains(row.id)) {
-        final top = y + row.groupHeight + (shifts[i] ?? 0);
+        final top = y + (shifts[i] ?? 0);
         out.add((top, top + row.rowHeight));
       }
       y += row.height;
@@ -2019,7 +2008,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     var y = 0.0;
     for (final row in _shownRows) {
       if (row.id == id) {
-        final top = y + row.groupHeight;
+        final top = y;
         final view = _vOutline.position;
         final bottom = view.pixels + view.viewportDimension;
         final to = top < view.pixels
@@ -2377,6 +2366,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // the ambiguity this clears.
     _primary = _ui!.selectedLayer.value?.internallayerId;
     _ui!.selectedLayer.addListener(_onPrimaryChanged);
+    _ui!.selectedGroupHeader.addListener(_onGroupSelectionChanged);
     _ui!.selectedLayers.addListener(_onLayerSelectionChanged);
     // Switching measuring off takes the render-time column away entirely, and
     // the outline is that much narrower for it — a layout change, so the panel
@@ -2592,19 +2582,18 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// Ctrl+click adding a second layer, a Viewer marquee. The rows still have to
   /// hear it, and the primary's listener above cannot say so.
   void _onLayerSelectionChanged() {
-    // Whatever changed the selection, the band a group header chose is no
-    // longer what is chosen — a header click sets it back right after this
-    // fires, which is the one road that keeps it.
-    _selectedGroup = null;
     if (mounted) _publishRowSelection();
   }
 
-  /// The group whose header made the current selection, or null when
-  /// anything else has chosen since. What `Enter` renames when it is set: the
-  /// band itself, through the same [_renameRequest] road a layer's rename
-  /// takes — "we must be able to change its name the same as any
-  /// other" (owner, 2026-08-31).
-  UuidValue? _selectedGroup;
+  void _onGroupSelectionChanged() {
+    final id = _ui?.selectedGroupHeader.value;
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _ui?.selectedGroupHeader.value == id) {
+        _scrollToLayer(id.toString());
+      }
+    });
+  }
 
   void _dropLayerLocalSelection() {
     _selectedProperties.clear();
@@ -2620,8 +2609,26 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// again when the panel goes.
   LumitUiState? _ui;
 
+  GraphChannel? _selectedGroupRetime(LumitUiState ui) {
+    final id = ui.selectedGroupHeader.value;
+    final comp = ui.selectedComp;
+    if (id == null || comp == null) return null;
+    final group = ui.model.groups.where((group) => group.id == id).firstOrNull;
+    final curve = group?.retime;
+    if (group == null || curve == null) return null;
+    final carrier = group.members.isEmpty
+        ? ui.model.layers.firstOrNull : ui.model.byId(group.members.first);
+    if (carrier == null) return null;
+    final path = '$id/retime';
+    return GraphChannel(path: path, id: path, label: '${group.name} · ${l10n.retime}',
+      colourIndex: 0, scalar: curve, entry: carrier, retime: true,
+      groupRetime: (comp, id),
+    );
+  }
+
   List<GraphChannel> _channelsNow() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     return _channelsFor(ui, _selectedProperties);
   }
 
@@ -2762,8 +2769,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   ///
   /// Re-resolved rather than remembered: an edit replaces a property's whole
   /// animation, so a channel held across one carries the curve as it was.
-  List<GraphChannel> _selectionChannels(LumitUiState ui) =>
-      _channelsFor(ui, _selectionPaths());
+  List<GraphChannel> _selectionChannels(LumitUiState ui) {
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
+    return _channelsFor(ui, _selectionPaths());
+  }
 
   /// The channels a **key command** acts on: the rows the key selection sits
   /// on where there is one, and the picked properties otherwise.
@@ -2784,6 +2793,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// always resolved it this way ([_selectionChannels]); Copy and Paste
   /// now do too, which is why they behave the way the rest of the strip does.
   List<GraphChannel> _commandChannels(LumitUiState ui) {
+    if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow();
     return _channelsFor(ui, paths);
@@ -3537,7 +3547,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       // itself, through the same request road (the owner's "the same as any
       // other"). Checked against the model so a group that has since been
       // ungrouped falls through to the layer below.
-      final group = _selectedGroup;
+      final group = ui.selectedGroupHeader.value;
       if (group != null && ui.model.groups.any((g) => g.id == group)) {
         _renameRequest.value = group;
         return true;
@@ -3937,6 +3947,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui?.cutClips.removeListener(_followRetime);
     _ui?.cutClip.removeListener(_followRetime);
     _ui?.selectedLayer.removeListener(_onPrimaryChanged);
+    _ui?.selectedGroupHeader.removeListener(_onGroupSelectionChanged);
     _ui?.selectedLayers.removeListener(_onLayerSelectionChanged);
     _ui?.renderTimings.removeListener(_onTimingsChanged);
     _ui?.revealPropertyRequest.removeListener(_onRevealRequested);
@@ -4211,6 +4222,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   List<GraphChannel> _shownChannels(
       LumitUiState ui, List<GraphChannel> picked) {
+    final group = _selectedGroupRetime(ui);
+    if (group != null && _graphScope != GraphScope.comp) {
+      _graphLayerFallback = false;
+      return [group];
+    }
     // With nothing picked, a selected layer's animated curves rather than an
     // empty plot; while retiming, the empty plot offers Retime instead.
     final scope = _graphScope == GraphScope.selected &&
@@ -4251,7 +4267,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         }
       }
     }
-    return _channelsFor(ui, paths.toList());
+    return [if (group != null) group, ..._channelsFor(ui, paths.toList())];
   }
 
   void _pickGraphProperty(String path) {
@@ -4512,11 +4528,13 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// [density] is handed in rather than read from a context: this is geometry,
   /// called from a drop callback, and the panel already has the theme in hand
   /// where the gesture is wired up.
-  int _dropIndex(LumitUiState ui, List<BridgeLayerEntry> layers,
+  int _dropIndex(LumitUiState ui, List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final slot = _dropSlot(heights, global, density);
-    if (slot >= layers.length) return ui.model.layers.length;
-    final id = layers[slot].layer.internallayerId;
+    if (slot >= rows.length) return ui.model.layers.length;
+    final row = rows[slot];
+    if (row.groupHeader case final header?) return header.group.stackIndex;
+    final id = row.entry.layer.internallayerId;
     final at = ui.model.layers.indexWhere((e) => e.layer.internallayerId == id);
     return at < 0 ? 0 : at;
   }
@@ -4658,7 +4676,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     );
   }
 
-  BridgeLayerEntry? _layerUnder(List<BridgeLayerEntry> layers,
+  BridgeLayerEntry? _layerUnder(List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return null;
@@ -4668,9 +4686,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         (_vLane.hasClients ? _vLane.offset : 0);
     if (y < 0) return null;
     var bottom = 0.0;
-    for (var i = 0; i < layers.length && i < heights.length; i++) {
+    for (var i = 0; i < rows.length; i++) {
       bottom += heights[i];
-      if (y < bottom) return layers[i];
+      if (y < bottom) return rows[i].bodyDrawn ? rows[i].entry : null;
     }
     return null;
   }
@@ -4707,7 +4725,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         (_builds, ui.model.stackStamp, width, Object.hashAll(heights));
     return [
       for (final r in rows)
-        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+        (epoch, r.layerEntry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader, r.depth,
             r.sequenceExtra, r.captions, r.hasAudio, r.hasPicture, r.rowHeight),
     ];
   }
@@ -4720,10 +4738,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         axis.width, axis.inset, Object.hashAll(heights));
     return [
       for (final r in rows)
-        (epoch, r.entry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader,
+        (epoch, r.layerEntry, r.open, r.drawnRows, r.drawnGroupRows, r.groupHeader, r.depth,
             r.sequenceExtra, r.captions, r.rowHeight,
             _barBounds[r.id]?.minIn, _barBounds[r.id]?.maxOut,
-            r.entry.info.flow),
+            r.layerEntry?.info.flow),
     ];
   }
 
@@ -4853,7 +4871,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // both from one walk, so the two halves cannot disagree about how many
     // rows there are.
     final folds = groupFolds(
-        groups: ui.model.groups, folded: _foldedGroups, fxOpen: _openGroupFx);
+        groups: ui.model.groups, folded: _foldedGroups);
     final layers = [
       for (final e in ui.model.layers)
         if (_host != Panel.audioTimeline ||
@@ -4893,7 +4911,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // and its outline is the Layers outline, identical — so there is no second
     // row model to keep in step with this one.
     _properties.refreshArtworkReveals();
-    final rows = layerRows(
+    final stackLayers = ui.model.layers;
+    final depths = <String, int>{};
+    var depth = 0;
+    if (folds.depthChanges.isNotEmpty) {
+      for (final (index, entry) in stackLayers.indexed) {
+        depth += folds.depthChanges[index] ?? 0;
+        if (depth != 0) depths[entry.layer.internallayerId.toString()] = depth;
+      }
+    }
+    final layerBlocks = layerRows(
         layers: layers,
         cutClips: _properties.openedClips,
         clipArtwork: _clipBindingFor,
@@ -4916,9 +4943,31 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         revealFolds: _revealFolds,
         namedReveals: _namedReveals,
         revealPicked: _revealPicked,
-        groupHeaders: folds.headers,
+        depths: depths,
         compWidth: _revealCompWidth,
         compHeight: _revealCompHeight);
+    final List<LayerRow> rows;
+    if (folds.headers.isEmpty) {
+      rows = layerBlocks;
+    } else {
+      final byId = {for (final row in layerBlocks) row.id: row};
+      rows = [
+        for (var i = 0; i <= stackLayers.length; i++) ...[
+          for (final header in folds.headers[i] ?? const <GroupHeader>[])
+            LayerRow.group(
+              header: header,
+              layerEntry: header.group.members.isEmpty ? null : stackLayers[i],
+              rowHeight: t.density.laneRow,
+              groupFoldRows: !header.folded && header.group.members.isNotEmpty
+                  ? groupHeaderFoldRows(group: header.group, open: _open)
+                  : const [],
+            ),
+          if (i < stackLayers.length)
+            if (byId[stackLayers[i].layer.internallayerId.toString()] case final row?)
+              row,
+        ],
+      ];
+    }
     if (_foldToShow case final path?) {
       _foldToShow = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4998,14 +5047,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           // `Object` with a filter, because a DragTarget accepts exactly one
           // payload type and this drop honestly takes two.
           child: DragTarget<Object>(
-            onWillAcceptWithDetails: (details) =>
-                details.data is LibraryDragData || details.data is FootageDragData ||
-                details.data is CompDragData ||
-                details.data is SolidDragData ||
-                details.data is TemplateDragData,
+            onWillAcceptWithDetails: (details) => _canInsertAsset(details.data),
             onMove: (details) {
+              if (!_canInsertAsset(details.data)) return;
               final over = HardwareKeyboard.instance.isAltPressed
-                  ? _layerUnder(layers, blockHeights, details.offset, t.density)
+                  ? _layerUnder(rows, blockHeights, details.offset, t.density)
                   : null;
               final id = over?.layer.internallayerId.toString();
               if (id != _replacing) {
@@ -5046,7 +5092,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               _dropCompFrames = null;
               if (HardwareKeyboard.instance.isAltPressed) {
                 final over = _layerUnder(
-                    layers, blockHeights, details.offset, t.density);
+                    rows, blockHeights, details.offset, t.density);
                 final item = droppedProjectItems(details.data)?.firstOrNull;
                 if (over != null && item != null) {
                   final picked = ui.selectedLayerIds
@@ -5068,7 +5114,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               // between two layers means "here", and a stack that ignores it
               // has to be re-sorted by hand after every drop.
               final at = _dropIndex(
-                  ui, layers, blockHeights, details.offset, t.density);
+                  ui, rows, blockHeights, details.offset, t.density);
               final app = context.read<LumitState>();
               if(details.data case final LibraryDragData drag){
                 await placeLibraryDrop(app,ui,comp,drag,frame,row:at);
@@ -5258,7 +5304,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                       fit: StackFit.expand,
                                       children: [
                                         half,
-                                        if (ui.model.layers.isEmpty)
+                                        if (rows.isEmpty)
                                           Positioned(
                                             top: t.density.navigatorBand +
                                                 t.density.ruler,
@@ -6197,7 +6243,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             height: 10,
             bars: [
               for (final row in rows)
-                if (row.entry.info.hasTimelineSpan)
+                if (row.bodyDrawn && row.entry.info.hasTimelineSpan)
                   (row.entry.info.inFrame, row.entry.info.outFrame),
             ],
           ),
