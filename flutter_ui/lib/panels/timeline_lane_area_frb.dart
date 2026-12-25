@@ -942,6 +942,7 @@ class LayerArea extends StatelessWidget {
                                             axis: axis,
                                             razor: razor,
                                             selected: mine.selected,
+                                            playheadFrame: () => playhead.value,
                                             onRazor: (frame) =>
                                                 onRazor(rows[i].entry, frame),
                                             razorFrameAt: razorFrameAt,
