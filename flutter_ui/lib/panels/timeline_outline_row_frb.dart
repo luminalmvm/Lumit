@@ -475,6 +475,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// control always sets this before the row reads it.
   bool _claimed = false;
   bool _selectOnNameTap = false;
+  final DoubleTap _nameTaps = DoubleTap();
 
   void _namePointerDown(PointerDownEvent event) {
     final keys = HardwareKeyboard.instance;
@@ -977,6 +978,11 @@ class _OutlineRowState extends State<OutlineRow> {
       );
     }
     final sequence = hasTimelineClips(widget.entry);
+    void tapName() {
+      _finishNameSelection();
+      if (_nameTaps.tap()) _openLayer();
+    }
+
     // A property link dropped on the name writes the layer alone.
     return LinkDrop(
       ref: (link) => PropertyRef.layer(info.name,
@@ -984,8 +990,7 @@ class _OutlineRowState extends State<OutlineRow> {
       child: GestureDetector(
         key: ValueKey<String>('tl-name-$id'),
         behavior: HitTestBehavior.opaque,
-        onTap: widget.groupDrag ? _finishNameSelection : null,
-                onDoubleTap: () { _finishNameSelection(); if (!sequence) _openLayer(); },
+        onTap: sequence ? _finishNameSelection : tapName,
         child: SizedBox(
           height: t.density.laneRow,
           child: Align(
@@ -994,7 +999,7 @@ class _OutlineRowState extends State<OutlineRow> {
               Flexible(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onDoubleTap: sequence ? _openLayer : null,
+                  onTap: sequence ? tapName : null,
                   child: Text(shownLayerName(info),
                     style: widget.selected
                         ? t.bodyPrimary
