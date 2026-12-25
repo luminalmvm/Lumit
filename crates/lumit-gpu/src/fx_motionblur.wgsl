@@ -24,6 +24,7 @@
 //    the tile itself is still, and the result is then the bit-exact input.
 
 const DOM_TEMPER: f32 = 0.6;
+const STILL: f32 = 0.125;
 
 struct Params {
     shutter_frac: f32, // shutter / 360: streak length as a fraction of motion
@@ -220,7 +221,10 @@ fn motion_blur(
     let curved = p.quality == 1;
     // Adaptive taps (§4): enough to keep them `spacing` apart over whichever of
     // the two directions reaches furthest, never more than the user's cap.
-    let n = clamp(i32(ceil(max(len_sv, len_dom) / spacing)), 1, max(p.samples, 1));
+    let longest = max(len_sv, len_dom);
+    let cap = max(p.samples, 1);
+    let least = select(1, min(cap, 2), longest > STILL);
+    let n = clamp(i32(ceil(longest / spacing)), least, cap);
     let o = textureLoad(src, xy, 0);
     if (n == 1) {
         // Still: the one tap is the pixel itself.
@@ -231,7 +235,7 @@ fn motion_blur(
     let per_px = 1.0 / vec2<f32>(size);
     // Taps the cap leaves further apart than that would show as copies, so each
     // pixel shifts its own by a share of the gap.
-    let loose = clamp(max(len_sv, len_dom) / (nf * 2.0) - 1.0, 0.0, 1.0);
+    let loose = clamp(longest / (nf * 2.0) - 1.0, 0.0, 1.0);
     let shift = (f32((gid.x * 49471u + gid.y * 37345u) & 65535u) / 65536.0 - 0.5) * loose;
     var acc = vec4<f32>(0.0);
     var wsum = 0.0;

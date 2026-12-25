@@ -120,14 +120,14 @@ fn phys_before(gid: vec2<u32>, w: f32) -> f32 {
 }
 
 fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
-    if (phys_flag(1u)) {
+    if (phys_flag(9u)) {
         let drawn = phys_lum(own.xyz);
         let solid = drawn > 1e-9
             && (2.0 * drawn >= phys_lum(rgb.xyz) || max(own.x, max(own.y, own.z)) * phys_view.step.w >= 0.5);
         let laid = select(rgb, own, solid);
         let lum = phys_lum(laid.xyz);
         var v = phys_view.depth.w;
-        if (lum > 1e-9) {
+        if (lum > 1e-9 && !phys_flag(8u)) {
             v = select(-1.0, 1.0, solid) / max(phys_before(gid, phys_view.depth.x * laid.w / lum), 1e-9);
         }
         textureStore(phys_depth_out, vec2<i32>(gid), vec4<f32>(v, 0.0, 0.0, 1.0));
