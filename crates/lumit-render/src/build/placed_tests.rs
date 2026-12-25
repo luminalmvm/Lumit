@@ -13,7 +13,8 @@ use lumit_core::time::{CompTime, Rational};
 use uuid::Uuid;
 
 use super::render_below_at_tests::{
-    clip, comp_with, posterize_adjustment, previous_frame_effect, text_layer,
+    accumulation_adjustment, clip, comp_with, posterize_adjustment, previous_frame_effect,
+    text_layer,
 };
 use crate::decode::{CompJob, CompLayerPixels};
 use crate::draw::{CompLayerDraw, DrawSource};
@@ -320,6 +321,83 @@ fn a_held_picture_is_fetched_at_the_time_it_shows() {
     let (_, draws) = built(&doc, &comp, 1.5, &probes);
     let held = of(&draws, post_id).temporal_below.as_ref().expect("held");
     assert_eq!(read_of(&of(&held.draws, host_id).graph_fx[0]), 10);
+}
+
+#[test]
+fn posterize_time_holds_video_at_each_moment_of_a_shutter() {
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let LayerKind::Footage { item } = footage.kind else {
+        panic!("a footage layer");
+    };
+    let read = GraphNode::Read {
+        id: Uuid::now_v7(),
+        item,
+        custom_name: None,
+    };
+    let mut wired = CompGraph::new_with_output();
+    let out = wired.output_id().unwrap();
+    wired.edges.push(GraphEdge {
+        from: read.id(),
+        from_port: "output".into(),
+        to: out,
+        to_port: "input".into(),
+    });
+    wired.nodes.push(read);
+    let mut graph = comp_with(10, Vec::new());
+    graph.graph = Some(wired.clone());
+    let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
+    lumit_core::fx::effects::node_graph::bind(&mut inst, graph.id, &wired);
+    doc.items.push(ProjectItem::Composition(graph.into()));
+    let post = posterize_adjustment(1.0);
+    let mut worn = text_layer(0.0);
+    worn.effects = vec![inst];
+    let mut own = worn.clone();
+    own.effects.extend(post.effects.clone());
+
+    let blur = accumulation_adjustment(4.0);
+    let shutter = lumit_core::fx::temporal::stack_accumulation_mb(&blur.effects, true, 0.0);
+    let offsets = shutter.unwrap().sample_offsets();
+    let frame = |draw: &CompLayerDraw| match draw.graph_fx.first() {
+        Some(plan) => read_of(plan),
+        None => shows(draw),
+    };
+    for (what, layer, above) in [
+        ("video", footage, true),
+        ("a graph on a layer", worn, true),
+        ("a graph on a layer that holds itself", own, false),
+    ] {
+        let id = layer.id;
+        let layers: Vec<Layer> = above
+            .then(|| post.clone())
+            .into_iter()
+            .chain([layer])
+            .collect();
+        let nested = comp_with(10, layers.clone());
+        let outer = placed(nested.id, 0);
+        let mut doc = doc.clone();
+        doc.items.push(ProjectItem::Composition(nested.into()));
+        let mut flat = vec![blur.clone()];
+        flat.extend(layers);
+        let deep = vec![blur.clone(), outer.clone()];
+        for (layers, t) in [(&flat, 1.5), (&flat, 2.0), (&deep, 1.5), (&deep, 2.0)] {
+            let (_, draws) = built(&doc, &comp_with(10, layers.clone()), t, &probes);
+            let below = of(&draws, blur.id).accumulation_below.as_ref();
+            for (off, (draws, _)) in offsets.iter().zip(&below.expect("a shutter").samples) {
+                let draws = match draws.iter().find(|d| d.layer == outer.id) {
+                    Some(CompLayerDraw {
+                        source: DrawSource::Nested { draws, .. },
+                        ..
+                    }) => draws,
+                    _ => draws,
+                };
+                let held = draws.iter().find_map(|d| d.temporal_below.as_ref());
+                let found = frame(of(held.map_or(draws, |held| &held.draws), id));
+                let wanted = 10 * (t + off * 0.1).floor() as u8;
+                assert_eq!(found, wanted, "{what} at {t} and {off}");
+            }
+        }
+    }
 }
 
 #[test]

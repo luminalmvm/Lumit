@@ -893,6 +893,13 @@ class LumitState extends ChangeNotifier {
         // Said then, in the words it was told on joining, so the two read
         // as one fact. The engine says it once for a run of edits.
         _sayShare(l10n.shareLookJoined);
+      case BridgeShareEvent_Dropped(:final what):
+        share.readReturnCopies();
+        share.setDropped(what.length, what);
+        _sayShare(l10n.shareDropped(what.length),
+            error: true,
+            sticky: true,
+            onTap: () => share.showActivity?.call());
       case BridgeShareEvent_LookInvite():
         share.onlineSaid();
       case BridgeShareEvent_TooLarge(:final tooLarge):
