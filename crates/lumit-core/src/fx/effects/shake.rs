@@ -631,14 +631,24 @@ impl Shaken {
 
     /// A Crop as whole pixels of a `w`×`h` frame: the first column and row
     /// kept and one past the last. Never empty.
-    pub fn crop_px(crop: [f32; 4], w: u32, h: u32) -> [u32; 4] {
-        let cut = |v: f32, n: u32| ((v * n as f32).round() as u32).min(n.saturating_sub(1));
-        let (x0, y0) = (cut(crop[0], w), cut(crop[1], h));
+    pub fn crop_px(crop: [f32; 4], p: Params<'_>, w: u32, h: u32) -> [u32; 4] {
+        let (wf, hf) = (w as f32, h as f32);
+        let [x, y, fw, fh] = crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, wf, hf]);
+        let cut = |v: f32, before: f32, size: f32, n: u32| {
+            if v > 0.0 {
+                ((before + v * size).round() as u32).min(n.saturating_sub(1))
+            } else {
+                0
+            }
+        };
+        let (x0, y0) = (cut(crop[0], x, fw, w), cut(crop[1], y, fh, h));
         [
             x0,
             y0,
-            w.saturating_sub(cut(crop[2], w)).max(x0 + 1),
-            h.saturating_sub(cut(crop[3], h)).max(y0 + 1),
+            w.saturating_sub(cut(crop[2], wf - x - fw, fw, w))
+                .max(x0 + 1),
+            h.saturating_sub(cut(crop[3], hf - y - fh, fh, h))
+                .max(y0 + 1),
         ]
     }
 }
@@ -888,7 +898,7 @@ impl EffectDef for ShakeDef {
                     let (m, o, _opacity) = transform_op(anchor, position, scale, rot, NO_SKEW, 1.0);
                     *op = (m, o, Shaken::tap_channels(i, count, split));
                 }
-                let crop = Shaken::crop_px(crop, w, h);
+                let crop = Shaken::crop_px(crop, p, w, h);
                 cpu::transform_average(rgba, w, h, &ops[..count], edge, crop, mix);
             }
         }

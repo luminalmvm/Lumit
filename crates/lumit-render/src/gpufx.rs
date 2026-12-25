@@ -3233,7 +3233,7 @@ impl GpuEffect for Shake {
                         taps,
                         count: count as u32,
                         edge,
-                        crop: Shaken::crop_px(crop, w, h),
+                        crop: Shaken::crop_px(crop, p, w, h),
                         mix,
                     },
                 )

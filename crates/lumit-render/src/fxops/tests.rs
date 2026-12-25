@@ -864,6 +864,7 @@ fn a_pattern_stays_on_the_frame_when_the_picture_grows() {
         ("film", "dust", 100.0),
         ("tv_signal", "amount", 100.0),
         ("gradient", "scatter", 100.0),
+        ("shake", "crop_left", 25.0),
     ] {
         let mut ops = stack(&[(name, param, value)]);
         let (still, grown) = (draw(&mut ops, [0, 0]), draw(&mut ops, [13, 7]));

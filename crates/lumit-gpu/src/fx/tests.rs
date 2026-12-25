@@ -2055,7 +2055,7 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
             taps,
             count: SHAKE_MB_SAMPLES as u32,
             edge,
-            crop: Shaken::crop_px(crop, w, h),
+            crop: Shaken::crop_px(crop, Params::EMPTY, w, h),
             mix,
         };
         let tex = upload_linear_f32(&ctx, &img, w, h);
