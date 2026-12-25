@@ -34,7 +34,7 @@ section below, and when the release note is written the lines move into it.
 - Lens flare draws each lens at its real width, where it was twice as wide, so existing flares look different. Ghosts change size and shape, and some lenses are dimmer near the edge of the frame. A lens you duplicate or import also keeps the f-stop of the lens it came from. For the old look, duplicate the lens and keep its name, double every **Diameter**, and set the **F-stop** to the copy's lowest. If the flare was stopped down, raise the copy's F-stop from there in the same proportion.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
-- Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- Depth of field pro is smooth where the blur is slight, where it was grainy, and grain in a strong blur can move.
 - Depth of field's out-of-focus lights have smooth edges, where they were stepped, and its blur grows from nothing as things leave focus, where it jumped in at one pixel. Most blurs also draw faster, and existing ones can look slightly different.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
@@ -72,6 +72,7 @@ section below, and when the release note is written the lines move into it.
 - Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
 - Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
 - Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
+- Glass, and DisplaceX with Map softness, draw smoothly at strong settings in a 16-bit project, where fine detail broke up.
 - A Precomp layer with a mask and motion blur moves its mask with it, where the mask stayed still while the layer blurred.
 - Shapes and text in a composition that Time loop draws at another moment stay sharp when it's shown larger than its own size.
 - A new Particulate is drawn flat on its layer, where it started in the composition's 3D space. For particles in a scene, choose **Layer ▸ New ▸ Particles**. Switching **Composition camera** on hides the layer's own picture, and **Composite on original** shows it again.

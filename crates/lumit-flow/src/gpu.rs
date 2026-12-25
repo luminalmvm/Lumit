@@ -917,7 +917,7 @@ impl GpuFlow {
             [&levels[0].dense_ab, &levels[0].dense_ba],
             [&warp, &warp2],
             (&init, &duv, &tmp),
-            &levels[0].luma_a,
+            [&levels[0].luma_a, &levels[0].luma_b],
         );
         let plan = Plan {
             w,

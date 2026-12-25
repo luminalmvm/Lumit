@@ -8,6 +8,7 @@ impl LayerInput {
             LayerInput::ThisLayer => h.update(b"this-layer/"),
             LayerInput::EffectOutput(from) => h.update(b"from/").update(from.as_bytes()),
             LayerInput::EffectKey(from) => h.update(b"key/").update(from.as_bytes()),
+            LayerInput::Named(_, name) => h.update(b"named/").update(&name.to_le_bytes()),
             LayerInput::Several(list) => {
                 list.iter().for_each(|(l, _)| l.feed(h));
                 h

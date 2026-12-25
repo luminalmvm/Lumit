@@ -21,6 +21,7 @@ pub enum Follow {
     Hold,
 }
 
+const SHOWN_TO: f64 = 1e-4;
 const ECHO: &str = "echo";
 const MOTION_BLUR: &str = "motion_blur";
 const TIMEWARP: &str = "timewarp";
@@ -134,6 +135,12 @@ pub fn neighbour_offsets(
         .collect()
 }
 
+fn whole_frames(spacing: f64, dt: f64) -> Option<i32> {
+    let frames = (spacing / dt).round();
+    let as_typed = (frames * dt - spacing).abs() < SHOWN_TO;
+    (as_typed && frames != 0.0).then_some(frames as i32)
+}
+
 /// [`neighbour_offsets`] with the comp time each is built at, around comp
 /// time `t`: a frame away, or for an Echo its Echo time once per echo, ahead
 /// or back, so the echoes are as far apart as it says. The offset stays the
@@ -150,12 +157,15 @@ pub fn neighbour_times(
         .first()
         .filter(|e| live(e, ECHO))
         .and_then(|e| crate::fx::effects::echo::echo_time(e, lt));
+    let frames = spacing.and_then(|s| whole_frames(s, dt));
     neighbour_offsets(fx, lt, dt)
         .into_iter()
         .map(|(o, measure)| {
-            let tau = match spacing {
-                Some(s) if measure.is_none() && o < 0 => t + f64::from(-o) * s,
-                _ => crate::time::frames_on(t, o, dt),
+            let spacing = spacing.filter(|_| measure.is_none() && o < 0);
+            let tau = match (spacing, frames) {
+                (Some(_), Some(n)) => crate::time::frames_on(t, n.saturating_mul(-o), dt),
+                (Some(s), None) => t + f64::from(-o) * s,
+                (None, _) => crate::time::frames_on(t, o, dt),
             };
             (o, tau, measure)
         })
