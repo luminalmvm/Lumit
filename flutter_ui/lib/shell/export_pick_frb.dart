@@ -32,34 +32,23 @@ const double exportPickWidth = 600;
 const double _compColumn = 180;
 const double _presetColumn = 170;
 
-Future<void> showExportPickFrb({
-  required BuildContext context,
-  List<(CompositionReference, String)>? comps,
-  String? projectPath,
-  CompositionReference? front,
-}) {
-  var found = comps;
-  var project = projectPath;
-  var current = front;
-  if (found == null) {
-    try {
-      final app = context.read<LumitState>();
-      found = app.comps();
-      project ??= app.project?.path();
-    } catch (_) {
-      found = const [];
-    }
-  }
+Future<void> showExportPickFrb({required BuildContext context}) {
+  List<(CompositionReference, String)> comps;
+  String? project;
   try {
-    current ??= context.read<LumitUiState>().selectedComp;
+    final app = context.read<LumitState>();
+    comps = app.comps();
+    project = app.project?.path();
   } catch (_) {
+    comps = const [];
   }
+  final front = context.read<LumitUiState>().selectedComp;
   return showLumitModal<void>(
     context: context,
     id: 'export-pick',
     builder: (close) => _ExportPick(
-      comps: found!,
-      front: current,
+      comps: comps,
+      front: front,
       projectPath: project,
       onClose: () => close(null),
     ),

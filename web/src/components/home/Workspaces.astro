@@ -6,8 +6,6 @@ import graphShot from "../../assets/shots/graph-workspace.png";
 import nodesShot from "../../assets/shots/nodes-workspace.png";
 import audioShot from "../../assets/shots/audio-workspace.png";
 import cutShot from "../../assets/shots/cut-workspace.png";
-// A workspace's clip: the same window being worked in, and the picture is the
-// clip's first frame.
 import workspaceClip from "../../assets/clips/workspace.mp4";
 import graphClip from "../../assets/clips/graph-workspace.mp4";
 import nodesClip from "../../assets/clips/nodes-workspace.mp4";
@@ -23,7 +21,6 @@ const fullSize = async (src: ImageMetadata) => ({
 // Words between asterisks are set in the brighter text colour.
 const emph = (s: string) => s.split("*").map((part, i) => (i % 2 ? `<em>${part}</em>` : part)).join("");
 
-// Meet the interface: one picture in front, chosen from the five.
 const tabs = [
   {
     src: workspaceShot,
@@ -119,7 +116,6 @@ const tabs = [
     }
   </div>
 
-  {/* On a wide window the five are also a list beside the stack. */}
   <ol class="picks" data-picks>
     {
       tabs.map((c, i) => (

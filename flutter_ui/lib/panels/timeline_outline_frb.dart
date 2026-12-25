@@ -135,7 +135,7 @@ class _GutterScrollbarState extends State<GutterScrollbar>
             // Swollen, the thumb is centred on whole pixels as it is at rest,
             // and on the way there its two edges move in step.
             final across = vertical ? constraints.maxWidth : constraints.maxHeight;
-            final rest = t.density.scrollbar;
+            final rest = DensityTokens.scrollbar;
             final swollen = _glow.swell(motion);
             final thickness = math.min(
                 rest + scrollbarSwell * swollen, math.max(rest, across));
@@ -151,24 +151,19 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                 axis == Axis.vertical
                     ? Positioned(
                         top: offset,
-                        // The same 7 the horizontal bar wears (§6.15),
-                        // centred in the gutter — not the gutter's width less
-                        // a margin, which came out a pixel thinner than the
-                        // bar under the same view.
-                        // Floored, because the 12px gutter cannot centre a 7
-                        // on whole pixels and a block edge on a half pixel is
-                        // a smear: half a pixel off centre is invisible, a
-                        // soft edge is not.
+                        // The same 7 the horizontal bar wears (§6.15), centred in
+                        // the gutter. Floored, because the 12px gutter cannot
+                        // centre a 7 on whole pixels and a block edge on a half
+                        // pixel is a smear: half a pixel off centre is invisible,
+                        // a soft edge is not.
                         left: inset,
                         width: thickness,
                         height: extent,
                         child: thumb)
                     : Positioned(
                         left: offset,
-                        // The mockups' 7px bar (docs/15 §12A.6),
-                        // centred in whatever bar carries it — not a thumb
-                        // grown from the bar's own height, which is how it
-                        // came out 14 and read as a second toolbar.
+                        // The mockups' 7px bar (docs/15 §12A.6), centred in
+                        // whatever bar carries it.
                         top: inset,
                         height: thickness,
                         width: extent,
@@ -188,22 +183,20 @@ class _GutterScrollbarState extends State<GutterScrollbar>
 /// the header's seam so the two stay column-aligned.
 const Widget rowSeam = SizedBox(width: groupDividerWidth);
 
-/// The header's seam: the hairline that names the grouping, and the handle
-/// that resizes the group to its left (docs/07 §4.2). Everything else keeps
-/// its width, so a drag here widens or narrows the whole outline.
 TextStyle columnHeadingStyle(LumitTheme t) =>
     t.kicker.copyWith(fontWeight: FontWeight.w400);
 
+/// The header's seam: the hairline that names the grouping, and the handle
+/// that resizes the group to its left (docs/07 §4.2). Everything else keeps
+/// its width, so a drag here widens or narrows the whole outline.
 class _GroupSeam extends StatefulWidget {
-  /// Null for a group whose width is fixed: the rule still draws, but the seam
-  /// is not a handle and does not offer a resize cursor.
-  final ValueChanged<double>? onResize;
+  final ValueChanged<double> onResize;
 
   /// How far the seam has moved, reported as it moves and once with null when
   /// the hand lets go (T4): the outline draws its rows at the live width, so
   /// the Layers column's names widen under the drag rather than on release,
   /// and a switch column's cells go away as the seam passes them.
-  final ValueChanged<double?>? onResizeLive;
+  final ValueChanged<double?> onResizeLive;
   const _GroupSeam(
       {super.key, required this.onResize, required this.onResizeLive});
 
@@ -211,15 +204,9 @@ class _GroupSeam extends StatefulWidget {
   State<_GroupSeam> createState() => _GroupSeamState();
 }
 
-/// **Staged, and committed once on release** (owner, desktop testing: the seam
-/// drag lagged).
-///
-/// A column width is pure view state — nothing about it reaches the document —
-/// so the lag was never a write. It was the *rebuild*: every pointer move
-/// called back into the panel, which called `setState` on the whole Timeline,
-/// which rebuilt every outline row, every picker, every lane and every bar for
-/// one hairline moving a pixel. Sixty of those a second is sixty rebuilds of
-/// the panel a second.
+/// **Staged, and committed once on release**: a pointer move that called back
+/// into the panel would rebuild every outline row, every picker, every lane and
+/// every bar for one hairline moving a pixel.
 ///
 /// So the gesture holds its own total, publishes it for the outline half alone
 /// to draw at (T4's live width — clamped and snapped, so the seam stands where
@@ -233,8 +220,6 @@ class _GroupSeamState extends State<_GroupSeam> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final resize = widget.onResize;
-    if (resize == null) return const SizedBox(width: groupDividerWidth);
     final staged = _staged;
     final rule = HoverMark(
       cursor: SystemMouseCursors.resizeColumn,
@@ -259,20 +244,20 @@ class _GroupSeamState extends State<_GroupSeam> {
         onHorizontalDragStart: (_) => setState(() => _staged = 0),
         onHorizontalDragUpdate: (d) {
           setState(() => _staged = (_staged ?? 0) + d.delta.dx);
-          widget.onResizeLive?.call(_staged);
+          widget.onResizeLive(_staged);
         },
         onHorizontalDragEnd: (_) {
           final moved = _staged;
           setState(() => _staged = null);
           if (moved != null && moved != 0) {
-            resize(moved);
+            widget.onResize(moved);
           } else {
-            widget.onResizeLive?.call(null);
+            widget.onResizeLive(null);
           }
         },
         onHorizontalDragCancel: () {
           setState(() => _staged = null);
-          widget.onResizeLive?.call(null);
+          widget.onResizeLive(null);
         },
         child: Stack(
           clipBehavior: Clip.none,
@@ -282,14 +267,10 @@ class _GroupSeamState extends State<_GroupSeam> {
             // `accent` because this *is* the one thing being aimed at, and it
             // is gone the moment the button lifts.
             //
-            // **On the seam itself, not offset by the drag** (owner,
-            // 2026-08-31: "the ghost divisor line was moving faster than the
-            // mouse"). The live resize (T4) already re-lays the header out at
-            // the width the release will commit — clamped and snapped by
-            // [snapGroupWidth] — so this very seam is standing where the drag
-            // will land it. The line used to add the raw travel on top of
-            // that, which drew it at twice the pointer's speed and past the
-            // width the release would refuse.
+            // **On the seam itself, not offset by the drag.** The live resize
+            // (T4) already re-lays the header out at the width the release will
+            // commit — clamped and snapped by [snapGroupWidth] — so this very
+            // seam is standing where the drag will land it.
             if (staged != null)
               Positioned(
                 left: groupDividerWidth / 2 - 0.5,
@@ -375,17 +356,14 @@ class ColumnHeader extends StatelessWidget {
             // The seam resizes the group it follows, which is the one the eye
             // reads it as belonging to.
             if (i > 0)
-              _GroupSeam(
-                key: ValueKey<String>('tl-seam-${order[i - 1].name}'),
-                // Null for a fixed-width group: the rule is still drawn, so
-                // the grouping reads, but there is nothing to take hold of.
-                onResize: groupIsFixedWidth(order[i - 1])
-                    ? null
-                    : (delta) => onResize(order[i - 1], delta),
-                onResizeLive: groupIsFixedWidth(order[i - 1])
-                    ? null
-                    : (delta) => onResizeLive(order[i - 1], delta),
-              ),
+              groupIsFixedWidth(order[i - 1])
+                  ? rowSeam
+                  : _GroupSeam(
+                      key: ValueKey<String>('tl-seam-${order[i - 1].name}'),
+                      onResize: (delta) => onResize(order[i - 1], delta),
+                      onResizeLive: (delta) =>
+                          onResizeLive(order[i - 1], delta),
+                    ),
             _draggable(context, t, order[i]),
           ],
         ],
@@ -404,14 +382,11 @@ class ColumnHeader extends StatelessWidget {
       builder: (context, candidate, _) => Draggable<TimelineGroup>(
         key: ValueKey<String>('tl-colgroup-${group.name}'),
         data: group,
-        // **The tag rides the cursor** (owner, desktop testing). Flutter's
-        // default anchors the feedback to where the pointer was inside the
-        // *child* — and the child here is a column header a couple of hundred
-        // pixels wide, while the tag is one short word. Grabbing a header
-        // anywhere but its left edge therefore drew the word back at the
-        // header's own x, far from the hand carrying it, which read as the
-        // drag having been dropped. Anchored at the pointer, the word is
-        // under the finger wherever the header was taken hold of.
+        // **The tag rides the cursor.** Flutter's default anchors the feedback
+        // to where the pointer was inside the *child* — and the child here is a
+        // column header a couple of hundred pixels wide, while the tag is one
+        // short word. Anchored at the pointer, the word is under the finger
+        // wherever the header was taken hold of.
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: Container(
           height: t.density.timelineHeaderRow,
@@ -468,15 +443,8 @@ class ColumnHeader extends StatelessWidget {
             const SizedBox(width: 16 + identityGap),
             title(l10n.columnNumber, l10n.columnNumber, numberCellWidth),
             const SizedBox(width: identityGap),
-            // **The dot column is headed by the set's Label glyph** (owner,
-            // 2026-08-24). The mockup's header names the columns it can name
-            // in a word — SWITCHES, #, LAYER, MATTE, BLEND, PARENT, MS — and
-            // leaves this one blank, which left the dots looking like a strip
-            // of colour nobody had asked for. A word here would be a fourth
-            // kicker inside the identity cluster and wider than the 16 the
-            // column is; the glyph is exactly the column's width, and it is
-            // the one heading in the row that cannot be mistaken for the mark
-            // below it, because the marks below it are colours.
+            // **The dot column is headed by the set's Label glyph.** A word
+            // here would be wider than the 16 the column is.
             //
             // Muted like every other kicker in this row, and centred, because
             // the dots it stands over are centred in their own cell.
@@ -710,9 +678,7 @@ class TimelineSelection {
   ///
   /// It travels here rather than down the build as a set, because a row that
   /// takes its lit state as a build-time flag can only be lit by rebuilding the
-  /// panel that hands it down: the first visit to a layer cost one 39–67 ms
-  /// build frame for a click that changes two rows' shading
-  /// (docs/impl/ui-performance.md §3.1).
+  /// panel that hands it down.
   final Set<String> layers;
 
   /// The selected properties' fold paths, in selection order.
@@ -928,7 +894,6 @@ class Outline extends StatelessWidget {
   final void Function(BridgeLayerEntry entry)? onOpenSequence;
   final ValueChanged<String> onToggle;
   final void Function(List<String> paths, bool open)? onFoldPaths;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final ValueChanged<LayerReference> onSelect;
   final ValueChanged<String> onHighlight;
@@ -972,7 +937,6 @@ class Outline extends StatelessWidget {
     this.onOpenSequence,
     required this.onToggle,
     this.onFoldPaths,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onSelect,
     required this.onHighlight,
@@ -1044,6 +1008,8 @@ class Outline extends StatelessWidget {
                   widths: widths,
                   actions: groupActions,
                   renameRequest: renameRequest,
+                  raised: layerDrag.raised,
+                  index: i,
                 ))),
               // The header's own effect lanes, under the header and
               // above the carrier's body — the same FoldRow the layer fold
@@ -1073,7 +1039,6 @@ class Outline extends StatelessWidget {
                     onSelectProperty: onSelectProperty,
                     onEditProperty: onEditProperty,
                     keysPickedOn: keysPickedOn,
-                    playheadFrame: playheadFrame,
                     onSeek: onSeek,
                     onToggle: onToggle,
                     onFoldPaths: onFoldPaths,
@@ -1100,7 +1065,6 @@ class Outline extends StatelessWidget {
                   widths: widths,
                   matteToggles: matteToggles,
                   index: i,
-                  count: rows.length,
                   groupDrag: grouped,
                   depth: rows[i].depth,
                   selected: mine.selected,
@@ -1156,7 +1120,6 @@ class Outline extends StatelessWidget {
                       onSelectProperty: onSelectProperty,
                       onEditProperty: onEditProperty,
                       keysPickedOn: keysPickedOn,
-                      playheadFrame: playheadFrame,
                       onSeek: onSeek,
                       onToggle: onToggle,
                       onFoldPaths: onFoldPaths,

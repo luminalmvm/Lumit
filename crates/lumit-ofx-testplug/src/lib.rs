@@ -2,10 +2,8 @@
 //!
 //! # In plain terms
 //!
-//! A host cannot be tested against nothing, and it should not be tested only
-//! against somebody else's plugin: a commercial plugin cannot be shipped in a
-//! repository, and a free one changes underneath the tests. So these are
-//! plugins of our own — the smallest things that are genuinely OFX plugins.
+//! These are plugins of our own — the smallest things that are genuinely OFX
+//! plugins.
 //! They export the two functions a bundle must export, accept the host, load,
 //! unload, describe themselves, and record what happened so a test can check
 //! the order.
@@ -59,7 +57,6 @@ static HOST: AtomicUsize = AtomicUsize::new(0);
 pub const SUITE_PROPERTY: u32 = 1;
 pub const SUITE_MEMORY: u32 = 2;
 pub const SUITE_MESSAGE: u32 = 4;
-/// Bit for `OfxInteractSuiteV1`, which an honest host does not hand out yet.
 pub const SUITE_INTERACT: u32 = 8;
 pub const SUITE_IMAGE_EFFECT: u32 = 16;
 pub const SUITE_PARAMETER: u32 = 32;
@@ -746,11 +743,6 @@ fn describe_full(
 
 /// `kOfxImageEffectActionGetRegionOfDefinition`: ask the host how big the input
 /// is, note what it said, and leave the answer to the host.
-///
-/// The plugin wants nothing from this action — its output is its input's size,
-/// which is what the host assumes anyway — but asking is the point. It is the
-/// first moment a plugin touches its clips, long before the render action, and
-/// the host has to have bound them by then.
 fn region_of_definition(handle: *mut c_void) -> OfxStatus {
     let Some(effect_suite) = image_effect_suite() else {
         return Status::ErrMissingHostFeature.code();

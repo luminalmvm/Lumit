@@ -1,9 +1,9 @@
 // What a reviewer drew over a frame, shown over that frame.
 //
 // A comment's drawing is strokes whose every point is from 0 to 1 of the
-// picture. This lays them over the composition's own frame, fitted whole
-// inside whatever box it is given, and draws them as the page in the browser
-// does: the same shapes, at the same share of the picture's width.
+// picture. This lays them over the composition's own frame, filling the box
+// it is given, and draws them as the page in the browser does: the same
+// shapes, at the same share of the picture's width.
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -14,20 +14,18 @@ import '../state/reviews.dart';
 import '../widgets/controls.dart';
 
 /// [strokes] over [frame], which is the picture they were drawn on, or over
-/// the plain surface while there is none to show. [aspect] is the picture's
-/// width over its height, and [pin] the colour a pin is drawn in, which is
-/// its writer's and not the stroke's own.
+/// the plain surface while there is none to show. The box it is given has the
+/// picture's own shape. [pin] is the colour a pin is drawn in, which is its
+/// writer's and not the stroke's own.
 class ReviewDrawing extends StatelessWidget {
   final List<ReviewStroke> strokes;
   final ui.Image? frame;
-  final double aspect;
   final Color pin;
 
   const ReviewDrawing({
     super.key,
     required this.strokes,
     required this.frame,
-    required this.aspect,
     required this.pin,
   });
 
@@ -40,10 +38,8 @@ class ReviewDrawing extends StatelessWidget {
         painter: _DrawingPainter(
           strokes: strokes,
           frame: frame,
-          aspect: aspect <= 0 ? 16 / 9 : aspect,
           pin: pin,
           ground: t.surface0,
-          rim: t.surface0,
         ),
         foregroundPainter: _EdgePainter(t.hairline, t.tokens.rSm),
       ),
@@ -73,25 +69,19 @@ class _EdgePainter extends CustomPainter {
 class _DrawingPainter extends CustomPainter {
   final List<ReviewStroke> strokes;
   final ui.Image? frame;
-  final double aspect;
-  final Color pin, ground, rim;
+  final Color pin, ground;
 
   const _DrawingPainter({
     required this.strokes,
     required this.frame,
-    required this.aspect,
     required this.pin,
     required this.ground,
-    required this.rim,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final box = Offset.zero & size;
-    canvas.drawRect(box, Paint()..color = ground);
-    final wide = math.min(size.width, size.height * aspect);
-    final picture = Rect.fromCenter(
-        center: box.center, width: wide, height: wide / aspect);
+    final picture = Offset.zero & size;
+    canvas.drawRect(picture, Paint()..color = ground);
     final frame = this.frame;
     if (frame != null) {
       canvas.drawImageRect(
@@ -175,8 +165,8 @@ class _DrawingPainter extends CustomPainter {
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.5
-              ..color = rim)
-        ..drawCircle(Offset(p.dx, up), r * 0.32, Paint()..color = rim);
+              ..color = ground)
+        ..drawCircle(Offset(p.dx, up), r * 0.32, Paint()..color = ground);
     }
   }
 
@@ -184,7 +174,6 @@ class _DrawingPainter extends CustomPainter {
   bool shouldRepaint(_DrawingPainter old) =>
       old.strokes != strokes ||
       old.frame != frame ||
-      old.aspect != aspect ||
       old.pin != pin ||
       old.ground != ground;
 }

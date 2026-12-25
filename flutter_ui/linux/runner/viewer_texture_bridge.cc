@@ -25,26 +25,12 @@
 
 #include "gpu_device_match.h"
 
-// ---------------------------------------------------------------------------
-// Which graphics card Flutter is drawing with.
-//
-// In plain terms: on a laptop with two graphics cards the engine draws the
-// Viewer's picture on one, and Flutter may be drawing the window with the
-// other. The picture is handed over as a DMA-BUF, which is memory on one card,
-// and a driver given memory from another card doesn't always say no. Mesa's
-// Intel driver accepted an NVIDIA buffer and then aborted the whole process on
-// the first draw. So before anything is imported, the runner finds out which
-// card is behind Flutter's EGL display and compares it with the card the engine
-// says the buffer is on. gpu_device_match.h holds the comparison, this is the
-// part that has to ask EGL.
-//
-// EGL names the card by the path of its device node (EGL_EXT_device_query for
-// the display's device, then EGL_EXT_device_drm_render_node and
-// EGL_EXT_device_drm for the two files). A stat() of that path gives the
-// numbers the kernel knows the card by, which are what Vulkan reported on the
-// engine's side. A driver with none of these leaves the card unknown, and
-// unknown is never a reason to refuse.
-// ---------------------------------------------------------------------------
+// EGL names the card Flutter is drawing with by the path of its device node
+// (EGL_EXT_device_query for the display's device, then
+// EGL_EXT_device_drm_render_node and EGL_EXT_device_drm for the two files). A
+// stat() of that path gives the numbers the kernel knows the card by, which are
+// what Vulkan reported on the engine's side. A driver with none of these leaves
+// the card unknown, and unknown is never a reason to refuse.
 
 #ifndef EGL_DEVICE_EXT
 #define EGL_DEVICE_EXT 0x322C
@@ -288,15 +274,8 @@ static EGLDisplay FlutterEglDisplay() {
   return EGL_NO_DISPLAY;
 }
 
-// ---------------------------------------------------------------------------
-// The DMA-BUF-backed FlTextureGL subclass.
-//
-// One instance per registered engine texture. It holds the DMA-BUF metadata the
-// engine reported; the EGLImage + GL texture are created lazily on the first
-// `populate` (that is the only moment the GL context is guaranteed current, on
-// the render thread). The engine re-uses one texture across frames, so this is
-// imported once and then just re-sampled on each `frameReady`.
-// ---------------------------------------------------------------------------
+// The EGLImage + GL texture are created lazily on the first `populate`: that is
+// the only moment the GL context is guaranteed current, on the render thread.
 
 G_DECLARE_FINAL_TYPE(LumitDmabufTexture, lumit_dmabuf_texture, LUMIT,
                      DMABUF_TEXTURE, FlTextureGL)
@@ -392,11 +371,6 @@ static gboolean lumit_dmabuf_texture_create(LumitDmabufTexture* self,
                                    : "unknown");
   }
 
-  // Before the import, not after. Registration already made this check from
-  // the platform thread, against the display it could find there. This one
-  // asks the display that is current right now, which is the one about to do
-  // the importing. A buffer from another card is refused with no EGLImage
-  // made, because the driver that takes it may not survive drawing it.
   std::string mismatch;
   if (!GpuMayImport(display, self->renderer_gpu, &mismatch)) {
     g_warning("lumit: %s; refusing the zero-copy Viewer texture",
@@ -591,10 +565,6 @@ static LumitDmabufTexture* lumit_dmabuf_texture_new(int fd, uint32_t width,
   self->renderer_gpu = renderer;
   return self;
 }
-
-// ---------------------------------------------------------------------------
-// The method-channel bridge state.
-// ---------------------------------------------------------------------------
 
 typedef struct {
   FlTextureRegistrar* registrar;  // engine-owned, outlives us

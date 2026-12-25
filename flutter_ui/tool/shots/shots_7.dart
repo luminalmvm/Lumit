@@ -97,8 +97,6 @@ Future<void> main() async {
   await tapKey('settings-page-appearance', settle: 1.5);
   await captureUi('settings.png', scale: 2, crop: _window());
 
-  await tapKey('settings-page-shortcuts', settle: 2);
-  await captureUi('keymap.png', scale: 2, crop: _window());
   await tapKey('settings-close', settle: 1.5);
 
   unawaited(showExportDialogFrb(

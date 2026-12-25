@@ -3,11 +3,9 @@ import Base from "../layouts/Base.astro";
 import SectionHead from "../components/SectionHead.astro";
 import { LANGUAGES, keys, payload, totals } from "../scripts/translations";
 
-// The translation page. Crowdin hosted a box a translator typed into; this is
-// that box, built from the application's own string file at build time. Nothing here
-// runs on a server: the whole list of what each language is missing is worked out
-// during `astro build`, and what a translator types lives in their browser until they
-// send it back as a file.
+// The translation page, built from the application's own string file at build time.
+// Nothing here runs on a server: what a translator types lives in their browser until
+// they send it back as a file.
 
 const DISCORD = "https://discord.gg/dc3p3XC7mM";
 const REPO = "https://github.com/luminalmvm/Lumit";
@@ -16,13 +14,10 @@ const REPO = "https://github.com/luminalmvm/Lumit";
 // they hold the translator role in the Lumit server; only then do the boxes accept
 // typing, and what they send back carries their name.
 //
-// This is a curtain, not a lock, and it is worth being plain about why. Everything here
-// runs in the browser: the client ID is public by design, the access token is visible to
-// whoever holds it, and a determined person can post a file to the issue tracker without
-// ever loading this page. The gate keeps the form from being a stranger's toy and puts a
-// name on a submission - it does not decide what ships. The trust boundary is where it
-// always was: the maintainer's ingest, which validates every file and is a commit a human
-// writes. The small print on the card says the same thing to the translator.
+// This is a curtain, not a lock: everything here runs in the browser, and a determined
+// person can post a file to the issue tracker without ever loading this page. The trust
+// boundary is the maintainer's ingest, which validates every file and is a commit a
+// human writes.
 const AUTH = {
   clientId: "1543622460409118750",
   guildId: "1529080565507162172",
@@ -393,11 +388,9 @@ const AUTH = {
         window.open(url, "_blank", "noopener");
       });
 
-      // ------------------------------------------------------------------ the Discord gate
-      // The implicit flow, which is the whole of it: Discord hands the token back in the URL
-      // fragment, the page asks one endpoint whether this account holds the role, and the
-      // answer decides whether the boxes take typing. There is no server anywhere in this -
-      // the site is static files on a CDN - and no secret, because a page cannot keep one.
+      // The Discord gate, by the implicit flow: there is no server anywhere in this, and no
+      // secret, because a page cannot keep one. The page asks one endpoint whether this
+      // account holds the role.
       // Discord allows this call from a browser: the endpoint answers a preflight for
       // https://lumitlab.com with `Authorization` among its allowed headers.
       const TOKEN_KEY = "lumit-translate:token";

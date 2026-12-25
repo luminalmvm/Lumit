@@ -90,10 +90,8 @@ impl ThreadSafety {
 
 /// The one lock every `kOfxImageEffectRenderUnsafe` plugin queues behind.
 ///
-/// Process-wide rather than per-bundle because this package hosts in process
-/// and there is one bundle in it; docs/12 §2.3 puts the real boundary at the
-/// bundle, which is a process of its own once the broker lands, and then this
-/// lock *is* the bundle's.
+/// Process-wide rather than per-bundle because docs/12 §2.3 puts the real
+/// boundary at the bundle, which is a process of its own.
 static UNSAFE_PLUGIN_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) fn render_lock(safety: ThreadSafety, instance: &Arc<Mutex<()>>) -> Option<RenderGuard> {
@@ -236,10 +234,8 @@ pub struct InstanceState {
     pub pending: Vec<String>,
     /// The pictures for the render **currently in flight**, by clip name.
     ///
-    /// Empty at every other moment. `clipGetImage` answers out of this map and
-    /// nothing else, so a plugin that squirrels a clip handle away and fetches
-    /// an image outside a render gets `kOfxStatFailed`, which is the truth:
-    /// there is no frame to give it.
+    /// Empty at every other moment, so a plugin that fetches an image outside a
+    /// render gets `kOfxStatFailed`.
     pub images: BTreeMap<String, Image>,
     /// The pictures for **other times** than the one being rendered, keyed by
     /// clip and by [`time_key`].

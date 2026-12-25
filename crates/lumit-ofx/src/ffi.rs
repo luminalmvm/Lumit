@@ -217,9 +217,7 @@ pub struct OfxMemorySuiteV1 {
 /// format string). Rust cannot *define* a C-variadic function on stable, and
 /// the fixed part of the call is ABI-identical on every platform this host
 /// targets, so the pointer is declared with the four fixed arguments only and
-/// the format string is taken verbatim. Substituting the trailing arguments
-/// needs a `printf` parser and lands with the out-of-process broker, which is
-/// where messages become something a person sees.
+/// the format string is taken verbatim.
 #[repr(C)]
 pub struct OfxMessageSuiteV1 {
     pub message: unsafe extern "C" fn(
@@ -230,14 +228,6 @@ pub struct OfxMessageSuiteV1 {
     ) -> OfxStatus,
 }
 
-/// `OfxImageEffectSuiteV1` — thirteen entry points, in the order the header
-/// declares them. The order **is** the ABI.
-///
-/// This package builds the *definition* half only: the three a plugin uses
-/// while it is describing itself. Everything from `clip_get_handle` onwards
-/// belongs to an instance, and no instance exists yet, so each of those answers
-/// `kOfxStatErrUnsupported` — a code the spec already requires plugins to cope
-/// with, and an honest one, because the feature genuinely is not here.
 /// `OfxInteractSuiteV1` — the suite an overlay would draw through. This
 /// host offers no overlays (`kOfxImageEffectPropSupportsOverlays` is nought),
 /// so no interact is ever made; the suite exists because the stock support
@@ -272,6 +262,8 @@ pub struct OfxMessageSuiteV2 {
     pub clear_persistent_message: unsafe extern "C" fn(handle: *mut c_void) -> OfxStatus,
 }
 
+/// `OfxImageEffectSuiteV1` — thirteen entry points, in the order the header
+/// declares them. The order **is** the ABI.
 #[repr(C)]
 pub struct OfxImageEffectSuiteV1 {
     pub get_property_set: unsafe extern "C" fn(
@@ -436,8 +428,6 @@ pub mod suite_names {
     pub const IMAGE_EFFECT: &str = "OfxImageEffectSuite";
     pub const PARAMETER: &str = "OfxParameterSuite";
     pub const MULTI_THREAD: &str = "OfxMultiThreadSuite";
-    /// `kOfxInteractSuite` — deliberately never fetched successfully in v1;
-    /// overlays degrade to no overlay (docs/impl/ofx-host.md §2).
     pub const INTERACT: &str = "OfxInteractSuite";
 }
 

@@ -1,5 +1,6 @@
 use crate::fx::params::Value;
-use crate::fx::schema::{EnabledWhen, ParamGroup};
+use crate::fx::presets::EffectPreset;
+use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 use crate::fx::{
     params::ParamId, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
@@ -7,15 +8,23 @@ use crate::fx::{
 use crate::model::{Composition, EffectInstance, Layer};
 use lumit_fx_macros::Effect;
 
+mod presets;
+#[cfg(test)]
+mod tests;
+
 pub const MATCH_NAME: &str = "cloud";
 
 const QUALITY_OPTIONS: &[&str] = &["Draft", "Normal", "High", "Ultra"];
 
-const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
+const fn group(
+    label: &'static str,
+    collapsed: bool,
+    params: &'static [&'static str],
+) -> ParamGroup {
     ParamGroup {
         label,
         params,
-        collapsed: false,
+        collapsed,
         visible_when: None,
         visible_when_lens_elements: None,
     }
@@ -23,37 +32,69 @@ const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGro
 
 const GROUPS: &[ParamGroup] = &[
     group(
+        "Clouds",
+        false,
+        &["coverage", "cloud_size", "height", "altitude", "density"],
+    ),
+    group(
         "Shape",
+        true,
         &[
-            "coverage",
-            "coverage_map",
-            "cloud_size",
             "towering",
+            "variety",
             "rounding",
             "billows",
             "hardness",
+            "soft_base",
+            "anvil",
+            "wisps",
             "detail",
             "detail_size",
-            "density",
+            "fine_detail",
+        ],
+    ),
+    group(
+        "Pattern",
+        true,
+        &[
+            "coverage_map",
+            "patchiness",
+            "ripples",
+            "streaks",
+            "streak_direction",
             "seed",
         ],
     ),
-    group("Motion", &["wind_speed", "wind_direction", "evolution"]),
+    group("High cloud", true, &["high_cloud", "high_cloud_height"]),
     group(
         "Light",
-        &[
-            "sun_direction",
-            "sun_elevation",
-            "sky_light",
-            "sky_colour",
-            "silver_lining",
-            "softness",
-        ],
+        false,
+        &["sun_direction", "sun_elevation", "sun_colour", "contrast"],
     ),
-    group("Quality", &["quality", "endless", "fade_distance"]),
+    group(
+        "Sky light",
+        true,
+        &["sky_light", "sky_colour", "silver_lining", "softness"],
+    ),
+    group(
+        "Motion",
+        true,
+        &["wind_speed", "wind_direction", "evolution"],
+    ),
+    group("Quality", true, &["quality", "endless", "fade_distance"]),
 ];
 
-const ENABLED_WHEN: &[EnabledWhen] = &[];
+const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
+    EnabledWhen { param, on, cond }
+}
+
+const ENABLED_WHEN: &[EnabledWhen] = &[
+    when("height", "endless", EnabledCond::BoolIs(true)),
+    when("altitude", "endless", EnabledCond::BoolIs(true)),
+    when("high_cloud", "endless", EnabledCond::BoolIs(true)),
+    when("high_cloud_height", "high_cloud", EnabledCond::NotNought),
+    when("streak_direction", "streaks", EnabledCond::NotNought),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -80,8 +121,6 @@ pub struct Cloud {
         unit = Percent
     )]
     pub coverage: f32,
-    #[layer(label = "Coverage map", self_default = false)]
-    pub coverage_map: bool,
     #[slider(
         label = "Cloud size",
         min = 100.0,
@@ -92,6 +131,33 @@ pub struct Cloud {
     )]
     pub cloud_size: f32,
     #[slider(
+        label = "Height",
+        min = 0.0,
+        max = 20000.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub height: f32,
+    #[slider(
+        label = "Altitude",
+        min = 0.0,
+        max = 40000.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub altitude: f32,
+    #[slider(
+        label = "Density",
+        min = 0.0,
+        max = 200.0,
+        default = 50.0,
+        hard_min = 0.0,
+        unit = Raw
+    )]
+    pub density: f32,
+    #[slider(
         label = "Towering",
         min = 0.0,
         max = 100.0,
@@ -101,6 +167,16 @@ pub struct Cloud {
         unit = Percent
     )]
     pub towering: f32,
+    #[slider(
+        label = "Height variety",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub variety: f32,
     #[slider(
         label = "Rounding",
         min = 0.0,
@@ -132,6 +208,36 @@ pub struct Cloud {
     )]
     pub hardness: f32,
     #[slider(
+        label = "Soft base",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub soft_base: f32,
+    #[slider(
+        label = "Anvil",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub anvil: f32,
+    #[slider(
+        label = "Wisps",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub wisps: f32,
+    #[slider(
         label = "Detail",
         min = 0.0,
         max = 100.0,
@@ -151,35 +257,70 @@ pub struct Cloud {
     )]
     pub detail_size: f32,
     #[slider(
-        label = "Density",
-        min = 0.0,
-        max = 200.0,
-        default = 50.0,
-        hard_min = 0.0,
-        unit = Raw
-    )]
-    pub density: f32,
-    #[counter(label = "Seed", min = 0, max = 9999, default = 0, hard_min = 0, unit = Raw)]
-    pub seed: i32,
-    #[slider(
-        label = "Wind speed",
-        min = 0.0,
-        max = 2000.0,
-        default = 0.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub wind_speed: f32,
-    #[dial(label = "Wind direction", default = 0.0)]
-    pub wind_direction: f32,
-    #[slider(
-        label = "Evolution",
+        label = "Fine detail",
         min = 0.0,
         max = 100.0,
         default = 0.0,
-        unit = Raw
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
     )]
-    pub evolution: f32,
+    pub fine_detail: f32,
+    #[layer(label = "Coverage map", self_default = false)]
+    pub coverage_map: bool,
+    #[slider(
+        label = "Patchiness",
+        min = 0.0,
+        max = 100.0,
+        default = 70.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub patchiness: f32,
+    #[slider(
+        label = "Ripples",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub ripples: f32,
+    #[slider(
+        label = "Streaks",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub streaks: f32,
+    #[dial(label = "Streak direction", default = 0.0)]
+    pub streak_direction: f32,
+    #[counter(label = "Seed", min = 0, max = 9999, default = 0, hard_min = 0, unit = Raw)]
+    pub seed: i32,
+    #[slider(
+        label = "High cloud",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub high_cloud: f32,
+    #[slider(
+        label = "High cloud height",
+        min = 0.0,
+        max = 40000.0,
+        default = 8000.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub high_cloud_height: f32,
     #[dial(label = "Sun direction", default = 20.0)]
     pub sun_direction: f32,
     #[slider(
@@ -192,6 +333,18 @@ pub struct Cloud {
         unit = Raw
     )]
     pub sun_elevation: f32,
+    #[colour(label = "Sun colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
+    pub sun_colour: [f32; 4],
+    #[slider(
+        label = "Contrast",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub contrast: f32,
     #[slider(
         label = "Sky light",
         min = 0.0,
@@ -223,6 +376,25 @@ pub struct Cloud {
         unit = Percent
     )]
     pub softness: f32,
+    #[slider(
+        label = "Wind speed",
+        min = 0.0,
+        max = 2000.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub wind_speed: f32,
+    #[dial(label = "Wind direction", default = 0.0)]
+    pub wind_direction: f32,
+    #[slider(
+        label = "Evolution",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        unit = Raw
+    )]
+    pub evolution: f32,
     #[choice(label = "Quality", options = QUALITY_OPTIONS, default = 1)]
     pub quality: u32,
     #[toggle(label = "Endless", default = true)]
@@ -247,6 +419,14 @@ pub struct CloudDef;
 impl EffectDef for CloudDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Cloud as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        presets::PRESETS
+    }
+
+    fn fit_to_frame(&self, fresh: &mut EffectInstance, _width: f64, _height: f64) {
+        presets::set(fresh, presets::FRESH);
     }
 
     fn is_image_op(&self) -> bool {

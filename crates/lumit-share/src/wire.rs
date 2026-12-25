@@ -1,4 +1,4 @@
-use crate::{bulk::Held, link::Look, Person, Presence, Refusal, ShareError};
+use crate::{bulk::Held, link::Look, weigh, Person, Presence, Refusal, ShareError};
 use lumit_core::{model::Document, ops::Op};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -7,8 +7,9 @@ use snow::StatelessTransportState;
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::net::{Shutdown, TcpStream};
-use std::path::Path;
-use std::sync::mpsc::{sync_channel, Receiver as Outbox, RecvTimeoutError, SyncSender};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, sync_channel, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use web_time::{Duration, Instant};
@@ -19,6 +20,8 @@ pub(crate) const PROTOCOL: u32 = 6;
 const PACK_FROM: usize = 4 << 10;
 
 const PACKED: u8 = 0;
+
+const TOO_LARGE_TO_SEND: [u8; 5] = [PACKED, 0xff, 0xff, 0xff, 0xff];
 
 /// Noise with no long-term keys, both ends proving they hold the invite's
 /// secret before anything else is said.
@@ -51,6 +54,12 @@ const TICK: Duration = Duration::from_millis(50);
 /// How many messages wait for one connection. A host drops a guest that falls
 /// this far behind, and a guest that cannot queue an edit reconnects.
 pub(crate) const OUTBOX: usize = 1024;
+
+pub(crate) const OUTBOX_BYTES: usize = 128 << 20;
+
+const LONG: usize = 512 << 10;
+
+const NOTE_MAY_TAKE: u64 = 64 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Message {
@@ -152,6 +161,12 @@ const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 const MOST_MISSED: usize = 1024;
 
+const LONGEST_NAME: usize = 1024;
+
+const LONGEST_PATH: usize = 32 << 10;
+
+const PATHS_MAY_TAKE: usize = 64 << 20;
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\', ':']).next().unwrap_or(path)
 }
@@ -168,7 +183,7 @@ fn file_name(path: &str) -> &str {
 ///   name in `root`, the folder it keeps the project's footage under.
 /// - the cache folder is each machine's own. An edit to it becomes an empty
 ///   batch, which keeps its place in the order and changes nothing.
-fn scrub(value: &mut Value, names: &Names, root: Option<&Path>, outgoing: bool) {
+fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
     match value {
         Value::Object(map) => {
             map.remove("absolute_path");
@@ -181,13 +196,13 @@ fn scrub(value: &mut Value, names: &Names, root: Option<&Path>, outgoing: bool) 
                     for path in paths {
                         let Value::String(path) = path else { continue };
                         let name = file_name(path).to_owned();
-                        if outgoing {
-                            if name != *path {
+                        if let Some(looking) = looking {
+                            *path = looking.path_here(&name, names).unwrap_or(name);
+                        } else {
+                            if name != *path && path.len() <= LONGEST_PATH {
                                 names.lock().here.insert(name.clone(), path.clone());
                             }
                             *path = name;
-                        } else {
-                            *path = path_here(&name, names, root).unwrap_or(name);
                         }
                     }
                 }
@@ -198,44 +213,64 @@ fn scrub(value: &mut Value, names: &Names, root: Option<&Path>, outgoing: bool) 
                 map.insert("ops".into(), Value::Array(Vec::new()));
             }
             for inner in map.values_mut() {
-                scrub(inner, names, root, outgoing);
+                scrub(inner, names, looking);
             }
         }
         Value::Array(items) => {
             for inner in items {
-                scrub(inner, names, root, outgoing);
+                scrub(inner, names, looking);
             }
         }
         _ => {}
     }
 }
 
-fn path_here(name: &str, names: &Names, root: Option<&Path>) -> Option<String> {
-    let known = |held: &Named| {
-        let missed = held.missed.get(name);
-        let lately = missed.is_some_and(|at| at.elapsed() < LOOK_AGAIN);
-        (held.here.get(name).cloned(), lately)
-    };
-    let (path, lately) = known(&names.lock());
-    if path.is_some() || lately {
-        return path;
+struct Looking<'a> {
+    root: Option<&'a Path>,
+    under: Option<HashMap<String, PathBuf>>,
+    room: usize,
+}
+
+impl Looking<'_> {
+    fn path_here(&mut self, name: &str, names: &Names) -> Option<String> {
+        let path = self.found(name, names)?;
+        self.room = self.room.checked_sub(path.len())?;
+        Some(path)
     }
-    let found = named_under(root?, name);
-    let mut held = names.lock();
-    let Some(found) = found else {
-        if held.missed.len() >= MOST_MISSED {
-            held.missed.clear();
+
+    fn found(&mut self, name: &str, names: &Names) -> Option<String> {
+        if name.len() > LONGEST_NAME {
+            return None;
         }
-        held.missed.insert(name.to_owned(), Instant::now());
-        return None;
-    };
-    let found = found.to_string_lossy().into_owned();
-    Some(held.here.entry(name.to_owned()).or_insert(found).clone())
+        let known = |held: &Named| {
+            let missed = held.missed.get(name);
+            let lately = missed.is_some_and(|at| at.elapsed() < LOOK_AGAIN);
+            (held.here.get(name).cloned(), lately)
+        };
+        let (path, lately) = known(&names.lock());
+        if path.is_some() || lately {
+            return path;
+        }
+        let root = self.root?;
+        let under = self.under.get_or_insert_with(|| files_under(root));
+        let found = under.get(name);
+        let mut held = names.lock();
+        let Some(found) = found else {
+            if held.missed.len() >= MOST_MISSED {
+                held.missed.clear();
+            }
+            held.missed.insert(name.to_owned(), Instant::now());
+            return None;
+        };
+        let found = found.to_string_lossy().into_owned();
+        Some(held.here.entry(name.to_owned()).or_insert(found).clone())
+    }
 }
 
 const MOST_ENTRIES_LOOKED_AT: usize = 20_000;
 
-fn named_under(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+fn files_under(root: &Path) -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
     let mut folders = std::collections::VecDeque::from([root.to_path_buf()]);
     let mut left = MOST_ENTRIES_LOOKED_AT;
     while let Some(folder) = folders.pop_front() {
@@ -243,22 +278,28 @@ fn named_under(root: &Path, name: &str) -> Option<std::path::PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
-            left = left.checked_sub(1)?;
+            if left == 0 {
+                return found;
+            }
+            left -= 1;
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
             if kind.is_dir() {
                 folders.push_back(entry.path());
-            } else if kind.is_file() && entry.file_name() == name {
-                return Some(entry.path());
+            } else if kind.is_file() {
+                if let Ok(name) = entry.file_name().into_string() {
+                    found.entry(name).or_insert_with(|| entry.path());
+                }
             }
         }
     }
-    None
+    found
 }
 
 pub(crate) struct Packet {
     plain: Vec<u8>,
+    takes: u64,
     packed: OnceLock<Vec<u8>>,
 }
 
@@ -270,29 +311,48 @@ impl Packet {
         self.packed.get_or_init(|| {
             let size = u32::try_from(self.plain.len()).unwrap_or(u32::MAX);
             let packed = miniz_oxide::deflate::compress_to_vec(&self.plain, 6);
-            [&[PACKED][..], &size.to_le_bytes()[..], &packed[..]].concat()
+            let mut packed = [&[PACKED][..], &size.to_le_bytes()[..], &packed[..]].concat();
+            packed.resize(packed.len().max(weigh::sent_for(self.takes)), 0);
+            packed
         })
     }
 }
 
-fn unpack(bytes: Vec<u8>, limit: u32) -> Result<Vec<u8>, ShareError> {
-    let [PACKED, a, b, c, d, ref packed @ ..] = bytes[..] else {
-        return Ok(bytes);
+pub(crate) fn is_long(bytes: &[u8]) -> bool {
+    let long = match bytes {
+        [PACKED, a, b, c, d, ..] => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+        _ => bytes.len(),
     };
-    let size = u32::from_le_bytes([a, b, c, d]);
-    if size > limit {
-        return Err(ShareError::TooLarge {
-            size: u64::from(size),
-            limit: u64::from(limit),
-        });
-    }
-    miniz_oxide::inflate::decompress_to_vec_with_limit(packed, size as usize)
-        .map_err(|_| ShareError::OutOfTurn)
+    long > LONG
+}
+
+pub(crate) fn unpack(bytes: Vec<u8>, limit: u32) -> Result<Vec<u8>, ShareError> {
+    let most = weigh::allowed(bytes.len(), limit);
+    let text = match bytes[..] {
+        [PACKED, a, b, c, d, ref packed @ ..] => {
+            let size = u32::from_le_bytes([a, b, c, d]);
+            let limit = most.min(u64::from(limit));
+            if u64::from(size) > limit {
+                let size = u64::from(size);
+                return Err(ShareError::TooLarge { size, limit });
+            }
+            miniz_oxide::inflate::decompress_to_vec_with_limit(packed, size as usize)
+                .map_err(|_| ShareError::OutOfTurn)?
+        }
+        _ => bytes,
+    };
+    weigh::within(&text, most)?;
+    Ok(text)
 }
 
 pub(crate) fn encode(message: &Message, names: &Names) -> Result<Arc<Packet>, ShareError> {
+    let (takes, plain) = match weighed(message, names) {
+        Err(ShareError::TooLarge { .. }) => (0, TOO_LARGE_TO_SEND.to_vec()),
+        read => read?,
+    };
     Ok(Arc::new(Packet {
-        plain: scrubbed(message, names)?,
+        plain,
+        takes,
         packed: OnceLock::new(),
     }))
 }
@@ -307,12 +367,27 @@ pub(crate) fn decode(
     unscrubbed(bytes, names, root)
 }
 
+pub(crate) fn fits(message: &Message, bytes: &[u8]) -> bool {
+    match message {
+        Message::Note { .. } => {
+            bytes.len() <= NOTE_LIMIT && weigh::within(bytes, NOTE_MAY_TAKE).is_ok()
+        }
+        Message::Holds { .. } | Message::Presence { .. } => bytes.len() <= NOTE_LIMIT,
+        _ => true,
+    }
+}
+
 /// Anything that leaves this machine, as JSON with [`scrub`] run over it: a
 /// message, or what a project kept online stores.
 pub(crate) fn scrubbed(value: &impl Serialize, names: &Names) -> Result<Vec<u8>, ShareError> {
+    Ok(weighed(value, names)?.1)
+}
+
+fn weighed(value: &impl Serialize, names: &Names) -> Result<(u64, Vec<u8>), ShareError> {
+    let takes = weigh::written(value)?;
     let mut value = serde_json::to_value(value)?;
-    scrub(&mut value, names, None, true);
-    Ok(serde_json::to_vec(&value)?)
+    scrub(&mut value, names, &mut None);
+    Ok((takes, serde_json::to_vec(&value)?))
 }
 
 pub(crate) fn unscrubbed<T: serde::de::DeserializeOwned>(
@@ -321,7 +396,12 @@ pub(crate) fn unscrubbed<T: serde::de::DeserializeOwned>(
     root: Option<&Path>,
 ) -> Result<T, ShareError> {
     let mut value: Value = serde_json::from_slice(bytes)?;
-    scrub(&mut value, names, root, false);
+    let looking = Looking {
+        root,
+        under: None,
+        room: PATHS_MAY_TAKE,
+    };
+    scrub(&mut value, names, &mut Some(looking));
     Ok(serde_json::from_value(value)?)
 }
 
@@ -477,6 +557,62 @@ pub(crate) enum Out {
     Close,
 }
 
+#[derive(Clone)]
+pub(crate) struct Queue {
+    out: SyncSender<Out>,
+    held: Arc<AtomicUsize>,
+    most: usize,
+}
+
+pub(crate) struct Outbox {
+    queued: mpsc::Receiver<Out>,
+    held: Arc<AtomicUsize>,
+}
+
+pub(crate) fn queue(messages: usize, bytes: usize) -> (Queue, Outbox) {
+    let (out, queued) = sync_channel(messages);
+    let held = Arc::new(AtomicUsize::new(0));
+    let queue = Queue {
+        out,
+        held: held.clone(),
+        most: bytes,
+    };
+    (queue, Outbox { queued, held })
+}
+
+impl Out {
+    fn holds(&self) -> usize {
+        match self {
+            Out::Bytes(packet) if packet.plain.len() >= PACK_FROM => packet.plain.len(),
+            Out::Bytes(_) | Out::Look(_) | Out::Close => 0,
+        }
+    }
+}
+
+impl Queue {
+    pub(crate) fn try_send(&self, out: Out) -> Result<(), Full> {
+        let size = out.holds();
+        let before = self.held.fetch_add(size, Ordering::Relaxed);
+        let room = size == 0 || before == 0 || before.saturating_add(size) <= self.most;
+        if room && self.out.try_send(out).is_ok() {
+            return Ok(());
+        }
+        self.held.fetch_sub(size, Ordering::Relaxed);
+        Err(Full)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Full;
+
+impl Outbox {
+    pub(crate) fn next(&self, wait: Duration) -> Result<Out, RecvTimeoutError> {
+        let out = self.queued.recv_timeout(wait)?;
+        self.held.fetch_sub(out.holds(), Ordering::Relaxed);
+        Ok(out)
+    }
+}
+
 pub(crate) struct Waiting {
     stop: SyncSender<()>,
     sender: thread::JoinHandle<Sender>,
@@ -511,13 +647,13 @@ impl Waiting {
 /// is how a guest's presence goes out latest-wins.
 pub(crate) fn write_loop(
     mut sender: Sender,
-    outbox: &Outbox<Out>,
+    outbox: &Outbox,
     names: &Names,
     mut extra: impl FnMut() -> Option<Message>,
 ) {
     let mut said = Instant::now();
     loop {
-        let bytes = match outbox.recv_timeout(TICK) {
+        let bytes = match outbox.next(TICK) {
             Ok(Out::Bytes(bytes)) => bytes,
             Ok(Out::Look(look)) => match look.take() {
                 Some(bytes) => bytes,
@@ -600,5 +736,104 @@ mod tests {
         assert_eq!(unpack(sent.clone(), 1 << 21).unwrap(), packet.plain);
         sent[1..5].copy_from_slice(&(1u32 << 20).to_le_bytes());
         assert!(unpack(sent, 1 << 20).is_err());
+    }
+
+    fn packed(plain: Vec<u8>) -> Vec<u8> {
+        let size = u32::try_from(plain.len()).unwrap();
+        let packed = miniz_oxide::deflate::compress_to_vec(&plain, 6);
+        [&[PACKED][..], &size.to_le_bytes()[..], &packed[..]].concat()
+    }
+
+    fn many(item: &str, bytes: usize) -> Vec<u8> {
+        let mut text = Vec::with_capacity(bytes);
+        text.push(b'[');
+        while text.len() + item.len() + 2 < bytes {
+            text.extend_from_slice(item.as_bytes());
+            text.push(b',');
+        }
+        text.extend_from_slice(b"0]");
+        text
+    }
+
+    #[test]
+    fn a_message_is_refused_by_what_it_would_take_to_read() {
+        let refused = |got| matches!(got, Err(ShareError::TooLarge { .. }));
+        for item in [r#"{"":0}"#, "[]", "{}", "null", "0"] {
+            let sent = packed(many(item, 24 << 20));
+            for limit in [EDIT_LIMIT, DOCUMENT_LIMIT] {
+                let got = unpack(sent.clone(), limit);
+                assert!(refused(got), "{item} where {limit} is read");
+            }
+        }
+        let plain = many(r#"{"":0}"#, 48 << 20);
+        assert!(refused(unpack(plain.clone(), DOCUMENT_LIMIT)));
+        assert!(refused(unpack(plain, EDIT_LIMIT)));
+    }
+
+    #[test]
+    fn a_message_no_one_could_read_is_sent_as_a_refusal() {
+        let body = Value::Array(vec![serde_json::json!({}); 1 << 21]);
+        let (to, from) = (0, 0);
+        let packet = encode(&Message::Note { to, from, body }, &Names::default()).unwrap();
+        assert!(packet.wire().len() < 8);
+        let got = unpack(packet.wire().to_vec(), DOCUMENT_LIMIT);
+        assert!(matches!(got, Err(ShareError::TooLarge { .. })));
+    }
+
+    #[test]
+    fn a_message_that_packs_very_well_is_still_read() {
+        let item = r#"{"time":[1234,60],"value":960.5,"interp_in":"Linear"}"#;
+        for bytes in [1 << 20, 24 << 20] {
+            let plain = many(item, bytes);
+            let packet = Packet {
+                takes: weigh::weight(&plain),
+                plain: plain.clone(),
+                packed: OnceLock::new(),
+            };
+            assert!(packet.wire().len() < plain.len() / 32);
+            assert_eq!(unpack(packet.wire().to_vec(), EDIT_LIMIT).unwrap(), plain);
+        }
+    }
+
+    #[test]
+    fn a_queue_holds_so_many_bytes_and_one_message_of_any_length() {
+        let bytes = |len: usize| {
+            Out::Bytes(Arc::new(Packet {
+                plain: vec![0; len],
+                takes: 0,
+                packed: OnceLock::new(),
+            }))
+        };
+        let (queue, outbox) = queue(8, 10 * PACK_FROM);
+        queue.try_send(bytes(50 * PACK_FROM)).unwrap();
+        assert!(queue.try_send(bytes(PACK_FROM)).is_err());
+        queue.try_send(bytes(PACK_FROM - 1)).unwrap();
+        queue.try_send(Out::Close).unwrap();
+        for _ in 0..3 {
+            outbox.next(TICK).unwrap();
+        }
+        queue.try_send(bytes(6 * PACK_FROM)).unwrap();
+        queue.try_send(bytes(4 * PACK_FROM)).unwrap();
+        assert!(queue.try_send(bytes(PACK_FROM)).is_err());
+        outbox.next(TICK).unwrap();
+        queue.try_send(bytes(6 * PACK_FROM)).unwrap();
+    }
+
+    #[test]
+    fn a_name_too_long_for_a_file_is_not_looked_for_or_kept() {
+        let folder = std::env::temp_dir().join(format!("lumit-names-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let names = Names::default();
+        let asked = |len: usize| {
+            let name = "a".repeat(len);
+            let sent = serde_json::json!({ "index": 0, "paths": [name] });
+            let bytes = serde_json::to_vec(&sent).unwrap();
+            let read: Value = unscrubbed(&bytes, &names, Some(&folder)).unwrap();
+            assert_eq!(read, sent);
+            names.lock().missed.len()
+        };
+        assert_eq!(asked(LONGEST_NAME + 1), 0);
+        assert_eq!(asked(200), 1);
+        std::fs::remove_dir(&folder).unwrap();
     }
 }

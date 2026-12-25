@@ -310,14 +310,9 @@ fn follow_neighbours(keys: &mut [Keyframe]) {
 /// The constant speed across one segment: per axis, or — for a spatial
 /// property — the length of the path travelled, once, for the whole property.
 ///
-/// The spatial case is the interesting one. After Effects does not measure the
-/// straight line between two keys, it measures the **motion path**: the cubic
-/// through the two keys' own spatial handles, which bows away from the straight
-/// line whenever the handles are not flat. Measuring the chord instead reports a
-/// layer as moving slower than it does — on the golden fixture, by up to 2.5%.
-/// The curve is walked rather than solved, which is exact enough for a number
-/// the DOM itself prints to fourteen figures and cheap enough for the handful of
-/// keys a property has.
+/// After Effects does not measure the straight line between two keys, it
+/// measures the **motion path**: the cubic through the two keys' own spatial
+/// handles.
 pub(super) fn segment_speed(
     seconds: f64,
     from: (&[f64], &[f64]),
