@@ -28,6 +28,7 @@ use crate::draw::{CompLayerDraw, DrawSource};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 const KEPT_SHARE: u64 = 4;
+const FIELDS_SHARE: u64 = 8;
 
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
@@ -241,8 +242,8 @@ impl Kept {
 struct KeptField {
     between: [wgpu::Texture; 2],
     field: wgpu::Texture,
-    _held: lumit_budget::Reservation,
-    used: u64,
+    held: lumit_budget::Reservation,
+    last: u64,
 }
 
 type Read = (
@@ -319,7 +320,7 @@ impl NeighbourTextures {
         self.frame += 1;
         let frame = self.frame;
         self.kept.retain(|k| k.used + 2 >= frame && k.held());
-        self.fields.retain(|f| f.used + 1 >= frame);
+        self.fields.retain(|f| f.last >= frame);
     }
 
     pub(super) fn field(
@@ -329,7 +330,7 @@ impl NeighbourTextures {
     ) -> Option<wgpu::Texture> {
         let mut fields = self.fields.iter_mut();
         let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
-        f.used = self.frame;
+        f.last = f.last.max(self.frame);
         Some(f.field.clone())
     }
 
@@ -340,16 +341,30 @@ impl NeighbourTextures {
         field: &wgpu::Texture,
     ) {
         let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
-        if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
+        if between.iter().all(kept) {
+            self.keep_rebuilt(ctx, between, field, 1);
+        }
+    }
+
+    pub(super) fn keep_rebuilt(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        between: [&wgpu::Texture; 2],
+        field: &wgpu::Texture,
+        frames: u64,
+    ) {
+        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / FIELDS_SHARE;
+        let kept: u64 = self.fields.iter().map(|f| f.held.bytes()).sum();
+        if ctx.vram_pressure().should_trim() || kept + bytes > most {
             return;
         }
-        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
         if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
             self.fields.push(KeptField {
                 between: between.map(Clone::clone),
                 field: field.clone(),
-                _held: held,
-                used: self.frame,
+                held,
+                last: self.frame + frames,
             });
         }
     }

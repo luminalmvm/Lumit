@@ -97,6 +97,11 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
             let off = apart(&read(&ctx, &field), |i| [u[i] * sign, v[i] * sign, c[i]]);
             assert!(off < 1e-3, "the field is {off} from the processor's");
         }
+        let (there, home) = engine.fields_both_ways(&ctx, [&a, &b], &set).unwrap();
+        for (field, from, to) in [(there, &a, &b), (home, &b, &a)] {
+            let alone = engine.field_texture(&ctx, from, to, &set, false).unwrap();
+            assert!(read(&ctx, &field) == read(&ctx, &alone), "each way round");
+        }
         let (f, g) = (borrow_uncertain(&on, &back), borrow_uncertain(&back, &on));
         let (cf, cg) = (confidence(&f, &g), confidence(&g, &f));
         let (tf, tg) = engine.settled_textures(&ctx, &a, &b, &set).unwrap();

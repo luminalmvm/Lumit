@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::Realiser;
 use crate::decode::{neighbour_fields, FlowFieldData};
 use crate::draw::{CompLayerDraw, DrawSource};
+use lumit_core::fx::temporal::FlowWant;
 
 impl Realiser<'_> {
     /// **Motion measured between two composites** (docs/08 §3.2): the
@@ -36,13 +37,37 @@ impl Realiser<'_> {
             // or a plugin reads the neighbour picture and nothing more. A
             // field measured on the other side of the frame is turned round.
             for &(under, want) in measure {
-                if let Some(field) = self.field_to(now, &then, under != *offset, want) {
-                    fields.push((under, field));
-                }
+                let field = match under == *offset && want != FlowWant::Still {
+                    true => self.rebuilt_field([now, &then], offset.unsigned_abs().into()),
+                    false => self.field_to(now, &then, under != *offset, want),
+                };
+                fields.extend(field.map(|field| (under, field)));
             }
             neighbours.push((*offset, then));
         }
         (neighbours, fields)
+    }
+
+    /// Motion between two rebuilt pictures `frames` apart. Both ways are kept:
+    /// a frame ahead asks for this pair the other way round.
+    fn rebuilt_field(&self, between: [&wgpu::Texture; 2], frames: u64) -> Option<wgpu::Texture> {
+        let [now, then] = between;
+        let carried = between.map(|t| self.fx_cache.borrow().carries(t));
+        if carried != [true; 2] {
+            return self.measure_flow(now, then, false);
+        }
+        let known = self.flow?.borrow_mut().neighbours.field(now, then);
+        if known.is_some() {
+            return known;
+        }
+        let set = neighbour_fields::settings();
+        let (on, back) =
+            self.measuring(|engine| engine.fields_both_ways(&self.ctx, between, &set))?;
+        let mut held = self.flow?.borrow_mut();
+        let store = &mut held.neighbours;
+        store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
+        store.keep_rebuilt(&self.ctx, between, &on, 0);
+        Some(on)
     }
 
     pub(super) fn measure_flow(
@@ -51,18 +76,23 @@ impl Realiser<'_> {
         b: &wgpu::Texture,
         turned: bool,
     ) -> Option<wgpu::Texture> {
+        let set = neighbour_fields::settings();
+        self.measuring(|engine| engine.field_texture(&self.ctx, a, b, &set, turned))
+    }
+
+    // Half resolution (docs/impl/optical-flow.md §1): a wider patch relative to
+    // repeating detail, at a quarter of the cost. One setting for both is also
+    // what keeps a composite measured the way footage is.
+    fn measuring<T>(
+        &self,
+        measure: impl FnOnce(&mut lumit_flow::FlowEngine) -> Option<T>,
+    ) -> Option<T> {
         let cell = self.flow?;
         let mut held = cell.borrow_mut();
         let engine = held.engine.get_or_insert_with(|| {
             lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
         });
-        // Half resolution, for the reasons the decode worker gives
-        // (docs/impl/optical-flow.md §1): a wider patch relative to repeating
-        // detail, at a quarter of the cost. One setting for both is also what
-        // keeps a composite measured the way footage is, rather than by a
-        // second rule nobody wrote down.
-        let set = neighbour_fields::settings();
-        engine.field_texture(&self.ctx, a, b, &set, turned)
+        measure(engine)
     }
 
     /// The field a footage layer's decode handed over for the neighbour at

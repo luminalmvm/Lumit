@@ -117,6 +117,10 @@ impl FxCache {
         self.ahead.insert(key, tex.clone());
     }
 
+    pub(crate) fn carries(&self, tex: &Tex) -> bool {
+        self.ahead.values().any(|held| held == tex)
+    }
+
     fn nested_kept(&self) -> usize {
         self.lru.budget_bytes() / 2
     }
