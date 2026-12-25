@@ -13,10 +13,6 @@
 //! the range wide, which is far under a pixel on any real edge but is enough to
 //! antialias the cut — and enough that the CPU and the GPU cannot disagree about
 //! a pixel sitting exactly on the line.
-//!
-//! The Matte moves the cut rather than fading it: the Level is
-//! multiplied by the matte at each pixel, so a bright matte region cuts where
-//! the user set it and a dark one cuts near black.
 
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
@@ -74,10 +70,8 @@ pub struct Threshold {
 }
 
 impl Threshold {
-    /// The narrowest the crossing is allowed to be, in tone. A thousandth of
-    /// the range is well under a pixel across any real edge — so Softness 0
-    /// reads as the hard cut AE gives and still arrives antialiased — and it is
-    /// what stops the smoothstep dividing by zero (§3.57's rule, second outing).
+    /// The narrowest the crossing is allowed to be, in tone. It is what stops
+    /// the smoothstep dividing by zero (§3.57's rule).
     pub const MIN_HALF_WIDTH: f32 = 1e-3;
 
     #[must_use]

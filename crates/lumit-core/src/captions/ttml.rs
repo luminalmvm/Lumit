@@ -7,10 +7,6 @@
 //! with `<br/>`, its times as clock times. Reading takes the paragraphs of any
 //! TTML file, whatever styling or regions it carries, and keeps their words
 //! and times.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 

@@ -1,11 +1,6 @@
 //! Find edges (docs/08 §3.66): the picture as a pencil drawing — AE's Find
 //! Edges.
 //!
-//! **In plain terms.** Everywhere the picture changes quickly — an outline, a
-//! rim, a hard shadow — a line is drawn; everywhere it is flat, nothing is. The
-//! default is dark lines on white, which reads as a pencil drawing; **Invert**
-//! turns it into glowing lines on black, which is where the neon look starts.
-//!
 //! The one thing worth knowing is *where* the lines are found. Lumit works in
 //! scene-linear light (§2.1), and in light the step from 3.0 to 4.0 in a sunlit
 //! sky is a stronger change than the step from 0.01 to 0.05 in a shadow — though
@@ -56,8 +51,6 @@ pub struct FindEdges {
 }
 
 impl FindEdges {
-    /// The invert flag as the number both kernels multiply by, and the mix
-    /// (docs/impl/effect-registry.md §2.4).
     #[must_use]
     pub fn packed(self) -> (f32, f32) {
         (

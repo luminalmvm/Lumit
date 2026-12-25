@@ -295,8 +295,6 @@ pub struct PickPoints {
     #[seed]
     pub seed: u32,
 
-    /// The Mix every effect ends with, per cent. At 0 the stream is still
-    /// handed on and nothing is drawn.
     #[slider(
         min = 0.0,
         max = 100.0,

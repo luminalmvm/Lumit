@@ -29,8 +29,6 @@ use lumit_fx_macros::Effect;
     // A strong bend pulls the corners in from well outside the frame.
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the distortion per pixel, read where the pixel lands: white \

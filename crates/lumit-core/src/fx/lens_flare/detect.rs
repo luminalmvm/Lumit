@@ -25,39 +25,10 @@ pub fn threshold_fade(threshold: f32, softness: f32) -> f32 {
     softness.max(0.0) * wider
 }
 
-/// Matte-mode source detection (impl note §6), the CPU twin of the WGSL
-/// kernels: tile the matte into [`DETECT_TILE`]-sided cells, keep each cell's
-/// brightest pixel (Rec. 709 luma of the premultiplied buffer; ties break to
-/// the lowest linear index). A cell is lit when that pixel passes
-/// [`threshold_gate`]. Lit cells whose lit pixels touch across the edge
-/// between them, corners included, form one patch, and each patch is one
-/// light: the [`MAX_SOURCES`] patches with the
-/// most light flare (ties to the patch with the lower first cell), the rest
-/// are dropped. Deterministic by construction — no float reduction order
-/// depends on threading.
-///
-/// Each light's colour is the summed flux of its patch's tiles —
-/// `(use_source ? tile rgb : white) × count` per tile ([`tile_counts`]), times the tint — so the
-/// same function serves "the practical's own colour flares", "this matte only
-/// says *where*", and area sources whose light is their whole lit extent
-/// rather than one pixel.
-///
-/// Patches replaced folding every lit tile into the nearest of the brightest
-/// cells. On a street of lamps that merged lamps far apart into one light
-/// sitting in the dark between them, and as the camera moved it jumped and
-/// changed size from frame to frame. Joining cells only because they touch
-/// still did it for small lamps a few cells apart down a street, so cells now
-/// join only where their lit pixels do.
 /// What one detection tile knows about the light inside it.
 ///
-/// A tile used to be a single pair — its brightest pixel's luma and
-/// index — and everything downstream used that one pixel for the tile's
-/// position AND its colour. That is what made a flare *jump* on real footage:
-/// inside a practical, which pixel is brightest changes frame to frame with
-/// sensor noise and specular sparkle, so the light's reported position hopped
-/// about inside a source that had not moved at all. These sums describe the
-/// whole lit area of the tile instead, and none of them can be moved by one
-/// pixel changing its mind.
+/// These sums describe the whole lit area of the tile, and none of them can be
+/// moved by one pixel changing its mind.
 #[derive(Clone, Copy, Debug)]
 struct TileStat {
     /// The brightest pixel's luma and linear index — still how anchors are
@@ -180,6 +151,25 @@ pub fn cut_fade(flux: f32, cut: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Matte-mode source detection (impl note §6), the CPU twin of the WGSL
+/// kernels: tile the matte into [`DETECT_TILE`]-sided cells, keep each cell's
+/// brightest pixel (Rec. 709 luma of the premultiplied buffer; ties break to
+/// the lowest linear index). A cell is lit when that pixel passes
+/// [`threshold_gate`]. Lit cells whose lit pixels touch across the edge
+/// between them, corners included, form one patch, and each patch is one
+/// light: the [`MAX_SOURCES`] patches with the
+/// most light flare (ties to the patch with the lower first cell), the rest
+/// are dropped. Deterministic by construction — no float reduction order
+/// depends on threading.
+///
+/// Each light's colour is the summed flux of its patch's tiles —
+/// `(use_source ? tile rgb : white) × count` per tile (`tile_counts`), times the tint — so the
+/// same function serves "the practical's own colour flares", "this matte only
+/// says *where*", and area sources whose light is their whole lit extent
+/// rather than one pixel.
+///
+/// Joining cells only because they touch merged small lamps a few cells apart
+/// down a street, so cells join only where their lit pixels do.
 #[allow(clippy::too_many_arguments)]
 pub fn detect_lights(
     matte: &[f32],

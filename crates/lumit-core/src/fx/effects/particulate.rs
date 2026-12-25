@@ -8,25 +8,13 @@
 //! points, Clone to points, Trail) can build on these particles rather than
 //! each inventing its own.
 //!
-//! **Nothing is remembered between frames.** The maths that decides where a
-//! particle is lives in [`crate::fx::points`], and it answers "where is
-//! particle 5 000 at frame 500?" without computing frame 499 — which is what
-//! makes scrubbing instant and export equal to preview. This file is
-//! the *declaration*: the controls, what they mean, and the reduction from the
-//! resolved bag to the numbers those formulas read.
+//! The maths that decides where a particle is lives in [`crate::fx::points`].
+//! This file is the *declaration*: the controls, what they mean, and the
+//! reduction from the resolved bag to the numbers those formulas read.
 //!
-//! **What is here and what is not.** PS1 landed the parameters, the closed
-//! forms and the CPU disc reference; PS2 adds the three render modes, the GPU
-//! evaluate/compaction/instanced-draw passes and the schedule's carriage beside
-//! the op. The Points socket is declared but nothing may wire it until PS3
-//! lands the edge.
-//!
-//! **The particles live in three axes.** Position z, Depth, Direction
-//! z, Spread z and Wind z are the five new rows, every one of them defaulting
-//! to the flat behaviour — so a 2D layer, and every project saved before the
-//! axis existed, draws the picture it always drew. What makes the depth
-//! *visible* is the layer's own 3D switch and the composition's camera, which
-//! the renderer threads in beside the birth schedule.
+//! **The particles live in three axes.** What makes the depth *visible* is the
+//! layer's own 3D switch and the composition's camera, which the renderer
+//! threads in beside the birth schedule.
 
 use crate::fx::points::emitter::{Emitter, EmitterShape};
 use crate::fx::points::{self, Forces, ParticleLook, PointsParams};
@@ -243,15 +231,9 @@ pub struct Particulate {
     pub mix: f32,
 }
 
-/// Particulate's behaviour.
-///
-/// **No CPU reference through the trait**, the same shape Scribble and Stroke
-/// have and for the same reason: what this effect draws is decided by the
-/// birth schedule and the layer's own timing, neither of which is a parameter,
-/// so neither is in the bag [`apply_cpu`](EffectDef::apply_cpu) is handed. The
-/// schedule rides beside the op the way a mask's polyline does, and threading
-/// it is PS2's work along with the GPU passes. The §1.6 oracle is
-/// [`points::closed::evaluate`] with [`points::raster::draw_discs`], exercised directly from
-/// the test suite — which is also exactly what the Points sample driver will
-/// read (points-stream.md §3.1).
+/// **No CPU reference through the trait**: what this effect draws is decided by
+/// the birth schedule and the layer's own timing, neither of which is a
+/// parameter, so neither is in the bag [`apply_cpu`](EffectDef::apply_cpu) is
+/// handed. The §1.6 oracle is [`points::closed::evaluate`] with
+/// [`points::raster::draw_discs`].
 pub struct ParticulateDef;

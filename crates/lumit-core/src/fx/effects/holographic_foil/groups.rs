@@ -9,19 +9,14 @@ const BEVEL: u32 = super::surface::BEVEL_SOURCE;
 /// The Pattern choice whose grooves the Direction map steers.
 const FROM_MAP: u32 = 3;
 
-/// Shown only while Lighting is Custom.
 const CUSTOM_RIG: Option<(&str, &[u32])> = Some(("lighting", &[lights::CUSTOM]));
 
-/// Shown only while Material is Vortex.
 const VORTEX_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::VORTEX]));
 
-/// Shown only while Material is Shatter.
 const SHATTER_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::SHATTER]));
 
-/// Shown only while Material is Glitter.
 const GLITTER_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::GLITTER]));
 
-/// Shown only while Material is Sparkle.
 const SPARKLE_ONLY: Option<(&str, &[u32])> = Some(("material", &[super::SPARKLE]));
 
 const fn group(

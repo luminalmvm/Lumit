@@ -383,11 +383,8 @@ pub struct RangeSelector {
     pub correlation: Property,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub seed: u32,
-    /// How this selector is put together with the ones above it; see
-    /// [`SelectorCombine`].
     #[serde(default, skip_serializing_if = "is_default")]
     pub combine: SelectorCombine,
-    /// What a Range selector's Start, End and Offset count in.
     #[serde(default, skip_serializing_if = "is_default")]
     pub units: SelectorUnits,
     /// A Range selector's Randomize order: the units are reached in an order
@@ -403,7 +400,6 @@ pub struct RangeSelector {
     /// time between two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub total: bool,
-    /// What a Stagger does after Amount's last key: hold, loop or ping-pong.
     #[serde(default, skip_serializing_if = "is_default")]
     pub repeat: StaggerRepeat,
     /// Bounce only after Amount's last key, rather than after every key.
@@ -538,12 +534,6 @@ impl RangeSelector {
             .collect()
     }
 
-    /// The bounce on Amount at `at`, per cent, as the inertial-bounce
-    /// expression reads it: from the last of Amount's keys at or before `at`,
-    /// the speed Amount arrived at it with, times the amplitude, swung on a
-    /// sine of the frequency and dying away by the decay. Nothing before the
-    /// first key, nothing at an amplitude of 0, nothing on an Amount that is
-    /// not keyed. The three settings are read at the layer's own time `lt`.
     /// `at` folded back into Amount's keys by [`Self::repeat`]: after the
     /// last key a Loop starts again from the first, a Ping-pong plays back to
     /// it. Before the last key, or on an Amount with fewer than two keys, `at`
@@ -691,8 +681,6 @@ impl RangeSelector {
                 #[allow(clippy::cast_precision_loss)] // a run of 2^24 letters is not a line
                 let p = (i as f64 + 0.5) / units as f64;
                 let w = weight(shape, table.as_ref(), lo, hi, p, ease);
-                // Subtract: the letters the range reaches are the ones left
-                // alone.
                 if self.invert {
                     1.0 - w
                 } else {
@@ -756,7 +744,6 @@ pub(super) fn near_weight(shape: SelectorShape, d: f32, radius: f32) -> f32 {
     }
 }
 
-/// One unit's weight for a range `lo`–`hi` at position `p`, all in 0–1.
 #[must_use]
 /// Ease High and Ease Low as fractions, −1 to 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
