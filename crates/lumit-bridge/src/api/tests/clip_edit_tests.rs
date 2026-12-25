@@ -637,3 +637,22 @@ fn a_ripple_stretch_from_the_head_keeps_the_start() {
     let (a, b) = (2 * length + 6, 3 * length + 6);
     assert_eq!(row_frames(&top), [(0, length), (length, a), (a, b)]);
 }
+
+#[test]
+fn a_clip_dropped_before_a_rows_own_start_lands_there() {
+    let (project, comp, row) = offset_audio_row();
+    let held = row.get_clips().expect("clips").remove(0);
+    let footage = project
+        .import_footage("C:/clips/voice.wav".into())
+        .expect("imported");
+    let other = comp.add_sequence_layer(None).expect("a second row");
+    other.add_clip(&footage, 40, true).expect("dropped");
+    let moved = row_clips(&other)[0].id;
+    row.add_clip(&footage, 6, true).expect("dropped");
+    other
+        .move_clip(moved, Some(row), 3, true)
+        .expect("moved across");
+    let clips = row.get_clips().expect("clips");
+    let starts: Vec<i64> = clips.iter().map(|c| c.start_frame).collect();
+    assert_eq!(starts, [held.start_frame, 6, 3]);
+}

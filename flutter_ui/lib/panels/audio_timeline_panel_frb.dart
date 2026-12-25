@@ -2180,7 +2180,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           case BarGrab.move:
             final to = clip.startFrame + edit.shift;
             final fps = _ui?.model.fps ?? 0;
-            final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
+            int ticksOf(double part) =>
+                fps > 0 ? (part / fps * 48000).round() : 0;
+            final ticks = ticksOf(edit.sub);
             if (onward != null || toNewTrack) {
               if (crossed != null &&
                   crossed.info.kind != BridgeLayerKind.sequence) {
@@ -2193,11 +2195,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               // On to another track and between two frames: the move puts it
               // on the frame, and the part of a frame follows on its new
               // layer, inside the same undo step.
-              if (onward != null && ticks != 0) {
+              final rest = ticksOf(
+                  clip.startExact - clip.startFrame.toInt() + edit.sub);
+              if (onward != null && rest != 0) {
                 onward.slideClip(
                     clip: clip.id,
                     toFrame: ownFrameOf(onward, at).floorNear,
-                    overlap: true, nudgeTicks: ticks);
+                    overlap: true, nudgeTicks: rest);
               }
             } else if (edit.shift != 0 || ticks != 0) {
               layer.slideClip(

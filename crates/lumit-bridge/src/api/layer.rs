@@ -4260,9 +4260,6 @@ impl LayerReference {
     /// keeps what it lands on, so the overlap becomes a crossfade
     /// (docs/impl/audio-timeline.md §2); without it the drop overwrites, which
     /// is what a picture row does, since it can show only one clip at a time.
-    ///
-    /// A drop before the row's own zero lands at the zero: a clip's place is
-    /// layer time and cannot go negative.
     #[frb(sync)]
     pub fn add_clip(
         &self,
@@ -4293,12 +4290,12 @@ impl LayerReference {
             .unwrap_or((Rational::ZERO, whole, whole))
         };
 
-        let at = self.layer_time_of_frame(&comp, &layer, at_frame)?;
         let mut clips = clips.clone();
+        let (at, zero) = zero_before(&comp, &layer, &mut clips, at_frame)?;
         let clip = lumit_core::sequence::Clip::new(source, source_in, source_out, at, length);
         let dropped = clip.id;
         clips.push(clip);
-        self.commit_clips(placed(clips, dropped, overlap))
+        self.commit_clips_with_offset(placed(clips, dropped, overlap), zero)
     }
 
     /// Move a clip to `to_frame`, on this layer, on `target`, or onto a row
@@ -4351,10 +4348,11 @@ impl LayerReference {
                 };
                 let mut theirs = theirs.clone();
                 let mut moved = moved;
-                moved.place_start = self.layer_time_of_frame(&comp, &onto, to_frame)?;
+                let (at, zero) = zero_before(&comp, &onto, &mut theirs, to_frame)?;
+                moved.place_start = at;
                 let dropped = moved.id;
                 theirs.push(moved);
-                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
+                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), zero)?);
             }
             None => {
                 let mut moved = moved;
@@ -4390,24 +4388,6 @@ impl LayerReference {
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
-    }
-
-    /// A comp frame as a time on `layer`'s own clock, never before its zero.
-    ///
-    /// A clip's place is layer time and cannot go negative, so a drop before
-    /// the start of the row lands at the start of the row.
-    #[frb(ignore)]
-    fn layer_time_of_frame(
-        &self,
-        comp: &lumit_core::model::Composition,
-        layer: &Layer,
-        frame: i64,
-    ) -> Result<Rational, BridgeError> {
-        let at = shown_moment(comp, layer.id, frame)?
-            .0
-            .checked_sub(layer.start_offset.0)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        Ok(if at.is_negative() { Rational::ZERO } else { at })
     }
 
     /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
@@ -7997,6 +7977,25 @@ pub(crate) fn sequenced(layer: &Layer) -> Result<Layer, BridgeError> {
     converted.audio_streams = Default::default();
     converted.kind = LayerKind::Sequence { clips: vec![clip] };
     Ok(converted)
+}
+
+#[frb(ignore)]
+fn zero_before(
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    clips: &mut [lumit_core::sequence::Clip],
+    frame: i64,
+) -> Result<(Rational, lumit_core::time::CompTime), BridgeError> {
+    let at = shown_moment(comp, layer.id, frame)?.0;
+    let was = layer.start_offset.0;
+    let zero = was.min(at);
+    let bad = |_| BridgeError::InvalidTime;
+    let shift = was.checked_sub(zero).map_err(bad)?;
+    for clip in clips {
+        clip.place_start = clip.place_start.checked_add(shift).map_err(bad)?;
+    }
+    let at = at.checked_sub(zero).map_err(bad)?;
+    Ok((at, lumit_core::time::CompTime(zero)))
 }
 
 /// The row after a clip has been put down on it.
