@@ -688,7 +688,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
         _engine.setMatteView(widget.comp, _sentShot!, null, GradeMatte.off,
             view: widget.viewId);
         _sent = null;
-        _ui.requestFrame();
+        _ui.requestFrame(changed: widget.viewId);
       }
       return;
     }
@@ -715,7 +715,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
         view: widget.viewId, backdrop: backdrop);
     _sent = want;
     _sentShot = target;
-    _ui.requestFrame();
+    _ui.requestFrame(changed: widget.viewId);
   }
 
   final ViewerGradeWriter _writer = ViewerGradeWriter();
