@@ -97,6 +97,16 @@ pub fn linear_f32_of(rgba: &[u8]) -> Vec<u8> {
     })
 }
 
+pub(crate) fn finite(v: f32) -> f32 {
+    if v.is_finite() {
+        v
+    } else if v.is_nan() {
+        0.0
+    } else {
+        65504.0f32.copysign(v)
+    }
+}
+
 pub(crate) fn encoded(v: f32) -> f32 {
     if v <= 0.0031308 {
         v.max(0.0) * 12.92
