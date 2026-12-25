@@ -794,10 +794,7 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
     driving::queue_again(id)
 }
 
-pub(crate) fn relinked(
-    relink: uuid::Uuid,
-    ops: Option<&dyn Fn(&lumit_core::model::Document) -> Vec<lumit_core::ops::Op>>,
-) {
+pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
     driving::relinked(relink, ops);
 }
 

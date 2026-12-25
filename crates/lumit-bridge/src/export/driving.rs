@@ -658,10 +658,7 @@ fn pump(run: &mut Run) {
     keep_awake(run);
 }
 
-pub(super) fn relinked(
-    relink: Uuid,
-    ops: Option<&dyn Fn(&lumit_core::model::Document) -> Vec<lumit_core::ops::Op>>,
-) {
+pub(super) fn relinked(relink: Uuid, ops: Option<&crate::relink::Edits<'_>>) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let mut waited = false;
     let mut last = None;

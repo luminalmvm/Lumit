@@ -13,6 +13,8 @@ use crate::api::BridgeError;
 
 const LANES: usize = 8;
 
+pub(crate) type Edits<'a> = dyn Fn(&Document) -> Vec<Op> + 'a;
+
 struct Pick {
     file: PathBuf,
     span_name: Option<String>,
