@@ -125,7 +125,8 @@ impl TextArt {
         let (natural, origin) = (self.natural, self.origin);
         let corner = self.region.corner;
         let format = super::kept_raster::depth(self.deep);
-        let bytes = super::kept_raster::generated(name, move || self.make());
+        let make = move || crate::draw::pixels::Raster::Bytes(Arc::new(self.make()));
+        let bytes = super::kept_raster::generated(name, make);
         (((bytes, w, h, natural), Some(name)), origin, format, corner)
     }
 }

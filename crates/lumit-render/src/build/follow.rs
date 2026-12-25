@@ -298,6 +298,7 @@ pub(super) fn wrap(
                 Walk {
                     rebuild,
                     sampled: with.sampled || sampled,
+                    video: None,
                     through: None,
                     on: tau.on.or(with.on),
                     ..*with

@@ -209,6 +209,64 @@ pub struct DofInputDraw {
     pub moment: bool,
 }
 
+impl DofInputDraw {
+    pub(crate) fn plain_name(&self) -> Option<u128> {
+        let plain = self.fx.is_empty() && self.nested.is_none();
+        self.rgba.name().filter(|_| plain)
+    }
+
+    pub(crate) fn past_edges(
+        &self,
+        texels: [u32; 2],
+    ) -> ([f32; 2], Option<std::borrow::Cow<'_, MapPlace>>) {
+        let place = self.place.as_deref();
+        if texels == [0, 0] {
+            return (self.natural, place.map(std::borrow::Cow::Borrowed));
+        }
+        let per = self.natural[0] / self.tex_w.max(1) as f32;
+        let [x, y] = texels.map(|n| n as f32 * per);
+        let moved = lumit_gpu::composite::place_matrix(
+            (-x, -y),
+            (0.0, 0.0),
+            (100.0, 100.0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let onto = |to| lumit_gpu::composite::concat_place(to, moved);
+        (
+            [self.natural[0] + x * 2.0, self.natural[1] + y * 2.0],
+            place.map(|p| {
+                std::borrow::Cow::Owned(MapPlace {
+                    placed: p.placed.map(onto),
+                    ..*p
+                })
+            }),
+        )
+    }
+
+    pub(crate) fn name_at(
+        &self,
+        working: wgpu::TextureFormat,
+        raster: (u32, u32),
+        of: (f32, f32),
+    ) -> Option<u128> {
+        let name = self.plain_name().filter(|_| self.colour_space.is_none())?;
+        let lie = (self.tex_w, self.tex_h, self.format, self.natural);
+        let place = self.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let words = format!("{:?}", (lie, place, working, raster, of));
+        Some(crate::cache::folded(b"layerinput/", name, words.as_bytes()))
+    }
+
+    pub(crate) fn lies_like(&self, other: &Self) -> bool {
+        let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
+        lie(self) == lie(other)
+            && self.colour_space == other.colour_space
+            && self.place == other.place
+    }
+}
+
 pub(crate) struct ResidentInput {
     pub texture: wgpu::Texture,
     pub coverage: Option<Vec<u8>>,
@@ -337,7 +395,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
-    pub mask_cov: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
+    pub mask_cov: Option<(PicturePixels, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -366,6 +424,7 @@ pub type PicturePixels = pixels::PicturePixels;
 
 pub enum DrawSource {
     Transition(Box<TransitionDraw>),
+    Video(wgpu::Texture, u128),
     Resident {
         texture: wgpu::Texture,
         colour_space: Option<String>,
@@ -534,7 +593,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
+    pub mask_cov: Option<(PicturePixels, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.
@@ -552,7 +611,7 @@ pub struct CompLayerDraw {
     /// keyed by frame offset — same sRGB8 form and decoded size as a Pixels
     /// source. Empty unless the stack is temporal.
     pub neighbours: Vec<(i32, std::sync::Arc<Vec<u8>>, u32, u32)>,
-    pub before: Option<std::sync::Arc<Vec<u8>>>,
+    pub before: Option<PicturePixels>,
     /// The layer's dense forward flow fields `(offset, field)`, one
     /// per neighbour offset a flow-consuming effect asked for — Fast
     /// motion blur (docs/08 §3.2) reads `+1`, Datamosh (§3.12) reads `-1`, and a
@@ -823,7 +882,9 @@ impl CompLayerDraw {
     pub(crate) fn premultiplied(&self) -> bool {
         !matches!(
             self.source,
-            DrawSource::Pixels { .. } | DrawSource::Resident { coverage: None, .. }
+            DrawSource::Pixels { .. }
+            | DrawSource::Video(..)
+            | DrawSource::Resident { coverage: None, .. }
         )
     }
 

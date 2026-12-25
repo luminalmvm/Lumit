@@ -121,7 +121,8 @@ pub(super) fn of(
         crate::draw::DrawSource::Pixels {
             rgba, tex_w, tex_h, ..
         } => (*tex_w, *tex_h, rgba.margin()),
-        crate::draw::DrawSource::Resident { texture, .. } => {
+        crate::draw::DrawSource::Resident { texture, .. }
+        | crate::draw::DrawSource::Video(texture, _) => {
             (texture.width(), texture.height(), [0; 2])
         }
         _ => return None,

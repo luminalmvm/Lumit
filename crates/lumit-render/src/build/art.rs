@@ -1,7 +1,53 @@
-use super::kept_raster::moved_art;
+use super::kept_raster::{file_later, kept, later_held, lent, moved_art};
+use crate::draw::pixels::Raster;
+use crate::draw::PicturePixels;
 use lumit_core::model::Layer;
 use lumit_media::decode::PixelFormat;
 use std::sync::Arc;
+
+pub(super) fn stamped(
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+    rgba: PicturePixels,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) -> PicturePixels {
+    let Some(raster) = rgba.name() else {
+        let mut made = rgba.into_bytes();
+        stamp(layer, lt, origin, &mut made, (w, h, natural), format);
+        return made.into();
+    };
+    let (masks, paint) = moved_art(layer, origin);
+    let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
+    let coverage = lumit_core::mask::coverage_name(&masks, w, h, nw, nh, lt);
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"stamp/2/");
+    hash.update(&raster.to_le_bytes());
+    hash.update(&coverage.to_le_bytes());
+    hash.update(&(format.bytes_per_px() as u64).to_le_bytes());
+    if !paint.is_empty() {
+        hash.update(&lt.to_bits().to_le_bytes());
+        lumit_core::naming::feed(&mut hash, &*paint);
+    }
+    let name = crate::extrude::name_of(&hash);
+    if let Some(alive) = later_held(name) {
+        return alive;
+    }
+    let (masks, paint) = (masks.into_owned(), paint.into_owned());
+    let make = move || {
+        let stamp = || {
+            let mut made = rgba.transient().bytes();
+            stamp_art((&masks, &paint), lt, &mut made, (w, h, natural), format);
+            Raster::Bytes(made)
+        };
+        match paint.is_empty() && lumit_core::mask::coverage_is_held(coverage) {
+            true => kept(name, stamp),
+            false => lent(name, stamp),
+        }
+    };
+    file_later(name, PicturePixels::generated(name, None, Box::new(make)))
+}
 
 pub(super) fn stamp(
     layer: &Layer,
@@ -88,7 +134,7 @@ pub(super) fn before(
     source: &crate::draw::DrawSource,
     natural: (f32, f32),
     solo_at: &impl Fn(&Layer, f64) -> Option<super::LayerPixels>,
-) -> Option<Arc<Vec<u8>>> {
+) -> Option<PicturePixels> {
     let (_, rgba, w, h) = neighbours.iter().find(|(o, ..)| *o == -1)?;
     if !melts(layer) {
         return None;
@@ -98,9 +144,8 @@ pub(super) fn before(
         _ => PixelFormat::Srgb8,
     };
     let sizes = (*w, *h, natural);
-    let mut rgba = Arc::clone(rgba);
-    stamp(layer, lt, None, &mut rgba, sizes, format);
+    let rgba = stamped(layer, lt, None, Arc::clone(rgba).into(), sizes, format);
     let mut made = (rgba, *w, *h, natural, format);
-    super::puppet_warp::apply(&mut made, layer, lt, solo_at, false);
+    super::puppet_warp::apply(&mut made, layer, (lt, false), solo_at);
     Some(made.0)
 }

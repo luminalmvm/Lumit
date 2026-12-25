@@ -250,7 +250,7 @@ pub(crate) fn at_own_size(d: &mut crate::draw::CompLayerDraw) {
             let fit = lumit_core::largest_picture::fit;
             let (w, h) = (fit(natural.0), fit(natural.1));
             let px = [rgba[0], rgba[1], rgba[2], rgba[3]];
-            (*rgba, *tex_w, *tex_h) = (Arc::new(super::px_tile(&px, w, h)).into(), w, h);
+            (*rgba, *tex_w, *tex_h) = (Arc::new(lumit_core::pixels::px_tile(&px, w, h)).into(), w, h);
         }
     }
 }

@@ -23,7 +23,7 @@ pub(super) struct Walk<'a> {
     /// over a Precomp that holds an Echo builds the whole of the inside once
     /// for every frame of both windows, only to throw it away.
     pub(super) rebuild: bool,
-    pub(super) own_moment: bool,
+    pub(super) apart: bool,
     pub(super) sampled: bool,
     pub(super) shifted: bool,
     /// How a collapsed precomp's layers are seen: through the camera of the
@@ -31,6 +31,8 @@ pub(super) struct Walk<'a> {
     /// layers' placement. `None` is this comp's own.
     pub(super) seen_through: Option<super::raster_scale::Seen>,
     pub(super) magnified: f32,
+    pub(super) video: Option<&'a Sources>,
+    pub(super) chain: Option<&'a [(f32, f32)]>,
     pub(super) through: Option<&'a super::motion_blur::Through<'a>>,
     pub(super) on: Option<On>,
 }
@@ -42,11 +44,13 @@ impl Walk<'static> {
         values: &[],
         quiet: &[],
         rebuild: false,
-        own_moment: false,
+        apart: false,
         sampled: false,
         shifted: false,
         seen_through: None,
         magnified: 1.0,
+        video: None,
+        chain: None,
         through: None,
         on: None,
     };
@@ -118,4 +122,42 @@ impl super::motion_blur::Through<'_> {
             }
         }
     }
+}
+
+pub(super) fn deeper(
+    chain: &[(f32, f32)],
+    scale: f32,
+    comp: &lumit_core::model::Composition,
+) -> Vec<(f32, f32)> {
+    let most = super::raster_scale::most(comp.width, comp.height) as f32;
+    chain.iter().copied().chain([(scale, most)]).collect()
+}
+
+pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128, (u32, u32))>;
+
+pub(crate) fn with_video(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    pixels: &std::collections::HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
+    visited: &mut Vec<uuid::Uuid>,
+    keys: &dyn crate::cache::NestedKeyer,
+    sources: Option<&Sources>,
+) -> Vec<crate::draw::CompLayerDraw> {
+    super::comp_walk(
+        doc,
+        comp,
+        t,
+        t,
+        pixels,
+        visited,
+        Some(keys),
+        false,
+        Walk {
+            video: sources,
+            chain: Some(&[]),
+            ..Walk::PLAIN
+        },
+        None,
+    )
 }
