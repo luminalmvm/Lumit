@@ -164,6 +164,7 @@ section below, and when the release note is written the lines move into it.
 - Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
 - A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
 - Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- Letters that a text animator moves past the layer's left or top edge are drawn whole in a layer shown very large, where they could be cut off.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
