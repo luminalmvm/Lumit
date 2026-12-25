@@ -323,15 +323,9 @@ pub fn power_saving() -> bool {
     #[cfg(target_os = "macos")]
     {
         // macOS's half of [`power_saving`]: the battery is the source power comes
-        // from (IOKit's "Battery Power"), or Low Power Mode is on (`NSProcessInfo`,
-        // macOS 12 and later; asked only where the method is there).
+        // from (IOKit's "Battery Power"), or Low Power Mode is on.
         fn macos_power_saving() -> bool {
             use std::ffi::{c_char, c_void};
-
-            type Id = *mut c_void;
-            type Get = unsafe extern "C" fn(Id, Id) -> Id;
-            type Responds = unsafe extern "C" fn(Id, Id, Id) -> i8;
-            type Flag = unsafe extern "C" fn(Id, Id) -> i8;
 
             #[link(name = "IOKit", kind = "framework")]
             extern "C" {
@@ -347,15 +341,6 @@ pub fn power_saving() -> bool {
                     size: isize,
                     encoding: u32,
                 ) -> u8;
-            }
-            #[link(name = "Foundation", kind = "framework")]
-            #[link(name = "objc")]
-            extern "C" {
-                fn objc_getClass(name: *const c_char) -> Id;
-                fn sel_registerName(name: *const c_char) -> Id;
-                fn objc_msgSend();
-                fn objc_autoreleasePoolPush() -> *mut c_void;
-                fn objc_autoreleasePoolPop(pool: *mut c_void);
             }
             /// `kCFStringEncodingUTF8`.
             const UTF8: u32 = 0x0800_0100;
@@ -379,35 +364,7 @@ pub fn power_saving() -> bool {
                     battery
                 }
             };
-            if on_battery {
-                return true;
-            }
-            // SAFETY: as in `claim::bring_forward`: NUL-terminated literal names, and
-            // `objc_msgSend` called through the signature of each method it sends — a
-            // class method answering the shared object, `respondsToSelector:` taking a
-            // selector and answering a BOOL, and the BOOL property itself, sent only
-            // after the object said it has it. The pool is opened and drained here.
-            unsafe {
-                let pool = objc_autoreleasePoolPush();
-                let send = objc_msgSend as unsafe extern "C" fn();
-                let get = std::mem::transmute::<unsafe extern "C" fn(), Get>(send);
-                let responds = std::mem::transmute::<unsafe extern "C" fn(), Responds>(send);
-                let flag = std::mem::transmute::<unsafe extern "C" fn(), Flag>(send);
-                let info = get(
-                    objc_getClass(c"NSProcessInfo".as_ptr()),
-                    sel_registerName(c"processInfo".as_ptr()),
-                );
-                let low_power = sel_registerName(c"isLowPowerModeEnabled".as_ptr());
-                let on = !info.is_null()
-                    && responds(
-                        info,
-                        sel_registerName(c"respondsToSelector:".as_ptr()),
-                        low_power,
-                    ) != 0
-                    && flag(info, low_power) != 0;
-                objc_autoreleasePoolPop(pool);
-                on
-            }
+            on_battery || crate::turns::power_saver_now()
         }
         macos_power_saving()
     }
