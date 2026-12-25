@@ -406,7 +406,6 @@ pub struct FxEngine {
     accum_shutter: EffectPipeline,
     time_loop: EffectPipeline,
     kaleidoscope: EffectPipeline,
-    motion_blur: EffectPipeline,
     /// The dominant-motion tile reduction Motion blur runs first
     /// (docs/impl/optical-flow.md §4.5 item 3): one thread per tile, reducing
     /// the flow field to the confidence-weighted longest vector per tile. Its
@@ -419,11 +418,6 @@ pub struct FxEngine {
     /// rgba32float field out. Everything downstream then reads one kind
     /// of field and knows nothing about where it came from.
     mb_vectors: EffectPipeline,
-    /// Datamosh (docs/08 §3.12): shares [`Self::mb_layout`]/`mb_pl`
-    /// with Motion blur — both need exactly three sampled inputs (the
-    /// current frame, one extra neighbour-derived texture, and a flow
-    /// field) plus a storage output and a uniform.
-    datamosh: EffectPipeline,
     adjust: EffectPipeline,
     /// The generic Matte dissolve (docs/08 §2.6): one pass after any
     /// effect that was handed a matte, lerping its output back towards its
@@ -447,9 +441,6 @@ pub struct FxEngine {
     /// [`Self::ocio_layout`], since it binds the table's three parts.
     ocio: EffectPipeline,
     /// Depth-of-field lens blur (foundation for the planned DoF effects).
-    /// Shares [`Self::mb_layout`]/`mb_pl` with Motion blur and Datamosh —
-    /// its three sampled inputs (source, unprocessed original, depth field)
-    /// plus a storage output and a uniform fit the same shape.
     dof: [EffectPipeline; dof::VERSIONS],
     dof_taps: EffectPipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
@@ -494,7 +485,7 @@ pub struct FxEngine {
     adjust_layout: wgpu::BindGroupLayout,
     /// Depth of field's layout: three sampled inputs (source, unprocessed
     /// original, depth field), a storage output, a uniform and the matte.
-    mb_layout: wgpu::BindGroupLayout,
+    dof_layout: wgpu::BindGroupLayout,
     /// The tile reduction's layout (see [`Self::mb_tilemax`]): the flow field
     /// in (0), the rgba32float tile texture out (1), the uniform (2).
     mb_tile_layout: wgpu::BindGroupLayout,

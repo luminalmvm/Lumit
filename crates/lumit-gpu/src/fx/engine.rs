@@ -98,11 +98,7 @@ impl FxEngine {
                 bind_group_layouts: &[&mb_tile_layout],
                 push_constant_ranges: &[],
             });
-        // Motion blur's layout: src (0) — also the orig-for-mix, since it is a
-        // single pass — the dominant-motion tiles (1), the flow field (2), the
-        // storage output (3) and the uniform (4) — the shared three-sampled-input
-        // shape (modelled on adjust_layout).
-        let mb_layout = ctx
+        let dof_layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("fx-mb-layout"),
@@ -133,11 +129,11 @@ impl FxEngine {
                     texture_entry(5),
                 ],
             });
-        let mb_pl = ctx
+        let dof_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-mb-pl"),
-                bind_group_layouts: &[&mb_layout],
+                bind_group_layouts: &[&dof_layout],
                 push_constant_ranges: &[],
             });
         // The LUT lookup's layout: src (0), orig-for-mix (1), the storage
@@ -520,7 +516,6 @@ impl FxEngine {
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
         let accum_shutter_mod =
             module(include_str!("../fx_accum_shutter.wgsl"), "fx-accum-shutter");
-        let datamosh_mod = module(include_str!("../fx_datamosh.wgsl"), "fx-datamosh");
         let dof_mod = module(include_str!("../fx_dof.wgsl"), "fx-dof");
         let adjust_mod = module(include_str!("../fx_adjust.wgsl"), "fx-adjust");
         let matte_mix_mod = module(include_str!("../fx_matte_mix.wgsl"), "fx-matte-mix");
@@ -670,17 +665,14 @@ impl FxEngine {
         let accum_shutter = pipeline(&accum_shutter_mod, "fx-accum-shutter", "accum_shutter");
         let time_loop = pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop");
         let kaleidoscope_mod = module(include_str!("../fx_kaleidoscope.wgsl"), "fx-kaleidoscope");
-        let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
-        let motion_blur = pipeline_on(&mb_pl, &motion_blur_mod, "fx-motion-blur", "motion_blur");
         let mb_tilemax = pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax");
         // The supplied Motion vectors layer read as a flow field: the
         // same layout, since it is also "a picture in, an rgba32float field
         // out", and so no seam of its own.
         let mb_vectors = pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors");
-        let datamosh = pipeline_on(&mb_pl, &datamosh_mod, "fx-datamosh", "datamosh");
         let dof = std::array::from_fn(|version| {
             let fixed = super::dof::constants(version);
-            pipeline_with(&mb_pl, &dof_mod, "fx-dof", "dof", false, fixed)
+            pipeline_with(&dof_pl, &dof_mod, "fx-dof", "dof", false, fixed)
         });
         let adjust = pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend");
         // The generic Matte dissolve. Same three-sampled-inputs shape
@@ -820,12 +812,10 @@ impl FxEngine {
             accum_shutter,
             time_loop,
             headroom: None,
-            motion_blur,
             mb_tilemax,
             mb_vectors,
-            datamosh,
             dof,
-            dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
+            dof_taps: pipeline_on(&dof_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust,
             matte_mix,
             matte_prepare,
@@ -862,7 +852,7 @@ impl FxEngine {
             layout,
             between_texels: between_texels(ctx),
             adjust_layout,
-            mb_layout,
+            dof_layout,
             mb_tile_layout,
             kaleidoscope: pipeline(&kaleidoscope_mod,"fx-kaleidoscope","kaleidoscope"),
             lut_layout,

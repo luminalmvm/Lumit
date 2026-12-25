@@ -257,8 +257,7 @@ impl FxEngine {
     /// (the effect's real depth input), or the exact R32Float map the §1.6
     /// oracle uploads. `depth` is consumed exactly as `lumit_core::fx::cpu::dof`
     /// (the CPU oracle) reads it and the shares are the same, so the two agree.
-    /// Shares [`Self::mb_layout`] with Motion blur — the depth field is the one
-    /// extra sampled input over the two-input convention. Both apertures zero,
+    /// Both apertures zero,
     /// a depth everywhere inside the sharp band, or a Mix of 0 are bit-exact
     /// passthroughs.
     pub fn dof(
@@ -323,7 +322,7 @@ impl FxEngine {
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-dof-bind"),
-            layout: &self.mb_layout,
+            layout: &self.dof_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
