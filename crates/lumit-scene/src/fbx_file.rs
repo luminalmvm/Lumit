@@ -162,7 +162,11 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         scene.meshes.push(copy);
     }
 
-    scene.materials = root.materials.iter().map(|m| material(m, &id)).collect();
+    scene.materials = root
+        .materials
+        .iter()
+        .map(|m| material(&root, m, &id))
+        .collect();
 
     for t in &root.textures {
         r.check()?;
@@ -439,7 +443,11 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
     })
 }
 
-fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Material {
+fn material(
+    root: &ufbx::Scene,
+    m: &ufbx::Material,
+    id: &dyn Fn(&ufbx::Element) -> usize,
+) -> Material {
     let p = &m.pbr;
     let real = |map: &MaterialMap, default: f32| {
         if map.has_value {
@@ -448,7 +456,7 @@ fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Materia
             default
         }
     };
-    let tex = |map: &MaterialMap| texture_of(map, id);
+    let tex = |map: &MaterialMap| texture_of(root, map, id);
     // A picture named with no colour (an OBJ's map_Kd with no Kd) shows as it
     // is, rather than multiplied down to black.
     let base = match p.base_color.has_value || p.base_color.texture.is_none() {
@@ -499,7 +507,11 @@ fn material(m: &ufbx::Material, id: &dyn Fn(&ufbx::Element) -> usize) -> Materia
     }
 }
 
-fn texture_of(map: &MaterialMap, id: &dyn Fn(&ufbx::Element) -> usize) -> Option<TextureRef> {
+fn texture_of(
+    root: &ufbx::Scene,
+    map: &MaterialMap,
+    id: &dyn Fn(&ufbx::Element) -> usize,
+) -> Option<TextureRef> {
     let t = map.texture.as_ref().filter(|_| map.texture_enabled)?;
     // A layered texture points at its file textures; the first stands in.
     let t = if t.has_file {
@@ -507,9 +519,13 @@ fn texture_of(map: &MaterialMap, id: &dyn Fn(&ufbx::Element) -> usize) -> Option
     } else {
         t.file_textures.iter().next()?
     };
+    let second = root.meshes.iter().any(|mesh| {
+        let set = |n: usize| mesh.uv_sets.get(n).map(|s| &*s.name);
+        set(0) != Some(&*t.uv_set) && set(1) == Some(&*t.uv_set)
+    });
     Some(TextureRef {
         texture: id(&t.element),
-        uv_set: 0,
+        uv_set: second.into(),
         transform: tiling(t),
     })
 }
@@ -544,7 +560,7 @@ fn pack_opacity(
     id: &dyn Fn(&ufbx::Element) -> usize,
 ) -> Result<(), SceneError> {
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
-        let Some(cut) = texture_of(&m.pbr.opacity, id) else {
+        let Some(cut) = texture_of(root, &m.pbr.opacity, id) else {
             continue;
         };
         let base = out.base_colour_texture;
@@ -607,7 +623,7 @@ fn pack_metal_rough(
 ) -> Result<(), SceneError> {
     let mut packed = Vec::new();
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
-        let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(map, id));
+        let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(root, map, id));
         let [metal, rough] = named.map(|t| scene.textures.get(t?.texture)?.image.as_ref());
         let Some((w, h)) = metal
             .or(rough)
@@ -637,7 +653,7 @@ fn pack_metal_rough(
         });
         out.metallic_roughness_texture = Some(TextureRef {
             texture: scene.textures.len() + packed.len() - 1,
-            uv_set: 0,
+            uv_set: named.iter().flatten().next().map_or(0, |t| t.uv_set),
             transform: named.iter().flatten().find_map(|t| t.transform),
         });
         if metal.is_some() {

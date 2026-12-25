@@ -57,7 +57,7 @@ def get_active_cam_for_each_frame(scene, start, end):
         for marker in markers:
             if marker.camera:
                 sorted_markers.append([marker.frame, marker])
-        sorted_markers = sorted(sorted_markers)
+        sorted_markers = sorted(sorted_markers, key=lambda m: m[0])
 
         if sorted_markers:
             for frame in range(start, end + 1):

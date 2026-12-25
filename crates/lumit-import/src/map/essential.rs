@@ -215,6 +215,7 @@ fn conv_on<'r>(
         offset: tb.seconds(layer.start_time.unwrap_or(0.0)),
         size: layer
             .source_id
+            .filter(|_| layer.switches.as_ref().and_then(|s| s.adjustment) != Some(true))
             .and_then(|id| items.size(id))
             .unwrap_or(whole),
         solids: comp

@@ -433,16 +433,14 @@ fn material(m: gltf::Material) -> Material {
         metallic: pbr.metallic_factor(),
         roughness: pbr.roughness_factor(),
         metallic_roughness_texture: pbr.metallic_roughness_texture().map(|t| info(&t)),
-        normal_texture: m.normal_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        normal_texture: m.normal_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         normal_scale: m.normal_texture().map_or(1.0, |t| t.scale()),
-        occlusion_texture: m.occlusion_texture().map(|t| TextureRef {
-            texture: t.texture().index(),
-            uv_set: t.tex_coord(),
-            transform: transform_json(t.extension_value("KHR_texture_transform")),
+        occlusion_texture: m.occlusion_texture().map(|t| {
+            let moved = t.extension_value("KHR_texture_transform");
+            moved_info(t.texture().index(), t.tex_coord(), moved)
         }),
         occlusion_strength: m.occlusion_texture().map_or(1.0, |t| t.strength()),
         emissive: m.emissive_factor(),
@@ -484,6 +482,15 @@ fn info(t: &gltf::texture::Info) -> TextureRef {
 
 /// KHR_texture_transform on the normal and occlusion slots, which the gltf
 /// crate only hands over as JSON.
+fn moved_info(texture: usize, set: u32, moved: Option<&serde_json::Value>) -> TextureRef {
+    let own = moved.and_then(|v| v.get("texCoord")?.as_u64());
+    TextureRef {
+        texture,
+        uv_set: own.map_or(set, |n| n as u32),
+        transform: transform_json(moved),
+    }
+}
+
 fn transform_json(value: Option<&serde_json::Value>) -> Option<UvTransform> {
     let value = value?;
     let pair = |key: &str, default: [f32; 2]| {

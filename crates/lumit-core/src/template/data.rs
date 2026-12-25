@@ -411,9 +411,11 @@ pub fn point(cell: &str) -> Option<[f64; 3]> {
         .trim()
         .trim_start_matches(['(', '['])
         .trim_end_matches([')', ']']);
-    let parted: Vec<&str> = if inner.contains(';') {
-        inner.split(';').collect()
-    } else if inner.contains(',') {
+    if inner.contains(';') {
+        let numbers: Option<Vec<f64>> = inner.split(';').map(number).collect();
+        return three(&numbers?);
+    }
+    let parted: Vec<&str> = if inner.contains(',') {
         inner.split(',').collect()
     } else {
         inner.split_whitespace().collect()
@@ -422,7 +424,11 @@ pub fn point(cell: &str) -> Option<[f64; 3]> {
         .iter()
         .map(|p| p.trim().parse::<f64>().ok())
         .collect();
-    match numbers?.as_slice() {
+    three(&numbers?)
+}
+
+fn three(numbers: &[f64]) -> Option<[f64; 3]> {
+    match numbers {
         [x, y] => Some([*x, *y, 0.0]),
         [x, y, z] => Some([*x, *y, *z]),
         _ => None,
@@ -497,6 +503,7 @@ mod tests {
             ]
         );
         assert_eq!(point("960, 540"), Some([960.0, 540.0, 0.0]));
+        assert_eq!(point("960,5;540,5"), Some([960.5, 540.5, 0.0]));
         assert_eq!(colour("#f80"), Some([1.0, 136.0 / 255.0, 0.0, 1.0]));
         assert_eq!(tick("Yes"), Some(true));
         assert_eq!(

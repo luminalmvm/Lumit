@@ -33,11 +33,7 @@ pub fn fold(text: &str) -> String {
 
 #[must_use]
 pub fn is_hesitation(language: &str, text: &str) -> bool {
-    let known = match hesitations(&base(language)) {
-        [] => hesitations("en"),
-        known => known,
-    };
-    known.contains(&fold(text).as_str())
+    hesitations(&base(language)).contains(&fold(text).as_str())
 }
 
 pub(super) fn base(language: &str) -> String {
@@ -69,7 +65,7 @@ pub(super) fn hesitations(language: &str) -> &'static [&'static str] {
         "ja" => &["えー", "えっと", "あのー", "えーと", "うーん"],
         "zh" => &["嗯", "呃", "额"],
         "ko" => &["음", "어"],
-        _ => &[],
+        _ => &["uh", "uhm", "umm", "uhh", "hmm", "hm", "mhm"],
     }
 }
 

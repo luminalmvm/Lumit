@@ -48,8 +48,17 @@ pub fn apply(doc: &Document, view: MatteView) -> Option<Document> {
     // Hidden rather than taken out, so they still parent what they parent.
     for l in &mut comp.layers {
         l.switches.visible = l.id == view.shot.layer;
+        l.switches.solo = l.switches.visible;
+    }
+    for g in &mut comp.groups {
+        g.effects.clear();
     }
     let layer = comp.layers.iter_mut().find(|l| l.id == view.shot.layer)?;
+    layer.styles.clear();
+    layer.matte = None;
+    if view.shot.clip.is_some() {
+        layer.effects.clear();
+    }
     let effects = stack_mut(layer, view.shot.clip)?;
     let Some((at, group, part)) = held else {
         mark(effects, view)?;

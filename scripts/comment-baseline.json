@@ -101,7 +101,7 @@
   "crates/lumit-bridge/src/api/cut/takes.rs": 9,
   "crates/lumit-bridge/src/api/cut/transcript.rs": 163,
   "crates/lumit-bridge/src/api/cut/transcript/edits.rs": 56,
-  "crates/lumit-bridge/src/api/cut/transcript/script.rs": 24,
+  "crates/lumit-bridge/src/api/cut/transcript/script.rs": 22,
   "crates/lumit-bridge/src/api/cut/transcript/words.rs": 13,
   "crates/lumit-bridge/src/api/cut/transcript/written.rs": 12,
   "crates/lumit-bridge/src/api/cut/transition.rs": 47,
