@@ -25,6 +25,11 @@ const HUD_STATIC_HI: f32 = 1.0;
 const HUD_TEX_LO: f32 = 0.02;
 const HUD_TEX_HI: f32 = 0.08;
 
+fn brightness(c: vec4f) -> f32 {
+    let luma = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    return select(luma, sqrt(max(luma, 0.0)), P.words == 0u || P.words == 4u);
+}
+
 fn motion_size() -> vec2f {
     return vec2f(f32(P.fw), f32(P.fh));
 }

@@ -559,6 +559,7 @@ pub fn hud_weights(a: &Gray, f: &FlowField) -> Vec<f32> {
 pub trait Texel {
     const BYTES: usize;
     const FULL: f32;
+    const LINEAR: bool = false;
     /// Channel `c` of pixel `i`, in the units the synthesis works in.
     fn get(buf: &[u8], i: usize, c: usize) -> f32;
     fn put(buf: &mut [u8], i: usize, c: usize, v: f32);
@@ -588,6 +589,7 @@ pub struct Floats;
 impl Texel for Floats {
     const BYTES: usize = 16;
     const FULL: f32 = 1.0;
+    const LINEAR: bool = true;
     fn get(buf: &[u8], i: usize, c: usize) -> f32 {
         let at = (i * 4 + c) * 4;
         buf.get(at..at + 4)
@@ -691,6 +693,10 @@ pub fn synthesize_with_as<T: Texel>(
         return crossfade_as::<T>(a, b, phi);
     }
     let trust = [agreement(fwd, bwd), agreement(bwd, fwd)];
+    let lit = [a, b].map(|p| {
+        let of = |i| passing::brightness::<T>(weighed::<T>(p, i));
+        (0..n).map(of).collect::<Vec<f32>>()
+    });
     let mut out = vec![0u8; n * T::BYTES];
     rows::rows(&mut out, w * T::BYTES, |y, row| {
         for x in 0..w {
@@ -700,7 +706,13 @@ pub fn synthesize_with_as<T: Texel>(
             let ends = [-phi, 1.0 - phi].map(|by| passing::along(here, best.m, by));
             let sa = passing::sharp::<T>(a, (w, h), ends[0]);
             let sb = passing::sharp::<T>(b, (w, h), ends[1]);
-            let sure = best.sure();
+            let shown = best.shown();
+            let both = shown[0].min(shown[1]) * passing::differ::<T>(sa, sb);
+            let mut sure = (2.0 * (shown[0] + shown[1])).min(1.0);
+            if both > 0.0 {
+                sure *=
+                    1.0 - both * passing::motion_fails([&lit[0], &lit[1]], (w, h), [x, y], ends);
+            }
             let [ga, gb] = match set.occlusion {
                 OcclusionMode::VisibleOnly => best.kept(std::array::from_fn(|k| {
                     sample_scalar(&trust[k], w, h, ends[k][0], ends[k][1])
