@@ -1,13 +1,17 @@
 //! How far past their room a styled block's animated letters reach.
 
+use lumit_core::mask::MaskPolyline;
 use lumit_core::text::GlyphXform;
 use zeno::{Command, Point, Transform};
 
 use skrifa::instance::LocationRef;
 use skrifa::MetadataProvider;
 
-use super::{animated, columns, face_of, finite, glyph_path, lay, placements, respace, Run};
+use super::{
+    animated, columns, face_of, finite, glyph_path, lay, lay_at, placements, respace, Laid, Run,
+};
 use crate::animated::{animator_margin, beyond, joined, spread};
+use crate::fonts::Face;
 use crate::TextBlock;
 
 /// [`crate::animated::overhang`] for a styled block. Each letter is taken as
@@ -54,15 +58,52 @@ pub(crate) fn swashes(block: &TextBlock<'_>) -> [u32; 4] {
     let face = face_of(block);
     let mut laid = lay(block, &face);
     respace(&mut laid, &face, &[], block);
-    let Some(font) = face.font().filter(|_| !laid.glyphs.is_empty()) else {
-        return [0; 4];
-    };
-    let style = block.style;
-    let (outlines, at) = (font.outline_glyphs(), face.shaper.normalized_coords());
     let run = Run::Straight {
         origin: laid.origin(0.0),
         turn: None,
     };
+    let (w, h) = laid.raster_size(0.0);
+    #[allow(clippy::cast_precision_loss)]
+    let size = (w as f32, h as f32);
+    let mut ink = inked(block, &face, &laid, &run, &[], size);
+    let fixed =
+        columns::across(block.paragraph).map_or(block.paragraph.box_height, |p| p.box_height) > 0.0;
+    if fixed {
+        (ink[1], ink[3]) = (0.0, size.1);
+    }
+    columns::grown(&laid, beyond(ink, size))
+}
+
+pub(crate) fn along(
+    block: &TextBlock<'_>,
+    xforms: &[GlyphXform],
+    path: &MaskPolyline,
+    offset: f32,
+) -> [u32; 4] {
+    let face = face_of(block);
+    let mut laid = lay_at(block, &face, None, false);
+    respace(&mut laid, &face, xforms, block);
+    let (w, h) = crate::path_box(path, block.size);
+    #[allow(clippy::cast_precision_loss)]
+    let size = (w as f32, h as f32);
+    let run = Run::Along { path, offset };
+    beyond(inked(block, &face, &laid, &run, xforms, size), size)
+}
+
+fn inked(
+    block: &TextBlock<'_>,
+    face: &Face,
+    laid: &Laid,
+    run: &Run<'_>,
+    xforms: &[GlyphXform],
+    size: (f32, f32),
+) -> [f32; 4] {
+    let mut ink = [0.0, 0.0, size.0, size.1];
+    let Some(font) = face.font() else {
+        return ink;
+    };
+    let style = block.style;
+    let (outlines, at) = (font.outline_glyphs(), face.shaper.normalized_coords());
     let stroke = if style.stroke_on {
         finite(style.stroke_width).max(0.0) * laid.shrink * 2.0
     } else {
@@ -74,15 +115,11 @@ pub(crate) fn swashes(block: &TextBlock<'_>) -> [u32; 4] {
         0.0
     };
     let edge = stroke.max(bold);
-    let (w, h) = laid.raster_size(0.0);
-    #[allow(clippy::cast_precision_loss)]
-    let size = (w as f32, h as f32);
-    let mut ink = [0.0, 0.0, size.0, size.1];
-    for (i, matrix, _) in placements(&laid, &run, &[], style.faux_italic) {
+    for (i, matrix, x) in placements(laid, run, xforms, style.faux_italic) {
         let Some(glyph) = laid.glyphs.get(i) else {
             continue;
         };
-        let path = glyph_path(&outlines, &laid, glyph, LocationRef::new(at));
+        let path = glyph_path(&outlines, laid, glyph, LocationRef::new(at));
         for command in path {
             let ends: &[Point] = match &command {
                 Command::MoveTo(a) | Command::LineTo(a) => &[*a],
@@ -92,14 +129,10 @@ pub(crate) fn swashes(block: &TextBlock<'_>) -> [u32; 4] {
             };
             for p in ends {
                 let p = matrix.transform_point(*p);
-                ink = joined(ink, [p.x - edge, p.y - edge, p.x + edge, p.y + edge]);
+                let round = [p.x - edge, p.y - edge, p.x + edge, p.y + edge];
+                ink = joined(ink, spread(round, x.blur));
             }
         }
     }
-    let fixed =
-        columns::across(block.paragraph).map_or(block.paragraph.box_height, |p| p.box_height) > 0.0;
-    if fixed {
-        (ink[1], ink[3]) = (0.0, size.1);
-    }
-    columns::grown(&laid, beyond(ink, size))
+    ink
 }

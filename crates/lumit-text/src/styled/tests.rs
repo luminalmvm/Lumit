@@ -719,6 +719,39 @@ fn a_letter_on_a_rising_path_leans_with_it() {
 }
 
 #[test]
+fn letters_on_a_path_near_a_corner_are_drawn_past_it() {
+    let style = TextStyle {
+        stroke_on: true,
+        stroke_width: 4.0,
+        ..kerned()
+    };
+    let paragraph = ParagraphStyle::default();
+    let b = block("Lumit", &style, &paragraph);
+    let along = |by: f32| MaskPolyline {
+        points: vec![[-30.0 + by, 10.0 + by], [370.0 + by, 10.0 + by]],
+        arc: vec![0.0, 400.0],
+        ..MaskPolyline::default()
+    };
+    let draw = |path: &MaskPolyline, grow: [u32; 4]| {
+        let window = crate::window::Window {
+            scale: 1.0,
+            corner: (0.0, 0.0),
+            size: (600, 260),
+        };
+        crate::window::rasterise(&b, &[], Some((path, 0.0)), grow, &window, false)
+    };
+    let [left, top, right, bottom] = crate::animated::along(&b, &[], &along(0.0), 0.0);
+    assert!(left > 20 && top > 40, "{left} {top}");
+    assert_eq!([right, bottom], [0, 0]);
+    let roomy = crate::animated::along(&b, &[], &along(100.0), 0.0);
+    assert_eq!(roomy, [0; 4], "nothing leaves this box");
+    let whole = draw(&along(100.0), [0; 4]);
+    let grown = draw(&along(0.0), [100, 100, 0, 0]);
+    assert!(whole.iter().any(|&v| v == 255));
+    assert!(whole.iter().zip(&grown).all(|(a, b)| a.abs_diff(*b) <= 1));
+}
+
+#[test]
 fn an_accent_stays_over_its_letter_along_a_path() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let path = MaskPolyline {

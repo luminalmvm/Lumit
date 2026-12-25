@@ -54,7 +54,7 @@ impl Words {
     fn box_of(&self, spine: Option<&Spine>) -> (u32, u32) {
         match spine {
             Some(spine) => lumit_text::path_box(&spine.path, self.size),
-            None => own_box(&self.block(), !self.xforms.is_empty()).0,
+            None => own_box(&self.block(), !self.xforms.is_empty(), None).0,
         }
     }
 }
@@ -151,7 +151,7 @@ const BOXES: usize = 4096;
 
 type OwnBox = ((u32, u32), [u32; 4]);
 
-fn own_box(block: &TextBlock<'_>, animated: bool) -> OwnBox {
+fn own_box(block: &TextBlock<'_>, animated: bool, spine: Option<&Spine>) -> OwnBox {
     thread_local! {
         static SEEN: std::cell::RefCell<std::collections::HashMap<u128, OwnBox>> =
             std::cell::RefCell::default();
@@ -160,16 +160,27 @@ fn own_box(block: &TextBlock<'_>, animated: bool) -> OwnBox {
     h.update(&lumit_text::fonts::epoch().to_le_bytes());
     h.update(&[u8::from(animated)]);
     h.update(&block.key_bytes());
+    if let Some(spine) = spine {
+        hash_spine(&mut h, &spine.path, spine.offset);
+    }
     let name = name_of(&h);
     if let Some(seen) = SEEN.with_borrow(|seen| seen.get(&name).copied()) {
         return seen;
     }
-    let laid = lumit_text::layout(block, animated);
-    let reach = match animated {
-        true => [0; 4],
-        false => lumit_text::animated::overhang(block, &[]),
+    let own = match spine {
+        Some(Spine { path, offset }) => (
+            lumit_text::path_box(path, block.size),
+            lumit_text::animated::along(block, &[], path, *offset),
+        ),
+        None => {
+            let laid = lumit_text::layout(block, animated);
+            let reach = match animated {
+                true => [0; 4],
+                false => lumit_text::animated::overhang(block, &[]),
+            };
+            ((laid.width, laid.height), reach)
+        }
     };
-    let own = ((laid.width, laid.height), reach);
     SEEN.with_borrow_mut(|seen| {
         if seen.len() >= BOXES {
             seen.clear();
@@ -199,8 +210,8 @@ fn set(
     let line = lumit_core::text::offset_text(line, &xforms).unwrap_or_else(|| line.to_owned());
     let block = TextBlock::of(document, &line);
     let grow = match spine {
-        Some(_) => [0; 4],
-        None if xforms.is_empty() => own_box(&block, false).1,
+        _ if xforms.is_empty() => own_box(&block, false, spine).1,
+        Some(Spine { path, offset }) => lumit_text::animated::along(&block, &xforms, path, *offset),
         None => lumit_text::animated::overhang(&block, &xforms),
     };
     let (size, fill, boxed) = (block.size, block.fill, block.boxed);
@@ -290,10 +301,8 @@ fn whole_region(
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let shown = f64::from(sight.shown) * f64::from(crate::plan::draft_scale().unwrap_or(1.0));
     let scale = shown.clamp(1.0, region::whole_scale(f32::MAX, natural).max(1.0));
-    if spine.is_none() {
-        for one in words.iter_mut() {
-            one.grow = lumit_text::animated::trimmed(one.grow, one.box_of(None), scale as f32);
-        }
+    for one in words.iter_mut() {
+        one.grow = lumit_text::animated::trimmed(one.grow, one.box_of(spine), scale as f32);
     }
     let (w, h) = box_around(words, spine);
     let across = |n: u32| (f64::from(n) * scale).round().max(1.0);

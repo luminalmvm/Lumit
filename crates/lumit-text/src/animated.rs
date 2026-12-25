@@ -319,6 +319,16 @@ pub fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4] {
     }
 }
 
+#[must_use]
+pub fn along(
+    block: &TextBlock<'_>,
+    xforms: &[GlyphXform],
+    path: &lumit_core::mask::MaskPolyline,
+    offset: f32,
+) -> [u32; 4] {
+    crate::styled::reach::along(block, xforms, path, offset)
+}
+
 /// [`overhang`] for an unstyled line, from each letter's own ink.
 fn line_reach(text: &str, size: f32, xforms: &[GlyphXform]) -> [u32; 4] {
     let size = size.clamp(1.0, crate::styled::MAX_SIZE);
