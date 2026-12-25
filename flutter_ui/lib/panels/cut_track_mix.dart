@@ -176,7 +176,7 @@ class CutTrackMix extends StatelessWidget {
         enabled: live(volume),
         text: (v) => v <= volumeBandFloorDb
             ? l10n.volumeNegInf
-            : '${v.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
+            : '${fixedText(v, 1)} ${l10n.unitSymbolDb}',
         onCommit: (v) => write(volume, v, (s) => layer.setVolumeDb(value: s)),
         menu: menu(volume, (s) => layer.setVolumeDb(value: s),
             reset: l10n.audioResetVolume,

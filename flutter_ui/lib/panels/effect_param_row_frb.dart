@@ -4820,7 +4820,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     final t = ThemeScope.of(context).theme;
     final fault = _fault;
     final Widget readout = Text(
-      _value.toStringAsFixed(widget.decimals),
+      fixedText(_value, widget.decimals),
       style: t.mono.copyWith(color: fault == null ? t.textMuted : t.error),
       softWrap: false,
       overflow: TextOverflow.ellipsis,

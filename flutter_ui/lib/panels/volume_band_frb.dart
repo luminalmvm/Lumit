@@ -46,6 +46,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart' show LumitState;
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
@@ -432,6 +433,7 @@ class VolumeBandState extends State<VolumeBand> {
     // The value changed under a held drag (an undo, say): let go, write
     // nothing.
     if (_drag != null && _targetOf(oldWidget).scalar != _scalar) {
+      _escape.end();
       _dropLive();
       _tick.cancel();
       _drag = null;
@@ -439,6 +441,13 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() {
+    _dropLive();
+    _tick.cancel();
+    setState(() => _drag = null);
+  }
 
   BridgeScalar? _nextOf(int? index, double value) {
     final keys = _keys;
@@ -458,6 +467,7 @@ class VolumeBandState extends State<VolumeBand> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _dropLive();
     _tick.cancel();
     _hover.dispose();
@@ -613,6 +623,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _startDrag(Offset local) {
+    _escape.begin(_abandon);
     final keys = _keys;
     final key = keys.isEmpty ? null : _keyNear(local);
     // Off every key, the line between two takes the span, as Vegas does;
@@ -674,6 +685,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _commitDrag() {
+    _escape.end();
     _commitHeld();
     _tick.cancel();
   }
@@ -1027,11 +1039,7 @@ class VolumeBandState extends State<VolumeBand> {
         onPanStart: (d) => _startDrag(d.localPosition),
         onPanUpdate: (d) => _moveDrag(d.delta),
         onPanEnd: (_) => _commitDrag(),
-        onPanCancel: () {
-          _dropLive();
-          _tick.cancel();
-          setState(() => _drag = null);
-        },
+        onPanCancel: _escape.revert,
         child: Listener(
           onPointerDown: (e) => claimed = e.pointer,
           child: CustomPaint(
@@ -1072,7 +1080,7 @@ class VolumeBandState extends State<VolumeBand> {
       ? panLabel(value)
       : value <= volumeBandFloorDb
           ? l10n.volumeNegInf
-          : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+          : '${fixedText(value, 1)} ${l10n.unitSymbolDb}';
 }
 
 BridgeKeyframe _flipped(BridgeKeyframe k, double value) {

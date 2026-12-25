@@ -705,7 +705,7 @@ class _MixerStripState extends State<MixerStrip> {
 
   /// A gain in dB as its caption reads while it turns: signed, to a tenth.
   static String _signedDb(double db) =>
-      '${db > 0 ? '+' : ''}${db.toStringAsFixed(1)}';
+      '${db > 0 ? '+' : ''}${fixedText(db, 1)}';
 
   Widget _pot(LumitTheme t, String? caption, String? turning, Widget? pot) =>
       SizedBox(

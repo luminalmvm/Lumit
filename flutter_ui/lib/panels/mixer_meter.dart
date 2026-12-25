@@ -571,7 +571,7 @@ class _DbWellState extends State<DbWell> {
     final t = ThemeScope.of(context).theme;
     final shown = widget.db <= faderFloorDb
         ? l10n.volumeNegInf
-        : widget.db.toStringAsFixed(1);
+        : fixedText(widget.db, 1);
     return Container(
       width: 50,
       height: 16,
