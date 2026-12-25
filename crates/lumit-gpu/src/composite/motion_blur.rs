@@ -2,6 +2,7 @@
 //! averaged (docs/06 §4).
 
 use super::gas_soft::Front;
+use super::pipelines::SCRATCH_KEPT;
 use super::{scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region};
 use crate::GpuContext;
 use glam::{vec2, vec4, Mat4, Vec2, Vec4};
@@ -480,12 +481,14 @@ impl Compositor {
     /// placements is drawn into. Each is cleared before it is read, so what it
     /// held last time never shows.
     fn mb_scratch(&self, ctx: &GpuContext, tw: u32, th: u32) -> [wgpu::Texture; 3] {
-        let kept = self.mb_kept.lock().ok().and_then(|mut k| k.take());
-        if let Some((kept, _)) = kept {
-            let [a, _, temp] = &kept;
-            if (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx)) {
-                return kept;
-            }
+        let kept = self.mb_kept.lock().ok().and_then(|mut k| {
+            let at = k.iter().position(|([a, _, temp], _)| {
+                (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx))
+            })?;
+            Some(k.remove(at).0)
+        });
+        if let Some(kept) = kept {
+            return kept;
         }
         self.make_mb_scratch(ctx, tw, th)
     }
@@ -524,12 +527,19 @@ impl Compositor {
             .iter()
             .map(|t| crate::texture_bytes(t.format(), t.width(), t.height()))
             .sum();
-        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
-        if held.is_none() && !ctx.in_frame() {
+        let Ok(mut kept) = self.mb_kept.lock() else {
             return;
+        };
+        while kept.len() >= SCRATCH_KEPT {
+            kept.remove(0);
         }
-        if let Ok(mut k) = self.mb_kept.lock() {
-            *k = Some((scratch, held));
+        let mut held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !kept.is_empty() {
+            kept.clear();
+            held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        }
+        if held.is_some() || ctx.in_frame() {
+            kept.push((scratch, held));
         }
     }
 }

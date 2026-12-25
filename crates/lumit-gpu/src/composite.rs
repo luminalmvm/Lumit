@@ -555,7 +555,6 @@ pub struct Compositor {
     /// working format in a single final round. See [`Self::accumulate`].
     adding: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     accum_layout: wgpu::BindGroupLayout,
-    pipeline_accum_f32: crate::DeferredRenderPipeline,
     pipeline_accum_copy: std::sync::Mutex<
         std::collections::HashMap<
             wgpu::TextureFormat,
@@ -571,7 +570,7 @@ pub struct Compositor {
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
+    mb_kept: std::sync::Mutex<Vec<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
     gases: gas::Gases,
 }
@@ -752,11 +751,6 @@ impl Compositor {
                 entry,
             )
         };
-        let pipeline_accum_f32 = accumulation(
-            "composite-accum-f32",
-            "fs_accumulate_f32",
-            wgpu::TextureFormat::Rgba32Float,
-        );
         let pipeline_accum_copy =
             accumulation("composite-accum-copy", "fs_copy_f32", ctx.working());
         let pipeline_add_f32 = accumulation(
@@ -835,7 +829,6 @@ impl Compositor {
             pipeline_layout,
             adding,
             accum_layout,
-            pipeline_accum_f32,
             pipeline_accum_copy: std::sync::Mutex::new(std::collections::HashMap::from([(
                 ctx.working(),
                 std::sync::Arc::new(pipeline_accum_copy),
@@ -846,7 +839,7 @@ impl Compositor {
             sampler,
             white,
             black,
-            mb_kept: std::sync::Mutex::new(None),
+            mb_kept: std::sync::Mutex::default(),
             joins: Default::default(),
             gases: Default::default(),
         }
