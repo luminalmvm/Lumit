@@ -33,7 +33,8 @@ pub(crate) fn separate_precomp_sound(
     audio_name: String,
 ) -> Result<(Layer, Option<Layer>), BridgeError> {
     if !lumit_render::headless::AudioJobsBuilder::new()
-        .layer_has_audio(&Arc::new(doc.clone()), &picture) {
+        .layer_has_audio(&Arc::new(doc.clone()), &picture)
+    {
         return Ok((picture, None));
     }
     let sound = lumit_core::edits::layers::split_precomp_sound(&mut picture, audio_name)

@@ -286,7 +286,9 @@ fn an_export_waits_for_a_stabilise_read_through_a_graph_a_group_or_a_clip() {
     }
     clip.effects = vec![matte];
     let mut row = text_layer(0.0);
-    row.kind = LayerKind::Sequence { clips: vec![clip].into() };
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
     let in_a_clip = add(comp_with(10, vec![row, hidden]));
 
     for comp in [graph, on_a_layer, on_a_group] {
