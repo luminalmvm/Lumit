@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::fx::builtins::{LFX_MATCH_PREFIX, OFX_MATCH_PREFIX};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op_keys(
@@ -158,6 +159,7 @@ pub(crate) fn op_keys(
                 }
                 plane_i += 1;
             }
+            broken |= schema.match_name.starts_with(OFX_MATCH_PREFIX);
             match crate::gpufx::gpu_effect(schema.match_name).map(|g| g.aux()) {
                 Some(AuxKind::Lut) => {
                     match tables.get(lut_i) {
@@ -184,10 +186,7 @@ pub(crate) fn op_keys(
                 }
 
                 Some(AuxKind::Neighbours) => {
-                    let name = schema.match_name;
-                    broken |= has_neighbours
-                        || name.starts_with(lumit_core::fx::builtins::OFX_MATCH_PREFIX)
-                        || name.starts_with(lumit_core::fx::builtins::LFX_MATCH_PREFIX);
+                    broken |= has_neighbours || schema.match_name.starts_with(LFX_MATCH_PREFIX);
                 }
                 Some(AuxKind::FlowField) => broken = true,
                 Some(AuxKind::None) | None => {}
