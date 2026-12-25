@@ -22,6 +22,9 @@ impl AudioEngine {
         let mut mmcss = None;
         let mut late = 0.0f64;
         let lost = shared.clone();
+        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
+            .map_err(|e| AudioError::Device(e.to_string()))?;
+        let wake = racks.clone();
 
         let silent_output = cfg!(test)
             || std::env::var("FLUTTER_TEST").as_deref() == Ok("true")
@@ -52,6 +55,9 @@ impl AudioEngine {
                         out,
                         channels,
                     );
+                    if cb.playing.load(Ordering::Relaxed) {
+                        wake.unpark();
+                    }
                     if silent_output {
                         out.fill(0.0);
                     }
@@ -73,26 +79,30 @@ impl AudioEngine {
                 },
                 None,
             )
-            .map_err(|e| AudioError::Device(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| AudioError::Device(e.to_string()))?;
+            .map_err(|e| {
+                shared.closed.store(true, Ordering::Relaxed);
+                AudioError::Device(e.to_string())
+            })?;
+        stream.play().map_err(|e| {
+            shared.closed.store(true, Ordering::Relaxed);
+            AudioError::Device(e.to_string())
+        })?;
 
         let ahead = shared.clone();
         let filler = std::thread::Builder::new()
             .name("lumit-audio-fill".into())
             .spawn(move || {
+                priority::raise(false);
                 while !ahead.closed.load(Ordering::Relaxed) {
+                    ahead.bury();
                     if !fill_ahead(&ahead, device_rate) {
-                        std::thread::park_timeout(FILL_REST);
+                        ahead.nap(FILL_REST);
                     }
                 }
             })
             .map_err(|e| AudioError::Device(e.to_string()))?
             .thread()
             .clone();
-        let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
-            .map_err(|e| AudioError::Device(e.to_string()))?;
 
         #[cfg(windows)]
         if let Ok(playing) = device.name() {
