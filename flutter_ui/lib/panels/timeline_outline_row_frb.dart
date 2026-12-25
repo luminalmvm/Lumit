@@ -750,6 +750,8 @@ class _OutlineRowState extends State<OutlineRow> {
                     nested: widget.depth > 0,
                     entry: (id: layer.internallayerId, group: false),
                     label: shownLayerName(info),
+                    raised: widget.layerDrag.raised,
+                    index: index,
                     child: _name(t, id, info),
                   ),
                 )

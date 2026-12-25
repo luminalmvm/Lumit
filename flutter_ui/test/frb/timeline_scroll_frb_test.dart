@@ -18,6 +18,8 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show TimelineRule
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_area_frb.dart';
 
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+
 import 'frb_test_support.dart';
 
 void main() {
@@ -187,9 +189,19 @@ void main() {
           reason: 'and dragging up takes it down the stack');
     });
 
-    testWidgets('a layer held at the edge scrolls the stack and lands there',
-        (tester) async {
+    for (final grouped in [false, true]) {
+    testWidgets(
+        'a layer held at the edge scrolls the stack and lands there'
+        '${grouped ? ' beside a group' : ''}', (tester) async {
       final p = withManyLayers();
+      if (grouped) {
+        final comp = p.uiState.selectedComp!;
+        comp.moveGroupEntries(
+            entries: [comp.getLayers()[5].internallayerId],
+            target: comp.createLayerGroup(name: 'Group'),
+            drop: BridgeGroupDrop.inside);
+        p.uiState.model.refresh();
+      }
       await mount(tester, p);
       final first = p.uiState.selectedComp!.getLayers().first.internallayerId;
       final view = verticalPositions(tester).first;
@@ -220,6 +232,7 @@ void main() {
       ];
       expect(order.indexOf(first), greaterThanOrEqualTo(order.length - 3));
     });
+    }
 
     testWidgets('a reveal key scrolls to what it opens when it is out of view',
         (tester) async {

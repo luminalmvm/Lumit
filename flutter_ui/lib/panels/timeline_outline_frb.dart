@@ -1044,6 +1044,8 @@ class Outline extends StatelessWidget {
                   widths: widths,
                   actions: groupActions,
                   renameRequest: renameRequest,
+                  raised: layerDrag.raised,
+                  index: i,
                 ))),
               // The header's own effect lanes, under the header and
               // above the carrier's body — the same FoldRow the layer fold
