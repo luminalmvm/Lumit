@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, AlphaMode,
-    AudioLayout, Channels, ColourTransform, Crop, ExportSpec,
+    frame_span, pack_frame, pack_frame_f32, pack_whole, AlphaMode, AudioLayout, Channels,
+    ColourTransform, Crop, ExportSpec,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
@@ -248,12 +248,13 @@ impl Pack {
         let px = if self.size == self.cropped {
             px
         } else {
-            letterbox_resize_f32(
+            lumit_core::pixels::letterbox_resize(
                 &px,
                 self.cropped.0,
                 self.cropped.1,
                 self.size.0,
                 self.size.1,
+                self.resample,
             )
         };
         pack_frame_f32(&px, self.channels, self.alpha)
@@ -278,6 +279,31 @@ mod tests {
             assert_eq!(rate(&comp, ExportFormat::Gif), gif);
             assert_eq!(rate(&comp, webp), web);
         }
+    }
+
+    #[test]
+    fn a_float_picture_shrinks_with_the_filter_asked_for() {
+        let (doc, id) = solid_doc(48, 16);
+        let comp = doc.comp(id).unwrap();
+        let exr = ExportFormat::Images(lumit_media::encode::ImageFormat::Exr);
+        let stripes: Vec<f32> = (0..48 * 16)
+            .flat_map(|i| {
+                [f32::from(u8::from(i % 2 == 0)); 3]
+                    .into_iter()
+                    .chain([1.0])
+            })
+            .collect();
+        let steps = |resample| {
+            let mut spec = spec(exr, 16, 16);
+            spec.resample = resample;
+            let px = Pack::new(&spec, comp, (16, 16)).float(stripes.clone());
+            let row = |i| lumit_core::pixels::f32_px(&px, 16 * 7 + i)[0];
+            (4..12)
+                .map(|i| (row(i) - row(i + 1)).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(steps(Resample::Fast) > 0.9);
+        assert!(steps(Resample::High) < 0.4);
     }
 
     #[test]

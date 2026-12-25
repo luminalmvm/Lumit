@@ -315,10 +315,10 @@ pub fn letterbox_resize<C: Channel>(
         Resample::High => {
             let fit = lanczos_resample(src, src_w, src_h, w, h);
             rows.for_each(|(y, row)| {
-                for (to, v) in row.iter_mut().zip(&fit[y * (w as usize) * 4..]) {
-                    // Lanczos rings past the ends of the range; `from_f64`
-                    // is the one place a channel is clamped and rounded.
-                    *to = C::from_f64(*v);
+                let fit = fit[y * (w as usize) * 4..].chunks_exact(4);
+                for (to, v) in row.chunks_exact_mut(4).zip(fit) {
+                    let alpha = v[3].clamp(0.0, C::SCALE);
+                    to.copy_from_slice(&[v[0], v[1], v[2], alpha].map(C::from_f64));
                 }
             });
         }

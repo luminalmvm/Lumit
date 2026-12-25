@@ -1109,55 +1109,6 @@ pub fn pack_frame_f32(px: &[f32], channels: Channels, alpha: AlphaMode) -> Vec<u
     out
 }
 
-/// [`lumit_core::pixels::letterbox_resize`] for scene-linear floats.
-///
-/// The integer resize is generic over a `Channel`, which is normalised-integer
-/// shaped — it counts to a maximum and rounds — so a float frame cannot ride
-/// it. Bilinear, the same filter the `Fast` resample uses, and nothing is
-/// clamped on the way through.
-#[must_use]
-pub fn letterbox_resize_f32(
-    px: &[f32],
-    src_w: u32,
-    src_h: u32,
-    dst_w: u32,
-    dst_h: u32,
-) -> Vec<f32> {
-    let (fit_w, fit_h, off_x, off_y) = lumit_core::pixels::fit_contain(src_w, src_h, dst_w, dst_h);
-    let (sw, sh) = (src_w.max(1) as usize, src_h.max(1) as usize);
-    let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
-    let rows = out
-        .par_chunks_mut((dst_w as usize).max(1) * 4)
-        .skip(off_y as usize)
-        .take(fit_h as usize)
-        .enumerate();
-    rows.for_each(|(y, row)| {
-        // The source row this output row sits on, in continuous coordinates.
-        let sy = ((y as f64 + 0.5) * f64::from(src_h) / f64::from(fit_h.max(1)) - 0.5)
-            .clamp(0.0, (sh - 1) as f64);
-        let (y0, fy) = (sy.floor() as usize, sy - sy.floor());
-        let y1 = (y0 + 1).min(sh - 1);
-        for x in 0..fit_w as usize {
-            let sx = ((x as f64 + 0.5) * f64::from(src_w) / f64::from(fit_w.max(1)) - 0.5)
-                .clamp(0.0, (sw - 1) as f64);
-            let (x0, fx) = (sx.floor() as usize, sx - sx.floor());
-            let x1 = (x0 + 1).min(sw - 1);
-            let at = |px_i: usize, py: usize, c: usize| -> f64 {
-                f64::from(px.get((py * sw + px_i) * 4 + c).copied().unwrap_or(0.0))
-            };
-            let to = (x + off_x as usize) * 4;
-            for c in 0..4 {
-                let top = at(x0, y0, c) * (1.0 - fx) + at(x1, y0, c) * fx;
-                let bot = at(x0, y1, c) * (1.0 - fx) + at(x1, y1, c) * fx;
-                if let Some(slot) = row.get_mut(to + c) {
-                    *slot = (top * (1.0 - fy) + bot * fy) as f32;
-                }
-            }
-        }
-    });
-    out
-}
-
 fn pack_whole<C: lumit_core::pixels::Channel>(mut px: Vec<C>, opaque: bool) -> Vec<u8> {
     px.truncate(px.len() - px.len() % 4);
     if opaque {
