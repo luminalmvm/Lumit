@@ -1,6 +1,6 @@
 use crate::sequence::MediaSource;
-use rsmpeg::avcodec::{AVCodec, AVCodecParameters, AVCodecRef};
-use rsmpeg::{avformat::AVStream, ffi};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters, AVCodecRef};
+use rsmpeg::{avformat::AVStream, ffi, UnsafeDerefMut};
 
 fn reader(stream: &AVStream) -> Option<AVCodecRef<'static>> {
     let name = match stream.codecpar().codec_id {
@@ -48,7 +48,10 @@ fn first_format(src: &MediaSource) -> Option<i32> {
         .get(at)
         .map(|s| (s.index, s.codecpar().clone()))?;
     let codec = AVCodec::find_decoder(par.codec_id)?;
-    let (mut decoder, _) = crate::decode::open_codec_ctx(&codec, &par, None, true).ok()?;
+    let mut decoder = AVCodecContext::new(&codec);
+    decoder.apply_codecpar(&par).ok()?;
+    ask_for_it(&mut decoder);
+    decoder.open(None).ok()?;
     let mut tried = 0;
     while tried < PACKETS {
         let packet = input.read_packet().ok()??;
@@ -64,8 +67,16 @@ fn first_format(src: &MediaSource) -> Option<i32> {
     None
 }
 
+pub(crate) fn ask_for_it(decoder: &mut AVCodecContext) {
+    // SAFETY: a plain field write on a context not opened yet.
+    #[allow(unsafe_code)]
+    unsafe {
+        decoder.deref_mut().get_format = Some(pick);
+    }
+}
+
 #[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn pick(
+unsafe extern "C" fn pick(
     codec: *mut ffi::AVCodecContext,
     formats: *const ffi::AVPixelFormat,
 ) -> ffi::AVPixelFormat {

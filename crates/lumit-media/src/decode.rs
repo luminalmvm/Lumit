@@ -169,7 +169,7 @@ const FILL_REACH: usize = 30;
 /// fails to open is unusable, which is why the caller retries with a fresh
 /// one in software rather than reusing this one.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_codec_ctx(
+fn open_codec_ctx(
     codec: &AVCodec,
     par: &rsmpeg::avcodec::AVCodecParameters,
     device: Option<hw::HwKind>,
@@ -191,9 +191,9 @@ pub(crate) fn open_codec_ctx(
     #[allow(unsafe_code)]
     unsafe {
         ctx.deref_mut().thread_count = threads;
-        if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
-            ctx.deref_mut().get_format = Some(crate::alpha::pick);
-        }
+    }
+    if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
+        crate::alpha::ask_for_it(&mut ctx);
     }
     ctx.open(None)
         .inspect_err(|_| hw::retire(device.as_deref()))?;
