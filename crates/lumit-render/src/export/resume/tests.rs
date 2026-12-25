@@ -108,7 +108,7 @@ fn check(format: ExportFormat, ext: &str) {
                 if frame >= 65 {
                     if let Some(doc) = revision.take() {
                         handle.hold(true);
-                        assert!(handle.resume_with(doc));
+                        assert!(handle.resume_with(doc, None));
                     }
                 }
                 if frame < previous && rewind.is_none() {

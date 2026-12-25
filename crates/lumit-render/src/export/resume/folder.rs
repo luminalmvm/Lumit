@@ -1,0 +1,234 @@
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use lumit_ingress::files::rename;
+use tempfile::TempDir;
+
+const PREFIX: &str = ".lumit-export-";
+const LOCK: &str = ".lock";
+const NEW: Duration = Duration::from_secs(60);
+const WAITS: usize = 10;
+
+pub(super) struct Folder {
+    lock: Option<File>,
+    folder: TempDir,
+}
+
+impl Folder {
+    pub(super) fn beside(dir: &Path) -> Result<Self, String> {
+        let make = || -> io::Result<Self> {
+            let folder = tempfile::Builder::new().prefix(PREFIX).tempdir_in(dir)?;
+            let lock = File::create(folder.path().join(LOCK))?;
+            let _ = lock.try_lock();
+            Ok(Self {
+                lock: Some(lock),
+                folder,
+            })
+        };
+        make().map_err(|e| e.to_string())
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        self.folder.path()
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        std::fs::read_dir(self.path())
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok()?.metadata().ok())
+            .map(|meta| meta.len())
+            .sum()
+    }
+
+    pub(super) fn deliver(mut self, chosen: &Path) -> Result<(), String> {
+        let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
+        self.lock = None;
+        std::fs::remove_file(self.path().join(LOCK)).map_err(|e| e.to_string())?;
+        let mut moves = std::fs::read_dir(self.path())
+            .and_then(|files| {
+                files
+                    .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
+                    .collect::<io::Result<Vec<_>>>()
+            })
+            .map_err(|e| e.to_string())?;
+        moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
+        let refused = moves
+            .iter()
+            .find_map(|(_, to)| settled(to).err().map(|e| (to, e)))
+            .or_else(|| {
+                moves
+                    .iter()
+                    .find_map(|(from, to)| rename(from, to).err().map(|e| (to, e)))
+            });
+        let Some((target, why)) = refused else {
+            return Ok(());
+        };
+        let why = could_not_replace(target, &why);
+        if let [(from, to)] = moves.as_slice() {
+            let kept = free_name(to);
+            if rename(from, &kept).is_ok() {
+                return Err(format!("{why}. The export was saved as {}", name(&kept)));
+            }
+        }
+        let hidden = self.folder.keep();
+        let kept = free_name(&chosen.with_extension(""));
+        let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
+        Err(format!("{why}. The finished files are in {}", name(&kept)))
+    }
+}
+
+pub(super) fn could_not_replace(target: &Path, why: &io::Error) -> String {
+    format!("could not replace {}: {why}", name(target))
+}
+
+fn name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+}
+
+fn free_name(path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (1..)
+        .map(|n| path.with_file_name(format!("{stem}_{n}{extension}")))
+        .find(|free| !free.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+fn settled(target: &Path) -> io::Result<()> {
+    for _ in 0..WAITS {
+        if replaceable(target).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    replaceable(target)
+}
+
+pub(super) fn replaceable(target: &Path) -> io::Result<()> {
+    let meta = match std::fs::metadata(target) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        meta => meta?,
+    };
+    if meta.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE: u32 = 0x0001_0000;
+        const SHARE_ALL: u32 = 7;
+        if meta.permissions().readonly() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        File::options()
+            .access_mode(DELETE)
+            .share_mode(SHARE_ALL)
+            .open(target)?;
+    }
+    Ok(())
+}
+
+pub fn clear_left(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(PREFIX);
+        if !ours || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let Ok(lock) = File::options().write(true).open(entry.path().join(LOCK)) else {
+            continue;
+        };
+        let made = lock.metadata().and_then(|meta| meta.modified());
+        let settled = made.is_ok_and(|at| {
+            SystemTime::now()
+                .duration_since(at)
+                .is_ok_and(|age| age > NEW)
+        });
+        if settled && lock.try_lock().is_ok() {
+            drop(lock);
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    fn left(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn finished(dir: &Path, names: &[&str]) -> Folder {
+        let folder = Folder::beside(dir).unwrap();
+        for name in names {
+            std::fs::write(folder.path().join(name), b"finished").unwrap();
+        }
+        folder
+    }
+
+    #[test]
+    fn a_finished_export_that_cannot_replace_its_target_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("shot.mp4");
+        std::fs::create_dir(&out).unwrap();
+        let why = finished(dir.path(), &["shot.mp4"])
+            .deliver(&out)
+            .unwrap_err();
+        assert!(why.contains("saved as shot_1.mp4"), "{why}");
+        assert_eq!(left(dir.path()), ["shot.mp4", "shot_1.mp4"]);
+        let kept = std::fs::read(dir.path().join("shot_1.mp4")).unwrap();
+        assert_eq!(kept, b"finished");
+    }
+
+    #[test]
+    fn a_set_with_one_file_in_the_way_replaces_none_and_is_kept_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let set = ["shot.mp4", "shot.srt", "shot_sound.wav"];
+        std::fs::write(dir.path().join("shot.mp4"), b"earlier").unwrap();
+        std::fs::create_dir(dir.path().join("shot_sound.wav")).unwrap();
+        let out = dir.path().join("shot.mp4");
+        let why = finished(dir.path(), &set).deliver(&out).unwrap_err();
+        assert!(why.contains("are in shot_1"), "{why}");
+        assert_eq!(left(&dir.path().join("shot_1")), set);
+        assert_eq!(std::fs::read(&out).unwrap(), b"earlier");
+        assert_eq!(left(dir.path()), ["shot.mp4", "shot_1", "shot_sound.wav"]);
+    }
+
+    #[test]
+    fn a_crashed_exports_folder_is_cleared_and_a_running_ones_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let long_ago = SystemTime::now() - NEW * 2;
+        let running = finished(dir.path(), &["a.mp4"]);
+        let crashed = finished(dir.path(), &["b.mp4"]);
+        for folder in [&running, &crashed] {
+            folder
+                .lock
+                .as_ref()
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let Folder { lock, folder } = crashed;
+        drop(lock);
+        let crashed = folder.keep();
+        std::fs::create_dir(dir.path().join(".lumit-export-mine")).unwrap();
+        clear_left(dir.path());
+        assert!(!crashed.exists());
+        assert!(running.path().join("a.mp4").exists());
+        assert!(dir.path().join(".lumit-export-mine").exists());
+    }
+}
