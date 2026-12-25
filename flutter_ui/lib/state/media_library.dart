@@ -35,7 +35,8 @@ class LibraryAsset {
       kind == AssetKind.composition ||
       kind == AssetKind.graph ||
       kind == AssetKind.arrangement;
-  bool get managed => path.startsWith('media/') || path.startsWith('edits/');
+  bool get managed => path.startsWith('media/') || packed;
+  bool get packed => path.startsWith('edits/');
   Map<String, dynamic> toJson() => {
         'id': id,
         'parent': parent,
@@ -51,20 +52,34 @@ class LibraryAsset {
       };
   factory LibraryAsset.fromJson(Map<String, dynamic> v) =>
       LibraryAsset(v['id'], v['name'], AssetKind.values.byName(v['kind']),
-          parent: v['parent'],
-          path: v['path'],
-          favourite: v['favourite'],
-          recent: v['recent'],
-          seconds: (v['seconds'] as num).toDouble(),
-          input: v['input'],
+          parent: v['parent'] ?? '',
+          path: v['path'] ?? '',
+          favourite: v['favourite'] ?? false,
+          recent: v['recent'] ?? 0,
+          seconds: (v['seconds'] as num? ?? 0).toDouble(),
+          input: v['input'] ?? false,
           poster: v['poster'] ?? 0,
           tags: v['tags'] ?? '');
 }
 
-Future<String> _encode(List<LibraryAsset> entries) =>
-    Isolate.run(() => jsonEncode(entries));
-Future<List<LibraryAsset>> _decode(String text) => Isolate.run(() =>
-    (jsonDecode(text) as List).map((v) => LibraryAsset.fromJson(v)).toList());
+typedef _Catalogue = ({List<LibraryAsset> read, List<Object?> unread});
+
+Future<String> _encode(List<LibraryAsset> entries, List<Object?> unread) =>
+    Isolate.run(() => jsonEncode([...entries, ...unread]));
+Future<_Catalogue> _decode(Uint8List bytes) => Isolate.run(() {
+      final list = jsonDecode(utf8.decode(bytes));
+      if (list is! List) throw const FormatException();
+      final read = <LibraryAsset>[];
+      final unread = <Object?>[];
+      for (final v in list) {
+        try {
+          read.add(LibraryAsset.fromJson(v));
+        } catch (_) {
+          unread.add(v);
+        }
+      }
+      return (read: read, unread: unread);
+    });
 
 Future<Digest> _digest(String path) =>
     Isolate.run(() => sha256.bind(File(path).openRead()).first);
@@ -87,65 +102,201 @@ class MediaLibrary extends ChangeNotifier {
   bool busy = false, cancelled = false, failed = false;
   final progress = ValueNotifier<double>(0);
   static String newId() => const Uuid().v4();
-  String resolve(LibraryAsset asset) => asset.managed
-      ? assetJoin(root, asset.path.replaceAll('/', Platform.pathSeparator))
-      : asset.path;
+  String _whole(String path) =>
+      assetJoin(root, path.replaceAll('/', Platform.pathSeparator));
+  String resolve(LibraryAsset asset) =>
+      asset.managed ? _whole(asset.path) : asset.path;
+  File get _backup => File('${_file.path}.bak');
+  List<Object?> _unread = const [];
+  DateTime? _readAt;
+
+  bool lost(String parent) =>
+      parent.isNotEmpty &&
+      _unread.any((v) => v is Map && v['id'] == parent);
+
   Future<void> _load() async {
     try {
-      if (await _file.exists()) {
-        for (final v in await _decode(await _file.readAsString())) {
-          entries[v.id] = v;
-        }
+      if (await _file.exists() || await _backup.exists()) {
+        await _locked(() async => _take(await _stored()));
       }
+      failed = false;
     } catch (_) {
       failed = true;
     }
     notifyListeners();
   }
 
+  Future<void> refresh() {
+    final done = _pending.then((_) async {
+      await ready;
+      final stat = await _file.stat();
+      if (failed ||
+          stat.type == FileSystemEntityType.file && stat.modified != _readAt) {
+        await _load();
+      }
+    });
+    _pending = done.catchError((Object _) {});
+    return _pending;
+  }
+
+  void _take(_Catalogue found) {
+    entries
+      ..clear()
+      ..addAll({for (final e in found.read) e.id: e});
+    _unread = found.unread;
+  }
+
+  Future<_Catalogue> _stored() async {
+    var damaged = false;
+    for (final file in [_file, _backup]) {
+      if (!await file.exists()) continue;
+      try {
+        final found = await _decode(await file.readAsBytes());
+        if (damaged) await _setAside();
+        _readAt = (await _file.stat()).modified;
+        return found;
+      } on FormatException {
+        damaged = true;
+      }
+    }
+    if (damaged) await _setAside();
+    return (read: <LibraryAsset>[], unread: const <Object?>[]);
+  }
+
+  Future<void> _setAside() async {
+    if (await _file.exists()) {
+      final at = DateTime.now().millisecondsSinceEpoch;
+      await _file.rename(assetJoin(root, 'catalog.damaged-$at.json'));
+    }
+  }
+
+  Future<void> _locked(Future<void> Function() action) async {
+    await Directory(root).create(recursive: true);
+    final lock = await File(assetJoin(root, 'catalog.lock'))
+        .open(mode: FileMode.append);
+    try {
+      try {
+        await lock.lock(FileLock.blockingExclusive);
+      } on FileSystemException {
+        // Some network drives have no locks.
+      }
+      await action();
+    } finally {
+      await lock.close();
+    }
+  }
+
   Future<void> _pending = Future.value();
   Future<void> change(void Function(Map<String, LibraryAsset>) action) {
     final done = _pending.then((_) async {
       await ready;
-      if (failed) throw FileSystemException('', _file.path);
-      final next = {
-        for (final e in entries.values) e.id: LibraryAsset.fromJson(e.toJson())
-      };
-      action(next);
-      await _file.parent.create(recursive: true);
-      final temp = File('${_file.path}.${newId()}.tmp');
-      try {
-        await temp.writeAsString(await _encode(next.values.toList()),
-            flush: true);
-        await temp.rename(_file.path);
-      } finally {
-        if (await temp.exists()) await temp.delete();
-      }
-      entries
-        ..clear()
-        ..addAll(next);
+      await _locked(() async {
+        final (:read, :unread) = await _stored();
+        final before = {for (final e in read) if (e.packed) e.path};
+        final next = {for (final e in read) e.id: e};
+        action(next);
+        final temp = File('${_file.path}.${newId()}.tmp');
+        try {
+          await temp.writeAsString(
+              await _encode(next.values.toList(), unread),
+              flush: true);
+          if (await _file.exists()) await _file.copy(_backup.path);
+          await temp.rename(_file.path);
+        } finally {
+          if (await temp.exists()) await temp.delete();
+        }
+        _readAt = (await _file.stat()).modified;
+        _take((read: next.values.toList(), unread: unread));
+        await _drop(before.difference(_used));
+      });
+      failed = false;
       notifyListeners();
     });
     _pending = done.catchError((Object _) {});
     return done;
   }
 
-  Future<void> add(Iterable<LibraryAsset> items) => change((all) {
-        final paths = {
-          for (final e in all.values)
-            if (e.path.isNotEmpty) (e.path, e.parent)
-        };
-        for (final asset in items) {
-          if (asset.parent.isNotEmpty &&
-              all[asset.parent]?.kind != AssetKind.folder) {
-            asset.parent = '';
-          }
-          if (asset.path.isNotEmpty && !paths.add((asset.path, asset.parent))) {
-            continue;
-          }
-          all[asset.id] = asset;
-        }
+  Set<String> get _used => {
+        for (final e in entries.values) e.path,
+        for (final v in _unread)
+          if (v case {'path': final String path}) path,
+      };
+
+  Future<void> _drop(Iterable<String> paths) async {
+    for (final path in paths) {
+      try {
+        await File(_whole(path)).delete();
+      } on FileSystemException {
+        continue;
+      }
+    }
+  }
+
+  Future<void> discard(Iterable<LibraryAsset> made) => _drop([
+        for (final asset in made)
+          if (asset.packed && !_used.contains(asset.path)) asset.path
+      ]);
+
+  Future<List<({String path, int bytes})>> unused() async {
+    final kept = _used;
+    final found = <({String path, int bytes})>[];
+    if (!await Directory(root).exists()) return found;
+    // What a damaged catalogue listed can't be told from what nothing uses.
+    if (await Directory(root)
+        .list(followLinks: false)
+        .any((f) => assetName(f.path).startsWith('catalog.damaged-'))) {
+      return found;
+    }
+    final fresh = DateTime.now().subtract(const Duration(hours: 1));
+    for (final part in ['media', 'edits']) {
+      final folder = Directory(assetJoin(root, part));
+      if (!await folder.exists()) continue;
+      await for (final file in folder.list(followLinks: false)) {
+        final path = '$part/${assetName(file.path)}';
+        if (file is! File || kept.contains(path)) continue;
+        final stat = await file.stat();
+        if (stat.modified.isAfter(fresh)) continue;
+        found.add((path: path, bytes: stat.size));
+      }
+    }
+    return found;
+  }
+
+  Future<void> clearUnused() async {
+    if (busy) return;
+    final done = _pending.then((_) async {
+      await ready;
+      await _locked(() async {
+        _take(await _stored());
+        await _drop([for (final file in await unused()) file.path]);
       });
+      notifyListeners();
+    });
+    _pending = done.catchError((Object _) {});
+    return done;
+  }
+
+  Future<int> add(Iterable<LibraryAsset> items) async {
+    var added = 0;
+    await change((all) {
+      final paths = {
+        for (final e in all.values)
+          if (e.path.isNotEmpty) (e.path, e.parent)
+      };
+      for (final asset in items) {
+        if (asset.parent.isNotEmpty &&
+            all[asset.parent]?.kind != AssetKind.folder) {
+          asset.parent = '';
+        }
+        if (asset.path.isNotEmpty && !paths.add((asset.path, asset.parent))) {
+          continue;
+        }
+        all[asset.id] = asset;
+        added++;
+      }
+    });
+    return added;
+  }
 
   Future<void> used(Iterable<String> ids) => change((all) {
         final at = DateTime.now().millisecondsSinceEpoch;

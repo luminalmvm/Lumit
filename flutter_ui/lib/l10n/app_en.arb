@@ -40200,7 +40200,7 @@
   "@settingsWaveformsAndStrips": {
     "description": "Settings heading for disk space used by saved waveforms, colour strips and transcript audio."
   },
-  "clearWaveformsAndStripsQuestion": "Clear cached waveforms, colour strips and transcript audio for all projects? Your transcripts and recordings will be kept.",
+  "clearWaveformsAndStripsQuestion": "Clear cached pictures, waveforms, colour strips and transcript audio for all projects? Your transcripts and recordings will be kept.",
   "@clearWaveformsAndStripsQuestion": {
     "description": "Confirmation before clearing the shared timeline media cache."
   },
@@ -41614,6 +41614,23 @@
   "@assetsRemoveAsk": {
     "description": "Project and Library browser. Remove the selection from Library? Files on disk will be kept.."
   },
+  "assetsRemoveSavedAsk": "Remove the selection from Library? Saved compositions and arrangements will be deleted. Other files on disk will be kept.",
+  "@assetsRemoveSavedAsk": {
+    "description": "Confirmation before removing Library items when some are compositions, node graphs or arrangements the Library holds the only copy of."
+  },
+  "libraryUnused": "Unused copies",
+  "@libraryUnused": {
+    "description": "Settings, Library: the name of the row showing how much space is taken by files the Library copied that none of its items use any more."
+  },
+  "libraryUnusedAsk": "{count, plural, one {Delete 1 file no Library item uses? A project that uses it will show it as missing.} other {Delete {count} files no Library item uses? A project that uses one will show it as missing.}}",
+  "@libraryUnusedAsk": {
+    "description": "Confirmation before deleting the Library's unused copies.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "assetsProblem": "Could not access this Library item",
   "@assetsProblem": {
     "description": "Project and Library browser. Could not access this Library item."
@@ -41690,9 +41707,9 @@
   "@assetsFiles": {
     "description": "Project and Library browser. Add files."
   },
-  "assetsArrangeMissing": "Include the linked layers in the selection, or save the composition.",
+  "assetsArrangeMissing": "The selection depends on a layer outside it",
   "@assetsArrangeMissing": {
-    "description": "Project and Library browser. Include the linked layers in the selection, or save the composition.."
+    "description": "Notice when a selection can't be saved to the Library because a parent or matte it uses isn't selected."
   },
   "assetsExternal": "Connected folder",
   "@assetsExternal": {
