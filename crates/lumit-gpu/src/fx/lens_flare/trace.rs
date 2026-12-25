@@ -327,9 +327,7 @@ pub(crate) fn combo_deposit_cost(spread: f32, diag_px: f32, grid: u32) -> u64 {
 /// cannot afford to reproduce.
 ///
 /// Paced by the trace's ray–surface steps AND the deposit's pixels:
-/// earlier only the trace was counted, and the deposit — nine times
-/// each ghost's image area in atomic adds, per combo per light — rode along
-/// unmetered, so a frame of big defocused ghosts packed *seconds* of scatter
+/// unmetered, a frame of big defocused ghosts packed *seconds* of scatter
 /// into one submission. That is the shape of submission the watchdog kills,
 /// and a killed submission takes the device (and the session) with it.
 pub(crate) fn plan_flushes(plan: &[Batch], surface_count: u32, mut pending: u64) -> Vec<bool> {

@@ -1,13 +1,6 @@
 //! Run every scenario and write the numbers out — the entry point CI drives
 //! (docs/13-PERFORMANCE-RULES.md §7.3).
 //!
-//! # In plain terms
-//!
-//! `cargo run --release -p lumit-bench` builds docs/13 §1's reference comp,
-//! drives the engine through the six headless scenarios, prints each number as
-//! it lands, and writes them all as one JSON file. Nothing else: judging the
-//! numbers is the gate's job, and the gate is opt-in.
-//!
 //! Build it **released**. The workspace optimises the engine's maths crates
 //! even in a debug build, but the harness's own loop and everything around it
 //! is only fast when the whole thing is; a debug number is not comparable with

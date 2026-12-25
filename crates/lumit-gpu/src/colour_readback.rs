@@ -7,13 +7,10 @@ impl PendingReadback {
         (self.width, self.height)
     }
 
-    /// The bytes, once the card has finished — `None` while it has not, so the
-    /// caller simply asks again next turn.
+    /// The bytes, once the card has finished — `None` while it has not.
     ///
-    /// `Some(Err(_))` means the read-back failed and will not arrive: the caller
-    /// drops it and the frame is re-rendered if it is wanted again, which is all
-    /// a cache miss ever costs. After either answer this yields `None` for ever
-    /// (the buffer is unmapped), so a caller cannot double-take.
+    /// `Some(Err(_))` means the read-back failed and will not arrive. After
+    /// either answer this yields `None` for ever (the buffer is unmapped).
     pub fn poll(&mut self, ctx: &GpuContext) -> Option<Result<Vec<u8>, GpuError>> {
         if self.taken {
             return None;
@@ -80,15 +77,7 @@ impl ColourEngine {
     /// pixel — what an OpenEXR export writes (docs/06 §7.4a).
     ///
     /// Unlike [`Self::readback8`] and [`Self::readback16`] beside it, nothing
-    /// here is display-encoded and nothing is clamped: the whole point of the
-    /// format is to hold the scene rather than a picture of it, so a value four
-    /// times white comes back as four.
-    ///
-    /// Reads whichever working format the texture actually is, since that
-    /// follows the project's colour depth: half and full float both arrive as
-    /// `f32`, and eight-bit unorm is scaled up rather than refused — a project
-    /// working at eight bits can still write an EXR, it simply has nothing
-    /// above white to put in it.
+    /// here is display-encoded and nothing is clamped.
     pub fn readback_linear_f32(
         &self,
         ctx: &GpuContext,
@@ -191,22 +180,15 @@ impl ColourEngine {
     /// Begin reading a display texture back WITHOUT waiting for it — the
     /// non-blocking sibling of [`Self::readback8`].
     ///
-    /// **Why the split matters.** [`Self::readback8`] ends in
-    /// `poll(Maintain::Wait)`: the calling thread sits there until the graphics
-    /// card has finished. That is right for export and for tests, and quite
-    /// wrong for demoting a frame out of the VRAM cache — that happens *during*
-    /// a render, on the worker thread the preview is waiting on, so paying a
-    /// full read-back there would make every eviction a stutter. This encodes
-    /// the copy, submits it, and returns; the copy runs on the card alongside
-    /// the next composite and the caller collects the bytes a loop turn or two
-    /// later ([`PendingReadback::poll`]).
+    /// Demoting a frame out of the VRAM cache happens *during* a render, on the
+    /// worker thread the preview is waiting on, so paying a full read-back there
+    /// would make every eviction a stutter.
     pub fn start_readback8(&self, ctx: &GpuContext, tex: &wgpu::Texture) -> PendingReadback {
         self.start_readback8_into(ctx, tex, None)
     }
 
     /// [`Self::start_readback8`] into a buffer an earlier one gave back, when
-    /// it is the right size. An export reads back every frame at one size, and
-    /// a new 33 MB buffer each time was part of what a 4K frame cost.
+    /// it is the right size.
     pub fn start_readback8_into(
         &self,
         ctx: &GpuContext,

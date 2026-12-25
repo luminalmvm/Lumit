@@ -670,11 +670,8 @@ impl Compositor {
         // A seed replaces the clear: the target starts as the previous
         // stage's pixels, and every pass loads instead of clearing.
         //
-        // Without MSAA that is a straight texture copy, as it always was. With
-        // it the copy is invalid — `copy_texture_to_texture` cannot cross sample
-        // counts (trap 1) — so the seed is *drawn* full-frame into the
-        // multisample attachment instead, by `fs_seed`, which reads its own
-        // pixel with `textureLoad` and so reproduces the seed exactly.
+        // `copy_texture_to_texture` cannot cross sample counts, so with MSAA the
+        // seed is *drawn* into the multisample attachment instead.
         // A comp that blends in display draws it too, as display values.
         // `seed_keep` holds the uniform buffer and bind group alive until submit.
         let mut seed_keep: Option<(wgpu::Buffer, wgpu::BindGroup)> = None;
@@ -982,11 +979,8 @@ impl Compositor {
         } else {
             (target, None)
         };
-        // Recording ends here; whether the buffer goes to the driver now or at
-        // the end of the frame's batch is the encoder guard's business.
-        // The seed's buffer and bind group are released after it either way —
-        // the recorded commands hold their own references to what they use, so
-        // the deferred submission still has them.
+        // The recorded commands hold their own references to what they use, so a
+        // deferred submission still has the seed's buffer and bind group.
         drop(encoder);
         drop(seed_keep);
         drop(linear_keep);

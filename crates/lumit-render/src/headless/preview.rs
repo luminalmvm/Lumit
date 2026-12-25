@@ -17,23 +17,14 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Option<u128> {
-        // A flare bake in flight used to make this answer `None` —
-        // for every comp, whether or not it held a flare. A keyframed
-        // aperture keeps a bake in flight for as long as it plays, so that
-        // rule stopped the whole project caching. The name is taken
-        // here and the frame is *checked* afterwards instead: see
-        // [`Self::flare_substitutions`], which counts the frames that
-        // actually drew other optics than they name, and those alone are the
-        // frames nobody banks.
+        // Named even with a flare bake in flight, and the frame is *checked*
+        // afterwards: see [`Self::flare_substitutions`].
         self.colour.sync(doc);
         self.frame_key_presynced(doc, comp_id, frame, quality)
     }
 
-    /// [`Self::frame_key`] through `&self`, for a caller that holds the
-    /// renderer shared while it names a run of frames. The name is from when
-    /// every file a comp could show was probed ahead of such a run. Files are
-    /// now probed as frames first need them, so there is nothing to do ahead
-    /// and the two calls answer alike.
+    /// [`Self::frame_key`] through `&self`, without its colour sync, for a
+    /// caller that holds the renderer shared while it names a run of frames.
     #[must_use]
     pub fn frame_key_presynced(
         &self,
@@ -518,9 +509,6 @@ impl HeadlessRenderer {
                         .colour
                         .display16_through(&self.gpu, &linear, size, self.view, artefact)
                 }
-                // Handed over as it is. A coarse preview tier would be the
-                // wrong size, but export always composites at 1.0, so there is
-                // nothing to resample and nothing to run.
                 Present::LinearF32 => linear,
             })
         };

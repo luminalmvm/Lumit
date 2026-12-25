@@ -2,34 +2,8 @@
 //! Effects effect table
 //! ([docs/11-AE-IMPORT.md](../../../../docs/11-AE-IMPORT.md) §5).
 //!
-//! # In plain terms
-//!
-//! After Effects hands over an effect as a match name — `ADBE Twirl` — and a
-//! bag of numbered parameters: `ADBE Twirl-0001` is the Angle, `-0002` the
-//! Radius. This module is the half of the phrasebook that translates the warps,
-//! the wipes and the stylisers. Each entry says which Lumit effect does the same
-//! job, which of its controls each After Effects control becomes, and — the part
-//! that actually matters — **what has to happen to the number on the way**.
-//!
-//! Three kinds of thing happen to a number here:
-//!
-//! - **Nothing.** An angle is an angle and a per cent is a per cent, so it
-//!   carries across untouched.
-//! - **A change of base.** After Effects measures Twirl's radius as a per cent
-//!   of the layer; Lumit measures every distance in px@comp (docs/08 §2.3),
-//!   and scales it to the preview raster itself so that a half-resolution
-//!   preview looks like the export. Same length, different spelling — the
-//!   import multiplies through, and the report says it did.
-//! - **A split, a collapse or a refusal.** After Effects' Spherize has one
-//!   signed radius where Lumit has a size and a direction; its Warp has fifteen
-//!   styles where Lumit has thirteen; its Card Wipe has a whole camera rig that
-//!   Lumit deliberately does not (docs/06 keeps cameras on the composition). A
-//!   split is exact, a collapse says so in the report, and a refusal is reported
-//!   rather than approximated — **never guessed at**.
-//!
-//! Whatever happens, the keyframes come too: a conversion is applied to every
-//! key's value and to the speed of every bezier handle, so an animated radius
-//! arrives animating the same way.
+//! A control Lumit has no match for is reported rather than approximated —
+//! **never guessed at**.
 
 use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::model::{EffectInstance, EffectValue};
@@ -43,14 +17,6 @@ use super::{srgb_to_linear, Conv};
 type Build = for<'a, 'b, 'c> fn(&'a mut Fx<'b, 'c>);
 
 /// This half's conversions, keyed by the name `ae-effect-map.toml` calls them.
-///
-/// Which After Effects match name reaches which of these is the shipped table's
-/// business ([`super::table`], docs/11 §5) rather than this file's — the names
-/// are Adobe's and we get them wrong, so they live in a file that can be
-/// corrected without a rebuild. What stays here is the arithmetic: a change of
-/// base, an option list that maps by position, a control After Effects splits
-/// where Lumit joins. A row naming a conversion this build does not have simply
-/// goes unclaimed, so an edited table can never ask for code that is not here.
 fn conversion(key: &str) -> Option<Build> {
     Some(match key {
         "transform" => transform as Build,
@@ -323,8 +289,6 @@ fn displacement_map(fx: &mut Fx<'_, '_>) {
     fx.choice(6, "matte_placement", &[2, 1, -1], "As placed in comp");
     fx.drop_ae(7); // Edge Behavior — Lumit's Edges default is Repeat, AE's wrap
     fx.drop_ae(8); // Expand Output
-                   // AE's "Off" channel means "do not displace on this axis", which is an
-                   // Amount of 0 (docs/11 §5). `channel` writes it.
 }
 
 /// AE `ADBE Polar Coordinates` → Polar coordinates (docs/11 §5): both
@@ -376,9 +340,6 @@ fn wave_warp(fx: &mut Fx<'_, '_>) {
     fx.carry(5, "wave_speed", Unit::Direct);
     fx.carry(7, "phase", Unit::Direct);
     fx.drop_ae(8); // Antialiasing (Best Quality)
-                   // docs/11 §5 also names a Warp Axis here; the 2026-08-20 audit shows
-                   // `ADBE Wave Warp` has no such property (that is `ADBE WRPMESH`'s), and the
-                   // audit is the ground truth the same paragraph cites. The row is corrected.
 }
 
 /// AE `ADBE BEZMESH` → Bezier warp (docs/11 §5): twelve points in AE's own
@@ -519,8 +480,6 @@ fn texturize(fx: &mut Fx<'_, '_>) {
     }
 }
 
-/// AE `ADBE Channel Blur` → Channel blur (docs/11 §5): the four radii are
-/// pixels on both sides.
 fn channel_blur(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "red", Unit::Px);
     fx.carry(2, "green", Unit::Px);
@@ -546,8 +505,6 @@ fn radial_wipe(fx: &mut Fx<'_, '_>) {
     fx.carry(5, "feather", Unit::Px);
 }
 
-/// AE `ADBE IRIS_WIPE` → Iris wipe (docs/11 §5): the two radii are pixels on
-/// both sides (docs/08 §3.71's fourth note).
 fn iris_wipe(fx: &mut Fx<'_, '_>) {
     fx.point(1, "centre_x", "centre_y");
     fx.carry(2, "points", Unit::Direct);
@@ -608,12 +565,6 @@ fn card_wipe(fx: &mut Fx<'_, '_>) {
     }
 }
 
-// The Expression Controls (docs/11 §5's five pending rows). Each is one
-// property onto one row, in the same units, with nothing to convert and nothing
-// left behind — the only rows in this file with no report of any kind. What
-// makes them worth writing down at all is what they carry: the keyframes and
-// the expressions on that one property, which is the whole of a CC-pack rig.
-
 fn slider_control(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "slider", Unit::Direct);
 }
@@ -635,9 +586,6 @@ fn colour_control(fx: &mut Fx<'_, '_>) {
     fx.colour(1, "colour");
 }
 
-/// AE `ADBE Point Control` → Point control (docs/08 §3.84): AE's raster pixels
-/// become px@comp, which is the same number read against the composition
-/// (docs/08 §2.3).
 fn point_control(fx: &mut Fx<'_, '_>) {
     fx.point(1, "point_x", "point_y");
 }
