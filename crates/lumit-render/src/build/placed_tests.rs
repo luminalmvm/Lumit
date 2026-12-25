@@ -383,13 +383,13 @@ fn posterize_time_holds_video_at_each_moment_of_a_shutter() {
         for (layers, t) in [(&flat, 1.5), (&flat, 2.0), (&deep, 1.5), (&deep, 2.0)] {
             let (_, draws) = built(&doc, &comp_with(10, layers.clone()), t, &probes);
             let below = of(&draws, blur.id).accumulation_below.as_ref();
-            for (off, (draws, _)) in offsets.iter().zip(&below.expect("a shutter").samples) {
-                let draws = match draws.iter().find(|d| d.layer == outer.id) {
+            for (off, sample) in offsets.iter().zip(&below.expect("a shutter").samples) {
+                let draws = match sample.draws.iter().find(|d| d.layer == outer.id) {
                     Some(CompLayerDraw {
                         source: DrawSource::Nested { draws, .. },
                         ..
                     }) => draws,
-                    _ => draws,
+                    _ => &sample.draws,
                 };
                 let held = draws.iter().find_map(|d| d.temporal_below.as_ref());
                 let found = frame(of(held.map_or(draws, |held| &held.draws), id));
