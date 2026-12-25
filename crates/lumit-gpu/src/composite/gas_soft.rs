@@ -55,7 +55,8 @@ fn bounds(front: Front<'_>, (w, h): (u32, u32), room: f32) -> [u32; 4] {
         Front::Plane(m) => Mat4::from_cols_array_2d(m),
         Front::Moving(_, [x0, y0, x1, y1]) => {
             let room = room.ceil() as u32;
-            let (x, y) = (x0.saturating_sub(room), y0.saturating_sub(room));
+            let even = |v: u32| v.saturating_sub(room) & !1;
+            let (x, y) = (even(x0), even(y0));
             return [x, y, (x1 + room).min(w) - x, (y1 + room).min(h) - y];
         }
         Front::Base | Front::Depth(_) => return whole,
