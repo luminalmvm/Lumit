@@ -19,6 +19,7 @@ use rsmpeg::avformat::AVFormatContextOutput;
 use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
+use super::ahead::Ahead;
 use super::sound::Sound;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
@@ -46,6 +47,19 @@ impl Encoder {
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
         open(path, video, audio.into(), languages, metadata)
+    }
+
+    /// As [`Encoder::open_with_subtitles`], with the video encoder already picked.
+    pub fn open_picked(
+        path: &Path,
+        video: &VideoSettings,
+        ahead: Option<Ahead>,
+        audio: Option<&AudioSettings>,
+        languages: &[String],
+        metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        let make = |output: &mut _, video: &_, header| open_video(output, video, header, ahead);
+        open_using(path, Some(video), audio.into(), languages, metadata, make)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -105,7 +119,8 @@ pub(super) fn open(
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
-    open_using(path, video, sound, languages, metadata, open_video)
+    let make = |output: &mut _, video: &_, header| open_video(output, video, header, None);
+    open_using(path, video, sound, languages, metadata, make)
 }
 
 pub(super) fn open_using(

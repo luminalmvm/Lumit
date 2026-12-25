@@ -96,11 +96,16 @@ impl super::Realiser<'_> {
         colour_space: &Option<String>,
     ) -> (TextureSamples, TextureSamples) {
         let mut fields = self.decoded_fields(layer);
+        let light = |raw: &wgpu::Texture| match raw.format() {
+            wgpu::TextureFormat::Rgba16Float => self.engine.linearise_video(&self.ctx, raw, None),
+            _ => raw.clone(),
+        };
+        let now = (!motion.is_empty()).then(|| light(now));
         let samples = neighbours
             .iter()
             .map(|(offset, raw)| {
-                if motion.contains(offset) {
-                    if let Some(field) = self.measure_flow(now, raw, 1.0) {
+                if let Some(now) = now.as_ref().filter(|_| motion.contains(offset)) {
+                    if let Some(field) = self.measure_flow(now, &light(raw), 1.0) {
                         fields.push((*offset, field));
                     }
                 }

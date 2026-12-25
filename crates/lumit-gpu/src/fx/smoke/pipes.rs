@@ -97,6 +97,7 @@ const KERNELS: [(&str, &[u32]); 17] = [
     ("ember_step", &[0, 1, 4, 6, 10, 26]),
 ];
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(in crate::fx) fn build(ctx: &GpuContext) {
     SmokePipelines::new(ctx).solve.build(ctx);
 }

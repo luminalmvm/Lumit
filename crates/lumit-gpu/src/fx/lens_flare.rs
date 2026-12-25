@@ -806,7 +806,7 @@ impl LensFlareFx {
                 push_constant_ranges: &[],
             });
             ["lean_barrel", "trace_barrel"].map(|entry| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-lens-flare-barrel"),
                     layout: Some(&layout),
                     module: &module,

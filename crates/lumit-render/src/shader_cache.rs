@@ -91,6 +91,7 @@ pub fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
     let mut kernels = vec![one(|ctx| {
         drop(lumit_gpu::fx::denoise::DenoiseKernels::new(ctx))
     })];
+    kernels.extend(lumit_flow::FlowEngine::kernels_ahead().map(one));
     kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
     kernels.extend([
         parts(0),

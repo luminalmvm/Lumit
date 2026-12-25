@@ -39,6 +39,8 @@ mod damaged;
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
 mod hw;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod planes;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod vulkan;
 #[cfg(not(target_arch = "wasm32"))]
@@ -122,6 +124,7 @@ pub struct VideoDecoder(pub(crate) crate::web::frames::Video);
 pub struct VideoDecoder {
     input: AVFormatContextInput,
     decoder: AVCodecContext,
+    device: Option<std::sync::Arc<hw::Shared>>,
     stream_index: i32,
     passes_over: bool,
     index: FrameIndex,
@@ -177,7 +180,7 @@ fn open_codec_ctx(
     par: &rsmpeg::avcodec::AVCodecParameters,
     device: Option<hw::HwKind<'_>>,
     single_frame: bool,
-) -> Result<AVCodecContext, MediaError> {
+) -> Result<(AVCodecContext, Option<std::sync::Arc<hw::Shared>>), MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
     let inline_video = cfg!(all(
@@ -189,12 +192,12 @@ fn open_codec_ctx(
     ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
     let several =
         !single_frame && !inline_video && crate::undated::threads_keep_its_colour(par.codec_id);
-    if let Some(kind) = device {
-        hw::attach(codec, par, &mut ctx, kind)?;
-    }
+    let shared = match device {
+        Some(kind) => hw::attach(codec, par, &mut ctx, kind)?,
+        None => None,
+    };
     // A platform decoder keeps its own pictures in flight, so threads only add to them.
-    let platform =
-        matches!(device, Some(hw::HwKind::Readback(None))) && !ctx.hw_device_ctx.is_null();
+    let platform = shared.is_some();
     // Frame threading reads beyond the requested timestamp before libavcodec
     // returns it. The video engine schedules references itself, and a
     // single-frame reference check has no use for that lead.
@@ -211,8 +214,9 @@ fn open_codec_ctx(
     if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
         crate::alpha::ask_for_it(&mut ctx);
     }
-    ctx.open(None)?;
-    Ok(ctx)
+    ctx.open(None)
+        .inspect_err(|_| hw::retire(shared.as_deref()))?;
+    Ok((ctx, shared))
 }
 
 /// How many decode threads a frame this size may have, or 0 to leave it to
@@ -287,17 +291,16 @@ impl VideoDecoder {
         width: Option<u32>,
     ) -> Result<(Self, bool), MediaError> {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if let Some(device) = allow_hardware
+            .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
+            .flatten()
         {
-            let device = allow_hardware
-                .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
-                .flatten();
-            let reference = device.as_ref().map(|d| d.reference());
-            let kind = reference.as_ref().map(|d| hw::HwKind::Readback(Some(d)));
+            let reference = device.reference();
+            let kind = Some(hw::HwKind::Readback(Some(&reference)));
             let (mut reader, reduced) = Self::open_reader(src, index, kind, width, false)?;
-            reader._media_device = device;
-            Ok((reader, reduced))
+            reader._media_device = Some(device);
+            return Ok((reader, reduced));
         }
-        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         Self::open_reader(
             src,
             index,
@@ -369,8 +372,8 @@ impl VideoDecoder {
             })
             .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
         let reduced = small.is_some();
-        let decoder = match small {
-            Some(decoder) => decoder,
+        let (decoder, shared) = match small {
+            Some(decoder) => (decoder, None),
             None => {
                 let codec =
                     codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
@@ -383,7 +386,10 @@ impl VideoDecoder {
                 let preferred = alternate.as_ref().unwrap_or(&codec);
                 match open_codec_ctx(preferred, &par, device, single_frame) {
                     Err(_) if !keep_surface && device.is_some() => {
-                        open_codec_ctx(&codec, &par, None, single_frame)?
+                        let platform = matches!(device, Some(hw::HwKind::Readback(Some(_))))
+                            .then_some(hw::HwKind::Readback(None));
+                        open_codec_ctx(&codec, &par, platform, single_frame)
+                            .or_else(|_| open_codec_ctx(&codec, &par, None, single_frame))?
                     }
                     result => result?,
                 }
@@ -399,6 +405,7 @@ impl VideoDecoder {
                 seek_lead,
                 input,
                 decoder,
+                device: shared,
                 stream_index,
                 passes_over: !reduced
                     && !undated
@@ -650,6 +657,8 @@ impl VideoDecoder {
             }
         }
 
+        #[cfg(windows)]
+        self.detach_if_moved()?;
         let key = self.sound_keyframe(n);
 
         // **Seek only when it actually saves work.** The decoder is already

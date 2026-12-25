@@ -60,6 +60,9 @@ impl FxEngine {
                     .get_or_init(|| super::median_net::MedianNet::new(ctx, &self.layout))
             ),
             super::pixel_sort::build(ctx),
+            crate::yuv_pack::YuvPacker::new(ctx),
+            super::depth_in_scene::Pipeline::new(ctx),
+            super::clone_cover::Kernel::new(ctx),
             super::clone_deformer::CloneDeformerKernels::new(ctx),
             self.minimax
                 .get_or_init(|| super::minimax::MinimaxFx::new(ctx, &self.layout)),

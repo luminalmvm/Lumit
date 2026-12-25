@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -57,7 +58,7 @@ pub(super) fn build(ctx: &GpuContext) -> Built {
             super::at_depth(ctx.working(), include_str!("../fx_lens_aberrations.wgsl")).into(),
         ),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("fx-lens-aberrations"),
         layout: None,
         module: &module,

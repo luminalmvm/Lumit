@@ -26,6 +26,7 @@ extern "C" {
         matrix: *const i32,
         width: i32,
         height: i32,
+        keep_depth: i32,
         input_bytes: *mut u64,
         error: *mut c_char,
         capacity: usize,
@@ -49,9 +50,14 @@ pub struct SampledImage {
     ready: u64,
     width: u32,
     height: u32,
+    deep: bool,
 }
 
 impl SampledImage {
+    pub fn deep(&self) -> bool {
+        self.deep
+    }
+
     pub fn height(&self) -> u32 {
         self.height
     }
@@ -97,7 +103,13 @@ impl SampledImage {
                 "Vulkan image cannot be sampled on the render device".into(),
             ));
         }
+        // SAFETY: the acquire above checked the frame's pool.
+        let format = unsafe {
+            let pool = (*frame.hw_frames_ctx).data.cast::<ffi::AVHWFramesContext>();
+            (*pool).sw_format
+        };
         Ok(Self {
+            deep: format != ffi::AV_PIX_FMT_RGBA,
             image,
             timeline,
             ready,
@@ -135,7 +147,8 @@ impl VulkanColour {
         input: AVFrame,
         target_width: Option<u32>,
     ) -> Result<AVFrame, MediaError> {
-        self.convert(input, target_width).map(|(image, _)| image)
+        self.convert(input, target_width, false)
+            .map(|(image, _)| image)
     }
 
     pub fn rgba_and_input_bytes(
@@ -143,7 +156,7 @@ impl VulkanColour {
         input: DecodedPicture,
         target_width: Option<u32>,
     ) -> Result<(RgbaPicture, u64), MediaError> {
-        self.convert(input.0, target_width)
+        self.convert(input.0, target_width, true)
             .map(|(image, bytes)| (RgbaPicture(image), bytes))
     }
 
@@ -151,6 +164,7 @@ impl VulkanColour {
         &mut self,
         mut input: AVFrame,
         target_width: Option<u32>,
+        keep_depth: bool,
     ) -> Result<(AVFrame, u64), MediaError> {
         let mut input_bytes = 0;
         if input.format != ffi::AV_PIX_FMT_VULKAN
@@ -211,6 +225,7 @@ impl VulkanColour {
                 matrix.as_ptr(),
                 width,
                 height,
+                i32::from(keep_depth),
                 &mut input_bytes,
                 error.as_mut_ptr(),
                 error.len(),

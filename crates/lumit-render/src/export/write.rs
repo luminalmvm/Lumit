@@ -525,7 +525,7 @@ pub(super) fn frames(
                 let mut landed = prefetch.drain();
                 loop {
                     for done in landed.drain(..) {
-                        bytes = bytes.saturating_add(done.decoded.rgba.len());
+                        bytes = bytes.saturating_add(done.decoded.bytes());
                         renderer.preload_decoded(done);
                     }
                     if owed

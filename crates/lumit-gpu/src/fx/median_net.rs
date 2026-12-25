@@ -20,6 +20,7 @@ pub(super) struct MedianNet {
     kernels: [Warm<wgpu::ComputePipeline>; 3],
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(super) fn build(ctx: &GpuContext, net: &MedianNet) {
     for radius in 1..=3 {
         net.of(ctx, radius, false);

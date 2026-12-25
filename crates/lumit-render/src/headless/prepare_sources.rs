@@ -166,6 +166,7 @@ impl HeadlessRenderer {
                     source: job.source.clone(),
                     frame,
                     target_width: job.target_width,
+                    planes: None,
                 });
             };
             want(job.source_frame);

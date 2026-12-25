@@ -98,6 +98,11 @@ pub(super) fn video_context(
         set_private_option(&mut ctx, c"deadline", c"good");
         set_private_option(&mut ctx, c"cpu-used", c"4");
         set_private_option(&mut ctx, c"row-mt", c"1");
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = 0;
+        }
         if v.bit_rate.is_none() {
             set_private_option(&mut ctx, c"crf", c"31");
             ctx.set_bit_rate(0);
@@ -119,6 +124,11 @@ pub(super) fn video_context(
     ctx.open(None)?;
     // Some VAAPI drivers can't write the stream header an mp4 needs up
     // front, and many players won't open the file without it.
+    if global_header && name.ends_with("_vaapi") && ctx.extradata_size == 0 {
+        return Err(MediaError::Ffmpeg(
+            "the VAAPI driver gave no stream header".into(),
+        ));
+    }
     Ok(ctx)
 }
 
@@ -148,7 +158,7 @@ pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8
     Ok(headers)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(super) fn discard_packets(ctx: &mut AVCodecContext, at_eof: bool) -> Result<(), MediaError> {
     read_packets(ctx, at_eof, &mut |_| {})
 }

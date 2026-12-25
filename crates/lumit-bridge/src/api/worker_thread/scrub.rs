@@ -206,6 +206,7 @@ fn copy(w: &PrefetchWant) -> PrefetchWant {
         source: w.source.clone(),
         frame: w.frame,
         target_width: w.target_width,
+        planes: w.planes,
     }
 }
 

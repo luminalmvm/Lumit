@@ -2,9 +2,20 @@ use crate::{GpuContext, GpuError};
 use ash::vk::Handle;
 use std::ffi::{c_char, c_void};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 static DESKTOP: Mutex<Weak<Mutex<GpuContext>>> = Mutex::new(Weak::new());
+static WINDOW: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the window can draw a picture made on `device`, a raw `VkDevice`.
+/// A renderer rebuilt after a fault is on a device of its own while the window
+/// is still on the old one.
+#[must_use]
+pub fn window_draws_on(device: u64) -> bool {
+    let window = WINDOW.load(Ordering::Acquire);
+    window == 0 || window == device
+}
 
 pub(crate) fn existing() -> Option<GpuContext> {
     let owner = DESKTOP.lock().ok()?.upgrade()?;
@@ -112,6 +123,7 @@ impl DesktopDevice {
                     Ok::<_, GpuError>((info, iext, dext, cache_key))
                 })?
         };
+        WINDOW.store(info.device as usize as u64, Ordering::Release);
         let device = ctx.device.clone();
         drop(ctx);
         *entry = Arc::downgrade(&owner);

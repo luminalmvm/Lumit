@@ -26,7 +26,7 @@ impl Realiser<'_> {
     ) -> wgpu::Texture {
         let linear =
             self.engine
-                .linearise_through(&self.ctx, texture, self.input_transform(colour_space));
+                .linearise_video(&self.ctx, texture, self.input_transform(colour_space));
         let Some(coverage) = coverage else {
             return linear;
         };

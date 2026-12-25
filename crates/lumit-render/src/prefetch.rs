@@ -7,9 +7,9 @@
 //! renders will need, because the plan tells it. These threads decode them
 //! EARLY, on their own decoders, and hand the pixels back. The worker files
 //! them into the renderer's decoded-frame cache, so when the render arrives
-//! its decode is a lookup. A read waits while any render is running, for up
-//! to two seconds, so the decoding fills the gaps between renders rather
-//! than competing with one for the cores.
+//! its decode is a lookup. A read waits while a render is decoding for itself,
+//! for up to two seconds, and a render waits for a read already lined up here
+//! rather than decode the same frame twice.
 //!
 //! **One thread for each file being read**, as docs/05 §2 has it. Opening the
 //! next clip's file takes about as long as six frames last at 60 fps, and on
@@ -28,8 +28,11 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::decode::coming::{Coming, Key};
+use crate::decode::on_card::{Card, Opened};
 use crate::decode::MAX_OPEN_DECODERS;
 use crate::headless::PrefetchWant;
 
@@ -52,8 +55,31 @@ pub struct Prefetched {
     pub target_width: Option<u32>,
     /// The decode itself, handed on whole, so a float frame is filed as what
     /// it is rather than read as bytes.
-    pub decoded: lumit_media::decode::DecodedFrame,
+    pub decoded: Decoded,
     pub held: Option<lumit_budget::Reservation>,
+}
+
+pub enum Decoded {
+    Picture(lumit_media::decode::DecodedFrame),
+    #[cfg(not(target_arch = "wasm32"))]
+    Planes(crate::decode::ahead_planes::Planes),
+}
+
+impl From<lumit_media::decode::DecodedFrame> for Decoded {
+    fn from(picture: lumit_media::decode::DecodedFrame) -> Self {
+        Self::Picture(picture)
+    }
+}
+
+impl Decoded {
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        match self {
+            Self::Picture(picture) => picture.rgba.len(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Planes(planes) => planes.bytes(),
+        }
+    }
 }
 
 mod scrub;
@@ -90,7 +116,7 @@ fn yield_to_render() {
 }
 
 pub(crate) enum Job {
-    Frame(Vec<PrefetchWant>),
+    Frame(Vec<PrefetchWant>, Option<Box<Opened>>),
     Scrub(Vec<PrefetchWant>),
 }
 
@@ -114,8 +140,8 @@ pub struct Prefetcher {
     /// Counts the frames asked for, which is the clock "lately" is read on.
     frame: u64,
     done_tx: SyncSender<Prefetched>,
-    done_rx: Receiver<Prefetched>,
-    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+    coming: Arc<Coming>,
+    card: Card,
 }
 
 impl Default for Prefetcher {
@@ -125,8 +151,8 @@ impl Default for Prefetcher {
             streams: HashMap::new(),
             frame: 0,
             done_tx,
-            done_rx,
-            ledger: None,
+            coming: Arc::new(Coming::new(done_rx)),
+            card: Card::default(),
         }
     }
 }
@@ -136,12 +162,27 @@ impl Prefetcher {
     /// queued is dropped, and playback decodes that frame inline, exactly as
     /// it did before there was any decode-ahead.
     pub fn request(&mut self, frame: Vec<PrefetchWant>) {
-        self.frame += 1;
-        self.send(frame, 0);
+        self.request_from(frame, |_| None);
     }
 
-    pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
-        self.ledger = Some(ledger);
+    pub(crate) fn request_from(
+        &mut self,
+        frame: Vec<PrefetchWant>,
+        lend: impl FnMut(&PrefetchWant) -> Option<Opened>,
+    ) {
+        self.frame += 1;
+        self.send(frame, 0, lend);
+    }
+
+    pub(crate) fn use_card(&mut self, ctx: &lumit_gpu::GpuContext) {
+        if self.card.follow(ctx) {
+            self.streams.clear();
+            self.coming.close_all();
+        }
+    }
+
+    pub(crate) fn coming(&self) -> &Arc<Coming> {
+        &self.coming
     }
 
     pub fn scrub(&mut self, lanes: Vec<(Uuid, Vec<PrefetchWant>)>) -> bool {
@@ -162,19 +203,19 @@ impl Prefetcher {
     /// ([`crate::headless::HeadlessRenderer::cut_wants`]). Their files are
     /// opened at once and kept until the clips have come and gone.
     pub fn request_ahead(&mut self, wants: Vec<PrefetchWant>, frames_ahead: u64) {
-        self.send(wants, frames_ahead);
+        self.send(wants, frames_ahead, |_| None);
     }
 
     pub fn drain(&self) -> Vec<Prefetched> {
         let mut out = Vec::new();
-        while let Ok(done) = self.done_rx.try_recv() {
+        while let Some(done) = self.coming.landed() {
             out.push(done);
         }
         out
     }
 
     pub fn wait(&self, limit: std::time::Duration) -> Option<Prefetched> {
-        self.done_rx.recv_timeout(limit).ok()
+        self.coming.wait(limit).ok()
     }
 
     #[must_use]
@@ -182,7 +223,12 @@ impl Prefetcher {
         self.streams.len()
     }
 
-    fn send(&mut self, wants: Vec<PrefetchWant>, frames_ahead: u64) {
+    fn send(
+        &mut self,
+        wants: Vec<PrefetchWant>,
+        frames_ahead: u64,
+        mut lend: impl FnMut(&PrefetchWant) -> Option<Opened>,
+    ) {
         let wanted = self.frame + frames_ahead;
         // Grouped by file, in the order the files were first named, so one
         // message is everything this frame wants of one decoder.
@@ -200,14 +246,20 @@ impl Prefetcher {
             for want in &group {
                 lumit_media::web::frames::ahead(&want.source, want.frame, want.target_width);
             }
-            self.post(item, wanted, Job::Frame(group));
+            let cold = self
+                .streams
+                .get(&item)
+                .is_none_or(|stream| stream.wanted + 1 < self.frame);
+            let lent = group.first().filter(|_| cold).and_then(&mut lend);
+            self.post(item, wanted, Job::Frame(group, lent.map(Box::new)));
         }
     }
 
     fn post(&mut self, key: Uuid, wanted: u64, job: Job) -> bool {
         if !self.streams.contains_key(&key) {
             self.make_room();
-            let Some(tx) = spawn(self.done_tx.clone(), self.ledger.clone()) else {
+            let Some(tx) = spawn(self.done_tx.clone(), self.card.clone(), (key, &self.coming))
+            else {
                 return false;
             };
             self.streams.insert(key, Stream { tx, wanted });
@@ -216,7 +268,16 @@ impl Prefetcher {
             return false;
         };
         stream.wanted = stream.wanted.max(wanted);
-        stream.tx.try_send(job).is_ok()
+        let keys: Vec<Key> = match &job {
+            Job::Frame(wants, _) => wants.iter().map(key_of).collect(),
+            Job::Scrub(_) => Vec::new(),
+        };
+        self.coming.line_up(key, &keys);
+        let sent = stream.tx.try_send(job).is_ok();
+        if !sent {
+            keys.iter().for_each(|k| self.coming.settle(key, *k));
+        }
+        sent
     }
 
     /// Close the streams wanted longest ago until there is room under the
@@ -232,23 +293,42 @@ impl Prefetcher {
                 .map(|(id, stream)| (stream.wanted, *id))
                 .min();
             match oldest {
-                Some((wanted, id)) if wanted + 1 < self.frame => self.streams.remove(&id),
+                Some((wanted, id)) if wanted + 1 < self.frame => {
+                    self.streams.remove(&id);
+                    self.coming.close(id);
+                }
                 _ => break,
-            };
+            }
         }
     }
+}
+
+impl Drop for Prefetcher {
+    fn drop(&mut self) {
+        self.coming.close_all();
+    }
+}
+
+fn key_of(want: &PrefetchWant) -> Key {
+    (want.item, want.frame, want.target_width)
 }
 
 /// Start one stream's thread. `None` when the system will not give one, and
 /// the frames it would have decoded are decoded by the render instead.
 fn spawn(
     done: SyncSender<Prefetched>,
-    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+    card: Card,
+    (stream, coming): (Uuid, &Arc<Coming>),
 ) -> Option<SyncSender<Job>> {
+    let coming = Arc::clone(coming);
     let (tx, jobs) = sync_channel::<Job>(WAITING_PER_STREAM);
     std::thread::Builder::new()
         .name("lumit-decode-ahead".into())
-        .spawn(move || run(&jobs, &done, ledger))
+        .spawn(move || {
+            let settled = |key| coming.settle(stream, key);
+            let mut reader = scrub::Reader::new(&done, card, &settled);
+            run(&jobs, &mut reader);
+        })
         .ok()
         .map(|_| tx)
 }
@@ -258,19 +338,10 @@ fn spawn(
 /// decoder runs sequentially, the cheap direction. A want that fails to
 /// decode is skipped: the render will try it inline and surface the error
 /// through the path that already knows how. Ends when its sender is dropped.
-fn run(
-    jobs: &Receiver<Job>,
-    done: &SyncSender<Prefetched>,
-    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
-) {
-    let mut reader = scrub::Reader::new(done, ledger);
+fn run(jobs: &Receiver<Job>, reader: &mut scrub::Reader<'_>) {
     while let Ok(job) = jobs.recv() {
         match job {
-            Job::Frame(frame) => {
-                for want in frame {
-                    reader.decode(&want);
-                }
-            }
+            Job::Frame(frame, lent) => reader.frame(&frame, lent),
             Job::Scrub(list) => reader.scrub(list, jobs),
         }
     }
@@ -289,6 +360,7 @@ mod tests {
             source: lumit_media::sequence::MediaSource::file("not-on-disk.mp4"),
             frame: 0,
             target_width: None,
+            planes: None,
         }
     }
 

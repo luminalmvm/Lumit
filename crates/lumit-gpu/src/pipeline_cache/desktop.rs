@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 const VERSION: &[u8; 8] = b"LUMVKPC1";
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const SAVE_INTERVAL: Duration = Duration::from_secs(2);
 const QUIET_MS: u64 = 120;
 static ACTIVE: Mutex<Weak<Session>> = Mutex::new(Weak::new());

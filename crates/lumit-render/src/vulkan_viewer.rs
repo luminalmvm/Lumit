@@ -241,6 +241,10 @@ pub fn acquire_after(token: u64, after: u64) -> Option<DesktopImageLease> {
         if latest.ready <= after {
             return None;
         }
+        let device = latest.timeline.device.handle().as_raw();
+        if !lumit_gpu::desktop_device::window_draws_on(device) {
+            return None;
+        }
         let frame = Arc::clone(latest);
         let waiting = matches!(state.delivery, Delivery::Pending);
         state.delivery = Delivery::Acquired;
@@ -349,6 +353,9 @@ impl Viewer {
             ctx.device.as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal| {
                 let hal = hal.ok_or("Vulkan viewer device unavailable")?;
                 let device = hal.raw_device().clone();
+                if !lumit_gpu::desktop_device::window_draws_on(device.handle().as_raw()) {
+                    return Err("the window draws on another device".to_string());
+                }
                 let mut ty = vk::SemaphoreTypeCreateInfo::default()
                     .semaphore_type(vk::SemaphoreType::TIMELINE);
                 let semaphore = device

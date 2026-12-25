@@ -126,3 +126,15 @@ diff --git a/src/back/spv/writer.rs b/src/back/spv/writer.rs
 -            self.write_type_declaration_arena(&ir_module.types, handle)?;
 +            self.write_type_declaration_arena(&ir_module.types, handle, layout[handle.index()])?;
          }
+diff --git a/Cargo.toml b/Cargo.toml
+index f26006f..9035559 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -176,3 +176,7 @@ wgsl-in = [
+     "compact",
+ ]
+ wgsl-out = []
++
++# Changed for Lumit: lints allowed.
++[lints.rust]
++warnings = "allow"

@@ -16809,3 +16809,54 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
         assert_eq!(gpu, again, "case {n}: GPU shatter burst must be bit-stable");
     }
 }
+
+/// The governor's ledger must equal reality (docs/13 §3).
+///
+/// A ledger that reads low is worse than none at all: it grants the frame that
+/// breaks the machine, confidently. So every work texture is charged when it is
+/// made, a texture handed back out of the pool is *not* charged again — it is
+/// the same memory, which is the pool's whole purpose — and the frame's charge
+/// is given back at the one moment every work texture's life ends.
+#[test]
+fn every_work_texture_is_charged_to_the_ledger_and_given_back_with_the_frame() {
+    use lumit_budget::Tier;
+
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    ctx.scratch.clear();
+    // The shared fixture is reset between tests, but the ledger is not a
+    // per-test thing, so measure the change rather than the absolute.
+    let before = ctx.ledger().used(Tier::Vram);
+    let one = crate::texture_bytes(ctx.working(), 64, 36);
+    assert!(one > 0, "a 64x36 texture is not nothing");
+
+    ctx.begin_frame();
+    let a = work_texture(&ctx, 64, 36, "ledger-a");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before + one,
+        "a new work texture must be charged"
+    );
+
+    let b = work_texture(&ctx, 64, 36, "ledger-b");
+    assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 2);
+
+    ctx.recycle(a);
+    let held = ctx.ledger().used(Tier::Vram);
+    let again = work_texture(&ctx, 64, 36, "ledger-again");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        held,
+        "a texture out of the pool is memory already counted"
+    );
+
+    drop((b, again));
+    ctx.end_frame();
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before,
+        "the frame's charge ends with the frame"
+    );
+}

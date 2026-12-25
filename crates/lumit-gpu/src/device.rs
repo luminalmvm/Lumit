@@ -94,6 +94,41 @@ fn said_once(why: &str) {
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn request(
+    adapter: &wgpu::Adapter,
+    desc: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
+    pollster::block_on(adapter.request_device(desc, None))
+        .map_err(|e| GpuError::Device(e.to_string()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open<T>(
+    adapter: &wgpu::Adapter,
+    request: impl Fn(&wgpu::DeviceDescriptor<'_>) -> Result<T, GpuError>,
+) -> Result<T, GpuError> {
+    let desc = descriptor(adapter);
+    let opened = request(&desc).or_else(|err| {
+        note!("lumit-gpu: the card refused the usual limits ({err}), asking for its own");
+        request(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..desc.clone()
+        })
+    });
+    #[cfg(windows)]
+    match &opened {
+        Ok(_) => {
+            OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Err(err) => said_once(&format!(
+            "{} would not open: {err}",
+            adapter.get_info().name
+        )),
+    }
+    opened
+}
+
 #[cfg(windows)]
 static MARKER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 #[cfg(windows)]
@@ -379,9 +414,16 @@ pub fn first_viewer_frame() -> Option<Opening> {
 }
 
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
-    let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+    let mut features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
         | wgpu::Features::FLOAT32_FILTERABLE;
+    if !adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
+        .flags
+        .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+    {
+        features -= wgpu::Features::FLOAT32_FILTERABLE;
+    }
     let clocks = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
     let features = if adapter.features().contains(clocks) {
         features | clocks

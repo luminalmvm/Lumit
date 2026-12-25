@@ -1,11 +1,13 @@
 use super::*;
 
+pub(super) const SCRATCH_KEPT: usize = 4;
+
 impl Compositor {
     /// Release the compositing attachments when the Viewer goes idle.
     pub fn drop_attachment(&self, ctx: &GpuContext) {
         ctx.scratch.clear();
         if let Ok(mut k) = self.mb_kept.lock() {
-            k.take();
+            k.clear();
         }
     }
 
@@ -197,12 +199,6 @@ impl Compositor {
         .to_cols_array_2d()
     }
 
-    /// The pipeline set for `samples`, building and keeping it on first use.
-    ///
-    /// A poisoned lock cannot happen (nothing here panics while holding it) but
-    /// must not panic if it somehow did, so the fallback is to build a set and
-    /// not cache it: a slower frame, never a dead engine
-    /// (docs/14-ENGINEERING-RULES.md — no panics in engine crates).
     /// Render layers bottom-up over a linear background colour; returns the
     /// linear fp16 comp frame (feed to ColourEngine::display for the screen).
     pub fn composite(

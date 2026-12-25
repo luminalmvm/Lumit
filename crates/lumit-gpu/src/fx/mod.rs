@@ -10,6 +10,7 @@
 
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
+use crate::scratch::work_texture_desc;
 use crate::GpuContext;
 
 pub mod audio_spectrum;
@@ -769,7 +770,8 @@ pub fn fit_at(
     if tex.width() == nw && tex.height() == nh && at == [0, 0] {
         return tex;
     }
-    let out = overwrite_texture(ctx, nw, nh, "fx-fit-centred");
+    let format = common::own_depth(ctx, &tex);
+    let out = ctx.working_in(format, || overwrite_texture(ctx, nw, nh, "fx-fit-centred"));
     let span = |at: i32, old: u32, n: u32| {
         let src = at.min(0).unsigned_abs();
         let dst = at.max(0) as u32;
@@ -878,6 +880,7 @@ fn work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture 
 
 pub(crate) fn overwrite_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
     ctx.recycled_texture(w, h)
+        .or_else(|| ctx.unwritten_texture(&work_texture_desc(w, h, ctx.working(), label)))
         .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
 }
 
@@ -933,20 +936,7 @@ fn new_texture_as(
     // again — it is the same memory, handed round, which is the pool's whole
     // purpose.
     ctx.charge_vram(crate::texture_bytes(format, w, h));
-    ctx.make_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: crate::WORK_USAGE,
-        view_formats: &[],
-    })
+    ctx.make_texture(&work_texture_desc(w, h, format, label))
 }
 
 impl GpuContext {

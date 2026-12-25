@@ -55,7 +55,7 @@ impl ColourEngine {
         if let Some(regions) = nonzero_regions(rgba, w, h) {
             regions.into_iter().for_each(write);
         } else {
-            write([0, 0, w, h]);
+            ctx.write_staged(&texture, &rgba[..pitch * h], width * 4);
         }
         texture
     }
@@ -133,19 +133,6 @@ pub(super) fn float_frame(ctx: &GpuContext, rgba: &[u8], width: u32, height: u32
     } else {
         WORKING_FORMAT
     };
-    let narrowed;
-    let (data, bytes_per_row) = if full {
-        (rgba, width * 16)
-    } else {
-        narrowed = rgba
-            .chunks_exact(4)
-            .flat_map(|b| {
-                let v = <[u8; 4]>::try_from(b).map_or(0.0, f32::from_le_bytes);
-                half::f16::from_f32(v).to_le_bytes()
-            })
-            .collect::<Vec<u8>>();
-        (narrowed.as_slice(), width * 8)
-    };
     let texture = ctx.make_texture(&wgpu::TextureDescriptor {
         label: Some("frame-linear-float"),
         size: wgpu::Extent3d {
@@ -163,19 +150,25 @@ pub(super) fn float_frame(ctx: &GpuContext, rgba: &[u8], width: u32, height: u32
             | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
-    ctx.queue.write_texture(
-        texture.as_image_copy(),
-        data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(bytes_per_row),
-            rows_per_image: Some(height),
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
+    if full {
+        ctx.write_staged(&texture, rgba, width * 16);
+        return texture;
+    }
+    let narrow = |from: &[u8], to: &mut [u8]| {
+        for (to, from) in to.chunks_exact_mut(2).zip(from.chunks_exact(4)) {
+            let v = <[u8; 4]>::try_from(from).map_or(0.0, f32::from_le_bytes);
+            to.copy_from_slice(&half::f16::from_f32(v).to_le_bytes());
+        }
+    };
+    let row = width as usize * 16;
+    let staged = rgba.len() == row * height as usize
+        && ctx.stage_rows(&texture, width * 8, |y, to| {
+            narrow(rgba.get(y * row..(y + 1) * row).unwrap_or_default(), to);
+        });
+    if !staged {
+        let mut halfs = vec![0; rgba.len() / 2];
+        narrow(rgba, &mut halfs);
+        ctx.write_staged(&texture, &halfs, width * 8);
+    }
     texture
 }
