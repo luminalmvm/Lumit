@@ -200,7 +200,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       _refreshPresets();
     }else{
 
-      _catalogue=(widget.effectsLister??listEffects)();
+      _catalogue=widget.effectsLister?.call()??effectSchema.effects;
     }
   }
 
@@ -208,7 +208,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
   void _extensionsChanged() {
     refreshTransitions();
     if (_inLibrary) { _refreshPresets(); return; }
-    if (mounted) setState(() {_catalogue=(widget.effectsLister??listEffects)();});
+    if (mounted) setState(() {_catalogue=widget.effectsLister?.call()??effectSchema.effects;});
   }
 
   void _onSearchRequested() {
@@ -526,7 +526,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     final path=await (widget.loadPicker??pickPresetToOpen)();
     if(path==null||!mounted)return;
     await applyLibraryPreset(Provider.of<LumitState>(context,listen:false),_boundUi!,
-      LibraryPreset.effect(BridgePresetInfo(name:File(path).uri.pathSegments.last,path:path,group:'',keyed:false)));
+      LibraryPreset.effect(BridgePresetInfo(name:File(path).uri.pathSegments.last.replaceFirst(RegExp(r'\.[^.]+$'),''),path:path,group:'',keyed:false)));
     _refreshPresets();
   }
 
@@ -1149,10 +1149,9 @@ class _EffectRow extends StatelessWidget {
       ),
     );
 
-    return Draggable<EffectDragData>(
+    return LiftDraggable<EffectDragData>(
       data: EffectDragData(effect.name, engineLabel(effect.label),
           audio: effect.category == 'audio'),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

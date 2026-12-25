@@ -14,6 +14,7 @@ import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets.dart';
 import '../state/text_documents.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../state/effect_target.dart';
 import '../state/drag_payloads.dart';
 import 'artwork_edit_target.dart';
@@ -87,7 +88,7 @@ Future<void> saveTransitionPreset(
     }
     final id = const Uuid().v4();
     await Directory(root).create(recursive: true);
-    await File('$root/$id.lumprop').writeAsString(jsonEncode({
+    writeWhole(File('$root/$id.lumprop'), jsonEncode({
       'kind': PresetKind.transitions.name,
       'version': 1,
       'name': name.trim(),
@@ -202,7 +203,7 @@ Future<bool> savePropertyPreset(BuildContext context, LumitUiState ui,
   await dir.create(recursive: true);
   final id = const Uuid().v4();
   final file = File('$root/$id.lumprop');
-  await file.writeAsString(jsonEncode({
+  writeWhole(file, jsonEncode({
     'version': 1,
     'kind': PresetKind.animation.name,
     'name': name.trim(),
