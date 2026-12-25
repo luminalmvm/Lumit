@@ -1065,7 +1065,10 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
             lumit_core::model::ProjectItem::Composition(comp) => ids.extend(
                 comp.layers
                     .iter()
-                    .flat_map(|layer| &layer.effects)
+                    .flat_map(|layer| {
+                        let worn = lumit_core::planes::sources::shown_by(layer).into_iter();
+                        layer.effects.iter().chain(worn.flat_map(|(_, fx)| fx))
+                    })
                     .filter(|e| {
                         e.effect.match_name == PLANAR_TRACK
                             || e.effect.match_name == track_points::MATCH_NAME
