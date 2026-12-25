@@ -7730,12 +7730,26 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
     for base in [1u32, 9, 27] {
         cases.push((base, 0, 1.5));
     }
-    for (base, kind, distortion) in cases {
+    let mut cases: Vec<_> = cases.into_iter().map(|c| (c, 12.0f32)).collect();
+    for (base, kind) in [
+        (0u32, 8u32),
+        (1, 4),
+        (1, 5),
+        (1, 9),
+        (3, 6),
+        (4, 4),
+        (5, 0),
+        (26, 4),
+    ] {
+        cases.push(((base, kind, 0.0), 50.0));
+        cases.push(((base, kind, 1.5), 50.0));
+    }
+    for ((base, kind, distortion), scale) in cases {
         let mut f = FractalNoise::read(Params::EMPTY);
         f.distortion = distortion;
-        f.scale = 12.0;
-        f.scale_width = 12.0;
-        f.scale_height = 12.0;
+        f.scale = scale;
+        f.scale_width = scale;
+        f.scale_height = scale;
         f.offset_x = 16.0;
         f.offset_y = 12.0;
         f.seed = 4242;
@@ -7769,10 +7783,10 @@ fn wgsl_fractal_types_match_the_cpu_oracle() {
         let out = fx.fractal_noise(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("fractal type {kind} over base {base}: worst {worst} ulp");
+        eprintln!("fractal type {kind} over base {base} at {scale}: worst {worst} ulp");
         assert!(
             worst <= 4,
-            "type {kind} base {base}: worst {worst} fp16 ULP"
+            "type {kind} base {base} at {scale}: worst {worst} fp16 ULP"
         );
         let lo = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MAX, f32::min);
         let hi = gpu.chunks_exact(4).map(|p| p[0]).fold(f32::MIN, f32::max);

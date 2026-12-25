@@ -239,6 +239,7 @@ pub struct FxEngine {
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the
     /// displacement family will reuse.
     fractal_noise: engine::Pipeline,
+    fractal_shaped: engine::Pipeline,
     fractal_tiles: engine::Pipeline,
     beam: engine::Pipeline,
     /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the

@@ -332,42 +332,43 @@ struct NcCells {
     near: u32,
 };
 
-fn nc_cells(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> NcCells {
-    let zf = floor(z);
-    let zw = f32(nc_wrap_z(i32(zf), cycle)) + (z - zf);
-    var phase = z * 0.25;
-    if (cycle > 0) {
-        phase = zw / f32(cycle);
+fn nc_phase(z: f32, cycle: i32) -> f32 {
+    if (cycle <= 0) {
+        return z * 0.25;
     }
+    let zf = floor(z);
+    return (f32(nc_wrap_z(i32(zf), cycle)) + (z - zf)) / f32(cycle);
+}
+
+fn nc_point(h: u32, cx: f32, cy: f32, phase: f32) -> vec2<f32> {
+    let a = nc_unit(nc_fold(h, 3)) + phase;
+    return vec2<f32>(cx + 0.15 + 0.7 * nc_unit(nc_fold(h, 1)) + 0.12 * nc_wave(a + 0.25),
+                     cy + 0.15 + 0.7 * nc_unit(nc_fold(h, 2)) + 0.12 * nc_wave(a));
+}
+
+fn nc_nearer(c: NcCells, d: f32, name: u32) -> NcCells {
+    if (d < c.f1) {
+        return NcCells(d, c.f1, name);
+    }
+    return NcCells(c.f1, min(c.f2, d), c.near);
+}
+
+fn nc_cells(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> NcCells {
+    let phase = nc_phase(z, cycle);
     let xf = floor(x);
     let yf = floor(y);
     let ix = i32(xf);
     let iy = i32(yf);
-    let fx = x - xf;
-    let fy = y - yf;
     let h0 = nc_splitmix32(seed ^ channel ^ 0x5bd1e995u);
-    var f1 = 9.0;
-    var f2 = 9.0;
-    var near = 0u;
+    var found = NcCells(81.0, 81.0, 0u);
     for (var cy = -1; cy <= 1; cy = cy + 1) {
         for (var cx = -1; cx <= 1; cx = cx + 1) {
             let h = nc_fold(nc_fold(h0, ix + cx), iy + cy);
-            let a = nc_unit(nc_fold(h, 3)) + phase;
-            let px = f32(cx) + 0.15 + 0.7 * nc_unit(nc_fold(h, 1)) + 0.12 * nc_wave(a + 0.25);
-            let py = f32(cy) + 0.15 + 0.7 * nc_unit(nc_fold(h, 2)) + 0.12 * nc_wave(a);
-            let dx = fx - px;
-            let dy = fy - py;
-            let d = sqrt(dx * dx + dy * dy);
-            if (d < f1) {
-                f2 = f1;
-                f1 = d;
-                near = h;
-            } else if (d < f2) {
-                f2 = d;
-            }
+            let d = vec2<f32>(x - xf, y - yf) - nc_point(h, f32(cx), f32(cy), phase);
+            found = nc_nearer(found, d.x * d.x + d.y * d.y, h);
         }
     }
-    return NcCells(f1, f2, near);
+    return NcCells(sqrt(found.f1), sqrt(found.f2), found.near);
 }
 
 // == noise::shaped_octave, written so each noise function has one call site:
@@ -418,42 +419,27 @@ fn nc_sample_at(base: u32, c: u32, x: f32, y: f32, g1: f32, g2: f32) -> vec2<f32
     }
 }
 
-fn nc_shaped(base: u32, seed: u32, ch: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32 {
-    if (base == NC_NOISE_BOX) {
-        let xf = floor(x);
-        let yf = floor(y);
-        let bx = xf + nc_ramp((x - xf - 0.3) * 2.5);
-        let by = yf + nc_ramp((y - yf - 0.3) * 2.5);
-        return nc_linear_value(seed, ch, bx, by, z, cycle);
+fn nc_reads_cells(base: u32) -> bool {
+    return base == 5u || base == 6u || base == 9u || base == 13u || base == 26u || base == 32u;
+}
+
+fn nc_cells_at(base: u32, x: f32, y: f32, g1: f32, g2: f32) -> vec2<f32> {
+    if (base == 26u) {
+        return vec2<f32>(x + 0.6 * g1, y + 0.6 * g2);
     }
-    let need = nc_needs(base);
-    var g = array<f32, 3>(0.0, 0.0, 0.0);
-    // From sample 2 down, so the helpers are read before sample 0 needs them.
-    for (var c = 2i; c >= 0i; c = c - 1i) {
-        if (((need >> u32(c)) & 1u) == 0u) {
-            continue;
-        }
-        let at = nc_sample_at(base, u32(c), x, y, g[1], g[2]);
-        // The Stucci bases read their own field again, a little over.
-        let chn = select(u32(c), 0u, base >= 28u && base <= 30u);
-        g[c] = nc_grad(seed, ch, chn, at.x, at.y, z, cycle);
+    if (base == 32u) {
+        return vec2<f32>(x + 0.35 * g1, y + 0.35 * g2);
     }
-    let n = g[0];
-    let m = g[1];
-    var cl = NcCells(0.0, 0.0, 0u);
-    if (base == 5u || base == 6u || base == 9u || base == 13u || base == 26u || base == 32u) {
-        var cx = x;
-        var cy = y;
-        if (base == 26u) {
-            cx = x + 0.6 * g[1];
-            cy = y + 0.6 * g[2];
-        }
-        if (base == 32u) {
-            cx = x + 0.35 * g[1];
-            cy = y + 0.35 * g[2];
-        }
-        cl = nc_cells(seed, ch, cx, cy, z, cycle);
-    }
+    return vec2<f32>(x, y);
+}
+
+fn nc_box(x: f32, y: f32) -> vec2<f32> {
+    let xf = floor(x);
+    let yf = floor(y);
+    return vec2<f32>(xf + nc_ramp((x - xf - 0.3) * 2.5), yf + nc_ramp((y - yf - 0.3) * 2.5));
+}
+
+fn nc_shape(base: u32, x: f32, y: f32, n: f32, m: f32, cl: NcCells) -> f32 {
     switch base {
         case 5u: { return nc_unit(cl.near) * 2.0 - 1.0; }
         case 6u: {
@@ -532,6 +518,30 @@ fn nc_shaped(base: u32, seed: u32, ch: u32, x: f32, y: f32, z: f32, cycle: i32) 
     }
 }
 
+fn nc_shaped(base: u32, seed: u32, ch: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32 {
+    if (base == NC_NOISE_BOX) {
+        let at = nc_box(x, y);
+        return nc_linear_value(seed, ch, at.x, at.y, z, cycle);
+    }
+    let need = nc_needs(base);
+    var g = array<f32, 3>(0.0, 0.0, 0.0);
+    // From sample 2 down, so the helpers are read before sample 0 needs them.
+    for (var c = 2i; c >= 0i; c = c - 1i) {
+        if (((need >> u32(c)) & 1u) == 0u) {
+            continue;
+        }
+        let at = nc_sample_at(base, u32(c), x, y, g[1], g[2]);
+        // The Stucci bases read their own field again, a little over.
+        let chn = select(u32(c), 0u, base >= 28u && base <= 30u);
+        g[c] = nc_grad(seed, ch, chn, at.x, at.y, z, cycle);
+    }
+    var cl = NcCells(0.0, 0.0, 0u);
+    if (nc_reads_cells(base)) {
+        let at = nc_cells_at(base, x, y, g[1], g[2]);
+        cl = nc_cells(seed, ch, at.x, at.y, z, cycle);
+    }
+    return nc_shape(base, x, y, g[0], g[1], cl);
+}
 
 // == lumit_core::fx::noise::octave: (value, d/dx, d/dy).
 fn nc_octave(base: u32, seed: u32, channel: u32, x: f32, y: f32, z: f32,

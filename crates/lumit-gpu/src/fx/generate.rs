@@ -346,6 +346,8 @@ impl FxEngine {
             ctx,
             if tiled {
                 &self.fractal_tiles
+            } else if op.base > 4 {
+                &self.fractal_shaped
             } else {
                 &self.fractal_noise
             },
