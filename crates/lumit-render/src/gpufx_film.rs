@@ -12,7 +12,7 @@ pub(crate) struct Film;
 
 /// A stage in the blurs Glow runs: a gaussian is Glow's at Falloff 0 with σ
 /// half its radius.
-fn stage(s: &Stage, w: u32, h: u32) -> FilmStageOp {
+fn stage(s: &Stage, w: u32, h: u32, corner: [u32; 2]) -> FilmStageOp {
     FilmStageOp {
         keep: s.keep,
         terms: s
@@ -20,9 +20,9 @@ fn stage(s: &Stage, w: u32, h: u32) -> FilmStageOp {
             .iter()
             .map(|(how, weight)| {
                 let shape = match *how {
-                    Spread::Gauss(sigma) => glow_shape(2.0 * sigma, 0.0, 0.0, [w, h], [0; 2]),
+                    Spread::Gauss(sigma) => glow_shape(2.0 * sigma, 0.0, 0.0, [w, h], corner),
                     Spread::Exp { radius_px, falloff } => {
-                        glow_shape(radius_px, falloff, 0.0, [w, h], [0; 2])
+                        glow_shape(radius_px, falloff, 0.0, [w, h], corner)
                     }
                 };
                 (shape, *weight)
@@ -31,7 +31,7 @@ fn stage(s: &Stage, w: u32, h: u32) -> FilmStageOp {
     }
 }
 
-fn op<'a>(f: &'a FilmFrame, w: u32, h: u32) -> FilmOp<'a> {
+fn op<'a>(f: &'a FilmFrame, w: u32, h: u32, corner: [u32; 2]) -> FilmOp<'a> {
     let k = &f.k;
     let mut grain_blur = Stage {
         keep: [0.0; 3],
@@ -54,6 +54,7 @@ fn op<'a>(f: &'a FilmFrame, w: u32, h: u32) -> FilmOp<'a> {
         grain: k.grain,
         grain_colour: k.grain_colour,
         grain_x: k.grain_x,
+        origin: k.origin,
         seed: k.seed,
         tick: k.tick,
         dust: k.dust,
@@ -64,11 +65,11 @@ fn op<'a>(f: &'a FilmFrame, w: u32, h: u32) -> FilmOp<'a> {
         scan_top: k.scan_top,
         weave: k.weave,
         mix: k.mix,
-        bloom: stage(&f.bloom, w, h),
-        scatter: stage(&f.scatter, w, h),
-        halation: stage(&f.halation, w, h),
-        held: stage(&f.couplers, w, h),
-        grain_blur: stage(&grain_blur, w, h),
+        bloom: stage(&f.bloom, w, h, corner),
+        scatter: stage(&f.scatter, w, h, corner),
+        halation: stage(&f.halation, w, h, corner),
+        held: stage(&f.couplers, w, h, corner),
+        grain_blur: stage(&grain_blur, w, h, corner),
         tables: &f.tables,
         at: [
             tables::AT_CURVE,
@@ -97,10 +98,10 @@ impl GpuEffect for Film {
         w: u32,
         h: u32,
         p: Params<'_>,
-        _aux: AuxSlot<'_>,
+        aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
         match Declared::read(p).frame(p, w, h) {
-            Some(frame) => fx.film(ctx, tex, w, h, &op(&frame, w, h)),
+            Some(frame) => fx.film(ctx, tex, w, h, &op(&frame, w, h, aux.corner)),
             // Only a broken stock file, which a test rules out: the picture as
             // it came.
             None => fx.blur(
@@ -209,7 +210,7 @@ mod tests {
             let frame = film.frame(Params::EMPTY, w, h).expect("the stocks load");
             let mut cpu = img.clone();
             lumit_core::fx::film::cpu::film(&mut cpu, w, h, &frame);
-            let out = fx.film(&ctx, &tex, w, h, &op(&frame, w, h));
+            let out = fx.film(&ctx, &tex, w, h, &op(&frame, w, h, [0; 2]));
             let gpu =
                 lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
             let worst = cpu

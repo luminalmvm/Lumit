@@ -96,7 +96,7 @@ pub struct AuxSlot<'a> {
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
-    corner: [u32; 2],
+    pub(crate) corner: [u32; 2],
 }
 
 /// The borrowed slot itself, as [`crate::fxops::run_ops`] resolved it.

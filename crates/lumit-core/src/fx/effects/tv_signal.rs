@@ -324,6 +324,13 @@ impl TvSignal {
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
 
     #[must_use]
+    pub fn plan_of(p: Params<'_>, w: u32, h: u32) -> plan::Plan {
+        let frame = crate::fx::schema::frame_rect(p)
+            .map_or([0, 0, w as i32, h as i32], |r| r.map(|v| v.round() as i32));
+        Self::read(p).plan_in(w, h, frame, Self::moment(p))
+    }
+
+    #[must_use]
     pub fn moment(p: Params<'_>) -> Moment {
         Moment {
             step: p.float(Self::DERIVED_STEP, 0.0) as i32,
@@ -376,7 +383,7 @@ impl EffectDef for TvSignalDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let plan = TvSignal::read(p).plan(w, h, TvSignal::moment(p));
+        let plan = TvSignal::plan_of(p, w, h);
         stages::run(rgba, w, h, &plan);
     }
 }

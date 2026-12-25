@@ -343,6 +343,7 @@ pub struct FilmKernel {
     pub grain: f32,
     pub grain_colour: f32,
     pub grain_x: f32,
+    pub origin: [i32; 2],
     pub seed: u32,
     pub tick: i32,
     pub dust: [[f32; 4]; sensor::DUST],
@@ -364,6 +365,8 @@ impl Film {
 
     /// The frame for a `w × h` raster, or `None` to leave the picture alone.
     pub fn frame(&self, p: Params<'_>, w: u32, h: u32) -> Option<FilmFrame> {
+        let [left, top_px, fw, fh] =
+            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
         let film_ix = (self.stock as usize).min(film::FILM_STOCKS.len() - 1);
         let data = film::data()?;
         let stock = data.stock(film::FILM_STOCKS[film_ix])?;
@@ -375,7 +378,7 @@ impl Film {
         let (top, grey, slope) = tables::grey_and_slope(film_ix)?;
 
         let format = film::FORMATS_MM[(self.format as usize).min(film::FORMATS_MM.len() - 1)];
-        let pixel_um = format * 1000.0 / w.max(h).max(1) as f32;
+        let pixel_um = format * 1000.0 / fw.max(fh).max(1.0);
         let tick = p.int(Self::DERIVED_TICK, 0);
         let t = f64::from(tick) / 1000.0;
         let seed_tick = if self.animate { tick } else { 0 };
@@ -401,13 +404,17 @@ impl Film {
             let k = 1.0 / 0.184;
             [[k, 0.0, 0.0], [0.0, k, 0.0], [0.0, 0.0, k]]
         };
-        let (dust, dust_depth) = sensor::dust(
+        let (mut dust, dust_depth) = sensor::dust(
             crate::fx::maths::splitmix32(self.seed ^ seed_tick as u32),
             self.dust.clamp(0.0, 100.0) / 100.0,
             64.0,
-            w,
-            h,
+            fw as u32,
+            fh as u32,
         );
+        for spot in &mut dust {
+            spot[0] += left;
+            spot[1] += top_px;
+        }
         let interlayer = self.interlayer.max(0.0) / 100.0;
         let couplers_on = colour && interlayer > 0.0;
         let couplers = stock.couplers.map(|r| r.map(|v| v * interlayer));
@@ -449,6 +456,7 @@ impl Film {
             },
             grain_colour: (self.grain_colour / 100.0).clamp(0.0, 1.0),
             grain_x: 1.0 / self.squeeze.clamp(1.0, 2.0),
+            origin: crate::fx::schema::frame_origin(p),
             seed: self.seed,
             tick: seed_tick,
             dust,
@@ -458,7 +466,7 @@ impl Film {
             scan_low: pair.scan_low,
             scan_top: pair.scan_top,
             to_rec709: pair.to_rec709,
-            weave: weave.map(|v| v * w as f32),
+            weave: weave.map(|v| v * fw),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         };
 

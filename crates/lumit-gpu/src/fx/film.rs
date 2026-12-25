@@ -42,6 +42,7 @@ pub struct FilmOp<'a> {
     pub grain: f32,
     pub grain_colour: f32,
     pub grain_x: f32,
+    pub origin: [i32; 2],
     pub seed: u32,
     pub tick: i32,
     pub dust: [[f32; 4]; 16],
@@ -101,6 +102,7 @@ struct Params {
     grain_x: f32,
     dust: [[f32; 4]; 16],
     dust_depth: [f32; 16],
+    origin: [i32; 4],
 }
 
 fn v4(v: [f32; 3]) -> [f32; 4] {
@@ -148,6 +150,7 @@ impl FilmOp<'_> {
             grain_x: self.grain_x,
             dust: self.dust,
             dust_depth: self.dust_depth,
+            origin: [self.origin[0], self.origin[1], 0, 0],
         }
     }
 }

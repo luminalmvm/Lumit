@@ -179,14 +179,17 @@ pub fn blur_blocks(rgba: &mut [f32], w: u32, b: &BlurPlan) {
 }
 
 pub fn compress_blocks(rgba: &mut [f32], w: u32, h: u32, j: &JpegPlan) {
-    let s = j.size;
-    for by in 0..h.div_ceil(s) {
-        for bx in 0..w.div_ceil(s) {
+    let (s, [ahead, above]) = (j.size, j.lead.map(|v| v as u32));
+    for by in 0..(h + above).div_ceil(s) {
+        for bx in 0..(w + ahead).div_ceil(s) {
             if !damaged(j, bx, by) {
                 continue;
             }
-            let (x0, y0) = (bx * s, by * s);
-            let (x1, y1) = ((x0 + s).min(w), (y0 + s).min(h));
+            let (x0, y0) = (
+                (bx * s).saturating_sub(ahead),
+                (by * s).saturating_sub(above),
+            );
+            let (x1, y1) = (((bx + 1) * s - ahead).min(w), ((by + 1) * s - above).min(h));
             let (cx, cy) = ((x0 + x1 - 1) as f32 * 0.5, (y0 + y1 - 1) as f32 * 0.5);
             let n = (JPEG_THREADS * JPEG_THREADS) as usize;
             let mut acc = vec![[[0.0f32; 4]; 4]; n];
@@ -240,7 +243,13 @@ pub fn compress_blocks(rgba: &mut [f32], w: u32, h: u32, j: &JpegPlan) {
 
 #[must_use]
 pub fn damaged(j: &JpegPlan, bx: u32, by: u32) -> bool {
-    hash01(j.key, DAMAGE, bx as i32, by as i32, j.step) < j.damaged
+    hash01(
+        j.key,
+        DAMAGE,
+        bx as i32 - j.skip[0],
+        by as i32 - j.skip[1],
+        j.step,
+    ) < j.damaged
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -285,8 +294,8 @@ pub fn grain_at(g: &GrainPlan, x: u32, y: u32) -> f32 {
         let n = perlin3(
             g.seed,
             o,
-            (x as f32 + 0.5) * f,
-            (y as f32 + 0.5) * f,
+            ((x as i32 - g.origin[0]) as f32 + 0.5) * f,
+            ((y as i32 - g.origin[1]) as f32 + 0.5) * f,
             g.depth,
             0,
         );

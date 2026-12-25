@@ -99,6 +99,7 @@ pub struct GrainPlan {
     pub roughness: f32,
     pub colour: [f32; 3],
     pub depth: f32,
+    pub origin: [i32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,6 +118,8 @@ pub struct JpegPlan {
     pub damaged: f32,
     pub detail: f32,
     pub levels: u32,
+    pub lead: [i32; 2],
+    pub skip: [i32; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -218,9 +221,15 @@ fn blend(v: u32) -> u32 {
 impl TvSignal {
     #[must_use]
     pub fn plan(self, w: u32, h: u32, at: Moment) -> Plan {
+        self.plan_in(w, h, [0, 0, w as i32, h as i32], at)
+    }
+
+    #[must_use]
+    pub fn plan_in(self, w: u32, h: u32, frame: [i32; 4], at: Moment) -> Plan {
         if w == 0 || h == 0 {
             return Plan::default();
         }
+        let [left, top, fw, fh] = frame;
         let step = if self.time_on { at.step } else { 0 };
         let a = self.strength(step);
         if a <= 0.0 {
@@ -231,19 +240,22 @@ impl TvSignal {
         let keep = |m: f32| 1.0 - (m / 100.0).clamp(0.0, 1.0);
         Plan {
             shift: mix(self.shift_on, self.shift_mix)
-                .then(|| self.shifted(w, h, step, a))
+                .then(|| self.shifted(w, h, frame, step, a))
                 .filter(|s| s.blend != 0 || s.blocks.iter().any(|b| (b[4], b[5]) != (0, 0)))
                 .filter(|s| !s.blocks.is_empty()),
             sort: mix(self.sort_on, self.sort_mix)
-                .then(|| self.sorting(w, h, a))
+                .then(|| self.sorting(w, h, frame, a))
                 .filter(|s| s.progress > 0.0 || s.show != SHOW_RESULT),
-            shapes: shape_plan(self.seed, &sets, w, h, step, a),
+            shapes: shape_plan(self.seed, &sets, [w, h], frame, step, a),
             blur: mix(self.blur_on, self.blur_mix)
-                .then(|| self.blurred(w, h, step, a))
+                .then(|| self.blurred(w, h, frame, step, a))
                 .flatten(),
             jpeg: mix(self.jpeg_on, self.jpeg_mix)
-                .then(|| JpegPlan {
-                    size: (self.jpeg_size.round() as u32).clamp(4, 256),
+                .then(|| (self.jpeg_size.round() as u32).clamp(4, 256))
+                .map(|size| JpegPlan {
+                    size,
+                    lead: [left, top].map(|v| (-v).rem_euclid(size as i32)),
+                    skip: [left, top].map(|v| -(-v).div_euclid(size as i32)),
                     key: key(self.seed, self.jpeg_seed, STAGE_JPEG),
                     step,
                     damaged: (self.jpeg_amount / 100.0).clamp(0.0, 1.0) * a,
@@ -253,13 +265,13 @@ impl TvSignal {
                 .filter(|j| j.damaged > 0.0),
             grain: self
                 .grain_on
-                .then(|| self.grained(step, a))
+                .then(|| self.grained([left, top], step, a))
                 .filter(|g| g.colour != [0.0; 3]),
             warp: mix(self.warp_on, self.warp_mix)
-                .then(|| self.warped(h, step, at.time, a))
+                .then(|| self.warped(h, top, fh, step, at.time, a))
                 .filter(|rows| rows.iter().any(|v| *v != 0)),
             split: mix(self.split_on, self.split_mix)
-                .then(|| self.split(a))
+                .then(|| self.split([2 * left + fw - w as i32, 2 * top + fh - h as i32], a))
                 .filter(|c| *c != [Channel::default(); 3]),
             keep: Keeps {
                 shift: keep(self.shift_mix),
@@ -301,8 +313,13 @@ impl TvSignal {
         (0..len).any(|back| pick(k, S_BURST, 0, step.saturating_sub(back)) < chance)
     }
 
-    fn shifted(self, w: u32, h: u32, step: i32, a: f32) -> ShiftPlan {
-        let blocks = self.blocks(w, h, step, a);
+    fn shifted(self, w: u32, h: u32, frame: [i32; 4], step: i32, a: f32) -> ShiftPlan {
+        let [left, top, fw, fh] = frame;
+        let mut blocks = self.blocks(fw as u32, fh as u32, step, a);
+        for b in &mut blocks {
+            b.x += left;
+            b.y += top;
+        }
         ShiftPlan::new(&blocks, blend(self.shift_blend), w, h)
     }
 
@@ -350,7 +367,7 @@ impl TvSignal {
             .collect()
     }
 
-    fn grained(self, step: i32, a: f32) -> GrainPlan {
+    fn grained(self, origin: [i32; 2], step: i32, a: f32) -> GrainPlan {
         let k = self.grain_strength.max(0.0) / 100.0 * a;
         let [r, g, b, _] = self.grain_colour;
         GrainPlan {
@@ -360,10 +377,11 @@ impl TvSignal {
             roughness: (self.grain_roughness / 100.0).clamp(0.0, 1.0),
             colour: [r * k, g * k, b * k],
             depth: step as f32,
+            origin,
         }
     }
 
-    fn split(self, a: f32) -> [Channel; 3] {
+    fn split(self, [across, down]: [i32; 2], a: f32) -> [Channel; 3] {
         let pulse = if self.pulse_gate > 0 { self.pulse } else { 0 };
         let moved = |v: f32| (-v * a).round() as i32;
         [
@@ -392,6 +410,11 @@ impl TvSignal {
                 mirror_y: self.blue_mirror_down,
             },
         ]
+        .map(|c| Channel {
+            dx: c.dx + i32::from(c.mirror_x) * across,
+            dy: c.dy + i32::from(c.mirror_y) * down,
+            ..c
+        })
     }
 
     fn sets(self) -> [SetRows; 3] {
@@ -447,14 +470,21 @@ impl TvSignal {
         ]
     }
 
-    fn blurred(self, w: u32, h: u32, step: i32, a: f32) -> Option<BlurPlan> {
+    fn blurred(
+        self,
+        w: u32,
+        h: u32,
+        [left, top, fw, fh]: [i32; 4],
+        step: i32,
+        a: f32,
+    ) -> Option<BlurPlan> {
         let size = self.blur_size.max(0.0) * a;
         if size <= 0.0 {
             return None;
         }
         let n = scaled(self.blur_count.clamp(0, 10_000), a);
         let k = key(self.seed, self.blur_seed, STAGE_BLUR);
-        let (wf, hf) = (w as f32, h as f32);
+        let (wf, hf) = (fw as f32, fh as f32);
         let rects: Vec<[i32; 4]> = (0..n)
             .map(|i| {
                 let r = |s: u32| pick(k, s, i, step);
@@ -463,10 +493,10 @@ impl TvSignal {
                 let (cx, cy) = (r(S_X) * wf, r(S_Y) * hf);
                 let c = |v: f32| v.round().clamp(-1e6, 1e6) as i32;
                 [
-                    c(cx - bw * 0.5),
-                    c(cy - bh * 0.5),
-                    c(cx + bw * 0.5),
-                    c(cy + bh * 0.5),
+                    c(cx - bw * 0.5) + left,
+                    c(cy - bh * 0.5) + top,
+                    c(cx + bw * 0.5) + left,
+                    c(cy + bh * 0.5) + top,
                 ]
             })
             .filter(|r| r[2] > r[0] && r[3] > r[1])
@@ -506,14 +536,14 @@ impl TvSignal {
         })
     }
 
-    fn warped(self, h: u32, step: i32, time: f32, a: f32) -> Vec<i32> {
+    fn warped(self, h: u32, top: i32, fh: i32, step: i32, time: f32, a: f32) -> Vec<i32> {
         let k = key(self.seed, self.warp_seed, STAGE_WARP);
-        let hf = h as f32;
+        let hf = fh as f32;
         let travel = self.warp_phase + self.warp_speed * time;
         let distance = self.warp_distance.max(0.0) * a;
-        (0..h)
+        (0..h as i32)
             .map(|y| {
-                let t = (y as f32 + 0.5) / hf * self.warp_waves.max(0.0) + travel;
+                let t = ((y - top) as f32 + 0.5) / hf * self.warp_waves.max(0.0) + travel;
                 (value3(k, 0, t, 0.5, step as f32, 0) * distance)
                     .round()
                     .clamp(-1e6, 1e6) as i32
@@ -529,12 +559,12 @@ fn scaled(n: i32, a: f32) -> usize {
 fn shape_plan(
     seed: u32,
     sets: &[SetRows; 3],
-    w: u32,
-    h: u32,
+    [w, h]: [u32; 2],
+    [left, top, fw, fh]: [i32; 4],
     step: i32,
     a: f32,
 ) -> Option<ShapePlan> {
-    let (wf, hf) = (w as f32, h as f32);
+    let (wf, hf) = (fw as f32, fh as f32);
     let mut layers = Vec::new();
     for (n, r) in sets.iter().enumerate() {
         if !r.on || r.opacity <= 0.0 {
@@ -544,8 +574,8 @@ fn shape_plan(
             let width = px_whole(r.size);
             let height = px_whole(r.line);
             if width > 0 && height > 0 {
-                let x = w as i32 / 2 - width / 2;
-                let y = h as i32 / 2 - height / 2;
+                let x = left + fw / 2 - width / 2;
+                let y = top + fh / 2 - height / 2;
                 layers.push(ShapeLayer {
                     colour: paint(r.colour, r.opacity * a),
                     blend: blend(r.blend),
@@ -563,8 +593,8 @@ fn shape_plan(
         let shapes = (0..count)
             .map(|i| {
                 let p = |s: u32| pick(k, s, i, step);
-                let x = (p(S_X) * wf) as i32;
-                let y = (p(S_Y) * hf) as i32;
+                let x = left + (p(S_X) * wf) as i32;
+                let y = top + (p(S_Y) * hf) as i32;
                 let size = px_whole(r.size + p(S_SIZE) * r.vary.max(0.0));
                 let half = size / 2;
                 if r.kind == DASHES {

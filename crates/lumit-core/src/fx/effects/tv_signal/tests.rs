@@ -492,6 +492,8 @@ fn compression_flattens_a_damaged_block_to_its_plane() {
         damaged: 1.0,
         detail: 0.0,
         levels: 256,
+        lead: [0; 2],
+        skip: [0; 2],
     };
     let (w, h) = (16u32, 8u32);
     let mut img = Vec::new();
