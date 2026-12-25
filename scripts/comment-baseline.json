@@ -238,7 +238,7 @@
   "crates/lumit-bridge/src/audio/engine.rs": 17,
   "crates/lumit-bridge/src/audio/loudness.rs": 2,
   "crates/lumit-bridge/src/audio/measure.rs": 14,
-  "crates/lumit-bridge/src/audio/mix_peaks.rs": 13,
+  "crates/lumit-bridge/src/audio/mix_peaks.rs": 12,
   "crates/lumit-bridge/src/audio/positions.rs": 5,
   "crates/lumit-bridge/src/audio/preview.rs": 32,
   "crates/lumit-bridge/src/audio/record.rs": 61,

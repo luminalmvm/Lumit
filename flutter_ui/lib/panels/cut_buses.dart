@@ -68,9 +68,8 @@ class CutBusPeaks {
             buckets: request.buckets)
         .then((peaks) {
       if (!alive() || _keys[id] != key) return;
-      if (peaks.buckets == 0) {
-        final asks = _asks[id]?.$2 ?? 0;
-        if (asks >= 8) return;
+      final asks = _asks[id]?.$2 ?? 0;
+      if (peaks.buckets == 0 && asks < 8) {
         _asks[id] = (key, asks + 1);
         _retries.remove(id)?.cancel();
         _retries[id] = Timer(const Duration(milliseconds: 400), () {

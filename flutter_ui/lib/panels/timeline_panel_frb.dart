@@ -451,7 +451,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final request = WaveformRequest.forView(
         startSeconds: viewStart, endSeconds: viewEnd, pixels: _laneViewport);
     if (request == null) return;
-    final key = '${request.key}|${ui.model.heldRevision}';
+    final key =
+        '${comp.internalid}|${request.key}|${ui.model.heldRevision}';
     if (_mixPeakKey == key) return;
     if (_mixAskKey != key) {
       _mixAsks = 0;
@@ -466,8 +467,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     )
         .then((peaks) {
       if (!mounted || _mixPeakKey != key) return;
-      if (peaks.buckets == 0) {
-        if (_mixAsks >= 8) return;
+      if (peaks.buckets == 0 && _mixAsks < 8) {
         _mixAsks += 1;
         _mixRetry?.cancel();
         _mixRetry = Timer(const Duration(milliseconds: 400), () {

@@ -1,18 +1,20 @@
-use super::lock;
+use super::{holds_doc, lock};
+use lumit_core::model::Document;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// The loaded mix summarised over `[start_s, end_s)` - `min`, `max`, `rms`
 /// per bucket, the shape the waveform lanes draw - and how long the mix runs,
-/// or `None` when `comp` is not the mix the engine holds (nothing loaded, or
-/// another comp's). With `bus`, what is routed into that Bus layer, through
-/// each source's fader and send level, before its own rack and fader; `None`
-/// as well when the bus is not in the mix. A prepare running alongside is not
-/// a refusal: the plan in hand is the mix as it was a moment ago, which is
-/// what the row wants over an empty lane, and the next ask has the new one.
+/// or `None` when the engine does not hold `comp`'s mix as `doc` has it
+/// (nothing loaded, another comp's, or an edit still on its way in). With
+/// `bus`, what is routed into that Bus layer, through each source's fader and
+/// send level, before its own rack and fader; `None` as well when the bus is
+/// not in the mix.
 /// The plan's `Arc` is cloned under the lock and walked outside it, so a wide
 /// window never holds the audio bookkeeping up.
 pub(crate) fn mix_peaks(
     comp: Uuid,
+    doc: &Arc<Document>,
     bus: Option<Uuid>,
     start_s: f64,
     end_s: f64,
@@ -23,7 +25,7 @@ pub(crate) fn mix_peaks(
         // Not `worker_busy`: a prepare marks the worker busy the moment it is
         // kicked, and the row asks for one on every poll, so refusing while
         // one runs is refusing always.
-        if st.loaded_comp != Some(comp) {
+        if !holds_doc(&st, comp, doc) {
             return None;
         }
         st.loaded_plan.clone()?
