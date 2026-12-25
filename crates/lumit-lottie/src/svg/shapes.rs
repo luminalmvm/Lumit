@@ -273,7 +273,7 @@ impl Svg<'_> {
     ) {
         let opacity = self
             .value(scope, layer, &[&item.opacity], &[tolerance::PERCENT])
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         let hex = |v: &[f64]| {
             crate::colour::hex([
                 v.first().copied().unwrap_or(0.0),
@@ -303,7 +303,9 @@ impl Svg<'_> {
         let Some(ch) = item.stroke_shown() else {
             return;
         };
-        let width = self.value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS]);
+        let width = self
+            .value(scope, layer, &[&item.stroke_width], &[tolerance::PIXELS])
+            .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
         if matches!(&width, Value::Still(w) if w.first().is_none_or(|w| *w <= 0.0)) {
             return;
         }
@@ -325,7 +327,7 @@ impl Svg<'_> {
                 self.times(scope, layer, &ch[3], &opacity)
             }
         };
-        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0).max(0.0));
+        let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0));
         self.attr(tag, "stroke-width", &width, &px);
         self.animate(
             animations,
@@ -349,13 +351,10 @@ impl Svg<'_> {
             if props.len() % 2 == 1 {
                 props.extend(item.dashes.iter());
             }
-            let pattern = self.value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()]);
-            let list = |v: &[f64]| {
-                v.iter()
-                    .map(|d| self.px(d.max(0.0)))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
+            let pattern = self
+                .value(scope, layer, &props, &vec![tolerance::PIXELS; props.len()])
+                .bent(&self.span.grid, tolerance::PIXELS, |v| v.max(0.0));
+            let list = |v: &[f64]| v.iter().map(|d| self.px(*d)).collect::<Vec<_>>().join(",");
             let n = props.len();
             self.attr(tag, "stroke-dasharray", &pattern, &list);
             self.animate(

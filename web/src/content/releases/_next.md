@@ -139,6 +139,8 @@ section below, and when the release note is written the lines move into it.
 - A WAV export over 4 GB says how long it is, where other programs could read only part of it.
 - An imported Lottie keeps the keyframes on a gradient's colours, a hard edge where two colours meet, an off-centre highlight and a gradient outline, and its keyframed colours change as a Lottie player shows them. Import the file again to pick this up.
 - A mask on a Shape layer from After Effects or a Lottie stays in place while the shape under it changes size, where it moved with the shape. Import the file again to pick this up.
+- **Expansion** on an inverted mask grows the hole in an SVG export, as it does in the Viewer, where it shrank it.
+- In an SVG export, a value whose easing passes its limit, such as **Opacity** past 100%, keeps its timing.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
