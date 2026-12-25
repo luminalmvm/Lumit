@@ -6,6 +6,7 @@ use super::{FxCache, Tex};
 
 const REMEMBERED: usize = 4096;
 const LATE: u64 = 2;
+const STEP: u64 = 4;
 
 type Showing = (Uuid, u32);
 
@@ -21,7 +22,9 @@ struct Held {
 
 #[derive(Default)]
 pub(super) struct Recurring {
+    comp: Uuid,
     frame: u64,
+    since: u64,
     last: HashMap<u128, (u64, Showing)>,
     gaps: HashMap<Showing, u64>,
     shown: HashMap<Uuid, u32>,
@@ -35,10 +38,18 @@ impl Recurring {
         any
     }
 
-    pub(super) fn next_frame(&mut self) {
-        self.frame += 1;
+    pub(super) fn at_frame(&mut self, comp: Uuid, now: u64) {
+        if comp != self.comp {
+            *self = Self {
+                comp,
+                ..Self::default()
+            };
+        }
+        if now < self.frame || now > self.frame + STEP {
+            self.since = now;
+        }
+        self.frame = now;
         self.shown.clear();
-        let now = self.frame;
         self.held.retain(|_, h| h.due + LATE >= now);
         if self.last.len() > REMEMBERED {
             let mut frames: Vec<u64> = self.last.values().map(|(f, _)| *f).collect();
@@ -59,7 +70,7 @@ impl Recurring {
         let Some((before, by)) = shown else {
             return;
         };
-        if now - before > 1 {
+        if before >= self.since && now > before + 1 {
             self.gaps.insert(by, now - before);
         }
     }

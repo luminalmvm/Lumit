@@ -152,7 +152,7 @@ impl FxCache {
     }
 
     /// Drop the previous frame's pins: called as each frame's plan begins.
-    pub fn unpin_nested(&mut self) {
+    pub fn unpin_nested(&mut self, (comp, frame): (uuid::Uuid, u64)) {
         self.pins.clear();
         if self.ahead_meta.aside {
             return;
@@ -160,7 +160,7 @@ impl FxCache {
         if !self.ahead.is_empty() {
             self.carried = std::mem::take(&mut self.ahead);
         }
-        self.recurring.next_frame();
+        self.recurring.at_frame(comp, frame);
         let meta = &mut self.ahead_meta;
         meta.empty();
         meta.again.clear();

@@ -43,6 +43,7 @@ impl Realiser<'_> {
     /// five places renders once" (docs/06 §5.2) holds for every one of them.
     /// The texture is read-only downstream — the stack and the composite both
     /// make new textures — so handing the same one out twice is safe.
+    #[allow(clippy::too_many_arguments)]
     pub fn realise_nested(
         &self,
         key: Option<u128>,

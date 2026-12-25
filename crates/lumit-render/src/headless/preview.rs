@@ -161,7 +161,7 @@ impl HeadlessRenderer {
                     .pin_nested(crate::fxops::nested_texture_key(key, scale, samples))
             };
             if let Some(parts) = self.parts.as_ref() {
-                parts.fx_cache.borrow_mut().unpin_nested();
+                parts.fx_cache.borrow_mut().unpin_nested((comp_id, frame));
                 parts.flow.borrow_mut().next_frame((comp_id, frame));
             }
             let held: Option<crate::plan::HeldNested<'_>> = if watcher

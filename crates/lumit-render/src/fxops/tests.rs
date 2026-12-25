@@ -824,10 +824,11 @@ fn a_loop_shown_again_later_is_kept_for_its_next_showing() {
         c.file_repeats(true);
         c.account_against(std::sync::Arc::clone(&ledger));
         let layers = [(0, uuid::Uuid::from_u128(1)), (4, uuid::Uuid::from_u128(2))];
-        for frame in 0..40u128 {
-            c.unpin_nested();
+        let frames = (0..20).chain(17..37);
+        for frame in frames {
+            c.unpin_nested((uuid::Uuid::nil(), frame as u64));
             for (offset, layer) in layers {
-                let key = 1000 + frame + offset;
+                let key: u128 = 1000 + frame + offset;
                 c.shown_by(key, layer, None);
                 if c.nested(key).is_none() {
                     let tex = source(&ctx);
