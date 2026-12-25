@@ -551,7 +551,7 @@ pub struct TemporalBelow {
 /// on every ordinary draw and every non-accumulation adjustment.
 pub struct AccumulationBelow {
     /// One below-stack draw list + camera per sub-frame sample time `τ_k`.
-    pub samples: Vec<(Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>)>,
+    pub samples: Vec<std::sync::Arc<ShutterSample>>,
     /// The Blend row's mode, and its Mix, 0..1 (1 = full accumulation blur).
     pub mix: (u32, f32),
     /// **The Matte, scaling Shutter angle per pixel** (docs/08 §2.6).
@@ -570,6 +570,12 @@ pub struct AccumulationBelow {
     /// (`AccumulationMbParams::shutter_anchor`): the point a darker matte
     /// shrinks the shutter toward, so black is the unblurred frame.
     pub anchor: f32,
+}
+
+pub struct ShutterSample {
+    pub draws: Vec<CompLayerDraw>,
+    pub camera: Option<lumit_core::model::CameraPose>,
+    pub name: std::sync::OnceLock<u128>,
 }
 
 pub struct CompLayerDraw {

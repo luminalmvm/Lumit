@@ -95,8 +95,19 @@ impl Realiser<'_> {
         // that byte for byte against the previous implementation.
         let n = ab.samples.len();
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
-            let (draws, camera) = ab.samples.get(k)?;
-            let frame = self.realise(*camera, width, height, background, draws);
+            let sample = ab.samples.get(k)?;
+            let (draws, camera) = (&sample.draws, sample.camera);
+            if let Some(name) = sample.name.get() {
+                return Some(self.realise_nested(
+                    Some(*name),
+                    camera,
+                    width,
+                    height,
+                    background,
+                    draws,
+                ));
+            }
+            let frame = self.realise(camera, width, height, background, draws);
             // Hand this sample's work to the card, no more than a batch behind.
             // A frame is one batch, and nothing a batch allocates comes back
             // until it has run: with the N samples inside it, every sample's
