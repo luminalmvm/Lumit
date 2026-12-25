@@ -1,7 +1,7 @@
 use crate::GpuContext;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 const MOST_SHARED: u64 = if cfg!(target_os = "macos") {
     1 << 16
@@ -15,6 +15,11 @@ const GROWTH: u64 = 4;
 const THICKEST: f32 = 64.0;
 const UNEVEN: f32 = 8.0;
 const FADES: f32 = 0.8;
+const TRIAL: u32 = 8;
+const TRIAL_SECONDS: [f64; 2] = [0.05, 30.0];
+const SLACK: f64 = 2e-4;
+
+static TRUST: Mutex<Trust> = Mutex::new(Trust::NEW);
 
 #[derive(Clone, Copy, Default)]
 struct Known {
@@ -113,7 +118,7 @@ impl Run<'_> {
         ctx.flush();
         let _ = ctx.device.poll(wgpu::Maintain::Wait);
         let clock = self.clock.get_or_init(|| Clock::new(ctx)).as_ref();
-        let began = web_time::Instant::now();
+        let began = now();
         if let Some(clock) = clock {
             clock.begin(ctx);
         }
@@ -126,8 +131,9 @@ impl Run<'_> {
             clock.ask();
         }
         let _ = ctx.device.poll(wgpu::Maintain::Wait);
-        let waited = began.elapsed().as_secs_f32();
-        self.took(units, clock.and_then(Clock::read), waited);
+        let back = now();
+        let drawn = clock.and_then(|clock| trust().weigh(clock.read(), [began, back]));
+        self.took(units, drawn, (back - began) as f32);
     }
 
     fn took(&mut self, units: u64, drawn: Option<f32>, waited: f32) {
@@ -166,7 +172,7 @@ struct Clock {
     marks: wgpu::Buffer,
     seen: wgpu::Buffer,
     ready: Arc<AtomicBool>,
-    tick: f32,
+    tick: f64,
 }
 
 impl Clock {
@@ -183,7 +189,7 @@ impl Clock {
 
     fn new(ctx: &GpuContext) -> Option<Self> {
         let wanted = wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
-        if !ctx.device.features().contains(wanted) {
+        if trust().broken || !ctx.device.features().contains(wanted) {
             return None;
         }
         let buffer = |usage| {
@@ -201,7 +207,7 @@ impl Clock {
             marks: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
             seen: buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ),
             ready: Arc::default(),
-            tick: ctx.queue.get_timestamp_period() * 1e-9,
+            tick: f64::from(ctx.queue.get_timestamp_period()) * 1e-9,
         })
     }
 
@@ -232,7 +238,7 @@ impl Clock {
             });
     }
 
-    fn read(&self) -> Option<f32> {
+    fn read(&self) -> Option<[f64; 2]> {
         if !self.ready.swap(false, Ordering::AcqRel) {
             return None;
         }
@@ -241,14 +247,62 @@ impl Clock {
             bytemuck::pod_read_unaligned(&seen)
         };
         self.seen.unmap();
-        let ticks = between(marks, self.ended.get());
-        self.ended.set(self.ended.get().max(marks[1]));
-        Some(ticks? as f32 * self.tick)
+        let last = self.ended.replace(self.ended.get().max(marks[1]));
+        in_order(marks, last).then(|| marks.map(|mark| mark as f64 * self.tick))
     }
 }
 
-fn between([began, ended]: [u64; 2], last: u64) -> Option<u64> {
-    (began >= last && ended > began).then(|| ended - began)
+struct Trust {
+    broken: bool,
+    earned: bool,
+    tried: u32,
+    first: Option<[f64; 2]>,
+}
+
+impl Trust {
+    const NEW: Self = Self {
+        broken: false,
+        earned: false,
+        tried: 0,
+        first: None,
+    };
+
+    fn weigh(&mut self, card: Option<[f64; 2]>, wait: [f64; 2]) -> Option<f32> {
+        let drawn = card.map(|[began, ended]| ended - began);
+        let waited = wait[1] - wait[0];
+        self.broken |= drawn.is_none_or(|drawn| drawn > waited * 1.02 + SLACK);
+        let (false, Some([began, ended])) = (self.broken, card) else {
+            return None;
+        };
+        if self.earned {
+            return drawn.map(|drawn| drawn as f32);
+        }
+        let first = *self.first.get_or_insert([began, wait[0]]);
+        let (on_card, here) = (ended - first[0], wait[1] - first[1]);
+        self.tried += 1;
+        if self.tried >= TRIAL && here >= TRIAL_SECONDS[0] {
+            let too_fast = on_card > here * 1.02 + SLACK;
+            self.earned = !too_fast && on_card >= here * 0.75;
+            self.broken = too_fast || (!self.earned && here > TRIAL_SECONDS[1]);
+        }
+        None
+    }
+}
+
+fn now() -> f64 {
+    static START: OnceLock<web_time::Instant> = OnceLock::new();
+    START
+        .get_or_init(web_time::Instant::now)
+        .elapsed()
+        .as_secs_f64()
+}
+
+fn trust() -> std::sync::MutexGuard<'static, Trust> {
+    TRUST.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn in_order([began, ended]: [u64; 2], last: u64) -> bool {
+    began >= last && ended >= began
 }
 
 fn most_at_once(shared: bool) -> u64 {
@@ -327,11 +381,49 @@ mod tests {
 
     #[test]
     fn a_reading_left_from_the_job_before_is_not_used() {
-        assert_eq!(between([100, 150], 0), Some(50));
-        assert_eq!(between([160, 400], 150), Some(240));
-        assert_eq!(between([100, 150], 150), None);
-        assert_eq!(between([0, 0], 0), None);
-        assert_eq!(between([9, 3], 0), None);
+        assert!(in_order([100, 150], 0));
+        assert!(in_order([160, 400], 150));
+        assert!(!in_order([100, 150], 150));
+        assert!(!in_order([9, 3], 0));
+    }
+
+    fn weighed(jobs: u32, waiting: f64, rate: f64, lag: usize) -> (Trust, Option<f32>) {
+        let (mut trust, mut at, mut got, mut past) = (Trust::NEW, 5.0, None, Vec::new());
+        for k in 0..jobs {
+            let drawn = [0.004, 0.03, 0.01][k as usize % 3];
+            let began = at + waiting / 2.0;
+            past.push([900.0 + began * rate, 900.0 + (began + drawn) * rate]);
+            let card = past[past.len().saturating_sub(1 + lag)];
+            got = trust.weigh(Some(card), [at, at + drawn + waiting]);
+            at += drawn + waiting;
+        }
+        (trust, got)
+    }
+
+    #[test]
+    fn a_card_clock_is_used_once_it_keeps_time_with_ours() {
+        assert_eq!(weighed(TRIAL - 1, 0.001, 1.0, 0).1, None);
+        for waiting in [0.0, 0.001, 0.13, 2.0] {
+            let (trust, got) = weighed(20, waiting, 1.0, 0);
+            assert!(trust.earned && !trust.broken, "{waiting}");
+            assert!((got.unwrap_or_default() - 0.03).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_card_clock_that_is_wrong_is_never_used() {
+        for (waiting, rate, lag) in [
+            (0.001, 1.0, 1),
+            (0.001, 4.0, 0),
+            (0.13, 0.25, 0),
+            (0.13, 0.0, 0),
+        ] {
+            let (trust, got) = weighed(400, waiting, rate, lag);
+            assert!(trust.broken && got.is_none(), "{waiting} {rate} {lag}");
+        }
+        let mut unread = Trust::NEW;
+        assert_eq!(unread.weigh(None, [0.0, 0.02]), None);
+        assert!(unread.broken);
     }
 
     #[test]
