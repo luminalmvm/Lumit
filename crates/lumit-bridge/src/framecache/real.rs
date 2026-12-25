@@ -63,7 +63,7 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     if private == 0 {
         let wanted = renderer.given_way();
         if wanted > 0 {
-            renderer.shed_vram(wanted);
+            shed_card(renderer, wanted);
         }
         return;
     }
@@ -122,10 +122,17 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     let owed = outside.1.and_then(|outside| settle(Tier::Vram, outside));
     let wanted = renderer.given_way();
     if let Some(owed) = owed.max((wanted > 0).then_some(wanted)) {
-        renderer.shed_vram(owed);
+        shed_card(renderer, owed);
     }
     if gave_way {
         REAL.lock().unwrap_or_else(|p| p.into_inner()).vram.at = None;
+    }
+}
+
+fn shed_card(renderer: &mut HeadlessRenderer, owed: u64) {
+    let owed = owed.saturating_sub(crate::render::make_room());
+    if owed > 0 {
+        renderer.shed_vram(owed);
     }
 }
 

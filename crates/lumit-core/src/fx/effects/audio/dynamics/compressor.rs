@@ -149,7 +149,7 @@ impl Compressor {
                 rate,
                 left: DelayLine::new(held),
                 right: DelayLine::new(held),
-                rms: RmsFollower::new(RMS_WINDOW_MS, RMS_WINDOW_MS, rate),
+                rms: RmsFollower::new(RMS_WINDOW_MS, rate),
                 reduction: GainReduction::new(
                     row(values, AudioCompressor::ATTACK, ATTACK_MS),
                     row(values, AudioCompressor::RELEASE, RELEASE_MS),

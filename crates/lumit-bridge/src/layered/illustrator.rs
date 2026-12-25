@@ -43,7 +43,7 @@ impl AiBuild<'_> {
         blend: BlendMode,
         within: (u32, u32),
         bounds: Option<[u32; 4]>,
-    ) -> Option<Layer> {
+    ) -> Layer {
         let (width, height) = (f64::from(self.size.0), f64::from(self.size.1));
         let mut transform = crate::edits::centred_transform(width, height, within.0, within.1);
         if let Some([left, top, ..]) = bounds {
@@ -65,7 +65,7 @@ impl AiBuild<'_> {
         let mut layer =
             crate::edits::base_layer(name, LayerKind::Footage { item: id }, self.out, transform);
         layer.blend = blend;
-        Some(layer)
+        layer
     }
 
     fn shape(
@@ -272,10 +272,9 @@ impl AiBuild<'_> {
                 name.to_owned()
             };
             let run = u32::try_from(piece).ok().map(self.piece);
-            if let Some(mut layer) = self.unit(index, run, name, blend, within, bounds) {
-                layer.switches.visible = visible;
-                out.push(layer);
-            }
+            let mut layer = self.unit(index, run, name, blend, within, bounds);
+            layer.switches.visible = visible;
+            out.push(layer);
         }
         out
     }
@@ -306,7 +305,7 @@ pub(super) fn ai_ops(
     };
     let mut layers = Vec::new();
     if ai.layers.is_empty() {
-        layers.extend(build.unit(0, None, name.to_owned(), BlendMode::Normal, comp_size, None));
+        layers.push(build.unit(0, None, name.to_owned(), BlendMode::Normal, comp_size, None));
     }
     for (index, record) in ai.layers.iter().enumerate() {
         let inner = if how == BridgeAiImport::Shapes {
@@ -327,17 +326,16 @@ pub(super) fn ai_ops(
             continue;
         }
         for (run, name, blend) in ai_units(record) {
-            if let Some(mut layer) = build.unit(
+            let mut layer = build.unit(
                 index,
                 run.map(AiPart::BlendRun),
                 name,
                 blend,
                 comp_size,
                 None,
-            ) {
-                layer.switches.visible = record.visible;
-                layers.push(layer);
-            }
+            );
+            layer.switches.visible = record.visible;
+            layers.push(layer);
         }
     }
     layers.reverse();

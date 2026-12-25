@@ -238,12 +238,13 @@ moved or trimmed, a readout beside the pointer gives its in frame, its out frame
 length, and the Viewer shows the frame at the playhead as it will be. A still placed in a
 composition lasts the whole composition, and both ends of its bar drag freely.
 
-- Dragging a selected bar moves every selected layer with it. A locked layer stays where it
-  is.
+- Dragging a selected bar moves every selected layer with it, and dragging its end trims
+  every selected layer by the same frames. Each one stops at its own source, or at one
+  frame, while the others carry on. A locked layer stays as it is.
 - A locked layer's bar is not moved, trimmed or cut. A click still selects it.
 - `Ctrl+Alt` held as the drag begins [staggers](/use/layers/#stagger) the selected layers
   instead. The readout then gives the frames between one layer and the next.
-- `Shift` held while dragging an end [stretches](/use/retime/#stretch) the layer. A
+- `Shift` held while dragging an end [stretches](/use/retime/#stretch) that layer alone. A
   Sequence layer's end is trimmed as it is without `Shift`.
 - A Footage, Precomp or Audio layer's end stops where its source runs out, and a small
   triangle marks that corner of the bar. A still image, and a layer with

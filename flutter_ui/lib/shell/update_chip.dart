@@ -57,7 +57,7 @@ class UpdateChip extends StatelessWidget {
                       context,
                       updates: updates,
                       notice: app.postNotice,
-                      projectIsDirty: () => app.project?.isDirty() ?? false,
+                      projectIsDirty: () => app.holdsUnsaved,
                       saveProject: () =>
                           saveProjectFrb(app, ui, leaving: true),
                     ),
@@ -200,7 +200,6 @@ class _UpdateMarkState extends State<UpdateMark> {
               updates.progress,
               track: t.hairlineStrong,
               arc: t.textPrimary,
-              arrow: t.textPrimary,
             ),
           ),
         UpdateStage.ready => pop(glyph.LumitIcon(LumitIcons.restartToUpdate,
@@ -214,10 +213,10 @@ class _UpdateMarkState extends State<UpdateMark> {
 
 class _DownloadRing extends CustomPainter {
   final double progress;
-  final Color track, arc, arrow;
+  final Color track, arc;
 
   const _DownloadRing(this.progress,
-      {required this.track, required this.arc, required this.arrow});
+      {required this.track, required this.arc});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -240,7 +239,7 @@ class _DownloadRing extends CustomPainter {
         ..moveTo(5.75, 8.5)
         ..lineTo(8, 10.75)
         ..lineTo(10.25, 8.5),
-      pen..color = arrow,
+      pen,
     );
   }
 
@@ -248,6 +247,5 @@ class _DownloadRing extends CustomPainter {
   bool shouldRepaint(_DownloadRing old) =>
       old.progress != progress ||
       old.track != track ||
-      old.arc != arc ||
-      old.arrow != arrow;
+      old.arc != arc;
 }

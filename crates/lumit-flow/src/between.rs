@@ -34,7 +34,6 @@ pub struct Pair {
     depth: Depth,
     frames: [wgpu::Buffer; 2],
     motion: Motion,
-    hud: bool,
     _held: Option<lumit_budget::Reservation>,
 }
 
@@ -474,7 +473,6 @@ impl crate::gpu::GpuFlow {
             depth,
             frames,
             motion: made?,
-            hud: set.hud_guard,
             _held: held,
         })
     }
@@ -553,11 +551,7 @@ impl crate::gpu::GpuFlow {
         else {
             return Err(FlowError::Pipeline("nothing to paint with".into()));
         };
-        let set = FlowSettings {
-            hud_guard: pair.hud,
-            ..*set
-        };
-        let params = params(pair.size, &pair.motion.both, words, phi, &set);
+        let params = params(pair.size, &pair.motion.both, words, phi, set);
         let [a, b] = &pair.frames;
         let bind = kernels.bind(
             ctx,
@@ -587,6 +581,8 @@ impl crate::gpu::GpuFlow {
             .poll(wgpu::Maintain::WaitForSubmissionIndex(submitted));
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
+        ctx.readable()
             .map_err(|e| FlowError::Readback(e.to_string()))?;
         let pixels = slice.get_mapped_range().to_vec();
         canvas.staging.unmap();

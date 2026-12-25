@@ -86,7 +86,6 @@ class CopyCardFrb extends StatefulWidget {
     required this.isGroupOpen,
     required this.onToggleGroup,
     required this.allLayers,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onLive,
     required this.onChanged,
@@ -104,7 +103,6 @@ class CopyCardFrb extends StatefulWidget {
   final bool Function(String path, bool collapsedByDefault) isGroupOpen;
   final void Function(String path, bool collapsedByDefault) onToggleGroup;
   final List<BridgeLayerEntry> allLayers;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
 
   /// A drag tick on a row: preview it, do not commit it.
@@ -849,7 +847,6 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           comp: widget.comp,
           ownerLayerId: _first.layer.internallayerId,
           ownerLayers: widget.allLayers,
-          playheadFrame: widget.playheadFrame,
           onSeek: widget.onSeek,
           onWrite: _write,
           onLive: widget.onLive,
@@ -900,7 +897,6 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
               xValue: draw.shown(x.id),
               yValue: draw.shown(y.id),
               comp: widget.comp,
-              playheadFrame: widget.playheadFrame,
               onSeek: widget.onSeek,
               onWrite: _write,
               onLive: widget.onLive,

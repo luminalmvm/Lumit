@@ -78,14 +78,10 @@ class ShapeItemRow extends StatelessWidget {
     writeShapeEntries(layer, onChanged, change);
   }
 
-  /// The menu's Add and Remove, each a list of what it can act on and left
-  /// off where that list is empty, then the moves. A taper narrows an
-  /// outline, so an item with none is not offered one, and an item combined
-  /// into the one above lends its path and nothing else, so it is not either.
-  /// A fill or an outline is offered where the item has none, and taken away
-  /// where it has one.
-  /// What can be added to this item: everything but a fill, outline or taper
-  /// it already has, or one it is not offered.
+  /// What can be added to this item: everything but a fill, outline or taper it
+  /// already has, or one it is not offered. A taper narrows an outline, so an
+  /// item with none is not offered one, and an item combined into the one above
+  /// lends its path and nothing else, so it is not either.
   List<ShapeAdd> get _adds {
     final paints = item.combine == 0;
     final tapers = item.stroke != null && paints;
@@ -628,14 +624,11 @@ class StrokeRow extends StatelessWidget {
   final ValueColumn valueColumn;
   final VoidCallback onChanged;
 
-  final CompositionReference comp;
-
   const StrokeRow({super.key, 
     required this.layer,
     required this.stroke,
     required this.valueColumn,
     required this.onChanged,
-    required this.comp,
   });
 
   static BridgeStroke _with(BridgeStroke s, {double? opacity, int? blend}) =>
@@ -738,18 +731,12 @@ class _StrokeBlendPicker extends StatelessWidget {
 }
 
 /// A stroke's Start or End — the pair that draws a stroke on.
-///
-/// The same shape as [MaskValueRow], and for the same reasons: the value is
-/// staged and previewed through the paint preview while it is dragged, the
-/// release commits one op, and an edit on an animated one lands on the key
-/// under the playhead rather than flattening the curve.
 class StrokeValueRow extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
   final BridgeStroke stroke;
   final StrokeValue value;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -759,7 +746,6 @@ class StrokeValueRow extends StatefulWidget {
     required this.stroke,
     required this.value,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
   });
@@ -830,7 +816,6 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {
@@ -882,7 +867,6 @@ class AnimatorValueRow extends StatefulWidget {
   /// Which of the animator's selectors a selector's number is on.
   final int selector;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -896,7 +880,6 @@ class AnimatorValueRow extends StatefulWidget {
     required this.value,
     this.selector = 0,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -1024,7 +1007,6 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {
@@ -1081,7 +1063,6 @@ class ShapeValueRow extends StatefulWidget {
 
   final int stop;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1093,7 +1074,6 @@ class ShapeValueRow extends StatefulWidget {
     required this.value,
     this.stop = 0,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
   });
@@ -1190,10 +1170,10 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     );
   }
 
-  /// The trim's two ends are a per cent of the path's own length; its offset is
-  /// degrees, because degrees go round; the dashes are lengths in layer pixels.
   bool get _isPath => widget.value == ShapeValue.path;
 
+  /// The trim's two ends are a per cent of the path's own length; its offset is
+  /// degrees, because degrees go round; the dashes are lengths in layer pixels.
   (double, double, String) get _units => switch (widget.value) {
         ShapeValue.path ||
         ShapeValue.fillColour ||
@@ -1427,7 +1407,6 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {

@@ -234,7 +234,6 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
   }
 
   Widget _pickButton(GradePick pick, bool enabled) {
-    final ready = enabled && _GradeModel._engine.solversReady;
     final armed = ui.grade.pick.value == pick;
     return GradeIconButton(
       key: ValueKey<String>('grade-qual-${pick.name}'),
@@ -251,17 +250,16 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
         GradePick.subtract => l10n.gradePickSubtract,
       },
       active: armed,
-      onPressed: !ready ? null : () => _armPick(armed ? null : pick),
+      onPressed: !enabled ? null : () => _armPick(armed ? null : pick),
     );
   }
 
   void _armPick(GradePick? pick) => setState(() => ui.grade.pick.value = pick);
 
   Widget _highlightButton(bool enabled) {
-    final ready = enabled && _GradeModel._engine.matteReady;
     final mode = ui.grade.matte.value;
     return GradeMenu(
-      rows: (close) => !ready
+      rows: (close) => !enabled
           ? const []
           : [
               for (final m in GradeMatte.values)
@@ -281,7 +279,7 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
         glyph: glyphFor(LumitIcons.matte, on: mode != GradeMatte.off),
         tip: l10n.gradeHighlight,
         active: mode != GradeMatte.off,
-        onPressed: !ready
+        onPressed: !enabled
             ? null
             : () => _setMatte(
                 mode == GradeMatte.off ? GradeMatte.highlight : GradeMatte.off),
