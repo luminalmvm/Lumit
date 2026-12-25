@@ -30,6 +30,7 @@ use crate::api::{composition::CompositionReference, BridgeError};
 /// a delivery-quality rate out from the frame and the rate.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BridgeExportSpec {
     /// A preset name from the store, or empty for a custom export.
     pub preset: String,

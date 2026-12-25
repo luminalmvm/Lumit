@@ -14,6 +14,7 @@ import 'package:lumit_flutter/shell/about_window_frb.dart' show lumitVersion;
 import 'package:lumit_flutter/shell/splash_window.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScanProgress, BridgeScanStage, rescanPlugins;
+import 'package:lumit_flutter/src/rust/api/export.dart' show exportQueueRestore;
 import 'package:lumit_flutter/src/rust/api/system.dart' show prepareGraphics;
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:lumit_flutter/state/install_site.dart';
@@ -145,6 +146,7 @@ Future<void> _start(List<String> args) async {
   // missing because the scan had not reached it yet.
   final scan = _scanPlugins();
   unawaited(showSplash());
+  if (!kIsWeb && probeProjectPath.isEmpty) unawaited(exportQueueRestore());
   await Future.wait([
     scan,
     ExpressionsMetadata.load(),
