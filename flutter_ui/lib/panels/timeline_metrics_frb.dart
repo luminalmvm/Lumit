@@ -1126,7 +1126,7 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
         ? null : widget.rowAt;
     final ids = <String>[];
     _visible.clear();
-    var y = above + widget.leadingInset;
+    var y = span(0, first) + widget.leadingInset;
     if (rowAt != null) {
       for (var i = first; i < last; i++) {
         final id = rowAt(i);
@@ -1139,11 +1139,20 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
       for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
     ];
     Widget column(double left) => RaisedColumn(
+    Widget aside(int i) => rowAt == null
+        ? _blockAt(context, i)
+        : Transform.translate(
+            key: ValueKey(i),
+            offset: Offset.zero,
+            child: EdgeReveal(progress: 1, child: _blockAt(context, i)),
+          );
       raised: over,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (above > 0) SizedBox(height: above),
         for (final (i, block) in blocks.indexed)
+        if (heldAbove) aside(held),
+        if (heldAbove && between > 0) SizedBox(height: between),
           if (rowAt != null)
             Transform.translate(
               key: ValueKey(first + i),
@@ -1153,6 +1162,8 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
           else
             block,
         if (below > 0) SizedBox(height: below),
+        if (heldBelow && between > 0) SizedBox(height: between),
+        if (heldBelow) aside(held),
       ],
     );
     if (rowAt == null) {
