@@ -2110,9 +2110,9 @@ class _TabStripState extends State<_TabStrip> {
   /// two tabs cut to the same few letters. A one-word name stays whole.
   double _least(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) {
     if (_compactName(i) case final compact?) {
-      return _measure(t, ambient, i, scaler, t.kickerCase(compact));
+      return _measure(t, ambient, i, scaler, t.paneTitleCase(compact));
     }
-    final name = t.kickerCase(paneTitle(widget.tabs.children[i].id));
+    final name = t.paneTitleCase(paneTitle(widget.tabs.children[i].id));
     final parts = name.split(' ');
     if (parts.length < 2) return _word(t, ambient, i, scaler);
     final kept = '${parts[0]} ${parts[1].substring(0, min(2, parts[1].length))}';
@@ -2456,7 +2456,7 @@ class _TabPillState extends State<_TabPill> {
             message: widget.title,
             child: SizedBox(
               width: word,
-              child: Text(t.kickerCase(widget.compactTitle ?? widget.title),
+              child: Text(t.paneTitleCase(widget.compactTitle ?? widget.title),
                   style: style,
                   maxLines: 1,
                   softWrap: false,
