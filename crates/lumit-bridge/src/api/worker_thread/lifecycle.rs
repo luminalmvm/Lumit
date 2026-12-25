@@ -20,7 +20,9 @@ fn build_viewer_renderer(
     if lumit_budget::machine().0 == 0 {
         crate::framecache::governor::publish_machine();
     }
+    let _ = std::thread::Builder::new().spawn(crate::api::presets::shipped_dir);
     let mut renderer = viewer_engines::acquire(project)?;
+    renderer.copy_viewer_readbacks_in_background();
     // Which card that renderer is on, in the file a bug report is written
     // from. Once a session, however many renderers it builds.
     crate::faults::record_adapter();
@@ -256,13 +258,15 @@ pub(super) fn return_to_hardware(state: &mut WorkerState, stream: &mut WorkerRes
     let back = lumit_gpu::hardware_adapter_ready();
     #[cfg(target_arch = "wasm32")]
     let back = false;
-    if !back {
+    if !back && !state.renderer.device_lost() {
         state.hardware_check = Some(web_time::Instant::now() + HARDWARE_RETRY);
         return;
     }
-    let said = "The graphics card answers again; moving the renderer back onto it";
-    note!("{said}");
-    crate::faults::record(said);
+    if back {
+        let said = "The graphics card answers again; moving the renderer back onto it";
+        note!("{said}");
+        crate::faults::record(said);
+    }
     rebuild_renderer(state, stream);
 }
 
@@ -292,6 +296,7 @@ pub(super) fn worker_loop(
 
     let Some(renderer) = build_viewer_renderer(&project, &stream, &view_id) else {
         if project.state().is_ok() {
+            crate::faults::record("No renderer could be built; the Viewer shows no picture");
             let _ = stream.add(WorkerResponse::NoGraphics);
         }
         return;
@@ -332,12 +337,10 @@ pub(super) fn worker_loop(
         camera_views: std::collections::HashMap::new(),
         grounds: std::collections::HashMap::new(),
         disk_wanted: std::collections::HashMap::new(),
+        decoded_next: None,
         names: crate::names::NameCache::default(),
-        applied_disk_budget: 0,
-        applied_disk_room: u64::MAX,
-        disk_room_asked: crate::turns::long_ago(DISK_ROOM_EVERY),
+        disk_sent: storage::DiskSent::new(),
         seen_disk_clears: crate::framecache::disk::clears(),
-        seen_disk_location: (u64::MAX, None),
         card_cache: Default::default(),
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
@@ -397,7 +400,9 @@ pub(super) fn worker_loop(
         busy_since.store(0, std::sync::atomic::Ordering::Relaxed);
         match outcome {
             Ok(Turn::Continue) => {
-                faults_in_a_row = 0;
+                if !running.renderer.device_lost() {
+                    faults_in_a_row = 0;
+                }
                 #[cfg(target_arch = "wasm32")]
                 crate::turns::engine_ready();
                 return true;
@@ -451,7 +456,13 @@ pub(super) fn worker_loop(
         }
         // The device and engines outlive the project, and the next worker takes
         // them rather than building its own.
-        if let Some(set) = state.take().and_then(|state| state.renderer.into_engines()) {
+        if let Some(set) = state
+            .take()
+            .filter(|state| !state.renderer.device_lost())
+            .and_then(|state| state.renderer.into_engines())
+        {
+            #[cfg(windows)]
+            set.settle();
             viewer_engines::park(set);
         }
         false
@@ -471,6 +482,23 @@ pub(super) fn worker_loop(
 /// than a silence.
 const MAX_FAULTS_IN_A_ROW: u32 = 3;
 
+#[frb(ignore)]
+fn wait_for_card(state: &WorkerState) -> Turn {
+    if state.project.state().is_err() {
+        return Turn::Stop;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::sleep(
+        state
+            .hardware_check
+            .map_or(std::time::Duration::ZERO, |at| {
+                at.saturating_duration_since(web_time::Instant::now())
+            })
+            .min(std::time::Duration::from_millis(200)),
+    );
+    Turn::Continue
+}
+
 /// Whether the worker loop should go round again.
 #[frb(ignore)]
 pub(super) enum Turn {
@@ -484,23 +512,19 @@ pub(super) enum Turn {
 /// Its own function so the loop above can put a panic net round the whole of it
 /// (see there); nothing else about it changed when it moved.
 #[frb(ignore)]
-fn one_turn(
+pub(super) fn one_turn(
     state: &mut WorkerState,
     receiver: &Receiver<WorkerRequest>,
     stream: &mut WorkerResponseStream,
 ) -> Turn {
+    let _memo = lumit_eval::key_memo::KeyMemo::enter();
     // Before anything else asks the renderer for anything: a device that
     // has gone answers nothing, and every step below would fail one at a
     // time until the session looked broken.
     recover_lost_device(state, stream);
     return_to_hardware(state, stream);
     if state.renderer.device_lost() {
-        if state.project.state().is_err() {
-            return Turn::Stop;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        return Turn::Continue;
+        return wait_for_card(state);
     }
     if state.playback.is_some() != state.prioritised {
         state.prioritised = state.playback.is_some();
@@ -552,17 +576,22 @@ fn one_turn(
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
                 republish_once_there_is_room(state, stream);
-                if state.last_request.elapsed() >= sharpen::fill_lull(state) {
+                let rested = state.last_request.elapsed();
+                let lull = sharpen::fill_lull(state);
+                let idle = rested >= lull.min(CACHE_IDLE_DELAY) && state.sharpen.is_none();
+                if idle {
+                    state.renderer.warm_shaders();
+                    let filling = rested >= lull && !state.fill_rests();
+                    if !filling {
+                        decode_next(state);
+                    }
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
                     if !waited.cancelled() {
                         sharpen::measure(state);
                     }
-                    if !state.fill_exhausted
-                        && !waited.cancelled()
-                        && !state.card_cache.pause_fill()
-                    {
+                    if filling && !state.fill_exhausted && !waited.cancelled() {
                         idle_fill(state, stream);
                     }
                     // Alongside the fill, not after it. On a long
@@ -577,11 +606,7 @@ fn one_turn(
                     if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
                         ahead::read_sims_ahead(state);
                     }
-                    let idle = state.caches_idle();
-                    if idle {
-                        state.renderer.warm_shaders();
-                    }
-                    if idle && crate::turns::in_background() {
+                    if state.caches_idle() && crate::turns::in_background() {
                         state.renderer.drop_attachments();
                         crate::render::let_go_if_unused();
                     }
@@ -609,17 +634,16 @@ fn one_turn(
         // the pre-edit picture until something else moved the playhead. With
         // content-hash names there is no invalidation to be on the wrong side
         // of: the edited document asks for different names and misses.
+        state.black = None;
         state.ahead_done = false;
         handle_requests(request, receiver, state, stream);
         state.last_request = web_time::Instant::now();
-        state.black = None;
     }
 
     let was_playing = state.playback.is_some();
     play_one_frame(state, stream);
     if was_playing && state.playback.is_none() {
         state.last_request = web_time::Instant::now();
-        state.black = None;
     }
     // A trace asked for as playback stopped is still owed.
     if state.playback.is_none() {

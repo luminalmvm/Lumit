@@ -621,8 +621,11 @@ pub(crate) fn update_snapshot(
                 }
             } else if std::sync::Arc::ptr_eq(previous, &doc) {
                 handle.hold(false);
-            } else if !handle.resume_with(doc.clone()) {
-                return false;
+            } else {
+                let room = crate::framecache::disk::free_bytes(item.out_path.as_ref());
+                if !handle.resume_with(doc.clone(), room) {
+                    return false;
+                }
             }
             guard.queue[index].paused = false;
         }

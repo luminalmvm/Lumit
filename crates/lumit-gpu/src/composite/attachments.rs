@@ -1,6 +1,6 @@
 use crate::scratch::{ScratchTextures, StoredTexture};
 use crate::GpuContext;
-use lumit_budget::{Reservation, Tier};
+use lumit_budget::Reservation;
 
 pub(crate) struct Attachment {
     texture: wgpu::Texture,
@@ -33,7 +33,10 @@ impl ScratchTextures {
         if ctx.vram_pressure().should_trim() || self.contains(|t| Self::matches(t, desc)) {
             return;
         }
-        let Some(held) = ctx.ledger().try_reserve(Tier::Vram, Self::bytes(desc)) else {
+        let Some(held) = ctx
+            .ledger()
+            .try_reserve(lumit_budget::Tier::Vram, Self::bytes(desc))
+        else {
             return;
         };
         let texture = ctx.make_texture(desc);

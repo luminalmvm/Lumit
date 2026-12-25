@@ -64,6 +64,8 @@ mod scrub;
 mod sharpen;
 mod shuttle;
 mod staged;
+mod storage;
+use storage::sync_disk;
 pub(super) mod viewer_engines;
 mod views;
 #[cfg(target_arch = "wasm32")]
@@ -199,16 +201,8 @@ pub struct WorkerState {
     /// the whole composition at that frame, and the bar, the look-ahead and
     /// the fill all ask for the same ones — each is computed once per edit.
     names: crate::names::NameCache,
-    /// The disk budget last applied, the clear count last honoured, and the
-    /// location epoch last opened — all arriving as atomics from the settings
-    /// ops (see [`crate::framecache::disk`]).
-    applied_disk_budget: u64,
-    /// The room on the drive last sent down, and when the drive was last asked
-    /// ([`crate::framecache::disk::room`]).
-    applied_disk_room: u64,
-    disk_room_asked: web_time::Instant,
+    disk_sent: storage::DiskSent,
     seen_disk_clears: u64,
-    seen_disk_location: (u64, Option<std::path::PathBuf>),
     card_cache: crate::framecache::vram::CardCache,
     seen_vram_clears: u64,
     /// Frames too big for the memory budget, said once ([`over_budget::tell`]).
@@ -246,6 +240,8 @@ pub struct WorkerState {
     /// has left the renderer on a CPU rasteriser; `None` on a card, or when
     /// the session began on the rasteriser ([`return_to_hardware`]).
     hardware_check: Option<web_time::Instant>,
+    /// The frame last read ahead of the one on screen ([`decode_next`]).
+    decoded_next: Option<(Uuid, u64, u32)>,
     /// When the last request arrived — the fill waits out a ~200 ms lull
     /// after it (docs/06 §5.5), so a scrub in progress is never contended.
     last_request: web_time::Instant,
@@ -631,15 +627,6 @@ pub struct PlayRequest {
 /// stalling the picture. How far ahead is `capacity()`, adapted from the
 /// measured p95 render cost. Dropping this struct (stop, seek, a new play)
 /// drops the ring and every in-flight frame with it — the cancellation edge.
-// ponytail: renders are still serial on this one worker thread, so a stop, a
-// seek or a new play waits for the frame already in flight. The ceiling is that
-// one frame's render — 200 ms for the reference comp at 32 animated layers, by
-// the measurement recorded in docs/TODO.md's deferred worker-pool entry —
-// against the 15 ms docs/impl/playback-scheduler.md §1 asks for. The trigger is
-// that gap seen by hand: dragging the playhead during playback of a heavy comp
-// and watching the picture finish the old frame before it follows. The upgrade
-// is in-render epoch tokens, the open item under docs/TODO.md "Next -
-// engine/bridge follow-ups → Playback scheduler - what remains".
 /// How many banked frames count as a full pre-roll, and how long the sound is
 /// ever made to wait for them (docs/impl/playback-scheduler.md §5).
 const PRE_ROLL_FRAMES: usize = 3;
@@ -694,6 +681,10 @@ struct Playback {
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
     heard: u64,
+    pressure: Pressure,
+    /// The last frame made came out of a cache, and what making it cost.
+    serving_cache: bool,
+    ahead_cost: std::time::Duration,
     /// Recent render costs, sizing the ring (`capacity()`).
     costs: crate::playback::CostWindow,
     /// The highest frame whose source decodes have been posted to the
@@ -865,6 +856,7 @@ pub struct WorkerGone;
 struct WorkerEpochs {
     stops: std::sync::Mutex<crate::lanes::Lanes>,
     any: lumit_eval::epoch::Epoch,
+    transport: lumit_eval::epoch::Epoch,
     lanes: std::sync::Mutex<std::collections::HashMap<u32, PictureLane>>,
 }
 
@@ -939,7 +931,15 @@ impl WorkerSender {
     pub(crate) fn send(&self, request: WorkerRequest) -> Result<(), WorkerGone> {
         // A worker can take the new request as soon as send wakes it. Retire
         // the old picture first, so this send cannot cancel its own render.
-        if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
+        if matches!(
+            &request,
+            WorkerRequest::Play(_) | WorkerRequest::StopPlayback
+        ) {
+            self.epochs.transport.bump();
+        }
+        if let WorkerRequest::Play(req) = &request {
+            self.epochs.lane(req.view).bump();
+        } else if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
             self.epochs.supersede(lane, &request, sharpen::dragged());
         }
         if let WorkerRequest::RenderComp(req) = &request {

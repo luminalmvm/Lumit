@@ -39,6 +39,8 @@ use serde_json::{json, Value};
 mod also;
 pub(crate) mod caps;
 mod names;
+#[cfg(target_os = "windows")]
+mod reveal;
 pub(crate) mod taken;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -815,13 +817,13 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
         return false;
     };
     let path = path.as_path();
-    #[cfg(not(target_os = "windows"))]
     let folder = path.is_dir() && path.extension().is_none();
-    // Quoted by hand. Explorer splits its switch on commas, and an argument is
-    // only quoted for it when it holds a space, so a comma in a name with no
-    // space in it opened the wrong folder. A Windows path cannot hold a quote.
     #[cfg(target_os = "windows")]
-    let launched = reveal_windows(path);
+    let launched = if folder {
+        reveal::open_folder(path)
+    } else {
+        reveal::select(path)
+    };
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
         .args((!folder).then_some("-R"))
@@ -838,38 +840,6 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
         })
         .spawn();
     launched.is_ok()
-}
-
-#[cfg(target_os = "windows")]
-fn reveal_windows(path: &std::path::Path) -> windows::core::Result<()> {
-    use windows::core::HSTRING;
-    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Shell::{ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName};
-    let absolute = std::path::absolute(path).map_err(windows::core::Error::from)?;
-    let normal = absolute.to_string_lossy().replace('/', "\\");
-    let shell_path = if let Some(remote) = normal.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{remote}")
-    } else {
-        normal.strip_prefix(r"\\?\").unwrap_or(&normal).to_owned()
-    };
-    let name = HSTRING::from(shell_path);
-    unsafe {
-        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        if init.is_err() && init != RPC_E_CHANGED_MODE {
-            return init.ok();
-        }
-        let mut item = std::ptr::null_mut();
-        let result = SHParseDisplayName(&name, None, &mut item, 0, None)
-            .and_then(|()| SHOpenFolderAndSelectItems(item, None, 0));
-        if !item.is_null() {
-            ILFree(Some(item));
-        }
-        if init.is_ok() {
-            CoUninitialize();
-        }
-        result
-    }
 }
 
 /// Every queued item, oldest first — and the pump that starts the next one

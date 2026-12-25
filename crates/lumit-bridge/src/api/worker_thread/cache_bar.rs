@@ -1,8 +1,5 @@
 use super::*;
 
-/// How often the drive the disk cache is on is asked for its free space.
-pub(super) const DISK_ROOM_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
-
 /// How often the cache bar's strip may be recomputed. Building it names every
 /// frame of the composition, which is a hash apiece — cheap per frame, worth
 /// bounding across a long one. A tenth of a second is far finer than the eye
@@ -128,77 +125,6 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     sync_disk(state);
     drain_demotions(state);
     collect_disk_loads(state);
-}
-
-/// Keep the disk tier pointed at the right folder and inside its budget, and
-/// mirror what it holds (docs/06 §5.4).
-#[frb(ignore)]
-pub(super) fn sync_disk(state: &mut WorkerState) {
-    let (epoch, location) = crate::framecache::disk::location();
-    let root = if crate::framecache::preview_enabled() {
-        disk_root(state, &location)
-    } else {
-        None
-    };
-    if (epoch, root.clone()) != state.seen_disk_location && state.disk.set_root(root.clone()) {
-        state.seen_disk_location = (epoch, root.clone());
-        crate::framecache::disk::publish_root(
-            root.as_ref().map(|r| r.to_string_lossy().into_owned()),
-        );
-        state.disk_wanted.clear();
-        state.unparked.clear();
-        // A different folder holds different frames, so there may be something
-        // to promote again — and everything held is unparked as far as the new
-        // folder is concerned, thus there is a backup to make.
-        state.fill_exhausted = false;
-        state.backup_exhausted = false;
-    }
-    let budget = crate::framecache::disk::budget();
-    if budget != state.applied_disk_budget && state.disk.set_cap(budget) {
-        state.applied_disk_budget = budget;
-    }
-    // The drive is asked now and then rather than every turn, and the answer
-    // only sent on when it has moved by more than a frame or two.
-    if state.disk_room_asked.elapsed() >= DISK_ROOM_EVERY {
-        state.disk_room_asked = web_time::Instant::now();
-        let room = root.as_deref().map_or(u64::MAX, |r| {
-            crate::framecache::disk::room(
-                r,
-                state
-                    .disk
-                    .used_bytes
-                    .load(std::sync::atomic::Ordering::Relaxed),
-            )
-        });
-        if room.abs_diff(state.applied_disk_room) > 256 << 20 && state.disk.set_room(room) {
-            state.applied_disk_room = room;
-        }
-    }
-    let clears = crate::framecache::disk::clears();
-    if clears != state.seen_disk_clears && state.disk.clear() {
-        state.seen_disk_clears = clears;
-        state.disk_wanted.clear();
-        state.unparked.clear();
-    }
-    let (disk_used, disk_entries) = state.disk.stats();
-    crate::framecache::disk::publish(disk_used, disk_entries);
-}
-
-/// Where this project's parked frames belong, for the location the user chose.
-///
-/// `None` means the tier stays off — only possible on a platform with no home
-/// directory at all, since an unsaved project falls back to the application's
-/// own cache folder rather than losing the tier (a project caches from the
-/// moment it is created; the document's id is in the `.lum` and survives every
-/// save, so its frames are still there tomorrow).
-#[frb(ignore)]
-fn disk_root(
-    state: &WorkerState,
-    location: &crate::framecache::disk::Location,
-) -> Option<std::path::PathBuf> {
-    let project = state.project.state().ok()?;
-    let project = project.read().ok()?;
-    crate::project_cache::root(&project, location)
 }
 
 pub(super) const DISK_PRE_ASK: u64 = lumit_render::diskio::MAX_PENDING_READS as u64;

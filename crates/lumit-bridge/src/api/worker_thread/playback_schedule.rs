@@ -26,7 +26,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
     }
 
     if let Some(playback) = &mut state.playback {
-        if let Some(shown) = playback.show_next(&mut state.renderer, stream) {
+        if let Some((shown, prepared)) = playback.show_next(&mut state.renderer, stream) {
             let frame = shown.frame;
             let now = shown.at;
             playback.last_presented = Some(now);
@@ -36,18 +36,27 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 .map(|due| now.saturating_duration_since(due));
             if matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
                 let period = std::time::Duration::from_secs_f64(1.0 / playback.fps.max(1.0));
-                playback.next_present_due = Some(crate::playback::next_present_due(
-                    playback.next_present_due,
-                    now,
-                    period,
-                ));
+                let (catching_up, due) = shown.paced.unwrap_or_else(|| {
+                    crate::playback::catch_up_due(
+                        playback.catching_up,
+                        playback.next_present_due,
+                        now,
+                        period,
+                    )
+                });
+                playback.catching_up = catching_up;
+                playback.next_present_due = Some(due);
                 state.present_due = playback.next_present_due;
             }
 
             state.last_shown = Some((playback.view, playback.comp.clone(), frame, playback.scale));
+            state.fill_at = None;
             state.fill_exhausted = false;
 
-            if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {
+            if matches!(playback.mode, BridgePlaybackMode::EveryFrame)
+                && !playback.reverse
+                && playback.catching_up.is_none()
+            {
                 chase_audio(playback, frame, late, shown.audio);
             }
 
@@ -62,6 +71,15 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             let waiting = std::mem::take(&mut state.scope_waiting);
             if !waiting.is_empty() {
                 for req in waiting {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if state
+                        .playback
+                        .as_ref()
+                        .is_some_and(|p| (p.comp.id, p.view) == (req.comp.id, req.view))
+                    {
+                        scope::trace_shown(req, &state.renderer, &prepared, stream);
+                        continue;
+                    }
                     if let Err(err) = trace_scope(req, state, stream) {
                         note!("Dropping the trace: {err}");
                     }
@@ -79,6 +97,15 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
     let Some(playback) = &mut state.playback else {
         return;
     };
+
+    if let Some(due) = playback.pressure.retry {
+        let left = due.saturating_duration_since(web_time::Instant::now());
+        if !left.is_zero() {
+            crate::turns::pause(left.min(std::time::Duration::from_millis(4)));
+            return;
+        }
+        playback.pressure.retry = None;
+    }
 
     if playback.ring.len() < playback.capacity() {
         let store = {
@@ -106,6 +133,11 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             }
         }
         if playback.has_more() {
+            if let Some(left) = playback.hold_for_present() {
+                crate::turns::pause(left.min(std::time::Duration::from_millis(4)));
+                return;
+            }
+            let _stop = lumit_render::cancel::Scope::new(state.epochs.transport.token());
             let document = viewed_kept(
                 &mut state.viewed,
                 state.prefix.clone(),
@@ -114,8 +146,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 document,
             );
 
-            let tier = crate::realtime::tier();
-            let quality = playback_quality(playback.scale, playback.mode, tier);
+            let tier = if playback.pressure.reduced {
+                lumit_eval::schedule::COARSEST_TIER
+            } else if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                crate::realtime::tier()
+            } else {
+                lumit_eval::schedule::FINEST_TIER
+            };
+            let quality = playback_quality(playback.scale, BridgePlaybackMode::Adaptive, tier);
             let comp_id = playback.comp.id;
 
             let bgra = zero_copy_wants_bgra();
@@ -124,6 +162,37 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             if preview_cache {
                 state.renderer.sync_colour(&document);
             }
+            #[cfg(target_arch = "wasm32")]
+            let (quality, tier) = if tier > 1 && playback.pressure.yields == 0 {
+                let own = quality_for(playback.scale);
+                let (next, view) = (
+                    playback.source_frame(playback.next),
+                    state.view_id.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                let name = preview_cache
+                    .then(|| {
+                        state.names.get_or_compute(
+                            revision,
+                            view,
+                            comp_id,
+                            next,
+                            crate::names::tag(own),
+                            || {
+                                state
+                                    .renderer
+                                    .frame_key_presynced(&document, comp_id, next, own)
+                            },
+                        )
+                    })
+                    .flatten();
+                if name.is_some_and(|key| held_in_a_tier(&state.renderer, &state.disk, key, bgra)) {
+                    (own, 1)
+                } else {
+                    (quality, tier)
+                }
+            } else {
+                (quality, tier)
+            };
 
             if preview_cache && !playback.reverse {
                 crate::name_ahead::name_ahead(
@@ -142,6 +211,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                     playback.rate.frames(1),
                 );
             }
+            let mut from_cache = false;
             if preview_cache && matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
                 let peek = playback.source_frame(playback.next);
 
@@ -159,6 +229,16 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                     },
                 );
                 if let Some(key) = name {
+                    from_cache = state.renderer.has_frame_texture(key, bgra)
+                        || crate::framecache::contains(key);
+                    if playback.serving_cache
+                        && !from_cache
+                        && !playback.ring.is_empty()
+                        && !playback.presents_itself()
+                    {
+                        crate::turns::pause(std::time::Duration::from_micros(500));
+                        return;
+                    }
                     if !state.renderer.has_frame_texture(key, bgra)
                         && !playback.ring.is_empty()
                         && card_backed_up(&state.renderer)
@@ -166,9 +246,22 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         crate::turns::pause(std::time::Duration::from_micros(500));
                         return;
                     }
-                    if !state.renderer.has_frame_texture(key, bgra)
-                        && !crate::framecache::contains(key)
-                    {
+                    if !from_cache {
+                        if state.disk.contains(key) {
+                            let provenance = lumit_render::headless::FrameProvenance {
+                                comp: comp_id,
+                                frame: peek,
+                                scale_q: lumit_render::headless::preview_scale_q(quality),
+                                quality,
+                            };
+                            cache_transfers::request_disk(
+                                &state.disk,
+                                &mut state.disk_wanted,
+                                key,
+                                provenance,
+                                bgra,
+                            );
+                        }
                         let asked_ago =
                             state.disk_wanted.get(&key).map(|want| want.asked.elapsed());
                         let banked = !playback.ring.is_empty();
@@ -183,10 +276,13 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 }
             }
             if let Some(position) = playback.advance() {
+                let ahead_started = web_time::Instant::now();
                 let frame = playback.source_frame(position);
                 #[cfg(not(target_arch = "wasm32"))]
                 let (quality, observed_tier) =
-                    if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                    if matches!(playback.mode, BridgePlaybackMode::Adaptive)
+                        && playback.pressure.yields == 0
+                    {
                         adaptive_preview::ready_quality(
                             state, &document, frame, quality, tier, bgra,
                         )
@@ -198,13 +294,55 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 let Some(playback) = &mut state.playback else {
                     return;
                 };
+                #[cfg(not(target_arch = "wasm32"))]
+                let tier = if quality == quality_for(playback.scale) {
+                    lumit_eval::schedule::FINEST_TIER
+                } else {
+                    observed_tier
+                };
 
                 if position > playback.last && playback.source_frame(position - 1) >= frame {
                     playback.prefetched_to = None;
+                    playback.cut_ahead_to = None;
+                    playback.turn_lined_to = None;
                 }
                 let rate = playback.rate;
                 let tick = rate.ticks(playback.from.abs_diff(frame));
-                let mut coming: Vec<u64> = (1..=crate::playback::PREFETCH_AHEAD)
+                // The first picture has the decoders to itself, and one that
+                // comes straight out of a cache is not held up by uploads.
+                let starting = playback.last_presented.is_none() || from_cache;
+                let reach = if from_cache && !playback.presents_itself() {
+                    2
+                } else if from_cache {
+                    crate::playback::PREFETCH_AHEAD
+                } else if playback.last_presented.is_none() {
+                    0
+                } else if playback.ring.is_empty() {
+                    1
+                } else {
+                    crate::playback::PREFETCH_AHEAD
+                };
+                let unread = playback.prefetched_to.is_none_or(|posted| {
+                    if playback.reverse {
+                        posted > frame
+                    } else {
+                        posted < frame
+                    }
+                });
+                if unread && reach > 0 && !from_cache {
+                    let wants = state
+                        .renderer
+                        .prefetch_wants(&document, comp_id, frame, quality)
+                        .into_iter()
+                        .filter(|w| {
+                            !state
+                                .renderer
+                                .holds_decoded(w.item, w.frame, w.target_width)
+                        })
+                        .collect();
+                    state.renderer.read_ahead(&mut state.prefetcher, wants);
+                }
+                let mut coming: Vec<u64> = (1..=reach)
                     .map(|n| rate.frames(tick + n))
                     .map(|delta| {
                         if playback.reverse {
@@ -252,7 +390,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         let wants = state
                             .renderer
                             .prefetch_wants(&document, comp_id, future, quality);
-                        state.prefetcher.request(wants);
+                        state.renderer.read_ahead(&mut state.prefetcher, wants);
                     }
 
                     if let Some(key) = name {
@@ -328,7 +466,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 }
 
                 let cached_span = coming_held && !coming.is_empty();
-                if !playback.reverse && !cached_span {
+                if !starting && !playback.reverse && !cached_span {
                     let fps = document.comp(comp_id).map_or(60.0, |c| c.frame_rate.fps());
                     let window = crate::playback::cut_window(
                         frame,
@@ -350,6 +488,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
 
                 let _trace =
                     frame_trace::begin(comp_id, playback.view, frame, Some(playback.session));
+                let retry = playback.pressure.yields > 0 && tier > 1 && !from_cache;
                 let exact = matches!(playback.mode, BridgePlaybackMode::EveryFrame);
                 #[cfg(target_arch = "wasm32")]
                 if web::footage_waits(state, &document, comp_id, frame, quality) {
@@ -361,15 +500,16 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 let started = web_time::Instant::now();
                 let before = over_budget::mark(state);
                 let yields = state.renderer.frames_yielded();
-                let rendered = prepare_frame(
-                    state,
-                    &document,
-                    comp_id,
-                    frame,
-                    quality,
-                    bgra,
-                    Some(revision),
-                );
+                let rendered = {
+                    let _draft =
+                        retry.then(|| lumit_render::plan::drag_preview(quality.display_scale));
+                    let name = (!retry)
+                        .then(|| frame_name(state, &document, revision, comp_id, frame, quality))
+                        .flatten();
+                    presentation::prepare_named(
+                        state, &document, comp_id, frame, quality, bgra, name,
+                    )
+                };
                 if exact {
                     state.renderer.set_exact_playback_render(false);
                 }
@@ -382,13 +522,19 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         let picture = playback_picture::PlaybackPicture::new(
                             &mut state.renderer,
                             prepared,
+                            tier,
                             playback.view,
                         );
                         let cost = started.elapsed().as_secs_f64();
+                        playback.serving_cache = from_cache;
+                        playback.ahead_cost = ahead_started.elapsed();
+                        playback.pressure.retry = None;
+                        playback.pressure.yields = 0;
                         playback.ring.push_back((position, picture));
                         playback.costs.push(cost);
 
-                        if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                        let held_up = std::mem::take(&mut playback.held_up);
+                        if matches!(playback.mode, BridgePlaybackMode::Adaptive) && !held_up {
                             crate::realtime::observe(
                                 playback.observed_cost(cost),
                                 playback.fps,
@@ -396,13 +542,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                             );
                         }
                     }
+                    Err(_) if lumit_render::cancel::requested() => playback.retry_frame(position),
                     Err(_)
                         if state.renderer.frames_yielded() != yields
-                            && state.renderer.frames_over_budget() == before.0 =>
+                            && state.renderer.frames_over_budget() == before.0
+                            && playback.pressure.yields < 6 =>
                     {
-                        playback.retry_frame(position);
+                        playback.yield_frame(position);
                         frame_trace::mark("play_retry", playback.session, frame, 0);
-                        crate::turns::pause(std::time::Duration::from_millis(2));
                     }
                     Err(err) => {
                         note!("Playback stopped: {err}");
@@ -457,6 +604,10 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
 
 #[frb(ignore)]
 pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), BridgeError> {
+    // The chip is the active view's, so another view plays without it.
+    if state.last_shown.as_ref().is_some_and(|s| s.0 != req.view) {
+        set_prefix(state, None);
+    }
     state.set_view_id(req.view);
 
     state.presented = None;
@@ -533,7 +684,11 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
                 }
             });
         let view = state.view_id();
+        let preflight = web_time::Instant::now();
         for frame in asks {
+            if preflight.elapsed() >= std::time::Duration::from_millis(2) {
+                break;
+            }
             let name = state.names.get_or_compute(
                 revision,
                 view,
@@ -565,6 +720,7 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         }
     }
 
+    state.sharpen = None;
     state.playback = Some(Playback {
         catching_up: None,
         held_up: false,
@@ -599,6 +755,9 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         presenter: None,
         revision,
         heard: revision,
+        pressure: Default::default(),
+        serving_cache: false,
+        ahead_cost: std::time::Duration::ZERO,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,

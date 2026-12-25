@@ -9,7 +9,7 @@ pub(super) fn publish_frame(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    revision: Option<u64>,
+    cacheable: bool,
 ) {
     #[cfg(windows)]
     let _first_frame = lumit_gpu::device::first_viewer_frame();
@@ -24,9 +24,9 @@ pub(super) fn publish_frame(
             state.disk.cancel_reads();
             state.disk_wanted.clear();
         }
-        state.renderer.keep_effect_outputs(revision.is_some());
+        state.renderer.keep_effect_outputs(cacheable);
         let starved = state.renderer.frames_starved();
-        publish_zero_copy(state, comp, frame, scale, document, stream, mode, revision);
+        publish_zero_copy(state, comp, frame, scale, document, stream, mode, cacheable);
         let retry = state.playback.is_none() && state.renderer.frames_starved() != starved;
         super::idle::drawn(state, retry);
         state.renderer.keep_effect_outputs(false);
@@ -39,7 +39,7 @@ pub(super) fn publish_frame(
         target_arch = "wasm32"
     )))]
     {
-        let _ = (state, comp, frame, scale, document, stream, mode, revision);
+        let _ = (state, comp, frame, scale, document, stream, mode, cacheable);
         note!("No zero-copy transport in this build; dropping the frame");
     }
 }
@@ -136,7 +136,7 @@ fn publish_zero_copy(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    revision: Option<u64>,
+    cacheable: bool,
 ) {
     let _ = mode;
     if let Some(shown) = stand_in(state, comp, frame, scale, document, false) {
@@ -150,7 +150,7 @@ fn publish_zero_copy(
         frame,
         still_quality(scale),
         false,
-        revision,
+        cacheable,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -228,11 +228,11 @@ fn publish_zero_copy(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    revision: Option<u64>,
+    cacheable: bool,
 ) {
     let _ = mode;
     let _trace = frame_trace::begin(comp, state.view_id(), frame, None);
-    if let Some(shown) = stand_in(state, comp, frame, scale, document, true) {
+    if let Some(shown) = stand_in(state, comp, frame, scale, document, zero_copy_wants_bgra()) {
         send_shared(state, frame, &shown, stream);
     }
 
@@ -242,8 +242,8 @@ fn publish_zero_copy(
         comp,
         frame,
         still_quality(scale),
-        true,
-        revision,
+        zero_copy_wants_bgra(),
+        cacheable,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -274,6 +274,10 @@ pub(super) fn send_shared(
         Ok(shared) => shared,
         Err(err) => {
             note!("Shared-texture present failed, dropping frame: {err}");
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                crate::faults::record(&format!("the Viewer texture could not be made: {err}"));
+            });
             return false;
         }
     };
@@ -310,10 +314,23 @@ pub(super) fn prepare_frame(
     frame: u64,
     quality: lumit_render::plan::Quality,
     bgra: bool,
-    revision: Option<u64>,
+    cacheable: bool,
 ) -> Result<lumit_render::headless::PreparedFrame, String> {
-    let name =
-        revision.and_then(|revision| frame_name(state, document, revision, comp, frame, quality));
+    let name = (cacheable && crate::framecache::preview_enabled())
+        .then(|| state.renderer.frame_key(document, comp, frame, quality))
+        .flatten();
+    prepare_named(state, document, comp, frame, quality, bgra, name)
+}
+
+pub(super) fn prepare_named(
+    state: &mut WorkerState,
+    document: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    quality: lumit_render::plan::Quality,
+    bgra: bool,
+    name: Option<u128>,
+) -> Result<lumit_render::headless::PreparedFrame, String> {
     let measuring = state.renderer.measuring();
     if let Some(key) = name.filter(|key| !state.renderer.has_frame_texture(*key, bgra)) {
         let provenance = lumit_render::headless::FrameProvenance {
@@ -334,6 +351,7 @@ pub(super) fn prepare_frame(
                         bytes: &held.bytes,
                         cost_ms: held.cost_ms,
                         provenance,
+                        kept_below: true,
                     })
             {
                 mark_banked(
@@ -378,7 +396,11 @@ pub(super) fn prepare_frame(
         state.pending_measure = Some((comp, frame, quality));
     }
 
-    if prepared.is_ok() && name.is_some() {
+    if prepared.is_ok()
+        && name.is_some_and(|key| {
+            state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
+        })
+    {
         mark_banked(
             state.published_bar,
             &mut state.bar_strip,

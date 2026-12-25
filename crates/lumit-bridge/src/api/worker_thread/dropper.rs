@@ -37,30 +37,73 @@ pub(crate) fn cut_patch(
     window: u32,
 ) -> Option<Patch> {
     let picture = lumit_cache::preview::Picture::from_bytes(rgba, width, height)?;
+    let at = centre(width, height, u, v)?;
+    cut_at(|i| picture.pixel(i), width, height, at, window)
+}
+
+/// The same window, read off the card without copying the rest of the frame.
+#[frb(ignore)]
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn cut_from_card(
+    renderer: &lumit_render::headless::HeadlessRenderer,
+    key: u128,
+    bgra: bool,
+    (u, v): (f64, f64),
+    window: u32,
+) -> Option<(Patch, u32, u32)> {
+    let (width, height) = renderer.frame_texture_size(key, bgra)?;
+    let (cx, cy) = centre(width, height, u, v)?;
+    let half = window.clamp(1, MAX_WINDOW) / 2;
+    let (x0, y0) = (cx.saturating_sub(half), cy.saturating_sub(half));
+    let (x1, y1) = ((cx + half).min(width - 1), (cy + half).min(height - 1));
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+    let bytes = renderer.read_back_frame_region(key, bgra, (x0, y0, w, h))?;
+    let pixel = |i: usize| {
+        let mut px: [u8; 4] = bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?;
+        if bgra {
+            px.swap(0, 2);
+        }
+        Some(px)
+    };
+    let mut patch = cut_at(pixel, w, h, (cx - x0, cy - y0), window)?;
+    (patch.x, patch.y) = (cx, cy);
+    Some((patch, width, height))
+}
+
+fn centre(width: u32, height: u32, u: f64, v: f64) -> Option<(u32, u32)> {
     if width == 0 || height == 0 {
         return None;
     }
-    let grid = window.clamp(1, MAX_WINDOW) | 1;
-    let w = width as i64;
-    let h = height as i64;
-    let cx = ((u * width as f64) as i64).clamp(0, w - 1);
-    let cy = ((v * height as f64) as i64).clamp(0, h - 1);
-    let half = i64::from(grid / 2);
+    let cx = ((u * f64::from(width)) as i64).clamp(0, i64::from(width) - 1);
+    let cy = ((v * f64::from(height)) as i64).clamp(0, i64::from(height) - 1);
+    Some((cx as u32, cy as u32))
+}
 
+fn cut_at(
+    pixel: impl Fn(usize) -> Option<[u8; 4]>,
+    width: u32,
+    height: u32,
+    (cx, cy): (u32, u32),
+    window: u32,
+) -> Option<Patch> {
+    let grid = window.clamp(1, MAX_WINDOW) | 1;
+    let w = i64::from(width);
+    let h = i64::from(height);
+    let half = i64::from(grid / 2);
     let mut out = Vec::with_capacity((grid * grid * 4) as usize);
     for dy in 0..i64::from(grid) {
         for dx in 0..i64::from(grid) {
-            let px = (cx - half + dx).clamp(0, w - 1);
-            let py = (cy - half + dy).clamp(0, h - 1);
+            let px = (i64::from(cx) - half + dx).clamp(0, w - 1);
+            let py = (i64::from(cy) - half + dy).clamp(0, h - 1);
             let i = (py * w + px) as usize;
-            out.extend_from_slice(&picture.pixel(i)?);
+            out.extend_from_slice(&pixel(i)?);
         }
     }
     Some(Patch {
         window: grid,
         rgba: out,
-        x: cx as u32,
-        y: cy as u32,
+        x: cx,
+        y: cy,
     })
 }
 

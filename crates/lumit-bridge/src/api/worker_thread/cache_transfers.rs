@@ -3,15 +3,25 @@ use super::*;
 #[frb(ignore)]
 impl WorkerState {
     pub(super) fn caches_idle(&self) -> bool {
-        (self.fill_exhausted || self.card_cache.pause_fill())
+        (self.fill_exhausted || self.fill_rests())
             && self.ahead_done
             && self.backup_exhausted
             && self.disk_wanted.is_empty()
+    }
+
+    pub(super) fn fill_rests(&self) -> bool {
+        self.card_cache.pause_fill() || crate::turns::power_saver()
     }
 }
 
 #[frb(ignore)]
 pub(super) fn drain_demotions(state: &mut WorkerState) {
+    if !crate::framecache::preview_enabled() {
+        state.unparked.clear();
+        drop(state.renderer.poll_demotions());
+        return;
+    }
+    let ram = state.renderer.ram_preview();
     while let Some(waiting) = state.unparked.front() {
         let key = waiting.key;
         let settled = state.disk.contains(key) || state.disk.is_pending(key) || {
@@ -41,22 +51,28 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             cost_ms: demoted.cost_ms,
             scale_q: demoted.provenance.scale_q,
         };
-        let parked = state.disk.park(
-            waiting.key,
-            waiting.width,
-            waiting.height,
-            waiting.bgra,
-            bytes.clone(),
-            waiting.cost_ms,
-            waiting.scale_q,
-        );
-        if !parked && !state.disk.contains(waiting.key) && !state.disk.is_pending(waiting.key) {
+        let parked = !state.disk.contains(waiting.key)
+            && state.disk.park(
+                waiting.key,
+                waiting.width,
+                waiting.height,
+                waiting.bgra,
+                bytes.clone(),
+                waiting.cost_ms,
+                waiting.scale_q,
+            );
+        let filed =
+            parked || state.disk.contains(waiting.key) || state.disk.is_pending(waiting.key);
+        if !filed {
             if state.unparked.len() >= MAX_UNPARKED {
                 state.unparked.pop_front();
             }
             state.unparked.push_back(waiting);
         }
-        crate::framecache::put_demoted(demoted.key, &demoted, bytes);
+        let on_disk = filed && state.disk_sent.location.1.is_some();
+        if ram || !(demoted.still_on_card && on_disk) {
+            crate::framecache::put_demoted(demoted.key, &demoted, bytes);
+        }
     }
 }
 
@@ -75,10 +91,25 @@ const MAX_UNPARKED: usize = 32;
 
 #[frb(ignore)]
 pub(super) fn collect_disk_loads(state: &mut WorkerState) {
-    let most = if card_backed_up(&state.renderer) {
+    if !crate::framecache::preview_enabled() {
+        state.disk_wanted.clear();
+        while state.disk.poll().is_some() {}
+        return;
+    }
+    let present_due = state.playback.as_ref().is_some_and(|playback| {
+        matches!(playback.mode, BridgePlaybackMode::Adaptive)
+            && playback.pre_rolled
+            && playback.ring.front().is_some_and(|(frame, _)| {
+                let room = std::time::Duration::from_secs_f64(0.75 / playback.fps);
+                playback
+                    .wait_until_present(&[*frame])
+                    .is_none_or(|wait| wait < room)
+            })
+    });
+    let most = if present_due || card_backed_up(&state.renderer) {
         0
-    } else if state.playback.is_some() {
-        1
+    } else if let Some(playback) = &state.playback {
+        usize::from(playback.hold_for_present().is_none())
     } else {
         usize::MAX
     };
@@ -104,15 +135,21 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
             );
         }
         let bytes = std::sync::Arc::new(frame.bytes);
-        crate::framecache::put_loaded(
-            key,
-            frame.width,
-            frame.height,
-            frame.bgra,
-            DISK_PROMOTION_COST_MS,
-            want.provenance,
-            bytes.clone(),
-        );
+        let file = || {
+            crate::framecache::put_loaded(
+                key,
+                frame.width,
+                frame.height,
+                frame.bgra,
+                DISK_PROMOTION_COST_MS,
+                want.provenance,
+                bytes.clone(),
+            );
+        };
+        let kept_below = !state.renderer.unified_memory();
+        if kept_below {
+            file();
+        }
         let promoted = state
             .renderer
             .stage_frame_texture(lumit_render::headless::Promotion {
@@ -123,7 +160,11 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
                 bytes: &bytes,
                 cost_ms: DISK_PROMOTION_COST_MS,
                 provenance: want.provenance,
+                kept_below,
             });
+        if !promoted && !kept_below {
+            file();
+        }
         if promoted || crate::framecache::contains(key) {
             state.fill_exhausted = false;
             mark_banked(
@@ -165,6 +206,7 @@ pub(super) fn line_up_frame(
                 bytes: &held.bytes,
                 cost_ms: held.cost_ms,
                 provenance,
+                kept_below: true,
             });
         }
     }

@@ -1,8 +1,9 @@
-use super::playback_picture::{notify, Shown};
+use super::playback_picture::{notify, PlaybackPicture, Shown};
 use super::*;
-use crate::playback::MAX_LOOKAHEAD;
+use crate::playback::{catch_up_due, CatchUp, MAX_LOOKAHEAD};
 use lumit_render::{headless::PreparedFrame, vulkan_viewer::StagedFrame};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -12,12 +13,14 @@ struct Next {
     frame: u64,
     image: StagedFrame,
     prepared: PreparedFrame,
+    tier: u32,
     preparing: bool,
 }
 
 struct Schedule {
     ready: Mutex<Option<VecDeque<Next>>>,
     wake: Condvar,
+    held_up: AtomicBool,
 }
 
 impl Schedule {
@@ -73,13 +76,14 @@ impl Presenter {
         let schedule = Arc::new(Schedule {
             ready: Mutex::new(Some(VecDeque::with_capacity(MAX_LOOKAHEAD))),
             wake: Condvar::new(),
+            held_up: AtomicBool::new(false),
         });
         let queue = Arc::clone(&schedule);
         let (reply, receipt) = std::sync::mpsc::sync_channel(MAX_LOOKAHEAD);
         let task = std::thread::Builder::new()
             .name("lumit-present".into())
             .spawn(move || {
-                let mut earliest = None;
+                let (mut earliest, mut catching_up) = (None, None);
                 while let Some((post, due)) = queue.next(earliest) {
                     if !post.image.wait_for_viewer(Duration::from_millis(500), || {
                         !queue.ready.lock().is_ok_and(|ready| ready.is_some())
@@ -87,7 +91,11 @@ impl Presenter {
                         break;
                     }
                     let at = Instant::now();
-                    earliest = Some(crate::playback::next_present_due(Some(due), at, period));
+                    if queue.held_up.swap(false, Ordering::Relaxed) {
+                        catching_up = Some(CatchUp::START);
+                    }
+                    let paced = catch_up_due(catching_up, Some(due), at, period);
+                    (catching_up, earliest) = (paced.0, Some(paced.1));
                     #[cfg(feature = "media")]
                     let audio = crate::audio::transport::playing_seconds(_comp);
                     #[cfg(not(feature = "media"))]
@@ -96,7 +104,7 @@ impl Presenter {
                         Ok(handle) => notify(
                             &stream,
                             &post.prepared,
-                            view,
+                            (view, post.tier),
                             post.frame,
                             handle,
                             post.preparing,
@@ -109,6 +117,7 @@ impl Presenter {
                             at,
                             audio,
                             cost: at.elapsed().as_secs_f64(),
+                            paced: Some(paced),
                         })
                         .is_err()
                     {
@@ -130,8 +139,7 @@ impl Presenter {
         &mut self,
         due: Instant,
         frame: u64,
-        prepared: &PreparedFrame,
-        staged: &mut Option<StagedFrame>,
+        picture: &mut PlaybackPicture,
         preparing: bool,
     ) -> bool {
         let Ok(mut guard) = self.schedule.ready.lock() else {
@@ -143,14 +151,15 @@ impl Presenter {
         if self.pending >= MAX_LOOKAHEAD {
             return false;
         }
-        let Some(image) = staged.take() else {
+        let Some(image) = picture.staged.take() else {
             return false;
         };
         queue.push_back(Next {
             due,
             frame,
             image,
-            prepared: prepared.clone(),
+            prepared: picture.prepared.clone(),
+            tier: picture.tier,
             preparing,
         });
         self.pending += 1;
@@ -158,6 +167,10 @@ impl Presenter {
             self.schedule.wake.notify_one();
         }
         true
+    }
+
+    pub(super) fn catch_up(&self) {
+        self.schedule.held_up.store(true, Ordering::Relaxed);
     }
 
     pub(super) fn revise(&mut self) -> usize {

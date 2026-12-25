@@ -116,7 +116,16 @@ impl SharedGpu {
             let _ = std::thread::Builder::new()
                 .name("lumit-warm-pipelines".into())
                 .spawn(move || {
-                    let checkpoint = || desktop::wait_for_background(&session, &ctx, || false);
+                    #[cfg(windows)]
+                    let compiling = std::cell::RefCell::new(None);
+                    let checkpoint = || {
+                        #[cfg(windows)]
+                        drop(compiling.take());
+                        let ready = desktop::wait_for_background(&session, &ctx, || false);
+                        #[cfg(windows)]
+                        compiling.replace(ready.then(crate::device::opening));
+                        ready
+                    };
                     for bits in [16, 8, 32] {
                         if !checkpoint() {
                             return;

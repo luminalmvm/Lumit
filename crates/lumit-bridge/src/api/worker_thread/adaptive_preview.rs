@@ -32,7 +32,10 @@ pub(super) fn ready_quality(
                     .frame_key_presynced(document, comp, frame, quality)
             },
         );
-        name.is_some_and(|key| super::held_in_a_tier(&state.renderer, &state.disk, key, bgra))
+        name.is_some_and(|key| {
+            state.renderer.has_frame_texture(key, bgra)
+                || crate::framecache::held(key).is_some_and(|held| held.bgra == bgra)
+        })
     };
 
     let full = quality_for(scale);

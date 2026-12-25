@@ -30,6 +30,7 @@ pub(crate) struct Sharpen {
     stage: Option<(u64, u64)>,
     scrub: bool,
     reduced: bool,
+    retried: bool,
 }
 
 #[frb(ignore)]
@@ -62,6 +63,7 @@ pub(super) fn after_coarse(
         stage: None,
         scrub: false,
         reduced: false,
+        retried: false,
     });
 }
 
@@ -115,11 +117,18 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
             &document,
             stream,
             BridgePlaybackMode::EveryFrame,
-            cacheable.then(|| revision(state).0),
+            cacheable,
         );
     });
     let stopped = state.refusals.shown == shown && lumit_render::cancel::requested();
     let yielded = state.renderer.frames_yielded() != yields;
+    if yielded {
+        state.fill_exhausted = true;
+        if s.retried {
+            return true;
+        }
+        s.retried = true;
+    }
     if stopped || yielded {
         s.scrub = false;
         s.steps.insert(0, step);
@@ -204,6 +213,14 @@ impl Sharpen {
 }
 
 #[frb(ignore)]
+pub(super) struct StillSize {
+    pub(super) divisor: u32,
+    pub(super) measure: bool,
+    pub(super) edited: bool,
+    pub(super) scrubbing: bool,
+}
+
+#[frb(ignore)]
 pub(super) fn still_size(
     state: &mut WorkerState,
     req: &super::RenderCompRequest,
@@ -211,12 +228,13 @@ pub(super) fn still_size(
     cacheable: bool,
     draft: bool,
     revision: u64,
-) -> (u32, bool) {
+) -> StillSize {
     let now = Instant::now();
     let (comp, view, scale) = (req.comp.id, req.view, req.scale);
     BEGAN.set(Some((now, state.refusals.shown)));
-    let (_, recent, edited) =
+    let (scrubbing, recent, edited) =
         crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
+    let edited = edited && req.active && cacheable;
     let quality = super::still_quality(scale);
     state.pending_measure = None;
     let moving = dragged() && !draft;
@@ -230,12 +248,17 @@ pub(super) fn still_size(
     let limit = crate::realtime::drag_limit();
     let divisor = if moving && !crate::realtime::full_res_drags() {
         crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
-    } else if edited && cacheable && !crate::realtime::full_res_drags() {
+    } else if edited && !crate::realtime::full_res_drags() {
         crate::preview_size::edit_divisor(comp, view, scale, limit)
     } else {
         1
     };
     let held = |state: &mut WorkerState| {
+        if !cacheable
+            || (state.renderer.frame_texture_stats().2 == 0 && crate::framecache::stats().2 == 0)
+        {
+            return false;
+        }
         let bgra = super::zero_copy_wants_bgra();
         state
             .renderer
@@ -244,20 +267,33 @@ pub(super) fn still_size(
                 state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
             })
     };
-    if divisor > 1 && cacheable && held(state) {
-        return (1, measure);
+    let recomposites = |state: &mut WorkerState| {
+        edited
+            && state
+                .renderer
+                .recomposites(document, comp, req.frame, quality)
+    };
+    StillSize {
+        divisor: if divisor > 1 && (recomposites(state) || held(state)) {
+            1
+        } else {
+            divisor
+        },
+        measure,
+        edited,
+        scrubbing: scrubbing || moving,
     }
-    (divisor, measure)
 }
 
 #[frb(ignore)]
 pub(super) fn after_still(
     state: &mut WorkerState,
     req: &super::RenderCompRequest,
-    divisor: u32,
+    size: StillSize,
     (coarse, document): (Document, Document),
     cacheable: bool,
 ) {
+    let divisor = size.divisor;
     let now = Instant::now();
     crate::preview_size::still_done(req.comp.id, req.view, req.scale, now);
     if let Some((at, shown)) = BEGAN.get() {
@@ -280,8 +316,11 @@ pub(super) fn after_still(
             state, &req.comp, req.frame, req.scale, divisor, coarse, document, cacheable,
         );
     }
-    if let Some(s) = state.sharpen.as_mut() {
-        s.scrub = divisor > 1 || dragged();
+    if let Some(s) = state.sharpen.as_mut().filter(|s| s.view == req.view) {
+        if size.edited && s.steps.len() > 1 {
+            s.steps.remove(0);
+        }
+        s.scrub = size.scrubbing && divisor > 1 || dragged();
     }
 }
 
@@ -293,16 +332,17 @@ pub(super) fn after_yield(
     cacheable: bool,
     before: (u64, u64),
 ) {
+    state.fill_exhausted = true;
     let smaller = super::over_budget::smaller(state, before);
     let steps = match smaller {
         Some(by) => vec![(req.scale / by as f32, document, false, Duration::ZERO)],
         None => vec![
             (req.scale / 4.0, document.clone(), false, Duration::ZERO),
-            (req.scale, document, cacheable, Duration::ZERO),
+            (req.scale, document, cacheable, YIELD_RETRY),
         ],
     };
     state.sharpen = Some(Sharpen {
-        due: Instant::now() + smaller.map_or(YIELD_RETRY, |_| Duration::ZERO),
+        due: Instant::now(),
         view: req.view,
         comp: req.comp.clone(),
         frame: req.frame,
@@ -310,6 +350,7 @@ pub(super) fn after_yield(
         stage: None,
         scrub: false,
         reduced: smaller.is_some(),
+        retried: false,
     });
 }
 

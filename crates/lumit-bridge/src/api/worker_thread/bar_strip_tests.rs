@@ -104,6 +104,51 @@ fn the_sound_gives_way_in_front_of_the_picture_and_returns_on_the_rate() {
     assert_eq!(audio_chase(true, None, slack, long + 40), AudioChase::Start);
 }
 
+fn stops_after_a_hold_up(
+    fps: u32,
+    hold_up: u64,
+    slip: u64,
+    each: u64,
+    beside: bool,
+) -> (usize, u64) {
+    let ms = std::time::Duration::from_millis;
+    let period = std::time::Duration::from_secs(1) / fps;
+    let slack = period.mul_f64(1.25).max(ms(40)).as_secs_f64();
+    let start = web_time::Instant::now();
+    let (mut now, mut due, mut stops) = (start, start, 0);
+    let mut catching_up = None;
+    for frame in 0..fps * 2 {
+        if frame == fps / 2 {
+            now += ms(hold_up);
+            catching_up = beside.then_some(crate::playback::CatchUp::START);
+        } else if frame == fps / 2 + 2 {
+            now += ms(slip);
+        }
+        now = now.max(due) + ms(each);
+        let lead = (now - start).as_secs_f64() - f64::from(frame) / f64::from(fps);
+        (catching_up, due) = crate::playback::catch_up_due(catching_up, Some(due), now, period);
+        if catching_up.is_none() && audio_chase(false, Some(lead), slack, 0) == AudioChase::Hold {
+            stops += 1;
+        }
+    }
+    (stops, (now - start).as_millis() as u64)
+}
+
+#[test]
+fn the_sound_stays_on_while_the_picture_makes_up_for_another_view() {
+    for fps in [24, 30, 60] {
+        for hold_up in [50, 100, 300, 600] {
+            for slip in [0, 20] {
+                let (stops, took) = stops_after_a_hold_up(fps, hold_up, slip, 2, true);
+                assert_eq!(stops, 0, "{fps} fps, held up {hold_up} then {slip} ms");
+                assert!(took < 2030, "{fps} fps, held up {hold_up} ms: {took} ms");
+            }
+        }
+        assert!(stops_after_a_hold_up(fps, 300, 0, 2, false).0 > 0);
+    }
+    assert!(stops_after_a_hold_up(60, 300, 0, 16, true).0 > 0);
+}
+
 #[test]
 fn the_sweep_resumes_after_yielding_without_repainting_checked_frames() {
     let mut strip = vec![0; 12];

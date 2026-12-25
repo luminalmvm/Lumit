@@ -99,8 +99,7 @@ pub(super) fn frame(
     gpu: bool,
     end: Option<f64>,
 ) -> Result<Preview, String> {
-    let (document, revision) =
-        presentation::current(&state.project).ok_or("The Lumit project closed.")?;
+    let (document, _) = presentation::current(&state.project).ok_or("The Lumit project closed.")?;
     let id = uuid::Uuid::try_parse(name).ok();
     let matches: Vec<_> = document
         .project_compositions()
@@ -167,7 +166,7 @@ pub(super) fn frame(
         frame,
         still_quality(scale),
         bgra,
-        Some(revision),
+        true,
     )?;
     let (width, height) = prepared.size();
     if u64::from(width) * u64::from(height) * 4 > 256 << 20 {
@@ -503,7 +502,7 @@ mod tests {
         let _cache = crate::framecache::test_guard();
         let (project, comp) = super::super::tests::project_with_solid_of(30);
         let mut state = super::super::tests::worker_state(project.clone()).expect("GPU renderer");
-        let (document, revision) = presentation::current(&project).expect("document");
+        let (document, _) = presentation::current(&project).expect("document");
         let prepared = prepare_frame(
             &mut state,
             &document,
@@ -511,7 +510,7 @@ mod tests {
             0,
             still_quality(1.0),
             true,
-            Some(revision),
+            true,
         )
         .expect("viewer frame");
         let (_, _, mut expected) = state

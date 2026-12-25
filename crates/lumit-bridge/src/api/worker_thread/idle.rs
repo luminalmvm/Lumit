@@ -30,6 +30,26 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
     }
 }
 
+#[frb(ignore)]
+pub(super) fn decode_next(state: &mut WorkerState) {
+    let Some((_, comp, frame, scale)) = state.last_shown.clone() else {
+        return;
+    };
+    let next = Some((comp.id, frame + 1, scale.to_bits()));
+    if state.decoded_next == next {
+        return;
+    }
+    state.decoded_next = next;
+    let Some(document) = measure_document(&state.project) else {
+        return;
+    };
+    let quality = still_quality(scale);
+    let wants = state
+        .renderer
+        .prefetch_wants(&document, comp.id, frame + 1, quality);
+    state.renderer.read_ahead(&mut state.prefetcher, wants);
+}
+
 /// The document the idle measure renders against — **and the only place that
 /// measure touches the project lock**, so the guard is gone by the time the
 /// card is asked for anything (docs/14 §"no locks across GPU").
@@ -52,6 +72,7 @@ fn measure_frame(
     view: u32,
 ) -> bool {
     renderer.measure_view(Some(view));
+    renderer.aside(true);
     let made = renderer.render_prepared_named(
         document,
         comp,
@@ -60,6 +81,7 @@ fn measure_frame(
         zero_copy_wants_bgra(),
         None,
     );
+    renderer.aside(false);
     renderer.measure_frames(false);
     matches!(made, Err(e) if e == lumit_render::cancel::CANCELLED)
 }
@@ -92,7 +114,7 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
     // Nowhere to put them: the disk tier is off (no project folder yet, or no
     // home directory). Nothing to do until that changes, which `sync_disk`
     // reports by clearing the flag.
-    if state.seen_disk_location.1.is_none() {
+    if state.disk_sent.location.1.is_none() {
         state.backup_exhausted = true;
         return;
     }
@@ -207,10 +229,7 @@ pub(super) fn republish(
     let Ok(project) = state.project.state() else {
         return;
     };
-    let Ok((document, revision)) = project
-        .read()
-        .map(|held| held.store.snapshot_and_revision())
-    else {
+    let Ok(document) = project.read().map(|held| held.store.snapshot()) else {
         return;
     };
     drop(project);
@@ -226,7 +245,7 @@ pub(super) fn republish(
         stream,
         BridgePlaybackMode::EveryFrame,
         // A 3D viewport's draft is never banked.
-        (!state.camera_view().is_some_and(|v| v.draft)).then_some(revision),
+        !state.camera_view().is_some_and(|v| v.draft),
     );
 }
 
@@ -316,7 +335,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // one a scrub can find.
     let quality = still_quality(scale);
     let bgra = zero_copy_wants_bgra();
-    let (_, budget, _) = state.renderer.frame_texture_stats();
+    let (used, budget, _) = state.renderer.frame_texture_stats();
     let (cw, ch) = (comp.width, comp.height);
     let s = scale.clamp(0.05, 1.0);
     let frame_bytes = ((cw as f32 * s) as usize).max(1) * ((ch as f32 * s) as usize).max(1) * 4;
@@ -324,12 +343,17 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     if ram && state.renderer.demotions_saturated() {
         return;
     }
-    let card = if ram { 0 } else { budget };
     if !ram && budget < frame_bytes {
         state.fill_exhausted = true;
         return;
     }
-    let mut room = card.saturating_add(crate::framecache::account::free()) / frame_bytes;
+    // With everything copied to memory, either tier keeps a frame made now.
+    let free = crate::framecache::account::free();
+    let mut room = if ram {
+        free.max(budget.saturating_sub(used))
+    } else {
+        budget.saturating_add(free)
+    } / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have
@@ -445,16 +469,10 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         };
         let stood_in = unkept(state);
         let started = web_time::Instant::now();
-        let outcome = prepare_frame(
-            state,
-            &document,
-            comp_ref.id,
-            frame,
-            quality,
-            bgra,
-            Some(revision),
-        );
-        if outcome.is_ok() {
+        state.renderer.aside(true);
+        let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
+        state.renderer.aside(false);
+        if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
             let cost = started.elapsed().as_secs_f64();
             crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, revision, cost);
         }

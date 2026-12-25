@@ -106,7 +106,11 @@ pub(crate) fn wait_for_background(
     ctx: &crate::GpuContext,
     cancelled: impl Fn() -> bool,
 ) -> bool {
-    while !ctx.device_lost() && !cancelled() {
+    #[cfg(windows)]
+    use crate::device::quitting;
+    #[cfg(not(windows))]
+    let quitting = || false;
+    while !ctx.device_lost() && !quitting() && !cancelled() {
         let Some(session) = session.upgrade() else {
             return false;
         };
