@@ -129,7 +129,7 @@ impl Kind {
     #[must_use]
     pub(crate) fn params(self) -> &'static [ParamDecl] {
         match self {
-            Kind::Gain => &[ParamDecl {
+            Kind::Gain | Kind::Latency => &[ParamDecl {
                 id: PARAM_GAIN,
                 name: b"Gain\0",
                 min: 0.0,
