@@ -709,8 +709,8 @@ pub(crate) fn media_rate(
 }
 
 /// How many boundary points cross at most. Twelve thousand outlines a subject
-/// at 1080p several times over; past that the outline is thinned evenly rather
-/// than cut short, so a busy matte draws a sparser edge and never half an edge.
+/// at 1080p several times over; past that the outline is sent on a coarser grid
+/// rather than cut short, so a busy matte draws a rougher edge and never half.
 const MAX_BOUNDARY_POINTS: usize = 12_000;
 
 /// Where the propagated matte's **edge** runs at `frame`, as
@@ -727,11 +727,10 @@ const MAX_BOUNDARY_POINTS: usize = 12_000;
 /// Empty — no run, outside the propagated span, the cache folder deleted — is
 /// the passthrough's honest answer and never a fault.
 ///
-/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting
-/// stride-thinned edge *pixels* rather than a traced contour, so a hairline edge
-/// draws as dots rather than as a line. The upgrade is a contour traced once and
-/// filed with the run. Observable trigger: the boundary reading as dotted at
-/// ordinary magnification, or a scrub with the overlay up dropping frames.
+/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting edge
+/// *pixels*, which the overlay joins, rather than a traced contour. The upgrade
+/// is a contour traced once and filed with the run. Observable trigger: a scrub
+/// with the overlay up dropping frames.
 #[frb(sync)]
 pub fn roto_boundary(effect: Uuid, frame: i64) -> Vec<f32> {
     match lumit_render::roto::matte(effect, frame) {
@@ -766,24 +765,30 @@ fn boundary_of(width: u32, height: u32, gray: &[u8]) -> Vec<f32> {
     if count == 0 {
         return Vec::new();
     }
-    // Counted before anything is allocated, so the answer is exactly as long as
-    // it needs to be and never grows with the picture (docs/14 §5).
-    let stride = count.div_ceil(MAX_BOUNDARY_POINTS).max(1);
-    let mut out = Vec::with_capacity(count.div_ceil(stride) * 2);
-    let mut seen = 0usize;
-    for y in 0..h - 1 {
-        for x in 0..w - 1 {
-            if !edge(y * w + x) {
-                continue;
+    // Too many to send go as the squares of a coarser grid that hold an edge, so
+    // neighbours still touch and the overlay can still join them.
+    let mut step = count.div_ceil(MAX_BOUNDARY_POINTS).isqrt();
+    loop {
+        let wide = (w - 1).div_ceil(step);
+        let mut held = vec![false; wide * (h - 1).div_ceil(step)];
+        let mut out = Vec::with_capacity(count.min(MAX_BOUNDARY_POINTS) * 2);
+        for y in 0..h - 1 {
+            for x in 0..w - 1 {
+                if !edge(y * w + x) {
+                    continue;
+                }
+                let square = &mut held[y / step * wide + x / step];
+                if !std::mem::replace(square, true) {
+                    out.push((x / step * step) as f32);
+                    out.push((y / step * step) as f32);
+                }
             }
-            if seen.is_multiple_of(stride) {
-                out.push(x as f32);
-                out.push(y as f32);
-            }
-            seen += 1;
         }
+        if out.len() <= MAX_BOUNDARY_POINTS * 2 {
+            return out;
+        }
+        step += 1;
     }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -951,11 +956,11 @@ mod tests {
         }
     }
 
-    /// A matte noisy enough to put an edge under every pixel is thinned evenly
-    /// rather than cut short: the cap holds, and the last point is still near
+    /// A matte noisy enough to put an edge under every pixel goes on a coarser
+    /// grid and is not cut short: the cap holds, and the last point is still near
     /// the bottom of the picture.
     #[test]
-    fn a_busy_matte_is_thinned_rather_than_truncated() {
+    fn a_busy_matte_goes_on_a_coarser_grid_rather_than_being_cut_short() {
         let (w, h) = (400u32, 400u32);
         // A checkerboard: every pixel disagrees with both its neighbours.
         let gray: Vec<u8> = (0..(w * h) as usize)
@@ -971,6 +976,7 @@ mod tests {
         let out = boundary_of(w, h, &gray);
         assert!(out.len() / 2 <= MAX_BOUNDARY_POINTS, "the cap holds");
         assert!(out.len() / 2 > MAX_BOUNDARY_POINTS / 2, "and is nearly met");
+        assert!(out.iter().all(|v| v % 4.0 == 0.0), "on one even grid");
         let last_y = out[out.len() - 1];
         assert!(
             last_y > f32::from(h as u16) * 0.9,
