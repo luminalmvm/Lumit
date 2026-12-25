@@ -30,17 +30,13 @@ fn a_read_the_device_is_lost_under_fails() {
         no_adapter();
         return;
     };
-    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 4,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    ctx.queue.write_buffer(&buffer, 0, &[0; 4]);
-    ctx.queue.submit([]);
-    ctx.device.destroy();
-    let read = crate::device::read_buffer::<u32>(&ctx, "lost", &buffer);
-    assert_eq!(read, None);
+    let engine = ColourEngine::new(&ctx);
+    let Some(tex) = engine.upload_display8(&ctx, &[0; 4], 1, 1, false) else {
+        panic!("no picture")
+    };
+    let mut read = engine.start_readback8(&ctx, &tex);
+    ctx.simulate_device_loss();
+    assert!(read.wait(&ctx).is_err());
 }
 
 #[cfg(target_os = "macos")]
