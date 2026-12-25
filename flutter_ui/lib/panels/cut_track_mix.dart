@@ -7,7 +7,7 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -176,7 +176,7 @@ class CutTrackMix extends StatelessWidget {
         enabled: live(volume),
         text: (v) => v <= volumeBandFloorDb
             ? l10n.volumeNegInf
-            : '${v.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
+            : '${fixedText(v, 1)} ${l10n.unitSymbolDb}',
         onCommit: (v) => write(volume, v, (s) => layer.setVolumeDb(value: s)),
         menu: menu(volume, (s) => layer.setVolumeDb(value: s),
             reset: l10n.audioResetVolume,
@@ -339,6 +339,7 @@ class _MixBarState extends State<_MixBar> {
           return GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onHorizontalDragStart: (_) {
             _escape.begin(() => setState(() => _live = null));
             setState(() => _live = widget.value);

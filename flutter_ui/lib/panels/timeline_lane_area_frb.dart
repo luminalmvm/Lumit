@@ -84,7 +84,7 @@ class SelectedKey {
 /// One writer for the block stretch and for a lane key's drag (6.24), because
 /// they are one act — a set of keys, and a rule saying where each of them
 /// lands. Grouped by row before anything is written, so a row's keys move
-/// together and the strictly-ascending check inside [moveLaneKeys] sees the
+/// together and the check inside [moveLaneKeys] sees the
 /// finished list rather than one key at a time.
 ///
 /// Returns whether anything was written.
@@ -98,6 +98,7 @@ bool commitKeyGesture({
   // Only a group header's rows read it — their list lives on the
   // comp, not on any layer.
   CompositionReference? comp,
+  Map<String, String>? ids,
 }) {
   final byRow = <String, (SelectedKey, Map<int, BridgeRational>)>{};
   for (final place in places) {
@@ -115,6 +116,7 @@ bool commitKeyGesture({
   }
   if (byRow.isEmpty) return false;
   var changed = false;
+  final alsoMoving = {...byRow.keys};
   asOneUndoStep(project, () {
     for (final (place, times) in byRow.values) {
       if (moveLaneKeys(
@@ -122,8 +124,9 @@ bool commitKeyGesture({
           row: place.row,
           times: times,
           comp: comp,
-          alsoMoving: {...byRow.keys})) {
+          alsoMoving: alsoMoving)) {
         changed = true;
+        ids?.addAll(keyIdsAfter(place.rowId, laneKeysOf(place.row), times));
       }
     }
   });
@@ -504,10 +507,17 @@ class LayerArea extends StatelessWidget {
   /// rows and layers, and a lane knows only its own — the same reason the
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
-    if (_writeHeldKeys(moved)) onChanged();
+    final ids = <String, String>{};
+    if (!_writeHeldKeys(moved, ids)) return;
+    if (ids.entries.any((e) => e.key != e.value)) {
+      onKeysSelected({for (final id in selectedKeys.value) ids[id] ?? id});
+    }
+    onChanged();
   }
 
-  bool _writeHeldKeys(KeyStretch moved) => commitKeyGesture(
+  bool _writeHeldKeys(KeyStretch moved, [Map<String, String>? ids]) =>
+      commitKeyGesture(
+        ids: ids,
         places: _selectedKeyPlaces(),
         moved: moved,
         whole: magnet &&
@@ -528,8 +538,15 @@ class LayerArea extends StatelessWidget {
   /// box that no longer fits what it holds.
   ///
   /// Ordered top to bottom, which is the order Stagger's *top down* means.
-  List<SelectedKey> _selectedKeyPlaces() =>
-      _keyPlaces(selectedKeys.value.contains);
+  List<SelectedKey> _selectedKeyPlaces() {
+    final keys = selectedKeys.value;
+    if (keys.isEmpty) return const [];
+    return _keyPlaces(keys.contains, onRows: {
+      for (final id in keys)
+        if (id.lastIndexOf('#') case final at when at >= 0)
+          id.substring(0, at),
+    });
+  }
 
   /// The selected keys' rows grouped into what a stagger drag moves
   /// together, in the Stagger panel's order: a layer each when the keys are
@@ -554,12 +571,14 @@ class LayerArea extends StatelessWidget {
     ];
   }
 
-  List<SelectedKey> _keyPlaces(bool Function(String id) held) {
+  List<SelectedKey> _keyPlaces(bool Function(String id) held,
+      {Set<String>? onRows}) {
     final out = <SelectedKey>[];
     var y = 0.0;
     void placesOf(LayerRow layer, LayerFoldRow row, double step, double top,
         [CompositionReference? on]) {
       final rowId = foldRowPath(layer.id, row);
+      if (onRows != null && !onRows.contains(rowId)) return;
       final keys = laneKeysOf(row);
       for (var i = 0; i < keys.length; i++) {
         if (!held('$rowId#$i')) continue;
@@ -607,10 +626,7 @@ class LayerArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Gathered once for the whole area, not once per lane (docs/07 §4.5).
-    final snap = switch (snapInto) {
-      final into? => into..held = _snapTargets(),
-      null => _snapTargets(),
-    };
+    final snap = (snapInto ?? HeldSnapTargets())..gather = _snapTargets;
     // Where a razor cut lands, as a frame — the *one* answer the blade's line
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
@@ -1228,12 +1244,10 @@ class LayerArea extends StatelessWidget {
                                           stretch: stretch,
                                           magnet: magnet,
                                           snapTargets: snap,
-                                          fpsNum: fpsNum,
-                                          fpsDen: fpsDen,
                                           project: project,
-                                          comp: comp,
                                           onEase: onEase,
-                                          onChanged: onChanged,
+                                          onMove: _moveHeldKeys,
+                                          onStage: _writeHeldKeys,
                                           onSelectKey: _selectKey,
                                           onKeyMenu: onKeyMenu,
                                         ))),

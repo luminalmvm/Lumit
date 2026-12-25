@@ -2180,7 +2180,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           case BarGrab.move:
             final to = clip.startFrame + edit.shift;
             final fps = _ui?.model.fps ?? 0;
-            final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
+            int ticksOf(double part) =>
+                fps > 0 ? (part / fps * 48000).round() : 0;
+            final ticks = ticksOf(edit.sub);
             if (onward != null || toNewTrack) {
               if (crossed != null &&
                   crossed.info.kind != BridgeLayerKind.sequence) {
@@ -2193,11 +2195,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               // On to another track and between two frames: the move puts it
               // on the frame, and the part of a frame follows on its new
               // layer, inside the same undo step.
-              if (onward != null && ticks != 0) {
+              final rest = ticksOf(
+                  clip.startExact - clip.startFrame.toInt() + edit.sub);
+              if (onward != null && rest != 0) {
                 onward.slideClip(
                     clip: clip.id,
                     toFrame: ownFrameOf(onward, at).floorNear,
-                    overlap: true, nudgeTicks: ticks);
+                    overlap: true, nudgeTicks: rest);
               }
             } else if (edit.shift != 0 || ticks != 0) {
               layer.slideClip(
@@ -3402,7 +3406,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// rows and a lane knows only its own.
   void _moveHeldKeys(KeyStretch moved, List<AudioTrackRow> tracks, double fps,
       int fpsNum, int fpsDen) {
+    final ids = <String, String>{};
     if (commitKeyGesture(
+      ids: ids,
       places: [
         // On each row's own clock: the travel is the same number in both, and
         // a clip's key is written where the clip counts from.
@@ -3416,6 +3422,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,
     )) {
+      _laneKeys.value = {for (final id in _laneKeys.value) ids[id] ?? id};
       _afterWrite();
     }
   }

@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -552,6 +553,7 @@ class _SendLineState extends State<_SendLine> {
           builder: (context, box) => GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onHorizontalDragStart: (_) {
               final old = _level();
               _old = old;

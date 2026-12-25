@@ -76,8 +76,7 @@ sealed class ItemReference with _$ItemReference {
       );
 
   /// File the item into `folder`: out of whatever folder listed it, onto the
-  /// end of that one, as one undo step. The panel's drag onto a folder row
-  /// and its **Move to folder** menu entry both land here.
+  /// end of that one, as one undo step.
   ///
   /// The composition is the engine's ([`lumit_core::ops::move_to_folder_ops`]),
   /// and so are the refusals: an item or folder that no longer exists is

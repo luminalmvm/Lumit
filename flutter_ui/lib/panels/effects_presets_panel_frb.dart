@@ -6,10 +6,10 @@
 // which carries an `EffectDragData`: onto a layer's row or bar in the Timeline,
 // or onto the Effect controls panel, where it lands on that panel's one layer.
 //
-// The list comes from `listEffects`, so the panel never holds a copy of what
-// effects exist. Adding a built-in to the engine puts it here with no Dart
-// change at all. The headings keep the engine's order and the effects under
-// each are sorted by name.
+// The list is the engine's own, kept by `effectSchema` until the catalogue
+// changes, so the panel never holds a copy of what effects exist. Adding a
+// built-in to the engine puts it here with no Dart change at all. The headings
+// keep the engine's order and the effects under each are sorted by name.
 //
 // **Plugins are in that same list** (docs/12 §2.6). An OFX plugin the
 // engine found on this machine arrives as one more entry, under a heading that
@@ -234,7 +234,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     // declares. Under a heading the effects are sorted by name below.
     final grouped = <String, List<BridgeEffectInfo>>{};
     final headings = <String, String>{};
-    for (final effect in (widget.effectsLister ?? listEffects)()) {
+    final all = widget.effectsLister?.call() ?? effectSchema.effects;
+    for (final effect in all) {
       // A discovered plugin arrives with its own declared grouping as its
       // category (docs/12 §2.6), so it groups and folds through exactly this
       // map — no second list, no plugin branch. A plugin that declared no
@@ -262,8 +263,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       effects.sort(byEffectLabel);
     }
     _categories = grouped.keys.toList();
-    final anyFavourite = (widget.effectsLister ?? listEffects)()
-            .any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
+    final anyFavourite =
+        all.any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
         _presets.any((p) =>
             ui.workspace.isFavouriteEffect(_presetFavouriteKey(p.name))) ||
         _anyFavouriteTemplate(ui);
@@ -429,10 +430,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final project = layers.length > 1 ? app.project : null;
     project?.beginUndoGroup();
     try {
-      for (final layer in layers) {
-        await data.landOn(layer,
-            clip: clip?.clip, atFrame: ui.playheadFrame.value);
-      }
+      await data.landOnEach(layers,
+          clip: clip?.clip, atFrame: ui.playheadFrame.value);
     } finally {
       project?.endUndoGroup();
     }

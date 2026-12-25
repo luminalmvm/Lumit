@@ -174,7 +174,7 @@ void main() {
       final gesture = await dragging(
           tester,
           tester.getCenter(find.byKey(ValueKey<String>('tl-marker-$id'))),
-          perFrame * 592 * 8 / 7);
+          perFrame * 592);
       expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsOneWidget,
           reason: 'the playhead caught the flag');
       await gesture.up();
@@ -358,7 +358,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
 
       expect(p.comp.frameAtTime(time: markersOf(p.comp).single.time),
-          closeTo(360, 2),
+          closeTo(410, 2),
           reason: 'the flag moved as far as the pointer did');
     });
 

@@ -399,6 +399,7 @@ extension _Side on _ParticleDesignerState {
                               _lifeColours[i],
                               values[_lifeColours[i]],
                               params[_lifeColours[i]]!),
+                          dragStartBehavior: DragStartBehavior.down,
                           onHorizontalDragUpdate: i == 0 || i == 3
                               ? null
                               : (d) => slide(i, d.delta.dx),

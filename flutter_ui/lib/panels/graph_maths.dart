@@ -60,6 +60,29 @@ List<BridgeKeyframe> keysInTimeOrder(List<BridgeKeyframe> keys) {
   return keys;
 }
 
+List<BridgeKeyframe>? keysApartInOrder(List<BridgeKeyframe> keys) {
+  final sorted = keysInTimeOrder(keys);
+  for (var i = 1; i < sorted.length; i++) {
+    if (rationalSeconds(sorted[i].time) <=
+        rationalSeconds(sorted[i - 1].time)) {
+      return null;
+    }
+  }
+  return sorted;
+}
+
+Map<String, String> keyIdsAfter(String rowId, List<BridgeKeyframe> rowKeys,
+    Map<int, BridgeRational> times) {
+  final now = [
+    for (final (i, key) in rowKeys.indexed)
+      rationalSeconds(times[i] ?? key.time),
+  ];
+  final order = now.toSet().toList()..sort();
+  return {
+    for (final i in times.keys) '$rowId#$i': '$rowId#${order.indexOf(now[i])}',
+  };
+}
+
 List<BridgeKeyframe> keysOf(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Keyframed(:final field0) => field0,
       BridgeScalar_Static() => const [],
@@ -324,6 +347,17 @@ double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
       // bridge. The graph shows an expression-driven scalar as flat zero.
       BridgeScalar_Expression() => 0.0,
     };
+
+bool dynamicAt(BridgeScalar scalar, double t) {
+  final keys = keysOf(scalar);
+  if (keys.length < 2 ||
+      t <= rationalSeconds(keys.first.time) ||
+      t >= rationalSeconds(keys.last.time)) {
+    return false;
+  }
+  final (_, a, _, _, _) = _spanAt(keys, t);
+  return a.interpOut is BridgeSideInterp_Dynamic;
+}
 
 /// dv/dt at `t` seconds — the engine's `evaluate_speed`: 0 outside the keys
 /// and across a hold span, the chord on a straight span, the exact derivative

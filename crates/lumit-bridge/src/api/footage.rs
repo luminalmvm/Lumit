@@ -125,6 +125,15 @@ impl FootageReference {
         Ok(p.clone())
     }
 
+    #[frb(ignore)]
+    pub(crate) fn snapshot(
+        &self,
+    ) -> Result<(Arc<lumit_core::model::Document>, Option<PathBuf>), BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok((proj.store.snapshot(), proj.path.clone()))
+    }
+
     /// [`Self::resolve_in`] for the open project.
     pub(crate) fn resolve_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
         Self::resolve_in(p.path.as_deref(), f)
@@ -150,15 +159,14 @@ impl FootageReference {
     /// the whole subject of a relink. The relative path is resolved against the
     /// project's folder without touching the disk (a missing file cannot be
     /// canonicalised).
-    fn stored_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
+    pub(crate) fn stored_path(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if !f.media.absolute_path.is_empty() {
             return Some(PathBuf::from(&f.media.absolute_path));
         }
         if f.media.relative_path.is_empty() {
             return None;
         }
-        let dir = p.path.as_deref()?.parent()?;
-        Some(dir.join(&f.media.relative_path))
+        Some(p?.parent()?.join(&f.media.relative_path))
     }
 
     /// [`Self::resolve_path`] together with what kind of media the item says it
@@ -172,8 +180,12 @@ impl FootageReference {
         p: &LumitBridgeState,
         f: &FootageItem,
     ) -> Option<lumit_media::sequence::MediaSource> {
-        Some(lumit_media::sequence::MediaSource {
-            path: Self::resolve_path(p, f)?,
+        Some(Self::source_at(Self::resolve_path(p, f)?, f))
+    }
+
+    pub(crate) fn source_at(path: PathBuf, f: &FootageItem) -> lumit_media::sequence::MediaSource {
+        lumit_media::sequence::MediaSource {
+            path,
             sequence_fps: f
                 .sequence
                 .as_ref()
@@ -182,7 +194,7 @@ impl FootageReference {
             render_pass: f.interpretation.render_pass.clone(),
             interpret: lumit_render::source::interpretation(f),
             stamp: None,
-        })
+        }
     }
 
     /// Point this footage item at `path`, and fix every *other* missing item
@@ -204,220 +216,8 @@ impl FootageReference {
     /// not cover (or a rename, which cannot generalise) falls back to the flat
     /// look beside the picked file. Either way the file has to actually be
     /// there.
-    #[frb(sync)]
     pub fn relink(&self, path: String) -> Result<(), BridgeError> {
-        if path.trim().is_empty() {
-            return Err(BridgeError::MediaPathUnresolved);
-        }
-        // Only the sequence rewrite below moves the pick, and that is the
-        // decoder's to do.
-        #[cfg_attr(not(feature = "media"), allow(unused_mut))]
-        let mut picked = PathBuf::from(&path);
-        let proj = self.project()?;
-
-        // The media this relink points at, so the probe worker can be reading
-        // it while the user is still looking at the picker's afterglow: the
-        // panel asks every repointed item for its status the moment the change
-        // lands.
-        #[cfg(feature = "media")]
-        let mut repointed: Vec<lumit_media::sequence::MediaSource> = Vec::new();
-
-        let ops = {
-            let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = p.store.snapshot();
-
-            // Refuse early if this reference does not name footage at all.
-            match doc.item(self.id).ok_or(BridgeError::InvalidItem)? {
-                lumit_core::model::ProjectItem::Footage(_) => {}
-                _ => return Err(BridgeError::InvalidItem),
-            }
-
-            // **Relinking an image sequence by any of its files relinks the
-            // run**. A sequence item points at the run's *first* file,
-            // so a user who picks frame 42 out of the picker is answered with
-            // frame 1 of the run that frame 42 is in — before anything else
-            // reads `picked`. Without this the path rewrite below would compare
-            // `frame0001.png` against `frame0042.png`, find `.png` as all they
-            // share, and sweep every sibling to a prefix built out of half a
-            // frame number.
-            //
-            // Working out which run a file belongs to is the decoder crate's
-            // job, so a build without it cannot do this: there the picked file
-            // is taken at face value, which is the same thing that build does
-            // with the sequence everywhere else — it reads as the one file it
-            // can name.
-            #[cfg(feature = "media")]
-            let mut span_name = None;
-            #[cfg(feature = "media")]
-            let mut becomes = None;
-            #[cfg(feature = "media")]
-            if let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(self.id) {
-                let named = lumit_project::file_name_of(&f.media.relative_path);
-                let reload = named.is_some_and(|n| picked.file_name() == Some(n.as_ref()));
-                let run = lumit_media::sequence::is_still(&picked)
-                    .then(|| lumit_media::sequence::detect(&picked))
-                    .flatten()
-                    .filter(|run| f.sequence.is_some() || run.count > 1);
-                if f.sequence.is_some() != run.is_some() && !reload {
-                    becomes = Some(run.as_ref().map(|_| Default::default()));
-                }
-                if let Some(run) = run.filter(|_| f.sequence.is_some() || !reload) {
-                    span_name = Some(run.display_name());
-                    picked = run.first;
-                }
-            }
-
-            let folder = picked.parent().map(std::path::Path::to_path_buf);
-            let project_dir = p.path.as_deref().and_then(|p| p.parent());
-
-            // Where the picked file used to be, and so where everything else
-            // moved to. Read before the sweep because it is a fact about the
-            // *target*, and the sweep visits the items in project order.
-            let mapping = match doc.item(self.id) {
-                Some(lumit_core::model::ProjectItem::Footage(target)) => {
-                    Self::stored_path(&p, target)
-                        .and_then(|old| lumit_project::path_mapping(&old, &picked))
-                }
-                _ => None,
-            };
-
-            let mut ops = Vec::new();
-            for (index, item) in doc.items.iter().enumerate() {
-                let lumit_core::model::ProjectItem::Footage(other) = item else {
-                    continue;
-                };
-                let is_target = other.id == self.id;
-
-                let candidate = if is_target {
-                    picked.clone()
-                } else {
-                    // Only sweep items that are actually broken, and only to a
-                    // file that really exists beside the picked one.
-                    if Self::resolve_path(&p, other).is_some_and(|p| p.is_file()) {
-                        continue;
-                    }
-                    // Where the same move would have put this one, then simply
-                    // beside the picked file.
-                    let moved = mapping
-                        .as_ref()
-                        .zip(Self::stored_path(&p, other))
-                        .and_then(|(mapping, old)| lumit_project::apply_mapping(mapping, &old));
-                    let beside = folder.as_ref().map(|folder| {
-                        // Split on both separators: a path written on the other
-                        // sort of machine comes back whole from `file_name`.
-                        let name = lumit_project::file_name_of(&other.media.relative_path)
-                            .unwrap_or(other.name.as_str());
-                        folder.join(name)
-                    });
-                    let Some(candidate) = moved
-                        .into_iter()
-                        .chain(beside)
-                        .find(|candidate| candidate.is_file())
-                    else {
-                        continue;
-                    };
-                    candidate
-                };
-
-                let mut media = other.media.clone();
-                media.absolute_path = candidate.to_string_lossy().into_owned();
-                if let Some(dir) = project_dir {
-                    if let Some(rel) = lumit_project::relative_between(dir, &candidate) {
-                        media.relative_path = rel;
-                    }
-                }
-                media.fingerprint = lumit_project::fingerprint_path(&candidate).ok();
-                let same_file = Self::resolve_path(&p, other).as_ref() == Some(&candidate);
-                // A run still wearing its import name is renamed for its new span.
-                // The old name is matched with any digits, so a name the user chose is kept.
-                #[cfg(feature = "media")]
-                if let Some(name) = span_name.as_ref().filter(|_| is_target) {
-                    let automatic = Self::stored_path(&p, other).is_some_and(|first| {
-                        lumit_media::sequence::is_named_for(&other.name, &first)
-                    });
-                    if automatic && *name != other.name {
-                        ops.push(lumit_core::ops::Op::RenameItem {
-                            id: other.id,
-                            name: name.clone(),
-                        });
-                    }
-                }
-                #[cfg(feature = "media")]
-                let kind = is_target.then(|| becomes.take()).flatten().map(|sequence| {
-                    let mut item = other.clone();
-                    let was = lumit_project::file_name_of(&other.media.relative_path);
-                    if other.name.contains('[') || was == Some(other.name.as_str()) {
-                        let file = candidate.file_name().map(|n| n.to_string_lossy());
-                        if let Some(name) = span_name.clone().or(file.map(|n| n.into_owned())) {
-                            item.name = name;
-                        }
-                    }
-                    item.sequence = sequence;
-                    item.media = media.clone();
-                    item
-                });
-                #[cfg(not(feature = "media"))]
-                let kind: Option<lumit_core::model::FootageItem> = None;
-                #[cfg(feature = "media")]
-                repointed.push(lumit_media::sequence::MediaSource {
-                    path: candidate,
-                    sequence_fps: kind.as_ref().unwrap_or(other).sequence_fps(),
-                    source_layer: other.source_layer,
-                    render_pass: other.interpretation.render_pass.clone(),
-                    interpret: lumit_render::source::interpretation(other),
-                    stamp: None,
-                });
-                // The file it already names, unchanged, is only read again.
-                if !same_file || kind.is_some() || media.fingerprint != other.media.fingerprint {
-                    // Another file's words and proxy are not this one's.
-                    let (now, was) = (&media.fingerprint, &other.media.fingerprint);
-                    let changed = now.as_ref().zip(was.as_ref());
-                    let changed =
-                        changed.is_some_and(|(a, b)| a.head_tail_hash != b.head_tail_hash);
-                    ops.push(lumit_core::ops::Op::SetMediaRef {
-                        id: other.id,
-                        media: Box::new(media),
-                    });
-                    if let Some(item) = kind {
-                        ops.push(lumit_core::ops::Op::RemoveItem { id: other.id });
-                        ops.push(lumit_core::ops::Op::AddItem {
-                            index,
-                            item: Box::new(lumit_core::model::ProjectItem::Footage(item)),
-                        });
-                    }
-                    if changed && doc.proxy(other.id).is_some() {
-                        ops.push(lumit_core::ops::Op::SetItemProxy {
-                            id: other.id,
-                            proxy: None,
-                        });
-                    }
-                    if changed && doc.transcripts.contains_key(&other.id) {
-                        ops.push(lumit_core::ops::Op::EditTranscript {
-                            item: other.id,
-                            edit: Box::new(lumit_core::transcript::TranscriptEdit::Set(None)),
-                        });
-                    }
-                }
-            }
-            ops
-        };
-
-        let op = match ops.len() {
-            0 | 1 => ops.into_iter().next(),
-            _ => Some(lumit_core::ops::Op::Batch { ops }),
-        };
-        if let Some(op) = op {
-            let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-            proj.store.commit(op).map_err(BridgeError::OpError)?;
-        }
-
-        // After the commit and outside the lock: queueing is a channel send,
-        // but the rule is the rule (docs/14 §3).
-        #[cfg(feature = "media")]
-        for src in &repointed {
-            crate::probe::request(src);
-        }
-        Ok(())
+        crate::relink::relink(self, path, true)
     }
 
     /// The rate this item's numbered run of stills plays at, or `None` when it
@@ -888,71 +688,56 @@ impl FootageReference {
         };
         // Collected back from its parts, so a stored `clips/a.mov` reads with
         // this system's separators.
-        Ok(Self::stored_path(&proj, footage).map_or_else(
-            || footage.media.display_path().to_owned(),
-            |path| {
-                path.components()
-                    .collect::<PathBuf>()
-                    .to_string_lossy()
-                    .into_owned()
-            },
-        ))
+        Ok(
+            Self::stored_path(proj.path.as_deref(), footage).map_or_else(
+                || footage.media.display_path().to_owned(),
+                |path| {
+                    path.components()
+                        .collect::<PathBuf>()
+                        .to_string_lossy()
+                        .into_owned()
+                },
+            ),
+        )
     }
 
     pub fn get_status(&self) -> Result<LumitMediaStatus, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        // An unresolvable path is missing media.
+        let Some(source) = self.source()? else {
+            return Ok(LumitMediaStatus::Missing);
+        };
+        let path = source.path.clone();
+        // Whether a file is *there* is not a question for the decoder,
+        // and a media-less build used to answer "ready" for a path that
+        // plainly was not on disk. Asking the filesystem costs
+        // one stat and gives both builds the same answer.
+        if !lumit_media::is_file(&path) && !lumit_ingress::files::exists(&path) {
+            return Ok(LumitMediaStatus::Missing);
+        }
 
-        let snapshot = proj.store.snapshot();
-        let item = snapshot.item(self.id).ok_or(BridgeError::InvalidItem)?;
-
-        match item {
-            lumit_core::model::ProjectItem::Footage(footage_item) => {
-                // An unresolvable path is missing media.
-                let Some(path) = Self::resolve_path(&proj, footage_item) else {
-                    return Ok(LumitMediaStatus::Missing);
-                };
-                // Whether a file is *there* is not a question for the decoder,
-                // and a media-less build used to answer "ready" for a path that
-                // plainly was not on disk. Asking the filesystem costs
-                // one stat and gives both builds the same answer.
-                if !lumit_media::is_file(&path) && !lumit_ingress::files::exists(&path) {
-                    return Ok(LumitMediaStatus::Missing);
-                }
-
-                // It is there; whether it *decodes* takes a prober. A build
-                // without one answers that it resolved, because reporting
-                // "missing" for a file plainly on disk would send the user to
-                // relink something that is not lost.
-                //
-                // Through the probe worker's cache, which is keyed by the
-                // file's own size and modification time — so this still asks
-                // *this* file, and a file that has been replaced or has gone
-                // away since the last question is read again rather than
-                // answered from memory.
-                #[cfg(not(feature = "media"))]
-                let probed = true;
-                #[cfg(feature = "media")]
-                let probed = {
-                    let source = Self::resolve_source(&proj, footage_item);
-                    drop(proj);
-                    lumit_scene::is_model(&path) || source.is_some_and(crate::probe::reads)
-                };
-
-                // A run with a file that would not read wears the badge too,
-                // though a neighbour is drawn in that file's place.
-                #[cfg(feature = "media")]
-                let probed = probed
-                    && !lumit_media::sequence::unreadable_frames()
-                        .iter()
-                        .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
-                if probed {
-                    Ok(LumitMediaStatus::Ready)
-                } else {
-                    Ok(LumitMediaStatus::Undecodable)
-                }
-            }
-            _ => Err(BridgeError::InvalidItem),
+        // It is there; whether it *decodes* takes a prober. A build
+        // without one answers that it resolved, because reporting
+        // "missing" for a file plainly on disk would send the user to
+        // relink something that is not lost.
+        //
+        // Through the probe worker's cache, which is keyed by the
+        // file's own size and modification time — so this still asks
+        // *this* file, and a file that has been replaced or has gone
+        // away since the last question is read again rather than
+        // answered from memory.
+        #[cfg(not(feature = "media"))]
+        let probed = true;
+        // A run with a file that would not read wears the badge too,
+        // though a neighbour is drawn in that file's place.
+        #[cfg(feature = "media")]
+        let probed = crate::probe::reads(source)
+            && !lumit_media::sequence::unreadable_frames()
+                .iter()
+                .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
+        if probed {
+            Ok(LumitMediaStatus::Ready)
+        } else {
+            Ok(LumitMediaStatus::Undecodable)
         }
     }
 }

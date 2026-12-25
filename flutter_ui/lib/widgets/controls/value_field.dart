@@ -625,9 +625,11 @@ class _DragValueFieldState extends State<DragValueField>
       return;
     }
     final raw = _controller.text.replaceAll((widget.suffix ?? '').trim(), '').trim();
-    final parsed = parseNumberField(raw);
+    final parsed = _typed
+        ? parseNumberField(raw)?.clamp(widget.min, widget.max)
+        : widget.value;
     if (parsed != null) {
-      _edit(true, () => widget.onChanged(parsed.clamp(widget.min, widget.max)));
+      _edit(true, () => widget.onChanged(parsed));
       if (submitted) widget.onSubmitted?.call();
     } else if (raw.isNotEmpty) {
       // Neither a number nor a sum. The edge says so, and on Enter the
@@ -670,7 +672,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// what Paste parses back, so a value round-trips between fields.
   String _plain(num v) => widget.decimals == 0
       ? v.round().toString()
-      : v.toDouble().toStringAsFixed(widget.decimals);
+      : fixedText(v, widget.decimals);
 
   String _short(num v) {
     if (v.abs() < 1) return _plain(v);
@@ -678,7 +680,7 @@ class _DragValueFieldState extends State<DragValueField>
     final places = math.min(widget.decimals, math.max(0, 3 - whole));
     return places == 0
         ? v.round().toString()
-        : v.toDouble().toStringAsFixed(places);
+        : fixedText(v, places);
   }
 
   bool get _atDefault {
