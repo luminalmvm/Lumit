@@ -17,7 +17,7 @@ impl BridgeEffectInstance {
     /// labels, so the panel translates them. Empty for most effects.
     #[frb(sync)]
     pub fn preset_names(&self) -> Vec<String> {
-        lumit_core::fx::presets::presets(&self.effect.effect.match_name)
+        lumit_core::fx::presets::presets(&self.effect)
             .iter()
             .map(|p| p.name.to_owned())
             .collect()
@@ -30,8 +30,15 @@ impl BridgeEffectInstance {
 pub fn list_presets_for(name: String) -> Vec<BridgePresetInfo> {
     let only = |path: &str| {
         let text = std::fs::read_to_string(path).ok()?;
+        if !text.contains(name.as_str()) {
+            return Some(false);
+        }
         let preset = lumit_core::preset::from_json(&text).ok()?;
-        Some(preset.effects.len() == 1 && preset.effects[0].effect.match_name == name)
+        let kind = preset.effects.iter().all(|e| e.effect.match_name == name);
+        Some(
+            kind && (preset.effects.len() == 1
+                || lumit_core::fx::effects::particulate::systems::one_effect(&preset.effects)),
+        )
     };
     crate::api::effect::list_presets()
         .into_iter()
@@ -54,28 +61,43 @@ impl LayerReference {
         let preset =
             lumit_core::preset::from_json(&text).map_err(|_| BridgeError::InvalidPreset)?;
         let kind = &effect.effect.effect.match_name;
-        let mut chosen = (lumit_core::preset::instantiated(&preset).into_iter())
-            .find(|e| &e.effect.match_name == kind)
-            .ok_or(BridgeError::InvalidPreset)?;
+        let mut systems: Vec<_> = (lumit_core::preset::instantiated(&preset).into_iter())
+            .filter(|e| &e.effect.match_name == kind)
+            .collect();
+        self.migrate_in(&mut systems, &|_, _| false)?;
         let comp = self.composition()?;
         let layer = self.item()?;
         let clip = match self.instance_home(&effect.effect)? {
             crate::api::layer::InstanceHome::Clip(id) => Some(id),
             _ => None,
         };
-        self.fit_preset(std::slice::from_mut(&mut chosen), clip)?;
+        self.fit_preset(&mut systems, clip)?;
+        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
         let at = comp
             .frame_rate
             .time_of_frame(at_frame.max(0))
             .and_then(|t| t.delta(layer.start_offset))
             .map_err(|_| BridgeError::InvalidTime)?;
-        if let Some(first) = lumit_core::preset::first_key_time(std::slice::from_ref(&chosen)) {
-            let delta =
-                at.0.checked_sub(first)
-                    .map_err(|_| BridgeError::InvalidTime)?;
-            lumit_core::preset::shift_keys(std::slice::from_mut(&mut chosen), delta);
+        let first = lumit_core::preset::first_key_time(&systems);
+        let delta =
+            at.0.checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
+                .map_err(|_| BridgeError::InvalidTime)?;
+        lumit_core::preset::shift_keys(&mut systems, delta);
+        lumit_core::fx::particle_presets::start_at(&mut systems, delta.to_f64());
+        let home = self.instance_home(&effect.effect)?;
+        if lumit_core::fx::effects::particulate::systems::one_effect(&systems) {
+            return self.with_instances(home, move |effects| {
+                lumit_core::fx::effects::particulate::systems::replace(effects, id, systems)
+                    .then_some(())
+                    .ok_or(BridgeError::InvalidEffect)
+            });
         }
-        self.with_instances(self.instance_home(&effect.effect)?, move |effects| {
+        let chosen = systems
+            .into_iter()
+            .next()
+            .ok_or(BridgeError::InvalidPreset)?;
+        self.with_instances(home, move |effects| {
             let instance = effects
                 .iter_mut()
                 .find(|e| e.id == id)
@@ -98,13 +120,14 @@ impl LayerReference {
         at_frame: i64,
     ) -> Result<(), BridgeError> {
         let id = effect.id();
-        let chosen = lumit_core::fx::presets::presets(&effect.effect.effect.match_name)
+        let chosen = lumit_core::fx::presets::presets(&effect.effect)
             .get(preset as usize)
             .copied()
             .ok_or(BridgeError::InvalidEffect)?;
         let comp = self.composition()?;
-        let raster = (f64::from(comp.width), f64::from(comp.height));
         let layer = self.item()?;
+        let (w, h) = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        let raster = (f64::from(w), f64::from(h));
         // A 3D model's material starts from its file's own values.
         let file = lumit_render::model_material::file_rows(&*self.document()?, &layer, id);
         let at = comp
@@ -130,11 +153,8 @@ impl LayerReference {
     /// as a Transform's anchor and position. Reset puts them back there.
     #[frb(sync)]
     pub fn seeded_defaults(&self, name: String) -> Result<Vec<BridgeParamValue>, BridgeError> {
-        let (w, h) = crate::api::denoise::seed_size(
-            &*self.document()?,
-            &*self.composition()?,
-            &self.item()?,
-        );
+        let (w, h) =
+            lumit_text::seed::seed_size(&*self.document()?, &*self.composition()?, &self.item()?);
         let plain = lumit_core::fx::builtins::instantiate(&name);
         let seeded =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h));
@@ -185,12 +205,15 @@ impl LayerReference {
             Some(c) => (&c.effects, c.graph.as_deref()),
             None => (&layer.effects, Some(&layer.graph)),
         };
+        let effects =
+            lumit_core::fx::effects::particulate::systems::with_members(stack, &effects);
         let mut taken: Vec<_> = stack
             .iter()
             .filter(|e| effects.contains(&e.id))
             .cloned()
             .collect();
-        self.record_preset_size(&mut taken, self.graph_clip)?;
+        lumit_core::fx::effects::particulate::systems::detach(&mut taken);
+                self.record_preset_size(&mut taken, self.graph_clip)?;
         let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, &taken, &effects));
         let text = lumit_core::preset::to_json_wired(&name, &taken, wiring)
             .map_err(|_| BridgeError::InvalidPreset)?;
@@ -293,6 +316,12 @@ impl LayerReference {
         } else {
             lumit_core::preset::instantiated(&preset)
         };
+        let size = (comp.width, comp.height);
+        let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        lumit_core::fx::particle_presets::fit(&text, &mut fresh, size, own);
+        if let Some(wired) = &mut wired {
+            lumit_core::fx::particle_presets::fit(&text, &mut wired.effects, size, own);
+        }
 
         self.fit_preset(
             wired.as_mut().map_or(&mut fresh, |g| &mut g.effects),
@@ -346,9 +375,17 @@ impl LayerReference {
             }
             geometry::write_group(effect, &transform).ok_or(BridgeError::InvalidPreset)?;
         }
-        lumit_core::fx::names::name_copies(&layer.effects, &mut fresh);
+                let since = at_local
+            .0
+            .checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
+            .map_err(|_| BridgeError::InvalidTime)?;
+        lumit_core::fx::particle_presets::start_at(&mut fresh, since.to_f64());
+        lumit_core::fx::effects::particulate::systems::name_copies(&layer.effects, &mut fresh);
         if let Some(wired) = &mut wired {
-            lumit_core::fx::names::name_copies(&layer.effects, &mut wired.effects);
+            lumit_core::fx::effects::particulate::systems::name_copies(
+                &layer.effects,
+                &mut wired.effects,
+            );
         }
 
         let mut ops = Vec::new();
@@ -361,8 +398,15 @@ impl LayerReference {
                 &mut added.effects,
                 &lumit_core::fx::builtins::wired_in(&graph),
             )?;
+            ops.extend(lumit_core::fx::particle_presets::blur_on(
+                &text,
+                &comp,
+                &layer,
+                &added.effects,
+            ));
             let mut effects = layer.effects.clone();
             effects.extend(added.effects);
+            lumit_core::fx::effects::particulate::converted::prune(&mut graph, &mut effects);
             graph.prune_rows(&effects);
             if self.graph_clip.is_some() {
                 return self.commit_graph(graph, Some(effects));
@@ -379,6 +423,9 @@ impl LayerReference {
             });
         } else if !fresh.is_empty() {
             self.migrate_in(&mut fresh, &|_, _| false)?;
+            ops.extend(lumit_core::fx::particle_presets::blur_on(
+                &text, &comp, &layer, &fresh,
+            ));
             let mut effects = layer.effects.clone();
             effects.extend(fresh);
             if self.graph_clip.is_some() {
@@ -467,12 +514,14 @@ impl LayerReference {
             Some(c) => (&c.effects, c.graph.as_deref()),
             None => (&layer.effects, Some(&layer.graph)),
         };
+        let ids = lumit_core::fx::effects::particulate::systems::with_members(stack, ids);
         let mut taken: Vec<_> = stack
             .iter()
             .filter(|fx| ids.is_empty() || ids.contains(&fx.id))
             .filter(|fx| clip.is_none() || !lumit_core::sequence::effect_stack::is_intrinsic(fx))
             .cloned()
             .collect();
+        lumit_core::fx::effects::particulate::systems::detach(&mut taken);
         if taken.is_empty() && (!ids.is_empty() || name.is_none()) {
             return Err(BridgeError::InvalidEffect);
         }
@@ -497,7 +546,7 @@ impl LayerReference {
             let (w, h) = self.clip_picture_size(id)?;
             return Ok([w, h]);
         }
-        let (w, h) = crate::api::denoise::seed_size(
+        let (w, h) = lumit_text::seed::seed_size(
             &*self.document()?,
             &*self.composition()?,
             &self.item()?,

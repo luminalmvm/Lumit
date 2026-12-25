@@ -303,6 +303,52 @@ the layer the same way, and its points and handles drag.
 A selected [Denoise](/effects/blur-sharpen/denoise/#the-sample-square) draws its sample
 square, which the Selection tool moves and resizes.
 
+### Particle wires
+
+A [Particulate](/effects/generate/particulate/) that is picked in
+[Effect controls](/panels/effect-controls/), or one system picked in its **Systems** list,
+draws what it is set up to do as wires in the layer's label colour, at the frame shown.
+Drag a handle to change the rows it stands for. Wires from [Force](/effects/generate/force/)
+effects on other layers show their reach here. To move one, move its layer.
+
+Follow the arrows to see which way particles are pushed. **Pull** points inwards and
+**Push** points outwards. **Wind** follows the axis and fans out or narrows with **Wind spread**.
+**Vortex** wraps around the axis. **Rise** tilts its arrows and **Draw in** curls them towards
+the middle. **Funnel** spirals upwards, and **Smoke ring** rolls around the rim.
+**Turbulence**, **Slow** and **Kill** have no single direction, so only their outlines show.
+When you look along a straight arrow, a circle with a dot means towards you and a circle
+with a cross means away. Curved arrows keep a slight bend when viewed edge on.
+
+<Shot file="particle-vortex.png" caption="The arrows wrap around a Vortex and show which way the particles turn."/>
+
+| Wire | Its handles set |
+| --- | --- |
+| The emitter: a cross for a Point, a ring, a box, a ball, or a line to the target | **Position**, **Emitter size**, **Circle width**, **Circle height**, the three Box rows, **Emitter angle** and **Target**. |
+| The launch cone | **Direction** and **Tilt**, **Speed** by its length, and **Spread** at its rim. |
+| The emitter's travel and its orbit | The three **Emitter speed** rows and **Emitter orbit radius**. |
+| A ball round a Line's target while Converge is on | **Fly-in distance**. |
+| Forces in the system, with a faint ring for the calm centre of a Vortex | **Force offset**, **Force radius**, **Force length**, and each force's direction and tilt. |
+| The wind's arrow, with a tick while it gusts | **Wind direction**, **Wind lean** and **Wind speed**. |
+| The column of rising air | **Rising air** and **Rising air width**. |
+| A box the size of the turbulence's swirls | **Turbulence swirl size**. |
+| A Simulated air's heat source and blast | **Heat source size** and **Blast radius**, and with **Fit air box** off the air's three sizes and its offset. |
+| The floor | **Floor height**. |
+| The frame edge's margin | **Frame edge margin**. |
+| The flock's reach | **Flock radius**. |
+| Dust's light and its beam | The three **Light direction** rows, **Beam width** and **Light distance**. |
+
+- Only the Selection tool drags a handle. **Shift** keeps the drag level or upright.
+- A handle on a row with a wire or an expression does not drag. One on an expression is
+  drawn in the colour of a number socket.
+- A keyed row takes a key at the playhead.
+- The drag is one undo step.
+- On a 2D layer, or with **Composition camera** off, the wires are flat on the layer and the
+  handles that work in depth are not drawn.
+- **Guides ▸ Layer controls** hides the wires.
+
+The [particle designer](/use/particle-designer/) draws them from the rows as they stand in
+its window.
+
 ### The right-click menu
 
 Right-click the picture, with any tool.

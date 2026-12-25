@@ -1730,7 +1730,7 @@ pub struct BridgeCameraChannels {
 }
 
 /// The non-animatable part of a camera, what the settings dialog edits as one
-/// op ([`lumit_core::model::CameraSettings`]).
+/// op ([`lumit_core::camera_options::CameraSettings`]).
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeCameraSettings {
@@ -1739,30 +1739,6 @@ pub struct BridgeCameraSettings {
     pub lock_to_zoom: bool,
     pub film_size_mm: f64,
     pub px_per_metre: f64,
-}
-
-impl BridgeCameraSettings {
-    #[frb(ignore)]
-    pub(crate) fn of(s: lumit_core::model::CameraSettings) -> Self {
-        Self {
-            two_node: s.two_node,
-            depth_of_field: s.depth_of_field,
-            lock_to_zoom: s.lock_to_zoom,
-            film_size_mm: s.film_size_mm,
-            px_per_metre: s.px_per_metre,
-        }
-    }
-
-    #[frb(ignore)]
-    pub(crate) fn core(self) -> lumit_core::model::CameraSettings {
-        lumit_core::model::CameraSettings {
-            two_node: self.two_node,
-            depth_of_field: self.depth_of_field,
-            lock_to_zoom: self.lock_to_zoom,
-            film_size_mm: self.film_size_mm,
-            px_per_metre: self.px_per_metre,
-        }
-    }
 }
 
 /// A camera placement the frontend holds or asks about: the Viewer's 3D views
@@ -2483,7 +2459,10 @@ impl LayerReference {
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
         let size = (f64::from(comp.width), f64::from(comp.height));
-        migrate_in(effects, size, picture_size(&doc, comp, layer), wired);
+        let own = picture_size(&doc, comp, layer);
+        crate::api::state::change_callback::count_converted(effects, |e| {
+            migrate_in(e, size, own, wired)
+        });
         Ok(())
     }
 
@@ -3853,7 +3832,7 @@ impl LayerReference {
         }
         self.commit(crate::api::composition::switches::switch_op(
             self.comp_id,
-            self.layer_id,
+            &self.item()?,
             switch,
             on,
         ))
@@ -5088,12 +5067,9 @@ impl LayerReference {
     pub fn remove_effect(&self, effect: &BridgeEffectInstance) -> Result<(), BridgeError> {
         let id = effect.id();
         self.with_instances(self.instance_home(&effect.get_effects())?, move |effects| {
-            let before = effects.len();
-            effects.retain(|e| e.id != id);
-            if effects.len() == before {
-                return Err(BridgeError::InvalidEffect);
-            }
-            Ok(())
+            lumit_core::fx::effects::particulate::systems::remove(effects, id)
+                .then_some(())
+                .ok_or(BridgeError::InvalidEffect)
         })
     }
 
@@ -5117,14 +5093,10 @@ impl LayerReference {
             home => home,
         };
         self.with_instances(home, move |effects| {
-            let from = effects
-                .iter()
-                .position(|e| e.id == id)
-                .ok_or(BridgeError::InvalidEffect)?;
-            let instance = effects.remove(from);
-            let to = usize::try_from(new_index).unwrap_or(0).min(effects.len());
-            effects.insert(to, instance);
-            Ok(())
+            let to = usize::try_from(new_index).unwrap_or(0);
+            lumit_core::fx::effects::particulate::systems::reorder(effects, id, to)
+                .then_some(())
+                .ok_or(BridgeError::InvalidEffect)
         })
     }
 

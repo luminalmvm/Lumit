@@ -122,7 +122,9 @@ JavaScript as one undo step. Standard output carries only the protocol's message
 
 - A `--project` file that is not there yet starts a new, empty project, which saves there.
 - The project is saved only when `project_save` is called, over its own file or as a new
-  `.lum` file in its folder.
+  `.lum` file in its folder. `project_save` answers the path it wrote.
+- `project_info` reports unsaved changes in `unsaved`. They are lost when **mcp** stops.
+- With `--project` there is no **Viewer**. `comp_open` answers `{shown: false, why}`.
 - Footage is imported only from the project's folder and the folders inside it.
 - Exports and frames go only into the project's folder, never over a file already there.
   One export runs at a time, and it stops when the program closes its end.

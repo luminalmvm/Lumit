@@ -238,6 +238,8 @@ impl SimPipelines {
                         include_str!("../fx_noise_core.wgsl"),
                         include_str!("../fx_blend_core.wgsl"),
                         include_str!("../fx_particulate.wgsl"),
+                        include_str!("../fx_sim_flock.wgsl"),
+                        include_str!("../fx_sim_hits.wgsl"),
                         include_str!("../fx_particulate_sim.wgsl"),
                     ]
                     .concat()
@@ -421,22 +423,27 @@ impl FxEngine {
             .clear_buffer(&work.state, 0, Some(HEAD_BYTES));
     }
 
-    pub fn sim_keep(&self, ctx: &GpuContext, work: &SimWork) -> wgpu::Buffer {
-        use wgpu::BufferUsages as U;
-        let kept = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-particulate-sim-kept"),
-            size: work.state.size(),
-            usage: U::COPY_DST | U::COPY_SRC,
-            mapped_at_creation: false,
-        });
+    pub fn sim_keep(
+        &self,
+        ctx: &GpuContext,
+        work: &SimWork,
+        (pool, most): (&super::kept::KeptPool, u64),
+    ) -> Option<super::kept::Kept> {
+        let kept = pool.take(ctx, work.state.size(), most)?;
         ctx.encoder("fx-particulate-sim-keep")
-            .copy_buffer_to_buffer(&work.state, 0, &kept, 0, work.state.size());
-        kept
+            .copy_buffer_to_buffer(&work.state, 0, kept.buffer(), kept.at(), work.state.size());
+        Some(kept)
     }
 
-    pub fn sim_restore(&self, ctx: &GpuContext, work: &SimWork, kept: &wgpu::Buffer) {
+    pub fn sim_restore(&self, ctx: &GpuContext, work: &SimWork, kept: &super::kept::Kept) {
         ctx.encoder("fx-particulate-sim-restore")
-            .copy_buffer_to_buffer(kept, 0, &work.state, 0, work.state.size().min(kept.size()));
+            .copy_buffer_to_buffer(
+                kept.buffer(),
+                kept.at(),
+                &work.state,
+                0,
+                work.state.size().min(kept.size()),
+            );
     }
 
     /// `work`'s state as bytes, the count first and only the live particles,

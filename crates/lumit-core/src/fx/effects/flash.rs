@@ -148,6 +148,7 @@ impl EffectDef for FlashDef {
         use crate::fx::presets::PresetValue::{Float, Keys};
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[("trigger", Keys(&[(0.0, 1.0)])), ("decay", Float(200.0))],
         }]
     }

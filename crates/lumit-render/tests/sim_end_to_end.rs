@@ -100,6 +100,7 @@ fn project(rows: impl FnOnce(&mut EffectInstance)) -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     }));
     let mut e = instantiate("particulate").unwrap();
+    e.effect.version = 1;
     set(&mut e, "simulate", EffectValue::Bool(true));
     set(&mut e, "seed", EffectValue::Seed(7));
     float(&mut e, "emit_rate", 3000.0);
@@ -111,6 +112,7 @@ fn project(rows: impl FnOnce(&mut EffectInstance)) -> (Arc<Document>, Uuid) {
     float(&mut e, "turbulence_amount", 60.0);
     float(&mut e, "turbulence_scale", 80.0);
     rows(&mut e);
+    lumit_core::fx::effects::particulate::convert::to_physical(&mut e, f64::from(H));
     let mut layer = solid_layer(def);
     layer.effects = vec![e];
     let comp = Composition {
@@ -202,7 +204,7 @@ fn a_frame_is_the_same_however_it_is_reached() {
 /// before it looks as it did: not the floor, not All 3D layers, and not a
 /// collider or sparks left set in the scene.
 #[test]
-fn only_simulate_changes_anything() {
+fn conversion_ignores_simulation_rows_that_were_switched_off() {
     let off = |rows: &dyn Fn(&mut EffectInstance)| {
         project(|e| {
             set(e, "simulate", EffectValue::Bool(false));
@@ -244,7 +246,7 @@ fn a_look_row_draws_again_without_walking() {
     };
     let mut bigger = Document::clone(&doc);
     let c = bigger.comp_mut(id).unwrap();
-    float(&mut c.layers[0].effects[0], "size", 9.0);
+    float(&mut c.layers[0].effects[0], "particle_size", 9.0);
     let bigger = Arc::new(bigger);
     let walked = walked_here();
     let after = pixels(&bigger, id, 60).unwrap();
@@ -538,4 +540,93 @@ fn a_stop_reaches_a_long_walk() {
 
 thread_local! {
     static CARD: std::cell::Cell<Uuid> = const { std::cell::Cell::new(Uuid::nil()) };
+}
+
+#[test]
+fn physical_hands_out_its_particles() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    let (plain, comp) = project(|e| {
+        *e = lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+        float(e, "emitter_position_x", 240.0);
+        float(e, "emitter_position_y", 200.0);
+    });
+    let mut doc = Document::clone(&plain);
+    let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+    let connect = instantiate("connect_points").unwrap();
+    let watched = connect.id;
+    layer.graph.edges.push(Edge {
+        from: OutputRef::EffectData {
+            effect: layer.effects[0].id,
+            port: "points".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(watched),
+            port: "points".into(),
+        },
+    });
+    layer.effects.push(connect);
+    let doc = Arc::new(doc);
+    let handed = || {
+        lumit_render::fxops::watch_points(Some(watched));
+        let drawn = walked_alone(&doc, comp, 20);
+        let seen = lumit_render::fxops::take_watched_points();
+        lumit_render::fxops::watch_points(None);
+        drawn.zip(seen)
+    };
+    let Some((lines, first)) = handed() else {
+        return;
+    };
+    assert!(first.position.len() > 10, "the particles came out");
+    assert!(first.id.windows(2).all(|w| w[0] < w[1]), "in birth order");
+    assert!(first.size.iter().all(|s| *s > 0.0) && first.age.iter().all(|a| *a >= 0.0));
+    assert!(handed().unwrap().1 == first, "the same points each walk");
+    let bare = walked_alone(&plain, comp, 20).unwrap();
+    let lit = |px: &[u8]| {
+        px.chunks_exact(4)
+            .filter(|p| p[..3].iter().any(|v| *v > 40))
+            .count()
+    };
+    assert!(lit(&lines) > lit(&bare), "lines join them");
+}
+
+#[test]
+fn a_group_of_two_draws_as_their_stack_and_reopens() {
+    use lumit_core::fx::effects::particulate::systems::part_of;
+    let (doc, comp) = project(|_| {});
+    let mut stack = Document::clone(&doc);
+    let layer = &mut stack.comp_mut(comp).unwrap().layers[0];
+    let mut head =
+        lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+    set(&mut head, "atmosphere_model", EffectValue::Choice(1));
+    let mut other = head.clone();
+    other.id = Uuid::now_v7();
+    set(&mut other, "seed", EffectValue::Seed(8));
+    set(&mut other, "atmosphere_shared", EffectValue::Bool(true));
+    float(&mut other, "emitter_position_x", 120.0);
+    let (head_id, layer_id) = (head.id, layer.id);
+    layer.effects = vec![head, other.clone()];
+    let stack = Arc::new(stack);
+    let Some(alone) = walked_alone(&stack, comp, 24) else {
+        return;
+    };
+    assert!(alone.iter().step_by(4).any(|v| *v > 40), "particles drew");
+    let mut grouped = Document::clone(&stack);
+    other
+        .extra
+        .insert("part_of".into(), head_id.to_string().into());
+    let mut effects = grouped.comp(comp).unwrap().layers[0].effects.clone();
+    effects[1] = other;
+    let op = lumit_core::ops::Op::SetLayerEffects {
+        comp,
+        layer: layer_id,
+        effects,
+    };
+    lumit_core::ops::apply(&mut grouped, &op).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("systems.lum");
+    lumit_project::save(&grouped, &path).unwrap();
+    let (opened, _) = lumit_project::open(&path).unwrap();
+    let kept = &opened.comp(comp).unwrap().layers[0].effects;
+    assert_eq!(part_of(&kept[1]), Some(head_id));
+    assert!(walked_alone(&Arc::new(opened), comp, 24).unwrap() == alone);
 }

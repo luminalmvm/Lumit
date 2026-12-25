@@ -75,6 +75,39 @@ Copy-Item "$crt\*.dll" $release -Exclude 'vccorlib140.dll' -Force
 Copy-Item "$crt\*.dll" "$release\lib" -Exclude 'vccorlib140.dll' -Force
 Write-Host "Bundled the C++ runtime from $crt"
 
+# FXC, the shader compiler, from the Windows SDK goes in lib\ beside the
+# bridge, so every machine compiles with the same one. Windows' own copy
+# changes with each Windows build, and the shader cache below is keyed on it.
+$sdkFxc = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll'
+$shaders = "$release\data\shaders"
+Remove-Item -Recurse -Force $shaders -ErrorAction SilentlyContinue
+$path = $env:PATH
+
+# The shader cache, filled by compiling every kernel the warm-up lists
+# once with that FXC, so a first launch reads FXC's output from data\shaders
+# rather than waiting for it. The bake runs beside its own copy of the DLL.
+Push-Location $root
+try {
+    if (-not (Test-Path $sdkFxc)) { throw "No d3dcompiler_47.dll in the Windows SDK's Redist folder" }
+    Copy-Item $sdkFxc "$release\lib" -Force
+    $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
+    cargo test --release -p lumit-render --test shader_cache --no-run
+    if ($LASTEXITCODE) { throw 'shader bake build failed' }
+    Copy-Item $sdkFxc "$target\release\deps" -Force
+    $env:LUMIT_SHADER_BAKE = $shaders
+    $env:PATH = "$ffbin;$path"
+    cargo test --release -p lumit-render --test shader_cache -- --ignored --exact bake_the_shipped_shader_cache
+    if ($LASTEXITCODE) { throw 'shader bake failed' }
+    Write-Host "Baked the shader cache into $shaders"
+} catch {
+    Write-Warning "No shader cache shipped: $_"
+    Remove-Item -Recurse -Force $shaders -ErrorAction SilentlyContinue
+} finally {
+    $env:PATH = $path
+    Remove-Item Env:LUMIT_SHADER_BAKE -ErrorAction SilentlyContinue
+    Pop-Location
+}
+
 # The vendored ACES bakes are read at runtime from data\colour beside the exe
 # (crates/lumit-colour/src/builtin.rs) rather than compiled into the binary,
 # so they must travel with the app the same way the FFmpeg DLLs do. The .iss

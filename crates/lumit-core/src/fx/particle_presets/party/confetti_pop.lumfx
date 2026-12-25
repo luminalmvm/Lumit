@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "name": "Confetti pop",
+  "effects": [
+    {"id": "a0da5c5f-6a88-56af-9385-666604f52b16", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 4}},
+        {"id": "particle_shape", "value": {"Choice": 2}},
+        {"id": "sprite_shape", "value": {"Choice": 2}},
+        {"id": "rotation_jitter", "value": {"Float": {"animation": {"Static": 360.0}}}},
+        {"id": "spin", "value": {"Float": {"animation": {"Static": 420.0}}}},
+        {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "grain_density", "value": {"Float": {"animation": {"Static": 300.0}}}},
+        {"id": "weight", "value": {"Float": {"animation": {"Static": 95.0}}}},
+        {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.25}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "end_colour", "value": {"Colour": [{"animation": {"Static": 0.25}}, {"animation": {"Static": 0.45}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "colour_by", "value": {"Choice": 2}},
+        {"id": "colour_mixing", "value": {"Choice": 2}},
+        {"id": "light_x", "value": {"Float": {"animation": {"Static": 0.35}}}},
+        {"id": "light_y", "value": {"Float": {"animation": {"Static": 0.75}}}},
+        {"id": "light_z", "value": {"Float": {"animation": {"Static": 0.55}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 2.5}}}},
+        {"id": "fade_out_time", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 160.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 500.0}}}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 1180.0}}}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "burst_mode", "value": {"Choice": 1}},
+        {"id": "emit_burst_count", "value": {"Float": {"animation": {"Static": 900.0}}}},
+        {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 24.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 2600.0}}}},
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "life_opacity", "value": {"Curve": [[0.0, 0.0], [0.15, 1.0], [0.7, 1.0], [1.0, 0.0]]}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 12.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "seed", "value": {"Seed": 29}}
+      ]}
+  ]
+}

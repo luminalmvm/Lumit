@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use algo::ALGO_VERSION;
 
-mod algo;
+pub mod algo;
 mod blend_tag;
 mod edge_key;
 mod effect_key;
@@ -3229,8 +3229,8 @@ mod tests {
     /// frame of it is served from the first.
     #[test]
     fn a_layer_on_a_hidden_solved_camera_is_named_by_the_solve() {
-        use lumit_core::model::{CameraOptions, CameraPose};
         use lumit_core::track::{CameraSolveStore, SolvedRange};
+        use lumit_core::{camera_options::CameraOptions, model::CameraPose};
         struct Drifting;
         impl CameraSolveStore for Drifting {
             fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
@@ -3928,7 +3928,7 @@ mod tests {
     }
 
     #[test]
-    fn particulate_keys_the_whole_of_its_emit_rate_track() {
+    fn particulate_keys_earlier_emission_and_camera_motion() {
         use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
         use lumit_core::model::EffectValue;
         let doc = Document::new();
@@ -3936,15 +3936,12 @@ mod tests {
             EffectValue::Float(linear_retime(&[(0.0, 10.0), (1.0, middle), (2.0, 50.0)]))
         };
         let set = |e: &mut lumit_core::model::EffectInstance, id: &str, value: EffectValue| {
-            for p in &mut e.params {
-                if p.id == id {
-                    p.value = value.clone();
-                }
-            }
+            e.params.iter_mut().find(|p| p.id == id).unwrap().value = value;
         };
+        let set_rate = |e: &mut _, middle| set(e, "physical_rate", rate(middle));
         let particulate = || {
             let mut p = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-            set(&mut p, "emit_rate", rate(30.0));
+            set_rate(&mut p, 30.0);
             p
         };
 
@@ -3952,7 +3949,7 @@ mod tests {
         own.effects = vec![particulate()];
         let own = comp_with(vec![own]);
         let mut edited = own.clone();
-        set(&mut edited.layers[0].effects[0], "emit_rate", rate(90.0));
+        set_rate(&mut edited.layers[0].effects[0], 90.0);
         assert_ne!(
             key(&doc, &own, 2.5),
             key(&doc, &edited, 2.5),
@@ -3983,11 +3980,11 @@ mod tests {
         near.effects = vec![clone];
         let tapped = comp_with(vec![near, far]);
         let mut edited = tapped.clone();
-        set(&mut edited.layers[1].effects[0], "emit_rate", rate(90.0));
+        set_rate(&mut edited.layers[1].effects[0], 90.0);
         assert_ne!(
             key(&doc, &tapped, 2.5),
             key(&doc, &edited, 2.5),
-            "a tap keys the far layer's whole Emit rate track"
+            "a tap keys the far layer's whole emission history"
         );
 
         let mut trail = text_layer("trail", 0.0, 10.0, 0.0);
@@ -4004,7 +4001,7 @@ mod tests {
             zoom: Property::fixed(1000.0),
             solve_link: None,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
                 1000.0,
                 (0.0, 0.0, 0.0),
             )),
@@ -4495,12 +4492,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 48, which renamed every frame.
+        // Pinned under ALGO_VERSION 50, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                188_969_859_634_673_546_536_327_862_196_949_003_499,
-                23_075_383_244_133_937_967_559_151_621_446_138_600
+                52_608_719_602_475_600_655_569_177_384_695_582_921,
+                31_586_954_748_042_278_175_239_566_670_307_474_002
             )
         );
 

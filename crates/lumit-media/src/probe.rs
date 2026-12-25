@@ -365,13 +365,40 @@ impl MediaProbe {
 pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
-        return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.3));
+        let layer = src.source_layer;
+        let artboard = layer.map_or(0, |l| l.artboard);
+        return crate::ai::probe(src.on_disk(), artboard, layer.map(|l| (l.place, l.ai)));
+    }
+    if crate::psd::is_psd(src.on_disk())
+        && (!cfg!(target_arch = "wasm32") || src.source_layer.is_some())
+    {
+        if let Ok(probe) = psd_header(src.on_disk()) {
+            return Ok(probe);
+        }
     }
     probe_container(src)
 }
 
+fn psd_header(path: &std::path::Path) -> Result<MediaProbe, MediaError> {
+    let doc = crate::psd::open(path)?;
+    Ok(MediaProbe {
+        duration_seconds: 0.0,
+        container: "psd_pipe".into(),
+        video: Some(VideoInfo {
+            width: doc.width,
+            height: doc.height,
+            fps_num: 25,
+            fps_den: 1,
+            codec: "psd".into(),
+        }),
+        audio: None,
+        more_audio: Vec::new(),
+        timecode: None,
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if let Some(probe) = crate::web::probe(src.on_disk()) {
         return Ok(probe);
     }
@@ -397,7 +424,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     let input = open_input(src)?;
 
     let duration_seconds = if input.duration > 0 {
@@ -580,6 +607,31 @@ mod tests {
         assert_eq!(
             named,
             [(Some("Game"), None), (Some("Microphone"), Some("eng"))]
+        );
+    }
+
+    #[test]
+    fn a_photoshop_document_probes_from_its_header_as_ffmpeg_probes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("art.psd");
+        let layer = crate::psd::fixture::Layer::solid("a", [0, 0, 3, 4], [255, 0, 0, 255]);
+        std::fs::write(&path, crate::psd::fixture::document(4, 3, 8, &[layer])).unwrap();
+        let src = MediaSource::file(&path);
+        let header = probe(src.clone()).unwrap();
+        let ffmpeg = probe_container(&src).unwrap();
+        assert_eq!(format!("{header:?}"), format!("{ffmpeg:?}"));
+
+        let mut layer = src.clone();
+        layer.source_layer = Some(Default::default());
+        let index = crate::index::build_frame_index(layer).unwrap();
+        let scanned = crate::index::build_frame_index(src).unwrap();
+        assert_eq!(
+            format!("{:?}", index.entries),
+            format!("{:?}", scanned.entries)
+        );
+        assert_eq!(
+            (index.timebase_num, index.timebase_den),
+            (scanned.timebase_num, scanned.timebase_den)
         );
     }
 

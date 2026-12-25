@@ -140,7 +140,7 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
     // `def`, so a **layer style** is an instance this build knows rather than
     // one wearing the "never heard of it" badge.
     if Definition::get(name).is_some() {
-        return (None, None);
+        return lumit_core::fx::effects::particulate::converted::badge(effect);
     }
     // Nothing answers to that name. An `ofx:` or `clap:` one is a plugin this
     // machine has not got — uninstalled, switched off before the scan, or a

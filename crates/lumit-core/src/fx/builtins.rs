@@ -1,3 +1,5 @@
+mod migration;
+
 use super::*;
 use crate::anim::Property;
 use crate::model::{
@@ -182,6 +184,13 @@ pub fn fresh_seed() -> u32 {
 /// [`instantiate`] keeps the pure schema defaults (tests, presets).
 pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<EffectInstance> {
     let mut inst = instantiate(match_name)?;
+    if match_name == "particulate" {
+        for p in &mut inst.params {
+            if p.id == "in_scene" {
+                p.value = EffectValue::Bool(true);
+            }
+        }
+    }
     if match_name == "custom_shader" {
         inst.extra.insert(
             crate::fx::effects::custom_shader::EXTRA_KEY.to_owned(),
@@ -341,7 +350,9 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             let Some(mut value) = default_param_value(&p.kind) else {
                 continue;
             };
-            if stretched.contains(&p.id) {
+            if p.id == crate::fx::optics::state::IGNORE_ROW {
+                value = EffectValue::Bool(true);
+            } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }
             if !e.params.iter().any(|have| have.id == p.id) {
@@ -476,21 +487,7 @@ pub fn migrate_in(
     own: (f64, f64),
     wired: &dyn Fn(uuid::Uuid, &str) -> bool,
 ) {
-    backfill_builtin_params(effects);
-    migrate_percent_to_px(effects, comp.0, comp.1);
-    for e in effects.iter_mut() {
-        if e.effect.namespace != EffectNamespace::Builtin {
-            continue;
-        }
-        let id = e.id;
-        match e.effect.match_name.as_str() {
-            "sprite_flare" if e.effect.version < 2 => {
-                crate::fx::effects::sprite_flare::migrate_v1(e, own.0, own.1, &|row| wired(id, row))
-            }
-            "shake" => crate::fx::effects::shake::migrate(e, &|row| wired(id, row)),
-            _ => {}
-        }
-    }
+    migration::effects_at(None, effects, comp, own, wired);
 }
 
 pub fn wired_in(graph: &crate::graph::LayerGraph) -> impl Fn(uuid::Uuid, &str) -> bool + '_ {
@@ -524,67 +521,11 @@ pub fn picture_size(
 }
 
 pub fn migrate_document(doc: &mut crate::model::Document) {
-    use crate::model::{LayerKind, ProjectItem};
-    let read = &*doc;
-    let own: std::collections::HashMap<uuid::Uuid, (f64, f64)> = (read.items.iter())
-        .filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(c),
-            _ => None,
-        })
-        .flat_map(|c| (c.layers.iter()).map(move |l| (l.id, picture_size(read, c, l))))
-        .collect();
-    let none = |_: uuid::Uuid, _: &str| false;
-    let empty_puppet = |p: &crate::puppet::PuppetBlock| p.pins.is_empty() && p.extra.is_empty();
-    for item in &mut doc.items {
-        let ProjectItem::Composition(comp) = item else {
-            continue;
-        };
-        let comp = std::sync::Arc::make_mut(comp);
-        let size = (f64::from(comp.width), f64::from(comp.height));
-        for layer in &mut comp.layers {
-            let at = own.get(&layer.id).copied().unwrap_or(size);
-            {
-                let wired = wired_in(&layer.graph);
-                migrate_in(&mut layer.effects, size, at, &wired);
-                migrate_in(&mut layer.styles, size, at, &wired);
-            }
-            // A file hand-edited, or written by a tool that did not know the
-            // order, comes back one per style and sorted.
-            crate::fx::styles::normalise_styles(&mut layer.styles);
-            migrate_in(layer.graph_inputs.as_mut_slice(), size, size, &none);
-            migrate_in(&mut layer.graph.nodes, size, size, &none);
-            layer.graph.prune_rows(&layer.effects);
-            if layer.puppet.as_ref().is_some_and(empty_puppet) {
-                layer.puppet = None;
-            }
-            if let LayerKind::Sequence { clips } = &mut layer.kind {
-                for clip in clips {
-                    if clip.puppet.as_deref().is_some_and(empty_puppet) {
-                        clip.puppet = None;
-                    }
-                    migrate_in(&mut clip.effects, size, size, &none);
-                }
-            }
-        }
-        for group in &mut comp.groups {
-            migrate_in(&mut group.effects, size, size, &none);
-        }
-        if let Some(graph) = &mut comp.graph {
-            migrate_graph(graph, size);
-        }
-    }
+    migration::document(doc);
 }
 
 pub fn migrate_graph(graph: &mut crate::comp_graph::CompGraph, size: (f64, f64)) {
-    graph.migrate_dof_pro_depth();
-    let edges = graph.edges.clone();
-    let wired =
-        |effect: uuid::Uuid, row: &str| edges.iter().any(|e| e.to == effect && e.to_port == row);
-    for node in &mut graph.nodes {
-        if let crate::comp_graph::GraphNode::Fx(inst) = node {
-            migrate_in(std::slice::from_mut(inst), size, size, &wired);
-        }
-    }
+    migration::graph_at(None, graph, size);
 }
 
 /// Carry a saved Lens flare's Background choice over to the Blend menu that
@@ -615,9 +556,9 @@ fn migrate_lens_flare_background(e: &mut EffectInstance) {
     e.params.push(EffectParam {
         id: "blend".to_owned(),
         value: EffectValue::Choice(if was_black {
-            crate::fx::lens_flare::BLEND_NORMAL
+            crate::fx::lens_flare::params::BLEND_NORMAL
         } else {
-            crate::fx::lens_flare::BLEND_ADD
+            crate::fx::lens_flare::params::BLEND_ADD
         }),
         seed_keys: None,
         extra: serde_json::Map::new(),
@@ -762,20 +703,31 @@ pub fn spread_on_art(inst: &mut EffectInstance, kind: &crate::model::LayerKind) 
 /// engine has not necessarily read here, and no matte row uses it.
 #[must_use]
 pub fn param_visible(inst: &EffectInstance, id: &str) -> bool {
+    if crate::fx::effects::particulate::convert::is_physical(inst)
+        && crate::fx::effects::particulate::convert::rule(id).is_some()
+    {
+        return false;
+    }
     let Some(s) = schema(&inst.effect.match_name) else {
         return true;
     };
-    s.groups.iter().filter(|g| g.params.contains(&id)).all(|g| {
-        let Some((on, values)) = g.visible_when else {
-            return true;
-        };
-        // A group whose deciding parameter the instance does not carry stays
-        // visible — the `param_enabled` rule, for the same reason.
-        match inst.param(on) {
-            Some(EffectValue::Choice(got)) => values.contains(got),
-            _ => true,
-        }
-    })
+    let mut groups = s
+        .groups
+        .iter()
+        .filter(|g| g.params.contains(&id))
+        .peekable();
+    groups.peek().is_none()
+        || groups.any(|g| {
+            let Some((on, values)) = g.visible_when else {
+                return true;
+            };
+            // A group whose deciding parameter the instance does not carry stays
+            // visible — the `param_enabled` rule, for the same reason.
+            match inst.param(on) {
+                Some(EffectValue::Choice(got)) => values.contains(got),
+                _ => true,
+            }
+        })
 }
 
 /// The stem of the one kind of pair a fresh instance starts with chained: a

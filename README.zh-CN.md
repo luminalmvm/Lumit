@@ -10,120 +10,101 @@
 </p>
 
 <p align="center">
-  <b>适应你工作方式的合成软件。</b><br>
-  一个适用于 Windows、macOS 和 Linux 的动态图形与合成编辑器。由剪辑师打造，为剪辑师而生。
+  <b>围绕你的工作流程打造的合成工具</b><br>
+  由剪辑师打造，为剪辑师而生。
+</p>
+
+<p align="center">
+  <a href="https://lumitlab.com/download">下载 Lumit</a> ·
+  <a href="https://web.lumitlab.com">在浏览器中试用</a> ·
+  <a href="https://docs.lumitlab.com">手册</a> ·
+  <a href="https://lumitlab.com/projects">示例项目</a> ·
+  <a href="https://lumitlab.com/releases">更新日志</a> ·
+  <a href="https://discord.gg/dc3p3XC7mM">Discord</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/luminalmvm/Lumit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/luminalmvm/Lumit?sort=semver&label=release&style=flat-square&color=35785e"></a>
   <a href="https://github.com/luminalmvm/Lumit/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/luminalmvm/Lumit/total?style=flat-square&color=35785e"></a>
   <a href="https://github.com/luminalmvm/Lumit/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/luminalmvm/Lumit/ci.yml?branch=main&label=CI&style=flat-square"></a>
-  <a href="https://github.com/luminalmvm/Lumit/commits/main"><img alt="每月提交" src="https://img.shields.io/github/commit-activity/m/luminalmvm/Lumit?style=flat-square&color=35785e"></a>
   <a href="LICENSE"><img alt="许可证：GPLv3" src="https://img.shields.io/badge/licence-GPLv3-35785e?style=flat-square"></a>
-  <br>
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-1f2328?style=flat-square&logo=windows&logoColor=white">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-1f2328?style=flat-square&logo=apple&logoColor=white">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-1f2328?style=flat-square&logo=linux&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-1f2328?style=flat-square&logo=rust&logoColor=white">
-  <img alt="wgpu" src="https://img.shields.io/badge/wgpu-1f2328?style=flat-square&logo=webgpu&logoColor=white">
-  <img alt="Flutter" src="https://img.shields.io/badge/Flutter-1f2328?style=flat-square&logo=flutter&logoColor=white">
 </p>
 
-<p align="center">
-  <a href="https://lumitlab.com/download"><img alt="下载 Lumit" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_Lumit-35785e?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIGQ9Ik04IDJ2OU00IDdsNCA0IDQtNE0yIDEzaDEyIi8+PC9zdmc+" height="36"></a>
-  <a href="https://discord.gg/dc3p3XC7mM"><img alt="加入 Discord" src="https://img.shields.io/badge/%E5%8A%A0%E5%85%A5_Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="36"></a>
-</p>
-
-<p align="center">
-  <a href="https://lumitlab.com">官网</a> ·
-  <a href="https://docs.lumitlab.com">手册</a> ·
-  <a href="https://lumitlab.com/releases">版本发布</a> ·
-  <a href="https://lumitlab.com/projects">示例项目</a> ·
-  <a href="https://lumitlab.com/translate">参与翻译</a> ·
-  <a href="https://github.com/sponsors/luminalmvm">赞助</a>
-</p>
+Lumit 是一款适用于 Windows、macOS 和 Linux 的免费开源编辑器。在同一个项目里，你可以跟着节拍剪辑素材、制作文字动画，再把画面合成起来。无需注册账号，即可使用全部效果、导出格式和分辨率。
 
 <p align="center">
   <img src="assets/readme/hero.gif" alt="正在剪辑中的 Lumit：查看器里播放着一束光的爆发，左侧是效果控件，右侧是效果和预设，下方是带有图层和关键帧的时间线" width="100%">
 </p>
 
-> [!NOTE]
-> Lumit 目前处于公开测试阶段。如果遇到问题或缺少功能，请[提交 issue](https://github.com/luminalmvm/Lumit/issues)，或者来 [Discord](https://discord.gg/dc3p3XC7mM) 告诉我们。
+## 快速上手
 
-## 什么是 Lumit
+- [安装 Lumit](https://lumitlab.com/download)，然后[创建你的第一个合成](https://docs.lumitlab.com/start/first-composition/)。
+- **拆解 [Stella](https://lumitlab.com/projects#stella)**。这是 andrea68 在 SeterMD 作品的基础上制作的[官网](https://lumitlab.com)背景动画。下载项目，关闭 Mesh warp 效果，看看星光的拖尾有什么变化。
+- [查看更新日志](https://lumitlab.com/releases)或[下载历史版本](https://github.com/luminalmvm/Lumit/releases)。
 
-Lumit 把 After Effects 和 Vegas 各自最好的部分整合进一个编辑器，合成、剪辑和变速都不用离开它。这个软件源于我在 After Effects 里做 frag 剪辑时的痛苦，大部分工作时间都花在了等预览上。所以它最主要的目标就是：不管项目里有多少图层和关键帧，软件都始终保持流畅。
+## 认识 Lumit
 
-它免费并开源，永远如此。没有订阅，没有按席位收费，基础功能也不用额外付钱。
+一个[序列图层](https://docs.lumitlab.com/use/sequence-layers/)就能把整段剪辑放在时间线的同一行里。每个片段都有独立的速度曲线，你可以放慢一个镜头来配合节拍，而不改变下一个剪辑点的位置。
 
-## 用你熟悉的方式合成
-
-面板、快捷键和关键帧的用法都和 After Effects 用户习惯的一致，而 Vegas 风格的变速只需一个开关。After Effects 项目可以直接在 Lumit 中打开，关键帧、基础效果，以及 Lumit 能找到的 OFX 插件都会一起带过来。
+在素材图层中，你可以用两种视图调整同一段[变速](https://docs.lumitlab.com/use/retime/)。先在数值图表里选定节拍落在哪一帧，再切换到速度图表，调整到达这一帧之前的速度变化。
 
 <p align="center">
   <img src="assets/readme/lanes.gif" alt="Lumit 的时间线只显示多个图层中带关键帧的行，关键帧在轨道中被框选并移动" width="100%">
 </p>
 
-效果可以由表达式驱动，可以在节点图里连线修改，也可以直接在效果控件里调整。
-
-<p align="center">
-  <img src="assets/readme/effects.gif" alt="查看器旁的效果控件：拖动自定义着色器的 Wedges、Turn、Zoom 和 Slice 参数，画面被折叠成万花筒" width="100%">
-</p>
-
-## 功能一览
-
-- **两种变速方式。** 在数值图表或速度图表上对图层进行 Retime，支持 After Effects 和 Vegas 两种风格，随时可以切换。
-- **在一个图层内剪辑。** 序列图层可以在一行里首尾相接地放置片段，就像 NLE 一样，每个片段都保留自己的 Retime。
-- **内置 100 多种效果。** 发光、运动模糊、抖动、RGB 分离、调色、Roto 画笔、木偶工具等等。每个效果都在 GPU 上渲染，并且在[手册](https://docs.lumitlab.com/effects/)里都有自己的页面。
-- **OFX、CLAP 和 VST3 插件。** Sapphire、Twixtor 等插件会在启动时被找到，和内置效果放在一起。
-- **3D、文本和形状。** 带摄像机和景深的 3D 图层、带动画器的文本图层，以及支持绘画的形状图层。
-- **让音乐引导你。** 节拍检测会在音频上打好标记，剪辑和变速都会吸附到这些标记上，任何属性都可以由图层的声音驱动。
-- **多人编辑同一个项目。** 一个人主持，最多 16 人加入，每个人的指针、播放头和选区都有自己的颜色。
-- **崩溃也不会丢失工作。** 每一次编辑都会实时写入日志，如果 Lumit 在编辑中途关闭，下次打开时会把你的工作找回来。
-- **界面始终流畅。** 遇到来不及渲染的帧时会降低预览质量而不是卡住，导出时也可以继续工作。
-- **保留你的快捷键。** 加载 After Effects 的快捷键方案，或者读取 After Effects 保存的快捷键文件，让你自定义的按键也能带过来。
-- **脚本、命令行和 MCP。** 可以用脚本、终端或 AI 工具来控制 Lumit。
-
-## 工作区
-
-每个工作区都为一种工作安排好了窗口布局，随时可以切换。
+你可以选择适合当前任务的[工作区](https://docs.lumitlab.com/use/workspaces/)，也可以自由停靠面板并保存布局。剪辑、动画、调色和混音都可以在同一个合成中完成。
 
 <table>
   <tr>
-    <td width="50%"><img src="web/src/assets/shots/graph-workspace.png" alt="图表工作区：效果控件、查看器，以及在时间线中打开的属性曲线"></td>
+    <td width="50%"><img src="web/src/assets/shots/graph-workspace.png" alt="时间线中的图表编辑器：效果控件、查看器，以及在时间线中打开的属性曲线"></td>
     <td width="50%"><img src="assets/readme/nodes.gif" alt="节点工作区：横跨窗口的效果连线链，旁边是查看器"></td>
   </tr>
   <tr>
-    <td><b>图表</b> - 属性的曲线，可以是数值图表或速度图表。</td>
-    <td><b>节点</b> - 同样的效果，以连线链的形式呈现。</td>
+    <td><b>图表编辑器</b> · 调整曲线或关键帧之间的速度。</td>
+    <td><b>节点</b> · 连接效果，在查看器中观察结果。</td>
   </tr>
   <tr>
     <td><img src="web/src/assets/shots/audio-workspace.png" alt="音频工作区：左侧是混音条，右侧是电平和节拍检测，时间线下方是波形"></td>
     <td><img src="web/src/assets/shots/cut-workspace.png" alt="剪切工作区：片段的效果和关键帧，查看器旁的源视图，以及带有声音的片段轨道"></td>
   </tr>
   <tr>
-    <td><b>音频</b> - 混音条、电平和节拍检测。</td>
-    <td><b>剪切</b> - 轨道上的片段，查看器旁边是源视图。</td>
+    <td><b>音频</b> · 混音并标记节拍。</td>
+    <td><b>剪辑</b> · 修剪时对照源素材和剪辑后的画面。</td>
   </tr>
 </table>
 
-## 一起工作
+### 剪辑与合成
+
+- **剪辑对白。** [编辑转录文本](https://docs.lumitlab.com/use/editing-by-transcript/)就能删掉一句话，或把它移到前面。你还可以在[多机位剪辑](https://docs.lumitlab.com/use/multicam/)中切换角度，并添加[字幕](https://docs.lumitlab.com/use/captions/)。
+- **制作动画。** 让一个[形状](https://docs.lumitlab.com/use/shapes/)渐变成另一个，让文字逐词动起来，或让摄像机在 3D 图层之间穿行。
+- **调整画面。** 组合使用 [200 多种内置效果](https://docs.lumitlab.com/effects/)，用 [Roto 画笔](https://docs.lumitlab.com/use/roto-brush/)分离主体，再到[调色工作区](https://docs.lumitlab.com/use/grading/)统一不同镜头的色调。
+- **边做边预览。** Lumit 会缓存已渲染的帧，还可以[根据查看器的大小调整预览分辨率](https://docs.lumitlab.com/use/preview/)，不影响导出画质。操作日志和自动保存能帮助你在崩溃后恢复编辑内容。
+
+### 与其他工具配合
+
+你可以[导入 After Effects 项目](https://docs.lumitlab.com/tutorials/after-effects-import/)，也可以在 Windows 和 macOS 上[关联 DaVinci Resolve 时间线](https://docs.lumitlab.com/use/resolve-link/)。Lumit 支持 [OFX 效果](https://docs.lumitlab.com/use/plugins/)和 [CLAP、VST3 音频插件](https://docs.lumitlab.com/use/audio-plugins/)。
+
+使用 [JavaScript](https://docs.lumitlab.com/use/scripts/)、[命令行或 MCP](https://docs.lumitlab.com/use/command-line/) 自动执行重复操作。
+
+## 协作编辑
+
+[多人编辑](https://docs.lumitlab.com/use/projects/#shared-projects)支持包括主持人在内的最多 16 人同时编辑同一个项目。每个人都有自己的指针、播放头和选区。在本地网络或自己的服务器上共享项目是免费的。
 
 <p align="center">
   <img src="assets/readme/shared.gif" alt="共享项目：查看器里显示着另外两个人带名字的指针，时间线上是他们各自颜色的播放头" width="100%">
 </p>
 
-主持一个项目并发送邀请，每个人的编辑都会实时出现在所有人那里。[Lumit Pro](https://lumitlab.com/pro) 提供托管的中继服务，让你在任何地方都能一起工作，还有预览、备份和同步。编辑器本身始终免费。
+[Lumit Pro](https://lumitlab.com/pro) 提供项目托管、带时间点评论的预览链接、在线备份、设置同步和远程导出。共享托管项目时，只有主持人需要订阅 Pro。
 
-## 下载
+## 参与社区
 
-Windows、macOS 和 Linux（包括 Flatpak）的安装程序可以在 [lumitlab.com/download](https://lumitlab.com/download) 或[最新的 GitHub 发布](https://github.com/luminalmvm/Lumit/releases/latest)找到。Lumit 会自动检查并安装更新，也可以在你想要的时候再安装。
+Lumit 目前处于公开测试阶段。欢迎[提交问题](https://github.com/luminalmvm/Lumit/issues/new)、[加入 Discord](https://discord.gg/dc3p3XC7mM) 或[赞助开发](https://github.com/sponsors/luminalmvm)。
 
-第一次使用？手册从[安装 Lumit 和你的第一个合成](https://docs.lumitlab.com/start/install/)开始。
+贡献代码前，请先阅读[贡献指南](docs/GUIDE.md)和[术语表](docs/01-GLOSSARY.md)。修复问题请向 `main` 提交 PR，新功能请向 `nightly` 提交 PR。合并前必须通过 CI。
 
-## 翻译
+### 翻译
 
-所有翻译都来自社区。在[翻译页面](https://lumitlab.com/translate)选择一种语言，补上缺少的内容，然后把文件作为 issue 发回来就行。
+请在[翻译页面](https://lumitlab.com/translate)选择语言，通过 GitHub issue 提交修改。仓库内只直接编辑英文源字符串。
 
 <p>
   <a href="https://lumitlab.com/translate"><img alt="简体中文" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fzh.json&style=flat-square"></a>
@@ -209,7 +190,12 @@ cargo test --workspace
 ```
 </details>
 
-界面需要 Flutter SDK，见 [flutter_ui/README.md](flutter_ui/README.md)。
+从仓库根目录开始，使用对应平台的 Flutter 设备名（`windows`、`macos` 或 `linux`）启动编辑器。
+
+```sh
+cd flutter_ui
+flutter run -d windows
+```
 
 ## 仓库结构
 
@@ -218,16 +204,6 @@ cargo test --workspace
 - [crates/](crates/) 是引擎，一个 Cargo 工作区，[flutter_ui/](flutter_ui/) 是界面。
 - [web/](web/) 和 [web-docs/](web-docs/) 是 [lumitlab.com](https://lumitlab.com) 和[手册](https://docs.lumitlab.com)，不依赖仓库中的其他任何内容。
 
-## 参与贡献
-
-欢迎提交 issue 和 PR。请先阅读 [docs/GUIDE.md](docs/GUIDE.md)，并在代码、界面文字和提交信息中使用 [docs/01-GLOSSARY.md](docs/01-GLOSSARY.md) 中规定的术语。合并前 CI 必须通过。
-
-翻译不在这个仓库里进行，请使用[翻译页面](https://lumitlab.com/translate)，这里唯一编辑的语言文件是英式英语原文。
-
-## 支持 Lumit
-
-[在 GitHub 上赞助](https://github.com/sponsors/luminalmvm)、购买 [Lumit Pro](https://lumitlab.com/pro)，或者把它推荐给朋友。
-
 ## 许可证
 
-[GPLv3](LICENSE)。所有衍生项目都必须保持开源。
+[GPLv3](LICENSE)。

@@ -220,6 +220,7 @@ pub fn flicker(rgba: &mut [f32], p: &FlickerParams) {
 pub const FLICKER_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Neon tube",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(70.0)),
             ("speed", PresetValue::Float(20.0)),
@@ -229,6 +230,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Failing light",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(100.0)),
             ("speed", PresetValue::Float(4.0)),
@@ -237,6 +239,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Film projector",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(12.0)),
             ("speed", PresetValue::Float(24.0)),
@@ -245,6 +248,7 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "CRT",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(10.0)),
             ("speed", PresetValue::Float(50.0)),

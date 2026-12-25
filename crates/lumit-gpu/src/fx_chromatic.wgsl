@@ -1,20 +1,15 @@
 // Chromatic aberration (docs/08-EFFECTS.md §3.15). Mirrors
-// lumit_core::fx::cpu::chromatic_aberration op-for-op (§1.6: the CPU is the
-// oracle): a dedicated, always-radial sibling of RGB split's own Radial
-// mode (fx_rgbsplit.wgsl) — three radial taps at fractions −1 / 0 / +1,
-// each sampled and multiplied component-wise by its tint colour (P2)
-// and summed, growing from the frame centre. Default tints red / green /
-// blue keep only their own channel (R reads outward, B inward, G on its own
-// pixel), reproducing the classic split; alpha stays put. No explicit
-// Amount-0 short circuit is needed: `k` is an exact `0.0` at Amount 0, so
-// every tap lands on its own pixel — the same un-guarded style
-// fx_rgbsplit.wgsl uses.
+// lumit_core::fx::optics::fringe::apply_cpu op-for-op.
 
 struct Params {
-    tints: array<vec4<f32>, 3>,  // per tap: rgb tint, w unused
-    amount: f32,   // raster px: peak offset, reached at the corner distance
-    mix_amt: f32,  // 0..1, blended against the unprocessed input
+    taps: array<vec4<f32>, 64>,
+    count: u32,
+    amount: f32,
+    mix_amt: f32,
     matte_on: f32,
+    falloff: f32,
+    centre: f32,
+    _pad0: f32,
     _pad1: f32,
 };
 
@@ -60,6 +55,16 @@ fn bilinear(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     return top * (1.0 - ty) + bottom * ty;
 }
 
+fn field_scale(r: f32) -> f32 {
+    if (p.falloff == 1.0 && p.centre == 0.0) {
+        return 1.0;
+    }
+    if (r <= p.centre) {
+        return 0.0;
+    }
+    return pow((r - p.centre) / (1.0 - p.centre), p.falloff) / r;
+}
+
 @compute @workgroup_size(8, 8)
 fn chromatic_aberration(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -69,20 +74,19 @@ fn chromatic_aberration(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let o = textureLoad(src, xy, 0);
     let fsize = vec2<f32>(size);
-    let diag = sqrt(fsize.x * fsize.x + fsize.y * fsize.y);
-    let k = p.amount / (0.5 * diag);
+    let half = 0.5 * sqrt(fsize.x * fsize.x + fsize.y * fsize.y);
+    let k = p.amount / half;
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
-    var off = (pos - fsize * 0.5) * k;
+    let d = pos - fsize * 0.5;
+    var off = d * (k * field_scale(sqrt(d.x * d.x + d.y * d.y) / half));
     if (p.matte_on != 0.0) {
         off = off * matte_k(xy);
     }
-    // Three tinted taps at fractions −1 / 0 / +1 (== cpu::chromatic_aberration;
-    // f32(i) − 1 is exactly −1 / 0 / +1, so no lookup table is needed).
     var acc = vec3<f32>(0.0);
-    for (var i = 0; i < 3; i++) {
-        let t = f32(i) - 1.0;
+    for (var i = 0u; i < min(p.count, 64u); i++) {
+        let t = p.taps[i].w;
         let s = bilinear(pos.x + t * off.x, pos.y + t * off.y, size);
-        acc = acc + p.tints[i].rgb * s.rgb;
+        acc = acc + p.taps[i].rgb * s.rgb;
     }
     let split = vec4<f32>(acc, o.a);
     textureStore(dst, xy, mix(o, split, p.mix_amt));

@@ -255,6 +255,10 @@ runs:
           echo "::warning::No formula digest is pinned, so this build executed Ruby out of homebrew-core's history without checking it. Pin it: set the ffmpeg8-macos action's formula-sha256 input to $digest (and read the formula on this run first)."
         fi
 
+        brew install --only-dependencies --formula "$tap/ffmpeg@8.1.2" || true
+        for dep in $(brew deps --formula --include-build --full-name "$tap/ffmpeg@8.1.2"); do
+          brew link --overwrite "$dep" >/dev/null 2>&1 || true
+        done
         brew install --build-from-source --formula "$tap/ffmpeg@8.1.2"
 
     # On Intel, what the keg links travels inside it. Every dependency's own keg,

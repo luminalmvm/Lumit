@@ -160,6 +160,7 @@ void main() {
       derivedParams: const [],
       hiddenRows: const [],
       disabledRows: const [],
+      hideDisabledRows: false,
       rowOptions: const [],
       rowLabels: const [],
     );

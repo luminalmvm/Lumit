@@ -66,6 +66,7 @@ Right-click the header or empty panel:
 | **Select all effects** | Picks the whole stack. |
 | **Expand all**, **Collapse all** | Twirls every effect open or shut. |
 | **Filter rows** | Opens the filter. |
+| **Show all rows** | On a layer with an effect that [leaves rows out](#parameter-rows). Shows them greyed. It holds for every layer until Lumit closes. |
 | **Keyframe strip** | Shows or hides the [keyframe strip](#the-keyframe-strip). |
 | **Save preset…**, **Load preset…** | Saves the whole stack as a [preset](/use/presets/), or applies a `.lumfx` or an [`.ffx`](/panels/effects-presets/#after-effects-presets) from disk. For a file that is not a preset, a notice reads **That isn't a Lumit preset file.** |
 | **Remove all effects** | Clears the stack. |
@@ -80,6 +81,7 @@ A clip's and a group header's stack have **Add effect ▸**, the two folds and
 | **Tick** | Switches the effect off and on. Off, the picture passes through it and its values are kept. Dragging from one tick across others sets each to match the first. |
 | **Twirl** | Folds the effect's rows away. Twirling one of several picked effects twirls them all. |
 | **Interface** | On an [extension](/use/extensions/)'s effect with a page of its own. Opens the page. |
+| **Design** | On [Particulate](/effects/generate/particulate/). Opens the [particle designer](/use/particle-designer/) on the system picked in its **Systems** list. |
 | **Render time** | What the effect cost in the last measured frame, while the Timeline's render-time hourglass is on. See [the Timeline](/panels/timeline/). |
 | **Reset** | Under the pointer, once a parameter is off its default. Puts every parameter back to its default and removes its keyframes. |
 | **×** | Under the pointer. Removes the effect. |
@@ -167,6 +169,11 @@ another parameter has taken over is greyed, and its tooltip names the control it
 Under the pointer, a number row shows a link mark at its far end. Dragged onto another
 row, it makes this row follow that one. See
 [Expressions](/use/expressions/#follow-another-property).
+
+[Particulate](/effects/generate/particulate/) and
+[Force](/effects/generate/force/) leave such a row out of the panel, and a group with no
+row left is not drawn. **Show all rows** on the panel's menu, or a filter, shows them
+greyed.
 
 Some effects draw a display of their own above their rows.
 [Levels](/effects/colour/levels/) draws the frame's histogram, with its input black, gamma

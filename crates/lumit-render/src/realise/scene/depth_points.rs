@@ -173,6 +173,7 @@ pub(crate) fn draw<'a>(
         *pending.borrow_mut() = Some(Joined {
             depth: inv_w,
             middle: middle.as_vec3(),
+            plane: None,
         });
     });
     None

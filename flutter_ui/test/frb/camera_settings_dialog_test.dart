@@ -54,6 +54,9 @@ void main() {
 
     testWidgets('picking a preset writes the zoom that focal length means',
         (tester) async {
+      tester.view.physicalSize = const Size(800, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final p = freshProject();
       final camera = withCamera(p);
 
@@ -79,6 +82,9 @@ void main() {
     });
 
     testWidgets('an animated channel says so and is left alone', (tester) async {
+      tester.view.physicalSize = const Size(800, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final p = freshProject();
       final camera = withCamera(p);
       camera.layer.setTransform(

@@ -85,7 +85,7 @@ pub struct MatteDraw {
     /// graph.
     pub graph_fx: Vec<GraphDraw>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
-    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
 }
 
 /// One Roto brush's matte for one frame, as the draw carries it: the
@@ -191,7 +191,7 @@ pub struct DofInputDraw {
     /// with them as [`CompLayerDraw::points_schedules`] is with a layer's own,
     /// so a Particulate in a stack drawn at another moment, or for another
     /// layer, draws its particles. Empty unless its stack is folded in.
-    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
@@ -392,7 +392,7 @@ pub enum GraphStep {
         matte: Option<usize>,
         /// The step wired into the effect's first non-matte layer-reference
         /// socket - Light wrap's Background, Texturize's Texture. A second
-        /// such row on one effect is not carried: `EffectSchema::layer_input`
+        /// such row on one effect is not carried: `EffectDef::graph_layer_row`
         /// answers with one parameter, and that is the one the walk binds.
         picture: Option<usize>,
         /// The picture comes down a Depth wire, so it is metres rather than a
@@ -415,7 +415,7 @@ pub enum GraphStep {
         baked_from: Option<usize>,
         /// A points box's birth schedule or wired streams, as a layer's points
         /// effects are handed theirs. Empty for every other box.
-        points: Vec<lumit_core::fx::points::PointsSchedule>,
+        points: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     },
     Merge {
         a: Option<usize>,
@@ -736,7 +736,7 @@ pub struct CompLayerDraw {
     /// number per declared row — has nowhere to put either. Scanned here
     /// because this is the only place that holds a layer's timing beside its
     /// stored tracks. A default schedule is the documented passthrough.
-    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     /// **Every Node graph effect's plan** (docs/impl/node-graph-comp.md §2.4):
     /// one per enabled `node_graph` op, in stack order, holding the graph that
     /// op applies already lowered to steps - the same one-predicate, one-order

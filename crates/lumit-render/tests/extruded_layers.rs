@@ -381,7 +381,8 @@ fn the_camera_blurs_a_solid_off_its_focus() {
         layer.transform.material.geometry = geometry(40.0, 0.0);
         add(&mut doc, id, layer);
         let zoom = lumit_core::camera::default_zoom(f64::from(SIZE));
-        let mut options = lumit_core::model::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
+        let mut options =
+            lumit_core::camera_options::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
         options.depth_of_field = dof;
         options.focus_distance = Property::fixed(zoom * 0.4);
         options.aperture = Property::fixed(60.0);
@@ -444,7 +445,7 @@ fn the_camera_blurs_a_solid_off_its_focus() {
     wall.transform.material.geometry = geometry(40.0, 0.0);
     add(&mut doc, id, wall);
     let zoom = lumit_core::camera::default_zoom(f64::from(SIZE));
-    let mut options = lumit_core::model::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
+    let mut options = lumit_core::camera_options::CameraOptions::fresh(zoom, (160.0, 160.0, 0.0));
     options.depth_of_field = true;
     options.focus_distance = Property::fixed(zoom * 0.4);
     options.aperture = Property::fixed(60.0);

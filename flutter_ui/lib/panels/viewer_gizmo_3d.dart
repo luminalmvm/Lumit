@@ -665,6 +665,11 @@ class Gizmo3d {
     return _times(axes[axis], _snapped(b - a, step));
   }
 
+  double? alongOf(Vec3 d, Offset from, Offset to) {
+    final a = _along(d, from), b = _along(d, to);
+    return a == null || b == null ? null : b - a;
+  }
+
   /// The move a drag from [from] to [to] on square [normal] makes.
   Vec3? across(int normal, Offset from, Offset to, {double? step}) =>
       _across(axes[(normal + 1) % 3], axes[(normal + 2) % 3], from, to,

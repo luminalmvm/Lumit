@@ -17,7 +17,7 @@ use crate::{
     media::MediaCache,
 };
 
-mod change_callback;
+pub(crate) mod change_callback;
 pub(crate) mod lookup;
 pub mod prefix;
 
@@ -152,6 +152,7 @@ pub struct ScopedChange {
     /// An edit made on this machine. False for one from someone else in a
     /// shared project, and for anything that is not an edit at all.
     pub local: bool,
+    pub converted: Option<Vec<u32>>,
 }
 
 /// One Linux graphics device node, as the kernel numbers it: what `stat()`
@@ -521,6 +522,7 @@ pub type OpenProgressStream = StreamSink<OpenProgress>;
 pub enum BridgeOpened {
     Opened {
         project: ProjectReference,
+        converted: Vec<u32>,
     },
     /// The file would not open, or the open was cancelled. Whatever was open
     /// stays.
@@ -529,9 +531,7 @@ pub enum BridgeOpened {
     /// as well: two windows on one file would write the same crash journal.
     /// `focused` says whether that window was brought forward, which only
     /// Windows does.
-    OpenElsewhere {
-        focused: bool,
-    },
+    OpenElsewhere { focused: bool },
 }
 
 /// Where each phase begins on the bar. One table, so the weights cannot
@@ -697,6 +697,7 @@ impl LumitBridgeState {
             // picker's problem, and Dart shows its own notice for it.
             return Ok(BridgeOpened::NotOpened);
         };
+        let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
         // What was kept is the copy as a guest left it, so it is what opens.
         // In the copy's own file only: another file with its id is a project
         // of its own (`share::copy_is_at`).
@@ -746,7 +747,7 @@ impl LumitBridgeState {
             crate::api::share::resume(&project, start, share_events)?;
         }
         report_phase(progress, OpenPhase::StartingPreview);
-        Ok(BridgeOpened::Opened { project })
+        Ok(BridgeOpened::Opened { project, converted })
     }
 
     /// A new, unsaved project that starts as a copy of the `.lum` at `path`:
@@ -775,6 +776,7 @@ impl LumitBridgeState {
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
         };
+        let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
         doc.id = Uuid::now_v7();
         let beside = path.parent().unwrap_or_else(|| Path::new(""));
         let Some((project, _missing)) = adopt(doc, None, beside, on_change_stream, progress)?
@@ -782,7 +784,7 @@ impl LumitBridgeState {
             return Ok(BridgeOpened::NotOpened);
         };
         report_phase(progress, OpenPhase::StartingPreview);
-        Ok(BridgeOpened::Opened { project })
+        Ok(BridgeOpened::Opened { project, converted })
     }
 }
 

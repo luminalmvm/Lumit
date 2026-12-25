@@ -25,6 +25,8 @@ pub(crate) fn instance(
         .unwrap_or_default();
     let owned = |ids: Vec<&'static str>| ids.into_iter().map(str::to_owned).collect();
     BridgeEffectInstanceInfo {
+        part_of: lumit_core::fx::effects::particulate::systems::part_of(effect),
+        hide_disabled_rows: controls && lumit_core::fx::builtins::def(effect.effect.match_name.as_str()).is_some_and(|def| def.hides_disabled_rows(effect)),
         transform_crop: lumit_core::sequence::effect_stack::is_transform_crop(effect),
         id: effect.id,
         name: effect.effect.match_name.clone(),

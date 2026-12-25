@@ -7,42 +7,7 @@ type DeferredModule = std::sync::Arc<super::OnFirstUse<wgpu::ShaderModule>>;
 
 impl FxEngine {
     pub fn new(ctx: &GpuContext) -> Self {
-        let layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-layout"),
-                entries: &[
-                    texture_entry(0),
-                    texture_entry(1),
-                    // The generic Matte at binding 4, below. It is on
-                    // the SHARED layout rather than a layout of its own because
-                    // a kernel need not use every binding its pipeline layout
-                    // declares — so the two kernels that read a matte get one,
-                    // the twenty that do not are unchanged, and there is no
-                    // second bind-group shape to keep in step.
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: ctx.working(),
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 3,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    texture_entry(4),
-                ],
-            });
+        let layout = shared_layout(ctx);
         let pipeline_layout = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -860,7 +825,11 @@ impl FxEngine {
             custom_shader: super::custom_shader::CustomShaderPipelines::new(ctx),
             lens_blur: super::lens_blur_warm::LazyLensBlur::spawn(ctx),
             lens_blur_bakes: Default::default(),
+            camera_sensor: Default::default(),
+            lens_aberrations: Default::default(),
             lens_dirt: Default::default(),
+            lens_scatter: Default::default(),
+            lens_warp: Default::default(),
             holographic_foil: Default::default(),
             shatter_burst,
             light_rays: Default::default(),
@@ -902,4 +871,42 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
+}
+
+pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
+    ctx.device
+        .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-layout"),
+            entries: &[
+                texture_entry(0),
+                texture_entry(1),
+                // The generic Matte at binding 4, below. It is on
+                // the SHARED layout rather than a layout of its own because
+                // a kernel need not use every binding its pipeline layout
+                // declares — so the two kernels that read a matte get one,
+                // the twenty that do not are unchanged, and there is no
+                // second bind-group shape to keep in step.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: ctx.working(),
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                texture_entry(4),
+            ],
+        })
 }

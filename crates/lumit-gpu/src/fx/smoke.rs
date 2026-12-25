@@ -438,28 +438,32 @@ impl FxEngine {
             .clear_buffer(&work.state[0], 0, None);
     }
 
-    pub fn smoke_keep(&self, ctx: &GpuContext, work: &SmokeWork) -> wgpu::Buffer {
-        use wgpu::BufferUsages as U;
-        let kept = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-smoke-kept"),
-            size: state_bytes(work.cells),
-            usage: U::COPY_DST | U::COPY_SRC,
-            mapped_at_creation: false,
-        });
+    pub fn smoke_keep(
+        &self,
+        ctx: &GpuContext,
+        work: &SmokeWork,
+        (pool, most): (&super::kept::KeptPool, u64),
+    ) -> Option<super::kept::Kept> {
+        let kept = pool.take(ctx, state_bytes(work.cells), most)?;
         ctx.encoder("fx-smoke-keep").copy_buffer_to_buffer(
             &work.state[0],
             0,
-            &kept,
-            0,
+            kept.buffer(),
+            kept.at(),
             kept.size(),
         );
-        kept
+        Some(kept)
     }
 
-    pub fn smoke_restore(&self, ctx: &GpuContext, work: &SmokeWork, kept: &wgpu::Buffer) {
-        let size = kept.size().min(work.state[0].size());
+    pub fn smoke_restore(
+        &self,
+        ctx: &GpuContext,
+        work: &SmokeWork,
+        (from, at, len): (&wgpu::Buffer, u64, u64),
+    ) {
+        let size = len.min(work.state[0].size());
         ctx.encoder("fx-smoke-restore")
-            .copy_buffer_to_buffer(kept, 0, &work.state[0], 0, size);
+            .copy_buffer_to_buffer(from, at, &work.state[0], 0, size);
     }
 
     /// `work`'s state as bytes, for disk or a test. Waits for the card. `None`
@@ -496,7 +500,7 @@ impl FxEngine {
                 contents: bytes,
                 usage: wgpu::BufferUsages::COPY_SRC,
             });
-        self.smoke_restore(ctx, work, &from);
+        self.smoke_restore(ctx, work, (&from, 0, from.size()));
         true
     }
 
@@ -766,13 +770,14 @@ mod tests {
         };
         fx.smoke_clear(&ctx, &work);
         walk(0, 12);
-        let kept = fx.smoke_keep(&ctx, &work);
+        let pool = crate::fx::kept::KeptPool::default();
+        let kept = fx.smoke_keep(&ctx, &work, (&pool, u64::MAX)).unwrap();
         walk(12, 24);
         let first = fx.smoke_read(&ctx, &work).unwrap();
         fx.smoke_clear(&ctx, &work);
         walk(0, 24);
         assert!(first == fx.smoke_read(&ctx, &work).unwrap(), "from empty");
-        fx.smoke_restore(&ctx, &work, &kept);
+        fx.smoke_restore(&ctx, &work, kept.slice());
         walk(12, 24);
         assert!(
             first == fx.smoke_read(&ctx, &work).unwrap(),

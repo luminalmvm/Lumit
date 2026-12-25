@@ -15,6 +15,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 mod clone_deformer;
+pub mod camera_sensor;
 pub mod colour;
 pub mod common;
 pub mod correction;
@@ -26,6 +27,7 @@ pub mod dof;
 pub mod energy_line;
 mod engine;
 pub mod environment;
+mod fft;
 pub mod film;
 mod flare_keep;
 pub mod flicker;
@@ -37,11 +39,19 @@ pub mod ground;
 pub mod hologram;
 pub mod holographic_foil;
 pub mod jolt;
+pub mod kept;
+pub mod lens_aberrations;
 pub mod lens_blur;
+pub mod lens_blur_depth;
+mod lens_blur_half;
 mod lens_blur_pipes;
+pub mod lens_blur_rays;
 mod lens_blur_warm;
 pub mod lens_dirt;
 pub mod lens_flare;
+pub mod lens_scatter;
+pub mod lens_scatter_map;
+pub mod lens_warp;
 pub mod light_leak;
 pub mod light_rays;
 pub mod lighting;
@@ -51,6 +61,18 @@ pub mod particulate_params;
 pub mod particulate_scene;
 pub mod particulate_sim;
 pub mod patch_warp;
+pub mod phys_draw;
+pub mod phys_flake;
+pub mod phys_floor;
+pub mod phys_grid;
+pub mod phys_lit;
+pub mod phys_map;
+pub mod phys_mirror;
+pub mod phys_pipes;
+pub mod phys_points;
+pub mod phys_ribbon;
+pub mod phys_sim;
+pub mod phys_trace;
 pub mod points_draw;
 pub mod points_field;
 pub mod shatter_burst;
@@ -66,12 +88,25 @@ pub mod timewarp;
 pub mod turbiniu;
 pub mod type_fill;
 pub mod utility;
+pub mod vignette;
 pub mod volumetric;
 mod warm;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod camera_sensor_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod denoise_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod lens_aberrations_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod lens_scatter_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod lens_warp_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod light_rays_tests;
@@ -81,6 +116,9 @@ mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod vignette_tests;
 
 use crate::OnFirstUse;
 type EffectPipeline = std::sync::Arc<OnFirstUse<wgpu::ComputePipeline>>;
@@ -390,7 +428,11 @@ pub struct FxEngine {
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
     lens_blur: lens_blur_warm::LazyLensBlur,
     lens_blur_bakes: bake_aside::Aside<lens_blur::Atlas>,
+    camera_sensor: camera_sensor::LazyCameraSensor,
+    lens_aberrations: lens_aberrations::LazyLensAberrations,
     lens_dirt: lens_dirt::LazyLensDirt,
+    lens_scatter: lens_scatter::LazyLensScatter,
+    lens_warp: lens_warp::LazyLensWarp,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: EffectPipeline,
@@ -458,6 +500,7 @@ impl FxEngine {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();
         self.custom_shader.reset();
+        self.let_go_of_lens_scatter();
     }
 
     /// Whether a flare bake is being made right now.
@@ -539,7 +582,7 @@ impl FxEngine {
     /// Answers whether it was queued: `false` when the key is already held or
     /// already baking, or when this machine gave us no bake thread. Queueing
     /// is never required — a miss makes the bake either way.
-    pub fn warm_flare_bake(&self, key: u64, bake: &lens_flare::FlareBake) -> bool {
+    pub fn warm_flare_bake(&self, key: u64, bake: &lens_flare::tables::FlareBake) -> bool {
         // The one flare call that *does* wait for the pipelines: a caller
         // asking for a bake by name has decided a flare is wanted.
         self.lens_flare.get().warm(key, bake)
@@ -767,6 +810,24 @@ pub fn fit_at(
     out
 }
 
+pub fn lens_kernels() -> [fn(&GpuContext); 8] {
+    [
+        |ctx| drop(lens_blur::LensBlurFx::new(&ctx.device, ctx.working())),
+        |ctx| drop(lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
+        |ctx| drop(camera_sensor::build(ctx)),
+        |ctx| drop(lens_aberrations::build(ctx)),
+        |ctx| drop(lens_scatter::LensScatterFx::new(ctx)),
+        |ctx| drop(film::FilmFx::new(&ctx.device, ctx.working())),
+        |ctx| drop(lens_warp::build(ctx, &engine::shared_layout(ctx))),
+        |ctx| {
+            let flare = lens_flare::LazyFlare::new(ctx);
+            let flare = flare.get();
+            flare.barrel_trace(&ctx.device);
+            drop(lens_flare::detect::depth_pass(&ctx.device));
+        },
+    ]
+}
+
 /// A kernel's text for the project's colour depth. The kernels are written for
 /// sixteen bits, and the picture one hands on has to be declared in the format
 /// it is written in. What a kernel keeps for itself stays as it is.
@@ -824,13 +885,37 @@ fn source_bounded_output(
 /// asked for. A recycled texture is only safe because the commands that read it
 /// were recorded first, and a queue write would jump every one of them.
 fn new_work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
+    new_texture_as(ctx, w, h, ctx.working(), label)
+}
+
+fn work_texture_as(
+    ctx: &GpuContext,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::Texture {
+    if format == ctx.working() {
+        work_texture(ctx, w, h, label)
+    } else {
+        new_texture_as(ctx, w, h, format, label)
+    }
+}
+
+fn new_texture_as(
+    ctx: &GpuContext,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::Texture {
     ctx.work_made.set(ctx.work_made.get().saturating_add(1));
     // Charged to the governor's ledger before the driver is asked, so that what
     // the ledger says is held is what is held (docs/13 §3: "the ledger MUST
     // equal reality"). A texture taken back out of the pool is not charged
     // again — it is the same memory, handed round, which is the pool's whole
     // purpose.
-    ctx.charge_vram(crate::texture_bytes(ctx.working(), w, h));
+    ctx.charge_vram(crate::texture_bytes(format, w, h));
     ctx.make_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -841,7 +926,7 @@ fn new_work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Text
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: ctx.working(),
+        format,
         usage: crate::WORK_USAGE,
         view_formats: &[],
     })

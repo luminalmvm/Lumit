@@ -132,6 +132,13 @@ fn run() -> Result<(), String> {
         );
     })?);
 
+    results.extend(lumit_bench::phys_walk::budgets(&mut |m: Measurement| {
+        println!(
+            "{}",
+            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
+        );
+    })?);
+
     results.extend(lumit_bench::smoke_step::budgets(&mut |m: Measurement| {
         println!(
             "{}",
@@ -148,6 +155,13 @@ fn run() -> Result<(), String> {
             );
         },
     )?);
+
+    results.extend(lumit_bench::lens::budgets(&mut |m: Measurement| {
+        println!(
+            "{}",
+            serde_json::to_string(&m).unwrap_or_else(|_| format!("{m:?}"))
+        );
+    })?);
 
     let out = out_path();
     let banked = Baseline::from_results(&results);

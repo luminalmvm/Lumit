@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "name": "Ember stream",
+  "effects": [
+    {"id": "0e079060-32b1-52ae-b011-08331309902c", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 2}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_position_x", "value": {"Float": {"animation": {"Static": 200.0}}}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 1000.0}}}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 500.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 20.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 1400.0}}}},
+        {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 600.0}}}},
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 50.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 4.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.5}}}},
+        {"id": "breeze_speed", "value": {"Float": {"animation": {"Static": 700.0}}}},
+        {"id": "breeze_direction", "value": {"Float": {"animation": {"Static": 75.0}}}},
+        {"id": "gusts", "value": {"Float": {"animation": {"Static": 50.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 300.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 220.0}}}},
+        {"id": "temperature", "value": {"Float": {"animation": {"Static": 12.0}}}},
+        {"id": "burn_length", "value": {"Float": {"animation": {"Static": 2.5}}}},
+        {"id": "tumble_flash", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": -0.3}}}},
+        {"id": "seed", "value": {"Seed": 29}}
+      ]}
+  ]
+}

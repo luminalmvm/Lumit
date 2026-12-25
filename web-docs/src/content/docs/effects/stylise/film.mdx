@@ -45,9 +45,12 @@ stock data is CC BY-SA 4.0.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Stock** | Dropdown | Vision3 50D · Vision3 250D · Vision3 200T · Vision3 500T · Portra 160 · Portra 400 · Portra 800 · Ektar 100 · Gold 200 · Ultramax 400 · Fujicolor C200 · Fujicolor Pro 400H · Superia X-TRA 400 · Ektachrome 100 · Kodachrome 64 · Provia 100F · Velvia 100 | Vision3 500T | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Format** | Dropdown | Super 8 · 16 mm · Super 16 · 35 mm · 35 mm stills · 65 mm | 35 mm | - |
+| **Squeeze** | Slider | 1 to 2 | 1 | - |
 | **Exposure** | Slider | -4 to 4; down to -10 and up to 10 | 0 | - |
 | **Highlights** | Slider | 0 to 6; up to 12 | 0 | - |
+| **Dust** | Slider | 0 to 100 | 0 | Per cent |
 | **Film colour** | Checkbox | On or off | On | - |
 | **Push or pull** | Slider | -1 to 2 | 0 | - |
 | **Interlayer** | Slider | 0 to 200; up to 400 | 100 | Per cent |
@@ -131,10 +134,14 @@ A slide is shown as it is and never printed.
 ## What each control does
 
 - **Stock**: the film in the camera.
+- **Ignore camera lens**: Format and Squeeze keep their own values. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
 - **Format**: how big the frame is on the film.
+- **Squeeze**: an anamorphic lens's squeeze. The grain is that much wider than it is tall.
 - **Exposure**: stops of light on the negative.
 - **Highlights**: stops the brightest parts of the picture are lifted by, from just below
   white, as if the camera had not clipped them.
+- **Dust**: dark specks on the film, in new places every frame while **Animate** is on.
 - **Film colour**: off keeps the picture's own colour and tone.
 - **Push or pull**: stops the negative is pushed or pulled in development. A push adds
   contrast, a pull takes it away.
@@ -159,8 +166,8 @@ Each part has an **On** switch at the top of its group.
 - **Grain**: the dye clouds the picture is made of, strongest where the stock's grain is.
   **Amount** and **Size** are how strong the grain is and how large. **Colour** at 100 gives
   each layer its own grain, at 0 all three the same grain.
-- **Animate**: on, the grain changes every frame.
-- **Seed**: which grain, weave and flicker are drawn.
+- **Animate**: on, the grain and the dust change every frame.
+- **Seed**: which grain, dust, weave and flicker are drawn.
 - **Gate weave**: the frame wanders a little in the gate. **Amount** is how far, **Speed**
   how quickly.
 - **Flicker**: the exposure changes a little from frame to frame. **Amount** is how far.
@@ -173,8 +180,9 @@ Each part has an **On** switch at the top of its group.
 
 The [Presets](/panels/effects-presets/) panel includes
 **Halation**, **Cinema 500T**, **Cinema 250D**, **Night lights**, **Super 16**, **Home
-movie**, **Portrait**, **Slide** and **Film grain**. **Halation** is Film with only its
-halation on and the backing removed.
+movie**, **Portrait**, **Slide**, **Film grain**, **Pushed one stop**, **Pushed two
+stops**, **Pulled one stop**, **Cross processed**, **Expired**, **Warm print** and **Cool
+print**. **Halation** is Film with only its halation on and the backing removed.
 
 ## Related
 

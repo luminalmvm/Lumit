@@ -34,4 +34,22 @@ impl<T: Send + 'static> Compiling<T> {
     pub(crate) fn wait(self) -> T {
         self.done.recv().unwrap_or_else(|_| (self.compile)())
     }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn wait_or(self, _stop: &dyn Fn() -> bool) -> Result<T, Self> {
+        Ok(self.wait())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn wait_or(self, stop: &dyn Fn() -> bool) -> Result<T, Self> {
+        use std::sync::mpsc::RecvTimeoutError;
+        loop {
+            match self.done.recv_timeout(std::time::Duration::from_millis(20)) {
+                Ok(made) => return Ok(made),
+                Err(RecvTimeoutError::Disconnected) => return Ok((self.compile)()),
+                Err(RecvTimeoutError::Timeout) if stop() => return Err(self),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
 }

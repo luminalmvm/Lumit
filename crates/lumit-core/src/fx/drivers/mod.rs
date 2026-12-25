@@ -224,7 +224,7 @@ pub fn resolve_drivers_at_point(
     projection: points::Projection,
     clone: (u32, u32),
     point: [f32; 2],
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> ResolvedDrivers {
     resolved(
         graph,
@@ -252,7 +252,7 @@ fn resolved(
     stack: Option<&[EffectInstance]>,
     clone: (u32, u32),
     point: Option<[f32; 2]>,
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> ResolvedDrivers {
     if graph.edges.is_empty() {
         return ResolvedDrivers::default();
@@ -674,7 +674,7 @@ struct Eval<'a> {
     point: Option<[f32; 2]>,
     /// Where all the points of that stream are, for Ring wave to
     /// start its rings away from them. `None` everywhere else.
-    cloud: Option<&'a points::Cloud>,
+    cloud: Option<&'a points::schedule::Cloud>,
 }
 
 impl Eval<'_> {
@@ -1165,10 +1165,6 @@ impl Eval<'_> {
             AlongPath(super::effects::points_along_path::PointsAlongPath),
             Contours(super::effects::contour_points::ContourPoints),
             Crossings(super::effects::intersection_points::IntersectionPoints),
-            Particulate {
-                points: Box<points::PointsParams>,
-                window_frames: i64,
-            },
         }
         let dt = 1.0 / comp.frame_rate.fps().max(1.0);
         let producer = self.with_arena(|bag| {
@@ -1220,28 +1216,6 @@ impl Eval<'_> {
                         self.projection,
                     ),
                 ))),
-                "particulate" => {
-                    // A simulation's particles are only ever on the card.
-                    if points::stepped::sim::wanted(inst) {
-                        return None;
-                    }
-                    let particulate = super::effects::particulate::Particulate::read(params);
-                    // Births that follow a Density layer depend on a
-                    // picture, so they fall out with Scatter's below. Trails
-                    // draw from this stream, so they leave the layer unread.
-                    if !points::stepped::trails(comp, inst)
-                        && matches!(
-                            inst.param("density_layer"),
-                            Some(crate::model::EffectValue::Layer(Some(_)))
-                        )
-                    {
-                        return None;
-                    }
-                    Some(Producer::Particulate {
-                        points: Box::new(particulate.points()),
-                        window_frames: particulate.window_frames(dt),
-                    })
-                }
                 // Scatter and Emit from image fall out here: their points
                 // depend on a picture, and none exists when this walk runs.
                 // The wire reads the empty stream, and nothing is memoised.
@@ -1251,12 +1225,6 @@ impl Eval<'_> {
                 _ => None,
             }
         })?;
-        // **A generator's stream is arithmetic and nothing else**: no
-        // schedule to scan, no mask to flatten, no clock to read. It is here
-        // rather than behind a trait method because the two producers want
-        // genuinely different things from the document — Particulate wants the
-        // whole history of its Emit rate track — and a trait method wide enough
-        // to carry both would be an interface shaped by its callers.
         if let Producer::Grid(stream) = producer {
             let stream = Rc::new(*stream);
             self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
@@ -1270,66 +1238,12 @@ impl Eval<'_> {
             }
             None => crate::mask::MaskPolyline::default(),
         };
-        let (points, window_frames) = match producer {
-            Producer::Particulate {
-                points,
-                window_frames,
-            } => (points, window_frames),
-            Producer::AlongPath(along) => {
-                let stream = Rc::new(along.stream(&path, self.projection));
-                self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
-                return Some(stream);
-            }
-            Producer::Contours(contours) => {
-                let stream = Rc::new(contours.stream(&path, self.projection));
-                self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
-                return Some(stream);
-            }
-            Producer::Crossings(crossings) => {
-                let stream = Rc::new(crossings.stream(&path, self.projection));
-                self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
-                return Some(stream);
-            }
+        let stream = Rc::new(match producer {
+            Producer::AlongPath(along) => along.stream(&path, self.projection),
+            Producer::Contours(contours) => contours.stream(&path, self.projection),
+            Producer::Crossings(crossings) => crossings.stream(&path, self.projection),
             Producer::Grid(_) => return None,
-        };
-
-        // **The birth schedule follows the authored Emit rate track**, which is
-        // the rule the draw builder already applies (`build.rs`,
-        // `points_schedules_for`) and the reason the two agree: the rate is
-        // read off the stored property at every frame the scan walks, so a wire
-        // on Emit rate does not rewrite the history of births. Resolving the
-        // graph once per scanned frame would make one picture cost a thousand
-        // driver walks, and a rate that rewrote its own past would make
-        // particles jump about as the wire moved. Both readers, one rule.
-        let rate_at = |lt: f64| -> f64 {
-            inst.float_at_with_context("emit_rate", lt, self.context.clone())
-                .unwrap_or(0.0)
-        };
-        let mut sched =
-            super::points::Schedule::scan(dt, (t / dt).floor() as i64, window_frames, &rate_at);
-        // Bursts read their rows the same way, except Trigger, which follows
-        // its wire: a burst only looks back over the frames it can be seen
-        // from, so that costs the window rather than the history.
-        let row_at = |id: &str, lt: f64| -> f64 {
-            let wired = (id == "trigger")
-                .then(|| driven_param(self.graph, effect, id, lt, self.context.clone(), self.audio))
-                .flatten();
-            wired.unwrap_or_else(|| {
-                inst.float_at_with_context(id, lt, self.context.clone())
-                    .unwrap_or(0.0)
-            })
-        };
-        super::effects::particulate::Particulate::add_bursts(inst, &mut sched, &row_at);
-        // The edge is the composition's frame here: the layer's own picture
-        // is the renderer's to know.
-        let stream = Rc::new(super::points::evaluate(
-            &points
-                .projected(self.projection)
-                .framed(comp.width as f32, comp.height as f32),
-            &sched,
-            t,
-            &path,
-        ));
+        });
         self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
         Some(stream)
     }
@@ -2175,23 +2089,12 @@ mod tests {
         })
     }
 
-    /// **The stream the picture draws**, by the oracle particulate.md §1.6
-    /// names: the producer's parameters resolved through the ordinary stack
-    /// walk with this frame's driver substitutions, its own birth scan, and
-    /// [`points::evaluate`].
-    ///
-    /// Deliberately *not* the driver walk's own route to the same place — that
-    /// is the thing under test.
     fn drawn_stream(
         producer: &EffectInstance,
         drivers: &ResolvedDrivers,
         context: Arc<ExpressionContext>,
         t: f64,
     ) -> crate::fx::points::PointsStream {
-        use crate::fx::effects::particulate::Particulate;
-        use crate::fx::points::{self, Schedule};
-
-        let dt = 1.0 / 60.0;
         let (_, bag) = crate::fx::resolved::resolve_stack_temporal_named(
             std::slice::from_ref(producer),
             drivers,
@@ -2202,19 +2105,8 @@ mod tests {
             &MarkerContext::NONE,
             context.clone(),
         );
-        let p = Particulate::read(bag.get(0).expect("one op").params);
-        let rate_at = |lt: f64| {
-            producer
-                .float_at_with_context("emit_rate", lt, context.clone())
-                .unwrap_or(0.0)
-        };
-        let sched = Schedule::scan(dt, (t / dt).floor() as i64, p.window_frames(dt), &rate_at);
-        points::evaluate(
-            &p.points(),
-            &sched,
-            t,
-            &crate::mask::MaskPolyline::default(),
-        )
+        crate::fx::effects::grid::Grid::read(bag.get(0).expect("one op").params)
+            .stream(points::Projection::FLAT)
     }
 
     fn stream_edge(producer: &EffectInstance, driver: &EffectInstance) -> Edge {
@@ -2230,23 +2122,11 @@ mod tests {
         }
     }
 
-    /// **The central invariant** (points-stream.md §6 item 1): the stream the
-    /// driver samples is the stream the picture draws — *under a driven
-    /// producer*, which is the case that makes the walk re-entrant.
-    ///
-    /// Two wires are live at once. A Wiggle drives Particulate's Emit rate, the
-    /// §1.3 example; a Remap drives its Position x, which is a parameter the
-    /// closed forms actually read, so the crowd genuinely moves. Answering the
-    /// Points sample's own wire therefore has to resolve the producer with both
-    /// substitutions applied, and the walk calls back into itself to do it.
     #[test]
     fn the_sampled_stream_is_the_stream_the_picture_draws() {
-        let mut producer = inst("particulate");
-        set(&mut producer, "emit_rate", 200.0);
-        set(&mut producer, "life", 1.0);
-        set(&mut producer, "life_jitter", 0.0);
-        set(&mut producer, "initial_speed", 0.0);
-        set(&mut producer, "turbulence_amount", 0.0);
+        let mut producer = inst("grid");
+        set(&mut producer, "columns", 4.0);
+        set(&mut producer, "rows", 3.0);
         set(&mut producer, "position_x", 300.0);
 
         let mut wiggle = inst("wiggle");
@@ -2262,7 +2142,7 @@ mod tests {
         let wired = LayerGraph {
             nodes: vec![wiggle.clone(), moved.clone(), sampler.clone()],
             edges: vec![
-                edge(&wiggle, "value", NodeRef::Effect(producer.id), "emit_rate"),
+                edge(&wiggle, "value", NodeRef::Effect(producer.id), "position_y"),
                 edge(&moved, "value", NodeRef::Effect(producer.id), "position_x"),
                 stream_edge(&producer, &sampler),
                 edge(

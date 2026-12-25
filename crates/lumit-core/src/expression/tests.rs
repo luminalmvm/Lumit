@@ -693,7 +693,8 @@ fn a_value_expression_answers_with_its_type_or_with_a_reason() {
 
 fn staged() -> (Arc<Document>, Uuid, Vec<(String, Uuid)>) {
     use crate::anim::Property;
-    use crate::model::{CameraOptions, LayerKind};
+    use crate::camera_options::CameraOptions;
+    use crate::model::LayerKind;
 
     let mut flat = driven_layer("Flat", "0");
     let tr = &mut flat.transform;

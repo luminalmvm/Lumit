@@ -84,7 +84,7 @@ struct DetectParams {
     tint_r: f32,
     tint_g: f32,
     tint_b: f32,
-    _pad1: f32,
+    max_lights: u32,
 };
 
 @group(0) @binding(0) var matte_tex: texture_2d<f32>;
@@ -380,22 +380,23 @@ fn detect_pick(@builtin(global_invocation_id) gid: vec3<u32>) {
     var top_t: array<u32, 17>;
     var top_f: array<f32, 17>;
     var count = 0u;
+    let cap = select(min(dp.max_lights, MAX_SOURCES), MAX_SOURCES, dp.max_lights == 0u);
     for (var t = 0u; t < tile_count; t = t + 1u) {
         if (tiles[t].parent != t || !lit(t)) {
             continue;
         }
         let flux = tiles[t].cen_w;
-        if (count == MAX_SOURCES + 1u && !(flux > top_f[MAX_SOURCES])) {
+        if (count == cap + 1u && !(flux > top_f[cap])) {
             continue;
         }
         // Strictly brighter moves ahead, so an equal patch found later stays
         // behind the one found first.
-        var at = min(count, MAX_SOURCES);
+        var at = min(count, cap);
         loop {
             if (at == 0u || !(flux > top_f[at - 1u])) {
                 break;
             }
-            if (at < MAX_SOURCES + 1u) {
+            if (at < cap + 1u) {
                 top_t[at] = top_t[at - 1u];
                 top_f[at] = top_f[at - 1u];
             }
@@ -403,12 +404,12 @@ fn detect_pick(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         top_t[at] = t;
         top_f[at] = flux;
-        count = min(count + 1u, MAX_SOURCES + 1u);
+        count = min(count + 1u, cap + 1u);
     }
-    let picked_count = min(count, MAX_SOURCES);
+    let picked_count = min(count, cap);
     var cut = 0.0;
-    if (count > MAX_SOURCES) {
-        cut = top_f[MAX_SOURCES];
+    if (count > cap) {
+        cut = top_f[cap];
     }
 
     // Zero every slot first: the trace dispatches all MAX_SOURCES of them and

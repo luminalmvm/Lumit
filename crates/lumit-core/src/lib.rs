@@ -8,6 +8,8 @@ extern crate self as lumit_core;
 
 pub mod anim;
 pub mod camera;
+pub mod camera_lens;
+pub mod camera_options;
 pub mod captions;
 pub mod comp_graph;
 pub mod edits;

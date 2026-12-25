@@ -614,7 +614,9 @@ pub(crate) fn opened(path: &Path) -> Result<(Document, TemplateInfo), BridgeErro
     let media =
         template_file::media_dir(info.id, info.version).ok_or(BridgeError::NoProjectPath)?;
     std::fs::create_dir_all(&media).map_err(|_| BridgeError::WriteFailed)?;
-    let (doc, info) = template_file::open(path, &media).map_err(|_| BridgeError::InvalidPreset)?;
+    let (mut doc, info) =
+        template_file::open(path, &media).map_err(|_| BridgeError::InvalidPreset)?;
+    crate::api::state::change_callback::note_converted(&mut doc);
     if let Some(fonts) = template_file::fonts_dir() {
         if std::fs::create_dir_all(&fonts).is_ok() {
             for file in template_file::unpack_fonts(path, &fonts).unwrap_or_default() {

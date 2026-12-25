@@ -192,7 +192,8 @@ CompBoxRows compBoxRows(
   final gated = <String>{
     for (final g in groups)
       if (!paramGroupVisible(g, values)) ...g.params,
-  };
+  }..removeWhere((id) => groups
+      .any((g) => g.params.contains(id) && paramGroupVisible(g, values)));
   final riders = <String, List<BridgeParamInfo>>{};
   for (final p in shown) {
     final beside = paramRidersFor(shown, p);

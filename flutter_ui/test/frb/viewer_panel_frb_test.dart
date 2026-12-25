@@ -36,6 +36,7 @@ import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
+import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_camera.dart' show CameraPose;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
@@ -836,6 +837,95 @@ void main() {
           reason: 'one undo puts the whole point back');
     });
 
+    testWidgets('a particle handle drags its rows as a point mark does',
+        (tester) async {
+      final p = withLayer();
+      final layer = halfSizeLayer(p.comp);
+      final size = p.comp.getSize();
+      layer.addEffect(name: 'particulate');
+      final fx = layer.getEffects().single.id();
+      final x0 = size.width * 0.25, y0 = size.height * 0.25;
+      BridgeKeyframe key(int seconds, double v) => BridgeKeyframe(
+            time: BridgeRational(num: seconds, den: 1),
+            value: v,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      void set(Map<String, BridgeEffectValue> values) {
+        final stack = layer.getEffects();
+        for (final e in values.entries) {
+          stack.single.setValue(id: e.key, value: e.value);
+        }
+        layer.setEffects(effects: stack);
+        p.uiState.model.refresh();
+      }
+
+      BridgeEffectValue still(double v) =>
+          BridgeEffectValue.float(BridgeScalar.static_(v));
+      set({
+        'emitter_position_x': still(x0),
+        'emitter_position_y': still(y0),
+      });
+      p.uiState
+        ..setSelection([layer])
+        ..setEffectSelection(layer, [fx]);
+      await mount(tester, p);
+
+      BridgeScalar row(String id) =>
+          (layer.getEffects().single.getValue(id: id) as BridgeEffectValue_Float)
+              .field0;
+      double plain(String id) => (row(id) as BridgeScalar_Static).field0;
+      final view = drawnPicture(tester).width / size.width;
+      final handle = find.byKey(ValueKey<String>(
+          'viewer-particle-handle-${layer.internallayerId}/$fx/0'));
+      Future<void> drag() async {
+        final gesture = await tester.startGesture(tester.getCenter(handle));
+        await tester.pump();
+        for (var i = 0; i < 8; i++) {
+          await gesture.moveBy(const Offset(6, 5));
+          await tester.pump();
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final at = tester.getCenter(handle);
+      final want = layerToScreen(tester, p.comp, layer)(x0, y0);
+      expect(at.dx, closeTo(want.dx, 0.5),
+          reason: 'the handle sits where the layer puts the emitter');
+      expect(at.dy, closeTo(want.dy, 0.5));
+
+      await drag();
+      expect(plain('emitter_position_x'), closeTo(x0 + 48 / view / 0.5, 0.01),
+          reason: "a drag writes the layer's own pixels");
+      expect(plain('emitter_position_y'), closeTo(y0 + 40 / view / 0.5, 0.01));
+      p.state.project!.undo();
+      expect(plain('emitter_position_x'), closeTo(x0, 1e-6));
+      expect(plain('emitter_position_y'), closeTo(y0, 1e-6),
+          reason: 'one undo puts the whole drag back');
+
+      set({
+        'emitter_position_x': BridgeEffectValue.float(
+            BridgeScalar.keyframed([key(0, x0), key(1, x0)])),
+      });
+      await tester.pumpAndSettle();
+      await drag();
+      final keys = (row('emitter_position_x') as BridgeScalar_Keyframed).field0;
+      expect(keys.first.value, closeTo(x0 + 48 / view / 0.5, 0.01),
+          reason: 'a keyed row takes its key at the playhead');
+      expect(keys.last.value, x0, reason: 'the other key stayed');
+
+      set({
+        'emitter_position_x': still(x0),
+        'emitter_position_y': BridgeEffectValue.float(BridgeScalar.expression(
+            '$y0', BridgeExpressionLanguage.javaScript)),
+      });
+      await tester.pumpAndSettle();
+      await drag();
+      expect(plain('emitter_position_x'), x0,
+          reason: 'a row an expression works out holds the handle still');
+    });
+
     testWidgets("a picked effect point is the layer's own pixel",
         (tester) async {
       final p = withLayer();
@@ -930,8 +1020,8 @@ void main() {
       }
 
       final perPixel = onScreen(x + 1, y).dx - onScreen(x, y).dx;
-      Future<void> drag(Offset from, Offset step, String watched) async {
-        final was = row(watched);
+      Future<void> drag(Offset from, Offset step) async {
+        final before = noiseMeasures.value;
         final mouse =
             await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
@@ -942,7 +1032,11 @@ void main() {
           await tester.pump();
         }
         await mouse.up();
-        for (var i = 0; i < 100 && row(watched) == was; i++) {
+        final waiting = Stopwatch()..start();
+        while (noiseMeasures.value == before) {
+          if (waiting.elapsed > const Duration(minutes: 1)) {
+            fail('The noise measurement did not finish after the drag');
+          }
           await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 100)));
           await tester.pump();
@@ -950,14 +1044,13 @@ void main() {
         await tester.pump();
       }
 
-      await drag(onScreen(x, y), const Offset(6, 4), 'sample_x');
+      await drag(onScreen(x, y), const Offset(6, 4));
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5),
           reason: 'the move is the whole of the pointer travel');
       expect(row('sample_y'), closeTo(y + 32 / perPixel, 0.5));
       expect(row('sample_size'), side);
 
-      await drag(tester.getCenter(grip('bottomRight')), const Offset(3, 3),
-          'sample_size');
+      await drag(tester.getCenter(grip('bottomRight')), const Offset(3, 3));
       expect(row('sample_size'), closeTo(side + 2 * 24 / perPixel, 0.5),
           reason: 'the corner is the whole of the pointer travel');
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5));

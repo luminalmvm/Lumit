@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "name": "Fine rain in a beam",
+  "effects": [
+    {"id": "7a71565c-1cbe-5713-acb1-274f79cd7943", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 4}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": -100.0}}}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1700.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 2.0}}}},
+        {"id": "box_depth", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 6000.0}}}},
+        {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 3000.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 1.2}}}},
+        {"id": "warm_up", "value": {"Float": {"animation": {"Static": 2.0}}}},
+        {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 1.4}}}},
+        {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "floor_on", "value": {"Bool": true}},
+        {"id": "floor_height", "value": {"Float": {"animation": {"Static": 1000.0}}}},
+        {"id": "physical_on_contact", "value": {"Choice": 3}},
+        {"id": "event", "value": {"Choice": 1}},
+        {"id": "event_particles", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "event_speed", "value": {"Float": {"animation": {"Static": 260.0}}}},
+        {"id": "event_size", "value": {"Float": {"animation": {"Static": 50.0}}}},
+        {"id": "beam_width", "value": {"Float": {"animation": {"Static": 700.0}}}},
+        {"id": "beam_edge", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "light_x", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "light_y", "value": {"Float": {"animation": {"Static": 1.0}}}},
+        {"id": "light_z", "value": {"Float": {"animation": {"Static": 0.2}}}},
+        {"id": "forward_scatter", "value": {"Float": {"animation": {"Static": 0.8}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 7.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 4.0}}}},
+        {"id": "real_time_blur", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "beam_lamp", "value": {"Float": {"animation": {"Static": 900.0}}}},
+        {"id": "seed", "value": {"Seed": 36}}
+      ]}
+  ]
+}

@@ -62,7 +62,7 @@ pub fn fresh_camera(
             zoom: Property::fixed(zoom),
             solve_link,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(zoom, at)),
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(zoom, at)),
         },
         comp.duration.0,
         TransformGroup {

@@ -14,3 +14,10 @@ pub(crate) fn keep(name: &str) {
 pub fn name() -> Option<&'static str> {
     NAME.get().map(String::as_str)
 }
+
+impl crate::GpuContext {
+    #[must_use]
+    pub fn card(&self) -> std::sync::Weak<std::sync::atomic::AtomicU64> {
+        std::sync::Arc::downgrade(&self.submits)
+    }
+}

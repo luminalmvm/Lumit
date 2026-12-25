@@ -659,4 +659,15 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
     let again = run(fx, &ctx, &ops, &cache, 11);
     ctx.end_frame();
     assert_eq!(again, plain, "which the walk after it reads unharmed");
+
+    let before = ctx.work_textures_made();
+    ctx.begin_frame();
+    let pooled = chain(fx, &ctx, &ops);
+    let batched = ctx.work_textures_made() - before;
+    ctx.end_frame();
+    assert_eq!(pooled, plain, "the same picture, whosever texture it is in");
+    assert_eq!(
+        batched, 3,
+        "the source and two textures for three ops, the third writing into the first"
+    );
 }

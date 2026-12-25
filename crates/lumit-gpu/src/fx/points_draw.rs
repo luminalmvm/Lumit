@@ -95,7 +95,7 @@ pub struct DrawPoint {
 }
 
 /// How a sprite sits on its point, the twin of
-/// `lumit_core::fx::points::SpriteFit`. The default is what Particulate
+/// `lumit_core::fx::points::raster::SpriteFit`. The default is what Particulate
 /// stamps: a square of the point's size with the whole picture across it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpriteFit {

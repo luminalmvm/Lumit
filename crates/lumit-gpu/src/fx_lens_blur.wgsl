@@ -24,11 +24,11 @@ struct P {
     kernel_res: u32,
     atlas_cols: u32,
     depth_bound: u32,
-    depth_channel: u32,
-    depth_invert: u32,
+    focus_range: f32,
+    near_blur: f32,
     use_focus_point: u32,
     blades: u32,
-    depth_metres: u32,
+    far_blur: f32,
     display: u32,
     focal_mm: f32,
     dz_max_mm: f32,
@@ -46,6 +46,14 @@ struct P {
     mix_amt: f32,
     max_span: f32,
     zebra: f32,
+    field_curvature: f32,
+    miniature: f32,
+    squeeze: f32,
+    cats_eye: f32,
+    aperture: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -62,6 +70,7 @@ struct P {
 @group(0) @binding(11) var<storage, read> spans: array<f32>;
 // Where this submission's share of the gather's rows or the sprites starts.
 @group(0) @binding(12) var<uniform> part: vec4<u32>;
+@group(0) @binding(44) var aperture_tex: texture_2d<f32>;
 
 const TILE: i32 = 16;
 // The least blur, px, that is drawn as a layer over what is behind it.
@@ -71,33 +80,15 @@ const SPRITE_SPAN: f32 = 1.5;
 // Block sizes highlights are drawn in, 1 to 32 px. Mirrored in lens_blur.rs.
 const SPRITE_LEVELS: u32 = 6u;
 const TAU: f32 = 6.2831853;
+const HALF_TAPS: u32 = 48u;
+override HALVED: bool = false;
+const MASK_TILE: i32 = 32;
 
-fn channel_of(c: vec4<f32>) -> f32 {
-    switch (p.depth_channel) {
-        case 1u: { return c.a; }
-        case 2u: { return c.r; }
-        case 3u: { return c.g; }
-        case 4u: { return c.b; }
-        default: { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
-    }
-}
-
-// How far away pixel `xy` is, metres: read straight off a depth in metres,
-// or a 0..1 pass placed between the nearest and farthest distances. With
-// neither, everything is at the far distance.
 fn metres_at(xy: vec2<i32>) -> f32 {
     if (p.depth_bound == 0u) {
         return p.far_m;
     }
-    let c = textureLoad(depth, xy, 0);
-    if (p.depth_metres == 1u) {
-        return max(c.r, 0.01);
-    }
-    var d = clamp(channel_of(c), 0.0, 1.0);
-    if (p.depth_invert == 1u) {
-        d = 1.0 - d;
-    }
-    return mix(p.near_m, p.far_m, d);
+    return textureLoad(depth, xy, 0).r;
 }
 
 // Where a point `m` metres away comes to focus behind the lens, mm.
@@ -144,6 +135,12 @@ fn offset_of(j: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(j) + 0.5 - vec2<f32>(f32(p.w), f32(p.h)) * 0.5;
 }
 
+fn curved(focus: f32, j: vec2<i32>) -> f32 {
+    let o = offset_of(j);
+    let hh = dot(o, o) / (0.25 * (f32(p.w) * f32(p.w) + f32(p.h) * f32(p.h)));
+    return focus * (1.0 + p.field_curvature * 0.4 * hh);
+}
+
 fn radial_of(j: vec2<i32>) -> vec2<f32> {
     let o = offset_of(j);
     let l = length(o);
@@ -181,13 +178,47 @@ fn kernel_local(slice: u32, mirror: f32, span: f32, l: vec2<f32>, level: u32) ->
     let a = mix(atlas_texel(slice, xi, yi, level), atlas_texel(slice, xi + 1, yi, level), f.x);
     let b = mix(atlas_texel(slice, xi, yi + 1, level), atlas_texel(slice, xi + 1, yi + 1, level), f.x);
     let cell = 2.0 * span / k;
-    return mix(a, b, f.y) / (cell * cell);
+    let weight = mix(a, b, f.y) / (cell * cell);
+    let radius = span / p.squeeze;
+    let neutral = dot(weight, vec3<f32>(1.0 / 3.0));
+    return mix(vec3<f32>(neutral), weight, smoothstep(2.0, 6.0, radius));
 }
 
 fn kernel_at(o: vec4<f32>, j: vec2<i32>, d: vec2<f32>) -> vec3<f32> {
     let r = radial_of(j);
     let t = vec2<f32>(-r.y, r.x);
-    return kernel_local(u32(o.z), o.w, o.x, vec2<f32>(dot(d, t), dot(d, r)), 0u);
+    let e = vec2<f32>(d.x * p.squeeze, d.y);
+    let k = kernel_local(u32(o.z), o.w, o.x, vec2<f32>(dot(e, t), dot(e, r)), 0u) * p.squeeze;
+    if (p.aperture == 0u) {
+        return k;
+    }
+    return k * opening(e, o.x, u32(o.z));
+}
+
+fn opening(e: vec2<f32>, span: f32, slice: u32) -> f32 {
+    var q = e / max(span, 1e-3);
+    if ((slice / p.az_bins) % p.defocus_bins < p.defocus_bins / 2u) {
+        q = -q;
+    }
+    let c = cos(p.rotation);
+    let s = sin(p.rotation);
+    let dims = vec2<f32>(textureDimensions(aperture_tex));
+    let turned = vec2<f32>(c * q.x + s * q.y, c * q.y - s * q.x);
+    let at = floor(dims * 0.5 + turned * 0.5 * min(dims.x, dims.y));
+    if (any(at < vec2<f32>(0.0)) || any(at >= dims)) {
+        return 0.0;
+    }
+    let px = textureLoad(aperture_tex, vec2<i32>(at), 0);
+    return clamp(dot(px.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+}
+
+fn open_share() -> f32 {
+    var sum = 0.0;
+    for (var i = 0u; i < 64u; i++) {
+        let a = f32(i) * 2.39996323;
+        sum += opening(vec2<f32>(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 64.0), 1.0, 0u);
+    }
+    return max(sum / 64.0, 1e-3);
 }
 
 fn hi_frac(c: vec4<f32>) -> f32 {
@@ -234,11 +265,12 @@ fn lb_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let xy = vec2<i32>(gid.xy);
     let dist = metres_at(xy);
-    let dz = image_mm(focus_metres()) - image_mm(dist);
+    let focus = curved(focus_metres(), xy);
+    let dz = image_mm(focus / p.miniature) - image_mm(dist / p.miniature);
     let b = dz_bin(dz);
     let scale = abs(dz) / abs(dz_centre(b));
     let o = offset_of(xy);
-    let field = length(o) / p.px_per_mm / max(p.field_max_mm, 1e-6);
+    let field = length(o) / p.px_per_mm / max(p.field_max_mm, 1e-6) * p.cats_eye;
     // The place in the frame is chosen at random between the two nearest, in
     // proportion, so the kernels blend from one to the next. Taken from the
     // nearest alone, each place's kernel ends in a step, and the highlights add
@@ -258,7 +290,15 @@ fn lb_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let ab = min(u32(round(beta / (sector * 0.5) * f32(p.az_bins - 1u))), p.az_bins - 1u);
     let slice = (fb * p.defocus_bins + b) * p.az_bins + ab;
-    let span = min(spans[slice] * scale * p.px_per_mm * p.size, p.max_span);
+    var span = spans[slice] * scale * p.px_per_mm * p.size;
+    span *= select(p.far_blur, p.near_blur, dist < focus);
+    if (p.focus_range > 0.0) {
+        let half = p.focus_range * 0.5;
+        let feather = max(half * 0.25, 1e-4);
+        let t = clamp((abs(dist - focus) - half) / feather, 0.0, 1.0);
+        span *= t * t * (3.0 - 2.0 * t);
+    }
+    span = min(span, p.max_span);
     textureStore(info_out, xy, vec4<f32>(span, dist, f32(slice), mirror));
 }
 
@@ -304,6 +344,45 @@ fn lb_dilate(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(tiles_out, me, vec4<f32>(m));
 }
 
+fn gathered_at(c: vec4<f32>, span: f32) -> vec4<f32> {
+    if (HALVED) {
+        return vec4<f32>(c.rgb, 1.0 - c.a);
+    }
+    return gathered(c, span);
+}
+
+fn tap_level(area: f32) -> u32 {
+    if (!HALVED) {
+        return 0u;
+    }
+    return min(u32(max(floor(0.5 * log2(area)), 0.0)), textureNumLevels(src) - 1u);
+}
+
+fn load_at(t: texture_2d<f32>, j: vec2<i32>, lvl: u32) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(t, lvl)) - 1;
+    return textureLoad(t, min(j >> vec2<u32>(lvl), last), i32(lvl));
+}
+
+fn kernel_g(o: vec4<f32>, j: vec2<i32>, d: vec2<f32>) -> vec3<f32> {
+    let k = kernel_at(o, j, d);
+    if (HALVED) {
+        return vec3<f32>(k.g);
+    }
+    return k;
+}
+
+fn gather_focus() -> f32 {
+    if (!HALVED || p.use_focus_point == 0u || p.depth_bound == 0u) {
+        return focus_metres();
+    }
+    let xy = clamp(
+        vec2<i32>(vec2<f32>(p.focus_x, p.focus_y)),
+        vec2<i32>(0),
+        vec2<i32>(textureDimensions(depth)) - 1,
+    );
+    return metres_at(xy);
+}
+
 @compute @workgroup_size(8, 8)
 fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     let y = gid.y + part.x;
@@ -324,7 +403,8 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     // on both sides. The rest is averaged as it comes. Where something in
     // front hides it, the pixels behind nearest by fill in, the way the
     // blurred edge of a near thing shows what is behind it.
-    let focus = focus_metres();
+    let focus = curved(gather_focus(), xy);
+    let front_span = select(FRONT_SPAN, FRONT_SPAN * 0.5, HALVED);
     var front = vec4<f32>(0.0);
     var front_w = vec3<f32>(0.0);
     var back = vec4<f32>(0.0);
@@ -335,13 +415,13 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     var own = 0.0;
     // Only a real blur goes in front: one of a pixel or two covers too
     // little to say how much it hides, and would leave sharp things see-through.
-    let me_front = me.y < focus && me.x >= FRONT_SPAN;
+    let me_front = me.y < focus && me.x >= front_span;
     {
         var w = vec3<f32>(1.0);
         if (me.x >= 0.5) {
-            w = kernel_at(me, xy, vec2<f32>(0.0));
+            w = kernel_g(me, xy, vec2<f32>(0.0));
         }
-        let cb = gathered(c_me, me.x);
+        let cb = gathered_at(c_me, me.x);
         if (me_front) {
             front += vec4<f32>(cb.rgb * w, cb.a * w.g);
             front_w += w;
@@ -351,7 +431,10 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             back_w += w;
         }
     }
-    let n = u32(clamp(ceil(3.14159265 * reach * reach / 4.0), 8.0, 768.0));
+    var n = u32(clamp(ceil(3.14159265 * reach * reach / 4.0), 8.0, 768.0));
+    if (HALVED) {
+        n = min(n / max(part.y, 1u), HALF_TAPS / max(part.y, 1u));
+    }
     // A golden-angle spiral over the reach, turned per pixel so its pattern
     // reads as grain rather than copies. Its rings are evenly spaced rather
     // than its samples, so they crowd in close by: there a neighbour blurred
@@ -368,14 +451,21 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             continue;
         }
         let j = mirror_px(xy + step, last);
-        let o = textureLoad(info, j, 0);
+        var o = textureLoad(info, j, 0);
         let d = -vec2<f32>(step);
         let area = ring * f32(2u * k + 1u);
-        if (me_front) {
-            own += kernel_at(vec4<f32>(max(me.x, sqrt(area)), me.yzw), xy, d).g * area;
+        let lvl = tap_level(area);
+        if (lvl > 0u) {
+            o = load_at(info, j, lvl);
         }
-        let c = textureLoad(src, j, 0);
-        let in_front = o.y < focus && o.x >= FRONT_SPAN;
+        if (me_front) {
+            own += kernel_g(vec4<f32>(max(me.x, sqrt(area)), me.yzw), xy, d).g * area;
+        }
+        var c = textureLoad(src, j, 0);
+        if (lvl > 0u) {
+            c = load_at(src, j, lvl);
+        }
+        let in_front = o.y < focus && o.x >= front_span;
         if (me_front && !in_front) {
             if (o.y <= me.y) {
                 continue;
@@ -386,9 +476,9 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             let fill = vec3<f32>(1e-12 * area / (1.0 + dot(d, d) / (me.x * me.x)));
             var w = fill;
             if (o.x >= 0.5) {
-                w += kernel_at(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
+                w += kernel_g(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
             }
-            let cb = gathered(c, o.x);
+            let cb = gathered_at(c, o.x);
             back += vec4<f32>(cb.rgb * w, cb.a * w.g);
             back_w += w;
             continue;
@@ -405,8 +495,8 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
         // keeping its light: narrower, it is dense light in a small disc that
         // samples either miss or count many times over, which shows as
         // speckle.
-        let w = kernel_at(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
-        let cb = gathered(c, o.x);
+        let w = kernel_g(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
+        let cb = gathered_at(c, o.x);
         if (in_front) {
             front += vec4<f32>(cb.rgb * w, cb.a * w.g);
             front_w += w;
@@ -518,6 +608,9 @@ fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     }
     let b = i32(1u << level);
     let base = vec2<i32>(i32(n % bw), i32(n / bw)) * b;
+    if (HALVED && (u32(textureLoad(sprite_mask, base / MASK_TILE, 0).x) & (1u << level)) == 0u) {
+        return out;
+    }
     var hi = vec4<f32>(0.0);
     var sum_w = 0.0;
     var at = vec2<f32>(0.0);
@@ -570,6 +663,9 @@ fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     out.pos = vec4<f32>(px.x / f32(p.w) * 2.0 - 1.0, 1.0 - px.y / f32(p.h) * 2.0, 0.0, 1.0);
     out.local = local;
     out.colour = vec4<f32>(hi.rgb * p.boost, 0.0);
+    if (p.aperture != 0u) {
+        out.colour = vec4<f32>(out.colour.rgb / open_share(), 0.0);
+    }
     out.at = o;
     out.src_px = at;
     return out;
@@ -587,8 +683,22 @@ fn lb_sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
     // whole. Read the copy whose cells are at most a pixel apart.
     let fine = log2(f32(p.kernel_res) / (2.0 * in.at.x));
     let level = u32(clamp(ceil(fine), 0.0, f32(textureNumLevels(atlas) - 1u)));
-    let w = kernel_local(u32(in.at.z), in.at.w, in.at.x, in.local, level);
-    return vec4<f32>(in.colour.rgb * w, 0.0);
+    var l = in.local;
+    if (p.squeeze != 1.0) {
+        let r = radial_of(vec2<i32>(round(in.src_px)));
+        let t = vec2<f32>(-r.y, r.x);
+        let e = t * l.x + r * l.y;
+        let s = vec2<f32>(e.x * p.squeeze, e.y);
+        l = vec2<f32>(dot(s, t), dot(s, r));
+    }
+    let w = kernel_local(u32(in.at.z), in.at.w, in.at.x, l, level) * p.squeeze;
+    if (p.aperture == 0u) {
+        return vec4<f32>(in.colour.rgb * w, 0.0);
+    }
+    let r = radial_of(vec2<i32>(round(in.src_px)));
+    let e = vec2<f32>(-r.y, r.x) * in.local.x + r * in.local.y;
+    let open = opening(vec2<f32>(e.x * p.squeeze, e.y), in.at.x, u32(in.at.z));
+    return vec4<f32>(in.colour.rgb * w * open, 0.0);
 }
 
 @compute @workgroup_size(8, 8)
@@ -1518,4 +1628,122 @@ fn lb_ray_scene(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     sums[slot] = c;
     sums[slot + 1u] = wt;
+}
+
+@group(0) @binding(40) var half_src: texture_2d<f32>;
+@group(0) @binding(41) var half_info: texture_2d<f32>;
+@group(0) @binding(42) var sprite_mask: texture_2d<f32>;
+@group(0) @binding(43) var sprite_mask_out: texture_storage_2d<r32float, write>;
+
+var<workgroup> mask_bits: atomic<u32>;
+
+fn half_size() -> vec2<i32> {
+    return vec2<i32>(i32((p.w + 1u) / 2u), i32((p.h + 1u) / 2u));
+}
+
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+@compute @workgroup_size(8, 8)
+fn lb_half_down(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let hs = half_size();
+    let q = vec2<i32>(gid.xy);
+    if (q.x >= hs.x || q.y >= hs.y) {
+        return;
+    }
+    let last = vec2<i32>(i32(p.w) - 1, i32(p.h) - 1);
+    var sum = vec4<f32>(0.0);
+    var near = vec4<f32>(0.0, 3.4e38, 0.0, 1.0);
+    for (var i = 0; i < 4; i++) {
+        let j = min(q * 2 + vec2<i32>(i & 1, i >> 1u), last);
+        let o = textureLoad(info, j, 0);
+        let g = gathered(textureLoad(src, j, 0), o.x);
+        sum += vec4<f32>(g.rgb, 1.0 - g.a);
+        if (o.y < near.y) {
+            near = o;
+        }
+    }
+    textureStore(acc_out, q, sum * 0.25);
+    textureStore(info_out, q, vec4<f32>(near.x * 0.5, near.yzw));
+}
+
+@compute @workgroup_size(8, 8)
+fn lb_half_up(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= p.w || gid.y >= p.h) {
+        return;
+    }
+    let xy = vec2<i32>(gid.xy);
+    let me = textureLoad(info, xy, 0);
+    let last = half_size() - 1;
+    let at = (vec2<f32>(xy) + 0.5) * 0.5 - 0.5;
+    let base = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    var blurred = vec4<f32>(0.0);
+    var low = vec4<f32>(0.0);
+    var sum = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let k = vec2<i32>(i & 1, i >> 1u);
+        let q = clamp(base + k, vec2<i32>(0), last);
+        let bw = select(1.0 - f.x, f.x, k.x == 1) * select(1.0 - f.y, f.y, k.y == 1);
+        let dz = (textureLoad(half_info, q, 0).y - me.y) / max(me.y * 0.05, 1e-3);
+        let w = bw * (1.0 / (1.0 + dz * dz) + 1e-4);
+        blurred += textureLoad(acc, q, 0) * w;
+        low += textureLoad(half_src, q, 0) * w;
+        sum += w;
+    }
+    blurred /= max(sum, 1e-12);
+    low /= max(sum, 1e-12);
+    let g = gathered(textureLoad(src, xy, 0), me.x);
+    let sharp = vec4<f32>(g.rgb, 1.0 - g.a);
+    let lb = luma(blurred.rgb);
+    let ll = luma(low.rgb);
+    let same = saturate(1.0 - 4.0 * abs(lb - ll) / (lb + ll + 1e-3));
+    let keep = (1.0 - smoothstep(1.0, 2.0, me.x)) * same;
+    textureStore(acc_out, xy, max(blurred + keep * (sharp - low), vec4<f32>(0.0)));
+}
+
+@compute @workgroup_size(8, 8)
+fn lb_half_mip(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let q = vec2<i32>(gid.xy);
+    if (any(q >= vec2<i32>(textureDimensions(acc_out)))) {
+        return;
+    }
+    let last = vec2<i32>(textureDimensions(acc)) - 1;
+    var sum = vec4<f32>(0.0);
+    var near = vec4<f32>(0.0, 3.4e38, 0.0, 1.0);
+    for (var i = 0; i < 4; i++) {
+        let j = min(q * 2 + vec2<i32>(i & 1, i >> 1u), last);
+        let o = textureLoad(info, j, 0);
+        sum += textureLoad(acc, j, 0);
+        if (o.y < near.y) {
+            near = o;
+        }
+    }
+    textureStore(acc_out, q, sum * 0.25);
+    textureStore(info_out, q, near);
+}
+
+@compute @workgroup_size(8, 8)
+fn lb_sprite_mask(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) li: u32) {
+    if (li == 0u) {
+        atomicStore(&mask_bits, 0u);
+    }
+    workgroupBarrier();
+    let base = vec2<i32>(wg.xy) * MASK_TILE;
+    var bits = 0u;
+    for (var k = li; k < u32(MASK_TILE * MASK_TILE); k += 64u) {
+        let j = base + vec2<i32>(i32(k) % MASK_TILE, i32(k) / MASK_TILE);
+        if (j.x < i32(p.w) && j.y < i32(p.h)) {
+            let o = textureLoad(info, j, 0);
+            if (o.x >= SPRITE_SPAN && hi_frac(textureLoad(src, j, 0)) > 0.0) {
+                bits |= 1u << sprite_level(o.x);
+            }
+        }
+    }
+    atomicOr(&mask_bits, bits);
+    workgroupBarrier();
+    if (li == 0u) {
+        textureStore(sprite_mask_out, vec2<i32>(wg.xy), vec4<f32>(f32(atomicLoad(&mask_bits))));
+    }
 }

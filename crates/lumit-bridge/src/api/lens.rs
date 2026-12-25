@@ -6,6 +6,8 @@ use flutter_rust_bridge::frb;
 use lumit_core::fx::lens::{self, LensRow, LensRows};
 use lumit_core::fx::lens_library::LENS_LIBRARY;
 
+use crate::api::effect::{BridgeEffectValue, BridgeParamValue, BridgeScalar};
+use crate::api::layer::{BridgeCameraSettings, LayerReference};
 use crate::api::{effect::BridgeEffectInstance, BridgeError};
 
 /// One surface, as the file has it.
@@ -100,6 +102,27 @@ fn parsed(text: &str, fallback: &str) -> Option<BridgeLens> {
 #[frb(sync)]
 pub fn library_lens_names() -> Vec<String> {
     LENS_LIBRARY.iter().map(|l| l.name.to_owned()).collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeLensOption {
+    pub model: u32,
+    pub name: String,
+}
+
+#[frb(sync)]
+pub fn camera_lens_options() -> Vec<BridgeLensOption> {
+    let base = lumit_core::fx::optics::profile::TABLE_BASE;
+    let library = (0..).zip(LENS_LIBRARY.iter().map(|l| l.name.to_owned()));
+    let presets = (base..).zip(
+        lumit_core::fx::optics::profile::presets()
+            .iter()
+            .map(|p| p.name.clone()),
+    );
+    library
+        .chain(presets)
+        .map(|(model, name)| BridgeLensOption { model, name })
+        .collect()
 }
 
 /// A bundled lens, by its Lens row index.
@@ -258,7 +281,7 @@ pub struct BridgeLensRays {
 #[frb(sync)]
 pub fn lens_rays(lens: BridgeLens, fstop: f32, field_deg: f32) -> Option<BridgeLensRays> {
     let fan =
-        lumit_core::fx::lens_blur::ray_fan(&lens::write(&rows_of(&lens)), fstop, field_deg, 21)?;
+        lumit_core::fx::lens_fan::ray_fan(&lens::write(&rows_of(&lens)), fstop, field_deg, 21)?;
     Some(BridgeLensRays {
         rays: fan
             .rays
@@ -294,5 +317,135 @@ impl BridgeEffectInstance {
             }
             None => lens::set_embedded(&mut self.effect, None),
         }
+    }
+}
+
+impl BridgeCameraSettings {
+    #[frb(ignore)]
+    pub(crate) fn of(s: lumit_core::camera_options::CameraSettings) -> Self {
+        Self {
+            two_node: s.two_node,
+            depth_of_field: s.depth_of_field,
+            lock_to_zoom: s.lock_to_zoom,
+            film_size_mm: s.film_size_mm,
+            px_per_metre: s.px_per_metre,
+        }
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn core(
+        self,
+        lens: Option<Box<lumit_core::camera_lens::CameraLens>>,
+    ) -> lumit_core::camera_options::CameraSettings {
+        lumit_core::camera_options::CameraSettings {
+            two_node: self.two_node,
+            depth_of_field: self.depth_of_field,
+            lock_to_zoom: self.lock_to_zoom,
+            film_size_mm: self.film_size_mm,
+            px_per_metre: self.px_per_metre,
+            lens,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeCameraLensChoice {
+    pub drives: bool,
+    pub lens_model: u32,
+    pub kept: Option<BridgeLens>,
+    pub character: f64,
+}
+
+impl LayerReference {
+    #[frb(sync)]
+    pub fn get_camera_lens(&self) -> Result<Option<BridgeCameraLensChoice>, BridgeError> {
+        let lumit_core::model::LayerKind::Camera { options, .. } = self.item()?.kind else {
+            return Ok(None);
+        };
+        Ok(options.lens.map(|l| BridgeCameraLensChoice {
+            drives: l.drives,
+            lens_model: l.lens_model,
+            kept: l.kept.and_then(|(name, text)| parsed(&text, &name)),
+            character: f64::from(l.character),
+        }))
+    }
+
+    #[frb(sync)]
+    pub fn set_camera_settings_and_lens(
+        &self,
+        settings: BridgeCameraSettings,
+        lens: Option<BridgeCameraLensChoice>,
+    ) -> Result<(), BridgeError> {
+        let lumit_core::model::LayerKind::Camera { options: was, .. } = self.item()?.kind else {
+            return Err(BridgeError::NotCamera);
+        };
+        let lens = lens.map(|l| {
+            let unread = was
+                .lens
+                .as_ref()
+                .filter(|w| w.lens_model == l.lens_model)
+                .and_then(|w| w.kept.clone())
+                .filter(|(_, text)| lens::rows(text).is_none());
+            Box::new(lumit_core::camera_lens::CameraLens {
+                drives: l.drives,
+                lens_model: l.lens_model,
+                kept: l
+                    .kept
+                    .map(|k| {
+                        let text = lens::write(&rows_of(&k));
+                        (k.name, text)
+                    })
+                    .or(unread),
+                character: l.character as f32,
+            })
+        });
+        self.commit(lumit_core::ops::Op::SetCameraSettings {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            settings: settings.core(lens),
+        })
+    }
+
+    #[frb(sync)]
+    pub fn camera_lens_rows(&self, at_frame: i64) -> Result<Vec<BridgeParamValue>, BridgeError> {
+        let doc = self.document()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
+        let layer = comp
+            .layers
+            .iter()
+            .find(|l| l.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
+        let at = comp
+            .frame_rate
+            .time_of_frame(at_frame.max(0))
+            .map_err(|_| BridgeError::InvalidTime)?;
+        let context = lumit_core::model::comp_context(&doc, comp, at.0.to_f64());
+        let mut out = Vec::new();
+        for e in &layer.effects {
+            let Some(def) = lumit_core::fx::builtins::def(&e.effect.match_name) else {
+                continue;
+            };
+            for (row, v) in lumit_core::fx::optics::state::driven_rows(def, e, &context) {
+                let kind = def
+                    .schema()
+                    .params
+                    .iter()
+                    .find(|p| p.id == row)
+                    .map(|p| &p.kind);
+                out.push(BridgeParamValue {
+                    id: format!("{}/{row}", e.id),
+                    value: match kind {
+                        Some(lumit_core::fx::schema::ParamKind::Choice { .. }) => {
+                            BridgeEffectValue::Choice(v as u32)
+                        }
+                        Some(lumit_core::fx::schema::ParamKind::Bool { .. }) => {
+                            BridgeEffectValue::Bool(v != 0.0)
+                        }
+                        _ => BridgeEffectValue::Float(BridgeScalar::Static(v)),
+                    },
+                });
+            }
+        }
+        Ok(out)
     }
 }

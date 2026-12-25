@@ -646,13 +646,13 @@ impl LayerReference {
         settings: crate::api::layer::BridgeCameraSettings,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
-        let lumit_core::model::LayerKind::Camera { .. } = layer.kind else {
+        let lumit_core::model::LayerKind::Camera { options, .. } = layer.kind else {
             return Err(BridgeError::NotCamera);
         };
         self.commit(lumit_core::ops::Op::SetCameraSettings {
             comp: self.comp_id,
             layer: self.layer_id,
-            settings: settings.core(),
+            settings: settings.core(options.lens),
         })
     }
 

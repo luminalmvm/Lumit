@@ -81,7 +81,7 @@ struct Params {
     tint: [f32; 4],
     tint_2: [f32; 4],
     gradient: u32,
-    _g1: u32,
+    pattern: u32,
     _g2: u32,
     _g3: u32,
 }
@@ -149,6 +149,7 @@ impl LensDirtFx {
                 &[
                     (0, Slot::Tex),
                     (3, Slot::Tex),
+                    (6, Slot::Tex),
                     (5, Slot::Store(working)),
                     (1, Slot::Uniform),
                 ],
@@ -170,6 +171,7 @@ impl FxEngine {
         w: u32,
         h: u32,
         op: &LensDirtOp,
+        pattern: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         use wgpu::TextureUsages as U;
@@ -218,7 +220,7 @@ impl FxEngine {
                     tint: [op.tint[0], op.tint[1], op.tint[2], 1.0],
                     tint_2: [op.tint_2[0], op.tint_2[1], op.tint_2[2], 1.0],
                     gradient: u32::from(op.gradient),
-                    _g1: 0,
+                    pattern: u32::from(pattern.is_some()),
                     _g2: 0,
                     _g3: 0,
                 }),
@@ -238,6 +240,7 @@ impl FxEngine {
         let out = work_texture(ctx, w, h, "fx-lens-dirt-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (v_src, v_a, v_b, v_out) = (view(src), view(&a), view(&b), view(&out));
+        let v_pat = view(pattern.unwrap_or(src));
         let bind = |bgl: &wgpu::BindGroupLayout, entries: &[(u32, &wgpu::TextureView)]| {
             let mut list: Vec<_> = entries
                 .iter()
@@ -259,7 +262,10 @@ impl FxEngine {
         let bright = bind(&fx.bright.0, &[(0, &v_src), (2, &v_a)]);
         let blur_h = bind(&fx.blur_h.0, &[(3, &v_a), (4, &v_b)]);
         let blur_v = bind(&fx.blur_v.0, &[(3, &v_b), (4, &v_a)]);
-        let dirt = bind(&fx.dirt.0, &[(0, &v_src), (3, &v_a), (5, &v_out)]);
+        let dirt = bind(
+            &fx.dirt.0,
+            &[(0, &v_src), (3, &v_a), (6, &v_pat), (5, &v_out)],
+        );
         let mut enc = ctx.encoder("fx-lens-dirt");
         for (pipe, group, gw, gh) in [
             (&fx.bright.1, &bright, qw, qh),

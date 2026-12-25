@@ -492,21 +492,38 @@ class LayerBoundsCache extends ChangeNotifier {
     _keyedText.clear();
     _textShifts.clear();
     _boxes.clear();
+    _owners.clear();
+  }
+
+  final Map<UuidValue, List<UuidValue>> _owners = {};
+
+  List<UuidValue> boxOwnersOf(BridgeLayerEntry entry,
+      {required int? revision, required int frame}) {
+    _atRevision(revision);
+    return _owners.putIfAbsent(entry.layer.internallayerId, () {
+      try {
+        return entry.layer.getModelBoxOwners(atFrame: frame);
+      } catch (_) {
+        return const [];
+      }
+    });
   }
 
   /// [entry]'s model box at document [revision] and comp [frame]
-  /// (`LayerBox.cube`), or a box of smoke's, or null on any other layer and
-  /// until the model's file has been read. Held for the revision, and asked
-  /// again each frame only on an [outlined] layer whose shape moves with the
-  /// playhead, as a mask's keyed path is. A click meets the model where it is,
-  /// whatever the box says.
+  /// (`LayerBox.cube`), a box of smoke's or a physical particle layer's boxes,
+  /// or null on any other layer and until the model's file has been read.
+  /// Held for the revision, and asked again each frame only on an [outlined]
+  /// layer whose shape moves with the playhead or that has particles. A click
+  /// meets the model where it is, whatever the box says.
   List<double>? modelBoxOf(BridgeLayerEntry entry,
       {required int? revision, required int frame, required bool outlined}) {
     final model = meshKindOf(entry.info) == BridgeLayerKind.model;
     if (!model && !entry.info.switches.threeD) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
-    final moves = outlined && (entry.info.modelRows?.moves ?? false);
+    final moves = outlined &&
+        ((entry.info.modelRows?.moves ?? false) ||
+            entry.info.effects.any((fx) => fx.name == 'particulate'));
     final held = _boxes[id];
     if (held != null && (!moves || _boxFrames[id] == frame)) {
       return held.isEmpty ? null : held;
@@ -514,7 +531,7 @@ class LayerBoundsCache extends ChangeNotifier {
     try {
       final box = entry.layer.getModelBox(atFrame: frame);
       _boxFrames[id] = frame;
-      if (box.length == 24) return _boxes[id] = box;
+      if (box.isNotEmpty && box.length % 24 == 0) return _boxes[id] = box;
       if (!model) _boxes[id] = const [];
     } catch (_) {
     }

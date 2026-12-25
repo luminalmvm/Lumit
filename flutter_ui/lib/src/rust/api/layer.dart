@@ -26,6 +26,7 @@ import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
 import 'layer/puppet.dart';
+import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -34,6 +35,7 @@ import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
+import 'particle_wires.dart';
 import 'project_item.dart';
 import 'retime.dart';
 import 'roto.dart';
@@ -50,7 +52,7 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
@@ -374,7 +376,7 @@ class BridgeCameraPose {
 }
 
 /// The non-animatable part of a camera, what the settings dialog edits as one
-/// op ([`lumit_core::model::CameraSettings`]).
+/// op ([`lumit_core::camera_options::CameraSettings`]).
 class BridgeCameraSettings {
   final bool twoNode;
   final bool depthOfField;
@@ -3181,6 +3183,11 @@ class LayerReference {
   void addStyle({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceAddStyle(that: this, name: name);
 
+  void addSystems(
+          {required UuidValue head, String? text, required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAddSystems(
+          that: this, head: head, text: text, atFrame: atFrame);
+
   void adoptTransformCrop(
           {UuidValue? clip, required BridgeEffectInstance crop}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
@@ -3337,6 +3344,10 @@ class LayerReference {
   /// What the camera tools start a drag from. `None` on any other kind.
   BridgeCameraAim? cameraAimAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCameraAimAt(that: this, frame: frame);
+
+  List<BridgeParamValue> cameraLensRows({required int atFrame}) => BridgeLib
+      .instance.api
+      .crateApiLayerLayerReferenceCameraLensRows(that: this, atFrame: atFrame);
 
   /// The camera's own values that put it at `aim` in the comp at `frame`:
   /// the eye, the rotation rows and the point of interest carried back into
@@ -3689,6 +3700,20 @@ class LayerReference {
         that: this,
       );
 
+  BridgeParticleDrag? dragParticleHandle(
+          {required UuidValue effect,
+          required int atFrame,
+          required int handle,
+          required List<double> to,
+          required List<BridgeEffectInstance> staged}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceDragParticleHandle(
+          that: this,
+          effect: effect,
+          atFrame: atFrame,
+          handle: handle,
+          to: to,
+          staged: staged);
+
   /// Copy this layer, inserting the copy directly above the original.
   ///
   /// The copy is a fresh layer with fresh effect ids, not a second reference
@@ -3718,6 +3743,9 @@ class LayerReference {
   List<UuidValue> duplicateMasks({required List<UuidValue> masks}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceDuplicateMasks(that: this, masks: masks);
+
+  void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
 
   void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);
@@ -3810,6 +3838,11 @@ class LayerReference {
 
   /// This layer's blend mode, as an index into [`list_blend_modes`].
   int getBlend() => BridgeLib.instance.api.crateApiLayerLayerReferenceGetBlend(
+        that: this,
+      );
+
+  BridgeCameraLensChoice? getCameraLens() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetCameraLens(
         that: this,
       );
 
@@ -4077,10 +4110,14 @@ class LayerReference {
 
   /// The corners of a Model layer's box in its own pixels at comp frame
   /// `at_frame`, three numbers each, once its file has been read, a 3D
-  /// shape's, a solid Text or Shape layer's once it has been drawn, or a box
-  /// of smoke's. Empty before that and on any other kind of layer.
+  /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's, or
+  /// physical particles' boxes. Empty before that and on any other layer.
   Float64List getModelBox({required int atFrame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceGetModelBox(that: this, atFrame: atFrame);
+
+  List<UuidValue> getModelBoxOwners({required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetModelBoxOwners(
+          that: this, atFrame: atFrame);
 
   /// The comp pixels a metre Fit to comp gives a Model layer's model with
   /// `up_axis` up, once its file has been read. `None` before that and on
@@ -4157,6 +4194,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceGetParent(
         that: this,
       );
+
+  BridgeParticleWires? getParticleWires(
+          {required UuidValue effect,
+          required int atFrame,
+          required List<BridgeEffectInstance> staged}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetParticleWires(
+          that: this, effect: effect, atFrame: atFrame, staged: staged);
 
   /// This layer's puppet, or `None` on a layer nobody has pinned — which is
   /// most layers (docs/impl/puppet.md §4).
@@ -4437,6 +4481,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceMoveShapePathKey(
           that: this, id: id, from: from, to: to);
 
+  void moveSystem({required UuidValue effect, required int to}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceMoveSystem(
+          that: this, effect: effect, to: to);
+
   /// The frame to open this layer's nested composition on, entering it from
   /// `outer_frame` on this comp's ruler.
   ///
@@ -4501,6 +4549,27 @@ class LayerReference {
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
+
+  List<BridgeEffectInstance> particlePresetSystems(
+          {required String text, required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceParticlePresetSystems(
+          that: this, text: text, atFrame: atFrame);
+
+  List<BridgeEffectInstance> particleVariants(
+          {required BridgeEffectInstance of,
+          required List<String> rows,
+          required List<String> locked,
+          required int seed,
+          required int count,
+          required bool wide}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceParticleVariants(
+          that: this,
+          of: of,
+          rows: rows,
+          locked: locked,
+          seed: seed,
+          count: count,
+          wide: wide);
 
   /// Lay a copied stack or a preset onto this layer, **timed to the playhead**:
   /// whatever its earliest keyframe was, it lands at `at_frame` and the rest
@@ -4604,6 +4673,9 @@ class LayerReference {
   void removeEffect({required BridgeEffectInstance effect}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceRemoveEffect(that: this, effect: effect);
+
+  void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);
 
   void rename({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRename(that: this, name: name);
@@ -4713,6 +4785,12 @@ class LayerReference {
           {required BridgeEffectInstance material, required String param}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceResetMaterialRow(
           that: this, material: material, param: param);
+
+  void restoreSystems(
+          {required List<UuidValue> current,
+          required List<BridgeEffectInstance> systems}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRestoreSystems(
+          that: this, current: current, systems: systems);
 
   /// Which of this layer's property groups the reveal shortcuts should open
   /// (docs/07 §4.3's `U` / `UU`).
@@ -4883,6 +4961,13 @@ class LayerReference {
   void setCameraSettings({required BridgeCameraSettings settings}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetCameraSettings(
           that: this, settings: settings);
+
+  void setCameraSettingsAndLens(
+          {required BridgeCameraSettings settings,
+          BridgeCameraLensChoice? lens}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceSetCameraSettingsAndLens(
+              that: this, settings: settings, lens: lens);
 
   /// Set a camera's zoom. Animatable, so it takes a whole `BridgeScalar` like
   /// every other curve-capable value.

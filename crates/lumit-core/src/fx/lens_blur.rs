@@ -19,9 +19,12 @@
 use rayon::prelude::*;
 
 use super::lens_flare::{
-    effective_roundness, lens_entry, parse_lens, pupil_mask, refract3, FlareSurface,
+    coating::{lens_entry, parse_lens, FlareSurface},
+    grid::effective_roundness,
+    trace::refract3,
 };
 use super::noise;
+use super::optics::aperture::{edge, Aperture};
 
 pub const FIELD_BINS: usize = 10;
 /// Defocus planes, half in front of best focus and half behind.
@@ -39,7 +42,7 @@ pub const SENSOR_WIDTHS_MM: [f32; 4] = [36.0, 24.89, 23.6, 17.3];
 
 const HALF: usize = DEFOCUS_BINS / 2;
 const PUPIL_GRID: usize = 160;
-const LAMBDA_UM: [f32; 3] = [0.62, 0.55, 0.46];
+pub(super) const LAMBDA_UM: [f32; 3] = [0.62, 0.55, 0.46];
 const LAMBDA_D_UM: f32 = 0.587_56;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +60,7 @@ pub struct BokehLens {
     pub sensor_w_mm: f32,
     /// Frame height over width.
     pub aspect: f32,
+    pub aperture: Aperture,
 }
 
 /// The traced table. Kernel cells run tangential along x and radial (outward)
@@ -103,6 +107,8 @@ pub fn bake_key(p: &BokehLens, text_hash: Option<u64>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     p.lens.hash(&mut h);
     p.blades.hash(&mut h);
+    p.aperture.shape.hash(&mut h);
+    let a = &p.aperture;
     for v in [
         p.fstop,
         p.roundness,
@@ -110,6 +116,15 @@ pub fn bake_key(p: &BokehLens, text_hash: Option<u64>) -> u64 {
         p.glass_dirt,
         p.sensor_w_mm,
         p.aspect,
+        a.hood,
+        a.wear,
+        a.obstruction,
+        a.onion_count,
+        a.onion_strength,
+        a.rim,
+        a.interior_dust,
+        a.fibres,
+        a.round_stops,
     ] {
         v.to_bits().hash(&mut h);
     }
@@ -117,7 +132,7 @@ pub fn bake_key(p: &BokehLens, text_hash: Option<u64>) -> u64 {
     h.finish()
 }
 
-fn ior_at(s: &FlareSurface, lambda_um: f32, fringing: f32) -> f32 {
+pub(super) fn ior_at(s: &FlareSurface, lambda_um: f32, fringing: f32) -> f32 {
     let d = 1.0 / (LAMBDA_D_UM * LAMBDA_D_UM);
     let l = 1.0 / (lambda_um * lambda_um);
     s.cauchy_a + s.cauchy_b * (d + fringing * (l - d))
@@ -125,7 +140,12 @@ fn ior_at(s: &FlareSurface, lambda_um: f32, fringing: f32) -> f32 {
 
 /// Where a ray meets one surface, and the normal facing it. The root nearest
 /// the vertex, as the flare picks it.
-fn intersect(p: [f32; 3], d: [f32; 3], radius: f32, z: f32) -> Option<([f32; 3], [f32; 3])> {
+pub(super) fn intersect(
+    p: [f32; 3],
+    d: [f32; 3],
+    radius: f32,
+    z: f32,
+) -> Option<([f32; 3], [f32; 3])> {
     if d[2].abs() < 1e-9 {
         return None;
     }
@@ -170,27 +190,29 @@ fn intersect(p: [f32; 3], d: [f32; 3], radius: f32, z: f32) -> Option<([f32; 3],
 }
 
 #[derive(Clone, Copy)]
-struct Iris {
-    blades: u32,
-    roundness: f32,
-    rot: f32,
+pub(super) struct Iris {
+    pub(super) blades: u32,
+    pub(super) roundness: f32,
+    pub(super) rot: f32,
 }
 
 /// A ray after the last surface: position, then slope dx/dz and dy/dz, and the
 /// weight the iris edge left it.
 #[derive(Clone, Copy)]
-struct Exit {
-    p: [f32; 3],
-    t: [f32; 2],
+pub(super) struct Exit {
+    pub(super) p: [f32; 3],
+    pub(super) t: [f32; 2],
     w: f32,
 }
 
-struct Lens {
-    surfaces: Vec<FlareSurface>,
-    stop_r: f32,
-    sensor_z: f32,
-    focal: f32,
-    glass_dirt: f32,
+pub(super) struct Lens {
+    pub(super) surfaces: Vec<FlareSurface>,
+    pub(super) stop_r: f32,
+    pub(super) sensor_z: f32,
+    pub(super) focal: f32,
+    pub(super) glass_dirt: f32,
+    pub(super) aperture: Aperture,
+    pub(super) hood: f32,
 }
 
 /// How much light the front glass lets through at `(x, y)`, its clear radius
@@ -232,7 +254,7 @@ fn front_glass(x: f32, y: f32, amount: f32) -> f32 {
 impl Lens {
     /// Trace one ray front to back. `clip` false ignores every aperture, which
     /// is what finding the chief ray wants.
-    fn trace(
+    pub(super) fn trace(
         &self,
         mut p: [f32; 3],
         mut d: [f32; 3],
@@ -249,16 +271,20 @@ impl Lens {
                 if i == 0 {
                     let r = s.semi_ap_mm.max(1e-3);
                     w *= front_glass(hit[0] / r, hit[1] / r, self.glass_dirt);
+                    if self.hood > 0.0 {
+                        let k = self.hood / d[2].max(1e-6);
+                        let (x, y) = (hit[0] - d[0] * k, hit[1] - d[1] * k);
+                        w *= edge((x * x + y * y).sqrt() / (1.1 * r), 1.0);
+                    }
                 }
                 if s.is_stop > 0.5 {
                     let r = self.stop_r;
-                    w *= pupil_mask(
+                    w *= self.aperture.at(
                         hit[0] / r,
                         hit[1] / r,
                         iris.blades,
                         iris.rot,
                         iris.roundness,
-                        0.04,
                     );
                     if w <= 0.0 {
                         return None;
@@ -324,7 +350,7 @@ impl Lens {
     }
 
     /// The radius of the entrance pupil on axis, with every aperture in play.
-    fn entrance_pupil(&self, start_z: f32) -> f32 {
+    pub(super) fn entrance_pupil(&self, start_z: f32) -> f32 {
         let front = self.surfaces[0].semi_ap_mm;
         let passes = |h: f32| {
             self.trace(
@@ -365,6 +391,9 @@ fn bundle(lens: &Lens, theta: f32, iris: Iris, fr: f32, ep: f32, start_z: f32) -
     );
     let mut out: [Vec<Exit>; 3] = Default::default();
     for (li, &lambda) in LAMBDA_UM.iter().enumerate() {
+        if fr == 0.0 && li != 1 {
+            continue;
+        }
         for gy in 0..PUPIL_GRID {
             for gx in 0..PUPIL_GRID {
                 let x = -half + (gx as f32 + 0.5) * step;
@@ -374,6 +403,10 @@ fn bundle(lens: &Lens, theta: f32, iris: Iris, fr: f32, ep: f32, start_z: f32) -
                 }
             }
         }
+    }
+    if fr == 0.0 {
+        out[0] = out[1].clone();
+        out[2] = out[1].clone();
     }
     out
 }
@@ -392,6 +425,24 @@ fn image_point(rays: &[Exit], z: f32) -> [f32; 2] {
     } else {
         [0.0, 0.0]
     }
+}
+
+fn light_radius(mut rays: &mut [(f32, f32)]) -> f32 {
+    let mut target = rays.iter().map(|r| f64::from(r.1)).sum::<f64>() * 0.997;
+    while !rays.is_empty() {
+        let mid = rays.len() / 2;
+        let (inner, pivot, outer) = rays.select_nth_unstable_by(mid, |a, b| a.0.total_cmp(&b.0));
+        let inside = inner.iter().map(|r| f64::from(r.1)).sum::<f64>();
+        if target <= inside && !inner.is_empty() {
+            rays = inner;
+        } else if target <= inside + f64::from(pivot.1) || outer.is_empty() {
+            return pivot.0;
+        } else {
+            target -= inside + f64::from(pivot.1);
+            rays = outer;
+        }
+    }
+    0.0
 }
 
 /// Splat one bundle cut `dz` from the sensor into a kernel, returning its
@@ -427,17 +478,7 @@ fn splat(
             (q[0].abs().max(q[1].abs()), r.w)
         })
         .collect();
-    reach.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let total: f32 = reach.iter().map(|r| r.1).sum();
-    let (mut acc, mut span) = (0.0_f32, 1e-4_f32);
-    for (d, w) in reach {
-        span = d;
-        acc += w;
-        if acc >= total * 0.997 {
-            break;
-        }
-    }
-    span = span.max(1e-4) * 1.06;
+    let span = light_radius(&mut reach).max(1e-4) * 1.06;
     let k = KERNEL_RES as f32;
     let mut raw = vec![[0.0_f32; 3]; KERNEL_RES * KERNEL_RES];
     for (c, list) in rays.iter().enumerate() {
@@ -623,6 +664,8 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
         sensor_z: rx.sensor_z_mm,
         focal: rx.focal_mm,
         glass_dirt: p.glass_dirt.max(0.0),
+        aperture: Aperture::IRIS,
+        hood: 0.0,
     };
     let native = if stated > 0.0 {
         stated
@@ -631,9 +674,13 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
     };
     lens.stop_r = stop_full * (native / p.fstop.max(native)).clamp(0.02, 1.0);
     let ep = lens.entrance_pupil(start_z).max(0.02);
+    lens.aperture = p.aperture;
+    lens.hood =
+        p.aperture.hood.max(0.0) * 4.0 * lens.surfaces.first().map_or(0.0, |s| s.semi_ap_mm);
 
     // Wide open the blades fold back behind the bore and the iris is round.
-    let roundness = effective_roundness(p.roundness.clamp(0.0, 1.0), p.fstop, native);
+    let round = super::lens_flare::grid::round_to(native, p.aperture.round_stops);
+    let roundness = effective_roundness(p.roundness.clamp(0.0, 1.0), p.fstop, round);
     let sector = std::f32::consts::PI / p.blades.clamp(3, 16) as f32;
     let iris = |a: usize| Iris {
         blades: p.blades.clamp(3, 16),
@@ -674,7 +721,7 @@ pub fn bake(p: &BokehLens, lens_text: Option<&str>) -> Option<BokehBake> {
         roundness,
         axis_weight,
     } = setup(p, lens_text)?;
-    let round = roundness >= 0.999;
+    let round = p.aperture.is_round(roundness);
     let sector = std::f32::consts::PI / p.blades.clamp(3, 16) as f32;
     let iris = |a: usize| Iris {
         blades: p.blades.clamp(3, 16),
@@ -753,170 +800,4 @@ pub fn bake(p: &BokehLens, lens_text: Option<&str>) -> Option<BokehBake> {
         field_max_mm: field_max,
         focal_mm: lens.focal,
     })
-}
-
-/// One ray of the lens window's drawing: `(z, y)` points in mm, front vertex
-/// at z 0, and whether an element edge or the iris stopped it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FanRay {
-    pub points: Vec<[f32; 2]>,
-    pub clipped: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RayFan {
-    pub rays: Vec<FanRay>,
-    pub sensor_z_mm: f32,
-    /// The iris's radius at this f-stop, and wide open, mm.
-    pub stop_r_mm: f32,
-    pub stop_full_mm: f32,
-    pub native_fstop: f32,
-}
-
-impl Lens {
-    /// One green ray in the drawing's plane, every hit kept, run on a little
-    /// past the sensor if it gets through.
-    fn path(&self, mut p: [f32; 3], mut d: [f32; 3]) -> FanRay {
-        let mut points = vec![[p[2], p[1]]];
-        let mut n1 = 1.0;
-        for s in &self.surfaces {
-            let Some((hit, n)) = intersect(p, d, s.radius_mm, s.z_mm) else {
-                return FanRay::stopped(points);
-            };
-            points.push([hit[2], hit[1]]);
-            let r = if s.is_stop > 0.5 {
-                self.stop_r
-            } else {
-                s.semi_ap_mm
-            };
-            if hit[1].abs() > r {
-                return FanRay::stopped(points);
-            }
-            let n2 = ior_at(s, LAMBDA_UM[1], 1.0);
-            let Some(next) = refract3(d, n, n1 / n2) else {
-                return FanRay::stopped(points);
-            };
-            (d, n1, p) = (next, n2, hit);
-        }
-        let last = self.surfaces.last().map_or(0.0, |s| s.z_mm);
-        let end = self.sensor_z + 0.3 * (self.sensor_z - last).abs();
-        if d[2] > 1e-6 {
-            points.push([end, p[1] + d[1] * (end - p[2]) / d[2]]);
-        }
-        FanRay {
-            points,
-            clipped: false,
-        }
-    }
-}
-
-impl FanRay {
-    fn stopped(points: Vec<[f32; 2]>) -> Self {
-        Self {
-            points,
-            clipped: true,
-        }
-    }
-}
-
-/// `count` parallel rays across the front glass at `field_deg` off the axis,
-/// traced with the bake's own surfaces, iris and best focus.
-pub fn ray_fan(text: &str, fstop: f32, field_deg: f32, count: usize) -> Option<RayFan> {
-    let mut rx = parse_lens(text)?;
-    for s in &mut rx.surfaces {
-        s.semi_ap_mm *= 0.5;
-    }
-    let stop_full = rx
-        .surfaces
-        .iter()
-        .find(|s| s.is_stop > 0.5)
-        .map(|s| s.semi_ap_mm)?;
-    let front_z = rx.surfaces[0].z_mm;
-    let start_z = front_z - 10.0;
-    let mut lens = Lens {
-        surfaces: rx.surfaces,
-        stop_r: stop_full,
-        sensor_z: rx.sensor_z_mm,
-        focal: rx.focal_mm,
-        glass_dirt: 0.0,
-    };
-    let native = lens.focal / (2.0 * lens.entrance_pupil(start_z).max(0.05));
-    lens.stop_r = stop_full * (native / fstop.max(native)).clamp(0.02, 1.0);
-    let front = lens.surfaces[0].semi_ap_mm;
-    let across = |n: usize, i: usize| front * ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0);
-
-    // Best focus as the bake finds it, from rays on the axis, each weighted by
-    // its height so the fan counts like the round pupil.
-    let iris = Iris {
-        blades: 16,
-        roundness: 1.0,
-        rot: 0.0,
-    };
-    let (mut ab, mut bb) = (0.0_f32, 0.0_f32);
-    for i in 0..64 {
-        let y = across(64, i);
-        if let Some(r) = lens.trace(
-            [0.0, y, start_z],
-            [0.0, 0.0, 1.0],
-            LAMBDA_UM[1],
-            1.0,
-            Some(iris),
-        ) {
-            let a = r.p[1] + r.t[1] * (lens.sensor_z - r.p[2]);
-            ab += y.abs() * a * r.t[1];
-            bb += y.abs() * r.t[1] * r.t[1];
-        }
-    }
-    if bb > 0.0 {
-        lens.sensor_z -= ab / bb;
-    }
-
-    let theta = field_deg.to_radians();
-    let dir = [0.0, theta.sin(), theta.cos()];
-    let rays = (0..count.max(1))
-        .map(|i| {
-            lens.path(
-                [
-                    0.0,
-                    across(count, i) - theta.tan() * (front_z - start_z),
-                    start_z,
-                ],
-                dir,
-            )
-        })
-        .collect();
-    Some(RayFan {
-        rays,
-        sensor_z_mm: lens.sensor_z,
-        stop_r_mm: lens.stop_r,
-        stop_full_mm: stop_full,
-        native_fstop: native,
-    })
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use crate::fx::lens_library::LENS_LIBRARY;
-
-    /// Every bundled lens traces to the f-number it is sold at, which is what
-    /// halving the files' diameter column rests on, and stopping it down
-    /// stops rays at the iris.
-    #[test]
-    fn bundled_lenses_trace_to_their_stated_f_number() {
-        for entry in &LENS_LIBRARY {
-            let open = ray_fan(entry.text, 0.1, 0.0, 21).unwrap();
-            let shut = ray_fan(entry.text, 16.0, 0.0, 21).unwrap();
-            let ratio = open.native_fstop / entry.native_fstop;
-            assert!(
-                (0.9..1.1).contains(&ratio),
-                "{}: traces to f/{}",
-                entry.name,
-                open.native_fstop
-            );
-            let through = |f: &RayFan| f.rays.iter().filter(|r| !r.clipped).count();
-            assert!(through(&shut) < through(&open), "{}", entry.name);
-        }
-    }
 }

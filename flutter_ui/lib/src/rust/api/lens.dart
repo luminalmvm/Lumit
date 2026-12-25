@@ -7,12 +7,15 @@ import '../api.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `parsed`, `rows_of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These functions are ignored because they are not marked as `pub`: `core`, `of`, `parsed`, `rows_of`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// The bundled lenses' names, in the Lens row's order.
 List<String> libraryLensNames() =>
     BridgeLib.instance.api.crateApiLensLibraryLensNames();
+
+List<BridgeLensOption> cameraLensOptions() =>
+    BridgeLib.instance.api.crateApiLensCameraLensOptions();
 
 /// A bundled lens, by its Lens row index.
 BridgeLens? libraryLens({required int index}) =>
@@ -53,6 +56,34 @@ BridgeLensRays? lensRays(
         required double fieldDeg}) =>
     BridgeLib.instance.api
         .crateApiLensLensRays(lens: lens, fstop: fstop, fieldDeg: fieldDeg);
+
+class BridgeCameraLensChoice {
+  final bool drives;
+  final int lensModel;
+  final BridgeLens? kept;
+  final double character;
+
+  const BridgeCameraLensChoice({
+    required this.drives,
+    required this.lensModel,
+    this.kept,
+    required this.character,
+  });
+
+  @override
+  int get hashCode =>
+      drives.hashCode ^ lensModel.hashCode ^ kept.hashCode ^ character.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCameraLensChoice &&
+          runtimeType == other.runtimeType &&
+          drives == other.drives &&
+          lensModel == other.lensModel &&
+          kept == other.kept &&
+          character == other.character;
+}
 
 class BridgeLens {
   final String name;
@@ -125,6 +156,27 @@ class BridgeLensLine {
           points == other.points &&
           glassAfter == other.glassAfter &&
           stop == other.stop;
+}
+
+class BridgeLensOption {
+  final int model;
+  final String name;
+
+  const BridgeLensOption({
+    required this.model,
+    required this.name,
+  });
+
+  @override
+  int get hashCode => model.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeLensOption &&
+          runtimeType == other.runtimeType &&
+          model == other.model &&
+          name == other.name;
 }
 
 /// One ray of the drawing: (z, y) pairs in mm, as [`BridgeLensLine`] has them.

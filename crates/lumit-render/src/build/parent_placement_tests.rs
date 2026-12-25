@@ -1,5 +1,6 @@
 use super::*;
 use lumit_core::anim::Property;
+use lumit_core::camera_options::CameraOptions;
 use lumit_core::model::*;
 use lumit_core::{time::CompTime, time::Duration, time::FrameRate, time::Rational};
 

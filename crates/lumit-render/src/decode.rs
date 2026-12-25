@@ -285,6 +285,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
 /// width, and which of the file's channels were read (docs/08 §3.97). The last
 /// is `None` for every ordinary decode.
 mod frame_cache;
+mod read_ahead;
 
 struct CachedFrame {
     width: u32,
@@ -1414,6 +1415,8 @@ fn decode_comp(
     progress: &dyn Fn(usize),
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    read_ahead::read_ahead(cache, jobs);
     let mut layers = Vec::with_capacity(jobs.len());
     for (i, job) in jobs.iter().enumerate() {
         let job = job.borrow();
@@ -1431,15 +1434,7 @@ fn decode_comp(
         // changes, so transforms, effects and blending all still apply.
         // The last layer this frame that reads these pixels may take
         // them, and any before it copies.
-        let last = !job.slate
-            && !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
-                let j = j.borrow();
-                !j.slate
-                    && j.item == job.item
-                    && j.source_frame == job.source_frame
-                    && j.target_width == job.target_width
-                    && j.channels == job.channels
-            });
+        let last = !job.slate && job.last_read(jobs.get(i + 1..).unwrap_or_default());
         let px = decode(decoders, cache, &req, last)?;
         // Neighbour frames for a temporal effect, and the motion fields the
         // stack's flow readers want, measured from the raw current frame

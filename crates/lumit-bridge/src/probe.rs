@@ -46,7 +46,7 @@ use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc::{channel, Receiver, Sender},
-        Arc, Mutex, OnceLock,
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::SystemTime,
 };
@@ -107,12 +107,19 @@ struct Cache {
     /// Sources handed to the worker and not yet answered, so a file asked for
     /// five times in one rebuild is queued once.
     queued: HashSet<MediaSource>,
+    probing: HashSet<MediaSource>,
 }
 
 #[cfg(feature = "media")]
 fn cache() -> &'static Mutex<Cache> {
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(Cache::default()))
+}
+
+#[cfg(feature = "media")]
+fn probe_ended() -> &'static Condvar {
+    static ENDED: Condvar = Condvar::new();
+    &ENDED
 }
 
 /// The generation queued work belongs to. [`clear`] bumps it, and the worker
@@ -166,8 +173,8 @@ fn run(rx: &Receiver<Job>) {
             unqueue(&job.src);
             continue;
         }
-        let probed = probe_now(&job.src);
-        store(&job.src, stamp, probed, true);
+        probe_once(&job.src, stamp, true);
+        unqueue(&job.src);
     }
 }
 
@@ -190,6 +197,39 @@ fn stamp(src: &MediaSource) -> Option<Stamp> {
     }
     let len = lumit_ingress::files::len(path).ok()?;
     Some((len, lumit_ingress::files::modified(path).ok()))
+}
+
+#[cfg(feature = "media")]
+fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
+    let Ok(mut held) = cache().lock() else {
+        return probe_now(src);
+    };
+    loop {
+        if let Some(entry) = held.by_path.get(src).filter(|e| e.stamp == stamp) {
+            return entry.probed.clone();
+        }
+        if held.probing.insert(src.clone()) {
+            break;
+        }
+        held = match probe_ended().wait(held) {
+            Ok(held) => held,
+            Err(_) => return probe_now(src),
+        };
+    }
+    drop(held);
+    struct Probing<'a>(&'a MediaSource);
+    impl Drop for Probing<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut held) = cache().lock() {
+                held.probing.remove(self.0);
+            }
+            probe_ended().notify_all();
+        }
+    }
+    let _probing = Probing(src);
+    let probed = probe_now(src);
+    store(src, stamp, probed.clone(), off_thread);
+    probed
 }
 
 /// Open the container and read its statistics. The one place this crate calls
@@ -258,10 +298,22 @@ fn unqueue(src: &MediaSource) {
 /// the artboard's own size, so every layer of one artboard shares one answer.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
-    src.source_layer = src
+    if cfg!(target_arch = "wasm32") && lumit_media::psd::is_psd(src.on_disk()) {
+        src.source_layer = src.source_layer.map(|_| Default::default());
+        return src;
+    }
+    let piece = src
         .source_layer
-        .filter(|l| l.3 != 0)
-        .map(|l| (0, None, false, l.3));
+        .and_then(|l| l.ai)
+        .is_some_and(lumit_media::ai::is_piece);
+    if !(piece && lumit_media::ai::is_ai(src.on_disk())) {
+        src.source_layer = src.source_layer.filter(|l| l.artboard != 0).map(|l| {
+            lumit_core::file_layer::FileLayer {
+                artboard: l.artboard,
+                ..Default::default()
+            }
+        });
+    }
     src
 }
 
@@ -334,11 +386,7 @@ pub(crate) fn ensure_probed(
     let stamp = stamp(&src)?;
     let probed = match lookup(&src, stamp) {
         Some(hit) => hit,
-        None => {
-            let probed = probe_now(&src);
-            store(&src, stamp, probed.clone(), false);
-            probed
-        }
+        None => probe_once(&src, stamp, false),
     };
     match probed {
         Probed::Ready(info) => Some(info),
@@ -514,6 +562,37 @@ mod tests {
             probed_off_thread(&clip),
             Some(true),
             "reading it back did not re-probe it"
+        );
+    }
+
+    #[test]
+    fn layers_of_one_file_asked_about_at_once_share_one_probe() {
+        let _serial = serially();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
+            return;
+        };
+        let start = Arc::new(std::sync::Barrier::new(8));
+        let asks: Vec<_> = (0..8)
+            .map(|_| {
+                let (clip, start) = (clip.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    ensure_probed(&clip)
+                })
+            })
+            .collect();
+        let answers: Vec<_> = asks
+            .into_iter()
+            .map(|ask| {
+                ask.join()
+                    .expect("the ask ends")
+                    .expect("every ask is answered")
+            })
+            .collect();
+        assert!(
+            answers.iter().all(|a| Arc::ptr_eq(a, &answers[0])),
+            "one probe answered them all"
         );
     }
 

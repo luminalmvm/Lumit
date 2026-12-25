@@ -1766,7 +1766,7 @@ mod tests {
         layer.source_layer = serde_json::from_str(r#"{"source_layer":3,"source_layer_id":7}"#).ok();
         let json = serde_json::to_string(&layer).unwrap();
         let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.file_layer(), Some((3, Some(7), false, 0)), "{json}");
+        assert_eq!(back.source_layer, layer.source_layer, "{json}");
     }
 
     #[cfg(windows)]
@@ -2123,7 +2123,7 @@ mod tests {
         doc: serde_json::Value,
     ) -> (
         lumit_core::model::TransformGroup,
-        lumit_core::model::CameraOptions,
+        lumit_core::camera_options::CameraOptions,
     ) {
         let out = run_migrations(MIGRATIONS, doc, (0, 2, 0));
         let layer = &out["comps"][0]["layers"][0];

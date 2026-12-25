@@ -486,6 +486,9 @@ impl Realiser<'_> {
             DrawSource::Model(m) => {
                 match self.model_picture(l, m, camera, (width, height), shadows) {
                     Some(p) => {
+                        if super::scene::draws_in_scene(l) {
+                            super::scene::join(p.depth.clone(), glam::Vec3::ZERO, None);
+                        }
                         model_depth = Some(p.depth);
                         p.colour
                     }

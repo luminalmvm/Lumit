@@ -13,7 +13,7 @@ enum Set {
 use Set::{Number, On, Pick};
 
 pub fn presets() -> Vec<(&'static str, EffectInstance)> {
-    let looks: [(&str, &[(&str, Set)]); 9] = [
+    let looks: [(&str, &[(&str, Set)]); 16] = [
         (
             "Halation",
             &[
@@ -69,6 +69,43 @@ pub fn presets() -> Vec<(&'static str, EffectInstance)> {
                 ("halation", On(false)),
                 ("format", Pick(2)),
             ],
+        ),
+        ("Pushed one stop", &[("push", Number(1.0))]),
+        (
+            "Pushed two stops",
+            &[("push", Number(2.0)), ("grain_amount", Number(150.0))],
+        ),
+        ("Pulled one stop", &[("push", Number(-1.0))]),
+        (
+            "Cross processed",
+            &[
+                ("push", Number(2.0)),
+                ("interlayer", Number(250.0)),
+                ("contrast", Number(140.0)),
+                ("green", Number(3.0)),
+                ("blue", Number(-4.0)),
+            ],
+        ),
+        (
+            "Expired",
+            &[
+                ("stock", Pick(8)),
+                ("push", Number(-1.0)),
+                ("interlayer", Number(40.0)),
+                ("contrast", Number(85.0)),
+                ("red", Number(2.0)),
+                ("green", Number(-3.0)),
+                ("grain_amount", Number(200.0)),
+                ("dust", Number(30.0)),
+            ],
+        ),
+        (
+            "Warm print",
+            &[("red", Number(3.0)), ("blue", Number(-3.0))],
+        ),
+        (
+            "Cool print",
+            &[("red", Number(-3.0)), ("blue", Number(3.0))],
         ),
     ];
     looks

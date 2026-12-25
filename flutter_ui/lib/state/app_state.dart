@@ -235,6 +235,14 @@ class LumitState extends ChangeNotifier {
   /// Held while Lumit is open and never written anywhere.
   final List<LumitNotice> recentNotices = [];
 
+  void _sayConverted(List<int> converted) {
+    if (converted.isEmpty || converted.first == 0) return;
+    final lost = converted.length > 1 ? converted[1] : 0;
+    postNotice(lost > 0
+        ? l10n.particulateConvertedLost(converted.first, lost)
+        : l10n.particulateConverted(converted.first));
+  }
+
   void postNotice(String message,
       {bool error = false,
       bool sticky = false,
@@ -287,6 +295,8 @@ class LumitState extends ChangeNotifier {
   /// would stop it. True when Lumit may go: nothing is exporting, or the user
   /// chose to stop it. Null until there is a window to ask in.
   Future<bool> Function()? askQuitExporting;
+
+  Future<BridgeAiImport?> Function()? askAiImport;
 
   /// How the shell offers back the edits a crash left behind, for the project
   /// at a path. Null until there is a window to ask in.
@@ -370,13 +380,15 @@ class LumitState extends ChangeNotifier {
       try {
         final outcome = await LumitBridgeState.newProjectFrom(
             path: template, onChangeStream: sink);
-        if (outcome case BridgeOpened_Opened(project: final made)) {
+        if (outcome
+            case BridgeOpened_Opened(project: final made, :final converted)) {
           if (!identical(project, was) || opening.value) {
             if (identical(_pendingSink, sink)) _pendingSink = null;
             made.close();
             return;
           }
-          return _adopt(made);
+          _adopt(made);
+          return _sayConverted(converted);
         }
       } catch (_) {
       }
@@ -1460,17 +1472,26 @@ class LumitState extends ChangeNotifier {
   Future<bool> importFootagePaths(List<String> paths,
       {List<String> bins = const [], FolderReference? parent}) async {
     final project = this.project;
-    final here = paths.where(importsHere).toList();
-    if (here.length < paths.length) postNotice(l10n.webCannotDecode);
-    paths = here;
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
     _importing = true;
     try {
+      bool illustrator(String path) => path.toLowerCase().endsWith('.ai');
+      final here = paths.indexed.where((p) => importsHere(p.$2)).toList();
+      if (here.length < paths.length) postNotice(l10n.webCannotDecode);
+      BridgeAiImport? aiImport;
+      final ask = askAiImport;
+      if (ask != null && here.any((p) => illustrator(p.$2))) {
+        aiImport = await ask();
+        if (aiImport == null) here.removeWhere((p) => illustrator(p.$2));
+      }
+      if (here.isEmpty || project != this.project) return false;
+      paths = [for (final p in here) p.$2];
+      bins = [for (final p in here) if (p.$1 < bins.length) bins[p.$1]];
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
         (progress) => project.importFiles(
-            paths: paths, bins: bins, parent: parent?.internalid, onProgress: progress),
+            paths: paths, bins: bins, aiImport: aiImport, parent: parent?.internalid, onProgress: progress),
         cancel: cancelImport,
         cancelLabel: l10n.cancelImport,
         after: const Duration(milliseconds: 300),
@@ -1574,6 +1595,7 @@ class LumitState extends ChangeNotifier {
       _compsCache = null;
       itemsRevision++;
     }
+    if (event.converted case final converted?) _sayConverted(converted);
 
     _onChange.add(event);
 

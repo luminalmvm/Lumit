@@ -365,7 +365,10 @@ impl TypeFill {
                 let mut keyed: Vec<(f32, usize)> = (0..n)
                     .map(|k| {
                         let attr = ORDER_ATTR.wrapping_add(k as u32);
-                        (crate::fx::points::draw(self.seed, row as u64, attr), k)
+                        (
+                            crate::fx::points::closed::draw(self.seed, row as u64, attr),
+                            k,
+                        )
                     })
                     .collect();
                 keyed.sort_by(|a, b| a.0.total_cmp(&b.0));

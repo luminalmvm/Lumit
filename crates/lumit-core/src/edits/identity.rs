@@ -66,6 +66,11 @@ impl Pass<'_> {
                 for param in &mut fx.params {
                     self.value(&mut param.value);
                 }
+                use crate::fx::effects::particulate::systems;
+                if let Some(mut head) = systems::part_of(fx) {
+                    self.link(&mut head);
+                    systems::set_part_of(fx, Some(head));
+                }
                 self.bound_controls(fx);
             }
         }

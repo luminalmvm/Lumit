@@ -3,7 +3,7 @@
 //   trace        — one thread per pupil-grid ray, each taking its light from
 //                  its own point of the source's emitting rectangle
 //                  (`source_jitter`): refract the ray through the
-//                  prescription with the FlareSim three-phase walk
+//                  prescription with the three-phase walk
 //                  (reflecting at the pair's two surfaces), carry eight
 //                  spectral throughputs through the per-surface reflectance,
 //                  land on the sensor and band-integrate them into the
@@ -52,7 +52,7 @@ struct Combo {
     bounce_a: u32,
     bounce_b: u32,
     lambda_nm: f32,
-    _pad: f32,
+    barrel: f32,
     band: u32,
     bounce_c: u32,
     bounce_d: u32,
@@ -143,9 +143,7 @@ struct TraceParams {
     stop_scale: f32,       // scales the stop surface's semi-aperture
     cell_area_px: f32,     // launch cell area in flare-buffer px²
     ray_stride: u32,       // rays per slot — THIS batch's grid²
-    // Keeps the uniform struct a multiple of 16 bytes; it held the per-slot
-    // quad count back when a splat was a quad.
-    _pad_stride: u32,
+    pupil_side: u32,
     blades: u32,
     rot_rad: f32,
     roundness: f32,        // effective (wide-open blended)
@@ -335,6 +333,25 @@ fn fresnel_cos(cos_i_in: f32, n1: f32, n2: f32) -> f32 {
 // `REFL_LAMBDA_BINS` / `REFL_COS_BINS`, which a test pins.
 const REFL_LAMBDA_BINS: u32 = 69u;
 const REFL_COS_BINS: u32 = 16u;
+const PUPIL_REACH: f32 = 1.1;
+
+fn pupil_at(u: f32, v: f32) -> f32 {
+    let n = tp.pupil_side;
+    let last = f32(n - 1u);
+    let fx = (u / PUPIL_REACH * 0.5 + 0.5) * last;
+    let fy = (v / PUPIL_REACH * 0.5 + 0.5) * last;
+    if (!(fx >= 0.0 && fy >= 0.0 && fx <= last && fy <= last)) {
+        return 0.0;
+    }
+    let x0 = min(u32(fx), n - 2u);
+    let y0 = min(u32(fy), n - 2u);
+    let tx = fx - f32(x0);
+    let ty = fy - f32(y0);
+    let i = tp.surface_count * 2u * REFL_LAMBDA_BINS * REFL_COS_BINS + y0 * n + x0;
+    let a = reflectance[i] + (reflectance[i + 1u] - reflectance[i]) * tx;
+    let b = reflectance[i + n] + (reflectance[i + n + 1u] - reflectance[i + n]) * tx;
+    return a + (b - a) * ty;
+}
 
 const SPECTRAL_SUB: u32 = 8u;
 
@@ -470,7 +487,7 @@ fn surface_event(
     plain: f32,
     is_reflection: bool,
 ) {
-    let mix = clamp(tp.coating, 0.0, 1.0);
+    let mix = select(clamp(tp.coating, 0.0, 1.0), 1.0, surfaces[surf].coating_layers < -0.5);
     for (var k = 0u; k < SPECTRAL_SUB; k = k + 1u) {
         let coated = refl_lookup(surf, reverse, band_subs[band * SPECTRAL_SUB + k].lambda_idx, cos_i);
         let rk = clamp(plain + (coated - plain) * mix, 0.0, 1.0);
@@ -543,7 +560,12 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     // and it is what decides whether fringes this
     // fine can be drawn at all rather than aliased into a pattern across the
     // whole ghost.
-    let mask = ghost_mask(u, v, combo.ring_fresnel, spacing);
+    var mask: f32;
+    if (tp.pupil_side > 1u) {
+        mask = pupil_at(u, v);
+    } else {
+        mask = ghost_mask(u, v, combo.ring_fresnel, spacing);
+    }
 
     var pos = vec3<f32>(u * tp.pupil_mm, v * tp.pupil_mm, tp.start_z_mm);
     // The ray's own point of the source: a point source jitters by
@@ -765,7 +787,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let t = (tp.sensor_z_mm + tp.sensor_shift_mm - pos.z) / dir.z;
-    if (!(t > 0.0)) {
+    if (!(t > -1e-3)) {
         rays[slot] = dead;
         return;
     }

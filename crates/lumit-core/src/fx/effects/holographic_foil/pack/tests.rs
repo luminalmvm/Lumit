@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::anim::Property;
+use crate::camera_options::CameraOptions;
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::ResolvedDrivers;
 use crate::fx::effects::hologram::{Hologram, HologramDef};
@@ -9,7 +10,7 @@ use crate::fx::effects::holographic_foil::{lights, HolographicFoilDef};
 use crate::fx::markers::MarkerContext;
 use crate::fx::params::{Params, Value};
 use crate::fx::registry::{EffectDef, EffectMetadata};
-use crate::model::{CameraOptions, EffectInstance, EffectValue, LayerKind};
+use crate::model::{EffectInstance, EffectValue, LayerKind};
 use uuid::Uuid;
 
 const W: u32 = 320;

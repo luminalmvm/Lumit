@@ -181,7 +181,7 @@ pub struct DriverCx<'a> {
     pub point: Option<[f32; 2]>,
     /// Where all the points of that stream are, for Ring wave to
     /// start its rings away from them. `None` everywhere else.
-    pub cloud: Option<&'a super::points::Cloud>,
+    pub cloud: Option<&'a super::points::schedule::Cloud>,
 }
 
 /// Where Audio level gets its samples.
@@ -471,6 +471,15 @@ pub trait EffectDef: Sync + Send + 'static {
         self.row_state(inst)
     }
 
+    fn hides_disabled_rows(&self, inst: &EffectInstance) -> bool {
+        let _ = inst;
+        false
+    }
+
+    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        &[]
+    }
+
     /// Let the effect react to an edit of its values, and hand back what it
     /// wrote in answer.
     ///
@@ -585,6 +594,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// The layer-reference rows that take a depth in metres rather than a
     /// picture. In a node graph they are depth sockets.
     fn depth_inputs(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn graph_layer_row(&self) -> Option<&'static str> {
+        self.schema().layer_input()
+    }
+
+    fn rows_without_socket(&self) -> &'static [&'static str] {
         &[]
     }
 

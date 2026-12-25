@@ -113,27 +113,30 @@ are exact seconds, on the comp's clock.
 
 | Command | Answers |
 | --- | --- |
-| `project.info` | `{path, items, comps, can_undo, can_redo}`. `path` is `null` before the first save, and `items` and `comps` are counts. |
+| `project.info` | `{path, unsaved, items, comps, can_undo, can_redo}`. `path` is `null` before the first save. `unsaved` says whether there are unsaved changes. `items` and `comps` are counts. |
 | `project.save` | `{path}`, where it was saved. |
 | `comp.list` | `{comps}`, a list of comps. |
 | `comp.get` | The comp, with `layers` as a list of layers, `markers` and `comment`. |
 | `comp.new`, `comp.set` | The comp. |
 | `comp.precompose` | `{comp, layer}`: the new comp, and the layer that places it. |
-| `comp.open`, `export.cancel` | `{}`. |
+| `comp.open` | `{shown: true}`, or `{shown: false, why}` when there is no **Viewer**. |
 | `comp.active` | `{comp}`, `null` when none is open. |
 | `comp.frame` | `{path, width, height}`. |
 | `comp.write` | `{motion_blur, lighting, blending, graph}` as they now are. |
 | `item.list` | `{items}`, a list of items. |
 | `item.set`, `folder.new` | The item. |
-| `layer.add`, `shape.add`, `layer.set`, `layer.composite`, `layer.keys`, `layer.write` | The layer. `shape.add` adds `origin`, the point in the paths' pixels where the layer's own pixels start, and the `anchor` and `position` it set. |
+| `layer.add`, `layer.write` | The layer. `warnings` names new fields Lumit keeps but ignores, and any missing font or face. Lumit uses Inter if the family is missing, or another face of the same family if only the face is missing. |
+| `shape.add`, `layer.set`, `layer.composite`, `layer.keys` | The layer. `shape.add` adds `origin`, the point in the paths' pixels where the layer's own pixels start, and the `anchor` and `position` it set. |
 | `layer.get` | The layer, with `properties` and `markers`. |
 | `layer.read` | The whole layer as a `.lum` file keeps it. |
 | `layer.delete` | `{deleted}`, the layer's id. |
 | `markers.set` | `{markers}`, how many were set. |
 | `effect.list` | `{effects}`, a list of effects, top first. |
 | `effect.get`, `effect.add`, `effect.set` | The effect. |
+| `effect.remove` | `{effects}`, the effects left on the layer, top first. |
 | `layer.drive` | `{drivers, effect, param}`: the ids of the drivers it made, the effect's id and the row's id. |
 | `footage.import` | `{items}`, each `{id, name}`. |
+| `export.cancel` | `{}`. |
 | `export.start` | `{job}`, a number for `export.status` and `export.cancel`. |
 | `export.status` | `{state, done, total, path, message}`. `state` is `running`, `done`, `failed` or `cancelled`, `done` and `total` count frames, and `message` says why it failed. |
 | `export.vector` | `{file, left_out}`: the file written, and a line for each thing that did not come across. |
@@ -170,8 +173,11 @@ row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
   Lumit and over MCP, a file that is not `.png`. Without `out`, the file is the comp's name
   and the frame number, beside the project, or in the script's folder when the project has
   no file.
-- `layer.add`: a colour or a size on anything but a solid, and a comp placed inside itself.
+- `layer.add` refuses a comp placed inside itself. Only a solid takes `colour`, `width` and
+  `height`. Only a text layer takes `text` and `size`. The size is in pixels, above 0.
   The layer goes to the top of the stack unless `index` says otherwise.
+- `layer.write` with `recentre: true` centres a text layer's anchor on the new words. It is
+  refused on other layers or when `fields` sets the anchor.
 - `shape.add`: an item with fewer than two vertices. A path, group or modifier with no `id`
   or `name` is given one, inside groups too: `Path` or `Group` and its place, or the
   modifier's name.
@@ -216,10 +222,12 @@ wired to the nearest one above it, as in the [node graph](/use/nodes/#mattes-and
 
 `effect.get` answers one effect with every row it has, including the rows an LFX effect's or
 a Custom shader's `Params` declare. `effect.set` sets a row by its id or its label. A number
-row takes a number, a point two, a colour three or four, a checkbox `true` or `false`, a
-menu or a seed a whole number, a layer row a layer's id or name, or `null` for none, a
-curve a list of `[x, y]` points from 0 to 1, and an outline a list of `[x, y]` points from
--1 to 1 of its box:
+row takes a number, a point two, a colour three or four, a checkbox `true` or `false`, a seed
+a whole number, a layer row a layer's id or name, or `null` for none, a curve a list of
+`[x, y]` points from 0 to 1, and an outline a list of `[x, y]` points from -1 to 1 of its box.
+
+A menu lists its `options`, numbered from 0. `effect.set` and the driver's `settings` in
+`layer.drive` take an option's label or number.
 
 ```js
 const at = { comp: "Stripes", layer: "Stripe 1" };

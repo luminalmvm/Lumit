@@ -10,6 +10,13 @@ type DofField = [[f32; 4]; 3];
 /// the one that comes closest to its pictures.
 pub(crate) const DOF_SOFTNESS: f64 = 1.37;
 
+fn draws_own_lens(l: &crate::draw::CompLayerDraw) -> bool {
+    use lumit_core::fx::effects::particulate::Particulate;
+    use lumit_core::fx::registry::EffectMetadata;
+    l.fx.iter()
+        .any(|op| op.def.schema().match_name == <Particulate as EffectMetadata>::SCHEMA.match_name)
+}
+
 /// Comp pixels as the camera's eye sees them: the eye at nought, looking
 /// down +z.
 fn from_eye(cam: lumit_core::model::CameraPose, comp: (u32, u32), zoom: f32) -> glam::Mat4 {
@@ -45,7 +52,7 @@ pub(crate) fn dof_leaves_sharp(
     let Some(dof) = cam.dof else {
         return true;
     };
-    if !l.three_d {
+    if !l.three_d || draws_own_lens(l) {
         return true;
     }
     let zoom = (cam.zoom as f32).max(1.0);
@@ -130,7 +137,7 @@ pub(super) fn dof_blur(
 ) -> Option<(f32, DofField, f32, (u32, u32))> {
     let cam = camera?;
     let dof = cam.dof?;
-    if !l.three_d {
+    if !l.three_d || draws_own_lens(l) {
         return None;
     }
     let zoom = (cam.zoom as f32).max(1.0);

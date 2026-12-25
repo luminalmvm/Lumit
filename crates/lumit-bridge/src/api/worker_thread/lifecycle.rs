@@ -332,6 +332,8 @@ pub(super) fn worker_loop(
         bar_published_at: crate::turns::long_ago(BAR_MIN_INTERVAL),
         fill_exhausted: true,
         backup_exhausted: true,
+        ahead_done: true,
+        ahead_turn: false,
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
@@ -543,7 +545,14 @@ fn one_turn(
                     if !state.backup_exhausted {
                         idle_backup(state);
                     }
+                    state.ahead_turn = !state.ahead_turn;
+                    if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
+                        ahead::read_sims_ahead(state);
+                    }
                     let idle = state.caches_idle();
+                    if idle {
+                        state.renderer.warm_shaders();
+                    }
                     if idle && crate::turns::in_background() {
                         state.renderer.drop_attachments();
                     }
@@ -571,6 +580,7 @@ fn one_turn(
         // the pre-edit picture until something else moved the playhead. With
         // content-hash names there is no invalidation to be on the wrong side
         // of: the edited document asks for different names and misses.
+        state.ahead_done = false;
         handle_requests(request, receiver, state, stream);
         state.last_request = web_time::Instant::now();
     }

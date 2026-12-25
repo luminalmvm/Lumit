@@ -45,6 +45,7 @@ BridgeEffectInstanceInfo? partRowsOf(
           derivedParams: u.derivedParams,
           hiddenRows: u.hiddenRows,
           disabledRows: u.disabledRows,
+          hideDisabledRows: u.hideDisabledRows,
           rowOptions: u.rowOptions,
           rowLabels: u.rowLabels,
           nodeGraphComp: u.nodeGraphComp,

@@ -3,6 +3,7 @@
 //! of (op, inverse) pairs is the undo/redo stack and the crash-recovery log.
 
 use crate::anim::Animation;
+use crate::fx::effects::particulate::systems;
 use crate::model::{
     AxisMode, BlendMode, Document, Layer, LinearColour, MatteRef, ProjectItem, TransformPair,
     TransformProp,
@@ -612,7 +613,7 @@ pub enum Op {
     SetCameraSettings {
         comp: Uuid,
         layer: Uuid,
-        settings: crate::model::CameraSettings,
+        settings: crate::camera_options::CameraSettings,
     },
     /// Replace the non-animatable part of a Light layer: its kind, its
     /// falloff, whether it is aimed at its point of interest and whether it
@@ -1312,7 +1313,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             if layer.out_point <= layer.in_point {
                 return Err(OpError::InvalidSpan);
             }
-            c.layers.insert(*index, (**layer).clone());
+            c.layers.insert(*index, systems::settled(layer));
             Ok(Op::RemoveLayer {
                 comp: *comp,
                 layer: layer.id,
@@ -2180,7 +2181,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::PropNotOnLayer);
             };
             let previous = options.settings();
-            options.set_settings(*settings);
+            options.set_settings(settings.clone());
             Ok(Op::SetCameraSettings {
                 comp: *comp,
                 layer: *layer,

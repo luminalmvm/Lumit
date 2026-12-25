@@ -193,7 +193,8 @@ class EffectCommands {
     final run = {for (final e in _handles(context)) e.id()};
     final stack = instances();
     for (final instance in stack) {
-      if (!run.contains(instance.id())) continue;
+      final head = instance.getInfo().partOf;
+      if (!run.contains(instance.id()) && !run.contains(head)) continue;
       final name = instance.getInfo().name;
       final params =
           instance.id() == info.id ? rows : cachedListParameters(name);

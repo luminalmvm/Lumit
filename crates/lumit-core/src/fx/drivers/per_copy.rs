@@ -88,7 +88,7 @@ pub fn drive_rows(
     }
     let n = stream.len().min(COPY_DRIVE_MAX);
     let count = u32::try_from(stream.len()).unwrap_or(u32::MAX);
-    let cloud = points::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
+    let cloud = points::schedule::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
     use rayon::prelude::*;
     let per_point: Vec<Vec<Option<f32>>> = (0..n)
         .into_par_iter()

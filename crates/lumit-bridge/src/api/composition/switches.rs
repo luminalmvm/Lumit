@@ -37,16 +37,17 @@ pub(super) fn layer_switch_op(
     if current == on {
         return None;
     }
-    Some(switch_op(comp, l.id, switch, on))
+    Some(switch_op(comp, l, switch, on))
 }
 
 pub(crate) fn switch_op(
     comp: Uuid,
-    layer: Uuid,
+    l: &lumit_core::model::Layer,
     switch: BridgeLayerSwitch,
     on: bool,
 ) -> lumit_core::ops::Op {
     use lumit_core::ops::Op;
+    let layer = l.id;
     match switch {
         BridgeLayerSwitch::ExcludeFromRipple => Op::SetLayerRipple {
             comp,
@@ -73,11 +74,9 @@ pub(crate) fn switch_op(
             layer,
             solo: on,
         },
-        BridgeLayerSwitch::ThreeD => Op::SetLayerThreeD {
-            comp,
-            layer,
-            three_d: on,
-        },
+        BridgeLayerSwitch::ThreeD => {
+            lumit_core::fx::effects::particulate::rows::set_three_d(comp, l, on)
+        }
         BridgeLayerSwitch::Fx => Op::SetLayerFx {
             comp,
             layer,

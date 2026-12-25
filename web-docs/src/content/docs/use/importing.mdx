@@ -68,7 +68,8 @@ The dialogue's **Footage** filter lists the common formats: MP4, MOV, MKV, AVI, 
 M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, OpenEXR, HDR,
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
 and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
-Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files.
+Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
+[SVG](#svg-files) files.
 
 The dialogue has three more filters. **Lumit project** shows `.lum` files, see
 [Lumit projects](#lumit-projects). **Lumit graphics template** shows `.lumt` files. A
@@ -133,17 +134,56 @@ split into layers. Affinity files are not read.
 
 ## Illustrator documents
 
-An `.ai` with two or more top-level layers imports as a composition the size of its
-artboard, with one layer for each Illustrator layer. Each layer is also a footage item,
-filed in a folder named after the file. An `.ai` with one layer imports as a single
-footage item.
+Importing an `.ai` asks how it comes in, in the **Import as** menu. It asks once for all the
+Illustrator files imported together. **Cancel** skips those files and imports the rest.
+
+| Import as | What comes in |
+|---|---|
+| **Layers** (the default) | One layer per top-level layer. |
+| **Layers and sublayers** | Each top-level layer becomes a composition of its sublayers, each drawn whole with its groups. |
+| **Layers, sublayers and groups** | Each top-level layer becomes a composition of its sublayers, and each sublayer of its groups and Live Paint groups. |
+| **Shapes** | A shape layer for each path, in compositions for its layers, groups and Live Paint groups. Live effects and some appearances are simplified. |
+
+With **Layers**, an `.ai` with two or more top-level layers imports as a composition the
+size of its artboard, with one layer for each Illustrator layer. Each layer is also a
+footage item, filed in a folder named after the file. An `.ai` with one layer imports as a
+single footage item.
+
+With **Layers and sublayers**, a top-level layer that has sublayers comes in as a Precomp
+layer of a composition of its own, holding a layer for each sublayer, and a composition
+again for a sublayer that has sublayers of its own. Groups stay inside the sublayer that
+holds them.
+
+With **Layers, sublayers and groups**, the sublayers come in the same way, and a layer or
+sublayer whose objects are in groups becomes a composition too, holding a layer for each
+group straight inside it: **Group 1**, **Clip group 2**, **Live Paint 3** and so on,
+numbered in drawing order. A group holding groups becomes a composition again. A Live Paint
+group becomes a composition of the faces and edges it paints, **Path 1**, **Path 2** and so
+on.
+
+In both, objects that sit straight in a layer, beside its sublayers and groups, come in as
+a layer named after it. A sublayer switched off in Illustrator comes in switched off. A
+layer whose sublayers can't be told apart for certain comes in whole, as with **Layers**.
+
+With **Shapes**, each top-level layer comes in as a Precomp layer of a composition of its
+own, and so does each sublayer and group inside it, named the same way. Each path is a
+shape layer of its own, named **Path 1**, **Path 2** and so on (**Compound path** for a path
+of several parts), where its art was, with its fill, stroke and blend mode. A Live Paint
+group holds a shape layer for each face and edge it paints. Gradients, and what is left
+out, are as for **Shapes from vector layer** below. A layer with no paths that can be read
+comes in as footage, as with **Layers**.
 
 An `.ai` with two or more artboards imports as one composition per artboard, named like
 `logo artboard 2`, in a folder named after the file.
 
 - Name and visibility are kept.
-- A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
-- Sublayers are drawn as part of the top-level layer they are in.
+- Opacity, clipping masks and effects are drawn into the layer's picture.
+- A layer whose objects all use one blend mode takes that mode. A layer whose objects use
+  several comes in as a layer for each run of objects in one mode, numbered from the bottom
+  (**Layer 3 1**, **Layer 3 2**), each with its mode. Lumit blends in linear light, which
+  can look a little different.
+- With **Layers**, sublayers are drawn as part of the top-level layer they are in.
+- A Precomp layer the import makes is [collapsed](/use/layers/#collapse-transformations).
 - A point in Illustrator is a pixel in Lumit.
 - A footage item holds its layer by its place in the file. Moving, adding or deleting
   layers in Illustrator changes which one it shows.
@@ -159,9 +199,8 @@ Compatible File** switched on. A file saved with it off imports as the page of t
 Illustrator writes in the artwork's place.
 
 :::note[Not built yet]
-A layer is read as pixels at the artboard's size, and softens when scaled past 100%.
-Artboard names are not read. Sublayers are not split out. Files from before Illustrator 9
-are not read.
+Outside **Shapes**, a layer is read as pixels and softens when scaled past 100%.
+Artboard names are not read. Files from before Illustrator 9 are not read.
 :::
 
 ## 3D models
@@ -381,6 +420,12 @@ window, becomes a composition. Its precomps arrive as compositions in a folder n
 the file, and its pictures are written beside the file in a folder named after it with
 `images` on the end. The **Import report** lists what didn't come across. A `.lottie` over
 256 MB is refused. See [Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
+
+## SVG files
+
+An SVG (`.svg`) picked in the import dialogue, or dropped on the window, becomes a
+composition of Shape layers, one for each top-level part of the drawing or one for each
+path. The shapes stay vectors. See [Lottie and SVG](/use/lottie-and-svg/#import-an-svg).
 
 ## Cameras and lights from Blender
 

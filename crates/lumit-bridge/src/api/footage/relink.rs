@@ -120,7 +120,7 @@ impl FootageReference {
                 repointed.push(lumit_media::sequence::MediaSource {
                     path: candidate,
                     sequence_fps: other.sequence_fps(),
-                    source_layer: other.file_layer(),
+                    source_layer: other.source_layer,
                     render_pass: other.interpretation.render_pass.clone(),
                     interpret: lumit_render::source::interpretation(other),
                     stamp: None,

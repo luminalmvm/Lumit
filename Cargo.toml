@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/lumit-*"]
+exclude = ["vendor"]
 
 [workspace.dependencies]
 wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }

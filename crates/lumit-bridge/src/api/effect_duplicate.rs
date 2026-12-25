@@ -14,6 +14,8 @@ impl LayerReference {
     #[frb(sync)]
     pub fn duplicate_effects(&self, effects: Vec<Uuid>) -> Result<Vec<Uuid>, BridgeError> {
         let layer = self.graph_subject()?;
+        let effects =
+            lumit_core::fx::effects::particulate::systems::with_members(&layer.effects, &effects);
         let taken: Vec<_> = (layer.effects.iter())
             .filter(|e| effects.contains(&e.id))
             .cloned()
@@ -56,14 +58,23 @@ impl LayerReference {
                 (fresh.collect(), None)
             }
         };
-        lumit_core::fx::names::name_copies(&layer.effects, &mut copies);
+        lumit_core::fx::effects::particulate::systems::name_copies(&layer.effects, &mut copies);
         let made: Vec<Uuid> = copies.iter().map(|e| e.id).collect();
         let mut copies = copies.into_iter();
         let mut stack = Vec::with_capacity(layer.effects.len() + made.len());
-        for effect in &layer.effects {
+        let mut held = Vec::new();
+        for (i, effect) in layer.effects.iter().enumerate() {
             stack.push(effect.clone());
             if ids.contains(&effect.id) {
-                stack.extend(copies.next());
+                held.extend(copies.next());
+            }
+            if layer
+                .effects
+                .get(i + 1)
+                .and_then(lumit_core::fx::effects::particulate::systems::part_of)
+                .is_none()
+            {
+                stack.append(&mut held);
             }
         }
         if self.graph_clip.is_some() {

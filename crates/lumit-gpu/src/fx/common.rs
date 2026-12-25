@@ -401,6 +401,32 @@ pub fn readback_linear_f32(
         .collect())
 }
 
+pub fn readback_shrunk(
+    fx: &super::FxEngine,
+    ctx: &GpuContext,
+    tex: &wgpu::Texture,
+    side: u32,
+) -> Result<(Vec<f32>, u32, u32), GpuError> {
+    let k = (f64::from(side) / f64::from(tex.width().min(tex.height()).max(1))).min(1.0);
+    let at = |n: u32| ((f64::from(n) * k).round() as u32).max(1);
+    let (w, h) = (at(tex.width()), at(tex.height()));
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let small = super::work_texture_as(ctx, w, h, format, "fx-shrunk");
+    let blit = fx
+        .take_kept::<wgpu::util::TextureBlitter>()
+        .unwrap_or_else(|| Box::new(wgpu::util::TextureBlitter::new(&ctx.device, format)));
+    blit.copy(
+        &ctx.device,
+        &mut ctx.encoder("fx-shrink"),
+        &tex.create_view(&Default::default()),
+        &small.create_view(&Default::default()),
+    );
+    fx.keep(blit);
+    let px = readback_linear_f32(ctx, &small, w, h);
+    ctx.recycle(small);
+    Ok((px?, w, h))
+}
+
 pub fn f16_bits(v: f32) -> u16 {
     half::f16::from_f32(v).to_bits()
 }

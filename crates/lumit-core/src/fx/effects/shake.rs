@@ -829,6 +829,7 @@ impl EffectDef for ShakeDef {
         use crate::fx::presets::PresetValue::{Bool, Keys};
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[
                 ("amplitude", Keys(&[(0.0, 0.0), (0.08, 60.0), (0.5, 0.0)])),
                 ("motion_blur", Bool(true)),

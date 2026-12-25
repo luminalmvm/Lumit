@@ -4,6 +4,7 @@ use super::*;
 impl WorkerState {
     pub(super) fn caches_idle(&self) -> bool {
         (self.fill_exhausted || self.card_cache.pause_fill())
+            && self.ahead_done
             && self.backup_exhausted
             && self.disk_wanted.is_empty()
     }

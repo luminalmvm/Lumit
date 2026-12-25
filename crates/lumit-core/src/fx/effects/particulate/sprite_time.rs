@@ -30,7 +30,8 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
     };
-    if choice("mode") != 1 || choice("sprite_shape") != 0 {
+    let sprites = choice("particle_shape") == super::rows_flakes::SPRITE;
+    if !sprites || choice("sprite_shape") != 0 {
         return None;
     }
     let layer = e.layer_ref("sprite_layer")?;
@@ -65,13 +66,16 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
         }
         1 | 2 => {
             let mut p = super::Particulate::read(Params::EMPTY);
-            p.life = number("life", p.life);
-            p.life_jitter = number("life_jitter", p.life_jitter);
-            let sparks = if number("sparks", 0.0) > 0.0 {
-                (f64::from(number("spark_life", 0.0)) / dt).ceil() as i64 + 1
-            } else {
-                0
-            };
+            p.particle.life = number("particle_life", p.physical_particle.particle_life);
+            p.particle.life_jitter = number(
+                "particle_life_jitter",
+                p.physical_particle.particle_life_jitter,
+            );
+            let sparks = ["trail_grain_life", "event_life", "event_2_life"]
+                .iter()
+                .map(|id| (f64::from(number(id, 0.0)) / dt).ceil() as i64 + 1)
+                .max()
+                .unwrap_or(0);
             frames.min(p.window_frames(dt).max(sparks).max(1) as usize)
         }
         _ => frames,

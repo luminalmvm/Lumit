@@ -25,6 +25,7 @@ use crate::draw::{
 };
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
+use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
 use lumit_core::pixels::{px_tile, solid_rgba};
 use std::collections::HashMap;
@@ -39,6 +40,7 @@ mod decoded;
 pub(crate) mod fx_key;
 mod input_picture;
 pub(crate) mod kept_raster;
+mod lens_files;
 pub(crate) mod raster_scale;
 pub(crate) mod shading;
 
@@ -1076,7 +1078,7 @@ fn birth_schedule(
     context: &Arc<ExpressionContext>,
     graph: Option<&lumit_core::graph::LayerGraph>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
-) -> lumit_core::fx::points::Schedule {
+) -> lumit_core::fx::points::schedule::Schedule {
     let upto = (t / dt).floor() as i64;
     let rate_at = |lt: f64| -> f64 {
         e.float_at_with_context("emit_rate", lt, context.clone())
@@ -1093,7 +1095,7 @@ fn birth_schedule(
     let jitter = (at("life_jitter", 30.0) / 100.0).clamp(0.0, 1.0);
     let longest = at("life", 2.0).max(0.0) * (1.0 + jitter);
     let window = ((longest / dt).ceil() as i64).saturating_add(1);
-    let mut schedule = lumit_core::fx::points::Schedule::scan(dt, upto, window, &rate_at);
+    let mut schedule = lumit_core::fx::points::schedule::Schedule::scan(dt, upto, window, &rate_at);
     // Bursts read their rows over the window, and Trigger
     // follows its wire there: the driver walk reads the same.
     let row_at = |id: &str, lt: f64| -> f64 {
@@ -1121,7 +1123,7 @@ fn text_carriage(
     t_comp: f64,
     doc: &Arc<lumit_core::model::Document>,
 ) -> (
-    Vec<lumit_core::fx::points::TextGlyph>,
+    Vec<lumit_core::fx::points::schedule::TextGlyph>,
     Option<Box<lumit_core::model::TextDocument>>,
 ) {
     let name = e.effect.match_name.as_str();
@@ -1221,7 +1223,7 @@ fn text_carriage(
                 pen[1] + push[0] * tan[1] + push[1] * nrm[1],
             ];
             let advance = pair[1] - pair[0];
-            glyphs.push(lumit_core::fx::points::TextGlyph {
+            glyphs.push(lumit_core::fx::points::schedule::TextGlyph {
                 origin,
                 end: [origin[0] + advance * tan[0], origin[1] + advance * tan[1]],
                 up: [-nrm[0] * half, -nrm[1] * half],
@@ -2043,7 +2045,7 @@ fn comp_walk(
                                 slt: f64,
                                 frame_slt: f64,
                                 room: Option<([u32; 2], f32)>|
-     -> Vec<lumit_core::fx::points::PointsSchedule> {
+     -> Vec<lumit_core::fx::points::schedule::PointsSchedule> {
         use lumit_core::model::EffectNamespace;
         let dt = 1.0 / comp.frame_rate.fps().max(1.0);
         // **The camera carriage**, worked out once for the layer: a
@@ -2080,8 +2082,8 @@ fn comp_walk(
         // of them is where it starts. Anything drawn after a points effect
         // was placed on the art's own picture, so the points before it keep
         // that picture and draw as they always did. Scatter and Emit from
-        // image count with the rest: they throw their candidates across the
-        // picture they are handed, and a wider one would move every point.
+        // image count with the rest, as they throw their candidates across the
+        // picture they are handed, and so does Particulate, which stops there.
         let draws = |e: &lumit_core::model::EffectInstance| {
             e.enabled
                 && (e.effect.namespace != EffectNamespace::Builtin
@@ -2091,7 +2093,7 @@ fn comp_walk(
         };
         let asks = |i: usize, e: &lumit_core::model::EffectInstance| {
             carried.iter().any(|(c, ..)| *c == i)
-                && !matches!(e.effect.match_name.as_str(), "scatter" | "emit_from_image")
+                && !lumit_core::fx::points::keeps_its_picture(&e.effect.match_name)
         };
         let last_other = effects
             .iter()
@@ -2113,10 +2115,17 @@ fn comp_walk(
                 .iter()
                 .enumerate()
                 .filter(|(k, _)| wired.streams.get(*k).is_none_or(|s| s.is_empty()))
-                .filter_map(|(k, from)| {
-                    let from = (*from)? as usize;
-                    let slot = carried.iter().position(|(i, ..)| *i == from)?;
-                    Some((u32::try_from(k).ok()?, u32::try_from(slot).ok()?))
+                .flat_map(|(k, from)| {
+                    let systems = from.map_or(0..0, |from| {
+                        lumit_core::fx::effects::particulate::systems::block(effects, from as usize)
+                    });
+                    carried
+                        .iter()
+                        .enumerate()
+                        .filter(move |(_, (i, ..))| systems.contains(i))
+                        .filter_map(move |(slot, _)| {
+                            Some((u32::try_from(k).ok()?, u32::try_from(slot).ok()?))
+                        })
                 })
                 .collect()
         };
@@ -2207,7 +2216,7 @@ fn comp_walk(
                             let (graph, consumer, context) =
                                 (layer.graph.clone(), e.id, context.clone());
                             let (flat, doc, comp_id) = (drive_projection, doc.clone(), comp.id);
-                            Some(lumit_core::fx::points::LateDrive(Arc::new(
+                            Some(lumit_core::fx::points::schedule::LateDrive(Arc::new(
                                 move |stream: &mut lumit_core::fx::points::PointsStream| {
                                     // The comp's sound, so an Audio level wired in
                                     // hears the same mix here as anywhere else.
@@ -2238,8 +2247,8 @@ fn comp_walk(
                     // points at all. Asked by the schema rather than by name, so a
                     // producer that grows an Emit rate later needs no edit here.
                     if !def.schema().params.iter().any(|p| p.id == "emit_rate") {
-                        return lumit_core::fx::points::PointsSchedule {
-                            schedule: lumit_core::fx::points::Schedule::default(),
+                        return lumit_core::fx::points::schedule::PointsSchedule {
+                            schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
                             projection,
                             late,
@@ -2262,8 +2271,8 @@ fn comp_walk(
                     if let Some(layer) =
                         owner.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
                     {
-                        return lumit_core::fx::points::PointsSchedule {
-                            schedule: lumit_core::fx::points::Schedule::default(),
+                        return lumit_core::fx::points::schedule::PointsSchedule {
+                            schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
                             projection,
                             late,
@@ -2306,8 +2315,8 @@ fn comp_walk(
                             .unwrap_or_default()
                         });
                     if walked.is_some() {
-                        return lumit_core::fx::points::PointsSchedule {
-                            schedule: lumit_core::fx::points::Schedule::default(),
+                        return lumit_core::fx::points::schedule::PointsSchedule {
+                            schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
                             projection,
                             late,
@@ -2326,7 +2335,7 @@ fn comp_walk(
                     }
                     let schedule =
                         birth_schedule(e, t, dt, &context, owner.map(|l| &l.graph), &audio);
-                    lumit_core::fx::points::PointsSchedule {
+                    lumit_core::fx::points::schedule::PointsSchedule {
                         schedule,
                         t,
                         projection,
@@ -2496,7 +2505,7 @@ fn comp_walk(
                     )
                     .1,
                     colour_tables(&src.effects, slt),
-                    flare_lens_files(&src.effects, slt),
+                    flare_lens_files(&src.effects, slt, comp, t_comp),
                 )
             } else {
                 Default::default()
@@ -2856,7 +2865,7 @@ fn comp_walk(
             .1;
             let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
             input.colour_tables = colour_tables(&shape.effects, slt);
-            input.flare_lens_files = flare_lens_files(&shape.effects, slt);
+            input.flare_lens_files = flare_lens_files(&shape.effects, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&shape.effects, src_frame);
             input.planes = planes_for(
                 &shape.effects,
@@ -3363,7 +3372,7 @@ fn comp_walk(
                 roto_mattes: roto_mattes_for(&group.effects, 0),
                 planes: planes_for(&group.effects, 0, None),
                 points_schedules: points_schedules_for(None, &group.effects, t_comp, frame_t, None),
-                flare_lens_files: flare_lens_files(&group.effects, t_comp),
+                flare_lens_files: flare_lens_files(&group.effects, t_comp, comp, t_comp),
                 graph_fx: graph_fx_for(None, &group.effects, t_comp, frame_t),
                 // The stack resolved at comp scale but runs on the render
                 // target — realise rescales, exactly the adjustment
@@ -3543,7 +3552,7 @@ fn comp_walk(
                     )
                     .1,
                     colour_tables(&src.effects, mlt),
-                    flare_lens_files(&src.effects, mlt),
+                    flare_lens_files(&src.effects, mlt, comp, t_comp),
                 )
             } else {
                 Default::default()
@@ -3641,7 +3650,7 @@ fn comp_walk(
                 roto_mattes: roto_mattes_for(&tail.effects, frame),
                 planes: planes_for(&tail.effects, frame, blend),
                 points_schedules: points_schedules_for(owner, &tail.effects, at, frame_lt, None),
-                flare_lens_files: flare_lens_files(&tail.effects, at),
+                flare_lens_files: flare_lens_files(&tail.effects, at, comp, t_comp),
                 graph_fx: graph_fx_for(Some(tail), &tail.effects, at, frame_lt),
             };
         // **Time effects follow the layer's motion.** Echo's ghosts, Motion
@@ -4473,7 +4482,7 @@ fn comp_walk(
                         frame_lt,
                         None,
                     ),
-                    flare_lens_files: flare_lens_files(&layer.effects, lt),
+                    flare_lens_files: flare_lens_files(&layer.effects, lt, comp, t_comp),
                     // A Node graph effect on an adjustment layer runs on the
                     // composite below, which is the picture it is handed.
                     graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
@@ -4753,7 +4762,7 @@ fn comp_walk(
                 plane_blend(pixels_by_layer, layer.id),
             ),
             points_schedules: points_schedules_for(Some(layer), &layer.effects, lt, frame_lt, room),
-            flare_lens_files: flare_lens_files(&layer.effects, lt),
+            flare_lens_files: flare_lens_files(&layer.effects, lt, comp, t_comp),
             // The graphs this layer's Node graph effects apply, lowered
             // (docs/impl/node-graph-comp.md §2.4); empty on every layer that
             // applies none. At `effect_lt`, so a Posterize time on this layer
@@ -4880,33 +4889,6 @@ pub(crate) fn colour_tables(
                 _ => return None,
             };
             Some(TableRequest::Ocio(OcioRequest::Config(edge)))
-        })
-        .collect()
-}
-
-/// The lens each enabled built-in lens effect reads other than its Lens row,
-/// 1:1 and in order with the stack's lens ops, as the LUT files are. A
-/// Sprite flare's kept design rides the same list as text.
-fn flare_lens_files(
-    effects: &[lumit_core::model::EffectInstance],
-    lt: f64,
-) -> Vec<Option<lumit_core::fx::lens::LensSource>> {
-    use lumit_core::fx::lens;
-    use lumit_core::model::EffectNamespace;
-    let flare = |e: &lumit_core::model::EffectInstance| e.effect.match_name == "sprite_flare";
-    effects
-        .iter()
-        .filter(|e| {
-            e.enabled
-                && e.effect.namespace == EffectNamespace::Builtin
-                && (lens::takes_a_lens(&e.effect.match_name) || flare(e))
-        })
-        .map(|e| {
-            if flare(e) {
-                lumit_core::fx::flare::design::embedded_text(e).map(lens::LensSource::Text)
-            } else {
-                lens::source_at(e, lt)
-            }
         })
         .collect()
 }
@@ -5552,7 +5534,7 @@ impl GraphLower<'_> {
                                     return input;
                                 }
                                 let param = lumit_core::fx::builtins::def(&inst.effect.match_name)
-                                    .and_then(|d| d.schema().layer_input());
+                                    .and_then(|d| d.graph_layer_row());
                                 let picture = param.and_then(|param| wired(&steps, id, param));
                                 // Whether that wire carries metres, from the
                                 // socket it leaves.
@@ -5585,6 +5567,8 @@ impl GraphLower<'_> {
                                     ),
                                     flare_lens_files: flare_lens_files(
                                         std::slice::from_ref(inst),
+                                        self.t,
+                                        graph_comp,
                                         self.t,
                                     ),
                                     roto: roto.clone(),
@@ -5845,7 +5829,7 @@ impl GraphLower<'_> {
         projection: &lumit_core::comp_graph::Projection,
         inst: &lumit_core::model::EffectInstance,
         context: &Arc<ExpressionContext>,
-    ) -> Vec<lumit_core::fx::points::PointsSchedule> {
+    ) -> Vec<lumit_core::fx::points::schedule::PointsSchedule> {
         let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&inst.effect.match_name) else {
             return Vec::new();
         };
@@ -5872,9 +5856,9 @@ impl GraphLower<'_> {
         let schedule = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
             birth_schedule(inst, t, dt, context, Some(&projection.drivers), self.audio)
         } else {
-            lumit_core::fx::points::Schedule::default()
+            lumit_core::fx::points::schedule::Schedule::default()
         };
-        vec![lumit_core::fx::points::PointsSchedule {
+        vec![lumit_core::fx::points::schedule::PointsSchedule {
             schedule,
             t,
             input_from: wired.from.first().copied().flatten(),

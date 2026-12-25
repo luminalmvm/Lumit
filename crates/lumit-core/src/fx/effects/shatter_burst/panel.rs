@@ -98,10 +98,12 @@ const SHATTER_HIT: &[(&str, PresetValue)] = &[
 pub(super) const SHATTER_PRESETS: &[EffectPreset] = &[
     EffectPreset {
         name: "Hit",
+        scope: None,
         values: SHATTER_HIT,
     },
     EffectPreset {
         name: "Amber hit",
+        scope: None,
         values: &[
             SHATTER_HIT[0],
             SHATTER_HIT[1],
@@ -113,6 +115,7 @@ pub(super) const SHATTER_PRESETS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Break apart",
+        scope: None,
         values: &[
             ("layer_texture", PresetValue::Bool(true)),
             (

@@ -209,8 +209,8 @@ impl Scatter {
         ];
         for i in 0..n as u64 {
             out.position.push([
-                points::draw(self.seed, i, attr::PLACE_U) * w as f32,
-                points::draw(self.seed, i, attr::PLACE_V) * h as f32,
+                points::closed::draw(self.seed, i, attr::PLACE_U) * w as f32,
+                points::closed::draw(self.seed, i, attr::PLACE_V) * h as f32,
                 0.0,
             ]);
             out.speed.push([0.0; 3]);
@@ -233,7 +233,7 @@ impl Scatter {
     /// from any scrub direction.
     #[must_use]
     pub fn accepts(self, field: f32, id: u64) -> bool {
-        field > points::draw(self.seed, id, attr::ACCEPT)
+        field > points::closed::draw(self.seed, id, attr::ACCEPT)
     }
 
     /// The field under a point: the alpha of `rgba` at the pixel it lands on.
@@ -316,7 +316,7 @@ impl Scatter {
 /// **No CPU reference through the trait**, for Grid's reason and one more of
 /// its own: the composition's camera is not in the bag, and neither is the
 /// picture the field is read from when a matte is bound. Both ride beside the
-/// op. The §1.6 oracle is [`Scatter::stream`] with [`points::draw_stream`],
+/// op. The §1.6 oracle is [`Scatter::stream`] with [`points::raster::draw_stream`],
 /// exercised directly from the test suite against the same picture the kernel
 /// samples.
 pub struct ScatterDef;

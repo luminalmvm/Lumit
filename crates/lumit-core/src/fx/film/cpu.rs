@@ -6,12 +6,13 @@ use super::{Spread, Stage};
 use crate::fx::cpu::{glow_exponential, glow_gaussian, glow_gaussian_plan};
 use crate::fx::effects::film::{FilmFrame, FilmKernel, Shown};
 use crate::fx::noise::hash01;
+use crate::fx::optics::sensor::dust_at;
 
 /// Film over a premultiplied scene-linear picture, in place.
 pub fn film(rgba: &mut [f32], w: u32, h: u32, f: &FilmFrame) {
     let k = &f.k;
     let source = rgba.to_vec();
-    let mut lit = expose(&source, k);
+    let mut lit = expose(&source, w, k);
     for stage in [&f.bloom, &f.scatter, &f.halation] {
         lit = spread(lit, w, h, stage);
     }
@@ -31,9 +32,10 @@ pub fn film(rgba: &mut [f32], w: u32, h: u32, f: &FilmFrame) {
 }
 
 /// Linear light to the layers' exposure, unpremultiplied.
-pub fn expose(src: &[f32], k: &FilmKernel) -> Vec<f32> {
+pub fn expose(src: &[f32], w: u32, k: &FilmKernel) -> Vec<f32> {
+    let w = w.max(1) as usize;
     let mut out = vec![0.0f32; src.len()];
-    for (o, s) in out.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+    for (i, (o, s)) in out.chunks_exact_mut(4).zip(src.chunks_exact(4)).enumerate() {
         let a = s[3];
         let mut u = if a > 0.0 {
             [s[0] / a, s[1] / a, s[2] / a]
@@ -41,7 +43,8 @@ pub fn expose(src: &[f32], k: &FilmKernel) -> Vec<f32> {
             [0.0; 3]
         };
         let gain = lift(u, k.boost);
-        u = u.map(|v| v * gain);
+        let d = dust_at(&k.dust, &k.dust_depth, (i % w) as u32, (i / w) as u32);
+        u = u.map(|v| v * gain * d);
         for (r, row) in k.camera.iter().enumerate() {
             o[r] = row[0] * u[0] + row[1] * u[1] + row[2] * u[2];
         }
@@ -144,9 +147,10 @@ pub fn grain_noise(w: u32, h: u32, k: &FilmKernel) -> Vec<f32> {
     for y in 0..h as i32 {
         for x in 0..w as i32 {
             let i = (y as usize * w as usize + x as usize) * 4;
-            let common = normal(k.seed, 3, x, y, k.tick);
+            let gx = (x as f32 * k.grain_x).floor() as i32;
+            let common = normal(k.seed, 3, gx, y, k.tick);
             for c in 0..3 {
-                out[i + c] = own * normal(k.seed, c as u32, x, y, k.tick) + shared * common;
+                out[i + c] = own * normal(k.seed, c as u32, gx, y, k.tick) + shared * common;
             }
             out[i + 3] = 1.0;
         }

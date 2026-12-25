@@ -72,6 +72,9 @@ uuid = { version = "1", features = ["v7"] }
 # Instant and SystemTime that also work in the browser. On the desktop it is std's own.
 web-time = "1"
 
+[target.'cfg(windows)'.dependencies]
+rayon = "1"
+
 [features]
 desktop-vulkan = ["lumit-gpu/desktop-vulkan", "lumit-media/desktop-vulkan", "dep:ash"]
 # The shared test renderer over lumit-gpu's shared device and engines

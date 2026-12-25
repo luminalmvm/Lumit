@@ -20,17 +20,29 @@ own, and transparent pixels stay transparent.
 
 **Export LUT** leaves a Vignette out; see [Grading](/use/grading/#looks-and-luts).
 
+**Model** picks the darkening: **Classic**, set by a radius and a feather, or **Lens**, a
+lens's own falloff and the cut of its barrel. Each model shows its own rows.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
+| **Model** | Dropdown | Classic · Lens | Classic | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Amount** | Slider | 0 to 1 | 0.5 | - |
 | **Radius** | Slider | 0 to 1 | 0.75 | - |
 | **Softness** | Slider | 0 to 2; higher | 0.5 | - |
 | **Roundness** | Slider | 0 to 1 | 1 | - |
 | **Ramp** | Slider | 0.2 to 4; down to 0.05 and higher | 1 | - |
+| **Natural** | Slider | 0 to 1; up to 2 | 1 | - |
+| **Falloff** | Slider | 0 to 2; up to 10 | 0.36 | - |
+| **Aspect** | Slider | 0.5 to 2; down to 0.1 and up to 4 | 1 | - |
+| **Clip** | Slider | 0 to 1 | 0 | - |
+| **Clip radius** | Slider | 0 to 2; up to 4 | 0.9 | - |
+| **Clip centre** | Slider | 0 to 2; up to 4 | 0.7 | - |
+| **F-stop** | Slider | 0.95 to 22; down to 0.5 and up to 64 | 2.8 | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -47,11 +59,26 @@ In the Effect Controls panel:
 
 - **Amount**: how dark the fully darkened part goes. At 1 it is black.
 - **Radius**: how far from the middle the darkening begins.
-- **Softness**: the width of the fade beyond Radius, from untouched to fully darkened.
-- **Roundness**: at 0 an ellipse that fits the layer's width and height, at 1 a circle that
-  fits its shorter side.
-- **Ramp**: the shape of the falloff. Above 1 the darkening comes in later and faster,
-  below 1 sooner and more gently.
+- **Softness**: the width of the fade between transparent and full black.
+- **Roundness**: at zero it's an ellipse that reaches every edge equally.
+  One is a circle.
+- **Ramp**: the shape of the falloff curve.
+
+The **Lens** model:
+
+- **Natural**: how much of the lens's natural falloff towards the edges is applied.
+- **Falloff**: how quickly the natural falloff darkens. A wider lens has more.
+- **Aspect**: above 1 the vignette is wider than it is tall, below 1 taller.
+- **Clip**: how much light the lens barrel cuts off towards the corners.
+- **Clip radius**: how far in the cut reaches. At about 0.9 it is complete at the corners.
+- **Clip centre**: the width of the bright middle the cut leaves untouched.
+- **Ignore camera lens**: the rows the camera drives keep their own values. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **F-stop**: the working aperture. Clip is as set at f/2.8, stronger wider open and weaker
+  stopped down.
+
+Additional properties:
+
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
@@ -59,6 +86,7 @@ In the Effect Controls panel:
 
 ## Related
 
+- [The lens](/use/lens/)
 - [Exposure](/effects/colour/exposure/)
 - [Glow](/effects/stylise/glow/)
 - [Masks](/use/masks/)

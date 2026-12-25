@@ -54,13 +54,33 @@ bool pressLensButton({
   return true;
 }
 
-class _Chosen {
+class LensChoice {
   final int? library;
   final BridgeLens? lens;
   final double? fstop;
-  const _Chosen.library(int this.library, this.fstop) : lens = null;
-  const _Chosen.kept(BridgeLens this.lens, this.fstop) : library = null;
+  const LensChoice.library(int this.library, this.fstop) : lens = null;
+  const LensChoice.kept(BridgeLens this.lens, this.fstop) : library = null;
 }
+
+Future<LensChoice?> pickLens({
+  required BuildContext context,
+  required BridgeLens? kept,
+  required int model,
+  required double? fstop,
+  String? keptLabel,
+}) =>
+    showLumitModal<LensChoice>(
+      context: context,
+      id: 'lens-window',
+      builder: (close) => _LensWindow(
+        kept: kept,
+        model: model,
+        fstop: fstop,
+        keptLabel: keptLabel,
+        onUse: close,
+        onCancel: () => close(null),
+      ),
+    );
 
 Future<bool> showLensWindow({
   required BuildContext context,
@@ -88,17 +108,8 @@ Future<bool> showLensWindow({
     found = true;
   }
   if (!found || !context.mounted) return false;
-  final chosen = await showLumitModal<_Chosen>(
-    context: context,
-    id: 'lens-window',
-    builder: (close) => _LensWindow(
-      kept: kept,
-      model: model,
-      fstop: fstop,
-      onUse: close,
-      onCancel: () => close(null),
-    ),
-  );
+  final chosen =
+      await pickLens(context: context, kept: kept, model: model, fstop: fstop);
   if (chosen == null) return false;
   final stack = home.read();
   for (final instance in stack) {
@@ -130,13 +141,15 @@ class _LensWindow extends StatefulWidget {
 
   /// The effect's F-stop, or null when it is keyed.
   final double? fstop;
-  final ValueChanged<_Chosen> onUse;
+  final String? keptLabel;
+  final ValueChanged<LensChoice> onUse;
   final VoidCallback onCancel;
 
   const _LensWindow({
     required this.kept,
     required this.model,
     required this.fstop,
+    this.keptLabel,
     required this.onUse,
     required this.onCancel,
   });
@@ -333,9 +346,9 @@ class _LensWindowState extends State<_LensWindow> {
     final name = _name.text.trim();
     final fstop = _fstopMoved && widget.fstop != null ? _fstop : null;
     if (_source.startsWith('lib:') && !_edited && name == draft.name) {
-      widget.onUse(_Chosen.library(int.parse(_source.substring(4)), fstop));
+      widget.onUse(LensChoice.library(int.parse(_source.substring(4)), fstop));
     } else {
-      widget.onUse(_Chosen.kept(_named(draft), fstop));
+      widget.onUse(LensChoice.kept(_named(draft), fstop));
     }
   }
 
@@ -448,7 +461,7 @@ class _LensWindowState extends State<_LensWindow> {
             child: ListView(
               children: [
                 if (widget.kept case final kept?) ...[
-                  _heading(t, l10n.lensKept),
+                  _heading(t, widget.keptLabel ?? l10n.lensKept),
                   _entry(t, 'kept', kept.name, () => _open('kept', kept)),
                 ],
                 _heading(t, l10n.lensBuiltIn),

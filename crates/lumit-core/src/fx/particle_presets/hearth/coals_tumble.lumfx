@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "name": "Coals tumble",
+  "effects": [
+    {"id": "b4487fcb-4f57-58f7-8c7c-c6936755ab3f", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 2}},
+        {"id": "emitter_shape", "value": {"Choice": 3}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 520.0}}}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 260.0}}}},
+        {"id": "burst_mode", "value": {"Choice": 1}},
+        {"id": "emit_burst_count", "value": {"Float": {"animation": {"Static": 2600.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 500.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 5.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.0}}}},
+        {"id": "particle_size_jitter", "value": {"Float": {"animation": {"Static": 70.0}}}},
+        {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "temperature", "value": {"Float": {"animation": {"Static": 15.0}}}},
+        {"id": "burn_length", "value": {"Float": {"animation": {"Static": 4.0}}}},
+        {"id": "floor_on", "value": {"Bool": true}},
+        {"id": "floor_height", "value": {"Float": {"animation": {"Static": 900.0}}}},
+        {"id": "floor_bounce", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "floor_friction", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "cool_on_contact", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "floor_glow", "value": {"Float": {"animation": {"Static": 0.25}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "seed", "value": {"Seed": 29}}
+      ]}
+  ]
+}

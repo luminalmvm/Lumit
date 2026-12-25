@@ -6,7 +6,7 @@
 //! Gaussian Blur lands as the same effect does in an imported project.
 
 use lumit_core::anim::{Animation, Property};
-use lumit_core::fx::{self, schema::FxCategory, schema::ParamSchema};
+use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
 use lumit_core::model::{
     Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer,
 };
@@ -44,6 +44,13 @@ fn label_of<'a>(e: &EffectInstance, id: &'a str) -> &'a str {
         .into_iter()
         .find(|p| p.id == id)
         .map_or(id, |p| p.label)
+}
+
+fn options_of(e: &EffectInstance, id: &str) -> &'static [&'static str] {
+    match rows_of(e).into_iter().find(|p| p.id == id).map(|p| &p.kind) {
+        Some(ParamKind::Choice { options, .. }) => options,
+        _ => &[],
+    }
 }
 
 /// Store `row` on `e` at its default, as the panel does when a declared row
@@ -84,7 +91,12 @@ fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
                 EffectValue::Shape(points) => ("shape", json!(points)),
                 _ => ("other", Value::Null),
             };
-            json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value })
+            let mut row =
+                json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
+            if let (EffectValue::Choice(_), options @ [_, ..]) = (&p.value, options_of(e, &p.id)) {
+                row["options"] = json!(options);
+            }
+            row
         })
         .collect();
     json!({
@@ -136,17 +148,41 @@ pub(super) fn get(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
     ))
 }
 
-pub(super) fn list(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptError> {
-    let doc = host.store().snapshot();
+pub(super) fn remove(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
+    let store = host.store();
+    let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?;
-    let effects: Vec<Value> = layer
+    let mut effects = layer.effects.clone();
+    effects.remove(find_effect(layer, &a.effect)?);
+    fx::settle::settle(&layer.effects, &mut effects);
+    commit(
+        store,
+        vec![fx::effects::particulate::rows::set_effects(
+            comp.id, layer, effects,
+        )],
+    )?;
+    let doc = store.snapshot();
+    let layer = doc
+        .comp(comp.id)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer.id))
+        .ok_or_else(|| ScriptError::Failed("The layer went away.".into()))?;
+    Ok(json!({ "effects": stack_json(layer) }))
+}
+
+fn stack_json(layer: &Layer) -> Vec<Value> {
+    layer
         .effects
         .iter()
         .enumerate()
         .map(|(n, e)| effect_json(n, e, layer.start_offset.0))
-        .collect();
-    Ok(json!({ "effects": effects }))
+        .collect()
+}
+
+pub(super) fn list(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptError> {
+    let doc = host.store().snapshot();
+    let comp = find_comp(&doc, &a.comp)?;
+    Ok(json!({ "effects": stack_json(find_layer(comp, &a.layer)?) }))
 }
 
 /// The Lumit effect After Effects' effect `ae` imports as, with `controls`
@@ -164,8 +200,14 @@ fn converted(ae: &str, controls: Vec<Value>, size: (f64, f64)) -> Option<EffectI
 /// A fresh effect called `name` in `comp`'s frame: Lumit's own by its id,
 /// After Effects' by its match name or name, or Lumit's by its name. With it
 /// comes the After Effects match name it was asked for by, if it was.
-fn made(comp: &Composition, name: &str) -> Result<(EffectInstance, Option<String>), ScriptError> {
-    let (w, h) = (f64::from(comp.width), f64::from(comp.height));
+fn made(
+    doc: &lumit_core::model::Document,
+    comp: &Composition,
+    layer: &lumit_core::model::Layer,
+    name: &str,
+) -> Result<(EffectInstance, Option<String>), ScriptError> {
+    let (w, h) = lumit_text::seed::seed_size(doc, comp, layer);
+    let (w, h) = (f64::from(w), f64::from(h));
     let ae =
         lumit_import::map::table::ae_match_name(name).filter(|_| fx::builtins::def(name).is_none());
     let found = if fx::builtins::def(name).is_some() {
@@ -202,7 +244,7 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?;
-    let (mut instance, ae) = made(comp, &a.effect)?;
+    let (mut instance, ae) = made(&doc, comp, layer, &a.effect)?;
     fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
     fx::builtins::spread_on_art(&mut instance, &layer.kind);
     instance.custom_name = a.name;
@@ -337,24 +379,31 @@ pub(super) fn set_param(
     change: Change,
 ) -> Result<(), ScriptError> {
     let rows = rows_of(e);
+    let physical = fx::effects::particulate::convert::is_physical(e);
+    let classic = |id: &str| physical && fx::effects::particulate::convert::rule(id).is_some();
     let declared = rows
         .iter()
         .find(|p| p.id == key)
-        .or_else(|| rows.iter().find(|p| p.label.eq_ignore_ascii_case(key)));
+        .or_else(|| (rows.iter()).find(|p| !classic(p.id) && p.label.eq_ignore_ascii_case(key)));
     if let Some(row) = declared.filter(|row| !e.params.iter().any(|p| p.id == row.id)) {
         fill(e, row);
     }
     let own = e.params.iter().position(|p| p.id == key).or_else(|| {
-        e.params
-            .iter()
-            .position(|p| label_of(e, &p.id).eq_ignore_ascii_case(key))
+        (e.params.iter())
+            .position(|p| !classic(&p.id) && label_of(e, &p.id).eq_ignore_ascii_case(key))
     });
     match own {
         Some(n) => {
-            let what = label_of(e, &e.params[n].id).to_owned();
-            set_own(comp, layer, &mut e.params[n].value, &what, change)?;
+            let was = e.params[n].clone();
+            let what = label_of(e, &was.id).to_owned();
+            let options = options_of(e, &was.id);
+            set_own(comp, layer, &mut e.params[n].value, &what, options, change)?;
             e.params[n].seed_keys = None;
-            Ok(())
+            let height = f64::from(comp.height);
+            match fx::effects::particulate::convert::alias(e, &was.id, &was, height) {
+                Some(Err(_)) => Err(bad(format!("{what} has no counterpart on Physical."))),
+                _ => Ok(()),
+            }
         }
         None => set_after_effects(comp, layer, e, key, change),
     }
@@ -366,6 +415,7 @@ fn set_own(
     layer: &Layer,
     value: &mut EffectValue,
     what: &str,
+    options: &[&str],
     change: Change,
 ) -> Result<(), ScriptError> {
     let channels: Vec<&mut Property> = match value {
@@ -381,11 +431,26 @@ fn set_own(
             return Ok(());
         }
         EffectValue::Choice(n) | EffectValue::Seed(n) => {
-            *n = match change {
-                Change::Value(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()),
+            let picked = match change {
+                Change::Value(Value::String(label)) => options
+                    .iter()
+                    .position(|o| *o == label)
+                    .or_else(|| options.iter().position(|o| o.eq_ignore_ascii_case(&label))),
+                Change::Value(v) => v
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| options.is_empty() || *n < options.len()),
                 _ => None,
-            }
-            .ok_or_else(|| bad(format!("{what} takes a whole number.")))?;
+            };
+            *n = picked
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| match options {
+                    [] => bad(format!("{what} takes a whole number.")),
+                    _ => bad(format!(
+                        "{what} takes one of {}, or its number from 0.",
+                        options.join(", ")
+                    )),
+                })?;
             return Ok(());
         }
         // An outline: `[[x, y], ...]` in -1..1 of its box, read as the

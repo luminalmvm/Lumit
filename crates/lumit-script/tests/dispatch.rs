@@ -944,3 +944,46 @@ fn a_copy_takes_its_own_values_and_its_data_row() {
     assert_eq!(fed["controls"][0]["fed"], json!(true));
     assert_eq!(fed["controls"][0]["own"], json!(false));
 }
+
+#[test]
+fn a_script_setting_emit_rate_sets_the_physical_rate() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let at = json!({ "comp": "Main", "kind": "solid", "name": "Sparks" });
+    call(&host, "layer.add", at);
+    let on = |more: Value| {
+        let mut args = json!({ "comp": "Main", "layer": "Sparks" });
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        args
+    };
+    call(&host, "effect.add", on(json!({ "effect": "particulate" })));
+    call(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "emit_rate", "value": 250 })),
+    );
+    call(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "gravity", "value": 100 })),
+    );
+    let refused = dispatch(
+        &host,
+        "effect.set",
+        on(json!({ "effect": 0, "param": "shape", "value": 1 })),
+    );
+    assert!(refused.unwrap_err().to_string().contains("Shape"));
+
+    let doc = host.store().snapshot();
+    let comp = doc.items.iter().find_map(|i| match i {
+        lumit_core::model::ProjectItem::Composition(c) => Some(c),
+        _ => None,
+    });
+    let e = &comp.unwrap().layers[0].effects[0];
+    assert_eq!(e.float_at("physical_rate", 0.0), Some(250.0));
+    assert_eq!(e.float_at("emit_rate", 0.0), Some(150.0));
+    let gravity = e.float_at("motion_gravity", 0.0).unwrap();
+    assert!((gravity - 100.0 * 100.0 / (9.81 * 600.0)).abs() < 1e-9);
+}

@@ -72,6 +72,17 @@ sound on the main rows, gaps, crossfades and a passage of twelve-frame cuts.
 | B39 | Extruded layer: one letter's mesh, bevelled, what a playing type-on adds a frame. Meshes are cached by outline under the governor, so a repeated outline adds nothing | ≤ 4 ms | |
 | B40 | Smoke and fire, a box 128 cells a side, full of burning gas: one step, and its march at 1080p, each | ≤ 8 ms | |
 | B41 | Denoise at its defaults over 1080p footage, two frames either side following the motion: one frame played forward | ≤ 300 ms | |
+| B42 | Particulate on the physical engine, 2,000,000 particles in turbulence at two octaves: one 30 fps frame walked, no drawing | ≤ 12 ms | |
+| B44 | The same engine, 1,000,000 particles riding an atmosphere 128 cells a side: one frame walked | ≤ 33 ms | ≤ 100 ms at 64 cells and 20,000 |
+| B45 | Drawing 2,000,000 physical particles at 1080p, sharp and still, after the walk | ≤ 24 ms | |
+| B48 | Lens scatter over bright points, Glow at its defaults and Filter on | ≤ 4 ms | ≤ 16 ms |
+| B49 | The same with a lens map at Quarter | ≤ 8 ms | ≤ 30 ms |
+| B50 | Depth of field pro, Lens shapes at Half, a depth ramp blurring to a 32 px radius | ≤ 12 ms | ≤ 50 ms |
+| B51 | The same at Full | ≤ 60 ms | |
+| B52 | Lens flare, one light, the default lens, Normal | ≤ 16 ms | ≤ 60 ms |
+| B53 | Lens distort, Chromatic aberration, Vignette and Lens aberrations at 24 samples, together | ≤ 5 ms | ≤ 18 ms |
+| B54 | Camera sensor at its defaults: noise, low-pass and debayer on | ≤ 3 ms | ≤ 10 ms |
+| B55 | Film at its defaults | ≲ 15 ms | |
 
 The UI holds 60 fps during any interaction (16.6 ms is the floor) and budgets 8.3 ms a
 frame so high-refresh screens are fed. An idle editor schedules no frames.
@@ -88,6 +99,11 @@ edit the new mix is heard. B26 is work per second of sound, so 10 ms is one per 
 core. B27 and B28 are megabytes: decoded sound is kept in two-second blocks near the
 playhead under one 512 MB budget, never a whole file. B29 is B4's wait, paid once per
 file: its peaks are then read from a file beside its frame index.
+
+B48 to B55 are the effects alone, on an adjustment layer: the frame with them less the
+frame without. On a card about three times the desktop's, B50 reads 7 ms, B51 122 ms and
+B52 27 ms, so all three miss. On an integrated card B48 reads 18 ms, B50 99 ms, B52 606 ms
+and B54 13 ms, over the laptop column.
 
 A run of 3D layers with a model of glass in it costs about an adjustment layer plus the
 run drawn again, since the glass bends the run drawn without it.
@@ -177,7 +193,7 @@ to upload assets and reserve working textures.
 ## 8. CI
 
 - A frame submits one command buffer however many layers it has. A test holds that.
-- `lumit-bench` runs B3 to B7, B11, B12 to B31, B33 to B41 and compares each that has an entry in
+- `lumit-bench` runs B3 to B7, B11, B12 to B31, B33 to B42, B44, B48 to B55 and compares each that has an entry in
   `crates/lumit-bench/baselines/<os>.json`. It fails at 1.6x worse. Under 1 ms isn't
   ratio-gated. Regenerate a baseline by running the harness and committing the file.
 - The absolute budgets are only asserted under `LUMIT_REFERENCE_HW=1`.
@@ -185,4 +201,4 @@ to upload assets and reserve working textures.
   `flutter_ui/integration_test/ui_budget_test.dart`. B2 is asserted everywhere, B1 only on
   reference hardware. `rebuild_budget_test.dart` pins rebuild and paint counts per
   gesture.
-- B8, B9, B10 and B32 are manual checks before a release.
+- B8, B9, B10, B32 and B45 are manual checks before a release.

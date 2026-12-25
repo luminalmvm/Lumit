@@ -10,10 +10,12 @@ use crate::fx::presets::{EffectPreset, PresetValue};
 pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Reflection hologram",
+        scope: None,
         values: &[],
     },
     EffectPreset {
         name: "Rainbow hologram",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("glare", PresetValue::Float(40.0)),
@@ -21,6 +23,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Stereogram",
+        scope: None,
         values: &[
             ("recording", PresetValue::Choice(super::STEREOGRAM)),
             ("views", PresetValue::Float(20.0)),
@@ -29,6 +32,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Security seal",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("backdrop", PresetValue::Choice(3)),
@@ -39,6 +43,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Sticker",
+        scope: None,
         values: &[
             ("hologram_type", PresetValue::Choice(super::RAINBOW)),
             ("backdrop", PresetValue::Choice(3)),
@@ -55,6 +60,7 @@ pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Deep backdrop",
+        scope: None,
         values: &[
             ("backdrop", PresetValue::Choice(0)),
             ("subject_depth", PresetValue::Float(-3.0)),

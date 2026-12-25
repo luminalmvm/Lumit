@@ -16,7 +16,7 @@ A time is a frame on the comp's rate, or exact seconds as `{ "num": 1001, "den":
 
 ## project.info
 
-Where the project is saved, how much it holds, and whether undo and redo have anything to do.
+Where the project is saved, whether it has unsaved changes, how much it holds, and whether undo and redo have anything to do.
 
 Script: `lumit.project.info()`. MCP tool: `project_info`.
 
@@ -24,7 +24,7 @@ No arguments.
 
 ## project.save
 
-Save the project, where it was last saved or to a new path.
+Save the project, where it was last saved or to a new path, and answer the path written.
 
 Script: `lumit.project.save({ ... })`. MCP tool: `project_save`.
 
@@ -113,7 +113,7 @@ Script: `lumit.comp.precompose({ ... })`. MCP tool: `comp_precompose`.
 
 ## comp.open
 
-Show a comp in the Viewer.
+Show a comp in the Viewer. Answers shown false where there is no Viewer, as with --project.
 
 Script: `lumit.comp.open({ ... })`. MCP tool: `comp_open`.
 
@@ -191,6 +191,8 @@ Script: `lumit.layer.add({ ... })`. MCP tool: `layer_add`.
 | `colour` | list of 3 numbers (0 to 1) |  | For a solid: its colour as a colour picker shows it, 0 to 1. White if left out |
 | `width` | integer (1 to 16384) |  | For a solid, the comp's if left out |
 | `height` | integer (1 to 16384) |  |  |
+| `text` | string |  | For text: its words, centred in the comp |
+| `size` | number (over 0) |  | For text: the size in pixels, 72 if left out |
 | `fields` | object |  | Any of the layer's fields as a .lum file keeps them, laid over the new layer as layer.write lays them. A text layer turns about the middle of its words unless these set its anchor |
 
 ## shape.add
@@ -229,7 +231,8 @@ Script: `lumit.layer.write({ ... })`. MCP tool: `layer_write`.
 | --- | --- | --- | --- |
 | `comp` | string | yes | The comp's id or name |
 | `layer` | string | yes | The layer's id, or its name in the comp |
-| `fields` | object | yes | Laid over the layer as JSON Merge Patch does: objects merge key by key, null takes a field away, anything else replaces it, and a choice such as {"Keyframed": [...]} replaces another such as {"Static": 1}. Times are exact seconds as [num, den], colours linear-light RGBA. The layer keeps its id and its place. A text layer keeps its words where they were when its text, style or animators change, as the app does, unless these set its anchor |
+| `fields` | object | yes | Laid over the layer as JSON Merge Patch does: objects merge key by key, null takes a field away, anything else replaces it, and a choice such as {"Keyframed": [...]} replaces another such as {"Static": 1}. Times are exact seconds as [num, den], colours linear-light RGBA. The layer keeps its id and its place. A text layer keeps its words where they were when its text, style or animators change, as the app does, unless these set its anchor. Fields Lumit does not know are kept but do nothing, and the answer's warnings name them |
+| `recentre` | boolean |  | For text: turn about the middle of the new words, so they stay centred on the layer's position |
 
 ## comp.write
 
@@ -384,7 +387,7 @@ Script: `lumit.effect.list({ ... })`. MCP tool: `effect_list`.
 
 ## effect.get
 
-One effect on a layer, with every control it has.
+One effect on a layer, with every control it has. A menu lists its options, numbered from 0.
 
 Script: `lumit.effect.get({ ... })`. MCP tool: `effect_get`.
 
@@ -421,7 +424,7 @@ Script: `lumit.effect.set({ ... })`. MCP tool: `effect_set`.
 | `enabled` | boolean |  |  |
 | `name` | string or null |  | The name it shows, or null for the effect's own |
 | `param` | string |  | A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does |
-| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or an option's number |
+| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0 |
 | `keys` | list |  |  |
 | `keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `keys[].value` | number or list of 1 to 4 numbers | yes |  |
@@ -441,6 +444,18 @@ Script: `lumit.effect.set({ ... })`. MCP tool: `effect_set`.
 | `keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `expression` | string |  | A JavaScript expression, as After Effects writes them |
+
+## effect.remove
+
+Remove an effect from a layer, and answer the effects left.
+
+Script: `lumit.effect.remove({ ... })`. MCP tool: `effect_remove`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `comp` | string | yes | The comp's id or name |
+| `layer` | string | yes | The layer's id, or its name in the comp |
+| `effect` | string or integer (at least 0) | yes | The effect's id or name, or its place in the stack, 0 the top |
 
 ## layer.drive
 
@@ -516,6 +531,17 @@ Script: `lumit.lottie.import({ ... })`. MCP tool: `lottie_import`.
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `path` | string | yes | The .json or .lottie file |
+
+## svg.import
+
+Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across.
+
+Script: `lumit.svg.import({ ... })`. MCP tool: `svg_import`.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `path` | string | yes | The .svg file |
+| `layers` | `"parts"`, `"paths"` |  | A layer for each top-level part (the default) or for each path |
 
 ## export.start
 

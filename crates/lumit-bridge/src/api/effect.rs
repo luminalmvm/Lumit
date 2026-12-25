@@ -582,6 +582,7 @@ pub enum BridgeEnabledCond {
     LayerSet,
     LayerUnset,
     Nought,
+    NotNought,
     Or(String, Box<BridgeEnabledCond>),
 }
 
@@ -758,6 +759,7 @@ pub struct BridgeEffectInstanceInfo {
     pub id: Uuid,
     pub name: String,
     pub custom_name: Option<String>,
+    pub part_of: Option<Uuid>,
     pub enabled: bool,
     pub audio: bool,
     pub values: Vec<BridgeParamValue>,
@@ -767,6 +769,7 @@ pub struct BridgeEffectInstanceInfo {
     pub derived_params: Vec<BridgeParamInfo>,
     pub hidden_rows: Vec<String>,
     pub disabled_rows: Vec<String>,
+    pub hide_disabled_rows: bool,
     pub row_options: Vec<BridgeRowOptions>,
     pub row_labels: Vec<BridgeRowLabel>,
     pub node_graph_comp: Option<Uuid>,
@@ -788,6 +791,7 @@ pub const BADGE_REASONS: &[&str] = &[
     "lfx_missing",
     "lfx_struck_off",
     "too_long",
+    "classic_lost",
 ];
 
 #[frb(non_opaque)]

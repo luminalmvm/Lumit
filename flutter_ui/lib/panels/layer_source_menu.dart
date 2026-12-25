@@ -17,13 +17,14 @@ bool canReplaceSource(BridgeLayerEntry entry) =>
 /// walking the project is no part of that.
 class ReplaceSourceEntry extends PickListEntry {
   final List<MenuEntry> Function() _rows;
+  List<MenuEntry>? _read;
 
   ReplaceSourceEntry(List<MenuEntry> Function() rows)
       : _rows = rows,
         super(l10n.menuReplaceSource, const []);
 
   @override
-  List<MenuEntry> get children => _rows();
+  List<MenuEntry> get children => _read ??= _rows();
 }
 
 void replaceLayerSources(LumitState app, CompositionReference? comp,

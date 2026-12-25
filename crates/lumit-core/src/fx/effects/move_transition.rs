@@ -404,7 +404,11 @@ pub const MOVE_LOOKS: &[EffectPreset] = &[
 ];
 
 const fn look(name: &'static str, values: &'static [(&'static str, PresetValue)]) -> EffectPreset {
-    EffectPreset { name, values }
+    EffectPreset {
+        name,
+        values,
+        scope: None,
+    }
 }
 
 const WHIP: [(&str, PresetValue); 5] = [

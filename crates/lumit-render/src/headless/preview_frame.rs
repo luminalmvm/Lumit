@@ -331,7 +331,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
-            let over_before = self.gpu.frames_over_budget();
+            let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let compositing = lumit_gpu::GpuContext::trace_cpu_phase("composite");
             parts.fx_cache.borrow_mut().share_nested(keys.take_uses());
             let linear = realiser.realise_region(

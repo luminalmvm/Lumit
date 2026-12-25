@@ -239,8 +239,10 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
 
 pub(super) fn comp_open(host: &dyn Host, a: CompArgs) -> Result<Value, ScriptError> {
     let comp = find_comp(&host.store().snapshot(), &a.comp)?.id;
-    host.open_comp(comp)?;
-    Ok(json!({}))
+    if host.open_comp(comp)? {
+        return Ok(json!({ "shown": true }));
+    }
+    Ok(json!({ "shown": false, "why": "There is no Viewer here, so nothing is shown." }))
 }
 
 pub(super) fn comp_active(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {

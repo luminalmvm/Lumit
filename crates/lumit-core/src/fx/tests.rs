@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use super::catalogue::*;
-use super::maths::*;
 use super::resolved::*;
 use super::temporal::*;
 use super::*;
+use super::{maths::*, optics::fringe};
 use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
@@ -188,7 +188,9 @@ fn flash_packed(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> (f32, [
     effects::flash::Flash::read(p).packed(effects::flash::Flash::strength_of(p))
 }
 
-fn flare_packed(ops: &super::params::ResolvedStack) -> crate::fx::lens_flare::LensFlareParams {
+fn flare_packed(
+    ops: &super::params::ResolvedStack,
+) -> crate::fx::lens_flare::params::LensFlareParams {
     let fx = ops.get(0).expect("the flare op");
     let (lights, count) = effects::lens_flare::LensFlare::lights_of(fx.params);
     effects::lens_flare::LensFlare::read(fx.params).packed(lights, count)
@@ -1094,14 +1096,14 @@ fn cpu_chromatic_aberration_shifts_channels_radially_and_keeps_alpha() {
     img[mid..mid + 3].copy_from_slice(&[1.0, 1.0, 1.0]);
 
     let mut a0 = img.clone();
-    cpu::chromatic_aberration(&mut a0, w, h, 0.0, RGB_TINTS, 1.0);
+    fringe::apply_cpu(&mut a0, w, h, &fringe::classic(0.0, RGB_TINTS, 1.0), &[]);
     assert_eq!(a0, img);
     let mut m0 = img.clone();
-    cpu::chromatic_aberration(&mut m0, w, h, 5.0, RGB_TINTS, 0.0);
+    fringe::apply_cpu(&mut m0, w, h, &fringe::classic(5.0, RGB_TINTS, 0.0), &[]);
     assert_eq!(m0, img);
 
     let mut c = img.clone();
-    cpu::chromatic_aberration(&mut c, w, h, 20.0, RGB_TINTS, 1.0);
+    fringe::apply_cpu(&mut c, w, h, &fringe::classic(20.0, RGB_TINTS, 1.0), &[]);
     assert_eq!(c[mid], 1.0, "frame-centre red is unmoved");
     assert_eq!(c[mid + 2], 1.0, "frame-centre blue is unmoved");
     assert_eq!(c[mid + 1], 1.0, "green untouched everywhere");
@@ -1117,9 +1119,9 @@ fn cpu_chromatic_aberration_shifts_channels_radially_and_keeps_alpha() {
     // (a lone one-texel impulse can fall clean outside a shifted tap's
     // bilinear footprint, missing it entirely).
     let (fw, fh) = (w as f32, h as f32);
-    let diag = (fw * fw + fh * fh).sqrt();
+    let half = fringe::classic(0.5 * (fw * fw + fh * fh).sqrt(), RGB_TINTS, 1.0);
     let mut half_diag = img.clone();
-    cpu::chromatic_aberration(&mut half_diag, w, h, 0.5 * diag, RGB_TINTS, 1.0);
+    fringe::apply_cpu(&mut half_diag, w, h, &half, &[]);
     assert!(
         half_diag.iter().step_by(4).all(|&r| r == 1.0),
         "every pixel's red reads the centre's red at Amount = half diagonal"
@@ -2846,7 +2848,7 @@ fn lens_flare_fft_round_trips_matches_dft_and_conserves_energy() {
 
 #[test]
 fn lens_flare_optics_match_the_textbook() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{coating::*, trace::*};
     let (a, b) = cauchy_from_abbe(1.62, 60.3);
     let n_d = cauchy_ior(a, b, 587.56);
     assert!((n_d - 1.62).abs() < 1e-5, "n_d {n_d}");
@@ -2918,7 +2920,7 @@ fn lens_flare_optics_match_the_textbook() {
 
 #[test]
 fn lens_flare_library_parses_and_pairs_rank_deterministically() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
     use crate::fx::lens_library::{LENS_LIBRARY, LENS_OPTIONS};
     assert_eq!(LENS_LIBRARY.len(), 20, "the curated library is twenty");
     assert_eq!(LENS_OPTIONS.len(), LENS_LIBRARY.len());
@@ -2999,7 +3001,7 @@ fn lens_flare_library_parses_and_pairs_rank_deterministically() {
 /// promise in one test is the point.
 #[test]
 fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, coating::*, grid::*, params::*};
     let seed = default_flare_params();
     let base = bake_params(&LensFlareParams { fstop: 2.8, ..seed }).fstop;
     let nudged = base * (FSTOP_BAKE_STEP_STOPS * 0.25 * 0.5).exp2();
@@ -3075,7 +3077,7 @@ fn lens_flare_bakes_are_shared_across_one_step_of_aperture() {
 /// aperture ramp stepped the whole flare's brightness at every step boundary.
 #[test]
 fn lens_flare_auto_exposure_reads_the_native_stop() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
     let seed = default_flare_params();
     let wide = LensFlareParams { fstop: 2.0, ..seed };
     let stopped = LensFlareParams {
@@ -3122,7 +3124,7 @@ fn splat_flat(
     rgb: [f32; 3],
     cell_area: f32,
 ) {
-    use crate::fx::lens_flare::{splat_ray, DepositLevels};
+    use crate::fx::lens_flare::deposit::{splat_ray, DepositLevels};
     let mut levels = DepositLevels::new(w, h);
     splat_ray(&mut levels, centre, a1, a2, rgb, cell_area);
     levels.resolve(out);
@@ -3255,14 +3257,14 @@ fn lens_flare_splats_reconstruct_a_flat_sheet_and_keep_their_flux() {
 /// broad concentric interference pattern across the picture.
 #[test]
 fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, grid::*, trace::*};
     let p = default_flare_params();
     let baked = bake(&p);
     let rot = p.aperture_rotation_deg.to_radians();
     let roundness = effective_roundness(p.roundness, p.fstop, baked.native_fstop);
 
-    let tight = ghost_fresnel_number(0.05, 2.8);
-    let wash = ghost_fresnel_number(1.0, 2.8);
+    let tight = ghost_fresnel_number(0.05, 2.8, 36.0);
+    let wash = ghost_fresnel_number(1.0, 2.8, 36.0);
     assert!(
         (300.0..500.0).contains(&tight),
         "a 5% ghost at f/2.8 is a few hundred, got {tight}"
@@ -3272,9 +3274,9 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
         "a frame-filling ghost at f/2.8 is thousands, got {wash}"
     );
     assert!(wash > tight, "a bigger ghost has the higher Fresnel number");
-    assert!(ghost_fresnel_number(0.05 * 0.35, 8.0) < tight);
-    assert_eq!(ghost_fresnel_number(0.0, 2.8), 0.0);
-    assert_eq!(ghost_fresnel_number(0.05, 0.0), 0.0);
+    assert!(ghost_fresnel_number(0.05 * 0.35, 8.0, 36.0) < tight);
+    assert_eq!(ghost_fresnel_number(0.0, 2.8, 36.0), 0.0);
+    assert_eq!(ghost_fresnel_number(0.05, 0.0, 36.0), 0.0);
 
     // The knife-edge profile itself: 1 deep inside, ¼ on the edge, a first
     // fringe above 1 just inside it, nothing far outside.
@@ -3304,7 +3306,7 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
         .count();
     assert!(peaks >= 3, "the fringe train must have several peaks");
 
-    let f = ghost_fresnel_number(1.0, p.fstop);
+    let f = ghost_fresnel_number(1.0, p.fstop, 36.0);
     let grid = 2.0 / 63.0;
     let mut worst = 0.0_f32;
     for i in 0..38 {
@@ -3403,7 +3405,7 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
     assert!(baked
         .spreads
         .iter()
-        .all(|&s| ghost_fresnel_number(s, baked.native_fstop) > 0.0));
+        .all(|&s| ghost_fresnel_number(s, baked.native_fstop, 36.0) > 0.0));
 }
 
 /// **A coating is per glass element, and different coatings make differently
@@ -3417,7 +3419,7 @@ fn lens_flare_ghost_edges_ring_without_shading_their_interiors() {
 /// leaving every row alone is byte-for-byte the picture before it existed.
 #[test]
 fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, coating::*, grid::*};
     let p = default_flare_params();
 
     let tessar = parse_lens(include_str!(
@@ -3542,10 +3544,10 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
 
 #[test]
 fn lens_flare_four_bounce_ghosts_rank_and_render() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, params::*, trace::*};
     let p = default_flare_params();
     let baked = bake(&p);
-    let dir = light_direction([0.33, 0.30], 9.0 / 16.0, baked.focal_mm);
+    let dir = light_direction([0.33, 0.30], 9.0 / 16.0, baked.focal_mm, 36.0);
     let two = baked.pairs[0];
     let origin = [baked.pupil_mm * 0.3, 0.0, baked.start_z_mm];
     let hit = trace_splat(
@@ -3606,7 +3608,7 @@ fn lens_flare_four_bounce_ghosts_rank_and_render() {
         "the Biotar renders no four-bounce ghost at all: {} paths ranked",
         vb.pairs.len()
     );
-    let vdir = light_direction([0.33, 0.30], 0.5625, vb.focal_mm);
+    let vdir = light_direction([0.33, 0.30], 0.5625, vb.focal_mm, 36.0);
     let landed = vb.pairs.iter().filter(|p| p[2] != NO_BOUNCE).any(|&path| {
         (0..8).any(|k| {
             let frac = k as f32 / 8.0;
@@ -3688,7 +3690,7 @@ fn starburst_spikes(ring: &[f32]) -> usize {
 /// slices in the wrong order, changes this count.
 #[test]
 fn starburst_slice_zero_counts_the_iris_blades() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, params::*};
     let n = STARBURST_RES as usize;
     for (blades, want) in [(6u32, 6usize), (5, 10)] {
         // Lens 18 is the cheapest bundled prescription. Roundness 0 keeps
@@ -3720,7 +3722,7 @@ fn starburst_slice_zero_counts_the_iris_blades() {
 // used to repeat the edge row outward as a smear.
 #[test]
 fn lens_flare_combine_does_not_repeat_the_flare_past_its_buffer() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, grid::*, params::*};
     let (w, h) = (64u32, 36u32);
     let p_half = LensFlareParams {
         anamorphic: 0.5,
@@ -3759,55 +3761,11 @@ fn lens_flare_combine_does_not_repeat_the_flare_past_its_buffer() {
     assert!(centre > 0.0, "the squeezed flare itself still lands");
 }
 
-#[test]
-fn lens_flare_backfill_restores_missing_params() {
-    let mut inst = instantiate("lens_flare").unwrap();
-    inst.params
-        .retain(|p| !matches!(p.id.as_str(), "source_type" | "blend"));
-    assert!(inst.params.iter().all(|p| p.id != "source_type"));
-    let mut effects = vec![inst];
-    backfill_builtin_params(&mut effects);
-    let inst = &effects[0];
-    for id in ["source_type", "blend"] {
-        assert!(
-            inst.params.iter().any(|p| p.id == id),
-            "{id} must be backfilled"
-        );
-    }
-    let count = inst.params.len();
-    backfill_builtin_params(&mut effects);
-    assert_eq!(effects[0].params.len(), count);
-}
-
-#[test]
-fn dof_pro_depth_rows_merge_on_open() {
-    let (pass, metres) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
-    for (saved_m, want) in [(None, pass), (Some(metres), metres)] {
-        let mut inst = instantiate("dof_pro").unwrap();
-        inst.effect.version = 1;
-        inst.params.retain(|p| !p.id.starts_with("matte"));
-        if let Some(p) = inst.params.iter_mut().find(|p| p.id == "depth") {
-            p.value = EffectValue::Layer(Some(pass));
-        }
-        inst.params.push(crate::model::EffectParam::new(
-            "depth_m",
-            EffectValue::Layer(saved_m),
-        ));
-        let mut effects = vec![inst];
-        backfill_builtin_params(&mut effects);
-        assert!(effects[0].params.iter().all(|p| p.id != "depth_m"));
-        assert_eq!(effects[0].layer_ref("depth"), Some(want));
-        assert_eq!(
-            effects[0].layer_ref("matte"),
-            None,
-            "the new Matte starts unset"
-        );
-    }
-}
+mod lens_migration;
 
 #[test]
 fn lens_flare_background_migrates_to_the_blend_menu() {
-    use crate::fx::lens_flare::{BLEND_ADD, BLEND_NORMAL};
+    use crate::fx::lens_flare::params::{BLEND_ADD, BLEND_NORMAL};
     for (saved, want) in [(0u32, BLEND_ADD), (1, BLEND_NORMAL)] {
         let mut inst = instantiate("lens_flare").unwrap();
         inst.params.retain(|p| p.id != "blend");
@@ -4171,7 +4129,7 @@ fn lens_flare_params_evaluate_expressions_in_context() {
 // to be right on its own terms first.
 #[test]
 fn flare_blend_matches_its_formulas() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::params::*;
     let d = [0.30_f32, 0.60, 0.10, 0.80];
     let e = [0.40_f32, 0.20, 0.70, 0.25];
     let close = |got: [f32; 4], want: [f32; 4], what: &str| {
@@ -4229,8 +4187,8 @@ fn flare_blend_matches_its_formulas() {
 // raw-rows entry the GPU seam uses must agree with the typed one exactly.
 #[test]
 fn lens_flare_frame_probe_sees_corner_stretch() {
-    use crate::fx::lens_flare::*;
-    let p = crate::fx::lens_flare::LensFlareParams {
+    use crate::fx::lens_flare::{bake::*, coating::*, grid::*, params::*, trace::*};
+    let p = crate::fx::lens_flare::params::LensFlareParams {
         lens: 0,
         ..default_flare_params()
     };
@@ -4238,8 +4196,10 @@ fn lens_flare_frame_probe_sees_corner_stretch() {
     let pair_count = baked.pairs.len().min(p.max_ghosts as usize);
     let stop_scale = fstop_scale(baked.native_fstop, p.fstop);
     let shift = focus_shift_mm(p.focus_m, baked.focal_mm);
-    let corner = light_direction([0.85, 0.78], 9.0 / 16.0, baked.focal_mm);
-    let sp = frame_grid_needs(&baked, pair_count, corner, p.coating, stop_scale, shift);
+    let corner = light_direction([0.85, 0.78], 9.0 / 16.0, baked.focal_mm, 36.0);
+    let sp = frame_grid_needs(
+        &baked, pair_count, corner, p.coating, stop_scale, shift, 36.0,
+    );
     assert_eq!(sp.len(), pair_count);
     assert!(sp.iter().all(|s| s.is_finite() && *s >= 1.0));
     let grew = sp
@@ -4302,19 +4262,21 @@ fn lens_flare_frame_probe_sees_corner_stretch() {
         p.coating,
         stop_scale,
         shift,
+        36.0,
     );
     assert_eq!(sp, sp2, "seam entry must be bit-identical");
 }
 
-fn default_flare_params() -> crate::fx::lens_flare::LensFlareParams {
-    crate::fx::lens_flare::LensFlareParams {
-        coating_elements: [crate::fx::lens_flare::COATING_AS_FILE;
-            crate::fx::lens_flare::MAX_COATING_ELEMENTS],
+fn default_flare_params() -> crate::fx::lens_flare::params::LensFlareParams {
+    crate::fx::lens_flare::params::LensFlareParams {
+        coating_elements: [crate::fx::lens_flare::coating::COATING_AS_FILE;
+            crate::fx::lens_flare::coating::MAX_COATING_ELEMENTS],
         // Raster pixels: tests divide by their own raster via
         // manual_light, so any sane point works; this is 0.33/0.30 of 96×54.
         light: [31.7, 16.2],
         source_size: [0.0, 0.0],
-        lights: [crate::fx::lens_flare::DEAD_LIGHT; crate::fx::lens_flare::MAX_SOURCES],
+        lights: [crate::fx::lens_flare::params::DEAD_LIGHT;
+            crate::fx::lens_flare::params::MAX_SOURCES],
         light_count: 0,
         intensity: 1.0,
         lens: 16,
@@ -4340,14 +4302,15 @@ fn default_flare_params() -> crate::fx::lens_flare::LensFlareParams {
         anamorphic: 1.0,
         quality: 1,
         detail: 1.0,
-        blend: crate::fx::lens_flare::BLEND_ADD,
+        blend: crate::fx::lens_flare::params::BLEND_ADD,
         mix: 1.0,
+        extras: crate::fx::lens_flare::params::FlareExtras::OFF,
     }
 }
 
 #[test]
 fn lens_flare_detects_matte_sources_deterministically() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{detect::*, params::*};
     let (w, h) = (128u32, 96u32);
     let mut matte = vec![0.0f32; (w * h * 4) as usize];
     let mut put = |x: u32, y: u32, rgb: [f32; 3]| {
@@ -4484,7 +4447,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
 /// own local mean — on the brightest ghost of an area render.
 #[test]
 fn lens_flare_an_area_source_renders_without_stripes() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
     let p = LensFlareParams {
         // No ghost blur: the ripple must die in the reconstruction, not be
         // hidden under a blur the user is free to turn off. No starburst:
@@ -4717,7 +4680,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
         [0.0, 0.0],
         "a point light has no extent"
     );
-    let placed = crate::fx::lens_flare::manual_light(&p, 1920, 1080);
+    let placed = crate::fx::lens_flare::params::manual_light(&p, 1920, 1080);
     assert_eq!(placed.len(), 2);
     assert_eq!(placed[0].pos, [300.0 / 1920.0, 200.0 / 1080.0]);
 
@@ -4732,7 +4695,10 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
     );
     let p = flare_packed(&ops);
     assert_eq!(p.light_count, 0, "Manual mode has no light layers to carry");
-    assert_eq!(crate::fx::lens_flare::manual_light(&p, 1920, 1080).len(), 1);
+    assert_eq!(
+        crate::fx::lens_flare::params::manual_light(&p, 1920, 1080).len(),
+        1
+    );
 }
 
 // Every piece of schema metadata that names a parameter by string can rot:
@@ -4799,7 +4765,7 @@ fn every_enablement_rule_names_a_parameter_of_its_kind() {
                     s.match_name,
                     rule.on
                 ),
-                EnabledCond::Nought => assert!(
+                EnabledCond::Nought | EnabledCond::NotNought => assert!(
                     on.port_type() == Some(PortType::Number),
                     "{}: `{}` is read as a number but is not one",
                     s.match_name,
@@ -5320,7 +5286,7 @@ fn a_text_row_round_trips_resolves_and_feeds_the_key() {
 /// oscillates inside one band, and one sample per band cannot see it.
 #[test]
 fn spectral_bands_preserve_exposure_and_resolve_the_coating() {
-    use crate::fx::lens_flare::*;
+    use crate::fx::lens_flare::{bake::*, params::*, spectral::*, trace::*};
     for count in [3u32, 8, 16] {
         let old = lambda_weights(count, 1.0);
         let new = spectral_bands(count, 1.0);
@@ -5351,7 +5317,7 @@ fn spectral_bands_preserve_exposure_and_resolve_the_coating() {
     let baked = bake(&p);
     let bands = spectral_bands(3, 1.0);
     let old_weights = lambda_weights(3, 1.0);
-    let dir = light_direction([0.3, 0.3], 0.5625, baked.focal_mm);
+    let dir = light_direction([0.3, 0.3], 0.5625, baked.focal_mm, 36.0);
     let mut spectral_differs = false;
     let mut compared = 0u32;
     for pair in baked.pairs.iter().take(8) {
@@ -5637,7 +5603,7 @@ fn rescaling_moves_the_raster_factor_of_the_points_effects() {
 /// flare's sixteen geometry ids all come out.
 #[test]
 fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
-    let (document, comp_id) = lit_document(crate::fx::lens_flare::MAX_SOURCES);
+    let (document, comp_id) = lit_document(crate::fx::lens_flare::params::MAX_SOURCES);
     let context = Arc::new(ExpressionContext {
         document: Arc::new(document),
         comp: Some(comp_id),
@@ -5755,7 +5721,7 @@ fn a_migrated_spatial_parameter_rescales_as_the_old_op_did() {
 /// a spatial parameter being declared `Raw` and quietly skipping the rescale.
 #[test]
 fn every_parameter_declares_a_unit() {
-    let spatial: Vec<(&str, &str)> = BUILTIN_DEFS
+    let (physical, spatial): (Vec<(&str, &str)>, Vec<_>) = BUILTIN_DEFS
         .iter()
         .flat_map(|d| {
             d.schema()
@@ -5763,9 +5729,9 @@ fn every_parameter_declares_a_unit() {
                 .iter()
                 .map(move |p| (d.schema().match_name, p))
         })
-        .filter(|(_, p)| p.unit.is_spatial())
-        .map(|(name, p)| (name, p.id))
-        .collect();
+        .filter_map(|(name, p)| p.unit.is_spatial().then_some((name, p.id)))
+        .partition(|row| PX_ROWS.contains(row));
+    assert_eq!(physical, PX_ROWS);
     // (The history below names some entries "% diag": that was their unit
     // when they joined the list. Every one of them is px@comp now; the
     // list of *which* parameters follow the raster has not changed.)
@@ -5940,6 +5906,8 @@ fn every_parameter_declares_a_unit() {
             ("dof", "far_aperture"),
             ("dof_pro", "focus_point_x"),
             ("dof_pro", "focus_point_y"),
+            ("dof_pro", "max_blur"),
+            ("dof_pro", "edge_fix"),
             ("channel_blur", "red"),
             ("channel_blur", "green"),
             ("channel_blur", "blue"),
@@ -5953,6 +5921,13 @@ fn every_parameter_declares_a_unit() {
             ("crop", "feather"),
             ("crop", "radius"),
             ("glow", "radius"),
+            ("lens_scatter", "glow_size"),
+            ("lens_scatter", "filter_size"),
+            ("lens_scatter", "streak_thickness"),
+            ("lens_scatter", "map_core"),
+            ("lens_aberrations", "size"),
+            ("camera_sensor", "noise_size"),
+            ("camera_sensor", "chroma_size"),
             ("shake", "amplitude"),
             ("jolt", "blur_amount"),
             ("jolt", "origin_x"),
@@ -6834,7 +6809,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "force" | "grade_group"
             )
         {
             assert_eq!(
@@ -6970,6 +6945,7 @@ fn every_effect_carries_a_matte_row() {
                 | "lens_flare"
                 | "blur"
                 | "glow"
+                | "lens_scatter"
                 | "turbulent_displace"
                 | "displacement_map"
                 | "vector_blur"
@@ -7898,8 +7874,8 @@ fn a_vector_pair_link_is_off_by_default_and_survives_the_file() {
     );
 }
 
-use crate::fx::effects::particulate::Particulate;
-use crate::fx::points::{self, emitter::EmitterShape, PointsStream, Schedule};
+use crate::fx::effects::particulate::{rows::PX_ROWS, Particulate};
+use crate::fx::points::{self, emitter::EmitterShape, raster, schedule::Schedule, PointsStream};
 use crate::mask::MaskPolyline;
 
 pub(crate) fn particulate(edits: &[(&str, EffectValue)]) -> EffectInstance {
@@ -7947,7 +7923,7 @@ fn particulate_stream(e: &EffectInstance, t: f64) -> PointsStream {
             .unwrap_or(0.0)
     };
     let sched = Schedule::scan(dt, (t / dt).floor() as i64, p.window_frames(dt), &rate_at);
-    points::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
+    points::closed::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
 }
 
 /// **Random access** (§9 item 2): frames evaluated out of order equal the same
@@ -7997,10 +7973,10 @@ fn a_layer_carried_absurdly_far_forward_does_not_hang_the_scan() {
     let s = Schedule::scan(dt, absurd, 60, &rate);
 
     assert!(
-        calls.get() <= points::MAX_SCAN_FRAMES as u64 + 1,
+        calls.get() <= points::schedule::MAX_SCAN_FRAMES as u64 + 1,
         "the walk visited {} frames, past the ceiling of {}",
         calls.get(),
-        points::MAX_SCAN_FRAMES
+        points::schedule::MAX_SCAN_FRAMES
     );
     assert!(
         !s.is_exact(),
@@ -8073,7 +8049,7 @@ fn the_birth_schedule_is_the_rate_curves_integral() {
     let s = Schedule::scan(dt, 59, 60, &ramp);
     assert_eq!(s.total(), want, "the ramp's schedule is its own integral");
 
-    let mut cache = points::ScheduleCache::default();
+    let mut cache = points::schedule::ScheduleCache::default();
     let cold = Schedule::scan(dt, 59, 60, &|_| 150.0);
     let mut scans = 0;
     let hit = cache
@@ -8124,7 +8100,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
         ..base
     };
     for age in [0.0f32, 0.25, 1.0, 3.0] {
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         let want = [
             p0[0] + v0[0] * age,
             p0[1] + v0[1] * age + 0.5 * 400.0 * age * age,
@@ -8145,7 +8121,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
     };
     for age in [0.1f32, 1.0, 4.0] {
         let k = 0.5f32;
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         for i in 0..3 {
             let g = if i == 1 { 400.0f32 } else { 0.0 };
             let w = f.wind[i];
@@ -8171,9 +8147,9 @@ fn the_closed_forms_match_the_analytic_solutions() {
         drag: 0.1,
         ..base
     };
-    let below = points::integrate(p0, v0, &f, 0.999).0;
-    let above = points::integrate(p0, v0, &f, 1.001).0;
-    let at = points::integrate(p0, v0, &f, 1.0).0;
+    let below = points::closed::integrate(p0, v0, &f, 0.999).0;
+    let above = points::closed::integrate(p0, v0, &f, 1.001).0;
+    let at = points::closed::integrate(p0, v0, &f, 1.0).0;
     for i in 0..3 {
         assert!(
             (at[i] - (below[i] + above[i]) * 0.5).abs() < 1e-3,
@@ -8189,8 +8165,8 @@ fn the_closed_forms_match_the_analytic_solutions() {
         wind: [500.0, -500.0, 250.0],
         ..base
     };
-    let (still, _) = points::integrate(p0, v0, &base, 2.0);
-    let (blown, _) = points::integrate(p0, v0, &windy, 2.0);
+    let (still, _) = points::closed::integrate(p0, v0, &base, 2.0);
+    let (blown, _) = points::closed::integrate(p0, v0, &windy, 2.0);
     assert_eq!(still, blown, "wind with no drag moved a particle");
 }
 
@@ -8241,7 +8217,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
 
     let mut rgba = vec![0.25f32; 16 * 16 * 4];
     let before = rgba.clone();
-    points::draw_discs(&mut rgba, 16, 16, &s, 1.0);
+    raster::draw_discs(&mut rgba, 16, 16, &s, 1.0);
     assert_eq!(rgba, before, "the input did not pass through untouched");
 
     let path = MaskPolyline {
@@ -8257,7 +8233,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
     let mut still = p.clone();
     still.emitter.speed = 0.0;
     still.forces.turbulence = 0.0;
-    let walked = points::evaluate(&still, &sched, 2.0, &path);
+    let walked = points::closed::evaluate(&still, &sched, 2.0, &path);
     assert!(!walked.is_empty(), "a path with length emitted nothing");
     for at in &walked.position {
         assert!(
@@ -8290,7 +8266,7 @@ fn lone_particle(p: &points::PointsParams, t: f64, tail: f32) -> (PointsStream, 
     let dt = 1.0 / 60.0;
     let mut s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 0.0);
     s.add_bursts(points::Burst::Once, &|_| 1.0, &|_| 1.0, &|_| 0.0);
-    points::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
+    points::closed::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
 }
 
 #[test]
@@ -8331,8 +8307,8 @@ fn bursts_go_off_when_asked_and_leave_the_steady_flow_alone() {
 
     let t = 59.5 * dt;
     let p = plain_particles();
-    let plain = points::evaluate(&p, &steady, t, &MaskPolyline::default());
-    let both = points::evaluate(&p, &s, t, &MaskPolyline::default());
+    let plain = points::closed::evaluate(&p, &steady, t, &MaskPolyline::default());
+    let both = points::closed::evaluate(&p, &s, t, &MaskPolyline::default());
     let thrown = both.id.iter().filter(|&&id| id >= points::BURST_ID).count();
     assert_eq!(thrown, 300, "every burst particle is drawn");
     for (i, id) in plain.id.iter().enumerate() {
@@ -8387,7 +8363,7 @@ fn speed_and_random_drives_map_as_they_say() {
     p.emitter.speed_jitter = 1.0;
     let stream = |p: &points::PointsParams, t: f64| {
         let s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 60.0);
-        points::evaluate(p, &s, t, &MaskPolyline::default())
+        points::closed::evaluate(p, &s, t, &MaskPolyline::default())
     };
     let toward = |s: &PointsStream| -> Vec<(u64, f32, f32)> {
         (0..s.len())
@@ -8446,8 +8422,8 @@ fn density_births_land_only_on_light() {
         }
     }
     let dense = |rgba: &[f32]| {
-        let d = points::Density { rgba, w, h };
-        points::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
+        let d = points::closed::Density { rgba, w, h };
+        points::closed::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
     };
     let s = dense(&rgba);
     assert!(s.len() > 100, "only {} born", s.len());
@@ -8470,8 +8446,8 @@ fn particle_blend_mixes_only_where_particles_meet() {
     let draw = |blend: Option<u32>| {
         let mut rgba = vec![0.0f32; (w * h * 4) as usize];
         match blend {
-            None => points::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
-            Some(b) => points::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
+            None => raster::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
+            Some(b) => raster::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
         }
         rgba
     };
@@ -8927,14 +8903,14 @@ fn clone_to_points_lays_its_stamps_in_id_order() {
     };
     let draw = |s: &PointsStream| {
         let mut rgba = vec![0.0f32; (w * h * 4) as usize];
-        points::draw_stream(
+        raster::draw_stream(
             &mut rgba,
             w,
             h,
             s,
             &[],
             &style,
-            Some(points::Sprite {
+            Some(raster::Sprite {
                 rgba: &sprite,
                 w: 4,
                 h: 4,
@@ -9327,8 +9303,8 @@ fn two_dimensional_defaults_draw_the_picture_they_always_drew() {
 
     let mut a = vec![0.0f32; 64 * 64 * 4];
     let mut b = vec![0.0f32; 64 * 64 * 4];
-    points::draw_discs(&mut a, 64, 64, &fresh, 1.0);
-    points::draw_discs(&mut b, 64, 64, &loaded, 1.0);
+    raster::draw_discs(&mut a, 64, 64, &fresh, 1.0);
+    raster::draw_discs(&mut b, 64, 64, &loaded, 1.0);
     assert!(a.iter().any(|v| *v > 0.0), "nothing was drawn");
     assert_eq!(a, b, "an old file's picture moved");
 }

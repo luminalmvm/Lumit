@@ -125,12 +125,12 @@ macro_rules! comp_settings {
 pub const COMMANDS: &[Command] = &[
     Command {
         name: "project.info",
-        summary: "Where the project is saved, how much it holds, and whether undo and redo have anything to do",
+        summary: "Where the project is saved, whether it has unsaved changes, how much it holds, and whether undo and redo have anything to do",
         schema: none!(),
     },
     Command {
         name: "project.save",
-        summary: "Save the project, where it was last saved or to a new path",
+        summary: "Save the project, where it was last saved or to a new path, and answer the path written",
         schema: r#"{"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}"#,
     },
     Command {
@@ -188,7 +188,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "comp.open",
-        summary: "Show a comp in the Viewer",
+        summary: "Show a comp in the Viewer. Answers shown false where there is no Viewer, as with --project",
         schema: concat!(
             r#"{"type":"object","properties":{"comp":"#,
             comp!(),
@@ -236,7 +236,7 @@ pub const COMMANDS: &[Command] = &[
         schema: concat!(
             r#"{"type":"object","properties":{"comp":"#,
             comp!(),
-            r#","kind":{"enum":["null","camera","solid","footage","precomp","text","shape","adjustment","light"]},"item":{"type":"string","description":"For footage: the footage item's id or name. For a precomp: the comp's"},"name":{"type":"string"},"index":{"type":"integer","minimum":0,"description":"Where in the stack, 0 is the top"},"colour":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"description":"For a solid: its colour as a colour picker shows it, 0 to 1. White if left out"},"width":{"type":"integer","minimum":1,"maximum":16384,"description":"For a solid, the comp's if left out"},"height":{"type":"integer","minimum":1,"maximum":16384},"fields":{"type":"object","description":"Any of the layer's fields as a .lum file keeps them, laid over the new layer as layer.write lays them. A text layer turns about the middle of its words unless these set its anchor"}},"required":["comp","kind"],"additionalProperties":false}"#
+            r#","kind":{"enum":["null","camera","solid","footage","precomp","text","shape","adjustment","light"]},"item":{"type":"string","description":"For footage: the footage item's id or name. For a precomp: the comp's"},"name":{"type":"string"},"index":{"type":"integer","minimum":0,"description":"Where in the stack, 0 is the top"},"colour":{"type":"array","items":{"type":"number","minimum":0,"maximum":1},"minItems":3,"maxItems":3,"description":"For a solid: its colour as a colour picker shows it, 0 to 1. White if left out"},"width":{"type":"integer","minimum":1,"maximum":16384,"description":"For a solid, the comp's if left out"},"height":{"type":"integer","minimum":1,"maximum":16384},"text":{"type":"string","description":"For text: its words, centred in the comp"},"size":{"type":"number","exclusiveMinimum":0,"description":"For text: the size in pixels, 72 if left out"},"fields":{"type":"object","description":"Any of the layer's fields as a .lum file keeps them, laid over the new layer as layer.write lays them. A text layer turns about the middle of its words unless these set its anchor"}},"required":["comp","kind"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -267,7 +267,7 @@ pub const COMMANDS: &[Command] = &[
             comp!(),
             r#","layer":"#,
             layer!(),
-            r#","fields":{"type":"object","description":"Laid over the layer as JSON Merge Patch does: objects merge key by key, null takes a field away, anything else replaces it, and a choice such as {\"Keyframed\": [...]} replaces another such as {\"Static\": 1}. Times are exact seconds as [num, den], colours linear-light RGBA. The layer keeps its id and its place. A text layer keeps its words where they were when its text, style or animators change, as the app does, unless these set its anchor"}},"required":["comp","layer","fields"],"additionalProperties":false}"#
+            r#","fields":{"type":"object","description":"Laid over the layer as JSON Merge Patch does: objects merge key by key, null takes a field away, anything else replaces it, and a choice such as {\"Keyframed\": [...]} replaces another such as {\"Static\": 1}. Times are exact seconds as [num, den], colours linear-light RGBA. The layer keeps its id and its place. A text layer keeps its words where they were when its text, style or animators change, as the app does, unless these set its anchor. Fields Lumit does not know are kept but do nothing, and the answer's warnings name them"},"recentre":{"type":"boolean","description":"For text: turn about the middle of the new words, so they stay centred on the layer's position"}},"required":["comp","layer","fields"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -382,7 +382,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "effect.get",
-        summary: "One effect on a layer, with every control it has",
+        summary: "One effect on a layer, with every control it has. A menu lists its options, numbered from 0",
         schema: concat!(
             r#"{"type":"object","properties":{"comp":"#,
             comp!(),
@@ -410,11 +410,22 @@ pub const COMMANDS: &[Command] = &[
             comp!(),
             r#","layer":"#,
             layer!(),
-            r#","effect":{"description":"The effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"enabled":{"type":"boolean"},"name":{"type":["string","null"],"description":"The name it shows, or null for the effect's own"},"param":{"type":"string","description":"A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does"},"value":{"description":"A number, a list for a point or a colour, true or false for a switch, or an option's number"},"keys":{"type":"array","minItems":1,"items":"#,
+            r#","effect":{"description":"The effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"enabled":{"type":"boolean"},"name":{"type":["string","null"],"description":"The name it shows, or null for the effect's own"},"param":{"type":"string","description":"A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does"},"value":{"description":"A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0"},"keys":{"type":"array","minItems":1,"items":"#,
             key!(r#"{"oneOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":1,"maxItems":4}]}"#),
             r#"},"expression":"#,
             expression!(),
             r#"},"required":["comp","layer","effect"],"additionalProperties":false}"#
+        ),
+    },
+    Command {
+        name: "effect.remove",
+        summary: "Remove an effect from a layer, and answer the effects left",
+        schema: concat!(
+            r#"{"type":"object","properties":{"comp":"#,
+            comp!(),
+            r#","layer":"#,
+            layer!(),
+            r#","effect":{"description":"The effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]}},"required":["comp","layer","effect"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -464,6 +475,11 @@ pub const COMMANDS: &[Command] = &[
         name: "lottie.import",
         summary: "Import a Lottie (.json or .lottie) as comps, and say what didn't come across",
         schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .json or .lottie file"}},"required":["path"],"additionalProperties":false}"#,
+    },
+    Command {
+        name: "svg.import",
+        summary: "Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
+        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
     },
     Command {
         name: "export.start",
@@ -598,12 +614,14 @@ pub(crate) fn run(
         "effect.get" => effects::get(host, parse(args)?),
         "effect.add" => effects::add(host, parse(args)?),
         "effect.set" => effects::set(host, parse(args)?),
+        "effect.remove" => effects::remove(host, parse(args)?),
         "layer.drive" => drive::drive(host, parse(args)?),
         "grade.get" => grade::get(host, parse(args)?),
         "grade.set" => grade::set(host, parse(args)?),
         "grade.groups" => grade::group_list(host, parse(args)?),
         "footage.import" => items::footage_import(host, reach, parse(args)?),
         "lottie.import" => items::lottie_import(host, reach, parse(args)?),
+        "svg.import" => items::svg_import(host, reach, parse(args)?),
         "export.start" => items::export_start(host, reach, parse(args)?),
         "export.vector" => items::export_vector(host, reach, parse(args)?),
         "export.status" => items::export_status(host, parse(args)?),
@@ -785,6 +803,7 @@ fn project_info(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let doc = store.snapshot();
     Ok(json!({
         "path": host.path(),
+        "unsaved": host.unsaved(),
         "items": doc.project_items().count(),
         "comps": doc.project_compositions().count(),
         "can_undo": store.can_undo(),

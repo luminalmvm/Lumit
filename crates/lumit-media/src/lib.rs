@@ -38,6 +38,8 @@ use sequence::MediaSource;
 pub enum MediaError {
     #[error("decode interrupted")]
     Interrupted,
+    #[error("cancelled")]
+    Cancelled,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("ffmpeg: {0}")]
@@ -139,10 +141,12 @@ pub fn read_own(
         exr::read_pass(&file, src.render_pass.as_deref())
             .map(|frame| exr::downsample(frame, target_width))
     } else if ai::is_ai(path) {
-        let (artboard, layer) = src.source_layer.map_or((0, None), |l| (l.3, Some(l.0)));
-        ai::read_layer(path, artboard, layer, target_width)
-    } else if let Some((place, id, matted, _)) = src.source_layer {
-        psd::read_layer(path, (place, id, matted)).map(|frame| psd::downsample(frame, target_width))
+        let (artboard, layer, run) = src
+            .source_layer
+            .map_or((0, None, None), |l| (l.artboard, Some(l.place), l.ai));
+        ai::read_layer(path, artboard, layer, run, target_width)
+    } else if let Some(layer) = src.source_layer {
+        psd::read_layer(path, (layer.place, layer.id, layer.matted), target_width)
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {

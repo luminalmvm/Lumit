@@ -45,7 +45,7 @@ fn every_element_row_names_a_real_sibling_and_a_reachable_set() {
     }
     assert_eq!(
         per_element,
-        lumit_core::fx::lens_flare::MAX_COATING_ELEMENTS,
+        lumit_core::fx::lens_flare::coating::MAX_COATING_ELEMENTS,
         "every element row must carry a rule"
     );
 
@@ -56,13 +56,13 @@ fn every_element_row_names_a_real_sibling_and_a_reachable_set() {
         .filter(|g| g.visible_when_param.as_deref() == Some(LENS_PICK_PARAM))
         .filter(|g| g.visible_when_values == vec![u32::MAX])
         .count();
-    let reachable = lumit_core::fx::lens_flare::library_element_counts()
+    let reachable = lumit_core::fx::lens_flare::coating::library_element_counts()
         .into_iter()
         .max()
         .expect("a library");
     assert_eq!(
         deep,
-        lumit_core::fx::lens_flare::MAX_COATING_ELEMENTS - reachable as usize,
+        lumit_core::fx::lens_flare::coating::MAX_COATING_ELEMENTS - reachable as usize,
         "the rows past the deepest bundled lens are the ones that never draw"
     );
 }

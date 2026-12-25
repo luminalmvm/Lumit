@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
 
+use super::lens_blur_depth::{DepthFx, LensBlurPrep};
+use super::lens_blur_rays::{RayLensData, RayLensGpu, SceneLayers, SCENE_LAYERS_MAX};
 use super::{work_texture, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,45 +41,8 @@ pub struct LensBlurOp {
     pub zebra: bool,
     /// Rays per pixel for the Ray traced method, 0 for Lens shapes.
     pub rays: u32,
-}
-
-/// The most 3D layers Ray traced meets in a precomp. More falls back to the
-/// precomp's depth.
-pub const SCENE_LAYERS_MAX: usize = 12;
-
-/// A precomp's 3D layers as Ray traced meets them: each one's picture, and its
-/// plane in the camera's own frame (comp pixels, the eye at the comp's middle,
-/// `zoom` in front of the picture plane).
-pub struct SceneLayers {
-    pub planes: Vec<ScenePlane>,
-    pub textures: Vec<wgpu::Texture>,
-    /// The precomp's 2D layers, drawn flat, for rays that miss every 3D one.
-    pub backdrop: Option<wgpu::Texture>,
-    pub comp: (f32, f32),
-    pub zoom: f32,
-    pub px_per_metre: f32,
-}
-
-/// One 3D layer's quad in the camera's frame, and its opacity 0..1.
-pub struct ScenePlane {
-    pub u: [f32; 3],
-    pub v: [f32; 3],
-    pub origin: [f32; 3],
-    pub opacity: f32,
-}
-
-pub struct RayLensData {
-    pub surfaces: Vec<[f32; 6]>,
-    pub stop_r: f32,
-    pub sensor_z: f32,
-    pub focal: f32,
-    pub ep_r: f32,
-    pub ep_z: f32,
-    pub roundness: f32,
-    pub inf_cross_z: f32,
-    pub focus_h: f32,
-    pub fringing: f32,
-    pub glass: Vec<f32>,
+    pub quality: u32,
+    pub prep: LensBlurPrep,
 }
 
 pub type LensBlurBake = Arc<dyn Fn() -> Option<LensBlurBakeData> + Send + Sync>;
@@ -94,7 +59,7 @@ pub struct LensBlurBakeData {
     pub kernel_res: u32,
 }
 
-/// The `P` uniform, word for word: sixteen u32 then sixteen f32.
+/// The `P` uniform, word for word.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Params {
@@ -108,11 +73,11 @@ struct Params {
     kernel_res: u32,
     atlas_cols: u32,
     depth_bound: u32,
-    depth_channel: u32,
-    depth_invert: u32,
+    focus_range: f32,
+    near_blur: f32,
     use_focus_point: u32,
     blades: u32,
-    depth_metres: u32,
+    far_blur: f32,
     display: u32,
     focal_mm: f32,
     dz_max_mm: f32,
@@ -131,9 +96,15 @@ struct Params {
     max_span: f32,
     /// 1 = the focus zebra, in the word that was padding.
     zebra: f32,
+    field_curvature: f32,
+    miniature: f32,
+    squeeze: f32,
+    cats_eye: f32,
+    aperture: u32,
+    pad: [u32; 3],
 }
 
-const TILE: u32 = 16;
+pub(super) const TILE: u32 = 16;
 const ATLAS_COLS: u32 = 32;
 /// Block sizes the highlight sprites are drawn in, 1 to 32 px, as
 /// `fx_lens_blur.wgsl` has it.
@@ -142,15 +113,12 @@ const SPRITE_LEVELS: u32 = 6;
 /// submission keeps the card for about two seconds, so a heavy frame goes in
 /// pieces: the gather in bands of rows, priced at its most samples a pixel, and
 /// the sprites in runs of instances.
-const GATHER_SAMPLES_PER_SUBMIT: u64 = 400_000_000;
+pub(super) const GATHER_SAMPLES_PER_SUBMIT: u64 = 400_000_000;
 /// The gather's most samples a pixel, as `fx_lens_blur.wgsl` caps them.
-const GATHER_MAX_SAMPLES: u64 = 768;
+pub(super) const GATHER_MAX_SAMPLES: u64 = 768;
 const SPRITES_PER_SUBMIT: u32 = 1 << 20;
-/// Rays one submission traces, over a band of [`RAY_BAND_ROWS`] rows.
-const RAYS_PER_SUBMIT: u64 = 1 << 24;
-const RAY_BAND_ROWS: u32 = 64;
 /// Tables kept on the card. One is about 12 MB.
-const CACHE_CAP: usize = 4;
+pub(super) const CACHE_CAP: usize = 4;
 
 pub(super) struct GpuBake {
     atlas: wgpu::Texture,
@@ -164,16 +132,20 @@ pub(super) struct GpuBake {
     kernel_res: u32,
 }
 
-pub(super) type RayLensGpu = (RayLensData, wgpu::Texture);
-
 pub(super) struct LensBlurFx {
     pub(super) prep: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) tiles: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) dilate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) gather: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) gather_half: wgpu::ComputePipeline,
     pub(super) smooth: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) sprite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
+    pub(super) sprite_half: wgpu::RenderPipeline,
+    pub(super) sprite_mask: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) finish: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) half_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) half_up: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) half_mip: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) ray_min1: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) ray_min2: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) ray_setup: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
@@ -182,6 +154,7 @@ pub(super) struct LensBlurFx {
     pub(super) ray_trace: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) ray_scene: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) ray_resolve: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    pub(super) depth: DepthFx,
     pub(super) cache: Mutex<Vec<(u64, Arc<GpuBake>)>>,
     pub(super) ray_cache: Mutex<Vec<(u64, Arc<RayLensGpu>)>>,
 }
@@ -196,54 +169,6 @@ pub(super) enum Slot {
 }
 
 impl LensBlurFx {
-    fn ray_lens(
-        &self,
-        ctx: &GpuContext,
-        key: u64,
-        make: &dyn Fn() -> Option<RayLensData>,
-    ) -> Option<Arc<RayLensGpu>> {
-        if let Ok(cache) = self.ray_cache.lock() {
-            if let Some((_, hit)) = cache.iter().find(|(k, _)| *k == key) {
-                return Some(hit.clone());
-            }
-        }
-        let data = make()?;
-        let side = (data.glass.len() as f64).sqrt() as u32;
-        let (side, texels) = if side > 0 && (side * side) as usize == data.glass.len() {
-            (side, data.glass.clone())
-        } else {
-            (1, vec![1.0])
-        };
-        use wgpu::util::DeviceExt;
-        let glass = ctx.device.create_texture_with_data(
-            &ctx.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("fx-lens-blur-glass"),
-                size: wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&texels),
-        );
-        let out = Arc::new((data, glass));
-        if let Ok(mut cache) = self.ray_cache.lock() {
-            if cache.len() >= CACHE_CAP {
-                cache.remove(0);
-            }
-            cache.push((key, out.clone()));
-        }
-        Some(out)
-    }
-
     fn baked(
         &self,
         ctx: &GpuContext,
@@ -292,16 +217,15 @@ impl LensBlurFx {
         for s in 0..slices {
             let (col, row) = (s % ATLAS_COLS, s / ATLAS_COLS);
             for y in 0..k {
-                for x in 0..k {
-                    level[((row * k + y) * aw + col * k + x) as usize] =
-                        data.kernels[((s * k + y) * k + x) as usize];
-                }
+                let dst = ((row * k + y) * aw + col * k) as usize;
+                let src = ((s * k + y) * k) as usize;
+                level[dst..dst + k as usize].copy_from_slice(&data.kernels[src..src + k as usize]);
             }
         }
         // Smaller copies, each cell the sum of four, for small sprites to read
         // without falling between cells. Halved while a slice still has
         // whole cells.
-        let mut texels = Vec::new();
+        let mut texels = Vec::with_capacity(level.len() * 4 * 85 / 64);
         let (mut lw, mut lh, mut lk, mut mips) = (aw, ah, k, 1);
         loop {
             for c in &level {
@@ -451,21 +375,8 @@ pub(super) fn scratch(
     usage: wgpu::TextureUsages,
     label: &str,
 ) -> wgpu::Texture {
-    ctx.charge_vram(crate::texture_bytes(format, w, h));
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage,
-        view_formats: &[],
-    })
+    debug_assert!(crate::WORK_USAGE.contains(usage));
+    super::work_texture_as(ctx, w, h, format, label)
 }
 
 impl FxEngine {
@@ -485,7 +396,11 @@ impl FxEngine {
         bake: &LensBlurBake,
         ray_lens: &dyn Fn() -> Option<RayLensData>,
         scene: Option<&SceneLayers>,
+        aperture: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
+        if op.mix == 0.0 && !op.display_depth && !op.zebra {
+            return src.clone();
+        }
         let fx = self.lens_blur.get_or_init(ctx);
         let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
@@ -493,46 +408,57 @@ impl FxEngine {
         use wgpu::util::DeviceExt;
         use wgpu::TextureUsages as U;
         let (tw, th) = (w.div_ceil(TILE), h.div_ceil(TILE));
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-lens-blur-params"),
-                contents: bytemuck::bytes_of(&Params {
-                    w,
-                    h,
-                    tiles_w: tw,
-                    tiles_h: th,
-                    field_bins: b.field_bins,
-                    defocus_bins: b.defocus_bins,
-                    az_bins: b.azimuth_bins,
-                    kernel_res: b.kernel_res,
-                    atlas_cols: ATLAS_COLS,
-                    depth_bound: u32::from(op.depth_bound && depth.is_some()),
-                    depth_channel: op.depth_channel,
-                    depth_invert: u32::from(op.depth_invert),
-                    use_focus_point: u32::from(op.use_focus_point),
-                    blades: op.blades.max(3),
-                    depth_metres: u32::from(op.depth_metres),
-                    display: u32::from(op.display_depth),
-                    focal_mm: b.focal_mm,
-                    dz_max_mm: b.dz_max_mm,
-                    field_max_mm: b.field_max_mm,
-                    px_per_mm: w as f32 / op.sensor_w_mm.max(1.0),
-                    focus_m: op.focus_m,
-                    near_m: op.near_m,
-                    far_m: op.far_m,
-                    size: op.size,
-                    focus_x: op.focus_point[0],
-                    focus_y: op.focus_point[1],
-                    rotation: op.rotation_deg.to_radians(),
-                    threshold: op.threshold,
-                    boost: op.boost,
-                    mix_amt: op.mix,
-                    max_span: op.max_span_px,
-                    zebra: if op.zebra { 1.0 } else { 0.0 },
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let params = Params {
+            w,
+            h,
+            tiles_w: tw,
+            tiles_h: th,
+            field_bins: b.field_bins,
+            defocus_bins: b.defocus_bins,
+            az_bins: b.azimuth_bins,
+            kernel_res: b.kernel_res,
+            atlas_cols: ATLAS_COLS,
+            depth_bound: u32::from(op.depth_bound && depth.is_some()),
+            focus_range: op.prep.focus_range,
+            near_blur: op.prep.near_blur,
+            use_focus_point: u32::from(op.use_focus_point),
+            blades: op.blades.max(3),
+            far_blur: op.prep.far_blur,
+            display: u32::from(op.display_depth),
+            focal_mm: b.focal_mm,
+            dz_max_mm: b.dz_max_mm,
+            field_max_mm: b.field_max_mm,
+            px_per_mm: w as f32 / op.sensor_w_mm.max(1.0),
+            focus_m: op.focus_m,
+            near_m: op.near_m,
+            far_m: op.far_m,
+            size: op.size,
+            focus_x: op.focus_point[0],
+            focus_y: op.focus_point[1],
+            rotation: op.rotation_deg.to_radians(),
+            threshold: op.threshold,
+            boost: op.boost,
+            mix_amt: op.mix,
+            max_span: op.max_span_px,
+            zebra: if op.zebra { 1.0 } else { 0.0 },
+            field_curvature: op.prep.field_curvature,
+            miniature: op.prep.miniature,
+            squeeze: op.prep.squeeze,
+            cats_eye: op.prep.cats_eye,
+            aperture: u32::from(aperture.is_some()),
+            pad: [0; 3],
+        };
+        let uniform = |params: &Params| {
+            ctx.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("fx-lens-blur-params"),
+                    contents: bytemuck::bytes_of(params),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+        };
+        let ubuf = uniform(&params);
+        let small = op.quality > 0 && op.rays == 0 && !op.display_depth;
+        let (fw, fh, ftw, fth) = if small { (1, 1, 1, 1) } else { (w, h, tw, th) };
         let info = scratch(
             ctx,
             w,
@@ -543,24 +469,24 @@ impl FxEngine {
         );
         let tiles = scratch(
             ctx,
-            tw,
-            th,
+            ftw,
+            fth,
             wgpu::TextureFormat::R32Float,
             U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-tiles",
         );
         let reach = scratch(
             ctx,
-            tw,
-            th,
+            ftw,
+            fth,
             wgpu::TextureFormat::R32Float,
             U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-reach",
         );
         let acc = scratch(
             ctx,
-            w,
-            h,
+            fw,
+            fh,
             wgpu::TextureFormat::Rgba16Float,
             U::STORAGE_BINDING | U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
             "fx-lens-blur-acc",
@@ -586,8 +512,12 @@ impl FxEngine {
             view(&out),
         );
         let v_smoothed = view(&smoothed);
+        let v_aperture = view(aperture.unwrap_or(src));
+        let metres = depth.filter(|_| op.depth_bound).map(|d| {
+            super::lens_blur_depth::metres(&fx.depth, ctx, d, &v_src, w, h, op, b.focal_mm)
+        });
         // No matte: the source stands in a slot the kernel never reads.
-        let v_depth = view(depth.unwrap_or(src));
+        let v_depth = view(metres.as_ref().unwrap_or(src));
         let bind = |bgl: &wgpu::BindGroupLayout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
             let entries: Vec<_> = entries
                 .iter()
@@ -642,10 +572,11 @@ impl FxEngine {
                     (8, T(&v_acc)),
                     (3, u.clone()),
                     (12, part.as_entire_binding()),
+                    (44, T(&v_aperture)),
                 ],
             )
         };
-        let sprite = |part: &wgpu::Buffer| {
+        let sprite = |part: &wgpu::Buffer, mask: &wgpu::TextureView| {
             bind(
                 &fx.sprite.0,
                 &[
@@ -654,6 +585,8 @@ impl FxEngine {
                     (7, T(&v_atlas)),
                     (3, u.clone()),
                     (12, part.as_entire_binding()),
+                    (42, T(mask)),
+                    (44, T(&v_aperture)),
                 ],
             )
         };
@@ -701,238 +634,60 @@ impl FxEngine {
         } else {
             None
         };
+        let half = op.quality > 0 && ray.is_none() && !op.display_depth;
         let mut enc = ctx.encoder("fx-lens-blur");
         run(&mut enc, &fx.prep.1, &prep, w, h);
         // The Depth view only needs what prep worked out. Ray traced reads
         // the reach too, for how far behind a pixel to look.
-        if !op.display_depth && (ray.is_none() || scene.is_none()) {
+        if !op.display_depth && !half && (ray.is_none() || scene.is_none()) {
             run(&mut enc, &fx.tiles.1, &tile, tw, th);
             run(&mut enc, &fx.dilate.1, &dilate, tw, th);
         }
         drop(enc);
+        let mut mask = None;
         if let Some(rl) = &ray {
-            let (data, glass) = &**rl;
-            let field = 0.5 * op.sensor_w_mm * (1.0 + (h as f32 / w.max(1) as f32).powi(2)).sqrt();
-            let mut words: Vec<[f32; 4]> = vec![
-                [
-                    data.surfaces.len() as f32,
-                    data.stop_r,
-                    data.sensor_z,
-                    data.focal,
-                ],
-                [data.ep_r, data.ep_z, data.roundness, op.blades as f32],
-                [
-                    data.inf_cross_z,
-                    data.focus_h,
-                    if data.glass.is_empty() { 0.0 } else { 1.0 },
-                    op.rotation_deg.to_radians(),
-                ],
-                [data.fringing, field, 0.0, 0.0],
-            ];
-            for sf in &data.surfaces {
-                words.push([sf[0], sf[1], sf[2], sf[3]]);
-                words.push([sf[4], sf[5], 0.0, 0.0]);
-            }
-            let storage = |label: &str, contents: &[u8]| {
-                ctx.device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some(label),
-                        contents,
-                        usage: wgpu::BufferUsages::STORAGE,
-                    })
-            };
-            let lens_buf = storage("fx-lens-blur-lens", bytemuck::cast_slice(&words));
-            let rt = storage("fx-lens-blur-rt", &[0u8; (3 + 3 * 256) * 4]);
-            let zr = storage(
-                "fx-lens-blur-range",
-                bytemuck::cast_slice(&[f32::MAX.to_bits(), 0u32]),
-            );
-            let band = RAY_BAND_ROWS.min(h.max(1));
-            let sums_bytes = u64::from(w) * u64::from(band) * 32;
-            ctx.charge_vram(sums_bytes);
-            let sums = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("fx-lens-blur-sums"),
-                size: sums_bytes.max(32),
-                usage: wgpu::BufferUsages::STORAGE,
-                mapped_at_creation: false,
-            });
-            let (m1w, m1h) = (w.div_ceil(8), h.div_ceil(8));
-            let (m2w, m2h) = (m1w.div_ceil(8), m1h.div_ceil(8));
-            let minz = |w, h, label| {
-                scratch(
-                    ctx,
-                    w,
-                    h,
-                    wgpu::TextureFormat::R32Float,
-                    U::STORAGE_BINDING | U::TEXTURE_BINDING,
-                    label,
-                )
-            };
-            let back = scratch(
+            super::lens_blur_rays::trace(
+                fx,
                 ctx,
                 w,
                 h,
-                wgpu::TextureFormat::Rgba16Float,
-                U::STORAGE_BINDING | U::TEXTURE_BINDING,
-                "fx-lens-blur-back",
+                op,
+                rl,
+                scene,
+                &u,
+                [&v_src, &v_info, &v_reach, &v_depth, &v_acc],
+                &bind,
+                &run,
             );
-            let backz = minz(w, h, "fx-lens-blur-backz");
-            let (v_back, v_backz) = (view(&back), view(&backz));
-            let minz1 = minz(m1w, m1h, "fx-lens-blur-minz1");
-            let minz2 = minz(m2w, m2h, "fx-lens-blur-minz2");
-            let (v_m1, v_m2, v_glass) = (view(&minz1), view(&minz2), view(glass));
-            fn buf(b: &wgpu::Buffer) -> wgpu::BindingResource<'_> {
-                b.as_entire_binding()
-            }
-            let min1 = bind(
-                &fx.ray_min1.0,
-                &[
-                    (4, T(&v_info)),
-                    (16, T(&v_m1)),
-                    (15, buf(&zr)),
-                    (3, u.clone()),
-                ],
-            );
-            let min2 = bind(
-                &fx.ray_min2.0,
-                &[(17, T(&v_m1)), (18, T(&v_m2)), (3, u.clone())],
-            );
-            let setup = bind(
-                &fx.ray_setup.0,
-                &[
-                    (1, T(&v_depth)),
-                    (3, u.clone()),
-                    (13, buf(&lens_buf)),
-                    (14, buf(&rt)),
-                    (20, T(&v_glass)),
-                ],
-            );
-            let invert = bind(&fx.ray_invert.0, &[(13, buf(&lens_buf)), (14, buf(&rt))]);
-            let behind = bind(
-                &fx.ray_back.0,
-                &[
-                    (0, T(&v_src)),
-                    (3, u.clone()),
-                    (4, T(&v_info)),
-                    (6, T(&v_reach)),
-                    (22, T(&v_back)),
-                    (24, T(&v_backz)),
-                ],
-            );
-            let scene_buf = scene.map(|sc| {
-                let mut words: Vec<[f32; 4]> = vec![
-                    [sc.planes.len() as f32, sc.comp.0, sc.comp.1, sc.zoom],
-                    [
-                        w as f32 / sc.comp.0.max(1.0),
-                        sc.px_per_metre / 1000.0,
-                        if sc.backdrop.is_some() { 1.0 } else { 0.0 },
-                        0.0,
-                    ],
-                ];
-                for pl in &sc.planes {
-                    words.push([pl.u[0], pl.u[1], pl.u[2], pl.opacity]);
-                    words.push([pl.v[0], pl.v[1], pl.v[2], 0.0]);
-                    words.push([pl.origin[0], pl.origin[1], pl.origin[2], 0.0]);
-                }
-                storage("fx-lens-blur-scene", bytemuck::cast_slice(&words))
+        } else if half {
+            let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
+            let half_buf = uniform(&Params {
+                w: hw,
+                h: hh,
+                tiles_w: hw.div_ceil(TILE),
+                tiles_h: hh.div_ceil(TILE),
+                max_span: op.max_span_px * 0.5,
+                ..params
             });
-            let mut enc = ctx.encoder("fx-lens-blur-ray-setup");
-            if scene.is_none() {
-                run(&mut enc, &fx.ray_min1.1, &min1, m1w, m1h);
-                run(&mut enc, &fx.ray_min2.1, &min2, m2w, m2h);
-                run(&mut enc, &fx.ray_back.1, &behind, w, h);
-            }
-            for (pipe, group) in [(&fx.ray_setup.1, &setup), (&fx.ray_invert.1, &invert)] {
-                let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("fx-lens-blur-ray-setup"),
-                    timestamp_writes: None,
-                });
-                pass.set_pipeline(pipe);
-                pass.set_bind_group(0, group, &[]);
-                pass.dispatch_workgroups(256 / 64, 1, 1);
-            }
-            drop(enc);
-            // Bands of rows, each traced in runs of rays sized so no
-            // submission holds more than its share.
-            let chunk = (RAYS_PER_SUBMIT / (u64::from(w) * u64::from(band)).max(1))
-                .clamp(1, u64::from(op.rays)) as u32;
-            let part4 = |v: [u32; 4]| {
-                ctx.device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("fx-lens-blur-part"),
-                        contents: bytemuck::cast_slice(&v),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    })
-            };
-            for y in (0..h).step_by(band as usize) {
-                let rows = band.min(h - y);
-                let mut start = 0;
-                while start < op.rays {
-                    let end = (start + chunk).min(op.rays);
-                    let at = part4([y, start, end, op.rays]);
-                    if let (Some(sc), Some(sb)) = (scene, &scene_buf) {
-                        let views: Vec<wgpu::TextureView> = sc.textures.iter().map(view).collect();
-                        let backdrop = sc.backdrop.as_ref().map(view);
-                        let mut entries = vec![
-                            (3, u.clone()),
-                            (12, buf(&at)),
-                            (13, buf(&lens_buf)),
-                            (14, buf(&rt)),
-                            (20, T(&v_glass)),
-                            (21, buf(&sums)),
-                            (26, buf(sb)),
-                            (39, T(backdrop.as_ref().unwrap_or(&v_src))),
-                        ];
-                        for i in 0..SCENE_LAYERS_MAX {
-                            entries.push((27 + i as u32, T(views.get(i).unwrap_or(&v_src))));
-                        }
-                        let group = bind(&fx.ray_scene.0, &entries);
-                        let mut enc = ctx.encoder("fx-lens-blur-ray-scene");
-                        run(&mut enc, &fx.ray_scene.1, &group, w, rows);
-                        drop(enc);
-                        ctx.flush();
-                        start = end;
-                        continue;
-                    }
-                    let group = bind(
-                        &fx.ray_trace.0,
-                        &[
-                            (0, T(&v_src)),
-                            (3, u.clone()),
-                            (4, T(&v_info)),
-                            (12, buf(&at)),
-                            (13, buf(&lens_buf)),
-                            (14, buf(&rt)),
-                            (15, buf(&zr)),
-                            (17, T(&v_m1)),
-                            (19, T(&v_m2)),
-                            (20, T(&v_glass)),
-                            (21, buf(&sums)),
-                            (23, T(&v_back)),
-                            (25, T(&v_backz)),
-                        ],
-                    );
-                    let mut enc = ctx.encoder("fx-lens-blur-ray-trace");
-                    run(&mut enc, &fx.ray_trace.1, &group, w, rows);
-                    drop(enc);
-                    ctx.flush();
-                    start = end;
-                }
-                let at = part4([y, 0, 0, op.rays]);
-                let group = bind(
-                    &fx.ray_resolve.0,
-                    &[
-                        (0, T(&v_src)),
-                        (3, u.clone()),
-                        (8, T(&v_acc)),
-                        (12, buf(&at)),
-                        (21, buf(&sums)),
-                    ],
-                );
-                let mut enc = ctx.encoder("fx-lens-blur-ray-resolve");
-                run(&mut enc, &fx.ray_resolve.1, &group, w, rows);
-                drop(enc);
-            }
+            mask = Some(super::lens_blur_half::gather(
+                fx,
+                ctx,
+                w,
+                h,
+                op.quality,
+                &ubuf,
+                &half_buf,
+                [
+                    &v_src,
+                    &v_depth,
+                    &v_info,
+                    &v_atlas,
+                    &v_smoothed,
+                    &v_aperture,
+                ],
+                &bind,
+                &run,
+            ));
         } else if !op.display_depth {
             // Bands of rows, a whole number of workgroups tall.
             let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(w) * GATHER_MAX_SAMPLES).max(1);
@@ -945,7 +700,7 @@ impl FxEngine {
                 ctx.flush();
             }
         }
-        if !op.display_depth {
+        if !op.display_depth && !half {
             let mut enc = ctx.encoder("fx-lens-blur-smooth");
             run(&mut enc, &fx.smooth.1, &smooth, w, h);
             drop(enc);
@@ -955,9 +710,10 @@ impl FxEngine {
             let blocks: u32 = (0..SPRITE_LEVELS)
                 .map(|l| w.div_ceil(1 << l) * h.div_ceil(1 << l))
                 .sum();
+            let v_mask = view(mask.as_ref().unwrap_or(&info));
             for start in (0..blocks).step_by(SPRITES_PER_SUBMIT as usize) {
                 let at = part(start);
-                let group = sprite(&at);
+                let group = sprite(&at, &v_mask);
                 let mut enc = ctx.encoder("fx-lens-blur-sprites");
                 let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("fx-lens-blur-sprites"),
@@ -971,7 +727,7 @@ impl FxEngine {
                     })],
                     ..Default::default()
                 });
-                rp.set_pipeline(&fx.sprite.1);
+                rp.set_pipeline(if half { &fx.sprite_half } else { &fx.sprite.1 });
                 rp.set_bind_group(0, &group, &[]);
                 rp.draw(0..6, 0..SPRITES_PER_SUBMIT.min(blocks - start));
                 drop(rp);
@@ -989,6 +745,13 @@ impl FxEngine {
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         drop(pass);
         drop(enc);
+        for t in [info, tiles, reach, acc, smoothed]
+            .into_iter()
+            .chain(metres)
+            .chain(mask)
+        {
+            ctx.recycle(t);
+        }
         out
     }
 }

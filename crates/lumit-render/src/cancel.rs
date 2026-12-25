@@ -31,7 +31,7 @@ pub fn drawn_short() -> bool {
 /// Keeps `token` as this thread's render token until dropped, then puts back
 /// whatever was there before. Particulate's walk cannot see the token, so it
 /// is handed [`requested`] to ask with.
-pub struct Scope(Option<Stop>, Option<fn() -> bool>);
+pub struct Scope(Option<Stop>, Option<fn() -> bool>, Option<fn() -> bool>);
 
 pub type Stop = Box<dyn Fn() -> bool>;
 
@@ -44,7 +44,8 @@ impl Scope {
     #[must_use]
     pub fn when(stop: Stop) -> Self {
         let walk = lumit_core::fx::points::stepped::stop_when(Some(requested));
-        Self(TOKEN.with(|slot| slot.replace(Some(stop))), walk)
+        let psd = lumit_media::psd::room::stop_when(Some(requested));
+        Self(TOKEN.with(|slot| slot.replace(Some(stop))), walk, psd)
     }
 }
 
@@ -53,6 +54,7 @@ impl Drop for Scope {
         let previous = self.0.take();
         TOKEN.with(|slot| *slot.borrow_mut() = previous);
         lumit_core::fx::points::stepped::stop_when(self.1);
+        lumit_media::psd::room::stop_when(self.2);
     }
 }
 

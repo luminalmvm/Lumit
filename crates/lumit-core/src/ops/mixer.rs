@@ -109,6 +109,7 @@ pub(super) fn replace_effects(
         layer,
         effects: std::mem::replace(&mut l.effects, effects),
     };
+    crate::fx::effects::particulate::systems::settle(&mut l.effects);
     let mut restore = Vec::new();
     if l.audio_routes
         .sidechains

@@ -50,7 +50,7 @@ impl FxEngine {
             self.lens_blur.get_or_init(ctx),
             self.lens_dirt
                 .get_or_init(|| super::lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
-            self.prepare_lens_flare(ctx),
+            self.lens_flare.get(),
             self.light_rays
                 .get_or_init(|| super::light_rays::LightRaysFx::new(ctx, &self.layout)),
             self.minimax

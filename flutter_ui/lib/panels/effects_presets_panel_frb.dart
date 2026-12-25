@@ -141,6 +141,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
   List<String> _groups = const [];
 
+
   /// The headings the user has folded shut, by engine category name. Nothing
   /// here goes to the engine: which groups are open is how this panel is being
   /// looked at, not part of the document (the Project panel's `_closedFolders`

@@ -52,7 +52,7 @@
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::{clone_index, per_copy};
 use crate::fx::effects::vary_points::{APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN};
-use crate::fx::points::{self, Column, PointsStream, SpriteFit};
+use crate::fx::points::{self, raster::SpriteFit, Column, PointsStream};
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
@@ -814,7 +814,7 @@ pub fn push_off_path(
 /// has one fewer than it looks: what it draws is a stream and a camera, neither
 /// of which is a number in the bag [`apply_cpu`](EffectDef::apply_cpu) is
 /// handed. Both ride the carriage beside the op. The §1.6 oracle is
-/// [`CloneToPoints::stamps`] with [`points::draw_stream`], exercised directly
+/// [`CloneToPoints::stamps`] with [`points::raster::draw_stream`], exercised directly
 /// from the test suite — and it is the very stream the GPU draw is handed.
 pub struct CloneToPointsDef;
 

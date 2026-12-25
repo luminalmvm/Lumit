@@ -454,6 +454,10 @@ impl Host for AppHost<'_> {
         self.project.path().ok().flatten().map(PathBuf::from)
     }
 
+    fn unsaved(&self) -> Option<bool> {
+        self.project.is_dirty().ok()
+    }
+
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
         let to = path.map(|p| p.to_string_lossy().into_owned());
         match self.project.save(to.unwrap_or_default()) {
@@ -754,11 +758,10 @@ impl Host for AppHost<'_> {
             .map_err(ScriptError::Failed)
     }
 
-    fn open_comp(&self, comp: Uuid) -> Result<(), ScriptError> {
-        self.say(BridgeScriptEvent::OpenComp {
+    fn open_comp(&self, comp: Uuid) -> Result<bool, ScriptError> {
+        Ok(self.say(BridgeScriptEvent::OpenComp {
             comp: CompositionReference::new(self.project.id, comp),
-        });
-        Ok(())
+        }))
     }
 
     fn stop_flag(&self) -> Arc<AtomicBool> {

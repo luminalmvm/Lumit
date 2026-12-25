@@ -273,6 +273,7 @@ sealed class BridgeOpened with _$BridgeOpened {
 
   const factory BridgeOpened.opened({
     required ProjectReference project,
+    required Uint32List converted,
   }) = BridgeOpened_Opened;
 
   /// The file would not open, or the open was cancelled. Whatever was open
@@ -792,6 +793,7 @@ class ScopedChange {
   /// An edit made on this machine. False for one from someone else in a
   /// shared project, and for anything that is not an edit at all.
   final bool local;
+  final Uint32List? converted;
 
   const ScopedChange({
     required this.project,
@@ -799,6 +801,7 @@ class ScopedChange {
     this.layer,
     required this.items,
     required this.local,
+    this.converted,
   });
 
   @override
@@ -807,7 +810,8 @@ class ScopedChange {
       item.hashCode ^
       layer.hashCode ^
       items.hashCode ^
-      local.hashCode;
+      local.hashCode ^
+      converted.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -818,7 +822,8 @@ class ScopedChange {
           item == other.item &&
           layer == other.layer &&
           items == other.items &&
-          local == other.local;
+          local == other.local &&
+          converted == other.converted;
 }
 
 @freezed

@@ -94,6 +94,7 @@ impl EffectDef for BlurDef {
         use crate::fx::presets::PresetValue::Keys;
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[("radius", Keys(&[(0.0, 0.0), (0.15, 60.0), (0.4, 0.0)]))],
         }]
     }

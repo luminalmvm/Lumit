@@ -31,15 +31,78 @@
 use crate::fx::points::emitter::{Emitter, EmitterShape};
 use crate::fx::points::{self, Forces, ParticleLook, PointsParams};
 use crate::fx::{
-    builtins::MAP_PLACEMENT_OPTIONS, cpu, params::CurvePoints, params::ParamId, params::Params,
-    params::Value, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
-    registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
+    cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
+    registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
+    schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use rows_arc::PhysicalArc;
+use rows_atmosphere::PhysicalAtmosphere;
+use rows_classic_emitter::ClassicEmitter;
+use rows_classic_motion::ClassicMotion;
+use rows_classic_particle::ClassicParticle;
+use rows_classic_render::ClassicRender;
+use rows_colour::PhysicalColour;
+use rows_emitter::PhysicalEmitter;
+use rows_events::PhysicalEvents;
+use rows_flakes::PhysicalFlakes;
+use rows_floor::PhysicalFloor;
+use rows_hits::PhysicalHits;
+use rows_layer::PhysicalLayer;
+use rows_lens::PhysicalLens;
+use rows_lit::PhysicalLit;
+use rows_motion::PhysicalMotion;
+use rows_overall::Overall;
+use rows_particle::PhysicalParticle;
+use rows_reflect::PhysicalReflect;
+use rows_shapes::PhysicalShapes;
+use rows_time::PhysicalTime;
 
+pub mod convert;
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod convert_tests;
+pub mod converted;
+pub mod design;
+pub mod over_life;
+mod packed;
+mod physical;
+mod presets;
 pub mod rows;
+pub mod rows_arc;
+pub mod rows_atmosphere;
+pub mod rows_classic_emitter;
+pub mod rows_classic_motion;
+pub mod rows_classic_particle;
+pub mod rows_classic_render;
+pub mod rows_colour;
+pub mod rows_emitter;
+pub mod rows_enabled;
+pub mod rows_enabled_emitter;
+pub mod rows_events;
+pub mod rows_flakes;
+pub mod rows_floor;
+pub mod rows_forces;
+pub mod rows_hits;
+pub mod rows_layer;
+pub mod rows_lens;
+pub mod rows_lit;
+pub mod rows_motion;
+pub mod rows_needs;
+pub mod rows_overall;
+pub mod rows_particle;
+pub mod rows_reflect;
+pub mod rows_shapes;
+pub mod rows_shown;
+pub mod rows_time;
 pub mod sprite_shape;
 pub mod sprite_time;
+pub mod systems;
 
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
@@ -47,7 +110,7 @@ const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 #[effect(
     match_name = "particulate",
     label = "Particulate",
-    version = 1,
+    version = 2,
     category = Generate,
     // A playback-class effect, not a simulation-class one: the budget
     // is the user's own Max particles dial.
@@ -58,9 +121,15 @@ const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
     // seeded effect (docs/08 §1.3).
     seeded = true,
     groups = rows::PARTICULATE_GROUPS,
-    enabled_when = rows::PARTICULATE_ENABLED_WHEN,
+    enabled_when = rows_enabled_emitter::PARTICULATE_WHEN,
 )]
 pub struct Particulate {
+    #[toggle(label = "Composition camera", default = false)]
+    pub in_scene: bool,
+
+    #[rows]
+    pub overall: Overall,
+
     /// Works each frame's particles out from the frame before on the graphics
     /// card, up to Max particles ([`points::sim`]). Turbulence becomes a flow
     /// the particles are pushed about by, and the rows below come alive.
@@ -84,659 +153,65 @@ pub struct Particulate {
     #[action(label = "Cancel")]
     pub cancel: (),
 
-    /// The particles live in the comp's 3D space, carried by the layer's
-    /// placement and drawn through the camera, so 3D layers pass in front of
-    /// and behind them.
-    #[toggle(label = "In the scene", default = false)]
-    pub in_scene: bool,
+    #[rows]
+    pub emitter: ClassicEmitter,
 
-    /// Where particles are born. Area shapes emit uniformly over their
-    /// interior, Line along its segment, Mask path along the arc-length
-    /// polyline.
-    ///
-    /// The option list is [`EmitterShape::OPTIONS`] rather than a second copy
-    /// of the words, so the labels and `EmitterShape::from_code` cannot come to
-    /// disagree about which index means what.
-    #[choice(label = "Shape", options = *EmitterShape::OPTIONS, default = 0)]
-    pub shape: u32,
+    #[rows]
+    pub particle: ClassicParticle,
 
-    /// The emitter's centre, px@comp (point parameters are PIXELS).
-    #[slider(label = "Position x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
-    pub position_x: f32,
+    #[rows]
+    pub motion: ClassicMotion,
 
-    #[slider(label = "Position y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
-    pub position_y: f32,
+    #[rows]
+    pub render: ClassicRender,
 
-    /// The emitter's depth, px@comp: how far in front of the layer's own plane
-    /// the particles are born. **Nought is the plane**, which is what a
-    /// 2D layer draws and what every project made before the axis existed
-    /// reads as; it means something only when the layer is 3D and the
-    /// composition has a camera to see it with.
-    #[slider(label = "Position z", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub position_z: f32,
+    #[rows]
+    pub physical_emitter: PhysicalEmitter,
 
-    /// The emitter's extent across, px@comp. Line reads only this; Point and
-    /// Mask path read neither it nor Height.
-    #[slider(min = 0.0, max = 2000.0, default = 400.0, hard_min = 0.0, unit = Px)]
-    pub width: f32,
+    #[rows]
+    pub physical_shapes: PhysicalShapes,
 
-    #[slider(min = 0.0, max = 2000.0, default = 400.0, hard_min = 0.0, unit = Px)]
-    pub height: f32,
+    #[rows]
+    pub physical_arc: PhysicalArc,
 
-    /// The emitter's extent **through** the plane, px@comp: a Point
-    /// becomes a segment of particles receding from the camera, an Ellipse a
-    /// cylinder, a Rectangle a box. Line and Mask path stay flat.
-    #[slider(min = 0.0, max = 2000.0, default = 0.0, hard_min = 0.0, unit = Px)]
-    pub depth: f32,
+    #[rows]
+    pub physical_layer: PhysicalLayer,
 
-    #[dial(label = "Emitter angle", default = 0.0)]
-    pub emitter_angle: f32,
+    #[rows]
+    pub physical_particle: PhysicalParticle,
 
-    /// What a Mask path emitter walks: one of the layer's masks, or the paths
-    /// of the Shape layer the effect is on. `mask::effect_path_at` reads it.
-    #[choice(label = "Follow", options = ["Mask", "Shape"], default = 0)]
-    pub path_from: u32,
+    #[rows]
+    pub physical_flakes: PhysicalFlakes,
 
-    /// Which of the layer's masks particles are born along, when Shape is Mask
-    /// path. An empty polyline emits nothing — the documented no-op.
-    #[mask_path(label = "Mask path")]
-    pub mask_path: bool,
+    #[rows]
+    pub physical_events: PhysicalEvents,
 
-    /// The layer a Layer emitter gives birth from, where its picture is
-    /// bright.
-    #[layer(label = "Emitter layer")]
-    pub emitter_layer: bool,
+    #[rows]
+    pub physical_motion: PhysicalMotion,
 
-    /// A picture births follow: a particle is born where it is bright, inside
-    /// the emitter's shape. Unset, births fill the shape evenly as before.
-    #[layer(label = "Density layer")]
-    pub density_layer: bool,
+    #[rows]
+    pub physical_atmosphere: PhysicalAtmosphere,
 
-    #[choice(label = "Map placement", options = *MAP_PLACEMENT_OPTIONS, default = 0)]
-    pub density_layer_placement: u32,
+    #[rows]
+    pub physical_floor: PhysicalFloor,
 
-    /// Births per second of layer time. Its integral **is** the birth schedule
-    /// (points.rs), which is what makes a keyframed or driven rate an ordinary
-    /// control rather than a new mechanism.
-    #[slider(min = 0.0, max = 1000.0, default = 150.0, hard_min = 0.0, unit = Raw)]
-    pub emit_rate: f32,
+    #[rows]
+    pub physical_hits: PhysicalHits,
 
-    /// Which way particles leave, in the layer's own plane; −90 is up.
-    #[dial(label = "Direction", default = -90.0)]
-    pub direction: f32,
+    #[rows]
+    pub physical_reflect: PhysicalReflect,
 
-    /// How far particles lean **out of** that plane as they leave, degrees:
-    /// positive throws them away from the camera, negative towards it. Nought
-    /// is flat, which is what a 2D layer draws.
-    #[dial(label = "Direction z", default = 0.0)]
-    pub direction_z: f32,
+    #[rows]
+    pub physical_lit: PhysicalLit,
 
-    /// The cone about Direction. At 360 they leave every way at once.
-    #[slider(
-        min = 0.0,
-        max = 360.0,
-        default = 360.0,
-        hard_min = 0.0,
-        hard_max = 360.0,
-        unit = Degrees
-    )]
-    pub spread: f32,
+    #[rows]
+    pub physical_colour: PhysicalColour,
 
-    /// The cone about Direction z, degrees — the lean's own spread, a
-    /// row of its own so that a full turn of in-plane Spread stays a disc of
-    /// directions rather than quietly becoming a sphere. At nought every
-    /// particle leaves in the plane, which is the flat behaviour exactly.
-    #[slider(
-        label = "Spread z",
-        min = 0.0,
-        max = 180.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 360.0,
-        unit = Degrees
-    )]
-    pub spread_z: f32,
+    #[rows]
+    pub physical_lens: PhysicalLens,
 
-    /// How fast a particle leaves, px@comp per second.
-    #[slider(
-        label = "Initial speed",
-        min = 0.0,
-        max = 2000.0,
-        default = 90.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub initial_speed: f32,
-
-    /// Per-particle spread of Initial speed, per cent — from the seed, so it
-    /// is the same spread on every machine and in every render.
-    #[slider(
-        label = "Speed jitter",
-        min = 0.0,
-        max = 100.0,
-        default = 50.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub speed_jitter: f32,
-
-    /// Bursts beside the steady flow. Off is the steady flow alone, as
-    /// every project made before bursts existed reads.
-    #[choice(label = "Burst", options = *points::Burst::OPTIONS, default = 0)]
-    pub burst: u32,
-
-    /// How many particles one burst throws. Read at the frame it goes off.
-    #[slider(
-        label = "Burst count",
-        min = 0.0,
-        max = 1000.0,
-        default = 100.0,
-        hard_min = 0.0,
-        hard_max = 1_000_000.0,
-        unit = Raw
-    )]
-    pub burst_count: f32,
-
-    /// Every N frames' N, counted from the layer's first frame.
-    #[slider(
-        label = "Burst interval",
-        min = 1.0,
-        max = 120.0,
-        default = 24.0,
-        hard_min = 1.0,
-        unit = Frames
-    )]
-    pub burst_interval: f32,
-
-    /// On trigger bursts once each time this rises past a half. A beat
-    /// driver wired here puts out 1 on each beat and 0 between.
-    #[slider(min = 0.0, max = 1.0, default = 0.0, unit = Raw)]
-    pub trigger: f32,
-
-    #[slider(min = 0.1, max = 10.0, default = 2.0, hard_min = 0.0, unit = Seconds)]
-    pub life: f32,
-
-    #[slider(
-        label = "Life jitter",
-        min = 0.0,
-        max = 100.0,
-        default = 30.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub life_jitter: f32,
-
-    /// Diameter at birth, px@comp.
-    #[slider(min = 0.0, max = 200.0, default = 4.0, hard_min = 0.0, unit = Px)]
-    pub size: f32,
-
-    #[slider(
-        label = "Size jitter",
-        min = 0.0,
-        max = 100.0,
-        default = 40.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub size_jitter: f32,
-
-    /// Multiplies Size by normalised age. Flat by default: a particle
-    /// is the size it was born, all its life.
-    #[curve(label = "Size over life", default = [[0.0, 1.0], [1.0, 1.0]])]
-    pub size_over_life: CurvePoints,
-
-    /// Multiplies opacity by normalised age. Born solid, dies faded —
-    /// which is most of why the default look reads as motes rather than dots.
-    #[curve(label = "Opacity over life", default = [[0.0, 1.0], [1.0, 0.0]])]
-    pub opacity_over_life: CurvePoints,
-
-    /// The colour at birth. Scene-linear, and values above 1 are legal and
-    /// useful over a glow (§2.1).
-    #[colour(default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
-    pub colour: [f32; 4],
-
-    /// The colour at death, blended to over normalised age in working space.
-    #[colour(label = "End colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
-    pub end_colour: [f32; 4],
-
-    /// Colours between Colour and End colour. None by default, which is the
-    /// plain blend from one to the other.
-    #[gradient(label = "Colour over life", from = "colour", to = "end_colour")]
-    pub colour_over_life: crate::fx::colour_stops::ColourStops,
-
-    #[choice(label = "Colour mixing", options = ["Project", "OKLab", "OKLCh", "RGB"], default = 0)]
-    pub colour_mixing: u32,
-
-    /// How far round a particle is drawn. Invisible on a disc; it is Sprite and
-    /// Streak that read it.
-    #[dial(label = "Rotation", default = 0.0)]
-    pub rotation: f32,
-
-    /// How much particles differ from one another in Rotation, degrees: each
-    /// takes a draw of ±half of this about it, from the seed.
-    ///
-    /// A whole turn by default, because that is what a field of sprites wants —
-    /// a hundred identical stamps all facing the same way reads as a mistake.
-    /// Dial it to zero and Rotation means exactly what it says.
-    #[slider(
-        min = 0.0,
-        max = 360.0,
-        default = 360.0,
-        hard_min = 0.0,
-        hard_max = 360.0,
-        unit = Degrees
-    )]
-    pub rotation_jitter: f32,
-
-    /// How fast that rotation turns, degrees per second.
-    #[slider(min = -720.0, max = 720.0, default = 0.0, unit = Degrees)]
-    pub spin: f32,
-
-    /// Rotation follows the direction of travel; Spin adds on top.
-    #[toggle(label = "Align to motion", default = false)]
-    pub align_to_motion: bool,
-
-    /// What runs Size over life: the particle's age, its speed, or a number
-    /// of its own. Age is how every project made before this reads.
-    #[choice(label = "Size by", options = *points::Drive::OPTIONS, default = 0)]
-    pub size_by: u32,
-
-    #[choice(label = "Opacity by", options = *points::Drive::OPTIONS, default = 0)]
-    pub opacity_by: u32,
-
-    #[choice(label = "Colour by", options = *points::Drive::OPTIONS, default = 0)]
-    pub colour_by: u32,
-
-    /// The speed a Speed drive reads as the left end of its curve, px@comp
-    /// per second.
-    #[slider(
-        label = "Speed min",
-        min = 0.0,
-        max = 2000.0,
-        default = 0.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub speed_min: f32,
-
-    /// The speed a Speed drive reads as the right end, px@comp per second.
-    #[slider(
-        label = "Speed max",
-        min = 0.0,
-        max = 2000.0,
-        default = 200.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub speed_max: f32,
-
-    /// Where the Attractor, Vortex and Sphere sit, px@comp.
-    #[slider(label = "Field x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
-    pub field_x: f32,
-
-    #[slider(label = "Field y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
-    pub field_y: f32,
-
-    #[slider(label = "Field z", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub field_z: f32,
-
-    /// How far the three reach, px@comp.
-    #[slider(
-        label = "Field radius",
-        min = 1.0,
-        max = 2000.0,
-        default = 400.0,
-        hard_min = 1.0,
-        unit = Px
-    )]
-    pub field_radius: f32,
-
-    /// How hard particles are pulled to the field's middle, px@comp per
-    /// second². Below nought it pushes them away.
-    #[slider(min = -5000.0, max = 5000.0, default = 0.0, unit = Px)]
-    pub attractor: f32,
-
-    /// How fast particles are swept round the field's middle, px@comp per
-    /// second. Below nought they go the other way.
-    #[slider(min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub vortex: f32,
-
-    #[choice(label = "Vortex axis", options = ["X", "Y", "Z"], default = 1)]
-    pub vortex_axis: u32,
-
-    /// How hard particles are thrown out of a ball of the field's radius,
-    /// px@comp per second².
-    #[slider(min = 0.0, max = 20000.0, default = 0.0, hard_min = 0.0, unit = Px)]
-    pub sphere: f32,
-
-    /// px@comp per second², positive down.
-    #[slider(min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub gravity: f32,
-
-    /// The air's own speed across, px@comp per second. Wind acts **through**
-    /// Drag: with Drag at 0 it does nothing at all.
-    #[slider(label = "Wind x", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub wind_x: f32,
-
-    #[slider(label = "Wind y", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub wind_y: f32,
-
-    /// The air's own speed **through** the layer's plane, px@comp per second —
-    /// the third axis of the same wind, carried by the same drag.
-    #[slider(label = "Wind z", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
-    pub wind_z: f32,
-
-    /// How quickly a particle's speed approaches the wind's, per second.
-    #[slider(min = 0.0, max = 10.0, default = 0.5, hard_min = 0.0, unit = Raw)]
-    pub drag: f32,
-
-    #[slider(
-        label = "Turbulence amount",
-        min = 0.0,
-        max = 500.0,
-        default = 40.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub turbulence_amount: f32,
-
-    /// The noise's spatial wavelength, px@comp: how far apart two particles
-    /// have to be born before they are pushed different ways.
-    #[slider(
-        label = "Turbulence scale",
-        min = 10.0,
-        max = 1000.0,
-        default = 200.0,
-        hard_min = 10.0,
-        unit = Px
-    )]
-    pub turbulence_scale: f32,
-
-    /// How fast the noise evolves against a particle's age, Hz.
-    #[slider(
-        label = "Turbulence speed",
-        min = 0.0,
-        max = 5.0,
-        default = 0.3,
-        hard_min = 0.0,
-        unit = Raw
-    )]
-    pub turbulence_speed: f32,
-
-    /// What a particle does at the edge of the layer's frame. None, the
-    /// default, lets it carry on out of sight as before.
-    #[choice(label = "Edge", options = *points::Edge::OPTIONS, default = 0)]
-    pub edge: u32,
-
-    /// How far past the frame a particle goes before Edge acts, px@comp.
-    #[slider(
-        label = "Edge margin",
-        min = 0.0,
-        max = 500.0,
-        default = 20.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub edge_margin: f32,
-
-    /// A layer whose shapes and masks the particles hit, or its rectangle
-    /// when it has neither. With one set, each frame's particles are worked
-    /// out from the frame before ([`points::stepped`]), so they remember
-    /// where they have been. Unset, nothing changes.
-    #[layer(label = "Collide with")]
-    pub collide_with: bool,
-
-    #[toggle(label = "All 3D layers", default = false)]
-    pub collide_all: bool,
-
-    #[toggle(label = "Ground", default = false)]
-    pub ground: bool,
-
-    #[slider(
-        label = "Ground height",
-        min = -2000.0,
-        max = 2000.0,
-        default = 0.0,
-        unit = Px
-    )]
-    pub ground_height: f32,
-
-    #[choice(label = "On contact", options = *points::Contact::OPTIONS, default = 0)]
-    pub on_contact: u32,
-
-    /// How much of its speed a particle keeps as it comes off, per cent.
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 60.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub bounciness: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 10.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub friction: f32,
-
-    /// How strongly a particle steers away from neighbours that are close,
-    /// per cent. Above nought, as with a collider, each frame is worked out
-    /// from the frame before ([`points::stepped`]).
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub separation: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub alignment: f32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub cohesion: f32,
-
-    #[slider(
-        label = "Flock radius",
-        min = 0.0,
-        max = 500.0,
-        default = 150.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub flock_radius: f32,
-
-    /// How many sparks a particle throws out as it dies. Above nought, each
-    /// frame is worked out from the frame before. Sparks throw out none.
-    #[slider(
-        min = 0.0,
-        max = 50.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 50.0,
-        unit = Raw
-    )]
-    pub sparks: f32,
-
-    /// When a particle throws its sparks: all at once as it dies, each time it
-    /// hits something, or that many each second as it goes.
-    #[choice(label = "Sparks from", options = ["Death", "Bounce", "Flight"], default = 0)]
-    pub sparks_from: u32,
-
-    #[slider(
-        label = "Spark speed",
-        min = 0.0,
-        max = 2000.0,
-        default = 200.0,
-        hard_min = 0.0,
-        unit = Px
-    )]
-    pub spark_speed: f32,
-
-    #[slider(
-        label = "Spark inherit",
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub spark_inherit: f32,
-
-    #[slider(
-        label = "Spark life",
-        min = 0.1,
-        max = 5.0,
-        default = 0.5,
-        hard_min = 0.0,
-        unit = Seconds
-    )]
-    pub spark_life: f32,
-
-    #[slider(
-        label = "Spark size",
-        min = 0.0,
-        max = 100.0,
-        default = 50.0,
-        hard_min = 0.0,
-        unit = Percent
-    )]
-    pub spark_size: f32,
-
-    /// How much of the picture Particulate keeps is left after one second,
-    /// per cent. Above nought each frame's particles are drawn over what the
-    /// frames before left ([`points::trails::Trails`]). Nought keeps nothing.
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 0.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub persistence: f32,
-
-    /// How much the kept picture grows each second, per cent, about the
-    /// emitter's position. Below nought it shrinks.
-    #[slider(min = -100.0, max = 100.0, default = 0.0, hard_min = -100.0, unit = Percent)]
-    pub zoom: f32,
-
-    #[slider(min = -360.0, max = 360.0, default = 0.0, unit = Degrees)]
-    pub turn: f32,
-
-    /// What a particle is drawn as. All three are the same instanced quad with
-    /// a different coverage inside it ([`points::RenderMode`]).
-    ///
-    /// The option list is [`points::RenderMode::OPTIONS`] rather than a second
-    /// copy of the words, so the labels and `RenderMode::from_code` cannot come
-    /// to disagree about which index means what.
-    #[choice(label = "Mode", options = *points::RenderMode::OPTIONS, default = 0)]
-    pub mode: u32,
-
-    #[slider(
-        min = 0.0,
-        max = 100.0,
-        default = 100.0,
-        hard_min = 0.0,
-        hard_max = 100.0,
-        unit = Percent
-    )]
-    pub feather: f32,
-
-    /// What Sprite mode stamps: the Sprite layer's picture, or a ready-made
-    /// shape tinted by the particle's colour ([`sprite_shape`]).
-    #[choice(label = "Sprite shape", options = *sprite_shape::SpriteShape::OPTIONS, default = 0)]
-    pub sprite_shape: u32,
-
-    /// How many points a Star sprite has.
-    #[counter(
-        label = "Star points",
-        min = 4,
-        max = 8,
-        default = 5,
-        hard_min = 4,
-        hard_max = 8,
-        unit = Raw
-    )]
-    pub sprite_star_points: i32,
-
-    /// The layer drawn per particle in Sprite mode. **Unset
-    /// draws discs** — a render mode must always draw something, which is this
-    /// effect's documented deviation from the unset-is-identity convention.
-    #[layer(label = "Sprite layer")]
-    pub sprite_layer: bool,
-
-    #[choice(label = "Sprite time", options = *sprite_time::OPTIONS, default = 0)]
-    pub sprite_time: u32,
-
-    #[counter(label = "Sprite frame", min = 0, max = 100, default = 0, hard_min = 0, unit = Raw)]
-    pub sprite_frame: i32,
-
-    /// How long a streak's tail is, seconds: the line runs from `p(t − length)`
-    /// to `p(t)`, which is the closed form again and needs no history.
-    #[slider(
-        label = "Streak length",
-        min = 0.0,
-        max = 0.1,
-        default = 0.02,
-        hard_min = 0.0,
-        unit = Seconds
-    )]
-    pub streak_length: f32,
-
-    /// How particles combine with each other where they overlap, by the
-    /// layer blend modes verbatim. They then go over the picture together,
-    /// as Normal ones always did. An index into
-    /// [`BlendMode::ALL`](crate::model::BlendMode::ALL).
-    #[choice(
-        label = "Particle blend",
-        options = *crate::model::BlendMode::NAMES,
-        default = 0,
-        dividers_after = crate::fx::builtins::CHOICE_UNGROUPED
-    )]
-    pub particle_blend: u32,
-
-    /// **The budget dial**: the most particles that may be live at
-    /// once, and the peak scratch the governor grants against. Over budget the
-    /// newest survive. Deliberately **not animatable** — it is a capacity
-    /// declaration, like the flare's ray budget, and animating a
-    /// capacity would re-key the governor every frame.
-    #[counter(
-        label = "Max particles",
-        min = 1,
-        max = 200_000,
-        default = points::CAP_DEFAULT,
-        hard_min = 1,
-        hard_max = points::CAP_HARD,
-        unit = Raw
-    )]
-    pub max_particles: i32,
+    #[rows]
+    pub physical_time: PhysicalTime,
 
     #[seed]
     pub seed: u32,
@@ -759,175 +234,6 @@ pub struct Particulate {
     pub mix: f32,
 }
 
-impl Particulate {
-    /// The raster factor, for the one input the declaration cannot scale: the
-    /// mask path arrives in px@comp, and a Mask path emitter has to place its
-    /// births in the pixels the frame is actually being drawn at.
-    /// Stroke's and Scribble's row, for their reason.
-    pub const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
-
-    #[must_use]
-    pub fn px_scale_of(p: Params<'_>) -> f32 {
-        p.float(Self::DERIVED_PX_SCALE, 1.0)
-    }
-
-    pub const DERIVED_SPRITE_RATE: ParamId = ParamId::new("derived.sprite_rate");
-
-    #[must_use]
-    pub fn sprite_rate_of(p: Params<'_>) -> f32 {
-        p.float(Self::DERIVED_SPRITE_RATE, 0.0)
-    }
-
-    #[must_use]
-    pub fn density_row(&self) -> &'static str {
-        if self.shape == 9 {
-            "emitter_layer"
-        } else {
-            "density_layer"
-        }
-    }
-
-    /// The bundle the closed forms read (docs/impl/effect-registry.md §2.4) —
-    /// this effect's `packed`.
-    ///
-    /// Every distance here is in whatever the bag was resolved at: px@comp for
-    /// a stream read as data, raster pixels for a stream about to be drawn.
-    /// The resolve step's spatial rescale does that conversion generically, so
-    /// nothing in this file has to know which it is (docs/08 §2.3).
-    #[must_use]
-    pub fn points(self) -> PointsParams {
-        PointsParams {
-            emitter: Emitter {
-                shape: EmitterShape::from_code(self.shape),
-                position: [self.position_x, self.position_y, self.position_z],
-                width: self.width.max(0.0),
-                height: self.height.max(0.0),
-                depth: self.depth.max(0.0),
-                angle_deg: self.emitter_angle,
-                direction_deg: self.direction,
-                direction_z_deg: self.direction_z,
-                spread_deg: self.spread.clamp(0.0, 360.0),
-                spread_z_deg: self.spread_z.clamp(0.0, 360.0),
-                speed: self.initial_speed,
-                speed_jitter: (self.speed_jitter / 100.0).clamp(0.0, 1.0),
-            },
-            particle: ParticleLook {
-                life: self.life.max(0.0),
-                life_jitter: (self.life_jitter / 100.0).clamp(0.0, 1.0),
-                size: self.size.max(0.0),
-                size_jitter: (self.size_jitter / 100.0).clamp(0.0, 1.0),
-                size_curve: cpu::curve_table(&self.size_over_life),
-                opacity_curve: cpu::curve_table(&self.opacity_over_life),
-                colour: self.colour,
-                end_colour: self.end_colour,
-                colour_ramp: self.colour_over_life.tables(
-                    self.colour,
-                    self.end_colour,
-                    crate::oklab::chosen(self.colour_mixing, crate::oklab::OKLAB),
-                ),
-                rotation_deg: self.rotation,
-                rotation_jitter_deg: self.rotation_jitter.clamp(0.0, 360.0),
-                spin_deg: self.spin,
-                align_to_motion: self.align_to_motion,
-                size_by: points::Drive::from_code(self.size_by),
-                opacity_by: points::Drive::from_code(self.opacity_by),
-                colour_by: points::Drive::from_code(self.colour_by),
-                speed_range: [self.speed_min.max(0.0), self.speed_max.max(0.0)],
-            },
-            forces: Forces {
-                gravity: self.gravity,
-                wind: [self.wind_x, self.wind_y, self.wind_z],
-                drag: self.drag.max(0.0),
-                turbulence: self.turbulence_amount.max(0.0),
-                turbulence_scale: self.turbulence_scale.max(1.0),
-                turbulence_speed: self.turbulence_speed.max(0.0),
-            },
-            cap: self.max_particles.clamp(1, points::CAP_HARD as i32) as u32,
-            seed: self.seed,
-            // **Flat until somebody says otherwise**: a bag of
-            // parameters cannot know what the composition is looking with, so
-            // the caller that does — the renderer, or the driver walk — pins it
-            // with `PointsParams::projected`.
-            projection: points::Projection::FLAT,
-            edge: points::Edge::from_code(self.edge),
-            margin: self.edge_margin.max(0.0),
-            frame: [0.0; 2],
-        }
-    }
-
-    /// The ready-made shape Sprite mode stamps, as a [`sprite_shape::key`], or
-    /// `None` when it stamps the Sprite layer (or is not in Sprite mode).
-    #[must_use]
-    pub fn sprite_shape_key(self) -> Option<(sprite_shape::SpriteShape, u32)> {
-        if points::RenderMode::from_code(self.mode) != points::RenderMode::Sprite {
-            return None;
-        }
-        sprite_shape::key(
-            sprite_shape::SpriteShape::from_code(self.sprite_shape),
-            self.sprite_star_points.clamp(4, 8) as u32,
-        )
-    }
-
-    /// How the stream is drawn — the Render group, reduced.
-    ///
-    /// **Streak length is not scaled by the raster** and must not be: it is a
-    /// duration, and the tail it asks for is a position the closed form works
-    /// out in whatever units the rest of the bag is already in.
-    #[must_use]
-    pub fn draw_style(self) -> points::DrawStyle {
-        let mode = points::RenderMode::from_code(self.mode);
-        points::DrawStyle {
-            mode,
-            feather: (self.feather / 100.0).clamp(0.0, 1.0),
-            // Only Streak has a tail; the other two ask the evaluation for none
-            // rather than computing a position nothing draws.
-            streak_seconds: if mode == points::RenderMode::Streak {
-                self.streak_length.max(0.0)
-            } else {
-                0.0
-            },
-            mix: (self.mix / 100.0).clamp(0.0, 1.0),
-        }
-    }
-
-    /// Add `inst`'s bursts to `sched`, after the scan and before any trim.
-    ///
-    /// `at` answers one of the instance's rows at a layer time, the way the
-    /// scan reads Emit rate. Trigger is the one a wire usually drives, so the
-    /// caller that holds the layer's graph answers it with the wire's value.
-    pub fn add_bursts(
-        inst: &crate::model::EffectInstance,
-        sched: &mut points::Schedule,
-        at: &dyn Fn(&str, f64) -> f64,
-    ) {
-        let burst = match inst.param("burst") {
-            Some(crate::model::EffectValue::Choice(c)) => points::Burst::from_code(*c),
-            _ => points::Burst::Off,
-        };
-        sched.add_bursts(
-            burst,
-            &|lt| at("burst_count", lt),
-            &|lt| at("burst_interval", lt),
-            &|lt| at("trigger", lt),
-        );
-    }
-
-    /// How many frames back a particle born then could still be alive now —
-    /// the window [`points::Schedule::scan`] records births over.
-    ///
-    /// The longest life any particle can draw is Life plus its jitter, and the
-    /// jitter is a per cent either way, so the ceiling is `life × (1 + jitter)`
-    /// exactly. A frame more, because the frame the window opens on is a frame
-    /// whose births are partly inside it.
-    #[must_use]
-    pub fn window_frames(self, dt: f64) -> i64 {
-        let jitter = (self.life_jitter / 100.0).clamp(0.0, 1.0);
-        let longest = f64::from(self.life.max(0.0) * (1.0 + jitter));
-        let dt = if dt.is_finite() && dt > 0.0 { dt } else { 1.0 };
-        ((longest / dt).ceil() as i64).saturating_add(1)
-    }
-}
-
 /// Particulate's behaviour.
 ///
 /// **No CPU reference through the trait**, the same shape Scribble and Stroke
@@ -936,36 +242,7 @@ impl Particulate {
 /// so neither is in the bag [`apply_cpu`](EffectDef::apply_cpu) is handed. The
 /// schedule rides beside the op the way a mask's polyline does, and threading
 /// it is PS2's work along with the GPU passes. The §1.6 oracle is
-/// [`points::evaluate`] with [`points::draw_discs`], exercised directly from
+/// [`points::closed::evaluate`] with [`points::raster::draw_discs`], exercised directly from
 /// the test suite — which is also exactly what the Points sample driver will
 /// read (points-stream.md §3.1).
 pub struct ParticulateDef;
-
-impl EffectDef for ParticulateDef {
-    fn schema(&self) -> &'static EffectSchema {
-        &<Particulate as EffectMetadata>::SCHEMA
-    }
-
-    fn signature(&self) -> Signature {
-        Signature::Image {
-            inputs: &[],
-            extra: POINTS_OUT,
-        }
-    }
-
-    fn shape_inputs(&self) -> &'static [&'static str] {
-        &["collide_with"]
-    }
-
-    fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        push(Particulate::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
-        let doc = &cx.context.document;
-        let rate = cx
-            .context
-            .comp
-            .and_then(|id| doc.comp(id))
-            .and_then(|comp| sprite_time::planned(cx.inst, comp, cx.context.comp_time, cx.lt))
-            .map_or(0.0, |plan| plan.rate);
-        push(Particulate::DERIVED_SPRITE_RATE, Value::Float(rate));
-    }
-}

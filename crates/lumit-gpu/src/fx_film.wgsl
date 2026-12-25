@@ -50,7 +50,9 @@ struct Params {
     lut_n: u32,
     dfloor: f32,        // the lowest density the print cube covers
     boost: f32,         // stops Clipped highlights lifts by
-    _p2: u32,
+    grain_x: f32,
+    dust: array<vec4<f32>, 16>,
+    dust_depth: array<vec4<f32>, 4>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -147,7 +149,17 @@ fn film_expose(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (s.a > 0.0) {
         u = s.rgb / s.a;
     }
-    u = u * lift(u);
+    let pos = vec2<f32>(xy) + vec2<f32>(0.5);
+    var d = 1.0;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let depth = p.dust_depth[i >> 2u][i & 3u];
+        if (depth > 0.0) {
+            let q = p.dust[i];
+            let t = clamp((q.z - distance(pos, q.xy)) * q.w, 0.0, 1.0);
+            d = d * (1.0 - depth * t * t * (3.0 - 2.0 * t));
+        }
+    }
+    u = u * lift(u) * d;
     let e = vec3<f32>(
         p.cam0.x * u.x + p.cam0.y * u.y + p.cam0.z * u.z,
         p.cam1.x * u.x + p.cam1.y * u.y + p.cam1.z * u.z,
@@ -200,11 +212,12 @@ fn film_noise(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let own = sqrt(p.grain_colour);
     let mono = sqrt(1.0 - p.grain_colour);
-    let both = normal(3u, xy.x, xy.y);
+    let gx = i32(floor(f32(xy.x) * p.grain_x));
+    let both = normal(3u, gx, xy.y);
     let n = vec3<f32>(
-        own * normal(0u, xy.x, xy.y) + mono * both,
-        own * normal(1u, xy.x, xy.y) + mono * both,
-        own * normal(2u, xy.x, xy.y) + mono * both,
+        own * normal(0u, gx, xy.y) + mono * both,
+        own * normal(1u, gx, xy.y) + mono * both,
+        own * normal(2u, gx, xy.y) + mono * both,
     );
     textureStore(dst, xy, vec4<f32>(n, 1.0));
 }

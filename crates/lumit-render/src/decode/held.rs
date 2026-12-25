@@ -27,3 +27,16 @@ impl DecodePool {
             .min_by_key(|f| (f.abs_diff(frame), *f))
     }
 }
+
+impl super::CompJob {
+    pub(super) fn last_read(&self, rest: &[impl std::borrow::Borrow<Self>]) -> bool {
+        !rest.iter().any(|j| {
+            let j = j.borrow();
+            !j.slate
+                && j.item == self.item
+                && j.source_frame == self.source_frame
+                && j.target_width == self.target_width
+                && j.channels == self.channels
+        })
+    }
+}

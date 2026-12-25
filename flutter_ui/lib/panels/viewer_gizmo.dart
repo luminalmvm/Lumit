@@ -287,12 +287,15 @@ class LayerBox {
 
   final Vec3? aim;
 
-  /// A Model layer's box: eight corners of three numbers in layer pixels,
-  /// numbered by the bits of x, y and z. Null on every other layer.
+  /// A Model layer's box: eight corners of three numbers in layer pixels per
+  /// box, numbered by the bits of x, y and z. Null on every other layer.
   final List<double>? cube;
 
   /// The comp frame [cube] was read at, which a click meets the model at.
   final int cubeFrame;
+
+  final List<UuidValue> cubeOwners;
+  final Set<UuidValue> litOwners;
 
   const LayerBox({
     required this.layer,
@@ -319,6 +322,8 @@ class LayerBox {
     this.aim,
     this.cube,
     this.cubeFrame = 0,
+    this.cubeOwners = const [],
+    this.litOwners = const {},
   });
 
   CompositionReference compositionIn(CompositionReference comp) =>
@@ -428,6 +433,8 @@ class LayerBox {
         aim: aim,
         cube: cube,
         cubeFrame: cubeFrame,
+        cubeOwners: cubeOwners,
+        litOwners: litOwners,
       );
 
   /// The same box with the layer scaled to [sxPercent] / [syPercent] — the
@@ -527,8 +534,8 @@ class LayerBox {
 
   /// A model box's twelve edges on screen, each joining two corners one bit
   /// of x, y or z apart, less any with a corner behind the eye, and whether
-  /// it meets the corner farthest from the eye. Null on every other layer.
-  List<(Offset, Offset, bool)>? get edges {
+  /// it meets its box's corner farthest from the eye. Null on other layers.
+  List<(Offset, Offset, bool, int)>? get edges {
     final c = cube;
     if (c == null) return null;
     final placed = [
@@ -536,9 +543,13 @@ class LayerBox {
         map.inParent(c[i], c[i + 1], c[i + 2]),
     ];
     final depths = [for (final p in placed) map.parentDepthOf(p.$1, p.$2, p.$3)];
-    var far = 0;
-    for (var i = 1; i < depths.length; i++) {
-      if (depths[i] > depths[far]) far = i;
+    final far = <int>[];
+    for (var i = 0; i < depths.length; i++) {
+      if (i >> 3 == far.length) {
+        far.add(i);
+      } else if (depths[i] > depths[far[i >> 3]]) {
+        far[i >> 3] = i;
+      }
     }
     final at = <Offset?>[
       for (var i = 0; i < placed.length; i++)
@@ -551,7 +562,7 @@ class LayerBox {
         for (final b in const [1, 2, 4])
           if (i & b == 0 && i | b < at.length)
             if ((at[i], at[i | b]) case (final p?, final q?))
-              (p, q, i == far || (i | b) == far),
+              (p, q, i == far[i >> 3] || (i | b) == far[i >> 3], i >> 3),
     ];
   }
 
@@ -5416,21 +5427,28 @@ class _GizmoPainter extends CustomPainter {
     }
     // The three edges round the far corner are drawn fainter, so the box
     // reads as a box and not as either of the two a wire cube can be.
+    final owners = box.cubeOwners;
+    final lit = owners.any(box.litOwners.contains);
+    bool bright(int at) =>
+        !lit || (at < owners.length && box.litOwners.contains(owners[at]));
     for (final back in const [true, false]) {
-      final path = Path();
-      for (final (a, b, far) in edges) {
-        if (far != back) continue;
-        path
-          ..moveTo(a.dx + shift.dx, a.dy + shift.dy)
-          ..lineTo(b.dx + shift.dx, b.dy + shift.dy);
+      for (final on in const [false, true]) {
+        final path = Path();
+        for (final (a, b, far, at) in edges) {
+          if (far != back || bright(at) != on) continue;
+          path
+            ..moveTo(a.dx + shift.dx, a.dy + shift.dy)
+            ..lineTo(b.dx + shift.dx, b.dy + shift.dy);
+        }
+        final alpha = colour.a * (back ? 0.4 : 1) * (on ? 1 : 0.4);
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = colour.withValues(alpha: alpha)
+            ..strokeWidth = on && lit ? 1.5 : 1
+            ..style = PaintingStyle.stroke,
+        );
       }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = back ? colour.withValues(alpha: colour.a * 0.4) : colour
-          ..strokeWidth = 1
-          ..style = PaintingStyle.stroke,
-      );
     }
   }
 

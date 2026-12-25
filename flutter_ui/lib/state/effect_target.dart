@@ -80,6 +80,7 @@ extension EffectTargetStack on EffectTarget {
     id: UuidValue.fromString(const Uuid().v5((clip ?? layer.internallayerId).toString(), 'crop')),
     name: 'crop', transformCrop: true, enabled: true, audio: false, values: const [],
     linkedPairs: const [], derivedParams: const [], hiddenRows: const [], disabledRows: const [],
+    hideDisabledRows: false,
     rowOptions: const [], rowLabels: const [],
   );
 

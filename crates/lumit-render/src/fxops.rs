@@ -500,7 +500,7 @@ pub enum LayerInput {
     /// them.
     Depth(
         Tex,
-        Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     ),
     /// One op's whole list of layers, for an effect with more than one layer
     /// row. Each entry has the layer's own size beside it, px at composition
@@ -554,7 +554,7 @@ pub struct LayerPicture {
     pub size: Option<[f32; 2]>,
     /// Metres rather than a picture.
     pub depth: bool,
-    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -771,7 +771,7 @@ pub fn run_ops(
     flare_lens: &[Option<(u64, String)>],
     mattes: &[LayerInput],
     mask_paths: &[lumit_core::mask::MaskPolyline],
-    points_schedules: &[lumit_core::fx::points::PointsSchedule],
+    points_schedules: &[lumit_core::fx::points::schedule::PointsSchedule],
     side: &Side<'_>,
     graphs: &[&dyn Fn(Tex, u32, u32) -> Tex],
     mut timings: Option<&mut crate::profile::clock::LayerClock<'_>>,
@@ -853,6 +853,9 @@ pub fn run_ops(
         })
         .collect();
     let held_limit = outer_style::held_limit(ops, mattes, &kept_for, held_limit);
+    let own_at = crate::sim::maps::own_input_at(ops);
+    let held_limit = own_at.map_or(held_limit, |at| held_limit.min(at));
+    let mut own: Option<Tex> = None;
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
     if let Some((store, _)) = active_cache {
         let mut store = store.borrow_mut();
@@ -994,7 +997,7 @@ pub fn run_ops(
         // one the builder had to leave.
         let late_input = schedule.filter(|s| !s.late.is_empty()).and_then(|s| {
             let mut filled = s.clone();
-            let mut any = false;
+            let mut joined: Vec<usize> = Vec::new();
             for (entry, slot) in &s.late {
                 let Some((_, stream)) = late_streams.iter().find(|(k, _)| k == slot) else {
                     continue;
@@ -1003,7 +1006,12 @@ pub fn run_ops(
                 if filled.input.len() <= entry {
                     filled.input.resize(entry + 1, Default::default());
                 }
-                filled.input[entry] = stream.clone();
+                let n = joined.iter().filter(|e| **e == entry).count() as u64;
+                filled.input[entry].join(stream, n);
+                joined.push(entry);
+            }
+            joined.dedup();
+            for &entry in &joined {
                 // The drivers wired into this consumer's rows,
                 // which could not see the stream until now.
                 if let (0, Some(drive)) = (entry, &s.late_drive) {
@@ -1014,9 +1022,8 @@ pub fn run_ops(
                 if s.grow != [0, 0] {
                     filled.input[entry].projection = s.projection.unwrap_or_default();
                 }
-                any = true;
             }
-            any.then_some(filled)
+            (!joined.is_empty()).then_some(filled)
         });
         let schedule = late_input.as_ref().or(schedule);
         let asks = schedule.map(|s| s.grow).filter(|g| *g != [0, 0]);
@@ -1212,6 +1219,10 @@ pub fn run_ops(
         // it.
         tex = run.begin(ctx, ops, i, tex, w, h, &mut spent);
         let given = tex.clone();
+        if own_at == Some(i) {
+            spent.take_if(|spent| *spent == tex);
+            own = Some(tex.clone());
+        }
         // Only a bound matte costs anything: the input texture is held (a
         // cheap handle clone) so the dissolve below has something to lerp
         // back towards, and nothing at all happens when the row is unset.
@@ -1319,13 +1330,20 @@ pub fn run_ops(
                 _ => None,
             };
             let layer_input = late.as_ref().or(layer_input);
-            let layer_pictures: Vec<Option<LayerPicture>> = match layer_input {
+            let mut layer_pictures: Vec<Option<LayerPicture>> = match layer_input {
                 Some(LayerInput::Several(list)) => {
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
                 Some(l) => vec![fitted(l, None)],
                 None => Vec::new(),
             };
+            if let Some(slot) = crate::sim::maps::own_slot(&resolved)
+                .and_then(|k| layer_pictures.get_mut(k))
+                .filter(|slot| slot.is_none())
+            {
+                let picture = LayerInput::Texture(own.clone().unwrap_or_else(|| tex.clone()));
+                *slot = fitted(&picture, None);
+            }
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
                 AuxKind::Lut => {
@@ -1384,7 +1402,9 @@ pub fn run_ops(
             // already matches, so the ordinary path is byte for byte what it was.
             if tex.width() != w || tex.height() != h {
                 let (gw, gh) = (tex.width().max(w) - w, tex.height().max(h) - h);
-                moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                if !crate::realise::scene::is_scene_op(&resolved) {
+                    moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                }
                 (spread_w, spread_h) = (spread_w + gw, spread_h + gh);
                 (w, h) = (tex.width(), tex.height());
                 blend_input = blend_input.map(|t| lumit_gpu::fx::fit_centred(ctx, t, w, h));
@@ -1608,6 +1628,7 @@ pub fn run_ops(
                     // holds right now.
                     if dropped != tex
                         && !kept.iter().any(|(_, k)| *k == dropped)
+                        && own.as_ref() != Some(&dropped)
                         && !run.holds(&dropped)
                     {
                         ctx.recycle(dropped);

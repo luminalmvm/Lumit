@@ -10,120 +10,101 @@
 </p>
 
 <p align="center">
-  <b>Compositing that adapts to your workflow.</b><br>
-  A motion-graphics and compositing editor for Windows, macOS, and Linux. Built by editors, for editors.
+  <b>Compositing, built around your workflow</b><br>
+  Built by editors, for editors.
+</p>
+
+<p align="center">
+  <a href="https://lumitlab.com/download">Download Lumit</a> ·
+  <a href="https://web.lumitlab.com">Try in browser</a> ·
+  <a href="https://docs.lumitlab.com">Manual</a> ·
+  <a href="https://lumitlab.com/projects">Example projects</a> ·
+  <a href="https://lumitlab.com/releases">Release notes</a> ·
+  <a href="https://discord.gg/dc3p3XC7mM">Discord</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/luminalmvm/Lumit/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/luminalmvm/Lumit?sort=semver&label=release&style=flat-square&color=35785e"></a>
   <a href="https://github.com/luminalmvm/Lumit/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/luminalmvm/Lumit/total?style=flat-square&color=35785e"></a>
   <a href="https://github.com/luminalmvm/Lumit/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/luminalmvm/Lumit/ci.yml?branch=main&label=CI&style=flat-square"></a>
-  <a href="https://github.com/luminalmvm/Lumit/commits/main"><img alt="Commits a month" src="https://img.shields.io/github/commit-activity/m/luminalmvm/Lumit?style=flat-square&color=35785e"></a>
   <a href="LICENSE"><img alt="Licence: GPLv3" src="https://img.shields.io/badge/licence-GPLv3-35785e?style=flat-square"></a>
-  <br>
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-1f2328?style=flat-square&logo=windows&logoColor=white">
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-1f2328?style=flat-square&logo=apple&logoColor=white">
-  <img alt="Linux" src="https://img.shields.io/badge/Linux-1f2328?style=flat-square&logo=linux&logoColor=white">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-1f2328?style=flat-square&logo=rust&logoColor=white">
-  <img alt="wgpu" src="https://img.shields.io/badge/wgpu-1f2328?style=flat-square&logo=webgpu&logoColor=white">
-  <img alt="Flutter" src="https://img.shields.io/badge/Flutter-1f2328?style=flat-square&logo=flutter&logoColor=white">
 </p>
 
-<p align="center">
-  <a href="https://lumitlab.com/download"><img alt="Download Lumit" src="https://img.shields.io/badge/Download_Lumit-35785e?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIxLjUiPjxwYXRoIGQ9Ik04IDJ2OU00IDdsNCA0IDQtNE0yIDEzaDEyIi8+PC9zdmc+" height="36"></a>
-  <a href="https://discord.gg/dc3p3XC7mM"><img alt="Join the Discord" src="https://img.shields.io/badge/Join_the_Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" height="36"></a>
-</p>
-
-<p align="center">
-  <a href="https://lumitlab.com">Website</a> ·
-  <a href="https://docs.lumitlab.com">Manual</a> ·
-  <a href="https://lumitlab.com/releases">Releases</a> ·
-  <a href="https://lumitlab.com/projects">Example projects</a> ·
-  <a href="https://lumitlab.com/translate">Translate</a> ·
-  <a href="https://github.com/sponsors/luminalmvm">Sponsor</a>
-</p>
+Lumit is a free, open-source editor for Windows, macOS and Linux. Cut footage to a beat, animate text and composite the shot in the same project. You can use every effect, export format and resolution without an account.
 
 <p align="center">
   <img src="assets/readme/hero.gif" alt="Lumit mid-edit: a burst of light playing in the Viewer, effect controls at the left, effects and presets at the right, and a Timeline of layers and keyframes below" width="100%">
 </p>
 
-> [!NOTE]
-> Lumit is in public beta. If something breaks or is missing, please [open an issue](https://github.com/luminalmvm/Lumit/issues) or come and tell us on [Discord](https://discord.gg/dc3p3XC7mM).
+## Get started
 
-## What Lumit is
+- [Install Lumit](https://lumitlab.com/download) and [make your first composition](https://docs.lumitlab.com/start/first-composition/).
+- **Explore [Stella](https://lumitlab.com/projects#stella)** by andrea68, based on work by SeterMD. Download the project behind the [website](https://lumitlab.com) and switch off Mesh warp to see how it shapes the star’s trail.
+- [Read the release notes](https://lumitlab.com/releases) or [download a previous build](https://github.com/luminalmvm/Lumit/releases).
 
-Lumit brings the best of After Effects and Vegas into one editor, so you can composite, cut, and retime without leaving it. It started because most of my time frag editing in After Effects was spent waiting on previews. So the main goal is an editor that stays responsive, however many layers and keyframes a project has.
+## Inside Lumit
 
-It's free and open source, forever. No subscription, no licence per seat, and no paying extra for the basics.
+A [Sequence layer](https://docs.lumitlab.com/use/sequence-layers/) holds a whole edit on one row of the Timeline. Each clip has its own speed curve. You can slow down a shot to land on a beat without moving the next cut.
 
-## Composite the way you know
-
-The panels, shortcuts, and keyframes work the way After Effects users expect, and the Vegas style of retiming is one switch away. Projects from After Effects open in Lumit with their keyframes, base effects, and any OFX plugins Lumit can find.
+On a Footage layer, [Retime](https://docs.lumitlab.com/use/retime/) gives you two views of the same edit. Use Value to choose which frame lands on the beat, then switch to Speed to shape the ramp into it.
 
 <p align="center">
   <img src="assets/readme/lanes.gif" alt="Lumit's Timeline showing only the keyframed rows of several layers, with keyframes boxed and moved in the lanes" width="100%">
 </p>
 
-Effects can be driven by expressions, wired up in the node graph, or just set in the effect controls.
-
-<p align="center">
-  <img src="assets/readme/effects.gif" alt="Effect controls beside the Viewer: a Custom shader's own Wedges, Turn, Zoom, and Slice rows being dragged, and the kaleidoscope they fold the picture into" width="100%">
-</p>
-
-## What is in it
-
-- **Retime, two ways.** Retime a layer on a value graph or a speed graph, After Effects or Vegas style, and switch between them at any point.
-- **Cuts inside a layer.** A Sequence layer holds clips cut back to back on one row, like an NLE, and each clip keeps its own Retime.
-- **Over 100 effects, built in.** Glow, motion blur, shake, RGB split, colour grading, Roto brush, Puppet, and many more. Every effect renders on the GPU and has its own page in the [manual](https://docs.lumitlab.com/effects/).
-- **OFX, CLAP, and VST3 plugins.** Sapphire, Twixtor, and the rest are found at start-up and sit beside the built-in effects.
-- **3D, text, and shapes.** 3D layers with a camera and depth of field, text layers with animators, and shape layers with paint.
-- **Let music guide you.** Beat detection puts markers on the audio, cuts and retimes snap to them, and any property can be driven by a layer's sound.
-- **Edit one project together.** One person hosts and up to 16 people can join, each with their own colour for their pointer, playhead, and selection.
-- **Your work survives a crash.** Every edit is written to a journal as you make it, so if Lumit closes mid-edit your work is offered back next time.
-- **The interface stays responsive.** A late frame lowers the preview quality instead of stalling, and you can keep working while an export runs.
-- **Keep your shortcuts.** Load the After Effects keymap, or read in the shortcut file After Effects saves so your own binds carry over.
-- **Scripting, the command line, and MCP.** Drive Lumit from a script, a terminal, or an AI tool.
-
-## Workspaces
-
-Each workspace arranges the window for one kind of work. Switch between them at any point.
+Choose a [workspace](https://docs.lumitlab.com/use/workspaces/) for the job, or dock the panels where you want them and save the layout. You can keep the same composition open as you move from cutting to animation, colour and sound.
 
 <table>
   <tr>
-    <td width="50%"><img src="web/src/assets/shots/graph-workspace.png" alt="The Graph workspace: effect controls, the Viewer, and a property's curve open in the Timeline"></td>
+    <td width="50%"><img src="web/src/assets/shots/graph-workspace.png" alt="A property curve in the graph editor beneath the Viewer"></td>
     <td width="50%"><img src="assets/readme/nodes.gif" alt="The Nodes workspace: a wired effect chain across the window, the Viewer beside it"></td>
   </tr>
   <tr>
-    <td><b>Graph</b> - a property's curve, as a value graph or a speed graph.</td>
-    <td><b>Nodes</b> - the same effects as a wired chain.</td>
+    <td><b>Graph editor</b> · Shape a curve or adjust the speed between keyframes.</td>
+    <td><b>Nodes</b> · Connect effects and see the result in the Viewer.</td>
   </tr>
   <tr>
     <td><img src="web/src/assets/shots/audio-workspace.png" alt="The Audio workspace: mixer strips at the left, levels and beat detection at the right, a waveform under the Timeline"></td>
     <td><img src="web/src/assets/shots/cut-workspace.png" alt="The Cut workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them"></td>
   </tr>
   <tr>
-    <td><b>Audio</b> - mixer strips, levels, and beat detection.</td>
-    <td><b>Cut</b> - clips on tracks, with a source view beside the Viewer.</td>
+    <td><b>Audio</b> · Mix sound and mark the beats.</td>
+    <td><b>Cut</b> · Compare the source with your edit as you trim.</td>
   </tr>
 </table>
 
+### Editing and compositing
+
+- **Cut dialogue.** [Edit the transcript](https://docs.lumitlab.com/use/editing-by-transcript/) to remove a sentence or move it earlier. Switch angles in a [multicam edit](https://docs.lumitlab.com/use/multicam/) and add [captions](https://docs.lumitlab.com/use/captions/).
+- **Animate a shot.** Morph one [shape](https://docs.lumitlab.com/use/shapes/) into another, animate text a word at a time or move a camera through 3D layers.
+- **Build a look.** Combine [over 200 built-in effects](https://docs.lumitlab.com/effects/), isolate a subject with [Roto brush](https://docs.lumitlab.com/use/roto-brush/) and match shots in the [Colour workspace](https://docs.lumitlab.com/use/grading/).
+- **Preview as you work.** Lumit caches finished frames and can [match preview resolution to the Viewer](https://docs.lumitlab.com/use/preview/) without changing the exported picture. A journal and autosaves help recover edits after a crash.
+
+### Working with other tools
+
+You can [import After Effects projects](https://docs.lumitlab.com/tutorials/after-effects-import/). On Windows and macOS, you can also [link a DaVinci Resolve timeline](https://docs.lumitlab.com/use/resolve-link/). Lumit supports [OFX effects](https://docs.lumitlab.com/use/plugins/) and [CLAP and VST3 audio plugins](https://docs.lumitlab.com/use/audio-plugins/).
+
+Automate repeated edits with [JavaScript](https://docs.lumitlab.com/use/scripts/), the [command line or MCP](https://docs.lumitlab.com/use/command-line/).
+
 ## Work together
+
+[Multi-edit](https://docs.lumitlab.com/use/projects/#shared-projects) lets up to 16 people, including the host, edit a project together. Each person has their own pointer, playhead and selection. Sharing on your network or through your own server is free.
 
 <p align="center">
   <img src="assets/readme/shared.gif" alt="A shared project: two other people's pointers named in the Viewer, and their playheads in their own colours on the Timeline" width="100%">
 </p>
 
-Host a project and send an invite. Edits show up for everyone as they're made. [Lumit Pro](https://lumitlab.com/pro) adds a hosted relay for working together from anywhere, with previews, backup, and sync. The editor itself stays free.
+[Lumit Pro](https://lumitlab.com/pro) adds hosted projects, preview links with timed comments, online backups, settings sync and remote export. Only the host needs Pro to share a hosted project.
 
-## Download
+## Get involved
 
-Installers for Windows, macOS, and Linux (including Flatpak) are on [lumitlab.com/download](https://lumitlab.com/download) and the [latest GitHub release](https://github.com/luminalmvm/Lumit/releases/latest). Lumit checks for updates and installs them for you, or when you choose.
+Lumit is in public beta. [Report a bug](https://github.com/luminalmvm/Lumit/issues/new), [join the Discord](https://discord.gg/dc3p3XC7mM) or [sponsor development](https://github.com/sponsors/luminalmvm).
 
-New to it? The manual starts with [installing Lumit and your first composition](https://docs.lumitlab.com/start/install/).
+For code changes, start with the [contributor guide](docs/GUIDE.md) and [glossary](docs/01-GLOSSARY.md). Send fixes to `main` and new features to `nightly`. CI must pass before merging.
 
-## Translations
+### Translations
 
-Every translation comes from the community. Pick a language on the [translation page](https://lumitlab.com/translate), fill in what's missing, and send the file back as an issue.
+Choose a language on the [translation page](https://lumitlab.com/translate) and submit your changes through a GitHub issue. Only the English source strings are edited directly in this repository.
 
 <p>
   <a href="https://lumitlab.com/translate"><img alt="Chinese, Simplified" src="https://img.shields.io/endpoint?url=https%3A%2F%2Flumitlab.com%2Fbadges%2Fzh.json&style=flat-square"></a>
@@ -201,7 +182,12 @@ cargo test --workspace
 ```
 </details>
 
-The interface needs the Flutter SDK, see [flutter_ui/README.md](flutter_ui/README.md).
+From the repository root, start the editor with the Flutter device name for your platform (`windows`, `macos` or `linux`).
+
+```sh
+cd flutter_ui
+flutter run -d windows
+```
 
 ## The repository
 
@@ -210,16 +196,6 @@ The interface needs the Flutter SDK, see [flutter_ui/README.md](flutter_ui/READM
 - [crates/](crates/) is the engine, a Cargo workspace, and [flutter_ui/](flutter_ui/) is the interface.
 - [web/](web/) and [web-docs/](web-docs/) are [lumitlab.com](https://lumitlab.com) and the [manual](https://docs.lumitlab.com), and depend on nothing else here.
 
-## Contributing
-
-Issues and pull requests are welcome. Read [docs/GUIDE.md](docs/GUIDE.md) first, and use the words in [docs/01-GLOSSARY.md](docs/01-GLOSSARY.md) in code, interface text, and commit messages. CI has to pass before anything is merged.
-
-Translations don't happen in this repository. Use the [translation page](https://lumitlab.com/translate) instead, since the only language file edited here is the British English source.
-
-## Support Lumit
-
-[Sponsor on GitHub](https://github.com/sponsors/luminalmvm), get [Lumit Pro](https://lumitlab.com/pro), or just tell a friend.
-
 ## Licence
 
-[GPLv3](LICENSE). Forks stay open source.
+[GPLv3](LICENSE).

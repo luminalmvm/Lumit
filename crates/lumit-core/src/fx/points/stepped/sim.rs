@@ -15,11 +15,9 @@ fn on(inst: &EffectInstance, id: &str) -> bool {
     matches!(inst.param(id), Some(EffectValue::Bool(true)))
 }
 
-/// Whether Particulate `inst` is simulated on the card. Only Simulate says so,
-/// so nothing saved before it changes look.
 #[must_use]
 pub fn wanted(inst: &EffectInstance) -> bool {
-    inst.effect.match_name == "particulate" && on(inst, "simulate")
+    inst.effect.match_name == "particulate"
 }
 
 /// Rows that only change how particles are drawn or that a walk never reads,
@@ -56,8 +54,102 @@ pub const LOOK_ROWS: &[&str] = &[
     "density_layer",
     "density_layer_placement",
     "persistence",
+    "show_flow",
+    "flow_length",
+    "flow_lines",
     "zoom",
     "turn",
+    "depth_of_field",
+    "lens_f_stop",
+    "lens_focus",
+    "disc_blades",
+    "disc_rotation",
+    "disc_roundness",
+    "disc_squeeze",
+    "disc_cat_eye",
+    "disc_rim",
+    "disc_rings",
+    "disc_fringe",
+    "disc_swirl",
+    "display",
+    "birth_colour",
+    "second_colour",
+    "third_colour",
+    "death_colour",
+    "second_colour_at",
+    "third_colour_at",
+    "brightness",
+    "hot_centre",
+    "own_fade",
+    "light_x",
+    "light_y",
+    "light_z",
+    "flame_tint",
+    "tint_amount",
+    "lit_share",
+    "speed_tint_amount",
+    "slow_colour",
+    "fast_colour",
+    "speed_brightness",
+    "slow_speed",
+    "fast_speed",
+    "overall_colours",
+    "overall_hue",
+    "overall_brightness",
+    "overall_particle_size",
+    "particle_size",
+    "particle_edge",
+    "particle_feather",
+    "size_at_birth",
+    "size_at_death",
+    "fade_in_time",
+    "fade_out_time",
+    "ribbon_brightness",
+    "ribbon_breadth",
+    "ribbon_narrowing",
+    "ragged_fade",
+    "ragged_fade_size",
+    "ragged_fade_start",
+    "forward_scatter",
+    "grey_spread",
+    "lamp_tint",
+    "composition_lights",
+    "self_shadowing",
+    "sheen",
+    "sheen_focus",
+    "beam_width",
+    "beam_edge",
+    "beam_streaks",
+    "beam_lamp",
+    "beam_offset_x",
+    "beam_offset_y",
+    "beam_offset_z",
+    "floor_glow",
+    "floor_albedo",
+    "floor_glow_size",
+    "floor_glow_softness",
+    "floor_glow_smoothing",
+    "layer_glow",
+    "reflections",
+    "reflect_in",
+    "reflection_strength",
+    "fresnel",
+    "reflection_falloff",
+    "mirror_blur",
+    "mirror_streaks",
+    "mirror_haze",
+    "surface",
+    "puddles",
+    "surface_size",
+    "surface_sets",
+    "invert_surface",
+    "surface_black",
+    "surface_white",
+    "surface_in_floor_glow",
+    "show_layer",
+    "wear_softness",
+    "blur_quality",
+    "real_time_blur",
 ];
 
 pub fn hit_layers<'a>(
@@ -65,8 +157,9 @@ pub fn hit_layers<'a>(
     inst: &EffectInstance,
     owner: uuid::Uuid,
 ) -> impl Iterator<Item = &'a Layer> {
-    let named = inst.layer_ref("collide_with");
-    let every = on(inst, "collide_all");
+    let (with, all) = ("physical_collide_with", "physical_collide_all");
+    let named = inst.layer_ref(with);
+    let every = on(inst, all);
     comp.layers.iter().filter(move |l| {
         l.id != owner
             && (Some(l.id) == named
@@ -206,6 +299,7 @@ pub fn definition(
         .params
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
+        .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
     {
         let _ = serde_json::to_writer(&mut h, p);
     }
@@ -224,8 +318,9 @@ pub fn definition(
     feed_expressed(comp, layer, inst, &mut h);
     feed_shape(doc, layer, &mut h);
     let _ = serde_json::to_writer(&mut h, &layer.start_offset);
-    let hits_any =
-        on(inst, "ground") || on(inst, "collide_all") || inst.layer_ref("collide_with").is_some();
+    let hits_any = on(inst, "floor_on")
+        || on(inst, "physical_collide_all")
+        || inst.layer_ref("physical_collide_with").is_some();
     if hits_any {
         feed_place(comp, layer, &mut h);
     }
@@ -233,8 +328,9 @@ pub fn definition(
         feed_shape(doc, l, &mut h);
         feed_place(comp, l, &mut h);
     }
+    crate::fx::effects::force::feed(comp, inst, &mut h);
     let emitter = inst
-        .layer_ref("emitter_layer")
+        .layer_ref("physical_emitter_layer")
         .and_then(|id| comp.layers.iter().find(|l| l.id == id));
     if let Some(l) = emitter {
         feed_shape(doc, l, &mut h);
@@ -351,32 +447,32 @@ pub fn physics(rows: &Particulate) -> Physics {
     let real = |v: f32| if v.is_finite() { v } else { 0.0 };
     let share = |v: f32| (real(v) / 100.0).clamp(0.0, 1.0);
     let (apart, along, together) = (
-        share(rows.separation),
-        share(rows.alignment),
-        share(rows.cohesion),
+        share(rows.motion.separation),
+        share(rows.motion.alignment),
+        share(rows.motion.cohesion),
     );
-    let radius = real(rows.flock_radius).max(0.0);
+    let radius = real(rows.motion.flock_radius).max(0.0);
     Physics {
         steps: rows.sub_steps.clamp(1, 8) as u32,
         field: [
-            real(rows.field_x),
-            real(rows.field_y),
-            real(rows.field_z),
-            real(rows.field_radius).max(1.0),
+            real(rows.motion.field_x),
+            real(rows.motion.field_y),
+            real(rows.motion.field_z),
+            real(rows.motion.field_radius).max(1.0),
         ],
-        attractor: real(rows.attractor),
-        vortex: real(rows.vortex),
-        axis: rows.vortex_axis.min(2),
-        sphere: real(rows.sphere).max(0.0),
-        contact: Contact::from_code(rows.on_contact) as u32,
-        keep: (real(rows.bounciness) / 100.0).clamp(0.0, 1.0),
-        slip: 1.0 - (real(rows.friction) / 100.0).clamp(0.0, 1.0),
-        sparks: real(rows.sparks).clamp(0.0, 1000.0),
-        spark_speed: real(rows.spark_speed).max(0.0),
-        spark_life: real(rows.spark_life).max(0.0),
-        spark_inherit: (real(rows.spark_inherit) / 100.0).clamp(0.0, 1.0),
-        sparks_from: rows.sparks_from.min(2),
-        spark_size: (real(rows.spark_size) / 100.0).max(0.0),
+        attractor: real(rows.motion.attractor),
+        vortex: real(rows.motion.vortex),
+        axis: rows.motion.vortex_axis.min(2),
+        sphere: real(rows.motion.sphere).max(0.0),
+        contact: Contact::from_code(rows.motion.on_contact) as u32,
+        keep: (real(rows.motion.bounciness) / 100.0).clamp(0.0, 1.0),
+        slip: 1.0 - (real(rows.motion.friction) / 100.0).clamp(0.0, 1.0),
+        sparks: real(rows.motion.sparks).clamp(0.0, 1000.0),
+        spark_speed: real(rows.motion.spark_speed).max(0.0),
+        spark_life: real(rows.motion.spark_life).max(0.0),
+        spark_inherit: (real(rows.motion.spark_inherit) / 100.0).clamp(0.0, 1.0),
+        sparks_from: rows.motion.sparks_from.min(2),
+        spark_size: (real(rows.motion.spark_size) / 100.0).max(0.0),
         flock_radius: if apart + along + together > 0.0 {
             radius
         } else {
@@ -482,7 +578,7 @@ mod tests {
         assert_eq!(p.attractor, 50.0);
         assert_eq!(p.keep, 1.0);
         assert_eq!(p.spark_size, 0.25);
-        rows.attractor = f32::NAN;
+        rows.motion.attractor = f32::NAN;
         assert_eq!(physics(&rows).attractor, 0.0);
     }
 
@@ -520,9 +616,11 @@ mod tests {
         let there = floor.to_layer().point(above);
         assert!((there.1 - 600.0).abs() < 1e-6);
         let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
-        for id in ["simulate", "collide_all"] {
-            e.params.iter_mut().find(|p| p.id == id).unwrap().value = EffectValue::Bool(true);
-        }
+        e.params
+            .iter_mut()
+            .find(|p| p.id == "physical_collide_all")
+            .unwrap()
+            .value = EffectValue::Bool(true);
         let named = super::super::definition(&doc, &comp, &layer, &e, None);
         let mut moved = comp.clone();
         let mut other = layer.clone();
@@ -539,54 +637,25 @@ mod tests {
     }
 
     #[test]
-    fn only_simulate_turns_the_card_on() {
-        let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
-        let set = |e: &mut EffectInstance, id: &str, v: EffectValue| {
-            e.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
-        };
-        assert!(!wanted(&e));
-        set(&mut e, "ground", EffectValue::Bool(true));
-        set(&mut e, "collide_all", EffectValue::Bool(true));
-        set(&mut e, "in_scene", EffectValue::Bool(true));
-        set(&mut e, "sparks_from", EffectValue::Choice(1));
-        assert!(!wanted(&e));
-        set(&mut e, "simulate", EffectValue::Bool(true));
-        assert!(wanted(&e));
-    }
-
-    #[test]
-    fn rows_wait_for_simulate() {
+    fn simulation_and_collisions_need_no_engine_switch() {
         use crate::fx::enabled::param_enabled;
         let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
-        let set = |e: &mut EffectInstance, id: &str, v: EffectValue| {
-            e.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
-        };
-        for id in ["ground", "collide_all", "sparks_from", "attractor", "bake"] {
-            assert!(!param_enabled(&e, id), "{id} waits");
-        }
-        assert!(param_enabled(&e, "collide_with"));
-        assert!(!param_enabled(&e, "on_contact"), "nothing to hit");
-        set(&mut e, "in_scene", EffectValue::Bool(true));
-        assert!(
-            !param_enabled(&e, "collide_with"),
-            "the old walk's in the scene"
-        );
-        set(
-            &mut e,
-            "sparks",
-            EffectValue::Float(crate::anim::Property::fixed(3.0)),
-        );
-        assert!(
-            !param_enabled(&e, "particle_blend"),
-            "the old walk reads none"
-        );
-        set(&mut e, "simulate", EffectValue::Bool(true));
-        for id in ["ground", "collide_all", "collide_with", "particle_blend"] {
-            assert!(param_enabled(&e, id), "{id} is live");
-        }
-        assert!(!param_enabled(&e, "on_contact"), "still nothing to hit");
-        set(&mut e, "ground", EffectValue::Bool(true));
-        assert!(param_enabled(&e, "on_contact"));
+        assert!(wanted(&e));
+        assert!(param_enabled(&e, "bake"));
+        assert!(param_enabled(&e, "physical_collide_with"));
+        assert!(!param_enabled(&e, "physical_on_contact"));
+        e.params
+            .iter_mut()
+            .find(|p| p.id == "floor_on")
+            .unwrap()
+            .value = EffectValue::Bool(true);
+        assert!(param_enabled(&e, "physical_on_contact"));
+        e.params
+            .iter_mut()
+            .find(|p| p.id == "emitter_shape")
+            .unwrap()
+            .value = EffectValue::Choice(5);
+        assert!(!param_enabled(&e, "bake"));
     }
 
     #[test]
@@ -618,7 +687,19 @@ mod tests {
         };
         assert_eq!(walk, name(&comp, &set(&e, "size", 9.0), &layer));
         assert_eq!(walk, name(&comp, &set(&e, "mix", 50.0), &layer));
-        assert_ne!(walk, name(&comp, &set(&e, "gravity", 9.0), &layer));
+        assert_ne!(walk, name(&comp, &set(&e, "motion_gravity", 9.0), &layer));
+        let mut placed = e.clone();
+        placed
+            .params
+            .iter_mut()
+            .find(|p| p.id == "in_scene")
+            .unwrap()
+            .value = EffectValue::Bool(true);
+        assert_ne!(walk, name(&comp, &placed, &layer));
+        let own = name(&comp, &e, &layer);
+        assert_eq!(own, name(&comp, &set(&e, "brightness", 3.0), &layer));
+        assert_ne!(own, name(&comp, &set(&e, "temperature", 3000.0), &layer));
+        assert_ne!(own, name(&comp, &set(&e, "tumble_rate", 9.0), &layer));
         let mut taller = comp.clone();
         taller.height += 1;
         assert_ne!(walk, name(&taller, &e, &layer));

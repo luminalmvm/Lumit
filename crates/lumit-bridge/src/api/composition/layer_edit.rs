@@ -390,7 +390,7 @@ impl LayerReference {
         }
         let comp = composition.id;
         let layer = row.id;
-        let (w, h) = crate::api::denoise::seed_size(doc, composition, row);
+        let (w, h) = lumit_text::seed::seed_size(doc, composition, row);
         let mut instance = fx::builtins::instantiate_for_raster(name, f64::from(w), f64::from(h))
             .ok_or(BridgeError::UnknownEffectName)?;
         Self::check_stack_additions(row, &[], std::slice::from_ref(&instance))?;

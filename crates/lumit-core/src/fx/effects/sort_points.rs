@@ -115,7 +115,7 @@ impl SortPoints {
         let key = |i: usize| -> f32 {
             let [x, y, _] = input.position.get(i).copied().unwrap_or_default();
             match self.sort_by {
-                BY_SHUFFLE => points::draw(
+                BY_SHUFFLE => points::closed::draw(
                     self.seed,
                     input.id.get(i).copied().unwrap_or(i as u64),
                     SHUFFLE,

@@ -591,6 +591,8 @@ class FxSection extends StatelessWidget {
   /// one that does not say.
   final List<BridgeKeyframe> summaryKeys;
 
+  final bool inList;
+
   const FxSection({
     super.key,
     required this.title,
@@ -614,6 +616,7 @@ class FxSection extends StatelessWidget {
     this.onRenameCancelled,
     this.enabled = true,
     this.summaryKeys = const [],
+    this.inList = false,
   });
 
   @override
@@ -711,6 +714,7 @@ class FxSection extends StatelessWidget {
           ),
           const SizedBox(width: 4),
         ],
+        if (!inList)
         GestureDetector(
           key: twirlKey,
           behavior: HitTestBehavior.opaque,

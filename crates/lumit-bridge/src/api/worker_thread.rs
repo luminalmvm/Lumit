@@ -22,6 +22,7 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+mod ahead;
 mod cache_bar;
 use cache_bar::*;
 mod idle;
@@ -236,6 +237,8 @@ pub struct WorkerState {
     /// backup has nothing to copy ([`idle_backup`]). Cleared whenever a frame
     /// is banked or the disk tier is re-opened, since either can make work.
     backup_exhausted: bool,
+    ahead_done: bool,
+    ahead_turn: bool,
     /// When to ask again whether the graphics card is back, while a rebuild
     /// has left the renderer on a CPU rasteriser; `None` on a card, or when
     /// the session began on the rasteriser ([`return_to_hardware`]).

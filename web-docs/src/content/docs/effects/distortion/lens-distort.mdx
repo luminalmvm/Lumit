@@ -18,18 +18,39 @@ Lens distort is a **Distortion** effect.
 Adds the bow of a wide lens to a layer, straight lines bowing outward from the centre, or
 with **Reverse** on takes that bow away, bowing them inward.
 
+**Model** picks how the bend is described: by a **Field of view**, or by a lens's
+distortion **Coefficients**. Each model shows its own rows.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
+| **Model** | Dropdown | Field of view · Coefficients | Field of view | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Field of view** | Slider | 0 to 160; up to 179 | 40 | Degrees |
-| **Reverse** | Checkbox | On or off | Off | - |
 | **Orientation** | Dropdown | Horizontal · Vertical · Diagonal | Horizontal | - |
+| **Reverse** | Checkbox | On or off | Off | - |
 | **Centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Edges** | Dropdown | None · Edge repeat · Mirror repeat | None | - |
+| **Distortion** | Slider | -0.5 to 0.5; down to -2 and up to 2 | 0 | - |
+| **Quartic** | Slider | -0.2 to 0.2; down to -2 and up to 2 | 0 | - |
+| **Sixth order** | Slider | -0.1 to 0.1; down to -2 and up to 2 | 0 | - |
+| **Decentring 1** | Slider | -0.02 to 0.02; down to -1 and up to 1 | 0 | - |
+| **Decentring 2** | Slider | -0.02 to 0.02; down to -1 and up to 1 | 0 | - |
+| **Normalise by** | Dropdown | Half width · Half diagonal | Half width | - |
+| **Squeeze** | Slider | 1 to 2; up to 4 | 1 | - |
+| **Independent vertical** | Checkbox | On or off | Off | - |
+| **Vertical distortion** | Slider | -0.5 to 0.5; down to -2 and up to 2 | 0 | - |
+| **Fill frame** | Checkbox | On or off | Off | - |
+| **Fill trim** | Slider | 0.5 to 2; down to 0.1 and up to 10 | 1 | - |
+| **Breathing** | Slider | -1 to 1; down to -10 and up to 10 | 0 | - |
+| **Focus distance (m)** | Slider | 0.3 to 100; down to 0.05 and higher | 3 | - |
+| **Reference focus (m)** | Slider | 0.3 to 100; down to 0.05 and higher | 3 | - |
+| **Focal length (mm)** | Slider | 8 to 300; down to 1 and up to 2000 | 50 | - |
+| **Stabilise** | Checkbox | On or off | Off | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -38,6 +59,9 @@ with **Reverse** on takes that bow away, bowing them inward.
 
 In the Effect Controls panel:
 
+- **Breathing** groups **Breathing**, **Focus distance (m)**, **Reference focus (m)**, **Focal length (mm)**, **Stabilise**, and starts closed, and appears while **Model** is Coefficients.
+- **Vertical distortion** is editable while **Independent vertical** is on.
+- **Fill trim** is editable while **Fill frame** is on.
 - **Matte** scales the distortion per pixel, read where the pixel lands: white bends at the full Field of view, grey less, black not at all. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
@@ -54,6 +78,35 @@ In the Effect Controls panel:
 - **Edges** is what fills where the bend reads from outside the frame. **None** leaves it
   clear. **Edge repeat** smears the border pixel outward.
   **Mirror repeat** folds the picture back on itself.
+
+The **Coefficients** model:
+
+- **Distortion** is the main term. Below 0 straight lines bow outward, above 0 inward.
+- **Quartic** bends the picture further towards the corners.
+- **Sixth order**, against a Distortion of the opposite sign, gives the wave that turns
+  back at the corners.
+- **Decentring 1** and **Decentring 2** are the bend of lens elements that sit a little off
+  centre.
+- **Normalise by** is the radius a coefficient of 1 refers to: half the frame's width or
+  half its diagonal.
+- **Squeeze** is an anamorphic lens's squeeze. The picture bends less across its width.
+- **Independent vertical** gives the height its own **Vertical distortion**.
+- **Fill frame** zooms in until no empty edge shows. **Fill trim** multiplies that zoom.
+- **Reverse** takes the same distortion out.
+
+The **Breathing** group, in the Coefficients model:
+
+- **Breathing** is how much the framing changes as focus moves. 1 is a lens that focuses
+  by moving as a whole, 0 is off.
+- **Ignore camera lens**: the rows the camera drives keep their own values. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **Focus distance (m)** is where the lens is focused.
+- **Reference focus (m)** is the focus distance at which the framing is unchanged.
+- **Focal length (mm)** sets how strongly the lens breathes.
+- **Stabilise** takes the breathing out of a shot that has it.
+
+Additional properties:
+
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
@@ -61,6 +114,7 @@ In the Effect Controls panel:
 
 ## Related
 
+- [The lens](/use/lens/)
 - [Chromatic aberration](/effects/distortion/chromatic-aberration/)
 - [Turbulent displace](/effects/distortion/turbulent-displace/)
 - [Lens flare](/effects/stylise/lens-flare/)

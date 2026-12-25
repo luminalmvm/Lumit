@@ -9,6 +9,7 @@ import '../lib.dart';
 import 'assets.dart';
 import 'assets/style.dart';
 import 'beats.dart';
+import 'cache.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
 import 'composition/layer_edit.dart';
@@ -48,6 +49,7 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';
 import 'project_item.dart';
@@ -4082,6 +4084,25 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceStartRecording(
               that: this, id: id, option: option);
+
+  Future<BridgeParticlePreview> stillWithEffects(
+          {required int frame,
+          required int maxEdge,
+          required LayerReference layer,
+          required List<BridgeEffectInstance> staged,
+          required bool solo,
+          required bool dragging,
+          required bool tile}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceStillWithEffects(
+              that: this,
+              frame: frame,
+              maxEdge: maxEdge,
+              layer: layer,
+              staged: staged,
+              solo: solo,
+              dragging: dragging,
+              tile: tile);
 
   /// A still of this composition at `frame`, its longest edge `max_edge`
   /// pixels, with effect `effect` switched off wherever it sits: the Flare

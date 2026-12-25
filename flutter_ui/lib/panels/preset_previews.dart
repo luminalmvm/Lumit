@@ -301,6 +301,18 @@ class _PresetPreviewState extends State<_PresetPreview> {
             ? await templatePoster(path: template.path)
             : await templatePreview(path: template.path));
       }
+      final path = p.file?.path;
+      if (frame < 0 && !widget.large && p.builtIn &&
+          path != null && path.endsWith('.lumfx')) {
+        final poster = File(path.replaceFirst(RegExp(r'\.lumfx$'), '.jpg'));
+        if (await poster.exists()) {
+          try {
+            picture = await decodeAssetTile(await poster.readAsBytes());
+          } on FileSystemException {
+            picture = null;
+          }
+        }
+      }
       if (picture == null) {
         embedded = false;
         final sample = _sample ??= PresetSample(p, edge);

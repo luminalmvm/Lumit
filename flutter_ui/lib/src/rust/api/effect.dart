@@ -136,6 +136,9 @@ abstract class BridgeEffectInstance implements RustOpaqueInterface {
   /// as many as it can. The graph's own commit writes it.
   String? addExpressionInput();
 
+  void copyParticleRows(
+      {required BridgeEffectInstance from, required List<String> rows});
+
   /// Detach the inner graph (§4.1): keep the compiled text, drop the `graph`
   /// key, and leave an ordinary hand-written shader behind. One staged edit,
   /// committed with the stack, so it is one undo step — and it is not
@@ -641,6 +644,7 @@ class BridgeEffectInstanceInfo {
   final UuidValue id;
   final String name;
   final String? customName;
+  final UuidValue? partOf;
   final bool enabled;
   final bool audio;
   final List<BridgeParamValue> values;
@@ -650,6 +654,7 @@ class BridgeEffectInstanceInfo {
   final List<BridgeParamInfo> derivedParams;
   final List<String> hiddenRows;
   final List<String> disabledRows;
+  final bool hideDisabledRows;
   final List<BridgeRowOptions> rowOptions;
   final List<BridgeRowLabel> rowLabels;
   final UuidValue? nodeGraphComp;
@@ -659,6 +664,7 @@ class BridgeEffectInstanceInfo {
     required this.id,
     required this.name,
     this.customName,
+    this.partOf,
     required this.enabled,
     required this.audio,
     required this.values,
@@ -668,6 +674,7 @@ class BridgeEffectInstanceInfo {
     required this.derivedParams,
     required this.hiddenRows,
     required this.disabledRows,
+    required this.hideDisabledRows,
     required this.rowOptions,
     required this.rowLabels,
     this.nodeGraphComp,
@@ -679,6 +686,7 @@ class BridgeEffectInstanceInfo {
       id.hashCode ^
       name.hashCode ^
       customName.hashCode ^
+      partOf.hashCode ^
       enabled.hashCode ^
       audio.hashCode ^
       values.hashCode ^
@@ -688,6 +696,7 @@ class BridgeEffectInstanceInfo {
       derivedParams.hashCode ^
       hiddenRows.hashCode ^
       disabledRows.hashCode ^
+      hideDisabledRows.hashCode ^
       rowOptions.hashCode ^
       rowLabels.hashCode ^
       nodeGraphComp.hashCode;
@@ -701,6 +710,7 @@ class BridgeEffectInstanceInfo {
           id == other.id &&
           name == other.name &&
           customName == other.customName &&
+          partOf == other.partOf &&
           enabled == other.enabled &&
           audio == other.audio &&
           values == other.values &&
@@ -710,6 +720,7 @@ class BridgeEffectInstanceInfo {
           derivedParams == other.derivedParams &&
           hiddenRows == other.hiddenRows &&
           disabledRows == other.disabledRows &&
+          hideDisabledRows == other.hideDisabledRows &&
           rowOptions == other.rowOptions &&
           rowLabels == other.rowLabels &&
           nodeGraphComp == other.nodeGraphComp;
@@ -779,6 +790,7 @@ sealed class BridgeEnabledCond with _$BridgeEnabledCond {
   const factory BridgeEnabledCond.layerSet() = BridgeEnabledCond_LayerSet;
   const factory BridgeEnabledCond.layerUnset() = BridgeEnabledCond_LayerUnset;
   const factory BridgeEnabledCond.nought() = BridgeEnabledCond_Nought;
+  const factory BridgeEnabledCond.notNought() = BridgeEnabledCond_NotNought;
   const factory BridgeEnabledCond.or(
     String field0,
     BridgeEnabledCond field1,

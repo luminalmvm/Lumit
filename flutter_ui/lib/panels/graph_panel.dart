@@ -67,6 +67,7 @@ import '../state/drag_payloads.dart';
 import 'template_place.dart';
 import 'preset_actions.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
+import 'particulate_systems.dart' show graphSystemTitle;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import '../state/staged_edit.dart';
 import '../state/settings.dart' show InterfaceSettings;
@@ -698,9 +699,9 @@ GraphLayout _layoutOf(
         title: switch (node.node) {
           BridgeNodeRef_Source() => layerName,
           BridgeNodeRef_Out() when clip => l10n.graphClipOut,
-          _ => engineLabel(node.label),
+          _ => graphSystemTitle(node, graph.nodes) ?? engineLabel(node.label),
         },
-        customName: node.customName,
+        customName: node.partOf == null ? node.customName : null,
         kicker: null,
         enabled: node.enabled,
         tick: !derived,

@@ -1,0 +1,56 @@
+---
+title: Particles through a camera
+description: Put particles in the 3D scene, focus them with the camera or a lens of their own, and hand their depth to a lens effect.
+sidebar:
+  order: 24
+---
+
+[Particulate](/effects/generate/particulate/) draws its particles through a
+lens. This fills a camera's view with drifting points of light, focuses them, shapes the blur
+and hands the depth to a lens effect.
+
+**1. Make the particles.** Add **Effect ▸ Generate ▸ Particulate** to a black solid. In
+**Emitter**, set **Shape** to **Whole view**, **Birth rate** to 300 and **Speed** to 30. In
+**Particle**, set **Life** to 8.
+
+**2. Add a camera.** Choose **Layer ▸ New ▸ Camera**.
+
+**3. Leave Composition camera on.** It is Particulate's first row, on for a new effect, and
+the layer's 3D switch is on with it. The particles are drawn through the camera, and each is
+hidden behind the 3D layers in front of it.
+
+**4. Move the camera.** Keyframe the camera's **Position**. Near particles pass faster than
+far ones.
+
+**5. Focus with the camera.** Select the camera and choose **Layer ▸ 3D ▸ Camera settings**.
+Tick **Depth of field** and set **Focus distance** and **Aperture**. In Particulate's
+**Lens**, **Depth of field** is **Camera**, and each particle is blurred by its own distance
+from the focus plane.
+
+**6. Or give the particles their own lens.** Set **Depth of field** to **Own lens**. Set
+**F-stop** to 1.4. **Focus distance** at 100 focuses at the emitter's distance, and below 100
+nearer the camera. Own lens works on a flat layer too.
+
+**7. Shape the blur.** Set **Blades** to 6 for a six-sided blur, and **Roundness** to 30 to
+round its edges. **Rim brightness** brightens its edge, **Edge squash** clips it towards the
+edges of the frame, and **Blur swirl** stretches it round the middle.
+
+**8. Blur the motion.** Turn on the composition's motion blur on the
+[Timeline's](/panels/timeline/) bar, and the layer's
+[motion blur switch](/use/layers/#motion-blur).
+
+**9. Slow them down.** Open **Time and quality** and set **Simulation speed** to 25. Set **Keep blur
+length** to 100 and each particle keeps the blur it had at full speed.
+
+**10. Hand the depth to a lens effect.** Set **Depth of field** to **Leave to lens effects**,
+and the particles are drawn sharp. Set **Display** to **Depth** to see each pixel's distance,
+then back to **Final**. In a [node graph](/use/node-graphs/#wires), wire Particulate's
+**Depth** socket into the **Depth** of
+[Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/).
+
+## Related
+
+- [Particulate](/effects/generate/particulate/#lens)
+- [Cameras and 3D](/use/camera/)
+- [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+- [Sparks with heat and weight](/tutorials/particle-sparks/)

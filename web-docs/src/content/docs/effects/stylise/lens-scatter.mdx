@@ -1,0 +1,192 @@
+---
+title: Lens scatter
+description: "Light that strays inside a lens: a glow round each light, a filter's haze, streaks and stars."
+---
+
+Lens scatter is a [Stylise](/effects/#stylise) effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Light that leaves its pixel inside the lens and lands nearby. It has four parts, each with
+its own amount: a **Glow** round every pixel brighter than the **Threshold**, a **Filter**
+that spreads a share of the whole picture, **Streaks** through each light, and a **Lens
+map** that stamps each light with a lens's response to a point of light.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Amount** | Slider | 0 to 2; up to 10 | 1 | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
+| **Brightness** | Slider | 0 to 6; up to 16 | 0 | - |
+| **Threshold** | Slider | 0 to 4; higher | 1 | - |
+| **Knee** | Slider | 0 to 2; higher | 0.5 | - |
+| **Response** | Slider | 0.25 to 2; down to 0 and up to 4 | 1 | - |
+| **Glow** | Slider | 0 to 1; up to 10 | 0.25 | - |
+| **Glow › Size** | Slider | 0 to 64; up to 4096 | 4 | Pixels at composition size |
+| **Glow › Falloff** | Slider | 0.5 to 6; down to 0.1 and up to 16 | 2 | - |
+| **Reach** | Slider | 1 to 100; down to 0 and up to 400 | 25 | Per cent |
+| **Glow › Squeeze** | Slider | 1 to 2; up to 4 | 1 | - |
+| **Core** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Wing** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Spread** | Slider | -1 to 1; down to -4 and up to 4 | 0 | - |
+| **Filter** | Slider | 0 to 1 | 0 | - |
+| **Filter › Size** | Slider | 0 to 64; up to 4096 | 8 | Pixels at composition size |
+| **Filter › Falloff** | Slider | 0.5 to 6; down to 0.1 and up to 16 | 3 | - |
+| **Filter › Tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Streak** | Slider | 0 to 1; up to 10 | 0 | - |
+| **Length** | Slider | 1 to 100; down to 0 and up to 400 | 30 | Per cent |
+| **Streaks › Falloff** | Slider | 0.5 to 4; up to 16 | 1 | - |
+| **Thickness** | Slider | 0 to 16; up to 64 | 0 | Pixels at composition size |
+| **Count** | Slider, whole numbers | 1 to 6 | 2 | - |
+| **Direction** | Dropdown | Fixed · Radial · Tangential | Fixed | - |
+| **Angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Streaks › Tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Rainbow** | Slider | 0 to 1 | 0 | - |
+| **Map** | Dropdown | None · Five blades · Six blades · Nine blades · Sunburst · Smudged · Haze · Diffusion filter · Cross screen · Oval · Oval with streak · From layer | None | - |
+| **Map layer** | Layer | Any layer in the composition | None | - |
+| **Lens map › Amount** | Slider | 0 to 1; up to 10 | 0.5 | - |
+| **Quality** | Dropdown | Quarter · Half · Full | Quarter | - |
+| **Skip core** | Slider | 0 to 32; up to 1024 | 4 | Pixels at composition size |
+| **Scale** | Slider | 0.1 to 4; down to 0.01 and up to 16 | 1 | - |
+| **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Lens map › Squeeze** | Slider | 0.5 to 2; down to 0.25 and up to 4 | 1 | - |
+| **Fireflies** | Checkbox | On or off | Off | - |
+| **Display** | Dropdown | Result · Scatter only | Result | - |
+| **Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Light** groups **Brightness**, **Threshold**, **Knee**, **Response**, and starts closed.
+- **Glow** groups **Glow**, **Size**, **Falloff**, **Reach**, **Squeeze**, **Core**, **Wing**, **Spread**.
+- **Filter** groups **Filter**, **Size**, **Falloff**, **Tint**, and starts closed.
+- **Streaks** groups **Streak**, **Length**, **Falloff**, **Thickness**, **Count**, **Direction**, **Angle**, **Tint**, **Rainbow**, and starts closed.
+- **Lens map** groups **Map**, **Map layer**, **Amount**, **Quality**, **Skip core**, **Scale**, **Rotation**, **Squeeze**, and starts closed.
+- **Angle** is editable while **Direction** is set to Fixed.
+- **Map layer** is editable while **Map** is set to From layer.
+- **Amount** is editable while **Map** is anything but None.
+- **Quality** is editable while **Map** is anything but None.
+- **Skip core** is editable while **Map** is anything but None.
+- **Scale** is editable while **Map** is anything but None.
+- **Rotation** is editable while **Map** is anything but None.
+- **Squeeze** is editable while **Map** is anything but None.
+- **Matte** gates which pixels may scatter, before the light is measured: light only leaves from where the matte is bright, but it still lands across dark matte. **Invert** reads that matte inverted.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Amount**: scales the glow, the filter, the streaks and the lens map together.
+
+The **Light** group picks the light that scatters:
+
+- **Brightness**: stops the light above the threshold is lifted by before it scatters.
+- **Threshold**: the brightness above which a pixel scatters.
+- **Knee**: how far below the threshold pixels begin to scatter.
+- **Response**: below 1, lights brighter than white scatter less for their brightness.
+  Above 1, more.
+
+The **Glow** group:
+
+- **Glow**: how much of the light becomes glow.
+- **Size**: the radius of the glow's bright middle.
+- **Falloff**: how quickly the glow fades with distance.
+- **Reach**: how far the glow travels, per cent of the frame's width.
+- **Squeeze**: stretches the glow and the streaks sideways.
+- **Ignore camera lens**: Squeeze keeps its own value. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **Core** and **Wing**: the glow's colour near the light and far from it.
+- **Spread**: above 0 red glows wider than blue, below 0 blue wider than red.
+
+The **Filter** group is a diffusion filter over the whole picture:
+
+- **Filter**: the share of every pixel's light that is spread.
+- **Size**, **Falloff** and **Tint**: the spread's radius, how quickly it fades, and its
+  colour.
+
+The **Streaks** group:
+
+- **Streak**: how much of the light becomes streaks.
+- **Length**: how long a streak is, per cent of the frame's width.
+- **Falloff**: how quickly a streak fades along its length.
+- **Thickness**: how wide a streak is.
+- **Count**: how many streaks cross each light, spaced evenly. Two make a four-point star.
+- **Direction**: **Fixed** gives every streak the same **Angle**. **Radial** points them at
+  the middle of the frame, and **Tangential** runs them round it.
+- **Tint**: the streaks' colour.
+- **Rainbow**: splits a streak's colours along its length.
+
+The **Lens map** group:
+
+- **Map**: the response each light is stamped with.
+
+| Map | What it draws |
+| --- | --- |
+| **Five blades** | A ten-point star. |
+| **Six blades** | A six-point star. |
+| **Nine blades** | Soft rays and rings. |
+| **Sunburst** | Fourteen long rays, as from a small aperture. |
+| **Smudged** | An uneven halo, as from smeared front glass. |
+| **Haze** | A grainy halo. |
+| **Diffusion filter** | A wide soft halo round a bright middle. |
+| **Cross screen** | A four-point star. |
+| **Oval** | The response of an oval iris, stretched sideways. |
+| **Oval with streak** | The same with a long sideways streak. |
+| **From layer** | The picture in **Map layer**, centred on the frame. |
+
+- **Amount**: how much of the light goes through the map.
+- **Quality**: the size the map is worked at: a quarter, a half or the whole of the frame.
+- **Skip core**: a radius round the map's middle that is left out.
+- **Scale**, **Rotation** and **Squeeze**: the map's size, its turn and its width against
+  its height.
+
+Additional properties:
+
+- **Fireflies**: keeps a lone pixel far brighter than its neighbours from glowing across
+  the frame.
+- **Display**: **Result** is the picture with its scatter, **Scatter only** the scattered
+  light alone.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte**, **Invert** and **Channel**: light scatters only from where the matte is
+  bright. It still lands where the matte is dark.
+
+## Presets
+
+On the effect's menu, under **Presets**.
+
+| Preset | What it is |
+| --- | --- |
+| **Gentle bloom** | A light, even glow. |
+| **Hot core** | A tight glow round only the brightest lights. |
+| **Wide wings** | A glow that reaches far across the frame, cooler as it spreads. |
+| **Signage** | A strong coloured glow for lit signs. |
+| **City lights** | Brighter lights, each with a small six-point star. |
+| **Tungsten spill** | A warm orange glow and a slight warm diffusion. |
+| **Cold mist** | A cool blue glow and diffusion. |
+| **Soft focus** | Diffusion over the whole picture. |
+| **Horizontal flare** | One long blue streak across each light. |
+| **Four-point star** | Two short crossed streaks on each light. |
+| **Stopped down** | The long rays of a small aperture. |
+| **Strong diffusion** | Heavy diffusion with a wide halo on every light. |
+
+## Related
+
+- [Adding lens scatter](/tutorials/lens-scatter/)
+- [The lens](/use/lens/)
+- [Glow](/effects/stylise/glow/)
+- [Lens flare](/effects/stylise/lens-flare/)
+- [Stylise](/effects/#stylise)
+- [Effects](/use/effects/)

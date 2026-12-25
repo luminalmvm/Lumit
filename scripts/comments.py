@@ -33,6 +33,7 @@ SKIP_PARTS = (
     "flutter_ui/third_party/",
     "flutter_ui/rust_builder/cargokit/",
     "generated_plugin_registrant",
+    "vendor/",
 )
 DIRECTIVE = re.compile(
     r"^\s*//+\s*(ignore\b|ignore_for_file\b|ignore-start\b|ignore-end\b|coverage:|"

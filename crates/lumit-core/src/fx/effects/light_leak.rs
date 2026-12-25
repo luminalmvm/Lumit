@@ -167,10 +167,12 @@ pub fn light_leak(rgba: &mut [f32], w: u32, p: &LightLeakParams) {
 pub const LIGHT_LEAK_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Light leak",
+        scope: None,
         values: &[],
     },
     EffectPreset {
         name: "Film burn",
+        scope: None,
         values: &[
             ("amount", PresetValue::Float(200.0)),
             ("size", PresetValue::Float(110.0)),

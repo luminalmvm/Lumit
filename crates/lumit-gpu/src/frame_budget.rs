@@ -41,6 +41,7 @@ fn readable(bytes: u64) -> String {
 pub(crate) struct Gate {
     refuse: AtomicBool,
     over: AtomicU64,
+    undrawable: AtomicU64,
     last: std::sync::Mutex<Option<OverBudget>>,
     asked: AtomicU64,
     start: AtomicU64,
@@ -49,6 +50,7 @@ pub(crate) struct Gate {
     yields: AtomicU64,
     yielded_at: AtomicU64,
     wanted: AtomicU64,
+    unmade: std::sync::Mutex<Option<String>>,
 }
 
 impl crate::GpuContext {
@@ -154,6 +156,35 @@ impl crate::GpuContext {
         }
         self.over_budget.over.fetch_add(1, Ordering::Relaxed);
         self.refuses_frames_over_budget()
+    }
+
+    pub fn refuse_frame(&self, wanted: u64, most: u64) {
+        if let Ok(mut last) = self.over_budget.last.lock() {
+            *last = Some(OverBudget {
+                tier: lumit_budget::Tier::Vram,
+                wanted,
+                budget: most,
+            });
+        }
+        self.over_budget.undrawable.fetch_add(1, Ordering::Relaxed);
+        self.over_budget.over.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn refuse_unmade(&self, why: String) {
+        if let Ok(mut unmade) = self.over_budget.unmade.lock() {
+            *unmade = Some(why);
+        }
+        self.over_budget.undrawable.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn unmade(&self) -> Option<String> {
+        self.over_budget.unmade.lock().ok().and_then(|u| u.clone())
+    }
+
+    #[must_use]
+    pub fn frames_undrawable(&self) -> u64 {
+        self.over_budget.undrawable.load(Ordering::Relaxed)
     }
 
     /// How many frames so far could never fit. Read it either side of a

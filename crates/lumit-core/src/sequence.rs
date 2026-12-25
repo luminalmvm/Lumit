@@ -445,13 +445,12 @@ impl SequenceShape {
 /// that is a new clip. An effect is found by its id alone, so two pieces
 /// sharing one would answer for each other.
 pub(crate) fn respawn(effects: &[EffectInstance]) -> Vec<EffectInstance> {
-    effects
-        .iter()
-        .map(|e| EffectInstance {
-            id: Uuid::now_v7(),
-            ..e.clone()
-        })
-        .collect()
+    let mut copies = effects.to_vec();
+    for fx in &mut copies {
+        fx.id = Uuid::now_v7();
+    }
+    crate::fx::effects::particulate::systems::settle(&mut copies);
+    copies
 }
 
 fn map_last_value(map: &Property) -> Option<Rational> {

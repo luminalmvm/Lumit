@@ -340,6 +340,7 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
                     id: None,
                     matted: false,
                     artboard: 0,
+                    ..Default::default()
                 });
             }
         }
@@ -350,16 +351,13 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
         let composition = doc.comp(comp).unwrap();
         let jobs = plan_comp_frame(doc, composition, 1.0, Quality::default(), &probes);
         let key = lumit_render::cache::frame_key(doc, composition, 30, Quality::default(), &probes);
-        (jobs[0].source.source_layer, key)
+        (jobs[0].source.source_layer.map(|l| l.place), key)
     };
 
     let (flat, flat_key) = planned(&plain);
     let (third, third_key) = planned(&reading(3));
     let (fourth, fourth_key) = planned(&reading(4));
-    assert_eq!(
-        (flat, third, fourth),
-        (None, Some((3, None, false, 0)), Some((4, None, false, 0)))
-    );
+    assert_eq!((flat, third, fourth), (None, Some(3), Some(4)));
     assert_ne!(third_key, flat_key, "a layer is not the flattened picture");
     assert_ne!(third_key, fourth_key, "and two layers are two pictures");
 

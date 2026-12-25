@@ -618,10 +618,10 @@ void main() {
       await tester.pump();
       expect(find.text('Blades'), findsOneWidget);
 
-      // The matte rows are hidden while Source is Manual...
-      // ("Matte" is this row's label — the uniform word. In Manual the Source
-      // dropdown reads "Manual light", so nothing says it at all.)
-      expect(find.text('Matte'), findsNothing);
+      // Threshold is hidden while Source is Manual, and the Matte row shows
+      // greyed: it only hides lights there. ("Matte" is this row's label. In
+      // Manual the Source dropdown reads "Manual light".)
+      expect(find.text('Matte'), findsOneWidget);
       expect(find.text('Threshold'), findsNothing);
 
       final effects = p.layer.getEffects();
@@ -636,8 +636,24 @@ void main() {
       expect(find.text('Threshold softness'), findsOneWidget);
 
       // The Matte's Invert is a row of its own, like every other one, and
-      // it belongs to the Matte-only group, so it stays conditional.
+      // it greys with the Matte whenever nothing reads the matte.
       final fxId = p.layer.getEffects().single.id();
+      final shownRows = find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('fx-row-$fxId-'))
+          .evaluate()
+          .map((e) => (
+                (e.widget.key! as ValueKey<String>).value,
+                tester.getRect(find.byWidget(e.widget)).top,
+              ))
+          .toList()
+        ..sort((a, b) => a.$2.compareTo(b.$2));
+      final order = [for (final r in shownRows) r.$1];
+      final source = order.indexOf('fx-row-$fxId-source_type');
+      expect(order.sublist(source + 1, source + 3),
+          ['fx-row-$fxId-matte', 'fx-row-$fxId-matte_invert'],
+          reason: 'the Matte and its Invert sit right under Source');
       expect(find.text('Invert'), findsOneWidget);
       expect(
         find.descendant(
@@ -666,46 +682,33 @@ void main() {
       await tester.pump();
       expect(find.text('Light tint'), findsOneWidget);
       expect(find.text('Use source colour'), findsNothing);
-      expect(find.text('Matte'), findsNothing);
-      expect(find.text('Invert'), findsNothing,
+      expect(find.text('Matte'), findsOneWidget);
+      expect(find.text('Invert'), findsOneWidget,
           reason:
-              'the Invert is part of the Matte-only group, not a stray row');
+              'the Invert stays beside the Matte, greyed with it in Manual');
     });
 
-    /// **Each render mode's own control, live only in that mode.** Three
-    /// `EnabledWhen` rules, and nothing else in the panel knows the mode
-    /// exists — which is what makes them worth pinning.
-    testWidgets('Particulate greys the rows the render mode does not use',
+    testWidgets('Particulate switches from round particles to sprites',
         (tester) async {
       final p = withLayer();
       p.layer.addEffect(name: 'particulate');
       p.uiState.model.refresh();
       await mount(tester, p, transform: false);
 
-      Set<String> greyed() => tester
+      Set<String> shown() => tester
           .widgetList<EffectParamRowFrb>(find.byType(EffectParamRowFrb))
-          .where((r) => !r.enabled)
           .map((r) => r.param.id)
           .toSet();
 
-      expect(greyed(), isNot(contains('feather')));
-      expect(greyed(), contains('sprite_layer'));
-      expect(greyed(), contains('streak_length'));
-
-      // Move to Sprite and the greying moves with it. The mode is set on the
-      // document rather than through its dropdown: what is under test is the
-      // panel's reading of `EnabledWhen`, and the dropdown is the same control
-      // every other choice row draws.
+      expect(shown(), isNot(contains('sprite_layer')));
       final staged = p.layer.getEffects();
       staged.single
-          .setValue(id: 'mode', value: const BridgeEffectValue.choice(1));
+          .setValue(id: 'particle_shape', value: const BridgeEffectValue.choice(2));
       p.layer.setEffects(effects: staged);
       p.uiState.model.refresh();
       await tester.pump();
 
-      expect(greyed(), contains('feather'));
-      expect(greyed(), isNot(contains('sprite_layer')));
-      expect(greyed(), contains('streak_length'));
+      expect(shown(), contains('sprite_layer'));
     });
 
     /// **The uniform Matte row**. Every effect can be driven by a
@@ -1408,7 +1411,7 @@ void main() {
       for (final name in ['blur', 'vignette', 'invert', 'tint']) {
         p.layer.addEffect(name: name);
       }
-      await mount(tester, p);
+      await mount(tester, p, transform: false);
       final stack = p.layer.getEffects();
       p.uiState.setEffectSelection(p.layer, [stack[2].id(), stack[3].id()]);
       await tester.pump();

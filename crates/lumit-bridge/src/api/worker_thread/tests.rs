@@ -484,6 +484,8 @@ pub(super) fn worker_state(
         bar_published_at: std::time::Instant::now() - super::BAR_MIN_INTERVAL,
         fill_exhausted: true,
         backup_exhausted: true,
+        ahead_done: true,
+        ahead_turn: false,
         hardware_check: None,
         last_request: std::time::Instant::now(),
         bakes_seen: 0,

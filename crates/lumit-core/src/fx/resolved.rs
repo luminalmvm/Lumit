@@ -532,8 +532,10 @@ pub(super) fn resolve_into_arena(
             _ => None,
         }
     };
+    let lens = super::optics::state::driven_rows(def, e, &context);
     let mut wired: Vec<(&str, f64)> = Vec::new();
     for p in def.schema().params.iter().chain(derived) {
+        let from_lens = lens.iter().find(|(id, _)| *id == p.id).map(|(_, v)| *v);
         let driven = if drivers.is_empty() {
             None
         } else {
@@ -550,8 +552,8 @@ pub(super) fn resolve_into_arena(
         // past its input slider would be a Remap that cannot remap. Nothing
         // escapes: a chain of drivers ends at an effect socket, and that is
         // where the clamp is.
-        let driven_num = driven.map(|v| {
-            let v = f64::from(v.as_f32());
+        let number = driven.map(|v| f64::from(v.as_f32())).or(from_lens);
+        let driven_num = number.map(|v| {
             if !matches!(node, NodeRef::Effect(_)) {
                 return v;
             }
@@ -602,12 +604,20 @@ pub(super) fn resolve_into_arena(
                     .or_else(|| float_of(p.id, context.clone()))
                     .map_or(default as i32, |v| v.round() as i32),
             ),
-            ParamKind::Bool { default } => Value::Bool(e.bool_of(p.id).unwrap_or(default)),
-            ParamKind::Choice { default, .. } => Value::Choice(match e.param(p.id) {
-                Some(EffectValue::Choice(crate::oklab::PROJECT)) if p.id == "colour_mixing" => {
+            ParamKind::Bool { default } => Value::Bool(
+                from_lens
+                    .map(|v| v != 0.0)
+                    .or_else(|| e.bool_of(p.id))
+                    .unwrap_or(default),
+            ),
+            ParamKind::Choice { default, .. } => Value::Choice(match (from_lens, e.param(p.id)) {
+                (Some(v), _) => v as u32,
+                (None, Some(EffectValue::Choice(crate::oklab::PROJECT)))
+                    if p.id == "colour_mixing" =>
+                {
                     context.document.colour_mixing.min(crate::oklab::RGB) + 1
                 }
-                Some(EffectValue::Choice(c)) => *c,
+                (None, Some(EffectValue::Choice(c))) => *c,
                 _ => default,
             }),
             ParamKind::Colour { default, .. } => match driven {

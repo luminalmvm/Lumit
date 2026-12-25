@@ -267,7 +267,7 @@ impl Realiser<'_> {
         &self,
         files: &[Option<lumit_core::fx::lens::LensSource>],
     ) -> Vec<Option<(u64, String)>> {
-        use lumit_core::fx::lens::LensSource;
+        use lumit_core::fx::{lens::LensSource, lens_flare::grid::lens_text_hash};
         files
             .iter()
             .map(|slot| {
@@ -275,7 +275,7 @@ impl Realiser<'_> {
                     LensSource::Text(text) => text.clone(),
                     LensSource::File(path) => std::fs::read_to_string(path).ok()?,
                 };
-                Some((lumit_core::fx::lens_flare::lens_text_hash(&text), text))
+                Some((lens_text_hash(&text), text))
             })
             .collect()
     }
@@ -1500,7 +1500,7 @@ impl Realiser<'_> {
         seed: &Option<wgpu::Texture>,
         region: Option<lumit_gpu::composite::Region>,
         scene_depth: Option<f32>,
-        capture: Option<&mut Option<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        capture: Option<&mut Option<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
         below: Option<(f32, &mut Option<wgpu::Texture>)>,
         ground: Option<ViewGround>,
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
@@ -1572,15 +1572,15 @@ impl Realiser<'_> {
             if !l.premultiplied() && l.fx.is_empty() && l.picture_premultiplied(in_space) {
                 tex = self.fx.premultiply(&self.ctx, &tex);
             }
-            if let Some(depth) = model_depth {
-                let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
-                model_depths.push((linear_textures.len(), depth, holdout));
-            }
             let claimed = scene::claim(l).map(|(depth, emitter)| {
                 emitters.push((linear_textures.len(), emitter));
                 model_depths.push((linear_textures.len(), depth.clone(), false));
                 depth
             });
+            if let Some(depth) = model_depth.filter(|_| claimed.is_none()) {
+                let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
+                model_depths.push((linear_textures.len(), depth, holdout));
+            }
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.
@@ -1895,7 +1895,7 @@ impl Realiser<'_> {
                         continue;
                     }
                     let m = frame * placed_in_3d(texture, l, *g).world();
-                    planes.push(lumit_gpu::fx::lens_blur::ScenePlane {
+                    planes.push(lumit_gpu::fx::lens_blur_rays::ScenePlane {
                         u: m.col(0).truncate().to_array(),
                         v: m.col(1).truncate().to_array(),
                         origin: m.col(3).truncate().to_array(),
@@ -1919,7 +1919,7 @@ impl Realiser<'_> {
                         None,
                     )
                 });
-                *out = Some(lumit_gpu::fx::lens_blur::SceneLayers {
+                *out = Some(lumit_gpu::fx::lens_blur_rays::SceneLayers {
                     planes,
                     textures,
                     backdrop,

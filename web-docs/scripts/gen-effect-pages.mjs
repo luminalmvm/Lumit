@@ -277,15 +277,27 @@ function panelNotes(effect) {
     out.push(`- ${s}`);
   }
 
-  for (const e of effect.enabled_when ?? []) {
+  const rules = effect.enabled_when ?? [];
+  const told = new Set();
+  for (const e of rules) {
     const on = effect.params.find((p) => p.id === e.on);
     const onLabel = `**${on?.label ?? e.on}**`;
+    const not = rules.filter((r) => r.param === e.param && r.on === e.on && r.cond === "choice_is_not");
+    if (e.cond === "choice_is_not" && not.length > 1) {
+      if (!told.has(`${e.param} ${e.on}`)) {
+        told.add(`${e.param} ${e.on}`);
+        const left = (on?.options ?? []).filter((_, i) => !not.some((r) => r.value === i));
+        out.push(`- **${label(e.param)}** is editable while ${onLabel} is set to ${left.slice(0, -1).join(", ")}${left.length > 1 ? " or " : ""}${left.at(-1)}.`);
+      }
+      continue;
+    }
     const says = (c) => {
       if (c.cond === "bool_is") return `${onLabel} is ${c.value ? "on" : "off"}`;
       if (c.cond === "choice_is") return `${onLabel} is set to ${on?.options?.[c.value] ?? c.value}`;
       if (c.cond === "choice_is_not") return `${onLabel} is anything but ${on?.options?.[c.value] ?? c.value}`;
       if (c.cond === "layer_unset") return `${onLabel} names no layer`;
       if (c.cond === "nought") return `${onLabel} is 0`;
+      if (c.cond === "not_nought") return `${onLabel} is not 0`;
       if (c.cond === "or") return `**${label(c.value.or)}** is on, or ${says(c.value)}`;
       return `${onLabel} names a layer`;
     };

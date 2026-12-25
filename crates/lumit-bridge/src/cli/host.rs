@@ -48,6 +48,7 @@ pub struct Headless {
     /// The graphics template's own comp, for a project opened from a
     /// `.lumt` file. The comp chosen when nobody names one.
     main: Option<Uuid>,
+    saved: Cell<Option<u64>>,
     plugins_scanned: Cell<bool>,
     /// Keeps the folder packed footage was read out to from being cleared
     /// by a Lumit tidying up.
@@ -123,8 +124,10 @@ impl Headless {
     }
 
     fn with(doc: Document, path: Option<PathBuf>, read_out: Option<File>) -> Self {
+        let store = Arc::new(DocumentStore::new(doc));
         Self {
-            store: Arc::new(DocumentStore::new(doc)),
+            saved: Cell::new(path.is_some().then(|| store.revision())),
+            store,
             archive: path.clone(),
             path: RefCell::new(path),
             claims: RefCell::default(),
@@ -492,8 +495,13 @@ impl Host for Headless {
         self.path.borrow().clone()
     }
 
+    fn unsaved(&self) -> Option<bool> {
+        Some(self.saved.get() != Some(self.store.revision()))
+    }
+
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
         let target = self.save_target(path)?;
+        let revision = self.store.revision();
         self.claim(&target)?;
         let dir = target.parent().unwrap_or(Path::new("."));
         let failed =
@@ -511,6 +519,7 @@ impl Host for Headless {
         };
         saved.map_err(failed)?;
         *self.path.borrow_mut() = Some(target.clone());
+        self.saved.set(Some(revision));
         Ok(target)
     }
 

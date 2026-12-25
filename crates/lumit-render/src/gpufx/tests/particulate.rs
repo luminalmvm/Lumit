@@ -28,13 +28,13 @@ fn stream_agrees_with_the_cpu_reference_of(
     );
     carriage.schedule = sched.clone();
 
-    inst.edge = 1;
-    inst.edge_margin = 0.0;
+    inst.motion.edge = 1;
+    inst.motion.edge_margin = 0.0;
 
-    inst.size_by = 1;
-    inst.shape = shape;
+    inst.particle.size_by = 1;
+    inst.emitter.shape = shape;
     if lumit_core::fx::points::emitter::EmitterShape::from_code(shape).is_outline() {
-        inst.turbulence_amount = 0.0;
+        inst.motion.turbulence_amount = 0.0;
     }
     let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
     let packed = packed.framed(w as f32, h as f32);
@@ -54,13 +54,13 @@ fn stream_agrees_with_the_cpu_reference_of(
         })
         .collect();
     let density_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &density, w, h);
-    let cpu = lumit_core::fx::points::evaluate_dense(
+    let cpu = lumit_core::fx::points::closed::evaluate_dense(
         &packed,
         &sched,
         carriage.t,
         &lumit_core::mask::MaskPolyline::default(),
         0.0,
-        Some(lumit_core::fx::points::Density {
+        Some(lumit_core::fx::points::closed::Density {
             rgba: &density,
             w,
             h,
@@ -174,17 +174,17 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
     let sprite_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &sprite_px, 8, 8);
     for mode in [0u32, 1, 2] {
         let (mut inst, sched, carriage) = particulate_fixture_3d(mode, 4_000, projection);
-        inst.edge = 2;
-        inst.edge_margin = 0.0;
-        inst.opacity_by = 2;
-        inst.colour_by = 1;
+        inst.motion.edge = 2;
+        inst.motion.edge_margin = 0.0;
+        inst.particle.opacity_by = 2;
+        inst.particle.colour_by = 1;
 
         let stop = |at: f64, c: [f32; 4], opacity: f64| lumit_core::shape::GradientStop {
             position: lumit_core::anim::Property::fixed(at),
             colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
             opacity: lumit_core::anim::Property::fixed(opacity),
         };
-        inst.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
+        inst.particle.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
             &[
                 stop(35.0, [0.1, 0.9, 0.2, 1.0], 100.0),
                 stop(70.0, [1.0; 4], 30.0),
@@ -194,7 +194,7 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
         );
         let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
         let packed = packed.framed(w as f32, h as f32);
-        let (cpu_stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+        let (cpu_stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
             &packed,
             &sched,
             carriage.t,
@@ -202,14 +202,14 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
             style.streak_seconds,
         );
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(
+        lumit_core::fx::points::raster::draw_stream(
             &mut cpu,
             w,
             h,
             &cpu_stream,
             &tails,
             &style,
-            (mode == 1).then_some(lumit_core::fx::points::Sprite {
+            (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                 rgba: &sprite_px,
                 w: 8,
                 h: 8,
@@ -220,14 +220,14 @@ fn draw_matches_the_cpu_reference(projection: Option<lumit_core::fx::points::Pro
             let mut flat_stream = cpu_stream.clone();
             flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
             let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream(
+            lumit_core::fx::points::raster::draw_stream(
                 &mut flat,
                 w,
                 h,
                 &flat_stream,
                 &tails,
                 &style,
-                (mode == 1).then_some(lumit_core::fx::points::Sprite {
+                (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                     rgba: &sprite_px,
                     w: 8,
                     h: 8,
@@ -282,9 +282,9 @@ fn the_particulate_blend_modes_match_the_cpu_reference() {
     let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
     let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
     for blend in [6u32, 2, 8, 11, 1, 25] {
-        inst.particle_blend = blend;
+        inst.render.particle_blend = blend;
         let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
-        let (stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+        let (stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
             &packed,
             &sched,
             carriage.t,
@@ -292,7 +292,7 @@ fn the_particulate_blend_modes_match_the_cpu_reference() {
             style.streak_seconds,
         );
         let mut cpu = ground.clone();
-        lumit_core::fx::points::draw_stream_blended(
+        lumit_core::fx::points::raster::draw_stream_blended(
             &mut cpu, w, h, &stream, &tails, &style, None, blend,
         );
         let op = particulate_op(

@@ -3,8 +3,7 @@ use super::colour::*;
 use super::common::*;
 use super::distort::*;
 use super::generate::*;
-use super::lens_blur::*;
-use super::lens_flare::*;
+use super::lens_flare::{deposit::*, tables::*};
 use super::patch_warp::*;
 use super::split::*;
 use super::stylise::*;
@@ -43,7 +42,7 @@ pub(super) fn worst_diff(a: &[f32], b: &[f32]) -> f32 {
 /// Worst distance between two images in fp16 ULPs — the §1.6 metric for
 /// `trivial`/`cheap` effects. Bits are remapped so consecutive integers
 /// are consecutive representable halves (±0 coincide).
-fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
+pub(super) fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
     fn key(v: f32) -> i32 {
         let bits = i32::from(f16_bits(v));
         if bits & 0x8000 != 0 {
@@ -573,6 +572,17 @@ fn wgsl_spectral_split_matches_the_cpu_oracle() {
     }
 }
 
+fn ca_op(f: &lumit_core::fx::optics::fringe::Fringe) -> ChromaticAberrationOp {
+    ChromaticAberrationOp {
+        amount_px: f.amount_px,
+        taps: f.taps,
+        count: f.count,
+        falloff: f.falloff,
+        centre: f.centre,
+        mix: f.mix,
+    }
+}
+
 /// The §1.6 oracle for chromatic aberration: a cheap pointwise effect
 /// (a dedicated, always-radial sibling of RGB split's own radial mode),
 /// so the CPU and GPU must agree to ≤ 2 fp16 ULP, and the GPU is
@@ -590,23 +600,22 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
     let img = corpus(w, h);
     let rgb: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mixed: [[f32; 3]; 3] = [[1.0, 0.2, 0.0], [0.1, 1.0, 0.1], [0.0, 0.3, 0.9]];
-    for (amount, tints, mix) in [
-        (3.0f32, rgb, 1.0f32),
-        (8.0, rgb, 0.6),
-        (12.5, mixed, 1.0),
-        (0.0, rgb, 1.0),
-        (6.0, rgb, 0.0),
+    use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
+    for f in [
+        classic(3.0, rgb, 1.0),
+        classic(8.0, rgb, 0.6),
+        classic(12.5, mixed, 1.0),
+        classic(0.0, rgb, 1.0),
+        classic(6.0, rgb, 0.0),
+        classic(12.0, rgb, 1.0).shaped(2.5, 0.3, 0.5, 1.5),
+        classic(8.0, mixed, 0.7).shaped(0.5, 0.0, 1.0, 1.0),
+        spectral(10.0, 16, mixed, 1.0).shaped(1.5, 0.2, 1.2, 0.8),
     ] {
+        let (amount, mix) = (f.amount_px, f.mix);
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::chromatic_aberration(&mut cpu, w, h, amount, tints, mix);
-
+        apply_cpu(&mut cpu, w, h, &f, &[]);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let op = ChromaticAberrationOp {
-            amount_px: amount,
-            tints,
-            mix,
-        };
-        let out = fx.chromatic_aberration(&ctx, &tex, w, h, None, &op);
+        let out = fx.chromatic_aberration(&ctx, &tex, w, h, None, &ca_op(&f));
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
@@ -617,14 +626,14 @@ fn wgsl_chromatic_aberration_matches_the_cpu_oracle() {
         );
         // The default red/green/blue tints keep amount 0 / mix 0 a bit-exact
         // passthrough (the tinted sum returns the input for the primaries).
-        if tints == rgb && (amount == 0.0 || mix == 0.0) {
+        if f == classic(amount, rgb, mix) && (amount == 0.0 || mix == 0.0) {
             assert_eq!(
                 gpu, img,
                 "amount 0 or mix 0 must be the bit-exact passthrough"
             );
         }
 
-        let out2 = fx.chromatic_aberration(&ctx, &tex, w, h, None, &op);
+        let out2 = fx.chromatic_aberration(&ctx, &tex, w, h, None, &ca_op(&f));
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU chromatic aberration must be bit-stable");
     }
@@ -1246,115 +1255,6 @@ fn wgsl_matte_key_spatial_matches_the_cpu_oracle() {
         worst <= 1e-3,
         "the default GPU picture moved: worst {worst}"
     );
-}
-
-#[test]
-fn wgsl_vignette_matches_the_cpu_oracle() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    let (w, h) = (32u32, 24u32);
-    let img = corpus(w, h);
-    for (name, op) in [
-        (
-            "neutral",
-            VignetteOp {
-                amount: 0.0,
-                radius: 0.75,
-                softness: 0.5,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "tight-circular",
-            VignetteOp {
-                amount: 1.0,
-                radius: 0.3,
-                softness: 0.1,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "soft-elliptical",
-            VignetteOp {
-                amount: 0.6,
-                radius: 0.5,
-                softness: 0.4,
-                roundness: 0.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            // Softness > 1 is a legal, wider feather — the kernel does not
-            // clamp it to 1, so CPU/GPU parity must hold for it too.
-            "wide-feather",
-            VignetteOp {
-                amount: 0.9,
-                radius: 0.3,
-                softness: 1.6,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 1.0,
-            },
-        ),
-        (
-            "mixed",
-            VignetteOp {
-                amount: 0.8,
-                radius: 0.6,
-                softness: 0.3,
-                roundness: 0.5,
-                ramp: 2.0,
-                mix: 0.5,
-            },
-        ),
-        (
-            "mix-zero",
-            VignetteOp {
-                amount: 0.9,
-                radius: 0.2,
-                softness: 0.05,
-                roundness: 1.0,
-                ramp: 1.0,
-                mix: 0.0,
-            },
-        ),
-    ] {
-        let mut cpu = img.clone();
-        lumit_core::fx::cpu::vignette(
-            &mut cpu,
-            w,
-            h,
-            op.amount,
-            op.radius,
-            op.softness,
-            op.roundness,
-            op.ramp,
-            op.mix,
-        );
-
-        let tex = upload_linear_f32(&ctx, &img, w, h);
-        let out = fx.vignette(&ctx, &tex, w, h, &op);
-        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("vignette {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
-        if name == "neutral" || name == "mix-zero" {
-            assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
-        }
-
-        let out2 = fx.vignette(&ctx, &tex, w, h, &op);
-        let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
-        assert_eq!(gpu, gpu2, "GPU vignette must be bit-stable");
-    }
 }
 
 #[test]
@@ -4216,16 +4116,17 @@ fn max_blades_matches_the_core_constant() {
     );
 }
 
-fn flare_params() -> lumit_core::fx::lens_flare::LensFlareParams {
-    lumit_core::fx::lens_flare::LensFlareParams {
-        coating_elements: [lumit_core::fx::lens_flare::COATING_AS_FILE;
-            lumit_core::fx::lens_flare::MAX_COATING_ELEMENTS],
+fn flare_params() -> lumit_core::fx::lens_flare::params::LensFlareParams {
+    lumit_core::fx::lens_flare::params::LensFlareParams {
+        coating_elements: [lumit_core::fx::lens_flare::coating::COATING_AS_FILE;
+            lumit_core::fx::lens_flare::coating::MAX_COATING_ELEMENTS],
         // Raster pixels of a 192×108 probe framing.
         light: [63.4, 32.4],
         // A point source, as the effect has always defaulted to, and no
         // comp lights — Manual mode never reads them.
         source_size: [0.0, 0.0],
-        lights: [lumit_core::fx::lens_flare::DEAD_LIGHT; lumit_core::fx::lens_flare::MAX_SOURCES],
+        lights: [lumit_core::fx::lens_flare::params::DEAD_LIGHT;
+            lumit_core::fx::lens_flare::params::MAX_SOURCES],
         light_count: 0,
         intensity: 1.0,
         lens: 16,
@@ -4253,23 +4154,35 @@ fn flare_params() -> lumit_core::fx::lens_flare::LensFlareParams {
         anamorphic: 1.0,
         quality: 0,
         detail: 1.0,
-        blend: lumit_core::fx::lens_flare::BLEND_ADD,
+        blend: lumit_core::fx::lens_flare::params::BLEND_ADD,
         mix: 1.0,
+        extras: lumit_core::fx::lens_flare::params::FlareExtras::OFF,
     }
 }
 
 /// The fxops params→op conversion, mirrored for the tests (the production
 /// copy lives in lumit-render's dispatch arm; both derive every number from
 /// the same lumit-core functions, which is the point).
-fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> LensFlareOp {
+fn flare_op(
+    p: &lumit_core::fx::lens_flare::params::LensFlareParams,
+    w: u32,
+    h: u32,
+) -> LensFlareOp {
     use lumit_core::fx::lens_flare as lf;
-    let (tier_base, tier_lambda, flare_div) = lf::quality_ladder(p.quality);
-    let grid = lf::detail_base(tier_base, p.detail);
-    let lambda_count = lf::detail_lambda(tier_lambda, p.detail);
+    let (tier_base, tier_lambda, flare_div) = lf::params::quality_ladder(p.quality);
+    let grid = lf::grid::detail_base(tier_base, p.detail);
+    let lambda_count = lf::grid::detail_lambda(tier_lambda, p.detail);
     let energy = p.ghost_intensity;
-    let bands = lf::spectral_bands(lambda_count, p.dispersion)
+    let (dust, dust_depth) = lumit_core::fx::optics::sensor::dust(
+        lf::cpu::SENSOR_DUST_SEED,
+        p.extras.sensor_dust * p.extras.dust_strength,
+        p.fstop,
+        w,
+        h,
+    );
+    let bands = lf::spectral::spectral_bands(lambda_count, p.dispersion)
         .into_iter()
-        .map(|b| crate::fx::lens_flare::FlareBand {
+        .map(|b| crate::fx::lens_flare::tables::FlareBand {
             traced_nm: b.traced_nm,
             sub_idx: b.sub_idx,
             sub_rgb: b
@@ -4281,7 +4194,7 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         light_frac: [p.light[0] / w.max(1) as f32, p.light[1] / h as f32],
         // One entry per light, extent and all, exactly as `fxops` builds it
         // for the production path.
-        manual_lights: lf::manual_light(p, w, h)
+        manual_lights: lf::params::manual_light(p, w, h)
             .iter()
             .map(|l| {
                 [
@@ -4304,11 +4217,13 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         blades: p.blades,
         aperture_rotation_deg: p.aperture_rotation_deg,
         roundness: p.roundness,
+        round_stops: p.extras.round_stops,
         aperture_softness: p.aperture_softness,
         ghost_softness: p.ghost_softness,
         grid,
         flare_div,
-        screen_transform: lf::screen_transform(w),
+        screen_transform: lf::spectral::screen_transform(w, p.extras.sensor_w_mm),
+        sensor_w_mm: p.extras.sensor_w_mm,
         starburst_intensity: p.starburst_intensity,
         scale: p.scale,
         anamorphic: p.anamorphic,
@@ -4320,7 +4235,19 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
         matte_invert: p.matte_invert,
         blend: p.blend,
         mix: p.mix,
-        bake_key: lf::bake_key(p),
+        bake_key: lf::grid::bake_key(p),
+        max_lights: p.extras.max_lights,
+        matte_hides: p.extras.matte_hides,
+        glare: p.extras.glare,
+        rings: p.extras.rings,
+        ring_size_rad: p.extras.ring_size_deg.to_radians(),
+        edge_bloom: p.extras.edge_bloom,
+        barrel: lf::barrel::barrel_rgb(lf::barrel::drawn_amount(&p.extras), p.coating),
+        barrel_traced: lf::barrel::traced_amount(&p.extras),
+        sensor_edges: p.extras.edge_mask(),
+        ghost_tint: p.extras.ghost_tint,
+        dust,
+        dust_depth,
     }
 }
 
@@ -4328,18 +4255,18 @@ fn flare_op(p: &lumit_core::fx::lens_flare::LensFlareParams, w: u32, h: u32) -> 
 /// hands back its cached bake's tables and this runs the one lumit-core
 /// probe both twins share, at the op's light direction.
 fn flare_probe(
-    p: &lumit_core::fx::lens_flare::LensFlareParams,
+    p: &lumit_core::fx::lens_flare::params::LensFlareParams,
     w: u32,
     h: u32,
-) -> impl Fn(&crate::fx::lens_flare::FlareProbeBake) -> Vec<u32> {
+) -> impl Fn(&crate::fx::lens_flare::tables::FlareProbeBake) -> (Vec<u32>, Vec<u32>) {
     use lumit_core::fx::lens_flare as lf;
-    let (tier_base, _, _) = lf::quality_ladder(p.quality);
-    let grid = lf::detail_base(tier_base, p.detail);
+    let (tier_base, _, _) = lf::params::quality_ladder(p.quality);
+    let grid = lf::grid::detail_base(tier_base, p.detail);
     let light_frac = [p.light[0] / w.max(1) as f32, p.light[1] / h.max(1) as f32];
     let aspect = h as f32 / w.max(1) as f32;
-    let (coating, fstop, focus_m) = (p.coating, p.fstop, p.focus_m);
-    move |pb: &crate::fx::lens_flare::FlareProbeBake| {
-        let needs = lf::frame_grid_needs_from_rows(
+    let (coating, fstop, focus_m, p) = (p.coating, p.fstop, p.focus_m, *p);
+    move |pb: &crate::fx::lens_flare::tables::FlareProbeBake| {
+        let needs = lf::grid::frame_grid_needs_from_rows(
             pb.surfaces,
             pb.ghosts,
             pb.sensor_z_mm,
@@ -4347,18 +4274,32 @@ fn flare_probe(
             pb.pupil_mm,
             pb.start_z_mm,
             pb.pair_count,
-            lf::light_direction(light_frac, aspect, pb.focal_mm),
+            lf::trace::light_direction(light_frac, aspect, pb.focal_mm, 36.0),
             coating,
-            lf::fstop_scale(pb.native_fstop, fstop),
-            lf::focus_shift_mm(focus_m, pb.focal_mm),
+            lf::coating::fstop_scale(pb.native_fstop, fstop),
+            lf::params::focus_shift_mm(focus_m, pb.focal_mm),
+            36.0,
         );
-        lf::plan_frame_grids(grid, pb.spreads, &needs)
+        let view = lf::grid::baked_view(
+            pb.surfaces,
+            &[],
+            pb.sensor_z_mm,
+            pb.focal_mm,
+            pb.native_fstop,
+            pb.pupil_mm,
+            pb.start_z_mm,
+        );
+        let walls = lf::barrel::frame_walls(&view, &p, &lf::params::manual_light(&p, w, h), w, h);
+        (
+            lf::grid::plan_frame_grids(grid, pb.spreads, &needs),
+            walls.iter().map(|path| path[0]).collect(),
+        )
     }
 }
 
-fn flare_bake_data(p: &lumit_core::fx::lens_flare::LensFlareParams) -> FlareBakeData {
+fn flare_bake_data(p: &lumit_core::fx::lens_flare::params::LensFlareParams) -> FlareBakeData {
     use lumit_core::fx::lens_flare as lf;
-    let b = lf::bake(p);
+    let b = lf::bake::bake(p);
     FlareBakeData {
         surfaces: b
             .surfaces
@@ -4384,10 +4325,11 @@ fn flare_bake_data(p: &lumit_core::fx::lens_flare::LensFlareParams) -> FlareBake
         pupil_mm: b.pupil_mm,
         start_z_mm: b.start_z_mm,
         energy_gain: b.energy_gain,
-        reflectance: b.reflectance.clone(),
+        reflectance: [b.reflectance.as_slice(), &b.pupil].concat(),
         starburst: b.starburst,
-        sb_res: lf::STARBURST_RES,
-        sb_fields: lf::STARBURST_FIELDS as u32,
+        sb_res: lf::params::STARBURST_RES,
+        sb_fields: lf::params::STARBURST_FIELDS as u32,
+        pupil_side: (b.pupil.len() as f32).sqrt() as u32,
     }
 }
 
@@ -4414,9 +4356,9 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
         "the ceiling is the scale's own consequence"
     );
     for (name, value) in [
-        ("DEPOSIT_SPAN_PX", lf::DEPOSIT_SPAN_PX),
-        ("DEPOSIT_THIN_PX", lf::DEPOSIT_THIN_PX),
-        ("DEPOSIT_SPAN_MAX_PX", lf::DEPOSIT_SPAN_MAX_PX),
+        ("DEPOSIT_SPAN_PX", lf::deposit::DEPOSIT_SPAN_PX),
+        ("DEPOSIT_THIN_PX", lf::deposit::DEPOSIT_THIN_PX),
+        ("DEPOSIT_SPAN_MAX_PX", lf::deposit::DEPOSIT_SPAN_MAX_PX),
     ] {
         assert!(
             src.contains(&format!("const {name}: f32 = {value:.1};")),
@@ -4424,8 +4366,8 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
         );
     }
     assert_eq!(
-        crate::fx::lens_flare::MAX_DEPOSIT_LEVELS,
-        lf::MAX_DEPOSIT_LEVELS,
+        crate::fx::lens_flare::deposit::MAX_DEPOSIT_LEVELS,
+        lf::deposit::MAX_DEPOSIT_LEVELS,
         "the two crates' level caps must agree"
     );
 
@@ -4434,15 +4376,15 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
     // light in frame. If this ever approached the ceiling the scale would have
     // to come down — and the test would say so before a user saw a wrapped
     // highlight.
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         ghost_softness: 0.0,
         intensity: 4.0,
         ghost_intensity: 4.0,
         ..flare_params()
     };
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let (w, h) = (192u32, 108u32);
-    let flare = lf::cpu_flare(&p, &baked, w, h, &lf::manual_light(&p, w, h));
+    let flare = lf::cpu::cpu_flare(&p, &baked, w, h, &lf::params::manual_light(&p, w, h));
     let peak = flare.iter().cloned().fold(0.0_f32, f32::max);
     assert!(peak > 0.0, "the reference must render something to measure");
     assert!(
@@ -4463,9 +4405,9 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
     use lumit_core::fx::lens_flare as lf;
     let src = include_str!("../fx_lens_flare_trace.wgsl");
     for (name, want) in [
-        ("REFL_LAMBDA_BINS", lf::REFL_LAMBDA_BINS),
-        ("REFL_COS_BINS", lf::REFL_COS_BINS),
-        ("SPECTRAL_SUB", lf::SPECTRAL_SUB),
+        ("REFL_LAMBDA_BINS", lf::spectral::REFL_LAMBDA_BINS),
+        ("REFL_COS_BINS", lf::spectral::REFL_COS_BINS),
+        ("SPECTRAL_SUB", lf::spectral::SPECTRAL_SUB),
     ] {
         let want = format!("const {name}: u32 = {want}u;");
         assert!(
@@ -4478,8 +4420,8 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
     // ray deposits, so the GPU would stop being the CPU reference's twin in
     // a way only the fold tolerances would show.
     for (name, want) in [
-        ("MIN_SPLAT_AXIS_PX", lf::MIN_SPLAT_AXIS_PX),
-        ("MIN_AREA_FRAC", lf::MIN_AREA_FRAC),
+        ("MIN_SPLAT_AXIS_PX", lf::deposit::MIN_SPLAT_AXIS_PX),
+        ("MIN_AREA_FRAC", lf::deposit::MIN_AREA_FRAC),
     ] {
         let want = format!("const {name}: f32 = {want};");
         assert!(
@@ -4493,9 +4435,9 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
     // area light — parsed and compared as bits rather than as text, because
     // the two languages print floats differently.
     for (name, want) in [
-        ("PHI_U", lf::PHI_U),
-        ("PHI_V", lf::PHI_V),
-        ("PHI_BAND", lf::PHI_BAND),
+        ("PHI_U", lf::params::PHI_U),
+        ("PHI_V", lf::params::PHI_V),
+        ("PHI_BAND", lf::params::PHI_BAND),
     ] {
         let decl = format!("const {name}: f32 = ");
         let at = src
@@ -4524,7 +4466,10 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
 fn lens_flare_wgsl_starburst_fields_match_lumit_core() {
     use lumit_core::fx::lens_flare as lf;
     let src = include_str!("../fx_lens_flare_combine.wgsl");
-    let want = format!("const STARBURST_FIELDS: u32 = {}u;", lf::STARBURST_FIELDS);
+    let want = format!(
+        "const STARBURST_FIELDS: u32 = {}u;",
+        lf::params::STARBURST_FIELDS
+    );
     assert!(
         src.contains(&want),
         "the combine shader must declare `{want}`"
@@ -4533,8 +4478,8 @@ fn lens_flare_wgsl_starburst_fields_match_lumit_core() {
     // spike over a different span on the GPU than on the CPU reference, which
     // only the combine oracle's mean would notice and only faintly.
     for want in [
-        format!("const SB_MIN_EXTENT: f32 = {};", lf::SB_MIN_EXTENT),
-        format!("const SB_STAMPS: u32 = {}u;", lf::SB_STAMPS),
+        format!("const SB_MIN_EXTENT: f32 = {};", lf::params::SB_MIN_EXTENT),
+        format!("const SB_STAMPS: u32 = {}u;", lf::params::SB_STAMPS),
     ] {
         assert!(
             src.contains(&want),
@@ -4553,8 +4498,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
             0.0f32, 0.05, 0.119, 0.12, 0.3, 0.49, 0.5, 1.0, 1.49, 1.5, 4.0, 99.0,
         ] {
             assert_eq!(
-                crate::fx::lens_flare::pair_grid_of(base, spread),
-                lumit_core::fx::lens_flare::pair_grid(base, spread),
+                crate::fx::lens_flare::trace::pair_grid_of(base, spread),
+                lumit_core::fx::lens_flare::grid::pair_grid(base, spread),
                 "base {base} spread {spread}"
             );
         }
@@ -4572,8 +4517,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
         (8192, 4320),
     ] {
         assert_eq!(
-            crate::fx::lens_flare::deposit_levels_of(w, h),
-            lumit_core::fx::lens_flare::deposit_levels(w, h),
+            crate::fx::lens_flare::deposit::deposit_levels_of(w, h),
+            lumit_core::fx::lens_flare::deposit::deposit_levels(w, h),
             "w {w} h {h}"
         );
     }
@@ -4588,8 +4533,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
             (0.0, 0.0),
         ] {
             assert_eq!(
-                crate::fx::lens_flare::flare_pad_dims_of(fw, fh, sq, sc),
-                lumit_core::fx::lens_flare::flare_pad_dims(fw, fh, sq, sc),
+                crate::fx::lens_flare::trace::flare_pad_dims_of(fw, fh, sq, sc),
+                lumit_core::fx::lens_flare::grid::flare_pad_dims(fw, fh, sq, sc),
                 "fw {fw} fh {fh} squeeze {sq} scale {sc}"
             );
         }
@@ -4606,8 +4551,8 @@ fn lens_flare_pair_grid_mirrors_lumit_core() {
 #[test]
 fn lens_flare_batches_cover_every_combo_within_the_scratch_budget() {
     use crate::fx::lens_flare::{
-        combo_deposit_cost, plan_batches, RAY_BYTES, SCRATCH_BYTE_BUDGET, SPLAT_BYTES,
-        STEPS_PER_SUBMIT,
+        deposit::{SCRATCH_BYTE_BUDGET, SPLAT_BYTES},
+        trace::{combo_deposit_cost, plan_batches, RAY_BYTES, STEPS_PER_SUBMIT},
     };
     let tables: Vec<Vec<u32>> = vec![
         vec![32; 480],
@@ -4627,7 +4572,7 @@ fn lens_flare_batches_cover_every_combo_within_the_scratch_budget() {
             // buffer, so the deposit cap is exercised alongside the
             // scratch budget; the coverage invariants must hold under both.
             let costs: Vec<u64> = (0..table.len())
-                .map(|i| combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0))
+                .map(|i| combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, table[i]))
                 .collect();
             let plan = plan_batches(table, lights, &costs);
             let mut seen = vec![0u32; table.len() * lights as usize];
@@ -4694,7 +4639,7 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
     // Big enough that the flare buffer is many tiles wide and the blur radius
     // is a real one; few enough ghosts that it stays a quick test.
     let (w, h) = (768u32, 432u32);
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         light: [380.0, 130.0],
         // px@comp: the old 2 % of this frame's diagonal, which is
         // the radius in the tens of pixels the tile cache is here to prove.
@@ -4702,21 +4647,21 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
         max_ghosts: 3,
         ..flare_params()
     };
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let radius = lf::ghost_blur_radius(p.ghost_softness, div);
+    let radius = lf::cpu::ghost_blur_radius(p.ghost_softness, div);
     assert!(
         radius >= 8,
         "the test frame must produce a multi-tile blur radius, got {radius}"
     );
 
     let img = corpus(w, h);
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
-    let lights = lf::manual_light(&p, w, h);
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let lights = lf::params::manual_light(&p, w, h);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let out = fx.lens_flare(
@@ -4726,7 +4671,8 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -4772,9 +4718,11 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
 /// session and re-opening the project does not help.
 #[test]
 fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
-    use crate::fx::lens_flare::{combo_deposit_cost, plan_batches, plan_flushes, STEPS_PER_SUBMIT};
+    use crate::fx::lens_flare::trace::{
+        combo_deposit_cost, plan_batches, plan_flushes, STEPS_PER_SUBMIT,
+    };
     let surfaces = 20u32;
-    let compact = vec![combo_deposit_cost(0.05, 2203.0); 480];
+    let compact = vec![combo_deposit_cost(0.05, 2203.0, 64); 480];
     let heavy = plan_batches(&vec![64u32; 480], 1, &compact);
     let flushes = plan_flushes(&heavy, surfaces, &compact);
     assert!(
@@ -4799,7 +4747,7 @@ fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
             run = 0;
         }
     }
-    let light_costs = vec![combo_deposit_cost(0.05, 550.0); 24];
+    let light_costs = vec![combo_deposit_cost(0.05, 550.0, 32); 24];
     let light = plan_batches(&[32u32; 24], 1, &light_costs);
     assert!(
         plan_flushes(&light, surfaces, &light_costs)
@@ -4808,14 +4756,13 @@ fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
         "a light frame should submit once"
     );
 
-    // The deposit case the trace steps cannot see: a few combos of coarse
-    // grid whose ghosts FILL a 1080p flare buffer. The trace is a rounding
-    // error — 24 combos × 32² rays — but the deposit is nine times the
-    // frame per combo, seconds of atomic scatter, and it was exactly this
-    // shape of frame that froze the owner's machine and took the device
-    // with it. It must flush, repeatedly.
-    let full_frame = vec![combo_deposit_cost(1.5, 2203.0); 24];
-    let defocused = plan_batches(&[32u32; 24], 1, &full_frame);
+    // The deposit case the trace steps cannot see: a few combos whose
+    // ghosts FILL a 1080p flare buffer. The trace is small, 24 combos of
+    // 160² rays, but every ray deposits up to the pyramid's span squared,
+    // and this shape of frame once froze the owner's machine and took the
+    // device with it. It must flush, repeatedly.
+    let full_frame = vec![combo_deposit_cost(1.5, 2203.0, 160); 24];
+    let defocused = plan_batches(&[160u32; 24], 1, &full_frame);
     let flushes = plan_flushes(&defocused, surfaces, &full_frame);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
@@ -4841,11 +4788,11 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
     use lumit_core::fx::lens_flare as lf;
     let (w, h) = (64u32, 36u32);
 
-    let first = lf::LensFlareParams {
+    let first = lf::params::LensFlareParams {
         lens: 3,
         ..flare_params()
     };
-    let second = lf::LensFlareParams {
+    let second = lf::params::LensFlareParams {
         lens: 7,
         ..flare_params()
     };
@@ -4856,8 +4803,8 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
     // accident.
     fx.set_deferred_flare_bakes(false);
     let op_a = flare_op(&first, w, h);
-    let bake_a =
-        std::sync::Arc::new(move || flare_bake_data(&first)) as crate::fx::lens_flare::FlareBake;
+    let bake_a = std::sync::Arc::new(move || flare_bake_data(&first))
+        as crate::fx::lens_flare::tables::FlareBake;
     drop(fx.lens_flare(
         &ctx,
         &tex,
@@ -4881,8 +4828,8 @@ fn lens_flare_deferred_bakes_answer_with_the_previous_lens_then_the_new_one() {
 
     fx.set_deferred_flare_bakes(true);
     let op_b = flare_op(&second, w, h);
-    let bake_b =
-        std::sync::Arc::new(move || flare_bake_data(&second)) as crate::fx::lens_flare::FlareBake;
+    let bake_b = std::sync::Arc::new(move || flare_bake_data(&second))
+        as crate::fx::lens_flare::tables::FlareBake;
     drop(fx.lens_flare(
         &ctx,
         &tex,
@@ -4983,20 +4930,21 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
     // the two-bounce walk at the shallow window they always did.
     for (lens, max_ghosts, combo_limit) in [(16u32, 10u32, 12u32), (5, 10, 12), (17, 60, 180)] {
         for light_frac in [[0.33f32, 0.30f32], [0.85, 0.75]] {
-            let p = lf::LensFlareParams {
+            let p = lf::params::LensFlareParams {
                 lens,
                 max_ghosts,
                 light: [light_frac[0] * w as f32, light_frac[1] * h as f32],
                 ..flare_params()
             };
-            let baked = lf::bake(&p);
+            let baked = lf::bake::bake(&p);
             let op = flare_op(&p, w, h);
-            let dir = lf::light_direction(light_frac, h as f32 / w as f32, baked.focal_mm);
+            let dir =
+                lf::trace::light_direction(light_frac, h as f32 / w as f32, baked.focal_mm, 36.0);
             let gpu = fx.lens_flare_trace_debug(
                 &ctx,
                 &op,
                 &(std::sync::Arc::new(move || flare_bake_data(&p))
-                    as crate::fx::lens_flare::FlareBake),
+                    as crate::fx::lens_flare::tables::FlareBake),
                 combo_limit,
                 w,
                 h,
@@ -5005,8 +4953,8 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
 
             // Rebuild the same combo order the GPU used: pair-major over
             // the ranked list, band-minor.
-            let (grid, lambda_count, _) = lf::quality_ladder(p.quality);
-            let bands = lf::spectral_bands(lambda_count, p.dispersion);
+            let (grid, lambda_count, _) = lf::params::quality_ladder(p.quality);
+            let bands = lf::spectral::spectral_bands(lambda_count, p.dispersion);
             let mut combos = Vec::new();
             // Which ranked path each combo came from — the ring slice
             // is a property of the path, not of the band.
@@ -5023,11 +4971,11 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
             let ray_count = (grid * grid) as usize;
             assert_eq!(gpu.len(), combos.len() * ray_count);
 
-            let stop_scale = lf::fstop_scale(baked.native_fstop, p.fstop);
-            let roundness = lf::effective_roundness(p.roundness, p.fstop, baked.native_fstop);
+            let stop_scale = lf::coating::fstop_scale(baked.native_fstop, p.fstop);
+            let roundness = lf::grid::effective_roundness(p.roundness, p.fstop, baked.native_fstop);
             let rot = p.aperture_rotation_deg.to_radians();
-            let st = lf::screen_transform(w);
-            let shift = lf::focus_shift_mm(p.focus_m, baked.focal_mm);
+            let st = lf::spectral::screen_transform(w, 36.0);
+            let shift = lf::params::focus_shift_mm(p.focus_m, baked.focal_mm);
 
             let mut mismatched_liveness = 0u32;
             let mut total = 0u32;
@@ -5058,11 +5006,12 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                         // diffraction on it — the same call the
                         // shader makes, with the same Fresnel number and the
                         // same ray-grid step.
-                        let fresnel = lf::ghost_fresnel_number(
+                        let fresnel = lf::bake::ghost_fresnel_number(
                             baked.spreads[pair_of[ci]] * stop_scale,
                             p.fstop,
+                            36.0,
                         );
-                        let mask = lf::ghost_mask(
+                        let mask = lf::bake::ghost_mask(
                             u,
                             v,
                             p.blades,
@@ -5080,7 +5029,7 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                                 v * baked.pupil_mm * stop_scale,
                                 baked.start_z_mm,
                             ];
-                            lf::trace_splat_spectral(
+                            lf::trace::trace_splat_spectral(
                                 &baked, pair, band, origin, dir, p.coating, stop_scale, shift,
                             )
                             .map(|(pos, wt, rgb)| {
@@ -5138,7 +5087,7 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
                                     continue;
                                 }
                                 live += 1;
-                                if pair[2] != lf::NO_BOUNCE {
+                                if pair[2] != lf::params::NO_BOUNCE {
                                     four_live += 1;
                                 }
                                 if fresnel > 0.0 {
@@ -5539,8 +5488,9 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
     }
     let lamps_tex = upload_linear_f32(&ctx, &lamps, w, h);
     let mut spotted = frame(24.0);
-    let found =
-        lumit_core::fx::lens_flare::detect_lights(&lamps, w, h, 0.3, 0.1, true, [1.0; 3], false);
+    let found = lumit_core::fx::lens_flare::detect::detect_lights(
+        &lamps, w, h, 0.3, 0.1, true, [1.0; 3], false,
+    );
     assert_eq!(found.len(), 3);
     spotted.lights = raster::spots(&found, w, h, true, [1.0, 0.9, 0.8], 0.7);
     let mut cpu = lamps.clone();
@@ -5716,28 +5666,28 @@ fn the_flare_renders_the_same_frame_every_time() {
         ("all stages", base),
         (
             "no ghost blur",
-            lf::LensFlareParams {
+            lf::params::LensFlareParams {
                 ghost_softness: 0.0,
                 ..base
             },
         ),
         (
             "no starburst",
-            lf::LensFlareParams {
+            lf::params::LensFlareParams {
                 starburst_intensity: 0.0,
                 ..base
             },
         ),
         (
             "one ghost only",
-            lf::LensFlareParams {
+            lf::params::LensFlareParams {
                 max_ghosts: 1,
                 ..base
             },
         ),
         (
             "one ghost, no blur, no starburst",
-            lf::LensFlareParams {
+            lf::params::LensFlareParams {
                 max_ghosts: 1,
                 ghost_softness: 0.0,
                 starburst_intensity: 0.0,
@@ -5746,7 +5696,7 @@ fn the_flare_renders_the_same_frame_every_time() {
         ),
         (
             "minimal: 1 ghost, no dispersion, min detail",
-            lf::LensFlareParams {
+            lf::params::LensFlareParams {
                 max_ghosts: 1,
                 ghost_softness: 0.0,
                 starburst_intensity: 0.0,
@@ -5767,7 +5717,7 @@ fn the_flare_renders_the_same_frame_every_time() {
                 &op,
                 None,
                 &(std::sync::Arc::new(move || flare_bake_data(&p))
-                    as crate::fx::lens_flare::FlareBake),
+                    as crate::fx::lens_flare::tables::FlareBake),
                 &flare_probe(&p, w, h),
             );
             runs.push(readback_linear_f32(&ctx, &out, w, h).unwrap());
@@ -5798,7 +5748,8 @@ fn the_flare_renders_the_same_frame_every_time() {
     // stage downstream reads these ray landings.
     let p = base;
     let op = flare_op(&p, w, h);
-    let bake = std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake;
+    let bake = std::sync::Arc::new(move || flare_bake_data(&p))
+        as crate::fx::lens_flare::tables::FlareBake;
     let first = fx.lens_flare_trace_debug(&ctx, &op, &bake, 8, w, h);
     assert!(!first.is_empty(), "the trace oracle hook rendered no rays");
     for i in 1..3 {
@@ -5817,16 +5768,31 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
     use lumit_core::fx::lens_flare as lf;
     let (w, h) = (128u32, 72u32);
     let img = corpus(w, h);
-    let p = flare_params();
-    let baked = lf::bake(&p);
+    let p = lf::params::LensFlareParams {
+        light: [63.4, 6.0],
+        extras: lf::params::FlareExtras {
+            glare: 0.5,
+            rings: 0.5,
+            edge_bloom: 0.5,
+            barrel: 1.0,
+            ghost_tint: [1.2, 1.0, 0.8],
+            body: lf::camera::BODY_DIGITAL,
+            wear: 0.5,
+            interior_dust: 0.6,
+            sensor_dust: 1.0,
+            ..lf::params::FlareExtras::OFF
+        },
+        ..flare_params()
+    };
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
 
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let lights = lf::manual_light(&p, w, h);
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let lights = lf::params::manual_light(&p, w, h);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let out = fx.lens_flare(
@@ -5836,7 +5802,8 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -5879,18 +5846,19 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
     assert_eq!(gpu, gpu2, "GPU lens flare must be bit-stable");
 
     for neutral in [
-        lf::LensFlareParams {
+        lf::params::LensFlareParams {
             intensity: 0.0,
             ..p
         },
-        lf::LensFlareParams { mix: 0.0, ..p },
+        lf::params::LensFlareParams { mix: 0.0, ..p },
     ] {
         let nop = flare_op(&neutral, w, h);
         let nout = fx.lens_flare(
@@ -5901,7 +5869,7 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
             &nop,
             None,
             &(std::sync::Arc::new(move || flare_bake_data(&neutral))
-                as crate::fx::lens_flare::FlareBake),
+                as crate::fx::lens_flare::tables::FlareBake),
             &flare_probe(&neutral, w, h),
         );
         let ngpu = readback_linear_f32(&ctx, &nout, w, h).unwrap();
@@ -5914,20 +5882,27 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
     // `source_jitter` and in the shader's own copy of it. If those two ever
     // drift the pictures diverge for area sources ALONE, which no point-source
     // oracle would see.
-    let area = lf::LensFlareParams {
+    let area = lf::params::LensFlareParams {
         source_size: [18.0, 4.0],
+        lens: 12,
+        light: [150.0, 36.0],
+        extras: lf::params::FlareExtras {
+            barrel_type: lf::barrel::BARREL_TRACED,
+            ..p.extras
+        },
         ..p
     };
     assert_ne!(
-        lf::manual_light(&area, w, h)[0].extent,
+        lf::params::manual_light(&area, w, h)[0].extent,
         [0.0, 0.0],
         "this case must actually be an area source"
     );
-    let a_baked = lf::bake(&area);
-    let a_lights = lf::manual_light(&area, w, h);
-    let a_flare = lf::cpu_flare(&area, &a_baked, fw, fh, &a_lights);
+    let a_baked = lf::bake::bake(&area);
+    let a_lights = lf::params::manual_light(&area, w, h);
+    assert!(!lf::barrel::frame_walls(&a_baked, &area, &a_lights, w, h).is_empty());
+    let a_flare = lf::cpu::cpu_flare(&area, &a_baked, fw, fh, &a_lights);
     let mut a_cpu = img.clone();
-    lf::cpu_combine(
+    lf::cpu::cpu_combine(
         &mut a_cpu, w, h, &area, &a_baked, &a_flare, fw, fh, &a_lights,
     );
     let a_out = fx.lens_flare(
@@ -5937,7 +5912,8 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         h,
         &flare_op(&area, w, h),
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&area)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&area))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&area, w, h),
     );
     let a_gpu = readback_linear_f32(&ctx, &a_out, w, h).unwrap();
@@ -5959,14 +5935,14 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
 fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     assert_eq!(
         MAX_SOURCES as usize,
-        lumit_core::fx::lens_flare::MAX_SOURCES
+        lumit_core::fx::lens_flare::params::MAX_SOURCES
     );
     // The combine kernel's `flare_blend` implements exactly the menu
     // lumit-core declares — a mode added to one and not the other
     // would silently clamp to Divide.
     assert_eq!(
-        crate::fx::lens_flare::BLEND_COUNT as usize,
-        lumit_core::fx::lens_flare::BLEND_OPTIONS.len()
+        crate::fx::lens_flare::tables::BLEND_COUNT as usize,
+        lumit_core::fx::lens_flare::params::BLEND_OPTIONS.len()
     );
 
     let Some(ctx) = crate::test_support::lease() else {
@@ -5995,17 +5971,17 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     }
     let matte: Vec<f32> = matte.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
 
-    let p = lf::LensFlareParams {
+    let p = lf::params::LensFlareParams {
         source: 1,
         threshold: 1.0,
         threshold_softness: 0.25,
         max_ghosts: 6,
         ..flare_params()
     };
-    let baked = lf::bake(&p);
+    let baked = lf::bake::bake(&p);
     let op = flare_op(&p, w, h);
 
-    let lights = lf::detect_lights(
+    let lights = lf::detect::detect_lights(
         &matte,
         w,
         h,
@@ -6016,11 +5992,11 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         p.matte_invert,
     );
     assert_eq!(lights.len(), 2, "both sources must be found: {lights:?}");
-    let (_, _, div) = lf::quality_ladder(p.quality);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
     let (fw, fh) = ((w / div).max(1), (h / div).max(1));
-    let flare = lf::cpu_flare(&p, &baked, fw, fh, &lights);
+    let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
     let mut cpu = img.clone();
-    lf::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+    lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
 
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
@@ -6031,7 +6007,8 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &op,
         Some(&matte_tex),
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -6062,7 +6039,8 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &op,
         None,
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let ngpu = readback_linear_f32(&ctx, &nout, w, h).unwrap();
@@ -6071,12 +6049,12 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
     // Source colour OFF with a warm Light tint: the GPU detection
     // must build the same lights the CPU does, and the frame must still
     // agree — this is the path where the matte says only *where*.
-    let tinted = lf::LensFlareParams {
+    let tinted = lf::params::LensFlareParams {
         use_source_colour: false,
         light_tint: [1.0, 0.6, 0.3],
         ..p
     };
-    let t_lights = lf::detect_lights(
+    let t_lights = lf::detect::detect_lights(
         &matte,
         w,
         h,
@@ -6093,9 +6071,9 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
             "the warm tint must dominate the source colour: {l:?}"
         );
     }
-    let t_flare = lf::cpu_flare(&tinted, &baked, fw, fh, &t_lights);
+    let t_flare = lf::cpu::cpu_flare(&tinted, &baked, fw, fh, &t_lights);
     let mut t_cpu = img.clone();
-    lf::cpu_combine(
+    lf::cpu::cpu_combine(
         &mut t_cpu, w, h, &tinted, &baked, &t_flare, fw, fh, &t_lights,
     );
     let t_out = fx.lens_flare(
@@ -6106,7 +6084,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         &flare_op(&tinted, w, h),
         Some(&matte_tex),
         &(std::sync::Arc::new(move || flare_bake_data(&tinted))
-            as crate::fx::lens_flare::FlareBake),
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&tinted, w, h),
     );
     let t_gpu = readback_linear_f32(&ctx, &t_out, w, h).unwrap();
@@ -6129,7 +6107,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         .map(|v| f16_to_f32(f16_bits(v)))
         .collect();
     let complement_tex = upload_linear_f32(&ctx, &complement, w, h);
-    let inverted_op = crate::fx::lens_flare::LensFlareOp {
+    let inverted_op = crate::fx::lens_flare::tables::LensFlareOp {
         matte_invert: true,
         ..flare_op(&p, w, h)
     };
@@ -6140,7 +6118,8 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         h,
         &inverted_op,
         Some(&complement_tex),
-        &(std::sync::Arc::new(move || flare_bake_data(&p)) as crate::fx::lens_flare::FlareBake),
+        &(std::sync::Arc::new(move || flare_bake_data(&p))
+            as crate::fx::lens_flare::tables::FlareBake),
         &flare_probe(&p, w, h),
     );
     let i_gpu = readback_linear_f32(&ctx, &i_out, w, h).unwrap();
@@ -7249,10 +7228,10 @@ fn wgsl_noise_matches_the_cpu_oracle() {
         let mut n = noise;
         n.mix = mix * 100.0;
         n.seed = 12345;
-        let (amount, gauss, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
+        let (amount, normal_draw, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
         let op = NoiseOp {
             amount,
-            gaussian: gauss,
+            gaussian: normal_draw,
             colour_noise,
             seed,
             tick: resolved_tick,
@@ -7574,7 +7553,7 @@ fn fractal_noise_cycle_is_an_exact_loop() {
 /// no step anywhere: two smooth colour ramps, a smooth alpha falloff, and a broad
 /// HDR hump instead of a one-pixel spike. Already fp16-quantised, so both paths
 /// begin identical.
-fn smooth_corpus(w: u32, h: u32) -> Vec<f32> {
+pub(super) fn smooth_corpus(w: u32, h: u32) -> Vec<f32> {
     let mut img = vec![0.0f32; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -13910,60 +13889,28 @@ fn the_matte_scales_the_chromatic_aberration_amount() {
     let (w, h) = (32u32, 24u32);
     let img = corpus(w, h);
     let tints = [[1.0f32, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let (amount, mix) = (10.0f32, 1.0f32);
-    let op = ChromaticAberrationOp {
-        amount_px: amount,
-        tints,
-        mix,
-    };
-    check_matte_claim(
-        &ctx,
-        &MatteClaim {
-            name: "chromatic_aberration (classic)",
-            w,
-            h,
-            img: &img,
-            cpu: &|px, m| {
-                lumit_core::fx::cpu::chromatic_aberration_matted(px, w, h, amount, tints, mix, m);
+    use lumit_core::fx::optics::fringe::{apply_cpu, classic, spectral};
+    for (name, f) in [
+        ("chromatic_aberration (classic)", classic(10.0, tints, 1.0)),
+        (
+            "chromatic_aberration (wavelength)",
+            spectral(10.0, 16, tints, 1.0),
+        ),
+    ] {
+        check_matte_claim(
+            &ctx,
+            &MatteClaim {
+                name,
+                w,
+                h,
+                img: &img,
+                cpu: &|px, m| apply_cpu(px, w, h, &f, m),
+                plain: &|px| apply_cpu(px, w, h, &f, &[]),
+                gpu: &|t, m| fx.chromatic_aberration(&ctx, t, w, h, m, &ca_op(&f)),
+                tol: 2e-2,
             },
-            plain: &|px| lumit_core::fx::cpu::chromatic_aberration(px, w, h, amount, tints, mix),
-            gpu: &|t, m| fx.chromatic_aberration(&ctx, t, w, h, m, &op),
-            tol: 2e-2,
-        },
-    );
-    let samples = 16i32;
-    let (dx, dy) = lumit_core::fx::maths::rgb_split_offset(amount, 0.0);
-    let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(samples, tints);
-    let sop = SpectralSplitOp {
-        dx,
-        dy,
-        amount_px: amount,
-        radial: true,
-        basis,
-        count,
-        mix,
-    };
-    check_matte_claim(
-        &ctx,
-        &MatteClaim {
-            name: "chromatic_aberration (wavelength)",
-            w,
-            h,
-            img: &img,
-            cpu: &|px, m| {
-                lumit_core::fx::cpu::spectral_split_matted(
-                    px, w, h, amount, 0.0, true, samples, tints, mix, m,
-                );
-            },
-            plain: &|px| {
-                lumit_core::fx::cpu::spectral_split(
-                    px, w, h, amount, 0.0, true, samples, tints, mix,
-                );
-            },
-            gpu: &|t, m| fx.spectral_split(&ctx, t, w, h, m, &sop),
-            tol: 2e-2,
-        },
-    );
+        );
+    }
 }
 
 #[test]
@@ -16398,181 +16345,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-fn dof_pro(
-    ctx: &crate::test_support::Lease,
-    img: &[f32],
-    w: u32,
-    h: u32,
-    metres: f32,
-    fstop: f32,
-    fringing: f32,
-    rays: u32,
-    threshold: f32,
-) -> Vec<f32> {
-    use lumit_core::fx::lens_blur;
-    let optics = lens_blur::BokehLens {
-        lens: 17,
-        fstop,
-        blades: 9,
-        roundness: 1.0,
-        fringing,
-        glass_dirt: 0.0,
-        sensor_w_mm: 36.0,
-        aspect: h as f32 / w as f32,
-    };
-    let bake: crate::fx::lens_blur::LensBlurBake = std::sync::Arc::new(move || {
-        let b = lens_blur::bake(&optics, None)?;
-        Some(LensBlurBakeData {
-            kernels: b.kernels,
-            span_mm: b.span_mm,
-            dz_max_mm: b.dz_max_mm,
-            field_max_mm: b.field_max_mm,
-            focal_mm: b.focal_mm,
-            field_bins: lens_blur::FIELD_BINS as u32,
-            defocus_bins: lens_blur::DEFOCUS_BINS as u32,
-            azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
-            kernel_res: lens_blur::KERNEL_RES as u32,
-        })
-    });
-    let ray_lens = || {
-        let r = lens_blur::ray_lens(&optics, None)?;
-        Some(RayLensData {
-            surfaces: r.surfaces,
-            stop_r: r.stop_r,
-            sensor_z: r.sensor_z,
-            focal: r.focal,
-            ep_r: r.ep_r,
-            ep_z: r.ep_z,
-            roundness: r.roundness,
-            inf_cross_z: r.inf_cross_z,
-            focus_h: r.focus_h,
-            fringing: r.fringing,
-            glass: r.glass,
-        })
-    };
-    let op = LensBlurOp {
-        bake_key: lens_blur::bake_key(&optics, None),
-        depth_bound: true,
-        depth_metres: true,
-        display_depth: false,
-        depth_channel: 0,
-        depth_invert: false,
-        focus_m: 3.0,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        near_m: 0.5,
-        far_m: 30.0,
-        sensor_w_mm: 36.0,
-        size: 1.0,
-        blades: 9,
-        rotation_deg: 0.0,
-        threshold,
-        boost: 1.0,
-        mix: 1.0,
-        max_span_px: lens_blur::MAX_SPAN_PX,
-        zebra: false,
-        rays,
-    };
-    let src = upload_linear_f32(ctx, img, w, h);
-    let depth = upload_linear_f32(ctx, &vec![metres; (w * h * 4) as usize], w, h);
-    let out = ctx
-        .fx()
-        .lens_blur(ctx, &src, w, h, Some(&depth), &op, &bake, &ray_lens, None);
-    readback_linear_f32(ctx, &out, w, h).expect("readback")
-}
-
-#[test]
-fn ray_traced_depth_of_field_matches_the_thin_lens() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let (w, h) = (640u32, 360u32);
-    let render = |img: &[f32], metres: f32, fstop: f32| {
-        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9)
-    };
-
-    let mut checker = vec![0f32; (w * h * 4) as usize];
-    for (i, px) in checker.chunks_mut(4).enumerate() {
-        let (x, y) = (i as u32 % w, i as u32 / w);
-        let v = if ((x / 8) + (y / 8)) % 2 == 0 {
-            0.8
-        } else {
-            0.1
-        };
-        px.copy_from_slice(&[v, v, v, 1.0]);
-    }
-    let sharp = render(&checker, 3.0, 8.0);
-    for y in h / 2 - 40..h / 2 + 40 {
-        for x in w / 2 - 40..w / 2 + 40 {
-            let i = ((y * w + x) * 4 + 1) as usize;
-            assert!(
-                (sharp[i] - checker[i]).abs() < 0.02,
-                "({x}, {y}) at the focus distance came back {} for {}",
-                sharp[i],
-                checker[i]
-            );
-        }
-    }
-
-    let mut dot = vec![0f32; (w * h * 4) as usize];
-    for px in dot.chunks_mut(4) {
-        px[3] = 1.0;
-    }
-    let mid = ((h / 2 * w + w / 2) * 4) as usize;
-    dot[mid..mid + 3].copy_from_slice(&[1000.0, 1000.0, 1000.0]);
-    let out = render(&dot, 100.0, 1.4);
-    let light: f32 = out.chunks(4).map(|p| p[1]).sum();
-    assert!(
-        (light - 1000.0).abs() < 30.0,
-        "the point came out with {light} of its 1000"
-    );
-    let lit = out.chunks(4).filter(|p| p[1] > 2.0).count() as f32;
-    let across = 2.0 * (lit / std::f32::consts::PI).sqrt();
-    let (f, s, d) = (50.0f32, 3000.0f32, 100_000.0f32);
-    let want = f / 1.4 * f * (1.0 / s - 1.0 / d) / (1.0 - f / s) * w as f32 / 36.0;
-    assert!(
-        (across / want - 1.0).abs() < 0.1,
-        "the point spread {across:.1} px across, a thin lens gives {want:.1}"
-    );
-}
-
-#[test]
-fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let (w, h) = (320u32, 96u32);
-    let stripes: Vec<f32> = (0..w * h)
-        .flat_map(|i| {
-            let v = if (i % w / 2) % 2 == 0 { 0.8 } else { 0.1 };
-            [v, v, v, 1.0]
-        })
-        .collect();
-    for rays in [0, 300] {
-        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5);
-        assert!(
-            px.chunks(4).all(|p| p[3] == 1.0),
-            "{rays} rays: an opaque picture came back see-through"
-        );
-        let mean = |x0: u32, n: u32| {
-            (x0..x0 + n)
-                .map(|x| px[((h / 2 * w + x) * 4 + 1) as usize])
-                .sum::<f32>()
-                / n as f32
-        };
-        let middle = mean(w / 2 - 8, 16);
-        for x in (0..4).chain(w - 4..w) {
-            let edge = mean(x, 1);
-            assert!(
-                (edge - middle).abs() < 0.2,
-                "{rays} rays: x {x} came out {edge}, the middle {middle}"
-            );
-        }
-    }
-}
+mod depth_of_field;
 
 #[test]
 fn turbiniu_draws_over_the_layer() {

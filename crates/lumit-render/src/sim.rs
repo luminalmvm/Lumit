@@ -6,10 +6,21 @@
 //! one is the frame walked from the start, which is what lets an export match
 //! the Viewer.
 
+pub(crate) mod ahead;
+pub mod alive;
 pub mod bake;
-mod colliders;
+pub(crate) mod colliders;
 mod distances;
+mod forces;
+mod joint;
+pub(crate) mod maps;
+pub mod phys;
+pub(crate) mod phys_air;
+pub mod phys_box;
+pub(crate) mod phys_points;
 pub mod smoke;
+mod soon;
+pub mod spill;
 #[cfg(not(target_arch = "wasm32"))]
 mod volume_file;
 
@@ -17,15 +28,13 @@ use std::sync::{Arc, Mutex, Weak};
 
 use lumit_budget::{Reservation, Tier};
 use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::effects::particulate::Particulate as P;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::points::stepped::sim::{physics, Ledger, Steady};
 use lumit_core::fx::points::stepped::Inputs;
 use lumit_core::fx::points::trails::Trails;
-use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer};
 use lumit_gpu::fx::particulate::ParticulateOp;
-use lumit_gpu::fx::particulate_sim::{SimFrame, SimStep, SimView, SimWork};
+use lumit_gpu::fx::particulate_sim::{SimFrame, SimStep, SimWork};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -38,13 +47,10 @@ pub(crate) const KEEP_EVERY: i64 = 8;
 /// The most bytes kept states hold between them, and at most a quarter of what
 /// the governor gives the card. Under pressure no more are kept at all.
 const KEPT_BYTES: u64 = 4 << 30;
-
-/// The most bytes walks hold in working buffers between them. The walk in hand
-/// always has its own.
 const WALK_BYTES: u64 = 1 << 30;
 
 struct Kept {
-    buffer: wgpu::Buffer,
+    buffer: Arc<lumit_gpu::fx::kept::Kept>,
     ledger: Ledger,
 }
 
@@ -55,20 +61,20 @@ impl lumit_cache::ByteSized for Kept {
 }
 
 struct Live {
-    name: [u8; 32],
     work: Arc<SimWork>,
     ledger: Ledger,
-    between: Option<(wgpu::Buffer, Option<Reservation>)>,
+    between: Option<(lumit_gpu::fx::kept::Kept, Option<Reservation>)>,
     colliders: colliders::Models,
     _held: Option<Reservation>,
 }
 
 struct Store {
     ledger: Weak<lumit_budget::Ledger>,
+    card: Weak<std::sync::atomic::AtomicU64>,
     kept: lumit_cache::ByteLru<u128, Kept>,
-    /// Latest used first.
-    live: Vec<Live>,
+    pool: Arc<lumit_gpu::fx::kept::KeptPool>,
     smoke: Vec<smoke::Live>,
+    phys: phys::Store,
     /// Volume files' frames, latest used first.
     #[cfg(not(target_arch = "wasm32"))]
     files: Vec<volume_file::OnCard>,
@@ -79,7 +85,7 @@ static STORES: Mutex<Vec<Store>> = Mutex::new(Vec::new());
 
 fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R> {
     let mut stores = STORES.lock().ok()?;
-    stores.retain(|s| s.ledger.strong_count() > 0);
+    stores.retain(|s| s.card.strong_count() > 0);
     let at = Arc::as_ptr(ctx.ledger());
     if !stores.iter().any(|s| s.ledger.as_ptr() == at) {
         let budget = ctx.ledger().budget(Tier::Vram) / 4;
@@ -87,14 +93,32 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
         kept.account_against(Arc::clone(ctx.ledger()), Tier::Vram);
         stores.push(Store {
             ledger: Arc::downgrade(ctx.ledger()),
+            card: ctx.card(),
             kept,
-            live: Vec::new(),
+            pool: Arc::default(),
             smoke: Vec::new(),
+            phys: phys::Store::new(ctx),
             #[cfg(not(target_arch = "wasm32"))]
             files: Vec::new(),
         });
     }
     stores.iter_mut().find(|s| s.ledger.as_ptr() == at).map(f)
+}
+
+pub(crate) fn kept_in<T>(
+    ctx: &GpuContext,
+    make: impl Fn((&lumit_gpu::fx::kept::KeptPool, u64)) -> Option<T>,
+) -> Option<T> {
+    let most = KEPT_BYTES.min(ctx.ledger().budget(Tier::Vram) / 4);
+    let pool = with_store(ctx, |s| Arc::clone(&s.pool))?;
+    make((&pool, most)).or_else(|| {
+        let _ = with_store(ctx, |s| {
+            let _ = s.kept.evict_cold_half();
+            s.phys.evict_cold_half();
+        });
+        phys_air::evict_cold_half(ctx);
+        make((&pool, most))
+    })
 }
 
 fn state_name(walk: &[u8; 32], frame: i64) -> u128 {
@@ -112,7 +136,7 @@ fn furthest_kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Op
         while k >= from {
             if let Some(kept) = s.kept.get(&state_name(walk, k)) {
                 return Some(Kept {
-                    buffer: kept.buffer.clone(),
+                    buffer: Arc::clone(&kept.buffer),
                     ledger: kept.ledger,
                 });
             }
@@ -171,7 +195,7 @@ impl<'a> Source<'a> {
         })
     }
 
-    fn context(&self, tc: f64) -> Arc<ExpressionContext> {
+    pub(crate) fn context(&self, tc: f64) -> Arc<ExpressionContext> {
         Arc::new(ExpressionContext {
             document: Arc::clone(self.doc),
             comp: Some(self.comp.id),
@@ -183,7 +207,7 @@ impl<'a> Source<'a> {
     }
 
     /// The rows at layer time `lt`, in px@comp.
-    fn inputs(&self, lt: f64) -> Option<Inputs> {
+    pub(crate) fn inputs(&self, lt: f64) -> Option<Inputs> {
         let tc = lt + self.layer.start_offset.0.to_f64();
         let audio = crate::audio_tap::DocumentAudio::new(self.doc, self.comp, tc);
         lumit_core::fx::drivers::walk::rows_at(
@@ -205,7 +229,7 @@ fn steps_of(then: &Inputs, steady: &Steady, frame: i64, h: f64, dt: f64) -> Vec<
     let count = if whole { phys.steps.max(1) } else { 1 };
     let each = h / f64::from(count);
     // The flow's push is sized so its top speed at this Drag is about the row.
-    let curl = then.rows.turbulence_amount.max(0.0) * then.rows.drag.max(0.5) * 2.0;
+    let curl = then.rows.motion.turbulence_amount.max(0.0) * then.rows.motion.drag.max(0.5) * 2.0;
     (0..count)
         .map(|k| {
             let end = f64::from(k + 1) * each;
@@ -258,7 +282,7 @@ fn run_steps(
 ) {
     let packed = then.rows.points();
     let style = then.rows.draw_style();
-    let sched = lumit_core::fx::points::PointsSchedule::default();
+    let sched = lumit_core::fx::points::schedule::PointsSchedule::default();
     let frames = [[0u32; 4]];
     let curves = packed.particle.curves();
     let surface = models.surface(src);
@@ -402,7 +426,7 @@ fn frame_on(
     let f = live.ledger.frame;
     let lt = (f + 1) as f64 * src.dt;
     let then = src.inputs(lt)?;
-    let rate = now.rows.emit_rate;
+    let rate = now.rows.emitter.emit_rate;
     let steady = live.ledger.steady(rate, src.dt, live.work.cap);
     let mut steps = steps_of(&then, &steady, f, src.dt, src.dt);
     live.ledger.advance(rate, &steady);
@@ -442,138 +466,6 @@ pub(crate) fn hand_over(ctx: &GpuContext, work: &mut u64, more: u64) {
     }
 }
 
-/// Keeps where `live` has got to, for the frames after it, unless the card is
-/// short: a walk then only goes slower, and its frames are the same.
-fn keep(fx: &FxEngine, ctx: &GpuContext, name: &[u8; 32], live: &Live) {
-    if !matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {
-        return;
-    }
-    let buffer = fx.sim_keep(ctx, &live.work);
-    let at = state_name(name, live.ledger.frame);
-    let ledger = live.ledger;
-    let _ = with_store(ctx, |s| s.kept.insert(at, Kept { buffer, ledger }));
-}
-
-fn take_live(fx: &FxEngine, ctx: &GpuContext, name: &[u8; 32], cap: u32) -> Option<Live> {
-    let found = with_store(ctx, |s| {
-        s.live
-            .iter()
-            .position(|l| l.name == *name && l.work.cap == cap)
-            .map(|at| s.live.remove(at))
-    })?;
-    if found.is_some() {
-        return found;
-    }
-    Some(bake::fresh(fx, ctx, *name, cap))
-}
-
-fn give_back(ctx: &GpuContext, live: Live) {
-    let _ = with_store(ctx, |s| {
-        s.live.insert(0, live);
-        let mut bytes = 0;
-        let mut first = true;
-        s.live.retain(|l| {
-            bytes += l.work.bytes();
-            let stays = first || bytes <= WALK_BYTES;
-            first = false;
-            stays
-        });
-    });
-}
-
-/// The particles at layer time `t`, on the card. `None` before the in point,
-/// when a row cannot be read, or when the frame is no longer wanted.
-fn walked(
-    fx: &FxEngine,
-    ctx: &GpuContext,
-    src: &Source<'_>,
-    name: &[u8; 32],
-    t: f64,
-) -> Option<Arc<SimWork>> {
-    if t.is_nan() || t < 0.0 {
-        return None;
-    }
-    let dt = src.dt;
-    let target = (t / dt + 1e-6).floor() as i64;
-    let from = target
-        .saturating_sub(lumit_core::fx::points::MAX_SCAN_FRAMES)
-        .max(0);
-    // A walk that started late is not the walk from the in point.
-    let keeps = from == 0;
-    let first = src.inputs(from as f64 * dt)?;
-    let cap = first.rows.points().cap;
-    let mut live = take_live(fx, ctx, name, cap)?;
-    if start_from(fx, ctx, src, name, &mut live, target, from).is_none() {
-        give_back(ctx, live);
-        return None;
-    }
-    let mut work = 0u64;
-    let mut now = src.inputs(live.ledger.frame as f64 * dt)?;
-    let (began, from_frame) = (web_time::Instant::now(), live.ledger.frame);
-    while live.ledger.frame < target {
-        // A short walk says nothing; a long one shouldn't look like a hang.
-        if began.elapsed().as_millis() >= SAY_WALKING_AFTER_MS {
-            let done = (live.ledger.frame - from_frame) as f32;
-            crate::profile::report_walk(done / (target - from_frame).max(1) as f32);
-        }
-        if crate::cancel::requested() {
-            crate::cancel::cut_short();
-            give_back(ctx, live);
-            return None;
-        }
-        let Some(then) = frame_on(fx, ctx, src, &mut live, &now) else {
-            give_back(ctx, live);
-            return None;
-        };
-        now = then;
-        if keeps && live.ledger.frame % KEEP_EVERY == 0 {
-            keep(fx, ctx, name, &live);
-        }
-        if live.ledger.frame < target {
-            hand_over(
-                ctx,
-                &mut work,
-                u64::from(cap) * u64::from(physics(&now.rows).steps),
-            );
-        }
-    }
-    // A time between frames is the frame before, moved on by the part of a
-    // frame it is past it, with the frame's own state kept to the side.
-    let h = t - target as f64 * dt;
-    if h > 1e-9 {
-        let held = ctx
-            .ledger()
-            .reserve(Tier::Vram, live.work.state.size())
-            .ok();
-        live.between = Some((fx.sim_keep(ctx, &live.work), held));
-        let then = src.inputs(t)?;
-        let steady = live.ledger.steady(now.rows.emit_rate, dt, cap);
-        let (a, b) = steady.between(0.0, h);
-        let part = Steady {
-            first: steady.first + u64::from(a),
-            n: b - a,
-            from: 0,
-            dt: h,
-        };
-        let steps = steps_of(&then, &part, target, h, dt);
-        let work = Arc::clone(&live.work);
-        let from = target as f64 * dt;
-        run_steps(
-            fx,
-            ctx,
-            src,
-            &work,
-            &mut live.colliders,
-            &then,
-            (from, t),
-            &steps,
-        );
-    }
-    let work = Arc::clone(&live.work);
-    give_back(ctx, live);
-    Some(work)
-}
-
 pub fn let_go() {
     if let Ok(mut stores) = STORES.lock() {
         stores.clear();
@@ -584,6 +476,8 @@ pub fn clear_kept() {
     if let Ok(mut stores) = STORES.lock() {
         for s in stores.iter_mut() {
             s.kept.clear();
+            s.phys.clear_kept();
+            s.pool.clear();
         }
     }
 }
@@ -605,7 +499,7 @@ pub fn timed_steps(
     let mut now = src.inputs(0.0)?;
     let cap = now.rows.points().cap;
     let steps = f64::from(physics(&now.rows).steps);
-    let mut live = bake::fresh(&fx, &ctx, [0; 32], cap);
+    let mut live = bake::fresh(&fx, &ctx, cap);
     fx.sim_clear(&ctx, &live.work);
     live.ledger.frame = 0;
     let mut best = f64::INFINITY;
@@ -618,32 +512,6 @@ pub fn timed_steps(
         }
     }
     Some(best)
-}
-
-pub(crate) fn for_stream(
-    fx: &FxEngine,
-    ctx: &GpuContext,
-    aux: AuxSlot<'_>,
-) -> Option<Arc<SimWork>> {
-    let sched = aux.schedule()?;
-    let carried = sched.trails.as_ref().filter(|t| t.sim)?;
-    let (effect, _) = aux.op();
-    let src = Source::find(
-        &carried.doc,
-        carried.comp,
-        carried.layer,
-        effect,
-        carried.clone,
-    )?;
-    walked(fx, ctx, &src, &walk_name(carried), sched.t)
-}
-
-pub(crate) fn view<'a>(work: &'a SimWork, p: Params<'_>) -> SimView<'a> {
-    SimView {
-        state: &work.state,
-        px: P::px_scale_of(p),
-        spark_size: physics(&P::read(p)).spark_size,
-    }
 }
 
 /// Where `effect`'s walk is after `frames` frames, on a card of its own: each
@@ -661,7 +529,7 @@ pub fn state_after(
     let ctx = GpuContext::headless().ok()?;
     let fx = FxEngine::new(&ctx);
     let mut now = src.inputs(0.0)?;
-    let mut live = bake::fresh(&fx, &ctx, [0; 32], now.rows.points().cap);
+    let mut live = bake::fresh(&fx, &ctx, now.rows.points().cap);
     start_from(&fx, &ctx, &src, &[0; 32], &mut live, 0, 0)?;
     for _ in 0..frames {
         now = frame_on(&fx, &ctx, &src, &mut live, &now)?;
@@ -705,16 +573,17 @@ pub(crate) fn draw(
         effect,
         carried.clone,
     );
-    let work = source.and_then(|src| walked(fx, ctx, &src, &walk_name(carried), t));
-    let Some(work) = work else {
-        return input.clone();
-    };
-    crate::gpufx_particulate::Particulate::with_op(Some((fx, ctx)), p, aux, |op, sprite| {
-        let op = ParticulateOp {
-            sim: Some(view(&work, p)),
-            ..*op
-        };
-        crate::realise::scene::draw(fx, ctx, input, (w, h), sprite, &op, p)
-            .unwrap_or_else(|| fx.particulate(ctx, input, w, h, sprite, &op))
-    })
+    if crate::gpufx_phys::trails::wanted(p) {
+        return source
+            .and_then(|src| {
+                crate::gpufx_phys::trails::draw(fx, ctx, input, (w, h), p, aux, &src, carried, t)
+            })
+            .unwrap_or_else(|| input.clone());
+    }
+    source
+        .and_then(|src| {
+            let walked = phys::walked_at(ctx, &src, t, phys::emitter_picture(aux))?;
+            crate::gpufx_phys::draw(fx, ctx, input, w, h, p, aux, &src, &walked, t)
+        })
+        .unwrap_or_else(|| input.clone())
 }

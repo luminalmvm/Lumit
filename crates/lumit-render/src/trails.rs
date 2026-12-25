@@ -153,7 +153,7 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
     Some(u128::from_le_bytes(out))
 }
 
-const KEEP_EVERY: i64 = 8;
+pub(crate) const KEEP_EVERY: i64 = 8;
 
 const KEPT_BYTES: usize = 512 << 20;
 
@@ -192,7 +192,7 @@ fn name(walk: &[u8; 32], frame: i64) -> u128 {
     u128::from_le_bytes(out)
 }
 
-fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
+pub(crate) fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64, Tex)> {
     with_store(ctx, |s| {
         let mut latest = s.latest.get(walk).copied().filter(|l| *l <= frame);
         let mut k = frame.div_euclid(KEEP_EVERY) * KEEP_EVERY;
@@ -220,7 +220,7 @@ fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64
 
 /// Keep `tex` as `walk`'s picture at `frame`: for good, or as the latest,
 /// which the next latest replaces.
-fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) {
+pub(crate) fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) {
     if crate::nearest::active() {
         return;
     }
@@ -444,7 +444,7 @@ pub(crate) fn draw(
     }
     let target = (t / dt + 1e-6).floor() as i64;
     let from = target
-        .saturating_sub(lumit_core::fx::points::MAX_SCAN_FRAMES)
+        .saturating_sub(lumit_core::fx::points::schedule::MAX_SCAN_FRAMES)
         .max(0);
     let streak = style.mode == RenderMode::Streak;
     // A ready-made Sprite shape stands in for the layer, and names the walk by
@@ -461,7 +461,10 @@ pub(crate) fn draw(
     } else {
         atlas.as_ref().or(pictures.first().copied())
     };
-    let preset_name = ready_made.then_some([inst.sprite_shape, inst.sprite_star_points as u32]);
+    let preset_name = ready_made.then_some([
+        inst.render.sprite_shape,
+        inst.render.sprite_star_points as u32,
+    ]);
     // A walk that started late is not the walk from the in point. Every frame
     // is stamped with the sprite as it is now, so a sprite walk is named by
     // that picture, and keeps nothing when the picture has no name.

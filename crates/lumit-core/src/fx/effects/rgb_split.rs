@@ -215,6 +215,7 @@ impl EffectDef for RgbSplitDef {
         use crate::fx::presets::PresetValue::Keys;
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[("amount", Keys(&[(0.0, 0.0), (0.08, 60.0), (0.3, 0.0)]))],
         }]
     }

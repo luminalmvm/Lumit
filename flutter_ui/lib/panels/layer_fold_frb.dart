@@ -48,6 +48,7 @@ import 'graph_panel.dart' show DrivenParam;
 import 'light_rows_frb.dart';
 import 'model_fold_rows.dart';
 import 'retime_commands.dart' show canRetimeClip, writeRetimeCurve;
+import 'particulate_systems.dart' show effectShownName;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
@@ -4027,7 +4028,7 @@ List<LayerFoldRow> layerFoldRows({
           path: path,
           // The user's own name where one is set, so the fold-out
           // and the Effect controls read the same.
-          label: fx.customName ?? effectLabelOf(fx.name),
+          label: effectShownName(fx, info.effects),
           open: effectOpen,
           depth: effectDepth,
           named: fx.customName != null,

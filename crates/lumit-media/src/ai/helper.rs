@@ -5,9 +5,9 @@
 //! A file can state a small artboard and hold a picture that unpacks to more
 //! memory than the machine has. How much it really needs is only known part
 //! way through reading it, so no check beforehand catches it. The reading is
-//! done in `lumit-media-broker` instead: one short-lived process a call, with
-//! a cap on its memory and a limit on its time. A file that breaks the reader
-//! ends the helper, and the caller gets an error.
+//! done in `lumit-media-broker` instead, with a cap on its memory and a limit
+//! on its time. Up to two are kept running for reads one after another. A
+//! file that breaks the reader ends the helper, and the caller gets an error.
 //!
 //! Both halves are here. [`serve`] is all the helper does, and [`open`] and
 //! [`read_layer`] are the caller's side. The answer comes back on the helper's
@@ -19,19 +19,24 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::{Mutex, Once};
+use std::time::{Duration, Instant};
 
 use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
+use super::pieces::{piece_box_held, read_layer_held};
 use super::{
-    bad, open_here, read_layer_here, read_paths_here, AiArtboard, AiDocument, LIMITS, MAX_SIDE,
-    REASONS, UNREADABLE,
+    bad, open_here, open_sublayers_here, piece_box_here, read_layer_here, read_paths_here,
+    AiArtboard, AiDocument, AiPart, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
+use kept::{ask_kept, serve_kept};
+
+mod kept;
 
 /// The environment variable that overrides where the helper is, for a test or
 /// for running from a build tree.
@@ -102,65 +107,152 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| open_sublayers_here(path, groups));
+    };
+    let cut = OsStr::new(if groups { "groups" } else { "sublayers" });
+    let args = [OsStr::new("ai-tree"), path.as_os_str(), cut];
+    ask(&exe, &args, DEADLINE, read_document)
+}
+
+fn part(text: Option<&str>) -> Result<Option<AiPart>, MediaError> {
+    let Some(text) = text.filter(|s| *s != "-") else {
+        return Ok(None);
+    };
+    let invalid = || bad("no such layer");
+    let index = text
+        .get(1..)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(invalid)?;
+    match text.as_bytes().first() {
+        Some(b'r') => Ok(Some(AiPart::BlendRun(index))),
+        Some(b'g') => Ok(Some(super::piece(index))),
+        Some(b's') => Ok(Some(super::sublayer_piece(index))),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
+    bounds: Option<[u32; 4]>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, artboard, index, target_width));
+        return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
+    let keep = run.is_some_and(super::is_piece);
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, target_width) = (number(index), number(target_width));
+    let (index, run, target_width) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        number(target_width),
+    );
     let artboard = artboard.to_string();
+    let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
         OsStr::new(&artboard),
+        OsStr::new(&run),
+        OsStr::new(&bounds),
     ];
-    ask(&exe, &args, deadline, read_frame)
+    if keep {
+        ask_kept(&exe, &args, deadline, read_frame)
+    } else {
+        ask(&exe, &args, deadline, read_frame)
+    }
+}
+
+pub(super) fn piece_box(
+    path: &Path,
+    artboard: u32,
+    index: u32,
+    run: AiPart,
+) -> Result<[u32; 4], MediaError> {
+    let Some(exe) = broker_exe() else {
+        return without_helper(|| piece_box_here(path, artboard, index, run));
+    };
+    let (index, run, artboard) = (index.to_string(), run.to_string(), artboard.to_string());
+    let args = [
+        OsStr::new("ai-box"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&run),
+        OsStr::new(&artboard),
+    ];
+    ask_kept(&exe, &args, DEADLINE, read_box)
 }
 
 pub(super) fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, artboard, index));
+        return without_helper(|| read_paths_here(path, artboard, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let artboard = artboard.to_string();
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run, artboard) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        artboard.to_string(),
+    );
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&artboard),
+        OsStr::new(&run),
     ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index and an artboard after it, or `ai-read <path>` with a layer index, a
-/// target width and an artboard after it, each a number or `-` for none.
+/// `out`: `ai-open`, `ai-tree`, `ai-box`, `ai-paths` or `ai-read`, each with a
+/// path and then the numbers the callers above send, or `-` for none.
+/// `ai-serve` answers `ai-read` and `ai-box` requests off its input instead.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
     let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
+        (Some("ai-serve"), _) => serve_kept(&mut std::io::stdin().lock(), out)?,
+        (Some("ai-tree"), Some(path)) => list(
+            out,
+            &open_sublayers_here(Path::new(path), text(2) != Some("sublayers"))?,
+        )?,
         (Some("ai-paths"), Some(path)) => {
-            let paths = read_paths_here(Path::new(path), number(3).unwrap_or(0), number(2))?;
+            let artboard = number(3).unwrap_or(0);
+            let paths = read_paths_here(Path::new(path), artboard, number(2), part(text(4))?)?;
             list(out, &paths)?;
+        }
+        (Some("ai-box"), Some(path)) => {
+            let (Some(index), Some(run)) = (number(2), part(text(3))?) else {
+                return Err(bad("the helper was not asked for anything it does"));
+            };
+            let artboard = number(4).unwrap_or(0);
+            for side in piece_box_here(Path::new(path), artboard, index, run)? {
+                out.write_all(&side.to_le_bytes())?;
+            }
         }
         (Some("ai-read"), Some(path)) => {
             let artboard = number(4).unwrap_or(0);
-            let frame = read_layer_here(Path::new(path), artboard, number(2), number(3))?;
+            let frame = read_layer_here(
+                Path::new(path),
+                artboard,
+                number(2),
+                part(text(5))?,
+                number(3),
+            )?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
@@ -200,6 +292,18 @@ fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
     let sides = |a: &AiArtboard| side_in_range(a.width) && side_in_range(a.height);
     (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
+}
+
+fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {
+    let mut sides = [0u32; 4];
+    for side in &mut sides {
+        let mut number = [0u8; 4];
+        from.read_exact(&mut number).ok()?;
+        *side = u32::from_le_bytes(number);
+    }
+    let [left, top, width, height] = sides;
+    (left < MAX_SIDE && top < MAX_SIDE && side_in_range(width) && side_in_range(height))
+        .then_some(sides)
 }
 
 /// A frame off the helper's output: its width and height, then its pixels.
@@ -301,6 +405,10 @@ fn stop(child: &mut Child) {
 fn said(reason: impl Read) -> MediaError {
     let mut text = String::new();
     let _ = reason.take(1024).read_to_string(&mut text);
+    known(&text)
+}
+
+fn known(text: &str) -> MediaError {
     let known = REASONS
         .iter()
         .find(|known| text.trim_end().ends_with(**known));
@@ -311,6 +419,11 @@ fn said(reason: impl Read) -> MediaError {
 /// the helper, so one is never left running after Lumit has gone.
 #[cfg(windows)]
 struct Job(*mut std::ffi::c_void);
+
+// SAFETY: a job handle is a kernel handle, which any thread may use or close.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe impl Send for Job {}
 
 #[cfg(windows)]
 #[link(name = "kernel32")]

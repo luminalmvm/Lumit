@@ -63,7 +63,7 @@ impl<T: Clone + ByteSized> Cache<T> {
     ) -> Result<T, MediaError> {
         let file = File {
             path: src.path.clone(),
-            artboard: src.source_layer.map_or(0, |l| l.3),
+            artboard: src.source_layer.map_or(0, |l| l.artboard),
             stamp,
         };
         let pending = loop {

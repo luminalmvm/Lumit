@@ -183,9 +183,23 @@ Not interchangeable.
 | **Collide with** | A layer whose shapes and masks Particulate's particles hit. With one set, each frame's particles are worked out from the frame before |
 | **Flock** | Particulate's particles steering by their neighbours: apart, the same way, together. Worked out from the frame before, as Collide with is |
 | **Sparks** | Small particles Particulate throws out as one of its particles dies, hits something or flies. Worked out from the frame before |
+| **Physical** (Particulate) | The engine that simulates particles in real units, with its own air and light. Lumit converts older **Classic** effects to Physical when it opens a project or applies a preset |
+| **System** (Particulate) | One set of particles inside a Physical Particulate, with its own emitter and look. One effect holds up to eight, and they share the camera, the air, the floor and the lens |
+| **Material** (Particulate) | What a Physical Particulate's particles are made of: **Light**, **Sparks**, **Embers**, **Wisp** or **Dust**. It decides whether they glow by heat, glow in their own colours or are lit. Not a 3D model's material |
+| **Warm-up** | The seconds Particulate's Physical engine runs before the layer starts, so it opens already busy |
+| **Atmosphere** | The air Particulate's Physical engine carries its particles through: wind, gusts, turbulence, and a simulated grid of air when its Air is Simulated |
+| **Force** | A push or pull on Particulate's Physical particles in one region: Pull, Push, Vortex, Turbulence, Wind, Slow, Kill, Smoke ring or Funnel. Three sit in Particulate's Force groups; the Force effect places more on any layer |
+| **Arc** | Electric light Particulate's Physical engine draws between the two ends of a Line emitter: **Steady**, **Strike** or **Crackle**. Sparks can be born along it |
+| **Grain** (Particulate) | The body the Physical engine weighs, heats and cools for each particle. Not the size a particle is drawn at. A **shed grain** is a small one a particle leaves along its path |
+| **Carry** | How much of its emitter's or its parent's speed a new Physical particle starts with |
+| **Surface** (Particulate) | A built-in floor pattern that varies how blurred and how strong a Physical Particulate's reflections are, and shows in its floor light. Not a 3D model's surface |
 | **Simulate** | Particulate worked out step by step on the graphics card, up to its Max particles, under fields and what it hits. Saved as kept states, or baked to the project's cache |
 | **Trails** | Particulate drawing each frame's particles over the picture it kept from the frame before, faded, zoomed and turned, so they leave smears |
 | **Volumetric light** | A light seen in the air it shines through: its beam, the shafts 3D layers cut in it, its glow |
+| **Lens scatter** | Light that leaves its pixel in the lens and lands nearby: a long glow round each light, and a filter's haze over every pixel |
+| **Lens aberrations** | The blur a lens adds to a picture in focus: a soft glow from spherical, comet tails from coma and smears from astigmatism towards the edges, all stronger as the f-stop opens |
+| **Camera sensor** | What a digital camera's sensor does to the light that reaches it: a clip a set number of stops above mid grey, and noise that grows with the signal and the ISO |
+| **Camera lens** | The lens a Camera layer carries. Lens effects in the comp follow it unless they ignore it. Never *lens state* |
 | **Environment light** | A light from a picture of everything round the scene, an HDRI, that lights 3D layers and models and can show behind them. Its picture is its **Source** layer |
 | **Working space** | Scene-linear, premultiplied, fp16 (fp32 opt-in) |
 | **OCIO config** | An OpenColorIO config a project can name |

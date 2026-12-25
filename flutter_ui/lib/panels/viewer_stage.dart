@@ -53,6 +53,7 @@ import 'viewer_grade_windows.dart';
 import 'viewer_effect_points.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'viewer_mesh_warp.dart';
+import 'viewer_particle_wires.dart';
 import 'viewer_noise_sample.dart';
 import 'viewer_follow.dart';
 import 'viewer_part_gizmo.dart';
@@ -565,7 +566,15 @@ class ViewerStage extends StatelessWidget {
         orientDegrees: turnOf(entry)?.degrees ?? 0,
         marker: light,
         cube: cube,
-        cubeFrame: frame,
+        cubeFrame: uiState.playheadFrame.value,
+        cubeOwners: cube == null ||
+                !entry.info.effects.any((fx) => fx.partOf != null)
+            ? const []
+            : uiState.layerBounds.boxOwnersOf(entry,
+                revision: revision, frame: uiState.playheadFrame.value),
+        litOwners: uiState.pickedEffects.value.layer == id.toString()
+            ? {...uiState.pickedEffects.value.effects}
+            : const {},
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
         // drawn: asked once per layer per document revision and held. A 3D
@@ -1053,6 +1062,7 @@ class ViewerStage extends StatelessWidget {
                   uiState.cutClip,
                   uiState.cutClips,
                   uiState.timelineClipIds,
+                  uiState.pickedEffects,
                 ]),
                 builder: (context, _) {
                   final picked = selectedViewerClip(uiState);
@@ -1436,6 +1446,14 @@ class ViewerStage extends StatelessWidget {
                 // Locked layers too: a point is still drawn on one.
                 boxes: () => _boxes(locked: true),
                 colour: t.accent,
+                tool: uiState.tools.tool,
+                onChanged: onChanged,
+              ),
+            if (wireframes)
+              ViewerParticleWires(
+                comp: comp,
+                uiState: uiState,
+                boxes: () => _boxes(locked: true),
                 tool: uiState.tools.tool,
                 onChanged: onChanged,
               ),
@@ -1935,6 +1953,16 @@ BridgeLayerEntry? layerAtCompPoint(
     BridgeCompSettings settings,
     int frame,
     Offset at) {
+  final (:boxes, :entries) = compLayerBoxes(uiState, comp, frame,
+      layers: layers, settings: settings);
+  return entries[layerAtPoint(boxes, at)?.id];
+}
+
+({List<LayerBox> boxes, Map<UuidValue, BridgeLayerEntry> entries})
+    compLayerBoxes(LumitUiState uiState, CompositionReference comp, int frame,
+        {List<BridgeLayerEntry>? layers, BridgeCompSettings? settings}) {
+  layers ??= comp.getModel().layers;
+  settings ??= comp.getSettings();
   final size = BridgeCompSize(width: settings.width, height: settings.height);
   final revision = comp.documentRevision();
   final time = timeOfFrame(comp, frame);
@@ -2007,9 +2035,8 @@ BridgeLayerEntry? layerAtCompPoint(
           BridgeTransformProp.rotation),
     ));
   }
-  return entries[layerAtPoint(boxes, at)?.id];
+  return (boxes: boxes, entries: entries);
 }
-
 class _From extends CustomClipper<Rect> {
   final double fraction;
   const _From(this.fraction);

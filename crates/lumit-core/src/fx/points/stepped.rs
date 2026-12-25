@@ -34,9 +34,9 @@ use std::sync::{Arc, Mutex};
 use rayon::prelude::*;
 
 use super::{
-    attr, burst_base, draw, emitter::birth_point, emitter::outline_polyline, integrate, jitter,
-    launch, look_of, turbulence, wrapped, Burst, Contact, Edge, PointsParams, PointsStream,
-    BURST_ID, BURST_MAX,
+    burst_base, closed::attr, closed::draw, closed::integrate, closed::jitter, closed::launch,
+    closed::look_of, closed::turbulence, closed::wrapped, emitter::birth_point,
+    emitter::outline_polyline, Contact, Edge, PointsParams, PointsStream, BURST_ID,
 };
 use crate::camera::Place;
 use crate::fx::effects::particulate::Particulate;
@@ -58,7 +58,7 @@ const KEPT_BYTES: usize = 256 << 20;
 
 /// The most frames one walk takes. A layer's time carried further than this by
 /// a retime starts its walk late, as the birth schedule's scan does.
-const MAX_WALK_FRAMES: i64 = super::MAX_SCAN_FRAMES;
+const MAX_WALK_FRAMES: i64 = super::schedule::MAX_SCAN_FRAMES;
 
 /// How many particles a step moves before it shares them between threads.
 const PARALLEL_FROM: usize = 4096;
@@ -264,16 +264,14 @@ pub fn wanted(comp: &Composition, inst: &EffectInstance) -> bool {
 /// above nought, at some time. It does not make the particles walk.
 #[must_use]
 pub fn trails(comp: &Composition, inst: &EffectInstance) -> bool {
-    crate::fx::effects::particulate::rows::on_its_layer(inst)
-        && !sim::wanted(inst)
-        && above(comp, inst, "persistence")
+    crate::fx::effects::particulate::rows::on_its_layer(inst) && above(comp, inst, "persistence")
 }
 
 /// Whether Particulate `inst` is drawn on the card from the document, at every
 /// frame from the in point: its Trails, or its simulation.
 #[must_use]
 pub fn carried(comp: &Composition, inst: &EffectInstance) -> bool {
-    trails(comp, inst) || sim::wanted(inst)
+    sim::wanted(inst) || trails(comp, inst)
 }
 
 /// Whether row `id` is above nought, or keyed, an expression or wired, as it
@@ -418,7 +416,7 @@ fn step(s: &mut State, now: &Inputs, then: &Inputs, h: f64, dt: f64) {
 
     // The steady flow's births in this frame, spread through it as the
     // schedule spreads them, each moved on from its own moment.
-    let rate = f64::from(now.rows.emit_rate);
+    let rate = f64::from(now.rows.emitter.emit_rate);
     let rate = if rate.is_finite() { rate.max(0.0) } else { 0.0 };
     let carry = s.carry + rate * dt;
     let n = carry.floor().clamp(0.0, f64::from(u32::MAX)) as u32;
@@ -481,28 +479,11 @@ fn bursts(s: &mut State, now: &Inputs) {
 /// How many particles the burst on frame `f` throws, read at that frame, with
 /// `high` carrying whether Trigger was over a half on the frame before.
 pub(super) fn burst_at(rows: &Particulate, f: i64, high: &mut bool) -> u32 {
-    let above = rows.trigger > 0.5;
-    let fires = match Burst::from_code(rows.burst) {
-        Burst::Off => false,
-        Burst::Once => f == 0,
-        Burst::Every => {
-            let n = rows.burst_interval;
-            let n = if n.is_finite() {
-                n.round().max(1.0) as i64
-            } else {
-                1
-            };
-            f % n == 0
-        }
-        Burst::Trigger => above && !*high,
-    };
+    let e = &rows.emitter;
+    let above = e.trigger > 0.5;
+    let rising = above && !*high;
     *high = above;
-    let n = rows.burst_count;
-    if fires && n.is_finite() {
-        n.round().clamp(0.0, BURST_MAX as f32) as u32
-    } else {
-        0
-    }
+    super::burst_count(e.burst, e.burst_count, e.burst_interval, f, rising)
 }
 
 fn spark_id(parent: u64, j: u32) -> u64 {
@@ -528,17 +509,17 @@ fn parent_of(id: u64) -> u64 {
 /// of the step. Only the newest Max particles of them could survive the cap.
 fn sparks(s: &mut State, deaths: &mut [(u64, [f32; 3])], now: &Inputs) {
     let rows = &now.rows;
-    let n = if rows.sparks.is_finite() {
-        rows.sparks.round().clamp(0.0, SPARKS_MAX as f32) as u32
+    let n = if rows.motion.sparks.is_finite() {
+        rows.motion.sparks.round().clamp(0.0, SPARKS_MAX as f32) as u32
     } else {
         0
     };
-    let life = rows.spark_life;
+    let life = rows.motion.spark_life;
     if n == 0 || life.is_nan() || life <= 0.0 {
         return;
     }
-    let speed = if rows.spark_speed.is_finite() {
-        rows.spark_speed.max(0.0)
+    let speed = if rows.motion.spark_speed.is_finite() {
+        rows.motion.spark_speed.max(0.0)
     } else {
         0.0
     };
@@ -577,8 +558,12 @@ fn sparks(s: &mut State, deaths: &mut [(u64, [f32; 3])], now: &Inputs) {
 /// `None` with the three strengths at nought.
 fn flock(particles: &[Particle], rows: &Particulate) -> Option<Vec<[f32; 3]>> {
     let k = |v: f32| if v > 0.0 { (v / 100.0).min(1.0) } else { 0.0 };
-    let (apart, along, together) = (k(rows.separation), k(rows.alignment), k(rows.cohesion));
-    let r = rows.flock_radius;
+    let (apart, along, together) = (
+        k(rows.motion.separation),
+        k(rows.motion.alignment),
+        k(rows.motion.cohesion),
+    );
+    let r = rows.motion.flock_radius;
     if apart + along + together <= 0.0 || !(r > 0.0 && r.is_finite()) {
         return None;
     }
@@ -687,9 +672,9 @@ fn settle(
     then: &Inputs,
 ) -> Result<Particle, [f32; 3]> {
     let rows = &then.rows;
-    let contact = Contact::from_code(rows.on_contact);
-    let keep = (rows.bounciness / 100.0).clamp(0.0, 1.0);
-    let slip = 1.0 - (rows.friction / 100.0).clamp(0.0, 1.0);
+    let contact = Contact::from_code(rows.motion.on_contact);
+    let keep = (rows.motion.bounciness / 100.0).clamp(0.0, 1.0);
+    let slip = 1.0 - (rows.motion.friction / 100.0).clamp(0.0, 1.0);
     (q.pos, q.vel) = (to, vel);
     if let Some(c) = &then.collider {
         match c.hit(contact, keep, slip, from, to, vel) {
@@ -720,7 +705,7 @@ fn settle(
 fn stream_of(s: &State, now: &Inputs, dt: f64) -> PointsStream {
     let p = &now.params;
     let eps = (dt as f32 * 0.5).max(1e-6);
-    let small = (now.rows.spark_size / 100.0).max(0.0);
+    let small = (now.rows.motion.spark_size / 100.0).max(0.0);
     let mut out = PointsStream::default();
     for q in &s.particles {
         let speed = if q.held.is_some() {

@@ -84,6 +84,8 @@ BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
       name: fx.name,
       transformCrop: fx.transformCrop,
       customName: fx.customName,
+      partOf: fx.partOf,
+      hideDisabledRows: fx.hideDisabledRows,
       enabled: fx.enabled,
       audio: fx.audio,
       values: [

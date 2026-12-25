@@ -53,7 +53,7 @@ struct P {
     tint_2: vec4<f32>,
     // 1 picks each speck's colour between the two tints.
     gradient: u32,
-    _g1: u32,
+    pattern: u32,
     _g2: u32,
     _g3: u32,
 }
@@ -64,6 +64,7 @@ struct P {
 @group(0) @binding(3) var light: texture_2d<f32>;
 @group(0) @binding(4) var light_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var dst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(6) var pattern_tex: texture_2d<f32>;
 
 const TAU: f32 = 6.2831853;
 
@@ -442,6 +443,30 @@ fn droplet(q: vec2<f32>) -> vec3<f32> {
     return best;
 }
 
+fn picture(frame_q: vec2<f32>) -> vec3<f32> {
+    let dims = vec2<f32>(textureDimensions(pattern_tex));
+    let frame = vec2<f32>(f32(p.w), f32(p.h));
+    let at = frame * 0.5 + on_glass(frame_q) / p.scale * p.k;
+    let reach = p.rd * p.k;
+    var sum = vec3<f32>(0.0);
+    var n = 0.0;
+    for (var i = 0; i < 64; i++) {
+        let r = sqrt((f32(i) + 0.5) / 64.0);
+        let a = f32(i) * 2.39996323;
+        let d = vec2<f32>(cos(a), sin(a)) * r;
+        if (r > iris_bound(d)) {
+            continue;
+        }
+        n += 1.0;
+        let uv = (at + d * reach) / frame;
+        if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
+            continue;
+        }
+        sum += textureLoad(pattern_tex, vec2<i32>(uv * dims), 0).rgb;
+    }
+    return max(sum, vec3<f32>(0.0)) / max(n, 1.0) * p.tint.rgb;
+}
+
 fn bilinear_light(at: vec2<f32>) -> vec3<f32> {
     let q = at / 4.0 - 0.5;
     let f = fract(q);
@@ -489,8 +514,13 @@ fn ld_dirt(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let rim = drop.z * pow(clamp(length(drop.xy), 0.0, 1.0), 4.0);
     let spread = colour_at(q, 96u);
-    let scatter = dust(q, frame_q) + grit(q) + hairs(q) + scratches(q) + haze(q, spread)
-        + (smudges(q) + rim * 0.6) * spread;
+    var scatter: vec3<f32>;
+    if (p.pattern == 1u) {
+        scatter = picture(frame_q);
+    } else {
+        scatter = dust(q, frame_q) + grit(q) + hairs(q) + scratches(q) + haze(q, spread)
+            + (smudges(q) + rim * 0.6) * spread;
+    }
     // The spread light is the average over a wide patch, so a lamp is a small
     // share of it: raised by a square root, which lifts a little light a long
     // way yet still fades to nothing at the spread's edge, then rolled off

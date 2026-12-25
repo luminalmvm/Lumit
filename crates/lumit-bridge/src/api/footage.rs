@@ -216,7 +216,7 @@ impl FootageReference {
                 .sequence
                 .as_ref()
                 .map(|s| (s.frame_rate.num(), s.frame_rate.den())),
-            source_layer: f.file_layer(),
+            source_layer: f.source_layer,
             render_pass: f.interpretation.render_pass.clone(),
             interpret: lumit_render::source::interpretation(f),
             stamp: None,

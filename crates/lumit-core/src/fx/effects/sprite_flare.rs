@@ -960,7 +960,7 @@ impl EffectDef for SpriteFlareDef {
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let mut frame = SpriteFlare::frame(p);
         if let Some(s) = SpriteFlare::spots(p) {
-            let found = crate::fx::lens_flare::detect_lights(
+            let found = crate::fx::lens_flare::detect::detect_lights(
                 rgba,
                 w,
                 h,

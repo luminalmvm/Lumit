@@ -195,7 +195,7 @@ fn step_of(rows: &Smoke, grid: &Grid, kind: u32, h: f32, clock: f32) -> SmokeSte
 enum Emits<'a> {
     Patch,
     Nothing,
-    Particles(&'a Layer, Uuid),
+    Particles(&'a Layer, Vec<Uuid>),
     Model(&'a Layer),
 }
 
@@ -205,11 +205,19 @@ fn emits<'a>(src: &Source<'a>) -> Emits<'a> {
     match src.inst.param("emit_from") {
         Some(EffectValue::Choice(1)) => source
             .and_then(|l| {
-                let e = l
+                let at = l
                     .effects
                     .iter()
-                    .find(|e| e.enabled && e.effect.match_name == "particulate")?;
-                Some(Emits::Particles(l, e.id))
+                    .position(|e| e.enabled && e.effect.match_name == "particulate")?;
+                let systems = lumit_core::fx::effects::particulate::systems::block(&l.effects, at);
+                let ids = l
+                    .effects
+                    .get(systems)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter(|e| e.enabled)
+                    .map(|e| e.id);
+                Some(Emits::Particles(l, ids.collect()))
             })
             .unwrap_or(Emits::Nothing),
         Some(EffectValue::Choice(2)) => match source.map(|l| (l, &l.kind)) {
@@ -352,21 +360,23 @@ fn prepare_emit(
     match emits(src) {
         Emits::Patch => {}
         Emits::Nothing => step.emit[3] = EMITS_NOTHING as f32,
-        Emits::Particles(layer, effect) => {
+        Emits::Particles(layer, effects) => {
             step.emit[3] = EmitKind::Particles as u32 as f32;
-            let from = Source::find(src.doc, src.comp.id, layer.id, effect, NO_CLONE)?;
-            let carried =
-                crate::trails::carriage(src.doc, src.comp, layer, from.inst, NO_CLONE, [0.0; 2]);
+            let systems: Vec<Source<'_>> = effects
+                .into_iter()
+                .filter_map(|e| Source::find(src.doc, src.comp.id, layer.id, e, NO_CLONE))
+                .collect();
+            let from = systems.first()?;
             let lt = tc - layer.start_offset.0.to_f64();
             if lt < 0.0 {
                 step.emit[3] = EMITS_NOTHING as f32;
                 return Some(());
             }
-            let parts = super::walked(fx, ctx, &from, &super::walk_name(&carried), lt)?;
-            let room = space(&from);
-            let world = crate::placement::world_placement(src.comp, room, tc, context(&from, tc));
-            let to_cells = cells_to_comp.inverse() * Mat4::from_cols_array_2d(&world);
-            fx.smoke_splat(ctx, &live.work, &parts.state, parts.cap, rows_of(to_cells));
+            let room = space(from);
+            let world = crate::placement::world_placement(src.comp, room, tc, context(from, tc));
+            let to_cells = rows_of(cells_to_comp.inverse() * Mat4::from_cols_array_2d(&world));
+            let (parts, n, _held) = physical_parts(ctx, &systems, lt)?;
+            fx.smoke_splat(ctx, &live.work, &parts, n, to_cells);
         }
         Emits::Model(layer) => {
             let (_, d, at) = live.models.iter().find(|m| m.0 == layer.id)?;
@@ -508,7 +518,7 @@ fn start_from(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live
     let kept = super::furthest_kept(ctx, &live.name, target, 0)
         .filter(|k| here.is_none_or(|f| k.ledger.frame > f));
     if let Some(kept) = kept {
-        fx.smoke_restore(ctx, &live.work, &kept.buffer);
+        fx.smoke_restore(ctx, &live.work, kept.buffer.slice());
         live.ledger = kept.ledger;
     }
     let reached = Some(live.ledger.frame).filter(|f| *f <= target);
@@ -536,7 +546,10 @@ fn keep(fx: &FxEngine, ctx: &GpuContext, live: &Live) {
     if !matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {
         return;
     }
-    let buffer = fx.smoke_keep(ctx, &live.work);
+    let Some(buffer) = super::kept_in(ctx, |pool| fx.smoke_keep(ctx, &live.work, pool)) else {
+        return;
+    };
+    let buffer = std::sync::Arc::new(buffer);
     let at = state_name(&live.name, live.ledger.frame);
     let ledger = live.ledger;
     let _ = with_store(ctx, |s| s.kept.insert(at, Kept { buffer, ledger }));
@@ -778,4 +791,62 @@ pub fn timed(
         march = march.min(begun.elapsed().as_secs_f64() * 1e3);
     }
     Some((step, march))
+}
+
+const PHYS_DEAD: u32 = 0x20000;
+const SMOKE_WORDS: usize = 12;
+
+fn physical_parts(
+    ctx: &GpuContext,
+    systems: &[Source<'_>],
+    lt: f64,
+) -> Option<(wgpu::Buffer, u32, lumit_budget::Reservation)> {
+    use wgpu::util::DeviceExt;
+    let mut words = vec![0u32; 4];
+    for src in systems {
+        let walked = super::phys::walked_at(ctx, src, lt, None)?;
+        let bytes = walked.work.read(ctx)?;
+        let ppm = src
+            .inputs(lt)?
+            .rows
+            .physical_time
+            .pixels_per_metre
+            .max(1e-3);
+        let word = |i: usize| -> Option<u32> {
+            Some(u32::from_le_bytes(
+                bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?,
+            ))
+        };
+        let count = word(0)? as usize;
+        for i in 0..count {
+            let at = 4 + i * 16;
+            if word(at + 15)? & PHYS_DEAD != 0 {
+                continue;
+            }
+            let f = |k: usize| word(at + k).map_or(0.0, f32::from_bits);
+            let at = [f(0) * ppm, -f(1) * ppm, -f(2) * ppm];
+            words.extend(at.map(f32::to_bits));
+            words.extend([0u32; SMOKE_WORDS - 3]);
+        }
+    }
+    let n = u32::try_from((words.len() - 4) / SMOKE_WORDS).ok()?;
+    if let Some(first) = words.first_mut() {
+        *first = n;
+    }
+    let size = (words.len() * 4) as u64;
+    let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, size) else {
+        super::phys::refuse(ctx, (size, ctx.ledger().free(lumit_budget::Tier::Vram)));
+        return None;
+    };
+    let buffer = ctx
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fx-smoke-physical"),
+            contents: &words
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<u8>>(),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+    Some((buffer, n.max(1), held))
 }

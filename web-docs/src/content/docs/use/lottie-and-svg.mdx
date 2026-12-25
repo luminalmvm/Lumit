@@ -122,11 +122,46 @@ folder named after the file, and its pictures are written beside the file in a f
 after it with `images` on the end. The **Import report** lists what didn't come across. A
 file over 256 MB is refused.
 
+## Import an SVG
+
+An SVG picked in **File ▸ Import footage** (`Ctrl+I`), or dropped on the window, becomes a
+composition of Shape layers in one undo step, at the drawing's own size and with the duration
+and frame rate of a new comp. It stays in the Project panel. The shapes stay vectors. A file over
+256 MB is refused.
+
+**Import SVG** asks what becomes a layer, once for all the SVGs imported together. **Cancel**
+leaves the SVGs out and still imports the other files.
+
+- **Layer per group**, the default: each top-level part of the drawing is a layer, its groups
+  kept inside it. A part is a layer of the drawing program, a group or a lone path.
+- **Layer per path**: each path is a layer, wherever it sits, with its part's opacity, blend
+  mode and clip.
+
+Either way:
+
+- A layer takes the name its part or path had in the drawing program, or its id. A single
+  group round the whole drawing is opened, so its parts still arrive as layers.
+- A path is a shape with its fill and its outline, and a path with holes is its pieces joined
+  by **Combine**. A path made of pieces apart from each other is a shape for each piece, named
+  after the path with a number; with **Layer per path** each piece is a layer.
+- Linear and radial gradients keep their stops, on fills and outlines, and a radial
+  gradient's off-centre focus is its highlight. Dashes are kept.
+- A part's opacity and blend mode are its layer's, and its clip path is its layer's masks.
+  A clip path deeper in cuts the fills under it.
+- Pictures in the file are written beside it in a folder named after it with `images` on the
+  end, and placed as footage layers above the part they were in.
+
+:::note[What an SVG import leaves out]
+Text, filters, SVG masks and patterns. Lines are joined and capped round. The **Import
+report** lists what was left out or drawn as the nearest match. An animated SVG comes in
+still.
+:::
+
 ## From the command line
 
 `lumit-cli export project.lum --comp Logo --out logo.json` writes a Lottie. The file's
 ending picks the format, or **--format** names it. See [Command line](/use/command-line/).
-Scripts and MCP use `export.vector` and `lottie.import`; see the
+Scripts and MCP use `export.vector`, `lottie.import` and `svg.import`; see the
 [Scripting reference](/reference/scripting/).
 
 ## Related

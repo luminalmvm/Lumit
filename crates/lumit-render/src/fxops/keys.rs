@@ -14,7 +14,7 @@ pub(crate) fn op_keys(
     flare_lens: &[Option<(u64, String)>],
     mattes: &[LayerInput],
     mask_paths: &[lumit_core::mask::MaskPolyline],
-    points_schedules: &[lumit_core::fx::points::PointsSchedule],
+    points_schedules: &[lumit_core::fx::points::schedule::PointsSchedule],
     side: &Side<'_>,
 ) -> Vec<Option<u128>> {
     let mut h = blake3::Hasher::new();

@@ -10,42 +10,52 @@ use crate::fx::presets::{EffectPreset, PresetValue};
 pub const HOLOGRAPHIC_FOIL_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Card rainbow",
+        scope: None,
         values: &[],
     },
     EffectPreset {
         name: "Compact disc",
+        scope: None,
         values: COMPACT_DISC,
     },
     EffectPreset {
         name: "Sunburst",
+        scope: None,
         values: SUNBURST,
     },
     EffectPreset {
         name: "Gold rainbow foil",
+        scope: None,
         values: GOLD_RAINBOW,
     },
     EffectPreset {
         name: "Gold shatter",
+        scope: None,
         values: SHATTER_GOLD,
     },
     EffectPreset {
         name: "Silver shatter",
+        scope: None,
         values: SHATTER_SILVER,
     },
     EffectPreset {
         name: "Ice blue",
+        scope: None,
         values: ICE_BLUE,
     },
     EffectPreset {
         name: "Soft pastel satin",
+        scope: None,
         values: SATIN,
     },
     EffectPreset {
         name: "Nebula glitter",
+        scope: None,
         values: NEBULA,
     },
     EffectPreset {
         name: "Silver glitter",
+        scope: None,
         values: &[
             ("material", PresetValue::Choice(super::GLITTER)),
             ("flake_size", PresetValue::Float(320.0)),
@@ -59,10 +69,12 @@ pub const HOLOGRAPHIC_FOIL_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Sky sparkle",
+        scope: None,
         values: SKY,
     },
     EffectPreset {
         name: "Gilded vortex",
+        scope: None,
         values: &[
             ("material", PresetValue::Choice(super::VORTEX)),
             ("pitch", PresetValue::Float(1250.0)),
@@ -75,6 +87,7 @@ pub const HOLOGRAPHIC_FOIL_LOOKS: &[EffectPreset] = &[
     },
     EffectPreset {
         name: "Pressed logo",
+        scope: None,
         values: &[
             ("print", PresetValue::Choice(1)),
             (

@@ -163,7 +163,7 @@ impl CloneToPoints {
             match self.choose_by {
                 // Its own dice, from its id, so the same picture every frame.
                 1 => {
-                    let roll = points::draw(self.seed, id, PICTURE_ATTR);
+                    let roll = points::closed::draw(self.seed, id, PICTURE_ATTR);
                     ((roll * n as f32) as usize).min(n - 1)
                 }
                 // The number it carries, wrapped round the list. A NaN reads 0.
@@ -215,7 +215,7 @@ impl CloneToPoints {
             // many points there are.
             TIME_IN_ORDER => place % moments,
             TIME_RANDOM => {
-                let roll = points::draw(self.seed, id, MOMENT_ATTR);
+                let roll = points::closed::draw(self.seed, id, MOMENT_ATTR);
                 ((roll * moments as f32) as usize).min(moments - 1)
             }
             TIME_NUMBER => (number.floor() as i64).rem_euclid(moments as i64) as usize,
