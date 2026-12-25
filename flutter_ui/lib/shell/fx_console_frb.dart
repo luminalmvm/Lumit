@@ -722,8 +722,7 @@ class _FxConsoleState extends State<_FxConsole> {
             child: MenuLabel(
                 entry.kind == FxConsoleKind.composition
                     ? l10n.graphOpenComp
-                    : l10n.effectAddToSelected,
-                ticked: false),
+                    : l10n.effectAddToSelected),
           ),
           if (entry.onFavourite case final star?)
             MenuRow(
@@ -740,7 +739,7 @@ class _FxConsoleState extends State<_FxConsole> {
                 close(null);
                 openExternalLink(page);
               },
-              child: MenuLabel(l10n.effectManualPage, ticked: false),
+              child: MenuLabel(l10n.effectManualPage),
             ),
           if (entry.onReveal != null) const MenuDivider(),
           if (entry.onRename case final rename?)
@@ -770,7 +769,7 @@ class _FxConsoleState extends State<_FxConsole> {
           widget.onClose();
           act();
         },
-        child: MenuLabel(label, ticked: false),
+        child: MenuLabel(label),
       );
 
   Widget _entryRow(LumitTheme t, FxConsoleEntry entry, {required bool hot}) =>

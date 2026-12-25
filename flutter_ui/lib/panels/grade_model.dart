@@ -857,7 +857,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,
-          {bool ticked = false, bool enabled = true, String? action}) =>
+          {bool? ticked, bool enabled = true, String? action}) =>
       MenuRow(
         key: ValueKey<String>(key),
         enabled: enabled,
@@ -883,11 +883,11 @@ mixin _GradeModel on State<GradePanelFrb> {
           _row('grade-row-reset', l10n.reset, close,
               () => _within(aside, () => _reset(rows))),
       ],
-      if (menu != null) paramCopyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramKeyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramLastRows(context, menu, close, tickColumn: true),
+      if (menu != null) paramCopyRows(context, menu, close),
+      if (menu != null) paramKeyRows(context, menu, close),
+      if (menu != null) paramLastRows(context, menu, close),
       if (menu != null)
-        paramControlRows(context, menu, close, tickColumn: true),
+        paramControlRows(context, menu, close),
       // The node's and the grade's rows are the current node's, whatever
       // the row was aimed at.
       ..._within(null, () => _groundGroups(close)),

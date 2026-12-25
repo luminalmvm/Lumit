@@ -111,7 +111,7 @@ class CutTrackMix extends StatelessWidget {
       String? suffix,
       List<(String, double)> sides = const [],
     }) =>
-        (close, tickColumn) => mixValueRows(
+        (close) => mixValueRows(
               context: context,
               comp: comp,
               frame: playhead.value,
@@ -128,7 +128,6 @@ class CutTrackMix extends StatelessWidget {
               decimals: decimals,
               suffix: suffix,
               sides: sides,
-              tickColumn: tickColumn,
             );
 
     // A locked track, or a value an expression drives, is shown and not
@@ -236,7 +235,7 @@ class CutTrackMix extends StatelessWidget {
   }
 }
 
-typedef MixMenu = List<Widget> Function(VoidCallback close, bool tickColumn);
+typedef MixMenu = List<Widget> Function(VoidCallback close);
 
 class _MixBar extends StatefulWidget {
   final String label;
@@ -295,7 +294,7 @@ class _MixBarState extends State<_MixBar> {
       position: at,
       width: 210,
       rows: (close) => [
-        ...widget.menu(() => close(null), band != null),
+        ...widget.menu(() => close(null)),
         if (band != null) ...[
           const MenuDivider(),
           MenuRow(
