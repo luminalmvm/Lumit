@@ -6,10 +6,12 @@ use std::sync::Arc;
 
 use lumit_core::model::{Composition, Document};
 use lumit_gpu::device::Fault;
+use lumit_gpu::yuv_pack::YuvWeights;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
 use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
+use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
 use crate::profile::viewer::Transfer;
 
@@ -144,11 +146,11 @@ pub(super) fn frames(
             ..
         }] if depth == BitDepth::Eight && pack.leaves_alone() => encoder
             .plane_weights()
-            .map(|[luma, blue, red]| lumit_gpu::yuv_pack::YuvWeights { luma, blue, red }),
+            .map(|[luma, blue, red]| YuvWeights { luma, blue, red }),
         _ => None,
     };
     #[cfg(target_arch = "wasm32")]
-    let weights: Option<lumit_gpu::yuv_pack::YuvWeights> = None;
+    let weights: Option<YuvWeights> = None;
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -157,21 +159,37 @@ pub(super) fn frames(
         })
         .unzip();
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let reused = std::sync::Mutex::new(None);
     // The files are written on a thread of their own, so one frame is encoded
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
     let (rendered, written) = std::thread::scope(|s| {
         let (frames, queued) = std::sync::mpsc::sync_channel::<Vec<Picture>>(1);
         let mut writers = writers;
+        #[cfg(not(target_arch = "wasm32"))]
+        let copied = &reused;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
             .spawn_scoped(s, move || -> Result<usize, String> {
                 let mut count = 0;
                 for (frame_n, packed) in queued.iter().enumerate() {
-                    if monitor {
-                        if let Some(Picture::Bytes(bytes)) = packed.first() {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if skip > 0 && frame_n == skip {
+                        prefixes.clear();
+                        drop(copied.lock().unwrap_or_else(|p| p.into_inner()).take());
+                    }
+                    match packed.first() {
+                        Some(Picture::Bytes(bytes)) if monitor => {
                             super::preview::packed(span.source(frame_n), size, bytes, depth);
                         }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        Some(Picture::Planes(bytes)) if monitor => {
+                            if let Some(weights) = &weights {
+                                super::preview::planes(span.source(frame_n), size, bytes, weights);
+                            }
+                        }
+                        _ => {}
                     }
                     for (n, ((sink, subtitles, _), rgba)) in
                         writers.iter_mut().zip(packed).enumerate()
@@ -244,8 +262,7 @@ pub(super) fn frames(
         // export reads the composite back at sixteen bits and stays there, so
         // the extra width is the pipeline's own rather than a stretched byte.
         let draw = |renderer: &mut crate::headless::HeadlessRenderer,
-                    src: usize,
-                    packs: &[&frame::Pack]|
+                    src: usize|
          -> Result<Rendered, String> {
             Ok(match depth {
                 // Only started here: the bytes are collected by `finish`
@@ -276,43 +293,29 @@ pub(super) fn frames(
                             },
                         );
                     }
-                    let planes = weights
-                        .as_ref()
-                        .filter(|_| !monitor || !super::preview::wanted());
-                    let (read, packed) =
-                        renderer.start_preview_as(doc, comp_id, src as u64, quality, planes)?;
+                    let (read, packed) = renderer.start_preview_as(
+                        doc,
+                        comp_id,
+                        src as u64,
+                        quality,
+                        weights.as_ref(),
+                    )?;
                     Rendered::Coming(
                         read,
                         if packed { "export_yuv" } else { "export_u8" },
                         packed,
                     )
                 }
-                BitDepth::Sixteen => Rendered::Bytes({
-                    let transfer = Transfer::start();
-                    let (px, _, _) =
-                        renderer.render_preview16(doc, comp_id, src as u64, quality)?;
-                    transfer.record(
-                        "export_u16",
-                        std::mem::size_of_val(px.as_slice()) as u64,
-                        src as u64,
-                    );
-                    pack_all(&packs, px, |p, px| p.frame(px))
-                }),
+                BitDepth::Sixteen => renderer
+                    .start_preview_wide(doc, comp_id, src as u64, quality, Present::Rgba16)
+                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
                 // The float depths read the composite back as it stands: no
                 // display transform, no curve, no clamp (docs/06 §7.4a). The
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
-                BitDepth::Half | BitDepth::Float => Rendered::Bytes({
-                    let transfer = Transfer::start();
-                    let (px, _, _) =
-                        renderer.render_preview_linear(doc, comp_id, src as u64, quality)?;
-                    transfer.record(
-                        "export_float",
-                        std::mem::size_of_val(px.as_slice()) as u64,
-                        src as u64,
-                    );
-                    pack_all(&packs, px, |p, px| p.float(px))
-                }),
+                BitDepth::Half | BitDepth::Float => renderer
+                    .start_preview_wide(doc, comp_id, src as u64, quality, Present::LinearF32)
+                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
             })
         };
         let collect = |renderer: &mut crate::headless::HeadlessRenderer,
@@ -335,6 +338,28 @@ pub(super) fn frames(
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
                     }
+                    Rendered::Wide(pending) => {
+                        let transfer = Transfer::start();
+                        let (reason, bytes, packed) = if depth == BitDepth::Sixteen {
+                            let px = renderer.finish_preview16(pending)?;
+                            let bytes = std::mem::size_of_val(px.as_slice());
+                            (
+                                "export_u16",
+                                bytes,
+                                pack_all(packs, px, |p, px| p.frame(px)),
+                            )
+                        } else {
+                            let px = renderer.finish_preview_linear(pending)?;
+                            let bytes = std::mem::size_of_val(px.as_slice());
+                            (
+                                "export_float",
+                                bytes,
+                                pack_all(packs, px, |p, px| p.float(px)),
+                            )
+                        };
+                        transfer.record(reason, bytes as u64, src as u64);
+                        return Ok(packed);
+                    }
                     Rendered::Coming(pending, reason, planes) => (pending, reason, planes),
                 };
             let transfer = Transfer::start();
@@ -354,12 +379,12 @@ pub(super) fn frames(
                       src: usize|
          -> Result<Rendered, String> {
             if clear.is_empty() || solid.is_empty() {
-                return draw(renderer, src, &packs);
+                return draw(renderer, src);
             }
             let mut looks = Vec::with_capacity(2);
             for (transparent, packs) in [(false, &solid), (true, &clear)] {
                 renderer.set_transparent_background(transparent);
-                let drawn = draw(renderer, src, packs)?;
+                let drawn = draw(renderer, src)?;
                 looks.push(collect(renderer, drawn, src, packs)?.into_iter());
             }
             let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
@@ -452,6 +477,9 @@ pub(super) fn frames(
         const MOST_WANTS: usize = 8;
         const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         let mut ahead = Some(crate::prefetch::Prefetcher::default());
+        if let Some(ahead) = &mut ahead {
+            renderer.read_ahead_with(ahead);
+        }
         let mut asked = std::collections::VecDeque::new();
         let mut asked_to = skip;
         let mut rendered = Ok(());
@@ -483,8 +511,9 @@ pub(super) fn frames(
             }
             #[cfg(not(target_arch = "wasm32"))]
             if frame_n == skip && skip > 0 {
-                if let Some(p) = pass.as_ref() {
+                if let Some(p) = pass.as_mut() {
                     p.phase(super::resume::Phase::Exporting, mixing);
+                    *reused.lock().unwrap_or_else(|p| p.into_inner()) = p.reused();
                 }
             }
             let src = src_of(frame_n);
@@ -499,6 +528,10 @@ pub(super) fn frames(
                         .prefetch_wants(doc, comp_id, src_of(asked_to) as u64, quality)
                         .into_iter()
                         .filter(|w| !lumit_media::reads_own(&w.source))
+                        .map(|w| crate::headless::PrefetchWant {
+                            planes: w.planes.filter(|_| depth == BitDepth::Eight),
+                            ..w
+                        })
                         .collect();
                     if wants.len() > MOST_WANTS {
                         stop = true;
@@ -596,13 +629,15 @@ pub(super) fn frames(
             if careful {
                 renderer.settle_gpu();
             }
-            // An eight-bit frame waits a turn, so its read-back runs while
-            // the next one renders. Any other goes at once, after the one
-            // still waiting.
+            // A frame waits a turn, so its read-back runs while the next one
+            // renders. One drawn again goes at once, after the one still
+            // waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
                 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
                 Rendered::Monitored(..) => waiting.replace((src, frame)).into_iter().collect(),
-                Rendered::Coming(..) => waiting.replace((src, frame)).into_iter().collect(),
+                Rendered::Coming(..) | Rendered::Wide(_) => {
+                    waiting.replace((src, frame)).into_iter().collect()
+                }
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
             };
             for before in ready {
@@ -716,6 +751,7 @@ enum Rendered {
     ),
     Bytes(Vec<Picture>),
     Coming(lumit_gpu::PendingReadback, &'static str, bool),
+    Wide(lumit_gpu::PendingWide),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

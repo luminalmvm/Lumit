@@ -1,4 +1,69 @@
 use super::*;
+use lumit_media::encode::{ahead::Ahead, VideoSettings};
+
+pub(super) fn pick(
+    spec: &ExportSpec,
+    alone: bool,
+    comp: &lumit_core::model::Composition,
+    path: &std::path::Path,
+    out_fps: f64,
+) -> Option<Ahead> {
+    let settings = video_settings(spec, comp, out_fps)?;
+    if alone
+        && cfg!(all(
+            feature = "desktop-vulkan",
+            any(windows, target_os = "linux")
+        ))
+        && on_the_card(spec, comp, &settings)
+    {
+        return None;
+    }
+    Ahead::start(path, settings)
+}
+
+fn on_the_card(
+    spec: &ExportSpec,
+    comp: &lumit_core::model::Composition,
+    settings: &VideoSettings,
+) -> bool {
+    use lumit_media::encode::VideoCodec;
+    matches!(settings.codec, VideoCodec::H264 | VideoCodec::Hevc)
+        && spec.depth == BitDepth::Eight
+        && spec.channels == Channels::Rgb
+        && spec.colour_space == ColourSpace::SrgbRec709
+        && spec.crop == Crop::default()
+        && (settings.width, settings.height) == (comp.width, comp.height)
+}
+
+fn video_settings(
+    spec: &ExportSpec,
+    comp: &lumit_core::model::Composition,
+    out_fps: f64,
+) -> Option<VideoSettings> {
+    let ExportFormat::Video(codec) = spec.format else {
+        return None;
+    };
+    let (fps_num, fps_den) = fps_rational(out_fps);
+    let delivered = frame::delivered(spec, comp);
+    // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
+    let (width, height) = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
+    let (bit_rate, max_rate) = match spec.resolved_bitrate((width, height), out_fps) {
+        Some((target, peak)) => (Some(target), peak),
+        None => (None, None),
+    };
+    Some(VideoSettings {
+        codec,
+        width,
+        height,
+        fps_num,
+        fps_den,
+        bit_rate,
+        max_rate,
+        cbr: spec.rate_control == RateControl::Cbr,
+        colour: spec.colour_space.tags(),
+        depth: spec.depth,
+    })
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open(
@@ -8,6 +73,7 @@ pub(super) fn open(
     out_fps: f64,
     has_audio: bool,
     subtitles: &captions::Embedded,
+    picked: Option<Ahead>,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
     skip: usize,
@@ -21,53 +87,31 @@ pub(super) fn open(
 
     let delivered = frame::delivered(spec, comp);
     let sink = match spec.format {
-        ExportFormat::Video(codec) => {
-            let (tw, th) = (delivered.0 & !1, delivered.1 & !1);
-            let (tw, th) = (tw.max(2), th.max(2));
+        ExportFormat::Video(_) => {
+            let settings = video_settings(spec, comp, out_fps).ok_or("not a video export")?;
             let audio_settings = has_audio.then(|| lumit_media::encode::AudioSettings {
                 rate,
                 bit_rate: spec.audio_bit_rate,
                 codec: spec.format.audio_codec(spec.audio_depth),
                 channels: spec.audio_layout.channels(),
             });
-            let (bit_rate, max_rate) = match spec.resolved_bitrate((tw, th), out_fps) {
-                Some((target, peak)) => (Some(target), peak),
-                None => (None, None),
-            };
             opened.store(true, Ordering::Relaxed);
-            let settings = lumit_media::encode::VideoSettings {
-                codec,
-                width: tw,
-                height: th,
-                fps_num: out_num,
-                fps_den: out_den,
-                bit_rate,
-                max_rate,
-                cbr: spec.rate_control == RateControl::Cbr,
-                colour: spec.colour_space.tags(),
-                depth: spec.depth,
-            };
             let languages = subtitles.languages();
             let ordinary = || {
-                lumit_media::encode::Encoder::open_with_subtitles(
+                lumit_media::encode::Encoder::open_picked(
                     out_path,
-                    Some(&settings),
+                    &settings,
+                    picked,
                     audio_settings.as_ref(),
                     &languages,
                     &spec.metadata,
                 )
             };
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let encoder = match renderer.and_then(|r| r.encoder_device()).filter(|_| {
-                matches!(
-                    codec,
-                    lumit_media::encode::VideoCodec::H264 | lumit_media::encode::VideoCodec::Hevc
-                ) && spec.depth == BitDepth::Eight
-                    && spec.channels == Channels::Rgb
-                    && spec.colour_space == ColourSpace::SrgbRec709
-                    && spec.crop == Crop::default()
-                    && (tw, th) == (comp.width, comp.height)
-            }) {
+            let encoder = match renderer
+                .filter(|_| on_the_card(spec, comp, &settings))
+                .and_then(|r| r.encoder_device())
+            {
                 Some(device) => lumit_media::encode::Encoder::open_vulkan(
                     out_path,
                     &settings,
@@ -84,7 +128,7 @@ pub(super) fn open(
             let _ = tx.send(ExportEvent::Encoder(encoder.encoder_label()));
             Sink::Video {
                 encoder,
-                size: (tw, th),
+                size: (settings.width, settings.height),
             }
         }
         ExportFormat::Images(format) => {

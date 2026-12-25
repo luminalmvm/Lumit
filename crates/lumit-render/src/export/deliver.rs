@@ -36,7 +36,9 @@ pub(super) fn run(
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.
-    crate::stabilise::hold_export(doc, comp_id, cancel);
+    if !matches!(spec.format, ExportFormat::Audio(_)) {
+        crate::stabilise::hold_export(doc, comp_id, cancel);
+    }
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
@@ -48,6 +50,15 @@ pub(super) fn run(
     #[cfg(target_arch = "wasm32")]
     let skip = 0;
     let _ = tx.send(ExportEvent::Progress { frame: skip, total });
+    let mut picking: Vec<_> = std::iter::once(out_path.to_path_buf())
+        .chain(
+            spec.also
+                .iter()
+                .map(|also| outputs::path_for(out_path, also)),
+        )
+        .zip(&specs)
+        .map(|(path, out)| sink::pick(out, spec.also.is_empty(), comp, &path, out_fps))
+        .collect();
 
     let alone = matches!(spec.format, ExportFormat::Audio(_));
     let mixed = if spec.loudness.is_some() {
@@ -110,6 +121,7 @@ pub(super) fn run(
             ),
         };
         let sound = audio_mix.is_some() && frame::carries_sound(&out_spec);
+        let picked = picking.get_mut(n).and_then(Option::take);
         match sink::open(
             &out_spec,
             comp,
@@ -117,6 +129,7 @@ pub(super) fn run(
             out_fps,
             sound,
             &subtitles,
+            picked,
             events,
             flag,
             skip,
