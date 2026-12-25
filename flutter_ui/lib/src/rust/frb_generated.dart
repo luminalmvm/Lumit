@@ -44977,10 +44977,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 13:
         return BridgeShareEvent_LookOnly();
       case 14:
+        return BridgeShareEvent_Dropped(
+          what: dco_decode_list_bridge_share_dropped(raw[1]),
+        );
+      case 15:
         return BridgeShareEvent_LookInvite(
           lookOn: dco_decode_bool(raw[1]),
         );
-      case 15:
+      case 16:
         return BridgeShareEvent_TooLarge(
           tooLarge: dco_decode_bool(raw[1]),
         );
@@ -56766,9 +56770,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 13:
         return BridgeShareEvent_LookOnly();
       case 14:
+        var var_what = sse_decode_list_bridge_share_dropped(deserializer);
+        return BridgeShareEvent_Dropped(what: var_what);
+      case 15:
         var var_lookOn = sse_decode_bool(deserializer);
         return BridgeShareEvent_LookInvite(lookOn: var_lookOn);
-      case 15:
+      case 16:
         var var_tooLarge = sse_decode_bool(deserializer);
         return BridgeShareEvent_TooLarge(tooLarge: var_tooLarge);
       default:
@@ -69027,11 +69034,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_bridge_share_versions(versions, serializer);
       case BridgeShareEvent_LookOnly():
         sse_encode_i_32(13, serializer);
-      case BridgeShareEvent_LookInvite(lookOn: final lookOn):
+      case BridgeShareEvent_Dropped(what: final what):
         sse_encode_i_32(14, serializer);
+        sse_encode_list_bridge_share_dropped(what, serializer);
+      case BridgeShareEvent_LookInvite(lookOn: final lookOn):
+        sse_encode_i_32(15, serializer);
         sse_encode_bool(lookOn, serializer);
       case BridgeShareEvent_TooLarge(tooLarge: final tooLarge):
-        sse_encode_i_32(15, serializer);
+        sse_encode_i_32(16, serializer);
         sse_encode_bool(tooLarge, serializer);
     }
   }

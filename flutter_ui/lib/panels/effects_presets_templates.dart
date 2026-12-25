@@ -391,7 +391,7 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
           MenuRow(
             key: const ValueKey('template-place'),
             onPressed: () => run(() => _placeTile(ui, template)),
-            child: MenuLabel(l10n.templatePlace, ticked: false),
+            child: MenuLabel(l10n.templatePlace),
           ),
           MenuRow(
             key: const ValueKey('template-favourite'),
@@ -408,14 +408,14 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
           MenuRow(
             key: const ValueKey('template-open'),
             onPressed: () => run(() => openTemplate(app, ui, template.path)),
-            child: MenuLabel(l10n.templateOpen, ticked: false),
+            child: MenuLabel(l10n.templateOpen),
           ),
           const MenuDivider(),
           MenuRow(
             key: const ValueKey('template-rename'),
             onPressed: () => run(() => _renameTemplate(ui, template)),
             child: MenuLabel(l10n.renameEllipsis,
-                action: 'item.rename', ticked: false),
+                action: 'item.rename'),
           ),
           SubmenuRow(
             key: const ValueKey('template-move-to'),
@@ -465,19 +465,19 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
                 ),
               ),
             ),
-            child: MenuLabel(l10n.presetMoveTo, ticked: false),
+            child: MenuLabel(l10n.presetMoveTo),
           ),
           MenuRow(
             key: const ValueKey('template-reveal'),
             onPressed: () => run(() => revealInFolder(path: template.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           const MenuDivider(),
           MenuRow(
             key: const ValueKey('template-delete'),
             onPressed: () => run(() => _deleteTemplate(ui, template)),
             child: MenuLabel(l10n.delete,
-                action: 'edit.delete.selection', ticked: false),
+                action: 'edit.delete.selection'),
           ),
         ];
       },

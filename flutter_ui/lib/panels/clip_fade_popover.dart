@@ -108,7 +108,7 @@ Widget fadeShapeLabel(
   required bool ticked,
 }) =>
     Row(children: [
-      menuTick(ticked),
+      MenuTick(ticked),
       FadeCurveGlyph(
           gain: (u) => clipFadeGain(preset.shape, u), falling: falling),
       const SizedBox(width: 6),

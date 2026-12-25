@@ -49085,12 +49085,17 @@ impl SseDecode for crate::api::share::BridgeShareEvent {
                 return crate::api::share::BridgeShareEvent::LookOnly;
             }
             14 => {
+                let mut var_what =
+                    <Vec<crate::api::share::BridgeShareDropped>>::sse_decode(deserializer);
+                return crate::api::share::BridgeShareEvent::Dropped { what: var_what };
+            }
+            15 => {
                 let mut var_lookOn = <bool>::sse_decode(deserializer);
                 return crate::api::share::BridgeShareEvent::LookInvite {
                     look_on: var_lookOn,
                 };
             }
-            15 => {
+            16 => {
                 let mut var_tooLarge = <bool>::sse_decode(deserializer);
                 return crate::api::share::BridgeShareEvent::TooLarge {
                     too_large: var_tooLarge,
@@ -68187,11 +68192,14 @@ impl flutter_rust_bridge::IntoDart for crate::api::share::BridgeShareEvent {
                 [12.into_dart(), versions.into_into_dart().into_dart()].into_dart()
             }
             crate::api::share::BridgeShareEvent::LookOnly => [13.into_dart()].into_dart(),
+            crate::api::share::BridgeShareEvent::Dropped { what } => {
+                [14.into_dart(), what.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::share::BridgeShareEvent::LookInvite { look_on } => {
-                [14.into_dart(), look_on.into_into_dart().into_dart()].into_dart()
+                [15.into_dart(), look_on.into_into_dart().into_dart()].into_dart()
             }
             crate::api::share::BridgeShareEvent::TooLarge { too_large } => {
-                [15.into_dart(), too_large.into_into_dart().into_dart()].into_dart()
+                [16.into_dart(), too_large.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -77782,12 +77790,16 @@ impl SseEncode for crate::api::share::BridgeShareEvent {
             crate::api::share::BridgeShareEvent::LookOnly => {
                 <i32>::sse_encode(13, serializer);
             }
-            crate::api::share::BridgeShareEvent::LookInvite { look_on } => {
+            crate::api::share::BridgeShareEvent::Dropped { what } => {
                 <i32>::sse_encode(14, serializer);
+                <Vec<crate::api::share::BridgeShareDropped>>::sse_encode(what, serializer);
+            }
+            crate::api::share::BridgeShareEvent::LookInvite { look_on } => {
+                <i32>::sse_encode(15, serializer);
                 <bool>::sse_encode(look_on, serializer);
             }
             crate::api::share::BridgeShareEvent::TooLarge { too_large } => {
-                <i32>::sse_encode(15, serializer);
+                <i32>::sse_encode(16, serializer);
                 <bool>::sse_encode(too_large, serializer);
             }
             _ => {

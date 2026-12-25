@@ -9243,8 +9243,8 @@ pub fn path_draw_warp(px: f32, py: f32, p: &PathDrawParams) -> (f32, f32) {
         return (px, py);
     }
     let (qx, qy) = (px * p.wiggle_freq, py * p.wiggle_freq);
-    let wx = value3(p.seed, 0, qx, qy, p.wiggle_tick, 0) * 2.0 - 1.0;
-    let wy = value3(p.seed, 1, qx, qy, p.wiggle_tick, 0) * 2.0 - 1.0;
+    let wx = value3(p.seed, 0, qx, qy, p.wiggle_tick, 0);
+    let wy = value3(p.seed, 1, qx, qy, p.wiggle_tick, 0);
     (px + wx * p.wiggle_amp, py + wy * p.wiggle_amp)
 }
 

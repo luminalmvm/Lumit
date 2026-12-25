@@ -1,7 +1,7 @@
 use lumit_core::comp_graph::demands::{self, Docs, HostMoment, Visit};
 use lumit_core::comp_graph::time::{measures_motion, At, Clock};
 use lumit_core::comp_graph::{read_layer, CompGraph, GraphNode};
-use lumit_core::fx::temporal::shutter::Open;
+use lumit_core::fx::temporal::{effect_time_on, shutter::Open};
 use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::group::LayerGroup;
 use lumit_core::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
@@ -398,13 +398,14 @@ impl Hosts<'_> {
         let smooth = self.opened[idx].iter().filter(|open| !open.held);
         let smooth = smooth.map(|open| open.local);
         let between: Vec<f64> = mixed.map(on).chain(smooth).collect();
-        let own = clocks.local_time(layer, self.t) != lt;
-        let from = ctx.filed.filter(|_| !own);
-        let from = from.map_or(lt, |filed| clocks.local_time(layer, filed));
+        let held = |at: f64| effect_time_on(layer, at);
+        let from = held(clocks.local_time(layer, ctx.filed.unwrap_or(self.t)));
         let stepped = clocks.local_time(layer, self.stepped[idx]);
-        let drawn = [lt, stepped].into_iter().filter(|at| *at != from);
         let moments = self.moments[idx].iter().map(on);
-        let times: Vec<f64> = moments.chain(open).chain(drawn).collect();
+        let times = moments.chain(open).chain([lt, stepped]);
+        let steps = |at: &f64| Some(held(*at)).filter(|held| (held - at).abs() > 1e-9);
+        let times = times.flat_map(|at| [Some(at), steps(&at)]).flatten();
+        let times: Vec<f64> = times.filter(|at| *at != from).collect();
         let host = Host {
             comp: self.comp,
             layer: Some(layer),

@@ -9,6 +9,8 @@ import { Image } from "astro:assets";
 // put away, and its picture is never fetched there.
 import stellaShot from "../assets/projects/stella.png";
 import stellaClip from "../assets/projects/stella.mp4";
+// The part of the clip a phone held upright shows, and nothing past it.
+import stellaTall from "../assets/projects/stella-tall.mp4";
 
 interface Props {
   /** The copy kept on the other pages. */
@@ -28,7 +30,7 @@ const { away = false } = Astro.props;
     quality={80}
   />
   {/* Not fetched until the script decides the clip is the one shown. */}
-  <video data-film src={stellaClip} muted loop playsinline preload="none" tabindex="-1"></video>
+  <video data-film src={stellaClip} data-tall={stellaTall} muted loop playsinline preload="none" tabindex="-1"></video>
   {!away && <noscript><video class="playing" src={stellaClip} muted loop playsinline autoplay tabindex="-1"></video></noscript>}
   <canvas data-live></canvas>
   <div class="veil"></div>

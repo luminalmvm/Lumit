@@ -221,15 +221,25 @@ impl Loaded {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let displays = c
-            .config
-            .displays
-            .iter()
+        let active = |all: Vec<String>, listed: &[String]| {
+            let kept: Vec<String> = listed
+                .iter()
+                .filter_map(|l| all.iter().find(|n| n.eq_ignore_ascii_case(l)).cloned())
+                .collect();
+            if kept.is_empty() {
+                all
+            } else {
+                kept
+            }
+        };
+        let all = &c.config.displays;
+        let names = all.iter().map(|d| d.name.clone()).collect();
+        let displays = active(names, &c.config.active_displays)
+            .into_iter()
+            .filter_map(|name| all.iter().find(|d| d.name == name))
             .map(|d| {
-                (
-                    d.name.clone(),
-                    d.views.iter().map(|v| v.name.clone()).collect(),
-                )
+                let views = d.views.iter().map(|v| v.name.clone()).collect();
+                (d.name.clone(), active(views, &c.config.active_views))
             })
             .collect();
         (spaces, displays, looks)

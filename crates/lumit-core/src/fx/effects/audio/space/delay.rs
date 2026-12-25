@@ -270,10 +270,13 @@ impl AudioProcessor for AudioDelayProcessor {
     }
 
     fn tail(&self) -> u32 {
+        self.tail_at(&self.opened)
+    }
+
+    fn tail_at(&self, values: &[(ParamId, f64)]) -> u32 {
         let beat_ms = self.state.lock().ok().and_then(|state| state.beat_ms);
-        let feedback = value_of(&self.opened, AudioDelay::FEEDBACK, 35.0);
-        let feedback = held(feedback, 0.0, 95.0) / 100.0;
-        let delay = frames_of_ms(repeat_ms(&self.opened, beat_ms), self.rate);
+        let feedback = held(value_of(values, AudioDelay::FEEDBACK, 35.0), 0.0, 95.0) / 100.0;
+        let delay = frames_of_ms(repeat_ms(values, beat_ms), self.rate);
         tail_frames(delay, feedback, self.rate)
     }
 }
@@ -334,6 +337,18 @@ mod tests {
     }
 
     #[test]
+    fn feedback_keyed_up_is_given_its_longer_tail() {
+        use crate::fx::audio_chain::{run_chain, ChainLink};
+        let (low, high) = (rows(100.0, 0.0, 0.0, 100.0), rows(100.0, 90.0, 0.0, 100.0));
+        let link = ChainLink {
+            processor: open(&low),
+            values: vec![low, high.clone()],
+        };
+        let out = run_chain(&[link], &noise(AUDIO_BLOCK_FRAMES * 2));
+        assert_eq!(out.tail, open(&high).tail());
+    }
+
+    #[test]
     fn the_first_repeat_lands_at_the_time_asked() {
         let values = rows(100.0, 0.0, 0.0, 100.0);
         let (at, level) = first_repeat(open(&values).as_ref(), &values);
@@ -361,6 +376,17 @@ mod tests {
         );
         assert_eq!(first_repeat(delay.as_ref(), &values).0, 19_200);
         assert_eq!(delay.tail(), 19_200, "and the tail is as long");
+        let mut whole_note = values.clone();
+        for row in &mut whole_note {
+            if row.0 == AudioDelay::NOTE {
+                row.1 = 0.0;
+            }
+        }
+        assert_eq!(
+            delay.tail_at(&whole_note),
+            76_800,
+            "and follows a keyed Note"
+        );
         let no_grid = open(&values);
         no_grid.place(0, None);
         assert_eq!(first_repeat(no_grid.as_ref(), &values).0, 4_800);

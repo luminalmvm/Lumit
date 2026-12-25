@@ -73,7 +73,10 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     if (p.repeat_every > 0.0 && t >= 0.0) {
         // This drop, and the one before it whose tail may still be out.
         let tt = t - floor(t / p.repeat_every) * p.repeat_every;
-        h = rp_drop(r, tt) + rp_drop(r, tt + p.repeat_every);
+        h = rp_drop(r, tt);
+        if (t >= p.repeat_every) {
+            h += rp_drop(r, tt + p.repeat_every);
+        }
     } else {
         h = rp_drop(r, t);
     }
