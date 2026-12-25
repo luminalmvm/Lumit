@@ -5641,8 +5641,7 @@ class LumitUiState extends ChangeNotifier {
     if (!done) return;
     final placed =
         ((last + 1 - first) * info.rateDen / info.rateNum * model.fps).round();
-    final end = model.durationFrames - 1;
-    seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
+    seekAfterEdit(at + placed);
   }
 
   /// Each item's markers as its source view last read them, by item id,
@@ -5810,8 +5809,7 @@ class LumitUiState extends ChangeNotifier {
           ));
       if (!done) return;
       final placed = (marked.seconds * model.fps).round();
-      final end = model.durationFrames - 1;
-      seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
+      seekAfterEdit(at + placed);
     });
   }
 
