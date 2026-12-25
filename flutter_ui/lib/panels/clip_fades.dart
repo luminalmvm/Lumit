@@ -134,6 +134,57 @@ BridgeClip? clipFadePartner(List<BridgeClip> clips, BridgeClip clip,
   return null;
 }
 
+class ClipFadePartners {
+  final List<BridgeClip> clips;
+  final List<int> _order;
+  final List<int> _starts;
+  final List<int> _reach;
+
+  factory ClipFadePartners(List<BridgeClip> clips) {
+    final all = [
+      for (final (i, clip) in clips.indexed)
+        (at: i, start: clip.startFrame, end: clip.endFrame),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    var far = 0;
+    return ClipFadePartners._(
+      clips,
+      [for (final clip in all) clip.at],
+      [for (final clip in all) clip.start],
+      [
+        for (final (i, clip) in all.indexed)
+          far = i == 0 ? clip.end : math.max(far, clip.end),
+      ],
+    );
+  }
+
+  ClipFadePartners._(this.clips, this._order, this._starts, this._reach);
+
+  BridgeClip? of(BridgeClip clip, {required bool into}) {
+    final edge = into ? clip.startFrame : clip.endFrame;
+    var lo = 0;
+    var hi = _starts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_starts[mid] < edge) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    BridgeClip? first;
+    var found = clips.length;
+    for (var i = lo - 1; i >= 0 && _reach[i] > edge; i--) {
+      if (_order[i] >= found) continue;
+      final other = clips[_order[i]];
+      if (other.endFrame > edge && other.id != clip.id) {
+        first = other;
+        found = _order[i];
+      }
+    }
+    return first;
+  }
+}
+
 /// Where a fade ends, in comp frames: the clip's own corner when there is no
 /// fade, and never past its other end.
 double clipFadeEdge(BridgeClip clip,
@@ -162,13 +213,14 @@ bool? clipFadeSideAt(
 }
 
 List<ClipFadeRamp> clipFadeRamps(List<BridgeClip> clips, double fps,
-    {ClipFadeDrag? live}) {
+    {ClipFadeDrag? live, ClipFadePartners? partners}) {
+  final across = partners ?? ClipFadePartners(clips);
   final out = <ClipFadeRamp>[];
   for (final clip in clips) {
     final id = clip.id.toString();
     final start = clip.startFrame.toInt().toDouble();
     final end = clip.endFrame.toInt().toDouble();
-    final over = clipFadePartner(clips, clip, into: true);
+    final over = across.of(clip, into: true);
     if (over != null) {
       // The pair, drawn from the incoming clip's start so it is drawn once:
       // the outgoing one falls across the overlap and this one rises across it.
@@ -199,7 +251,7 @@ List<ClipFadeRamp> clipFadeRamps(List<BridgeClip> clips, double fps,
         ));
       }
     }
-    if (clipFadePartner(clips, clip, into: false) == null) {
+    if (across.of(clip, into: false) == null) {
       final from = clipFadeEdge(clip, into: false, fps: fps, live: live);
       if (from < end) {
         out.add((

@@ -35,6 +35,7 @@ mod attributes;
 mod clocks;
 pub(crate) mod fold;
 pub(crate) mod freeze;
+mod grown;
 pub(crate) mod join;
 pub(crate) mod multicam;
 mod paste;
@@ -652,31 +653,7 @@ impl<'a> Edit<'a> {
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
-        let mut before: Vec<(Uuid, Clip)> = Vec::new();
-        for layer in &self.comp.layers {
-            if let Some(row) = Row::of(layer)? {
-                before.extend(row.clips.into_iter().map(|c| (row.id, c)));
-            }
-        }
-        let later = |(row, c): &(Uuid, &Clip)| {
-            let same = before.iter().find(|(_, b)| b.id == c.id);
-            let held = |(on, b): &(Uuid, Clip)| {
-                on == row
-                    && b.source == c.source
-                    && b.place_start <= c.place_start
-                    && b.place_end() >= c.place_end()
-            };
-            same.map_or_else(
-                || !before.iter().any(held),
-                |(_, b)| c.place_end() > b.place_end(),
-            )
-        };
-        let clips = (self.rows.iter()).flat_map(|row| row.clips.iter().map(|c| (row.id, c)));
-        let last = clips.filter(later).map(|(_, c)| c.place_end()).max();
-        let grown = match last.filter(|last| *last > self.comp.duration.0) {
-            Some(last) => Some(self.time(self.frame_up(last)?)?),
-            None => None,
-        };
+        let grown = self.grown()?;
         let mut ops = self.first;
         let mut added: Vec<(usize, Layer)> = Vec::new();
         for row in self.rows {
