@@ -8,6 +8,7 @@ mod gpu_trace;
 mod image_views;
 pub mod lent;
 mod scratch;
+mod staging;
 mod uniforms;
 mod upload;
 
@@ -87,6 +88,8 @@ pub struct GpuContext {
     working: std::cell::Cell<wgpu::TextureFormat>,
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
     frame_uniforms: uniforms::Frame,
+    staging: std::sync::Arc<std::sync::Mutex<staging::Ring>>,
+    staged: std::cell::RefCell<staging::Staged>,
     lending: std::cell::RefCell<lent::Lending>,
     uniform_pool: std::sync::Arc<uniforms::Pool>,
     image_views: image_views::Views,
@@ -709,6 +712,8 @@ impl GpuContext {
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            staging: Default::default(),
+            staged: Default::default(),
             lending: Default::default(),
             uniform_pool: Default::default(),
             image_views: Default::default(),
@@ -755,6 +760,7 @@ impl GpuContext {
     #[must_use]
     pub fn sharing(other: &Self) -> Self {
         Self {
+            staging: std::sync::Arc::clone(&other.staging),
             ledger: std::sync::Arc::clone(&other.ledger),
             over_budget: std::sync::Arc::clone(&other.over_budget),
             ..Self::from_parts(other.device.clone(), other.queue.clone())
@@ -845,6 +851,8 @@ impl GpuContext {
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            staging: std::sync::Arc::clone(&self.staging),
+            staged: Default::default(),
             lending: Default::default(),
             uniform_pool: self.uniform_pool.clone(),
             image_views: Default::default(),
@@ -961,8 +969,12 @@ impl GpuContext {
     /// cheap enough to call on every turn of the worker's loop, which is
     /// exactly what it is for.
     pub fn reclaim(&self) {
+        if self.device_lost() {
+            return;
+        }
         let done = self.device.poll(wgpu::Maintain::Poll);
         self.forget_finished(done);
+        self.let_go_of_staging();
         #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
         gpu_trace::native::drain();
         if self.vram_pressure().should_trim() {
@@ -1206,6 +1218,22 @@ impl GpuContext {
                 self.last_submission.borrow_mut().take();
             }
         }
+    }
+
+    pub fn in_one_go<R>(&self, record: impl FnOnce() -> R) -> R {
+        self.frame_depth.set(self.frame_depth.get() + 1);
+        let made = record();
+        let depth = self.frame_depth.get().saturating_sub(1);
+        self.frame_depth.set(depth);
+        if depth == 0 {
+            self.flush();
+            self.release_uniforms();
+        }
+        made
+    }
+
+    pub(crate) fn recording(&self) -> bool {
+        self.frame.try_borrow_mut().is_err()
     }
 
     #[must_use]
@@ -1482,6 +1510,8 @@ impl GpuContext {
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
+            staging: Default::default(),
+            staged: Default::default(),
             lending: Default::default(),
             uniform_pool: Default::default(),
             image_views: Default::default(),
@@ -1966,67 +1996,13 @@ pub struct MappedReadback {
     padded: u32,
 }
 
-mod pending_readback;
-
-impl PendingReadback {
-    #[must_use]
-    pub fn size(&self) -> (u32, u32) {
-        (self.width, self.height)
-    }
-
-    /// The bytes, once the card has finished — `None` while it has not, so the
-    /// caller simply asks again next turn.
-    ///
-    /// `Some(Err(_))` means the read-back failed and will not arrive: the caller
-    /// drops it and the frame is re-rendered if it is wanted again, which is all
-    /// a cache miss ever costs. After either answer this yields `None` for ever
-    /// (the buffer is unmapped), so a caller cannot double-take.
-    pub fn poll(&mut self, ctx: &GpuContext) -> Option<Result<Vec<u8>, GpuError>> {
-        if self.taken {
-            return None;
-        }
-        // Progress the queue without waiting on it: `Poll` returns whatever has
-        // already completed. `Wait` here would defeat the whole point.
-        ctx.device.poll(wgpu::Maintain::Poll);
-        self.take_mapped(ctx)
-            .map(|pixels| pixels.and_then(MappedReadback::copy))
-    }
-
-    /// The bytes, waiting for the copy but not for anything queued after it.
-    pub fn wait(&mut self, ctx: &GpuContext) -> Result<Vec<u8>, GpuError> {
-        crate::device::wait_here()?;
-        ctx.device.poll(wgpu::Maintain::WaitForSubmissionIndex(
-            self.submitted.clone(),
-        ));
-        if let Some(bytes) = self.poll(ctx) {
-            return bytes;
-        }
-        // The mapping is answered on a poll after the copy, so one more that
-        // waits for everything settles it.
-        ctx.device.poll(wgpu::Maintain::Wait);
-        self.poll(ctx)
-            .unwrap_or_else(|| Err(GpuError::Readback("read-back never finished".into())))
-    }
-
-    /// The buffer back for the next read-back, once the bytes are out and
-    /// while the ledger has room for it. `None` otherwise, and it goes.
-    pub fn into_spare(self, ctx: &GpuContext) -> Option<SpareReadback> {
-        if !self.taken {
-            return None;
-        }
-        let charge = match self.charge {
-            Some(charge) => charge,
-            None => ctx
-                .ledger()
-                .reserve(lumit_budget::Tier::Vram, self.buffer.size())
-                .ok()?,
-        };
-        Some(SpareReadback {
-            buffer: self.buffer,
-            charge,
-        })
-    }
+pub struct PendingWide {
+    read: PendingReadback,
+    bytes_per_px: u32,
 }
+
+mod colour_readback;
+mod pending_readback;
 
 impl ColourEngine {
     pub fn new(ctx: &GpuContext) -> Self {
@@ -2803,156 +2779,6 @@ impl ColourEngine {
         )
     }
 
-    /// Read a [`Self::display16`] texture back as tight RGBA16 codes — four
-    /// per pixel, `0..=65535`, which is what the export's pack stage packs.
-    ///
-    /// The texture holds half floats, so this quantises: one rounding, here,
-    /// rather than one on the card and another later.
-    pub fn readback16(&self, ctx: &GpuContext, tex: &wgpu::Texture) -> Result<Vec<u16>, GpuError> {
-        crate::device::wait_here()?;
-        let size = tex.size();
-        let row = size.width * 8;
-        let padded =
-            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback16"),
-            size: u64::from(padded) * u64::from(size.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        // Hand over anything the frame batch is still holding: what is read
-        // below may have been recorded into it (a no-op outside a batch).
-        ctx.flush();
-        let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        ctx.submit([encoder.finish()]);
-
-        let slice = buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = tx.send(r);
-        });
-        ctx.device.poll(wgpu::Maintain::Wait);
-        rx.recv()
-            .map_err(|e| GpuError::Readback(e.to_string()))?
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-
-        let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((size.width * size.height * 4) as usize);
-        for r in 0..size.height {
-            let start = (r * padded) as usize;
-            for texel in data[start..start + row as usize].chunks_exact(2) {
-                let v = crate::fx::common::f16_to_f32(u16::from_le_bytes([texel[0], texel[1]]));
-                out.push((v.clamp(0.0, 1.0) * 65_535.0).round() as u16);
-            }
-        }
-        drop(data);
-        buffer.unmap();
-        Ok(out)
-    }
-
-    /// Read a **linear working texture** back as scene-linear floats, four per
-    /// pixel — what an OpenEXR export writes (docs/06 §7.4a).
-    ///
-    /// Unlike [`Self::readback8`] and [`Self::readback16`] beside it, nothing
-    /// here is display-encoded and nothing is clamped: the whole point of the
-    /// format is to hold the scene rather than a picture of it, so a value four
-    /// times white comes back as four.
-    ///
-    /// Reads whichever working format the texture actually is, since that
-    /// follows the project's colour depth: half and full float both arrive as
-    /// `f32`, and eight-bit unorm is scaled up rather than refused — a project
-    /// working at eight bits can still write an EXR, it simply has nothing
-    /// above white to put in it.
-    pub fn readback_linear_f32(
-        &self,
-        ctx: &GpuContext,
-        tex: &wgpu::Texture,
-    ) -> Result<Vec<f32>, GpuError> {
-        crate::device::wait_here()?;
-        let size = tex.size();
-        let bytes_per_px = match tex.format() {
-            wgpu::TextureFormat::Rgba32Float => 16,
-            wgpu::TextureFormat::Rgba16Float => 8,
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4,
-            other => {
-                return Err(GpuError::Readback(format!(
-                    "cannot read {other:?} back as linear float"
-                )))
-            }
-        };
-        let row = size.width * bytes_per_px;
-        let padded =
-            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback-linear-f32"),
-            size: u64::from(padded) * u64::from(size.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        // Hand over anything the frame batch is still holding: what is read
-        // below may have been recorded into it (a no-op outside a batch).
-        ctx.flush();
-        let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        ctx.submit([encoder.finish()]);
-
-        let slice = buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = tx.send(r);
-        });
-        ctx.device.poll(wgpu::Maintain::Wait);
-        rx.recv()
-            .map_err(|e| GpuError::Readback(e.to_string()))?
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-
-        let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((size.width * size.height * 4) as usize);
-        for r in 0..size.height {
-            let start = (r * padded) as usize;
-            let row_bytes = &data[start..start + row as usize];
-            match bytes_per_px {
-                16 => out.extend(
-                    row_bytes
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-                ),
-                8 => out.extend(
-                    row_bytes
-                        .chunks_exact(2)
-                        .map(|b| crate::fx::common::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
-                ),
-                _ => out.extend(row_bytes.iter().map(|b| f32::from(*b) / 255.0)),
-            }
-        }
-        drop(data);
-        buffer.unmap();
-        Ok(out)
-    }
-
     /// Upload display-encoded bytes back into a display texture — the way UP the
     /// cache ladder (docs/06 §5.1: "promotes RAM→VRAM").
     ///
@@ -3039,140 +2865,9 @@ impl ColourEngine {
         {
             return false;
         }
-        ctx.queue.write_texture(
-            texture.as_image_copy(),
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        ctx.write_staged(texture, bytes, width * 4);
         ctx.submit(std::iter::empty());
         true
-    }
-
-    /// Begin reading a display texture back WITHOUT waiting for it — the
-    /// non-blocking sibling of [`Self::readback8`].
-    ///
-    /// **Why the split matters.** [`Self::readback8`] ends in
-    /// `poll(Maintain::Wait)`: the calling thread sits there until the graphics
-    /// card has finished. That is right for export and for tests, and quite
-    /// wrong for demoting a frame out of the VRAM cache — that happens *during*
-    /// a render, on the worker thread the preview is waiting on, so paying a
-    /// full read-back there would make every eviction a stutter. This encodes
-    /// the copy, submits it, and returns; the copy runs on the card alongside
-    /// the next composite and the caller collects the bytes a loop turn or two
-    /// later ([`PendingReadback::poll`]).
-    pub fn start_readback8(&self, ctx: &GpuContext, tex: &wgpu::Texture) -> PendingReadback {
-        self.start_readback8_into(ctx, tex, None)
-    }
-
-    /// [`Self::start_readback8`] into a buffer an earlier one gave back, when
-    /// it is the right size. An export reads back every frame at one size, and
-    /// a new 33 MB buffer each time was part of what a 4K frame cost.
-    pub fn start_readback8_into(
-        &self,
-        ctx: &GpuContext,
-        tex: &wgpu::Texture,
-        spare: Option<SpareReadback>,
-    ) -> PendingReadback {
-        let size = tex.size();
-        let row = size.width * 4;
-        let padded =
-            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let bytes = u64::from(padded) * u64::from(size.height);
-        let (buffer, charge) = yuv_pack::readback_buffer(ctx, bytes, spare);
-        // Hand over anything the frame batch is still holding: what is
-        // read below may have been recorded into it, and a command that has
-        // not been submitted has not run. A no-op outside a batch.
-        ctx.flush();
-        let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        let submitted = ctx.submit([encoder.finish()]);
-        let (tx, rx) = std::sync::mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |r| _ = tx.send(r));
-        PendingReadback {
-            buffer,
-            width: size.width,
-            height: size.height,
-            padded,
-            done: rx,
-            taken: false,
-            submitted,
-            charge,
-        }
-    }
-
-    /// Read a display texture back as tight RGBA8 bytes (tests, export).
-    pub fn readback8(&self, ctx: &GpuContext, tex: &wgpu::Texture) -> Result<Vec<u8>, GpuError> {
-        crate::device::wait_here()?;
-        let size = tex.size();
-        let row = size.width * 4;
-        let padded =
-            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(padded) * u64::from(size.height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        // Hand over anything the frame batch is still holding: what is
-        // read below may have been recorded into it, and a command that has
-        // not been submitted has not run. A no-op outside a batch.
-        ctx.flush();
-        let mut encoder = ctx.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded),
-                    rows_per_image: Some(size.height),
-                },
-            },
-            size,
-        );
-        ctx.submit([encoder.finish()]);
-
-        let slice = buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = tx.send(r);
-        });
-        ctx.device.poll(wgpu::Maintain::Wait);
-        rx.recv()
-            .map_err(|e| GpuError::Readback(e.to_string()))?
-            .map_err(|e| GpuError::Readback(e.to_string()))?;
-
-        let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((row * size.height) as usize);
-        for r in 0..size.height {
-            let start = (r * padded) as usize;
-            out.extend_from_slice(&data[start..start + row as usize]);
-        }
-        drop(data);
-        buffer.unmap();
-        Ok(out)
     }
 }
 

@@ -11,12 +11,16 @@ use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
 use rsmpeg::ffi;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
     Vulkan(&'a AVHWDeviceContext),
+    /// The renderer's own device, or the platform's: D3D11VA on Windows, CUDA or VA-API on
+    /// Linux, VideoToolbox on macOS.
     Readback(Option<&'a AVHWDeviceContext>),
+    #[cfg(windows)]
+    Private,
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
     Cuda,
@@ -65,10 +69,22 @@ pub(super) fn attach(
     par: &AVCodecParameters,
     ctx: &mut AVCodecContext,
     kind: HwKind<'_>,
-) -> Result<(), MediaError> {
-    let fits = |device| suits(codec, par, device);
+) -> Result<Option<Arc<Shared>>, MediaError> {
+    let native = (matches!(kind, HwKind::Readback(None))
+        && par.codec_id == ffi::AV_CODEC_ID_AV1
+        && cfg!(not(target_os = "macos")))
+    .then(|| AVCodec::find_decoder_by_name(c"av1"))
+    .flatten();
+    let fits = |device| suits(native.as_deref().unwrap_or(codec), par, device);
     let device = match kind {
-        HwKind::Readback(None) => platform_device(fits),
+        HwKind::Readback(None) => {
+            let shared = platform_device(fits);
+            return Ok(shared.and_then(|device| share(native.as_deref(), par, ctx, device)));
+        }
+        #[cfg(windows)]
+        HwKind::Private => {
+            return Ok(d3d11_device().and_then(|device| share(None, par, ctx, device)));
+        }
         HwKind::Readback(Some(_)) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => {
             return Err(MediaError::Ffmpeg(
                 "Vulkan decode unavailable for this stream".into(),
@@ -100,7 +116,22 @@ pub(super) fn attach(
     if let Some(device) = device {
         ctx.set_hw_device_ctx(device);
     }
-    Ok(())
+    Ok(None)
+}
+
+fn share(
+    native: Option<&AVCodec>,
+    par: &AVCodecParameters,
+    ctx: &mut AVCodecContext,
+    device: Arc<Shared>,
+) -> Option<Arc<Shared>> {
+    if let Some(native) = native {
+        let mut own = AVCodecContext::new(native);
+        own.apply_codecpar(par).ok()?;
+        *ctx = own;
+    }
+    ctx.set_hw_device_ctx(device.ctx.clone());
+    Some(device)
 }
 
 const POOL_SURFACES: u64 = 20;
@@ -167,9 +198,45 @@ unsafe extern "C" fn vulkan_format(
     ffi::AV_PIX_FMT_NONE
 }
 
+#[cfg(windows)]
+fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
+    use std::sync::{atomic::Ordering, Weak};
+    thread_local! {
+        static DEVICE: std::cell::RefCell<Weak<Shared>> = const { std::cell::RefCell::new(Weak::new()) };
+    }
+    if !fits(ffi::AV_HWDEVICE_TYPE_D3D11VA) {
+        return None;
+    }
+    if let Some(device) = DEVICE
+        .with_borrow(Weak::upgrade)
+        .filter(|d| !d.retired.load(Ordering::Acquire))
+    {
+        return Some(device);
+    }
+    let mut device = d3d11_device()?;
+    Arc::get_mut(&mut device)?.owner = Some(std::thread::current().id());
+    DEVICE.set(Arc::downgrade(&device));
+    Some(device)
+}
+
+#[cfg(windows)]
+fn d3d11_device() -> Option<Arc<Shared>> {
+    let ctx = AVHWDeviceContext::create(ffi::AV_HWDEVICE_TYPE_D3D11VA, None, None, 0).ok()?;
+    Some(Shared::new(ctx))
+}
+
+pub(super) fn retire(_device: Option<&Shared>) {
+    #[cfg(windows)]
+    if let Some(device) = _device {
+        device
+            .retired
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 /// One device every decoder shares, found the first time one asks.
 #[cfg(target_os = "linux")]
-fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
+fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
     // Found outside the cell, so no lock is held while a driver loads. Two
     // decoders opening at once may each look once.
     let found = match SHARED.get() {
@@ -179,34 +246,52 @@ fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDev
             SHARED.get()?
         }
     };
-    let Shared(device, kind) = found.as_ref()?;
-    // A new reference for the decoder, which frees it when it closes.
-    fits(*kind).then(|| device.clone())
+    let (device, kind) = found.as_ref()?;
+    fits(*kind).then(|| Arc::clone(device))
 }
 
 #[cfg(target_os = "macos")]
-fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
+fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
     let kind = ffi::AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
     fits(kind).then_some(())?;
-    AVHWDeviceContext::create(kind, None, None, 0).ok()
+    let ctx = AVHWDeviceContext::create(kind, None, None, 0).ok()?;
+    Some(Shared::new(ctx))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn platform_device(_fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<AVHWDeviceContext> {
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn platform_device(_fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
     None
 }
 
 /// The device found, or `None` for none, kept for the rest of the run.
 #[cfg(target_os = "linux")]
-static SHARED: std::sync::OnceLock<Option<Shared>> = std::sync::OnceLock::new();
+static SHARED: std::sync::OnceLock<Option<(Arc<Shared>, ffi::AVHWDeviceType)>> =
+    std::sync::OnceLock::new();
 
-#[cfg(target_os = "linux")]
-struct Shared(AVHWDeviceContext, ffi::AVHWDeviceType);
+pub(super) struct Shared {
+    ctx: AVHWDeviceContext,
+    #[cfg(windows)]
+    retired: std::sync::atomic::AtomicBool,
+    #[cfg(windows)]
+    owner: Option<std::thread::ThreadId>,
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+impl Shared {
+    fn new(ctx: AVHWDeviceContext) -> Arc<Self> {
+        Arc::new(Self {
+            ctx,
+            #[cfg(windows)]
+            retired: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(windows)]
+            owner: None,
+        })
+    }
+}
 
 // SAFETY: the device is only reached through `&`, and the one call made
-// through it is `av_buffer_ref`, whose count is atomic. libav's CUDA and
-// VA-API devices are made to be shared by decoders on many threads.
-#[cfg(target_os = "linux")]
+// through it is `av_buffer_ref`, whose count is atomic. libav serializes
+// access to the D3D11 device context and supports shared CUDA and VA-API.
 #[allow(unsafe_code)]
 unsafe impl Sync for Shared {}
 
@@ -216,7 +301,7 @@ unsafe impl Sync for Shared {}
 /// through stubs that end the process when one is missing, and the video
 /// half of the NVIDIA driver is often a package of its own.
 #[cfg(target_os = "linux")]
-fn find_device() -> Option<Shared> {
+fn find_device() -> Option<(Arc<Shared>, ffi::AVHWDeviceType)> {
     let mut why = Vec::new();
     let cuda = ffi::AV_HWDEVICE_TYPE_CUDA;
     say("hardware decode: trying cuda");
@@ -224,7 +309,7 @@ fn find_device() -> Option<Shared> {
         Ok(()) => match AVHWDeviceContext::create(cuda, None, None, 0) {
             Ok(device) => {
                 say("hardware decode: cuda");
-                return Some(Shared(device, cuda));
+                return Some((Shared::new(device), cuda));
             }
             Err(e) => why.push(format!("cuda: {e}")),
         },
@@ -243,11 +328,11 @@ fn find_device() -> Option<Shared> {
                 }
                 let path = std::ffi::CString::new(node.clone()).ok()?;
                 let device = AVHWDeviceContext::create(vaapi, Some(&path), Some(&drm), 0).ok()?;
-                Some((Shared(device, vaapi), node))
+                Some((Shared::new(device), node))
             });
             if let Some((shared, node)) = found {
                 say(&format!("hardware decode: vaapi ({node})"));
-                return Some(shared);
+                return Some((shared, vaapi));
             }
             why.push("vaapi: no render node opened".into());
         }
@@ -348,6 +433,10 @@ fn judge(kind: Kind, good: bool) {
     }
 }
 
+fn unchecked(device: ffi::AVHWDeviceType, codec: ffi::AVCodecID) -> bool {
+    device == ffi::AV_HWDEVICE_TYPE_D3D11VA && codec != ffi::AV_CODEC_ID_AV1
+}
+
 fn surface_format(frame: &AVFrame) -> Option<ffi::AVPixelFormat> {
     // SAFETY: a hardware frame's frames context is an AVBufferRef whose data
     // is the AVHWFramesContext libav made with it. Both live as long as the
@@ -401,6 +490,7 @@ impl VideoDecoder {
             };
         }
         if !self.hardware {
+            retire(self.device.as_deref());
             return Ok(frame);
         }
         // A copy nobody holds any more is filled again: a fresh 4K frame's
@@ -446,7 +536,7 @@ impl VideoDecoder {
             return;
         };
         let kind = (device, self.decoder.codec_id, self.decoder.sw_pix_fmt);
-        if verdict(kind).is_none() {
+        if verdict(kind).is_none() && !unchecked(device, kind.1) {
             self.reference_packet = Some(packet);
         }
     }
@@ -462,7 +552,7 @@ impl VideoDecoder {
             .find(|stream| stream.index == self.stream_index)?;
         let par = stream.codecpar();
         let codec = AVCodec::find_decoder(par.codec_id)?;
-        let mut decoder = open_codec_ctx(&codec, &par, None, true).ok()?;
+        let (mut decoder, _) = open_codec_ctx(&codec, &par, None, true).ok()?;
         decoder.send_packet(Some(packet)).ok()?;
         let frame = match decoder.receive_frame() {
             Ok(frame) => frame,
@@ -480,9 +570,9 @@ impl VideoDecoder {
         (pts == packet.pts).then_some(frame)
     }
 
-    /// The first frame a device produces for each stream layout is
-    /// decoded again in software and compared, at a keyframe so the check
-    /// costs one frame. A device that disagrees is not offered that kind of
+    /// The first frame a device other than D3D11VA produces for each stream
+    /// layout, and the first of AV1 on any, is decoded again in software and
+    /// compared, at a keyframe so the check costs one frame. A device that disagrees is not offered that kind of
     /// stream again this run, and a decoder already open on it steps back to
     /// software on its next frame.
     fn check_once(&mut self, n: usize, frame: &AVFrame) -> Result<(), MediaError> {
@@ -490,6 +580,9 @@ impl VideoDecoder {
             return Ok(());
         };
         let kind = (device, self.decoder.codec_id, self.decoder.sw_pix_fmt);
+        if unchecked(device, kind.1) {
+            return Ok(());
+        }
         match verdict(kind) {
             Some(true) => {
                 self.reference_packet = None;
@@ -555,17 +648,52 @@ impl VideoDecoder {
         }
         let device = device_type(&self.decoder);
         let kind = (self.decoder.codec_id, self.decoder.sw_pix_fmt);
-        self.reopen(None, false)?;
-        say_once(format!("hardware decode: dropped to software: {err}"));
-        let frame = self.decode_exact_once(n)?;
+        retire(self.device.as_deref());
+        let other = (device == Some(ffi::AV_HWDEVICE_TYPE_VULKAN)
+            && self.reopen(Some(HwKind::Readback(None)), false).is_ok()
+            && !self.decoder.hw_device_ctx.is_null())
+        .then(|| self.decode_exact_once(n).ok())
+        .flatten()
+        .filter(|_| self.hardware);
+        let frame = match other {
+            Some(frame) => {
+                say_once(format!(
+                    "hardware decode: left the renderer's device: {err}"
+                ));
+                frame
+            }
+            None => {
+                retire(self.device.as_deref());
+                self.reopen(None, false)?;
+                say_once(format!("hardware decode: dropped to software: {err}"));
+                self.decode_exact_once(n)?
+            }
+        };
         let read = !self.damage.stood_in;
-        if let Some(device) = device.filter(|_| read) {
+        if let Some(device) = device.filter(|d| read && !unchecked(*d, kind.0)) {
             let kind = (device, kind.0, kind.1);
             if verdict(kind) != Some(false) {
                 judge(kind, false);
             }
         }
         Ok(frame)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn detach_if_moved(&mut self) -> Result<(), MediaError> {
+        let here = std::thread::current().id();
+        let Some(device) = self
+            .device
+            .as_ref()
+            .filter(|d| d.owner.is_some_and(|owner| owner != here))
+        else {
+            return Ok(());
+        };
+        if Arc::strong_count(device) == 1 {
+            retire(Some(device));
+            return Ok(());
+        }
+        self.reopen(Some(HwKind::Private), false)
     }
 
     pub(super) fn reopen(
@@ -581,7 +709,7 @@ impl VideoDecoder {
             .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
         let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        self.decoder = open_codec_ctx(&codec, &par, kind, single_frame)?;
+        (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
         self.next_sequential = None;
         self.last = None;
         self.reference_packet = None;

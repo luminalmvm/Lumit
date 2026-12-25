@@ -284,7 +284,6 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
 /// width, and which of the file's channels were read (docs/08 §3.97). The last
 /// is `None` for every ordinary decode.
 mod frame_cache;
-mod read_ahead;
 
 struct CachedFrame {
     width: u32,
@@ -325,7 +324,16 @@ pub const MAX_OPEN_DECODERS: usize = 12;
 pub struct OpenDecoders {
     open: HashMap<Uuid, (u64, on_card::Opened)>,
     frame: u64,
-    card: Option<std::sync::Arc<lumit_budget::Ledger>>,
+    target: on_card::Target,
+    live_stills: HashMap<Uuid, LiveStill>,
+}
+
+struct LiveStill {
+    target_width: Option<u32>,
+    width: u32,
+    height: u32,
+    format: lumit_media::decode::PixelFormat,
+    rgba: std::sync::Weak<Vec<u8>>,
 }
 
 impl OpenDecoders {
@@ -358,6 +366,10 @@ pub struct DecodePool {
     /// entry is replaced when its item's file is.
     sources: HashMap<Uuid, lumit_media::sequence::MediaSource>,
     frame_cache: lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
+    #[cfg(not(target_arch = "wasm32"))]
+    planes: lumit_cache::ByteLru<(Uuid, usize, Option<u32>), ahead_planes::Planes>,
+    #[cfg(not(target_arch = "wasm32"))]
+    budget: usize,
     /// Flow backend, created on the first Flow-policy frame. Uses [`Self::gpu`]
     /// — the renderer's own device — when the pool was given one, so flow runs
     /// where the frames are already going rather than on a second device of its
@@ -383,6 +395,7 @@ pub struct DecodePool {
     /// abandons the run (docs/08 §3.1, docs/impl/addons.md §6.3).
     refuse_substitution: bool,
     hand_over: bool,
+    coming: Option<std::sync::Weak<coming::Coming>>,
     gpu: Option<lumit_gpu::GpuContext>,
     /// Measured flow pairs, so a scrub does not remeasure and the two
     /// consumers of a layer's motion share one measurement.
@@ -450,12 +463,6 @@ fn flow_settings_key(s: &lumit_flow::FlowSettings) -> u64 {
     h.finish()
 }
 
-impl Default for DecodePool {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl DecodePool {
     /// Reserve what a decoded frame's rasters weigh, for as long as the frame
     /// lives (docs/13 §3).
@@ -470,43 +477,6 @@ impl DecodePool {
         self.ledger
             .as_ref()?
             .try_reserve(lumit_budget::Tier::Ram, weigh(&made.layers))
-    }
-
-    pub(crate) fn decode_jobs(
-        &mut self,
-        comp: Uuid,
-        frame: usize,
-        jobs: &[impl Borrow<CompJob>],
-        media_epoch: u64,
-        progress: &dyn Fn(usize),
-    ) -> Result<CompFrame, String> {
-        self.comp_decodes += 1;
-        self.decoders.next_frame();
-        for job in jobs {
-            self.settle_job(job.borrow());
-        }
-        // Before a byte is decoded: a machine already at its ceiling gives up
-        // the cold half of both stores first, so this frame's rasters land in
-        // room that was made for them rather than on top of a cache nobody is
-        // about to read.
-        self.trim_under_pressure();
-        let mut made = decode_comp(
-            &mut self.decoders,
-            &mut self.frame_cache,
-            &mut self.flow_engine,
-            &mut self.synthesis,
-            self.refuse_substitution,
-            &mut None,
-            &mut self.flow_cache,
-            self.gpu.as_ref(),
-            comp,
-            frame,
-            jobs,
-            media_epoch,
-            progress,
-        )?;
-        made.held = self.charge(&made);
-        Ok(made)
     }
 }
 
@@ -590,6 +560,26 @@ fn decode(
     // One layer of a layered image file, or an Illustrator document: the
     // file's own reader again, since ffmpeg only ever opens the flattened
     // picture of the one and can't open the other.
+    let still = req.frame == 0 && req.source.sequence_fps.is_none() && req.channels.is_none();
+    if still {
+        if let Some(hit) = decoders
+            .live_stills
+            .get(&req.item)
+            .filter(|s| s.target_width == req.target_width)
+        {
+            if let Some(rgba) = hit.rgba.upgrade() {
+                return Ok(FramePixels {
+                    width: hit.width,
+                    height: hit.height,
+                    rgba,
+                    format: hit.format,
+                    frame: 0,
+                    item: req.item,
+                });
+            }
+        }
+    }
+    let _decoding = crate::prefetch::Decoding::begin();
     let stood_in = lumit_media::stand_ins();
     let (out, frame, keep) = match lumit_media::read_own(&req.source, req.frame, req.target_width) {
         Some(out) => (out.map_err(|e| e.to_string())?, req.frame, true),
@@ -606,36 +596,13 @@ fn decode(
     };
     // A stand-in is never kept, or the frame itself would never be asked
     // for again. The browser build's footage is kept where the page left it.
-    if !keep || lumit_media::stand_ins() != stood_in {
-        return Ok(FramePixels {
-            width: out.width,
-            height: out.height,
-            rgba: Arc::new(out.rgba),
-            format: out.format,
-            frame,
-            item: req.item,
-        });
-    }
-    let rgba = Arc::new(out.rgba);
-    cache.insert(
-        cache_key,
-        CachedFrame {
-            width: out.width,
-            height: out.height,
-            rgba: Arc::clone(&rgba),
-            format: out.format,
-            once: false,
-            stamp,
-        },
-    );
-    Ok(FramePixels {
-        width: out.width,
-        height: out.height,
-        rgba,
-        format: out.format,
-        frame,
-        item: req.item,
-    })
+    Ok(ahead::filed(
+        decoders,
+        cache,
+        req,
+        (out, frame, stamp),
+        keep && lumit_media::stand_ins() == stood_in,
+    ))
 }
 
 /// Measure the flow between two source frames, or return the pair already
@@ -996,7 +963,11 @@ pub(crate) fn opened(
     door.as_mut().map_err(|why| synthesis_refusal_of(why))
 }
 
+mod ahead;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ahead_planes;
 mod card_pairs;
+pub(crate) mod coming;
 mod deep_pair;
 mod flow_engine;
 mod flow_store;
@@ -1004,7 +975,10 @@ mod held;
 pub(crate) mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
+mod pool;
 pub(crate) mod source;
+#[cfg(not(target_arch = "wasm32"))]
+mod video;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1013,6 +987,3 @@ mod float_flow_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
-
-mod pool;
-use pool::decode_comp;

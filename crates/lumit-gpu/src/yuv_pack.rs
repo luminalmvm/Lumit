@@ -136,6 +136,12 @@ impl YuvPacker {
 }
 
 impl ColourEngine {
+    pub fn drop_pack_room(&self) {
+        if let Some(mut room) = self.yuv_packer.get().and_then(|p| p.room.lock().ok()) {
+            *room = None;
+        }
+    }
+
     pub fn start_yuv_readback(
         &self,
         ctx: &GpuContext,
@@ -156,7 +162,7 @@ impl ColourEngine {
             return Err(spare);
         };
         let size = room.planes.size();
-        let (buffer, charge) = readback_buffer(ctx, size, spare);
+        let (buffer, charge) = crate::colour_readback::readback_buffer(ctx, size, spare);
         ctx.flush();
         let mut encoder = ctx.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
@@ -197,24 +203,5 @@ impl ColourEngine {
             submitted,
             charge,
         })
-    }
-}
-
-pub(super) fn readback_buffer(
-    ctx: &GpuContext,
-    bytes: u64,
-    spare: Option<SpareReadback>,
-) -> (wgpu::Buffer, Option<lumit_budget::Reservation>) {
-    match spare {
-        Some(s) if s.buffer.size() == bytes => (s.buffer, Some(s.charge)),
-        _ => (
-            ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("readback-async"),
-                size: bytes,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            }),
-            None,
-        ),
     }
 }

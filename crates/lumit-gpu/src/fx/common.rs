@@ -1,4 +1,4 @@
-use half::slice::HalfFloatSliceExt;
+use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
 
 use crate::{GpuContext, GpuError};
 
@@ -12,38 +12,62 @@ pub(super) fn own_depth(ctx: &GpuContext, tex: &wgpu::Texture) -> wgpu::TextureF
 }
 
 pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu::Texture {
+    let whole = |bytes: &[u8], per_texel: u32| {
+        let tex = new_work_texture(ctx, w, h, "fx-upload");
+        ctx.write_staged(&tex, bytes, w * per_texel);
+        tex
+    };
+    match ctx.working() {
+        wgpu::TextureFormat::Rgba8Unorm => {
+            let byte = |v: &f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            return whole(&rgba.iter().map(byte).collect::<Vec<_>>(), 4);
+        }
+        wgpu::TextureFormat::Rgba32Float => return whole(bytemuck::cast_slice(rgba), 16),
+        _ => {}
+    }
+    let line = w as usize * 4;
+    if rgba.len() == line * h as usize {
+        let tex = new_work_texture(ctx, w, h, "fx-upload");
+        let narrow = |y: usize, to: &mut [u8]| {
+            let from = rgba.get(y * line..(y + 1) * line).unwrap_or(&[]);
+            match bytemuck::try_cast_slice_mut::<u8, u16>(to) {
+                Ok(to) if to.len() == from.len() => to
+                    .reinterpret_cast_mut::<half::f16>()
+                    .convert_from_f32_slice(from),
+                _ => {
+                    for (to, v) in to.chunks_exact_mut(2).zip(from) {
+                        to.copy_from_slice(&half::f16::from_f32(*v).to_ne_bytes());
+                    }
+                }
+            }
+        };
+        if ctx.stage_rows(&tex, w * 8, narrow) {
+            return tex;
+        }
+    }
     // The whole plane in one call. `half` narrows eight values an instruction
     // where the card's host has F16C, and rounds to nearest even either way, so
     // the bits are the ones the per-value loop gave. At 8K the loop was 294 ms.
     let mut halfs = vec![half::f16::ZERO; rgba.len()];
-    halfs.convert_from_f32_slice(rgba);
+    convert_shared(&mut halfs, rgba);
     upload_linear_f16(ctx, halfs.reinterpret_cast(), w, h)
+}
+
+fn convert_shared(halfs: &mut [half::f16], rgba: &[f32]) {
+    use rayon::prelude::*;
+    const SHARE: usize = 1 << 18;
+    halfs
+        .par_chunks_mut(SHARE)
+        .zip(rgba.par_chunks(SHARE))
+        .for_each(|(halfs, rgba)| halfs.convert_from_f32_slice(rgba));
 }
 
 /// The same upload, for a caller that already holds the fp16 bits — one that
 /// can produce them without an f32 plane in between. `halfs` is RGBA, four
 /// per pixel.
 pub fn upload_linear_f16(ctx: &GpuContext, halfs: &[u16], w: u32, h: u32) -> wgpu::Texture {
-    let tex = new_work_texture(ctx, w, h, "fx-upload");
-    ctx.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &tex,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytemuck::cast_slice(halfs),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 8),
-            rows_per_image: Some(h),
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
+    let tex = super::new_texture_as(ctx, w, h, crate::WORKING_FORMAT, "fx-upload");
+    ctx.write_staged(&tex, bytemuck::cast_slice(halfs), w * 8);
     tex
 }
 

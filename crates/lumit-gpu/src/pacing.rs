@@ -114,10 +114,12 @@ impl crate::GpuContext {
     ) -> wgpu::SubmissionIndex {
         #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
         let started = gpu_trace::native::waiting();
+        self.unmap_staging();
         self.upload_uniforms();
         self.send_lent();
         let mut n = 0u64;
         let index = self.queue.submit(buffers.into_iter().inspect(|_| n += 1));
+        self.return_staging();
         self.return_lent();
         self.release_image_views();
         #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
