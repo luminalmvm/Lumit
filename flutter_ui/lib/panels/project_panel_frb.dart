@@ -638,7 +638,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       }
     }
     final action = ui.keymap.actionFor(BridgeKeyContext.project, event);
-    if (action == 'item.rename') {
+    if (action == 'item.rename' ||
+        action == null &&
+            event.logicalKey == LogicalKeyboardKey.f2 &&
+            ui.keymap.actionFor(BridgeKeyContext.global, event) == null) {
       if (_selectedIds.length != 1 || _renamingId != null) return false;
       if (!_visibleIds.contains(_selectedIds.first)) return false;
       setState(() => _renamingId = _selectedIds.first);
