@@ -69,7 +69,7 @@ pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
         }
     }
     if !decoders.open.contains_key(&item) {
-        decoders.make_room();
+        decoders.make_room(1);
     }
 }
 

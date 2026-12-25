@@ -30,6 +30,10 @@ impl Session {
         directory: PathBuf,
         compatibility: &str,
     ) -> Option<Arc<Self>> {
+        #[cfg(windows)]
+        if crate::device::plain() {
+            return None;
+        }
         if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
             return None;
         }

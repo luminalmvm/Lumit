@@ -38,9 +38,8 @@ struct PhysView {
 }
 
 struct PhysSpan {
-    live: bool,
-    soft: bool,
-    swept: bool,
+    soft: u32,
+    swept: u32,
     level: u32,
     n: u32,
     a: vec2<f32>,
@@ -642,7 +641,7 @@ fn phys_swept_weight(span: PhysSpan, px: i32, py: i32) -> f32 {
 }
 
 fn phys_span(job: PhysJob) -> PhysSpan {
-    var span = PhysSpan(false, false, false, 0u, 0u, vec2<f32>(0.0), vec2<f32>(0.0), 0.0, 0.0, 0.0, vec3<f32>(0.0), 0.0, 0.0, 0.0);
+    var span = PhysSpan();
     var colour = vec3<f32>(job.r, job.g, job.b);
     let d = job.diameter;
     let w = job.weight;
@@ -710,16 +709,16 @@ fn phys_span(job: PhysJob) -> PhysSpan {
     let k = phys_reach(rl, soft, defocus);
     let foot = select(rl + rl + 3.0, f32(k + k + 1), normal_draw || !plain || phys_view.step.z < 0.0);
     let reach = select(f32(k), ceil(rl + 0.5) + 1.0, swept);
-    span = PhysSpan(true, soft, swept, level, n, vec2<f32>(xa, ya), vec2<f32>(dx, dy), rl, foot * foot * f32(n), reach, colour * select(e / f32(n), e, swept), defocus, a.z, b.z - a.z);
+    span = PhysSpan(u32(soft), u32(swept), level, n, vec2<f32>(xa, ya), vec2<f32>(dx, dy), rl, foot * foot * f32(n), reach, colour * select(e / f32(n), e, swept), defocus, a.z, b.z - a.z);
     return span;
 }
 
 fn phys_draw_job(span: PhysSpan) {
-    if (!span.swept) {
+    if (span.swept == 0u) {
         for (var i = 0u; i < span.n; i = i + 1u) {
             let t = (f32(i) + 0.5) / f32(span.n);
             let p = span.ab * t + span.a;
-            phys_splat_seen(span.level, p.x, p.y, span.rl, span.rgb, span.soft, span.za + t * span.dz);
+            phys_splat_seen(span.level, p.x, p.y, span.rl, span.rgb, span.soft != 0u, span.za + t * span.dz);
         }
         return;
     }
@@ -749,7 +748,7 @@ fn phys_draw_iris(span: PhysSpan) {
     for (var i = 0u; i < span.n; i = i + 1u) {
         let t = (f32(i) + 0.5) / f32(span.n);
         let p = span.ab * t + span.a;
-        phys_splat_iris(span.level, p.x, p.y, span.rl, span.rgb, span.soft, span.b, span.za + t * span.dz);
+        phys_splat_iris(span.level, p.x, p.y, span.rl, span.rgb, span.soft != 0u, span.b, span.za + t * span.dz);
     }
 }
 
@@ -760,7 +759,7 @@ fn phys_put(job: PhysJob) {
         return;
     }
     let span = phys_span(job);
-    if (span.live) {
+    if (span.n != 0u) {
         phys_draw_job(span);
     }
 }
@@ -930,7 +929,7 @@ fn phys_bin_count(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups)
     let at = phys_scratch() + index * 3u;
     atomicStore(&phys_bins[at + 1u], 0u);
     let span = phys_span(phys_job(index));
-    if (!span.live) {
+    if (span.n == 0u) {
         return;
     }
     if (!phys_plain(span.b)) {
@@ -1086,7 +1085,7 @@ fn phys_tile_samples(span: PhysSpan, box: vec4<i32>, first: u32, lanes: u32) {
     for (var i = u32(range.x) + first / per; i <= u32(range.y); i = i + lanes / per) {
         let t = (f32(i) + 0.5) / f32(span.n);
         let p = span.ab * t + span.a;
-        phys_tile_point(span.level, p.x, p.y, span.rl, span.rgb, span.soft, span.za + t * span.dz, box, first % per, per);
+        phys_tile_point(span.level, p.x, p.y, span.rl, span.rgb, span.soft != 0u, span.za + t * span.dz, box, first % per, per);
     }
 }
 
@@ -1129,7 +1128,7 @@ fn phys_tile(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) grou
     workgroupBarrier();
     let pairs = phys_pairs() + head.y;
     for (var first = 0u; first < head.x; first = first + PHYS_LANES) {
-        var mine = PhysSpan(false, false, false, 0u, 0u, vec2<f32>(0.0), vec2<f32>(0.0), 0.0, 0.0, 0.0, vec3<f32>(0.0), 0.0, 0.0, 0.0);
+        var mine = PhysSpan();
         if (first + lane < head.x) {
             mine = phys_span(phys_job(atomicLoad(&phys_bins[pairs + first + lane])));
         }
@@ -1137,10 +1136,10 @@ fn phys_tile(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) grou
         workgroupBarrier();
         for (var j = 0u; j < min(PHYS_LANES, head.x - first); j = j + 1u) {
             let span = phys_tile_spans[j];
-            if (!span.live) {
+            if (span.n == 0u) {
                 continue;
             }
-            if (span.swept) {
+            if (span.swept != 0u) {
                 for (var p = lane; p < PHYS_TILE * PHYS_TILE; p = p + PHYS_LANES) {
                     let px = box.x + i32(p % PHYS_TILE);
                     let py = box.y + i32(p / PHYS_TILE);
@@ -1191,7 +1190,7 @@ fn phys_lay_direct(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups
         return;
     }
     let span = phys_span(phys_job(index));
-    if (span.live) {
+    if (span.n != 0u) {
         phys_draw_job(span);
     }
 }
@@ -1203,7 +1202,7 @@ fn phys_splat_bokeh(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroup
         return;
     }
     let span = phys_span(phys_job(index));
-    if (span.live && !phys_plain(span.b)) {
+    if (span.n != 0u && !phys_plain(span.b)) {
         phys_draw_iris(span);
     }
 }

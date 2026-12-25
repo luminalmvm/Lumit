@@ -30,7 +30,7 @@ thiserror = "2"
 # `counters` turns on wgpu's live-object tallies — how many textures and
 # buffers the driver is holding right now, which is what says whether a frame
 # the engine dropped was actually destroyed. Every backend keeps them;
-# unlike the allocator report, which is Vulkan and D3D12 only and answers
+# unlike the allocator report, which is Vulkan only and answers
 # nothing at all on Metal, where the memory question was asked.
 wgpu = { workspace = true, features = ["counters"] }
 # The shader front end wgpu itself is built on. The Custom shader parses

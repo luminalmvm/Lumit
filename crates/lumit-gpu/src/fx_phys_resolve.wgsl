@@ -1,21 +1,22 @@
 @group(0) @binding(12) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(17) var phys_base: texture_2d<f32>;
 @group(0) @binding(19) var phys_depth_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(20) var<storage, read> phys_light_in: array<u32>;
 
 fn phys_depth_read(i: u32) -> f32 {
     if (!phys_flag(1u)) {
         return 0.0;
     }
     let d = phys_depth_word(i);
-    return phys_from_fixed(vec2<u32>(atomicLoad(&phys_light[d]), atomicLoad(&phys_light[d + 1u])), PHYS_TWO_POW_32);
+    return phys_from_fixed(vec2<u32>(phys_light_in[d], phys_light_in[d + 1u]), PHYS_TWO_POW_32);
 }
 
 fn phys_light_at(base: u32, lw: u32, x: u32, y: u32) -> vec4<f32> {
     let i = base + (y * lw + x) * PHYS_LIGHT_WORDS;
     return vec4<f32>(
-        phys_from_fixed(vec2<u32>(atomicLoad(&phys_light[i]), atomicLoad(&phys_light[i + 1u])), PHYS_TWO_POW_32),
-        phys_from_fixed(vec2<u32>(atomicLoad(&phys_light[i + 2u]), atomicLoad(&phys_light[i + 3u])), PHYS_TWO_POW_32),
-        phys_from_fixed(vec2<u32>(atomicLoad(&phys_light[i + 4u]), atomicLoad(&phys_light[i + 5u])), PHYS_TWO_POW_32),
+        phys_from_fixed(vec2<u32>(phys_light_in[i], phys_light_in[i + 1u]), PHYS_TWO_POW_32),
+        phys_from_fixed(vec2<u32>(phys_light_in[i + 2u], phys_light_in[i + 3u]), PHYS_TWO_POW_32),
+        phys_from_fixed(vec2<u32>(phys_light_in[i + 4u], phys_light_in[i + 5u]), PHYS_TWO_POW_32),
         phys_depth_read(i),
     );
 }
@@ -76,7 +77,7 @@ fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         let lh = phys_level_dim(h, level);
         let here = base;
         base = base + lw * lh * PHYS_LIGHT_WORDS;
-        if (atomicLoad(&phys_light[used + level]) == 0u) {
+        if (phys_light_in[used + level] == 0u) {
             continue;
         }
         let scale = exp2(-f32(level));

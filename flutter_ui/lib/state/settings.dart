@@ -178,7 +178,7 @@ class PerformanceSettings {
         diskBudgetBytes: _positiveInt(j['disk_budget_bytes']),
         diskCacheLocation: _nonEmpty(j['disk_cache_location']),
         diskCacheFolder: _nonEmpty(j['disk_cache_folder']),
-        previewCacheEnabled: j['preview_cache_enabled'] as bool? ?? true,
+        previewCacheEnabled: j['preview_cache_enabled'] as bool? ?? j['cache_frames'] != false,
         // Absent — a file written before the switch existed — is off, which is
         // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,

@@ -54,6 +54,13 @@ impl Cache {
         static SCANNED: AtomicBool = AtomicBool::new(false);
         stamp(&broker_exe())?;
         let file = file.with_file_name("ofx-descriptions-v1.bin");
+        let saved = read(&file);
+        if saved
+            .as_ref()
+            .is_none_or(|saved| saved.env.iter().any(|(key, _)| key == gpu::ADAPTER_ENV))
+        {
+            gpu::await_adapter();
+        }
         let build = host_build();
         let mut env = gpu::broker_env();
         for key in [gpu::GPU_ENV, gpu::ADAPTER_ENV, "LUMIT_FLUTTER_ADAPTER"] {
@@ -62,7 +69,7 @@ impl Cache {
             }
         }
         let rescan = SCANNED.swap(true, Ordering::Relaxed);
-        let mut catalogue = read(&file)
+        let mut catalogue = saved
             .filter(|saved| saved.build == build && saved.env == env)
             .unwrap_or_else(|| Catalogue {
                 build,
@@ -133,5 +140,20 @@ impl Cache {
         {
             let _ = std::fs::remove_file(temp);
         }
+    }
+}
+
+pub(super) fn forget(file: &Path, binary: &Path) {
+    let file = file.with_file_name("ofx-descriptions-v1.bin");
+    let Some(mut catalogue) = read(&file) else {
+        return;
+    };
+    if catalogue.entries.remove(binary).is_some() {
+        Cache {
+            file,
+            catalogue,
+            changed: true,
+        }
+        .save();
     }
 }

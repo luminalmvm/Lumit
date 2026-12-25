@@ -469,7 +469,7 @@ fn nc_shaped(base: u32, seed: u32, ch: u32, x: f32, y: f32, z: f32, cycle: i32) 
             return t2 * t2 * 2.0 - 1.0;
         }
         case 9u: {
-            let t = 0.25 + 0.55 * nc_ramp((cl.f2 - cl.f1) * 4.0) + 0.15 * n;
+            let t = 0.25 + 0.55 * nc_smooth3(min(1.0, (cl.f2 - cl.f1) * 4.0)) + 0.15 * n;
             return t * 2.0 - 1.0;
         }
         case 10u: {
@@ -482,7 +482,7 @@ fn nc_shaped(base: u32, seed: u32, ch: u32, x: f32, y: f32, z: f32, cycle: i32) 
             return t * t * 2.0 - 1.0;
         }
         case 13u: {
-            let t = nc_ramp((cl.f2 - cl.f1) * 4.0) * (0.35 + 0.65 * nc_unit(nc_fold(cl.near, 5))) * (1.0 - 0.5 * cl.f1);
+            let t = nc_smooth3(min(1.0, (cl.f2 - cl.f1) * 4.0)) * (0.35 + 0.65 * nc_unit(nc_fold(cl.near, 5))) * (1.0 - 0.5 * cl.f1);
             return t * 2.0 - 1.0;
         }
         case 14u: { return clamp(0.9 * n + 0.9 * (0.5 - abs(m)), -1.0, 1.0); }

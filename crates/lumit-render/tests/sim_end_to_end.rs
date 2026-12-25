@@ -241,15 +241,17 @@ fn a_look_row_draws_again_without_walking() {
     use lumit_render::sim::walked_here;
     // Rows of its own, or another test's walk of the same name could be in hand.
     let (doc, id) = project(|e| float(e, "emit_rate", 2900.0));
-    let Some(before) = pixels(&doc, id, 60) else {
+    let Ok(mut renderer) = HeadlessRenderer::shared() else {
         return;
     };
+    let before = renderer.render_rgba(&doc, id, 60, 1.0).unwrap().0;
     let mut bigger = Document::clone(&doc);
     let c = bigger.comp_mut(id).unwrap();
     float(&mut c.layers[0].effects[0], "particle_size", 9.0);
     let bigger = Arc::new(bigger);
     let walked = walked_here();
-    let after = pixels(&bigger, id, 60).unwrap();
+    let after = renderer.render_rgba(&bigger, id, 60, 1.0).unwrap().0;
+    drop(renderer);
     assert_eq!(walked_here(), walked, "no frame was walked");
     assert!(after != before, "it drew with the new size");
     assert!(

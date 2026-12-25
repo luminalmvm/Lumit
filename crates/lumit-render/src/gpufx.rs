@@ -959,19 +959,15 @@ impl GpuEffect for CustomShader {
             return tex.clone();
         };
         let (instance, lt) = aux.op();
-        let (pipeline, _stale) = match fx.shader_pipeline(
-            ctx,
-            instance.as_u128(),
-            program.source_hash,
-            &program.assembled,
-        ) {
-            Ok(ok) => ok,
-            // A shader that will not compile renders its input unchanged,
-            // with the compiler's own sentence remapped to the user's own
-            // lines. The badge that shows it is the panel's business; this
-            // side's job is to keep the composition moving.
-            Err(_why) => return tex.clone(),
-        };
+        let (pipeline, _stale) =
+            match fx.shader_pipeline(ctx, instance.as_u128(), &program.assembled) {
+                Ok(ok) => ok,
+                // A shader that will not compile renders its input unchanged,
+                // with the compiler's own sentence remapped to the user's own
+                // lines. The badge that shows it is the panel's business; this
+                // side's job is to keep the composition moving.
+                Err(_why) => return tex.clone(),
+            };
         // The instance's own seed (§2.3): constant for the life of that
         // instance, and deliberately not a frame counter — a value that changed
         // per frame would make two renders of one frame disagree and would put a

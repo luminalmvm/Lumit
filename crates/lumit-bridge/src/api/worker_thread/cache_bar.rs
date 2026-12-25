@@ -397,7 +397,7 @@ pub(super) fn publish_cache_bar(
                 if fingerprint.lookup_only
                     && state
                         .names
-                        .get(revision, view, comp_id, frame, quality.tag())
+                        .get(revision, view, comp_id, frame, crate::names::tag(quality))
                         .is_none()
                 {
                     return previous;
@@ -489,7 +489,7 @@ fn frame_tier(
         let key = if fast {
             state
                 .names
-                .get(revision, state.view_id(), comp, frame, quality.tag())
+                .get(revision, state.view_id(), comp, frame, crate::names::tag(quality))
         } else {
             frame_name(state, document, revision, comp, frame, quality)
         };

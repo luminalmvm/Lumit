@@ -11,6 +11,8 @@ pub(super) fn publish_frame(
     mode: BridgePlaybackMode,
     revision: Option<u64>,
 ) {
+    #[cfg(windows)]
+    let _first_frame = lumit_gpu::device::first_viewer_frame();
     #[cfg(any(
         all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux"),

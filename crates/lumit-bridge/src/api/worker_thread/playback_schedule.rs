@@ -119,6 +119,23 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 state.renderer.sync_colour(&document);
             }
 
+            if preview_cache && !playback.reverse {
+                crate::name_ahead::name_ahead(
+                    &mut state.names,
+                    &state.renderer,
+                    &document,
+                    (
+                        revision,
+                        state.view_id.load(std::sync::atomic::Ordering::Relaxed),
+                        comp_id,
+                        crate::names::tag(quality),
+                    ),
+                    quality,
+                    playback.source_frame(playback.next),
+                    playback.last,
+                    playback.rate.frames(1),
+                );
+            }
             if preview_cache && matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
                 let peek = playback.source_frame(playback.next);
 
@@ -128,7 +145,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                     view,
                     comp_id,
                     peek,
-                    quality.tag(),
+                    crate::names::tag(quality),
                     || {
                         state
                             .renderer
@@ -212,7 +229,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                                 view,
                                 comp_id,
                                 future,
-                                quality.tag(),
+                                crate::names::tag(quality),
                                 || {
                                     state
                                         .renderer
@@ -278,7 +295,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                             view,
                             comp_id,
                             early,
-                            quality.tag(),
+                            crate::names::tag(quality),
                             || {
                                 state
                                     .renderer
@@ -514,7 +531,7 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
             let name =
                 state
                     .names
-                    .get_or_compute(revision, view, comp_id, frame, quality.tag(), || {
+                    .get_or_compute(revision, view, comp_id, frame, crate::names::tag(quality), || {
                         state
                             .renderer
                             .frame_key_presynced(&document, comp_id, frame, quality)

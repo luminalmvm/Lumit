@@ -1,4 +1,3 @@
-// Changed for Lumit: report failed pipelines and support DXC for WARP particle kernels.
 use std::{
     ffi,
     mem::{self, size_of, size_of_val},
@@ -198,21 +197,9 @@ impl super::Device {
             render_doc: Default::default(),
             null_rtv_handle,
             mem_allocator,
-            particle_dxc: dxc_container.is_none().then(Self::particle_dxc).flatten(),
             dxc_container,
             counters: Default::default(),
         })
-    }
-
-    fn particle_dxc() -> Option<shader_compilation::DxcContainer> {
-        let exe = std::env::current_exe().ok()?;
-        let dir = exe.parent()?.join("WARP");
-        let compiler = dir.join("dxcompiler.dll");
-        let validator = dir.join("dxil.dll");
-        if !compiler.is_file() || !validator.is_file() {
-            return None;
-        }
-        shader_compilation::get_dynamic_dxc_container(compiler, validator).ok()
     }
 
     fn create_command_signature(
@@ -333,27 +320,14 @@ impl super::Device {
         let source_name = stage.module.raw_name.as_deref();
 
         // Compile with DXC if available, otherwise fall back to FXC
-        let dxc = self
-            .dxc_container
-            .as_deref()
-            .map(|compiler| (compiler, full_stage.as_str()))
-            .or_else(|| {
-                self.particle_dxc
-                    .as_ref()
-                    .filter(|_| {
-                        naga_stage == naga::ShaderStage::Compute
-                            && stage.entry_point.starts_with("phys_")
-                    })
-                    .map(|compiler| (compiler, "cs_6_0"))
-            });
-        let result = if let Some((dxc_container, profile)) = dxc {
+        let result = if let Some(ref dxc_container) = self.dxc_container {
             shader_compilation::compile_dxc(
                 self,
                 &source,
                 source_name,
                 raw_ep,
                 stage_bit,
-                profile,
+                &full_stage,
                 dxc_container,
             )
         } else {
@@ -1723,9 +1697,8 @@ impl crate::Device for super::Device {
             super::PipelineCache,
         >,
     ) -> Result<super::ComputePipeline, crate::PipelineError> {
-        let blob_cs = self
-            .load_shader(&desc.stage, desc.layout, naga::ShaderStage::Compute, None)
-            .inspect_err(super::fxc_cache::failed)?;
+        let blob_cs =
+            self.load_shader(&desc.stage, desc.layout, naga::ShaderStage::Compute, None)?;
 
         let pair = {
             profiling::scope!("ID3D12Device::CreateComputePipelineState");
@@ -1747,9 +1720,7 @@ impl crate::Device for super::Device {
         unsafe { blob_cs.destroy() };
 
         let raw: Direct3D12::ID3D12PipelineState = pair.map_err(|err| {
-            let err = crate::PipelineError::Linkage(wgt::ShaderStages::COMPUTE, err.to_string());
-            super::fxc_cache::failed(&err);
-            err
+            crate::PipelineError::Linkage(wgt::ShaderStages::COMPUTE, err.to_string())
         })?;
 
         if let Some(label) = desc.label {

@@ -7931,6 +7931,7 @@ fn a_discovered_plugin_lists_under_its_own_grouping_with_its_provenance() {
         paths: vec![root.path().to_path_buf()],
         disabled: std::collections::BTreeSet::new(),
         hosting: lumit_ofx::discover::Hosting::InProcess,
+        ..lumit_ofx::discover::ScanOptions::standard()
     };
     // The real registration, into both tables at once — this is exactly what
     // `rescan_plugins` does, minus reading the user's preferences off disk.

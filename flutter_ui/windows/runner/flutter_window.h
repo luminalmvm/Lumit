@@ -75,7 +75,7 @@ class FlutterWindow : public Win32Window {
 
   // Settings says closing the window keeps Lumit running in the tray.
   bool keep_running_ = false;
-  bool window_channel_ready_ = false;
+  bool listening_for_quit_ = false;
 
   bool tray_shown_ = false;
   std::wstring tray_open_, tray_quit_;

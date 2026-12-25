@@ -16,7 +16,9 @@ test-fixtures = []
 cc = { version = "1", optional = true }
 
 [dependencies]
+rayon = "1"
 lumit-budget = { path = "../lumit-budget" }
+lumit-tether = { path = "../lumit-tether" }
 lumit-core = { path = "../lumit-core" }
 bincode = "1"
 lumit-ingress = { path = "../lumit-ingress" }

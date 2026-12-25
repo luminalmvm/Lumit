@@ -128,6 +128,39 @@ fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
         Some(short),
         "and the same cut must name the same frame, or the cache is defeated"
     );
+
+    let key = (1, 0, comp, quality.tag());
+    let ahead = |state: &mut super::super::WorkerState,
+                 doc: &std::sync::Arc<lumit_core::model::Document>| {
+        crate::name_ahead::name_ahead(
+            &mut state.names,
+            &state.renderer,
+            doc,
+            key,
+            quality,
+            0,
+            3,
+            1,
+        );
+    };
+    ahead(&mut state, &document);
+    super::set_prefix(&mut state, Some(at(first.id)));
+    let cut_next = state.renderer.frame_key(&cut, comp, 1, quality);
+    let started = std::time::Instant::now();
+    let learned = loop {
+        ahead(&mut state, &cut);
+        let learned = state
+            .names
+            .get_or_compute(1, 0, comp, 1, quality.tag(), || None);
+        if learned.is_some() || started.elapsed().as_secs() > 10 {
+            break learned;
+        }
+        std::thread::yield_now();
+    };
+    assert_eq!(
+        learned, cut_next,
+        "names made ahead for the uncut stack must not be learned once the chip is on"
+    );
 }
 
 /// **The picture at a box** (docs/impl/node-graph-comp.md §4.5): the point

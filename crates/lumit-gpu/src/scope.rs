@@ -163,7 +163,7 @@ struct ScopeUniform {
     width: u32,
     height: u32,
     count_len: u32,
-    _p0: u32,
+    encoded: u32,
     _p1: u32,
     _p2: u32,
     bg: [f32; 4],
@@ -419,7 +419,7 @@ impl ScopeEngine {
             width: w,
             height: h,
             count_len,
-            _p0: 0,
+            encoded: u32::from(src.format().is_srgb()),
             _p1: 0,
             _p2: 0,
             bg: colour_slot(colours.bg),
@@ -685,7 +685,18 @@ mod tests {
         h: u32,
     ) -> Vec<u32> {
         let src = engine.upload_frame(ctx, rgba, w, h);
-        let _ = engine.run(ctx, kind, STANDARD, &src, w, h);
+        counts_of(engine, ctx, kind, &src, w, h)
+    }
+
+    fn counts_of(
+        engine: &ScopeEngine,
+        ctx: &GpuContext,
+        kind: ScopeKind,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+    ) -> Vec<u32> {
+        let _ = engine.run(ctx, kind, STANDARD, src, w, h);
         let len = kind.count_len() as usize;
         let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scope-counts-readback"),
@@ -712,6 +723,47 @@ mod tests {
 
     fn ctx() -> Option<crate::test_support::Lease> {
         crate::test_support::lease()
+    }
+
+    #[test]
+    fn an_srgb_texture_traces_its_stored_bytes() {
+        let Some(ctx) = ctx() else {
+            crate::no_adapter();
+            return;
+        };
+        let engine = ctx.scope();
+        let frame: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2, 255]).collect();
+        let plain = gpu_counts(engine, &ctx, ScopeKind::Histogram, &frame, 256, 1);
+        let srgb = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 256,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let bgra: Vec<u8> = frame
+            .chunks_exact(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect();
+        ctx.queue.write_texture(
+            srgb.as_image_copy(),
+            &bgra,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256 * 4),
+                rows_per_image: Some(1),
+            },
+            srgb.size(),
+        );
+        let encoded = counts_of(engine, &ctx, ScopeKind::Histogram, &srgb, 256, 1);
+        assert_eq!(plain, encoded);
     }
 
     #[test]

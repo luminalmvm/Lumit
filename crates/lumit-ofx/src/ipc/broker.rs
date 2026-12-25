@@ -212,6 +212,7 @@ pub struct BrokerRender {
 
 pub struct Broker {
     pub(crate) config: BrokerConfig,
+    probe_job: Option<launch::ProbeJob>,
     ring: Ring,
     /// The frame size the current ring was built for. `config.frame` is only
     /// the size it *started* at; `fit` grows it, and a restart has to rebuild
@@ -445,7 +446,7 @@ impl Broker {
                 slot,
             },
         };
-        allow_foreground(self.link.as_ref().map(|link| link.child.process.id()));
+        allow_foreground(self.link.as_ref().map(|link| link.child.id()));
         let answer = self.action(&message, PRESS_TIMEOUT, None);
         self.settled(instance, answer)
     }
@@ -728,7 +729,7 @@ impl Broker {
     /// processes and gigabytes of memory for plugins most sessions never
     /// apply. Not a failure: no strike, no restart counted, the card kept.
     pub fn park(&mut self) {
-        self.kill();
+        self.end(launch::SHUTDOWN_GRACE);
         self.warm.clear();
     }
 
@@ -797,6 +798,8 @@ impl Broker {
                     .any(|(a, b)| a.identifier != b.identifier || a.version != b.version))
         {
             self.kill();
+            self.disabled = true;
+            crate::discover::forget(&self.config.bundle);
             return Err(BrokerError::Unexpected("a changed plugin list"));
         }
         self.descriptors = plugins.into();
@@ -823,15 +826,13 @@ impl Broker {
     }
 
     pub(crate) fn kill(&mut self) {
-        if let Some(mut link) = self.link.take() {
-            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
-        }
+        self.end(Duration::ZERO);
     }
 }
 
 impl Drop for Broker {
     fn drop(&mut self) {
-        self.kill();
+        self.end(launch::SHUTDOWN_GRACE);
     }
 }
 

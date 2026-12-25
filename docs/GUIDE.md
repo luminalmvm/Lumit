@@ -143,7 +143,7 @@ They run on every push and on pull requests into `main`. A change that only touc
 | Job | Checks |
 |---|---|
 | `check` (macOS) | fmt, clippy `-D warnings`, the tests, a release compile |
-| `windows` | clippy and the tests with media, GPU tests on WARP, in two parts |
+| `windows` | clippy and the tests with media, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1`, in two parts |
 | `linux` | fmt, then the same on lavapipe with `LUMIT_REQUIRE_GPU=1` |
 | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
 | `flutter-linux` | analyze, the whole Flutter suite, a release build |
@@ -219,6 +219,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 | `lumit-flow` | Optical flow, CPU and WGSL |
 | `lumit-media` | FFmpeg: probe, index, seek, hardware decode, encode. Reads PSD and Illustrator files by layer |
 | `lumit-media-broker` | The process an Illustrator file is read in, held to 4 GiB and a deadline, so a bad one can't take Lumit down |
+| `lumit-tether` | Starts a broker with no window and ends it, and anything it started, when Lumit does. Holds it to a memory cap where one is asked for |
 | `lumit-audio` | Playback, the audio clock, mixing, waveforms, beat detection |
 | `lumit-text` | Text: system fonts, shaping, layout and rasterisation |
 | `lumit-colour` | OCIO, implemented natively |

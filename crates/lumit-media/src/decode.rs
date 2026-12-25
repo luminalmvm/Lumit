@@ -40,6 +40,8 @@ pub mod vulkan;
 #[cfg(not(target_arch = "wasm32"))]
 use fields::{field_planes, weave_planes};
 #[cfg(not(target_arch = "wasm32"))]
+mod float;
+#[cfg(not(target_arch = "wasm32"))]
 mod scaler;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod thumbnail;

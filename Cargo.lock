@@ -2457,6 +2457,7 @@ dependencies = [
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "serde",
  "serde_json",
@@ -2475,6 +2476,7 @@ dependencies = [
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
  "windows-sys 0.61.2",
 ]
@@ -2728,8 +2730,10 @@ dependencies = [
  "lumit-budget",
  "lumit-core",
  "lumit-ingress",
+ "lumit-tether",
  "miniz_oxide",
  "png",
+ "rayon",
  "rsmpeg",
  "ruzstd",
  "serde",
@@ -2745,6 +2749,7 @@ name = "lumit-media-broker"
 version = "0.11.4"
 dependencies = [
  "lumit-media",
+ "lumit-tether",
  "tempfile",
 ]
 
@@ -2783,6 +2788,7 @@ dependencies = [
  "lumit-eval",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "metal",
  "parking_lot",
@@ -2806,6 +2812,7 @@ dependencies = [
  "lumit-ofx",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
 ]
 
@@ -2964,6 +2971,10 @@ version = "0.11.4"
 dependencies = [
  "midir",
 ]
+
+[[package]]
+name = "lumit-tether"
+version = "0.11.4"
 
 [[package]]
 name = "lumit-text"

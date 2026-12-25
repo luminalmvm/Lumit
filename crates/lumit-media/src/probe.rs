@@ -215,7 +215,7 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
-    let input = open_input(src)?;
+    let input = open(src, false)?;
     let mut out = FileFacts {
         pixel_aspect: (1, 1),
         ..FileFacts::default()
@@ -331,12 +331,66 @@ fn codec_name(id: ffi::AVCodecID) -> String {
 /// — a container with a video stream.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, MediaError> {
+    open(src, true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaError> {
     if let Some((run, fps)) = src.run() {
-        return crate::sequence::open_run(&run, fps);
+        return crate::sequence::open_run(&run, fps, sized);
     }
     let cpath = CString::new(src.on_disk().to_str().ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
-    Ok(AVFormatContextInput::open(&cpath)?)
+    match png_size(src.on_disk()).filter(|_| sized) {
+        Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
+        None => Ok(AVFormatContextInput::open(&cpath)?),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn png_size(path: &std::path::Path) -> Option<(i32, i32)> {
+    let mut head = [0u8; 24];
+    let png = path.extension()?.eq_ignore_ascii_case("png");
+    let mut file = png.then(|| std::fs::File::open(path).ok()).flatten()?;
+    std::io::Read::read_exact(&mut file, &mut head).ok()?;
+    let word = |at: usize| Some(i32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
+    let ihdr = head.starts_with(b"\x89PNG\r\n\x1a\n") && head.get(12..16) == Some(&b"IHDR"[..]);
+    Some((word(16)?, word(20)?)).filter(|(w, h)| ihdr && *w > 0 && *h > 0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_sized(
+    url: &std::ffi::CStr,
+    format: *const ffi::AVInputFormat,
+    options: Option<rsmpeg::avutil::AVDictionary>,
+    (width, height): (i32, i32),
+) -> Result<AVFormatContextInput, MediaError> {
+    let mut ctx = std::ptr::null_mut();
+    let mut options = options.map_or(std::ptr::null_mut(), |o| o.into_raw().as_ptr());
+    // SAFETY: FFmpeg allocates the context and takes the options; the context is wrapped once opened and its streams are its own.
+    #[allow(unsafe_code)]
+    unsafe {
+        let opened = ffi::avformat_open_input(&mut ctx, url.as_ptr(), format, &mut options);
+        ffi::av_dict_free(&mut options);
+        let ctx = std::ptr::NonNull::new(ctx).filter(|_| opened >= 0);
+        let ctx = ctx.ok_or(rsmpeg::error::RsmpegError::OpenInputError(opened))?;
+        let input = AVFormatContextInput::from_raw(ctx);
+        let c = ctx.as_ptr();
+        let name = std::ffi::CStr::from_ptr((*(*c).iformat).name);
+        if name != c"png_pipe" && name != c"image2" {
+            let found = ffi::avformat_find_stream_info(c, std::ptr::null_mut());
+            return (found >= 0)
+                .then_some(input)
+                .ok_or(rsmpeg::error::RsmpegError::FindStreamInfoError(found).into());
+        }
+        for n in 0..(*c).nb_streams as usize {
+            let par = (**(*c).streams.add(n)).codecpar;
+            if !par.is_null() && (*par).codec_type == ffi::AVMEDIA_TYPE_VIDEO {
+                ((*par).width, (*par).height) = (width, height);
+            }
+        }
+        Ok(input)
+    }
 }
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {

@@ -286,17 +286,16 @@ impl GpuSynth {
         q.write_buffer(&bufs.fa, 0, &a[..n * 4]);
         q.write_buffer(&bufs.fb, 0, &b[..n * 4]);
         // (u, v, valid, 0) per pixel — the same vec4 layout dis.wgsl emits.
-        let pack_field = |f: &FlowField| -> Vec<f32> {
-            let mut v = vec![0f32; fn_ * 4];
-            for i in 0..fn_ {
-                v[i * 4] = f.u[i];
-                v[i * 4 + 1] = f.v[i];
-                v[i * 4 + 2] = f32::from(f.valid[i]);
+        let size = wgpu::BufferSize::new((fn_ * 16) as u64).ok_or(FlowError::DimensionMismatch)?;
+        for (f, buf) in [(fwd, &bufs.bf), (bwd, &bufs.bb)] {
+            let mut dest = q
+                .write_buffer_with(buf, 0, size)
+                .ok_or_else(|| FlowError::Pipeline("synth field upload".into()))?;
+            for (i, pixel) in dest.chunks_exact_mut(16).enumerate() {
+                let vector = [f.u[i], f.v[i], f32::from(f.valid[i]), 0.0];
+                pixel.copy_from_slice(bytemuck::bytes_of(&vector));
             }
-            v
-        };
-        q.write_buffer(&bufs.bf, 0, bytemuck::cast_slice(&pack_field(fwd)));
-        q.write_buffer(&bufs.bb, 0, bytemuck::cast_slice(&pack_field(bwd)));
+        }
 
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("flow-synth"),

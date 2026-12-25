@@ -33,6 +33,10 @@ pub(crate) fn open(
     adapter: &wgpu::Adapter,
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<((wgpu::Device, wgpu::Queue), VideoQueues), String> {
+    #[cfg(windows)]
+    if crate::device::plain() {
+        return Err("safe graphics mode".into());
+    }
     let features = descriptor.required_features;
     // SAFETY: the raw device uses this adapter, its wgpu features and
     // extensions, and the indicated graphics queue. Ownership passes to HAL.
@@ -342,6 +346,8 @@ impl LocalHeap {
 
 impl crate::GpuContext {
     pub fn set_transient_reserve(&self, bytes: u64) {
+        #[cfg(windows)]
+        let bytes = if crate::device::plain() { 0 } else { bytes };
         // SAFETY: The allocator belongs to this device and only drains wholly unused blocks.
         unsafe {
             self.device

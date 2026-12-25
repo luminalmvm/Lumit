@@ -210,11 +210,12 @@ pub(super) fn still_size(
     document: &Arc<lumit_core::model::Document>,
     cacheable: bool,
     draft: bool,
+    revision: u64,
 ) -> (u32, bool) {
     let now = Instant::now();
     let (comp, view, scale) = (req.comp.id, req.view, req.scale);
     BEGAN.set(Some((now, state.refusals.shown)));
-    let (_, recent) = crate::preview_size::still_asked(comp, view, scale, req.frame, now);
+    let (_, recent, edited) = crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
     let quality = super::still_quality(scale);
     state.pending_measure = None;
     let moving = dragged() && !draft;
@@ -228,6 +229,8 @@ pub(super) fn still_size(
     let limit = crate::realtime::drag_limit();
     let divisor = if moving && !crate::realtime::full_res_drags() {
         crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
+    } else if edited && cacheable && !crate::realtime::full_res_drags() {
+        crate::preview_size::edit_divisor(comp, view, scale, limit)
     } else {
         1
     };

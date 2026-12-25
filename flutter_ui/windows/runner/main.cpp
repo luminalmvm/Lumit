@@ -134,6 +134,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }
+  ::DestroyWindow(window.GetHandle());
 
   // Dart can approve an exit by posting WM_QUIT while the window still
   // exists. Release the viewer and Flutter while COM is available.

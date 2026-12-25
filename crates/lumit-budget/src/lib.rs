@@ -735,6 +735,17 @@ impl Reservation {
         Ok(())
     }
 
+    #[must_use]
+    pub fn split(&mut self, bytes: u64) -> Self {
+        let bytes = bytes.min(self.bytes);
+        self.bytes -= bytes;
+        Self {
+            ledger: Arc::clone(&self.ledger),
+            tier: self.tier,
+            bytes,
+        }
+    }
+
     pub fn shrink_to(&mut self, bytes: u64) {
         let Some(giving_back) = self.bytes.checked_sub(bytes) else {
             return;

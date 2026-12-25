@@ -65,7 +65,7 @@ fn duplicate(link: Option<&Link>, source: usize) -> Option<u64> {
         Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS},
         System::Threading::GetCurrentProcess,
     };
-    let process = link?.child.process.as_raw_handle();
+    let process = link?.child.as_raw_handle();
     let mut handle = std::ptr::null_mut();
     let ok = unsafe {
         DuplicateHandle(

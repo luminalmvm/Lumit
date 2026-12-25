@@ -121,7 +121,7 @@ fn build_viewer_renderer(
 /// session's life — an atomic load.
 #[frb(ignore)]
 pub(super) fn recover_lost_device(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
-    if !state.renderer.device_lost() {
+    if !state.renderer.device_lost() || state.hardware_check.is_some() {
         return;
     }
     let said = "The graphics device was lost; rebuilding the renderer";
@@ -150,6 +150,14 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
         // Nothing is replaced, so the worker keeps the renderer it has and the
         // editor stays usable, exactly as it does when the first build fails on
         // a machine with no adapter.
+        if state.renderer.device_lost() {
+            if state.hardware_check.is_none() {
+                let said = "No graphics card answers; the renderer waits for one";
+                note!("{said}");
+                crate::faults::record(said);
+            }
+            state.hardware_check = Some(web_time::Instant::now() + HARDWARE_RETRY);
+        }
         return;
     };
     // A renderer replaced is not a renderer reset: the way the user was
@@ -232,7 +240,7 @@ fn watch_turns(busy_since: std::sync::Arc<std::sync::atomic::AtomicU64>) {
 
 /// How long the renderer waits on the CPU rasteriser before asking whether the
 /// graphics card is back.
-pub(super) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+pub(super) const HARDWARE_RETRY: std::time::Duration = crate::render::HARDWARE_RETRY;
 
 /// Put the renderer back on the graphics card once it answers again, after a
 /// rebuild left it on the CPU rasteriser ([`rebuild_renderer`]).
@@ -283,8 +291,15 @@ pub(super) fn worker_loop(
     let view_id = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
 
     let Some(renderer) = build_viewer_renderer(&project, &stream, &view_id) else {
+        if project.state().is_ok() {
+            let _ = stream.add(WorkerResponse::NoGraphics);
+        }
         return;
     };
+    #[cfg(windows)]
+    if let Some(until_driver_changes) = lumit_gpu::device::crash_to_tell() {
+        let _ = stream.add(WorkerResponse::PlainStart { until_driver_changes });
+    }
     let out = viewer_engines::Lease(project.id);
 
     let state = WorkerState {
@@ -475,6 +490,14 @@ fn one_turn(
     // time until the session looked broken.
     recover_lost_device(state, stream);
     return_to_hardware(state, stream);
+    if state.renderer.device_lost() {
+        if state.project.state().is_err() {
+            return Turn::Stop;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        return Turn::Continue;
+    }
     if state.playback.is_some() != state.prioritised {
         state.prioritised = state.playback.is_some();
         crate::turns::playback_priority(state.prioritised);

@@ -9,7 +9,15 @@ import Shot from "../../../components/Shot.astro";
 
 ## The app will not start
 
-Check that your GPU supports Vulkan on Windows and Linux or Metal on macOS.
+On Windows without a working Vulkan driver, Lumit starts with an empty Viewer. The status
+line reads **No graphics card with a working Vulkan driver was found**. Lumit writes the
+reason to [the diagnostics file](#the-diagnostics-file).
+
+On Windows, if Lumit stops unexpectedly while opening the graphics card or drawing the first Viewer
+frame, the next run shows **Lumit stopped while starting the graphics card last time, so this run uses
+safe graphics mode**. Saved shader pipelines, other programs'
+Vulkan layers and Vulkan Video are off. If the next normal start fails the same way, the status line
+reads **Lumit stopped twice while starting, so safe graphics mode stays until the driver changes**.
 
 When Lumit cannot finish starting, it opens a window headed **Lumit could not start**. The
 window gives the reason and the path of `lumit-diagnostics.log`, the file the same line
@@ -75,16 +83,14 @@ suspends Viewer updates** turns the second off. See
 
 ## "Preview stopped."
 
-Lumit could not start drawing on the graphics card, or drawing failed several times
-running. The Viewer draws no further frames, and the rest of the window carries on. A
-failure while drawing is written to [the diagnostics file](#the-diagnostics-file).
+Drawing failed several times running. The Viewer draws no further frames, and the rest
+of the window carries on. The fault is in [the diagnostics file](#the-diagnostics-file).
 
 ## "The graphics device was reset"
 
 The graphics card was reset under Lumit, as after a driver update, or drawing a frame
 failed. Lumit has built its renderer again and drawn the frame, and the VRAM cache starts
-empty. While the card does not answer, Lumit draws on the processor, and goes back to the
-card once it answers.
+empty. If no graphics device answers, Lumit tries again every ten seconds.
 
 ## The Flatpak cannot open footage on a drive
 
@@ -96,6 +102,8 @@ The Flatpak reads the home folder and anything mounted under `/media`, `/run/med
 
 On Windows or Linux, turn off **Settings ▸ Preview and cache ▸ Hardware video decoding**
 and open the project again.
+
+On Windows, Lumit uses its usual decoder when Vulkan Video is unavailable or safe graphics mode is active.
 
 ## There is no sound
 

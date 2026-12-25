@@ -431,6 +431,8 @@ extension WorkerResponsePatterns on WorkerResponse {
     TResult Function(WorkerResponse_RenderProgress value)? renderProgress,
     TResult Function(WorkerResponse_FrameProfile value)? frameProfile,
     TResult Function(WorkerResponse_DeviceReset value)? deviceReset,
+    TResult Function(WorkerResponse_NoGraphics value)? noGraphics,
+    TResult Function(WorkerResponse_PlainStart value)? plainStart,
     TResult Function(WorkerResponse_FrameOverBudget value)? frameOverBudget,
     required TResult orElse(),
   }) {
@@ -455,6 +457,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that);
       case WorkerResponse_DeviceReset() when deviceReset != null:
         return deviceReset(_that);
+      case WorkerResponse_NoGraphics() when noGraphics != null:
+        return noGraphics(_that);
+      case WorkerResponse_PlainStart() when plainStart != null:
+        return plainStart(_that);
       case WorkerResponse_FrameOverBudget() when frameOverBudget != null:
         return frameOverBudget(_that);
       case _:
@@ -489,6 +495,8 @@ extension WorkerResponsePatterns on WorkerResponse {
         renderProgress,
     required TResult Function(WorkerResponse_FrameProfile value) frameProfile,
     required TResult Function(WorkerResponse_DeviceReset value) deviceReset,
+    required TResult Function(WorkerResponse_NoGraphics value) noGraphics,
+    required TResult Function(WorkerResponse_PlainStart value) plainStart,
     required TResult Function(WorkerResponse_FrameOverBudget value)
         frameOverBudget,
   }) {
@@ -512,6 +520,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that);
       case WorkerResponse_DeviceReset():
         return deviceReset(_that);
+      case WorkerResponse_NoGraphics():
+        return noGraphics(_that);
+      case WorkerResponse_PlainStart():
+        return plainStart(_that);
       case WorkerResponse_FrameOverBudget():
         return frameOverBudget(_that);
     }
@@ -541,6 +553,8 @@ extension WorkerResponsePatterns on WorkerResponse {
     TResult? Function(WorkerResponse_RenderProgress value)? renderProgress,
     TResult? Function(WorkerResponse_FrameProfile value)? frameProfile,
     TResult? Function(WorkerResponse_DeviceReset value)? deviceReset,
+    TResult? Function(WorkerResponse_NoGraphics value)? noGraphics,
+    TResult? Function(WorkerResponse_PlainStart value)? plainStart,
     TResult? Function(WorkerResponse_FrameOverBudget value)? frameOverBudget,
   }) {
     final _that = this;
@@ -564,6 +578,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that);
       case WorkerResponse_DeviceReset() when deviceReset != null:
         return deviceReset(_that);
+      case WorkerResponse_NoGraphics() when noGraphics != null:
+        return noGraphics(_that);
+      case WorkerResponse_PlainStart() when plainStart != null:
+        return plainStart(_that);
       case WorkerResponse_FrameOverBudget() when frameOverBudget != null:
         return frameOverBudget(_that);
       case _:
@@ -594,6 +612,8 @@ extension WorkerResponsePatterns on WorkerResponse {
     TResult Function(BridgeRenderProgress field0)? renderProgress,
     TResult Function(BridgeFrameProfile field0)? frameProfile,
     TResult Function()? deviceReset,
+    TResult Function()? noGraphics,
+    TResult Function(bool untilDriverChanges)? plainStart,
     TResult Function(BridgeFrameOverBudget field0)? frameOverBudget,
     required TResult orElse(),
   }) {
@@ -618,6 +638,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that.field0);
       case WorkerResponse_DeviceReset() when deviceReset != null:
         return deviceReset();
+      case WorkerResponse_NoGraphics() when noGraphics != null:
+        return noGraphics();
+      case WorkerResponse_PlainStart() when plainStart != null:
+        return plainStart(_that.untilDriverChanges);
       case WorkerResponse_FrameOverBudget() when frameOverBudget != null:
         return frameOverBudget(_that.field0);
       case _:
@@ -650,6 +674,8 @@ extension WorkerResponsePatterns on WorkerResponse {
     required TResult Function(BridgeRenderProgress field0) renderProgress,
     required TResult Function(BridgeFrameProfile field0) frameProfile,
     required TResult Function() deviceReset,
+    required TResult Function() noGraphics,
+    required TResult Function(bool untilDriverChanges) plainStart,
     required TResult Function(BridgeFrameOverBudget field0) frameOverBudget,
   }) {
     final _that = this;
@@ -672,6 +698,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that.field0);
       case WorkerResponse_DeviceReset():
         return deviceReset();
+      case WorkerResponse_NoGraphics():
+        return noGraphics();
+      case WorkerResponse_PlainStart():
+        return plainStart(_that.untilDriverChanges);
       case WorkerResponse_FrameOverBudget():
         return frameOverBudget(_that.field0);
     }
@@ -700,6 +730,8 @@ extension WorkerResponsePatterns on WorkerResponse {
     TResult? Function(BridgeRenderProgress field0)? renderProgress,
     TResult? Function(BridgeFrameProfile field0)? frameProfile,
     TResult? Function()? deviceReset,
+    TResult? Function()? noGraphics,
+    TResult? Function(bool untilDriverChanges)? plainStart,
     TResult? Function(BridgeFrameOverBudget field0)? frameOverBudget,
   }) {
     final _that = this;
@@ -723,6 +755,10 @@ extension WorkerResponsePatterns on WorkerResponse {
         return frameProfile(_that.field0);
       case WorkerResponse_DeviceReset() when deviceReset != null:
         return deviceReset();
+      case WorkerResponse_NoGraphics() when noGraphics != null:
+        return noGraphics();
+      case WorkerResponse_PlainStart() when plainStart != null:
+        return plainStart(_that.untilDriverChanges);
       case WorkerResponse_FrameOverBudget() when frameOverBudget != null:
         return frameOverBudget(_that.field0);
       case _:
@@ -1186,6 +1222,94 @@ class WorkerResponse_DeviceReset extends WorkerResponse {
   @override
   String toString() {
     return 'WorkerResponse.deviceReset()';
+  }
+}
+
+/// @nodoc
+
+class WorkerResponse_NoGraphics extends WorkerResponse {
+  const WorkerResponse_NoGraphics() : super._();
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is WorkerResponse_NoGraphics);
+  }
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+
+  @override
+  String toString() {
+    return 'WorkerResponse.noGraphics()';
+  }
+}
+
+/// @nodoc
+
+class WorkerResponse_PlainStart extends WorkerResponse {
+  const WorkerResponse_PlainStart({required this.untilDriverChanges})
+      : super._();
+
+  final bool untilDriverChanges;
+
+  /// Create a copy of WorkerResponse
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $WorkerResponse_PlainStartCopyWith<WorkerResponse_PlainStart> get copyWith =>
+      _$WorkerResponse_PlainStartCopyWithImpl<WorkerResponse_PlainStart>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is WorkerResponse_PlainStart &&
+            (identical(other.untilDriverChanges, untilDriverChanges) ||
+                other.untilDriverChanges == untilDriverChanges));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, untilDriverChanges);
+
+  @override
+  String toString() {
+    return 'WorkerResponse.plainStart(untilDriverChanges: $untilDriverChanges)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $WorkerResponse_PlainStartCopyWith<$Res>
+    implements $WorkerResponseCopyWith<$Res> {
+  factory $WorkerResponse_PlainStartCopyWith(WorkerResponse_PlainStart value,
+          $Res Function(WorkerResponse_PlainStart) _then) =
+      _$WorkerResponse_PlainStartCopyWithImpl;
+  @useResult
+  $Res call({bool untilDriverChanges});
+}
+
+/// @nodoc
+class _$WorkerResponse_PlainStartCopyWithImpl<$Res>
+    implements $WorkerResponse_PlainStartCopyWith<$Res> {
+  _$WorkerResponse_PlainStartCopyWithImpl(this._self, this._then);
+
+  final WorkerResponse_PlainStart _self;
+  final $Res Function(WorkerResponse_PlainStart) _then;
+
+  /// Create a copy of WorkerResponse
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? untilDriverChanges = null,
+  }) {
+    return _then(WorkerResponse_PlainStart(
+      untilDriverChanges: null == untilDriverChanges
+          ? _self.untilDriverChanges
+          : untilDriverChanges // ignore: cast_nullable_to_non_nullable
+              as bool,
+    ));
   }
 }
 

@@ -17,6 +17,19 @@ $root = Resolve-Path "$PSScriptRoot\..\.."
 # lib\ would be packaged, and Windows loads the one beside the exe first.
 Remove-Item "$root\flutter_ui\build\windows\x64\runner\Release\*.dll" -ErrorAction SilentlyContinue
 
+if ($Version -like '*-nightly.*' -and $env:RUNNER_TEMP -and !$env:VULKAN_HEADERS_INCLUDE_DIR) {
+    $archive = Join-Path $env:RUNNER_TEMP 'vulkan-headers.zip'
+    $folder = Join-Path $env:RUNNER_TEMP 'vulkan-headers'
+    $url = 'https://codeload.github.com/KhronosGroup/Vulkan-Headers/zip/refs/tags/v1.4.321'
+    Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+    if ($hash -ne 'cace1d5832fc00287c9b10b27577c41033b2c86434e884eef5c8dcea098d5118') {
+        throw "Unexpected Vulkan headers archive hash $hash"
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $folder -Force
+    $env:VULKAN_HEADERS_INCLUDE_DIR = Join-Path $folder 'Vulkan-Headers-1.4.321\include'
+}
+
 Push-Location "$root\flutter_ui"
 try {
     flutter build windows --release --dart-define=LUMIT_TELEMETRY=$env:LUMIT_TELEMETRY
@@ -74,39 +87,6 @@ Copy-Item "$crt\*.dll" $release -Exclude 'vccorlib140.dll' -Force
 # And beside lumit-cli in lib\, which looks for it in its own folder.
 Copy-Item "$crt\*.dll" "$release\lib" -Exclude 'vccorlib140.dll' -Force
 Write-Host "Bundled the C++ runtime from $crt"
-
-# FXC, the shader compiler, from the Windows SDK goes in lib\ beside the
-# bridge, so every machine compiles with the same one. Windows' own copy
-# changes with each Windows build, and the shader cache below is keyed on it.
-$sdkFxc = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll'
-$shaders = "$release\data\shaders"
-Remove-Item -Recurse -Force $shaders -ErrorAction SilentlyContinue
-$path = $env:PATH
-
-# The shader cache, filled by compiling every kernel the warm-up lists
-# once with that FXC, so a first launch reads FXC's output from data\shaders
-# rather than waiting for it. The bake runs beside its own copy of the DLL.
-Push-Location $root
-try {
-    if (-not (Test-Path $sdkFxc)) { throw "No d3dcompiler_47.dll in the Windows SDK's Redist folder" }
-    Copy-Item $sdkFxc "$release\lib" -Force
-    $target = (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory
-    cargo test --release -p lumit-render --test shader_cache --no-run
-    if ($LASTEXITCODE) { throw 'shader bake build failed' }
-    Copy-Item $sdkFxc "$target\release\deps" -Force
-    $env:LUMIT_SHADER_BAKE = $shaders
-    $env:PATH = "$ffbin;$path"
-    cargo test --release -p lumit-render --test shader_cache -- --ignored --exact bake_the_shipped_shader_cache
-    if ($LASTEXITCODE) { throw 'shader bake failed' }
-    Write-Host "Baked the shader cache into $shaders"
-} catch {
-    Write-Warning "No shader cache shipped: $_"
-    Remove-Item -Recurse -Force $shaders -ErrorAction SilentlyContinue
-} finally {
-    $env:PATH = $path
-    Remove-Item Env:LUMIT_SHADER_BAKE -ErrorAction SilentlyContinue
-    Pop-Location
-}
 
 # The vendored ACES bakes are read at runtime from data\colour beside the exe
 # (crates/lumit-colour/src/builtin.rs) rather than compiled into the binary,

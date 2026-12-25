@@ -189,14 +189,14 @@ impl Discovery {
             }
             let engine = engines.for_gpu(gpu);
             if extension {
-                for (key, text) in &program.passes {
+                for (_, text) in &program.passes {
                     if !ready() {
                         return;
                     }
-                    let _ = engine.lfx_pipeline(gpu, *key, text);
+                    let _ = engine.lfx_pipeline(gpu, text);
                 }
             } else {
-                let _ = engine.prepare_shader(gpu, program.source_hash, &program.assembled);
+                let _ = engine.prepare_shader(gpu, &program.assembled);
             }
         }
         if std::env::var_os("LUMIT_PIPELINE_TRACE").is_some() {

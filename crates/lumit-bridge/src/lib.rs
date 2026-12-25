@@ -115,6 +115,7 @@ mod live;
 mod mask_shape;
 mod media;
 mod motion_path;
+mod name_ahead;
 mod names;
 mod otio;
 mod outlines;

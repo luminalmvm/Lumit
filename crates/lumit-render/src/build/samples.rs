@@ -1,0 +1,316 @@
+use super::*;
+
+/// The neighbour below-stacks a temporal effect on an **adjustment** layer
+/// reads (docs/08 §3.2), empty when the layer carries no such effect.
+///
+/// An adjustment layer's picture is the composite of everything below it, which
+/// the decode worker never sees — so Motion blur and Datamosh on one were
+/// a silent passthrough, on exactly the layer docs/08 §3.2 calls the most common
+/// place to put the effect. The answer is the one the temporal re-renders
+/// already use: build the below-stack again at the neighbour time through the
+/// shared `below_draws_at`, so preview and export measure the identical pair.
+/// `idx` is the layer's document index, so the below-set is
+/// `comp.layers[idx + 1..]`.
+///
+/// One entry per offset the stack asked for, in ascending order — Fast motion
+/// blur's `+1` and Datamosh's `-1` are different measurements, and each consumer
+/// gets its own. An Echo or a plugin that only reads the neighbour picture
+/// gets its entry with no measurement asked for.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(super) fn adjustment_flow_below(
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    idx: usize,
+    t_comp: f64,
+    frame_t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
+    visited: &mut Vec<uuid::Uuid>,
+    clone: (u32, u32),
+    keys: Option<&dyn crate::cache::NestedKeyer>,
+) -> Vec<(
+    i32,
+    Vec<CompLayerDraw>,
+    Option<lumit_core::model::CameraPose>,
+    Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
+)> {
+    // The comp's own frame interval: the shutter this effect smears over is a
+    // frame of the render, not a frame of some source nobody here has.
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let below = &comp.layers[idx + 1..];
+    let crosses = |o| {
+        lumit_core::fx::temporal::cut_between(
+            below,
+            t_comp,
+            lumit_core::time::frames_on(t_comp, o, dt),
+        )
+    };
+    let mut offsets = crate::plan::moments::rebuild_offsets(layer, lt, dt, crosses);
+    let at = |o| lumit_core::time::frames_on(t_comp, o, dt);
+    repeats::below(doc, &mut offsets, keys, comp, idx, at);
+    offsets
+        .into_iter()
+        .map(|(offset, measure)| {
+            let (draws, camera) = below_draws_cloned(
+                doc,
+                comp,
+                below,
+                lumit_core::time::frames_on(t_comp, offset, dt),
+                frame_t,
+                None,
+                pixels_by_layer,
+                visited,
+                clone,
+                keys,
+            );
+            (offset, draws, camera, measure)
+        })
+        .collect()
+}
+
+/// The decoded pixels a rebuild of `comp` at `t_comp` draws from, when that
+/// is another moment than the frame's own `frame_t`: each clip the planner
+/// fetched at that moment ([`CompLayerPixels::shutter`]) stands in for its
+/// frame-time picture. `None` on an ordinary build, and when no clip here has
+/// the moment, so the caller's map is used as it is and nothing is copied.
+///
+/// A clip with no picture for the moment (a dropped decode) keeps its
+/// frame-time pixels, which is what every rebuild used to draw. A Sequence
+/// layer in a gap at the moment is left out, so it draws nothing.
+pub(super) fn pixels_at_moment<'a>(
+    doc: &lumit_core::model::Document,
+    comp: &lumit_core::model::Composition,
+    t_comp: f64,
+    frame_t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>,
+) -> Option<std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>> {
+    if t_comp.to_bits() == frame_t.to_bits() {
+        return None;
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let mut out = None;
+    // What this comp's clips are filed under: its layers, or the boxes of
+    // its node graph and of the graphs in it, whose Reads are keyed by box.
+    let mut boxes = Vec::new();
+    graph_boxes::comp_boxes(doc, comp, &mut Vec::new(), &mut boxes);
+    for (id, dt) in comp.layers.iter().map(|l| (l.id, dt)).chain(boxes) {
+        let offset = crate::plan::moments::moment_offset(t_comp, frame_t, dt);
+        let Some(lp) = pixels_by_layer.get(&id).copied() else {
+            continue;
+        };
+        if let Some((_, moment)) = lp
+            .shutter
+            .iter()
+            .find(|(o, _)| o.to_bits() == offset.to_bits())
+        {
+            let out = out.get_or_insert_with(|| pixels_by_layer.clone());
+            match moment {
+                Some(moment) => out.insert(id, &**moment),
+                None => out.remove(&id),
+            };
+        }
+    }
+    // A graph a layer applies files its clips under its own boxes too, and
+    // runs on that layer's clock. The planner fetched them by the offset on
+    // that clock in frames of the graph's own comp, so that is the offset
+    // they are looked up by.
+    for layer in &comp.layers {
+        let mut boxes = Vec::new();
+        graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
+        for (id, graph_dt) in boxes {
+            let offset = crate::plan::moments::moment_offset(
+                lumit_core::time::layer_time(t_comp, layer.start_offset.0),
+                lumit_core::time::layer_time(frame_t, layer.start_offset.0),
+                graph_dt,
+            );
+            // A box with a choice of pixels is settled on its host's clock
+            // ([`crate::placed::pixels_on_clock`]).
+            let lp = pixels_by_layer
+                .get(&id)
+                .filter(|lp| lp.elsewhere.is_empty());
+            let moment = lp.and_then(|lp| {
+                lp.shutter
+                    .iter()
+                    .find(|(o, _)| o.to_bits() == offset.to_bits())
+            });
+            if let Some((_, moment)) = moment {
+                let out = out.get_or_insert_with(|| pixels_by_layer.clone());
+                match moment {
+                    Some(moment) => out.insert(id, &**moment),
+                    None => out.remove(&id),
+                };
+            }
+        }
+    }
+    out
+}
+
+/// Whether a layer's own effects come out the same in a rebuild at another
+/// moment as in that moment's own frame.
+///
+/// A rebuild gives a stack no neighbour frames and no flow, and holds an
+/// effect that is not sampled in time at the frame's own time. A stack that
+/// asks for none of those is the same either way.
+pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
+    let fx_on = layer.switches.fx;
+    let fx = &layer.effects;
+    fx.iter().chain(&layer.styles).all(|e| e.sample_temporally)
+        && !lumit_core::fx::temporal::stack_is_temporal(fx, fx_on)
+        && lumit_core::fx::temporal::stack_flow_neighbours(fx, fx_on).is_empty()
+        && lumit_core::fx::temporal::stack_posterize(fx, fx_on, lt).is_none()
+        && lumit_core::fx::temporal::stack_accumulation_mb(fx, fx_on, lt).is_none()
+        && fx.iter().all(|e| {
+            !matches!(
+                e.effect.match_name.as_str(),
+                "clone_to_points" | "node_graph"
+            )
+        })
+}
+
+/// Whether `comp`, built again at `t` inside a frame whose own time in it is
+/// `frame_t`, is pixel for pixel the picture its own frame at `t` shows.
+///
+/// That is what lets a rebuild's Precomp keep its frame's name. It answers
+/// yes only for what is known to be the same. Every layer the walk draws at
+/// `t`, or holds pixels for, is footage the planner fetched at that moment
+/// and picks one whole frame of, another such comp, or a kind with no decoded
+/// picture at all, and none carries a stack a rebuild treats differently
+/// ([`plain_stack`]). Anything else is a no, and the Precomp is built
+/// unnamed as it always was.
+pub(super) fn rebuilt_as_itself(
+    doc: &lumit_core::model::Document,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    frame_t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
+    depth: u32,
+) -> bool {
+    use lumit_core::model::LayerKind;
+    // A node graph files its clips under its own boxes, a group's effects
+    // are a stack nobody asked about here, and a cycle has no answer. None is
+    // worth following.
+    if comp.graph.is_some()
+        || comp
+            .groups
+            .iter()
+            .any(|g| !g.effects.is_empty() || lumit_core::group::retime::active(g))
+        || depth > 8
+    {
+        return false;
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let offset = crate::plan::moments::moment_offset(t, frame_t, dt);
+    let any_solo = comp.layers.iter().any(|l| l.switches.solo);
+    let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
+    comp.layers.iter().enumerate().all(|(idx, layer)| {
+        if layer.audio_only || !layer.occupies_time(t) {
+            return true;
+        }
+        let drawn = layer.switches.visible
+            && !layer.graph.out_unwired
+            && !(any_solo && !layer.switches.solo)
+            && !occluder.is_some_and(|o| idx > o);
+        let fetched = pixels_by_layer
+            .get(&layer.id)
+            .map(|lp| lp.placed_at(t, frame_t));
+        // Not drawn and nothing fetched for it: no layer reads it either, so
+        // it is nothing in both.
+        if !drawn && fetched.is_none() && !matches!(layer.kind, LayerKind::Precomp { .. }) {
+            return true;
+        }
+        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        if !plain_stack(layer, lt) {
+            return false;
+        }
+        if layer.is_adjustment() || backdrop_fx(layer) {
+            return true;
+        }
+        match &layer.kind {
+            // The moment's picture is one whole source frame. The frame's own
+            // is too only when nothing blends or synthesises between two.
+            LayerKind::Footage { .. } => fetched.is_some_and(|lp| {
+                offset == 0.0
+                    || (matches!(
+                        layer.interpolation,
+                        lumit_core::retime::Interpolation::Nearest
+                    ) && lp
+                        .shutter
+                        .iter()
+                        .any(|(o, moment)| o.to_bits() == offset.to_bits() && moment.is_some()))
+            }),
+            // Spliced into its parent, a collapsed one is walked with no
+            // cull, which is another set of questions than these.
+            LayerKind::Precomp { comp: id } => doc.comp(*id).is_some_and(|nested| {
+                let frame_lt = lumit_core::time::layer_time(frame_t, layer.start_offset.0);
+                let fps = comp.frame_rate.fps();
+                lumit_core::precomp_flow::pair(layer, nested, lt, fps).is_none()
+                    && !matches!(
+                        lumit_core::model::collapse_state(doc, comp, layer, lt),
+                        lumit_core::model::CollapseState::Active
+                    )
+                    && rebuilt_as_itself(
+                        doc,
+                        nested,
+                        lumit_core::model::nested_source_time(layer, nested, lt),
+                        lumit_core::model::nested_source_time(layer, nested, frame_lt),
+                        pixels_by_layer,
+                        depth + 1,
+                    )
+            }),
+            LayerKind::Solid { .. }
+            | LayerKind::Text { .. }
+            | LayerKind::Shape { .. }
+            | LayerKind::Adjustment
+            | LayerKind::Null
+            | LayerKind::Camera { .. }
+            | LayerKind::Light { .. }
+            | LayerKind::Model { .. }
+            | LayerKind::Mesh { .. } => true,
+            LayerKind::Sequence { .. } => false,
+        }
+    })
+}
+
+/// `pixels_by_layer` without the Sequence layers of `comp` that are in a gap
+/// at the frame's own time. The planner fetches such a layer for the clip it
+/// shows at another moment, and files the frame's own moment as a gap
+/// ([`crate::decode::Cut::Moment`]). `None` when there are none, which is
+/// nearly always, so nothing is copied.
+pub(super) fn without_gaps<'a>(
+    comp: &lumit_core::model::Composition,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>,
+) -> Option<std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>> {
+    let mut out = None;
+    for layer in &comp.layers {
+        let in_gap = pixels_by_layer.get(&layer.id).is_some_and(|lp| {
+            let mut moments = lp.shutter.iter();
+            moments.any(|(offset, clip)| *offset == 0.0 && clip.is_none())
+        });
+        if in_gap {
+            let out = out.get_or_insert_with(|| pixels_by_layer.clone());
+            out.remove(&layer.id);
+        }
+    }
+    out
+}
+
+/// Drop the neighbour frames and flow field a temporal effect reads, recursing
+/// into nested-comp draws — so a held/sub-frame re-render treats echo, flow
+/// motion blur and datamosh as stills and the preview matches export, which
+/// carries no such decode for the re-render (docs/impl/temporal-rerender.md
+/// Traps). Spatial effects (blur, glow, colour, transform) are untouched, so a
+/// posterised or motion-blurred scene still holds its full spatial animation.
+pub(super) fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
+    for d in draws.iter_mut() {
+        d.neighbours = Vec::new();
+        d.flow_fields = Vec::new();
+        // The composite measurement (§3.2) is temporal too. A walk that is a
+        // rebuild never builds one (`Walk::rebuild`), which is what bounds the
+        // work. This is for a draw that came from anywhere else.
+        d.flow_below = Vec::new();
+        if let DrawSource::Nested { draws: inner, .. } = &mut d.source {
+            strip_temporal_inputs(inner);
+        }
+    }
+}

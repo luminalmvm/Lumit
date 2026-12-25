@@ -51,7 +51,6 @@ pub(super) const DEADLINE: Duration = Duration::from_secs(60);
 /// while one layer is picked out and the frame twice while it is drawn, and
 /// this leaves room for both. A file that asks for more is one that would have
 /// taken the machine's memory.
-#[cfg(not(target_arch = "wasm32"))]
 const MEMORY_CAP: u64 = 4 << 30;
 
 /// The longest layer list the caller takes, in bytes. Names are short, and
@@ -331,20 +330,6 @@ fn read_frame(from: &mut dyn Read) -> Option<DecodedFrame> {
     })
 }
 
-/// Start the helper with no console window of its own. It is a console
-/// program and Lumit is a windowed one, so on Windows each one would open a
-/// window in front of the editor.
-fn no_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 /// Run the helper once and take its answer with `read`.
 ///
 /// The helper is stopped whatever happens: it has answered, it has run past
@@ -361,14 +346,14 @@ fn ask<T: Send + 'static>(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    no_console(&mut command);
+    lumit_tether::prepare(&mut command);
     let would_not_start = || bad("the helper that reads Illustrator files would not start");
     let mut child = command.spawn().map_err(|_| would_not_start())?;
     // Kept until the helper has gone. A helper that can't be capped is not
     // left to run.
-    let cap = cap_memory(&child);
-    let (Some(mut answer), Some(reason), Some(_)) =
-        (child.stdout.take(), child.stderr.take(), &cap)
+    let job = lumit_tether::Job::bind(&child, Some(MEMORY_CAP));
+    let (Some(mut answer), Some(reason), true) =
+        (child.stdout.take(), child.stderr.take(), job.is_some())
     else {
         stop(&mut child);
         return Err(would_not_start());
@@ -413,110 +398,6 @@ fn known(text: &str) -> MediaError {
         .iter()
         .find(|known| text.trim_end().ends_with(**known));
     bad(known.copied().unwrap_or(UNREADABLE))
-}
-
-/// A Windows job object holding the helper to [`MEMORY_CAP`]. Closing it ends
-/// the helper, so one is never left running after Lumit has gone.
-#[cfg(windows)]
-struct Job(*mut std::ffi::c_void);
-
-// SAFETY: a job handle is a kernel handle, which any thread may use or close.
-#[cfg(windows)]
-#[allow(unsafe_code)]
-unsafe impl Send for Job {}
-
-#[cfg(windows)]
-#[link(name = "kernel32")]
-extern "system" {
-    fn CreateJobObjectW(
-        attributes: *const std::ffi::c_void,
-        name: *const u16,
-    ) -> *mut std::ffi::c_void;
-    fn SetInformationJobObject(
-        job: *mut std::ffi::c_void,
-        class: u32,
-        information: *const std::ffi::c_void,
-        length: u32,
-    ) -> i32;
-    fn AssignProcessToJobObject(job: *mut std::ffi::c_void, process: *mut std::ffi::c_void) -> i32;
-    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-}
-
-/// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, from winnt.h.
-#[cfg(windows)]
-#[repr(C)]
-#[derive(Default)]
-struct JobLimits {
-    per_process_user_time: i64,
-    per_job_user_time: i64,
-    flags: u32,
-    minimum_working_set: usize,
-    maximum_working_set: usize,
-    active_processes: u32,
-    affinity: usize,
-    priority_class: u32,
-    scheduling_class: u32,
-    io: [u64; 6],
-    process_memory: usize,
-    job_memory: usize,
-    peak_process_memory: usize,
-    peak_job_memory: usize,
-}
-
-#[cfg(all(windows, target_pointer_width = "64"))]
-const _: () = assert!(std::mem::size_of::<JobLimits>() == 144);
-
-#[cfg(windows)]
-impl Drop for Job {
-    #[allow(unsafe_code)]
-    fn drop(&mut self) {
-        // SAFETY: the handle came from `CreateJobObjectW`, was checked, and is
-        // closed nowhere else.
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-
-/// Put the helper under the memory cap. `None` when it could not be done.
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn cap_memory(child: &Child) -> Option<Job> {
-    use std::os::windows::io::AsRawHandle;
-    /// `JobObjectExtendedLimitInformation`, from winnt.h.
-    const EXTENDED_LIMITS: u32 = 9;
-    /// `JOB_OBJECT_LIMIT_PROCESS_MEMORY` and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
-    const FLAGS: u32 = 0x0100 | 0x2000;
-
-    let limits = JobLimits {
-        flags: FLAGS,
-        process_memory: usize::try_from(MEMORY_CAP).unwrap_or(usize::MAX),
-        ..JobLimits::default()
-    };
-    // SAFETY: plain Win32 calls. The job handle is checked before it is used
-    // and `Job` closes it. `limits` has the layout the call reads and outlives
-    // it, and the length passed is its own. The process handle is `child`'s,
-    // which is open for as long as `child` is.
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() {
-            return None;
-        }
-        let job = Job(job);
-        let set = SetInformationJobObject(
-            job.0,
-            EXTENDED_LIMITS,
-            std::ptr::from_ref(&limits).cast(),
-            u32::try_from(std::mem::size_of::<JobLimits>()).ok()?,
-        );
-        (set != 0 && AssignProcessToJobObject(job.0, child.as_raw_handle()) != 0).then_some(job)
-    }
-}
-
-/// Off Windows the helper caps itself as it starts: see [`cap_own_memory`].
-#[cfg(not(windows))]
-fn cap_memory(_child: &Child) -> Option<()> {
-    Some(())
 }
 
 /// The helper's cap on its own memory, set before it opens the file.
@@ -657,7 +538,7 @@ fn own_address_space() -> Option<u64> {
     )
 }
 
-/// On Windows the caller caps the helper: see [`cap_memory`].
+/// On Windows the caller caps the helper: see [`lumit_tether::Job`].
 #[cfg(not(unix))]
 fn cap_own_memory() {}
 

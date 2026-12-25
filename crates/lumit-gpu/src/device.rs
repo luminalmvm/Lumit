@@ -1,5 +1,378 @@
-#[cfg(target_arch = "wasm32")]
 use crate::GpuError;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
+    #[cfg(windows)]
+    let _opening = opening();
+    let power = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::HighPerformance);
+    let mut desc = wgpu::InstanceDescriptor::from_env_or_default();
+    if cfg!(any(windows, target_os = "linux")) {
+        desc.backends = wgpu::Backends::VULKAN;
+    } else if cfg!(target_os = "macos") {
+        desc.backends = wgpu::Backends::METAL;
+    }
+    let instance = wgpu::Instance::new(&desc);
+    #[cfg(windows)]
+    let adapter = pick(&instance, power);
+    #[cfg(windows)]
+    match &adapter {
+        Some(adapter) => driver_seen(adapter),
+        None => said_once(&why_no_adapter(&instance)),
+    }
+    #[cfg(not(windows))]
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: power,
+        ..Default::default()
+    }));
+    adapter.ok_or(GpuError::NoAdapter)
+}
+
+#[cfg(windows)]
+fn pick(instance: &wgpu::Instance, power: wgpu::PowerPreference) -> Option<wgpu::Adapter> {
+    let low = power == wgpu::PowerPreference::LowPower;
+    let mut adapters = instance.enumerate_adapters(wgpu::Backends::VULKAN);
+    adapters.sort_by_key(|adapter| {
+        let kind = match adapter.get_info().device_type {
+            wgpu::DeviceType::IntegratedGpu if low => 0,
+            wgpu::DeviceType::DiscreteGpu if !low => 0,
+            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu => 1,
+            wgpu::DeviceType::Other => 2,
+            wgpu::DeviceType::VirtualGpu => 3,
+            wgpu::DeviceType::Cpu => 4,
+        };
+        kind
+    });
+    adapters.into_iter().next()
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn why_no_adapter(instance: &wgpu::Instance) -> String {
+    // SAFETY: lists the loader's cards and reads their properties; nothing is kept.
+    let cards = unsafe {
+        instance.as_hal::<wgpu::hal::api::Vulkan>().map(|vulkan| {
+            let raw = vulkan.shared_instance().raw_instance();
+            raw.enumerate_physical_devices()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|card| {
+                    let said = raw.get_physical_device_properties(card);
+                    format!(
+                        "{} (Vulkan {}.{})",
+                        said.device_name_as_c_str()
+                            .map_or_else(|_| "?".into(), |name| name.to_string_lossy()),
+                        said.api_version >> 22,
+                        (said.api_version >> 12) & 0x3ff,
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    match cards {
+        None => {
+            "Vulkan did not start: no loader (vulkan-1.dll), or no driver that offers it".into()
+        }
+        Some(cards) if cards.is_empty() => "Vulkan lists no graphics card".into(),
+        Some(cards) => format!(
+            "no card here has a Vulkan driver the engine can use: {}",
+            cards.join(", ")
+        ),
+    }
+}
+
+#[cfg(windows)]
+fn said_once(why: &str) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        let said = format!("lumit-gpu: no graphics device: {why}");
+        note!("{said}");
+        crate::diagnose(&said);
+    });
+}
+
+#[cfg(windows)]
+static MARKER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+#[cfg(windows)]
+static PLAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+static TOLD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+#[cfg(windows)]
+static ONE_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+static OPENING: std::sync::Mutex<(u32, Option<std::fs::File>)> = std::sync::Mutex::new((0, None));
+#[cfg(windows)]
+const MARKED: &str = "vulkan-opening";
+#[cfg(windows)]
+const PLAIN_UNTIL: &str = "vulkan-plain";
+#[cfg(windows)]
+const ONCE: &str = "once";
+#[cfg(windows)]
+const OK: &str = "ok";
+#[cfg(windows)]
+const TRIAL: &str = "trial";
+#[cfg(windows)]
+const STUCK: &str = "stuck";
+#[cfg(windows)]
+const SHARE_DELETE: u32 = 4;
+#[cfg(windows)]
+static OPENED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static BEFORE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+pub fn before_first_device(prepare: fn()) {
+    let _ = BEFORE.set(prepare);
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn guard_startup_with(dir: std::path::PathBuf) {
+    MARKER.get_or_init(|| {
+        let start = start_in(&dir);
+        if start != Start::Normal {
+            TOLD.store(start as u8, std::sync::atomic::Ordering::Relaxed);
+            ONE_OFF.store(start == Start::Once, std::sync::atomic::Ordering::Relaxed);
+            PLAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+            std::env::set_var("VK_LOADER_LAYERS_DISABLE", "~implicit~");
+            crate::diagnose(&format!(
+                "lumit-gpu: {}: no other program's Vulkan layers, no saved pipelines, no kept card memory, no Vulkan Video, the Viewer through memory",
+                if start == Start::Once {
+                    "the last run stopped while the graphics card was starting, so this run is plain"
+                } else {
+                    "runs stopped twice while the graphics card was starting, so runs are plain until the driver changes"
+                }
+            ));
+        }
+        // SAFETY: registers a function that takes nothing and touches only statics; the C runtime calls it once at a normal exit.
+        unsafe {
+            atexit(let_go_at_exit);
+        }
+        dir.join(format!("{MARKED}-{}", std::process::id()))
+    });
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Start {
+    Normal,
+    Once,
+    Lasting,
+    Still,
+}
+
+#[cfg(windows)]
+pub(crate) fn start_in(dir: &std::path::Path) -> Start {
+    let mut crashed = false;
+    let mut opening = false;
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(MARKED) {
+            if let_go(&entry.path()) {
+                crashed = true;
+            } else {
+                opening = true;
+            }
+        }
+    }
+    let file = dir.join(PLAIN_UNTIL);
+    let seen = std::fs::read_to_string(&file).unwrap_or_default();
+    let stage = |stage: &str| {
+        let _ = std::fs::write(&file, stage);
+    };
+    match (crashed, seen.split('\n').next().unwrap_or_default()) {
+        (_, STUCK) => Start::Still,
+        (false, _) if opening => Start::Normal,
+        (true, TRIAL) => {
+            stage(STUCK);
+            Start::Lasting
+        }
+        (true, _) => {
+            stage(ONCE);
+            Start::Once
+        }
+        (false, OK) => {
+            stage(TRIAL);
+            Start::Normal
+        }
+        (false, _) => {
+            let _ = std::fs::remove_file(&file);
+            Start::Normal
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn first_frame_in(dir: &std::path::Path) {
+    let file = dir.join(PLAIN_UNTIL);
+    if std::fs::read_to_string(&file).is_ok_and(|seen| seen == ONCE) {
+        let _ = std::fs::write(&file, OK);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn driver_in(dir: &std::path::Path, driver: &str) {
+    let file = dir.join(PLAIN_UNTIL);
+    let Ok(seen) = std::fs::read_to_string(&file) else {
+        return;
+    };
+    match seen.split_once('\n') {
+        None if seen == STUCK => {
+            let _ = std::fs::write(&file, format!("{STUCK}\n{driver}"));
+        }
+        Some((STUCK, was)) if was != driver => {
+            let _ = std::fs::remove_file(&file);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn hold(marker: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    if let Some(dir) = marker.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .share_mode(SHARE_DELETE)
+        .open(marker)
+        .ok()
+}
+
+#[cfg(windows)]
+pub(crate) fn let_go(marker: &std::path::Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    let unheld = std::fs::OpenOptions::new()
+        .write(true)
+        .share_mode(0)
+        .open(marker)
+        .is_ok();
+    unheld && std::fs::remove_file(marker).is_ok()
+}
+
+#[cfg(windows)]
+extern "C" {
+    fn atexit(at_exit: extern "C" fn()) -> std::ffi::c_int;
+}
+
+#[cfg(windows)]
+extern "C" fn let_go_at_exit() {
+    if let Ok(mut open) = OPENING.try_lock() {
+        let_go_of_mine(&mut open);
+    }
+}
+
+#[cfg(windows)]
+fn let_go_of_mine(open: &mut (u32, Option<std::fs::File>)) {
+    if let Some(marker) = MARKER.get() {
+        let _ = std::fs::remove_file(marker);
+    }
+    open.1 = None;
+}
+
+#[cfg(windows)]
+pub fn quit() {
+    QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut open) = OPENING.lock() {
+        let_go_of_mine(&mut open);
+    }
+}
+
+#[cfg(windows)]
+#[must_use]
+pub fn quitting() -> bool {
+    QUIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+fn state_dir() -> Option<&'static std::path::Path> {
+    MARKER.get().and_then(|marker| marker.parent())
+}
+
+#[cfg(windows)]
+fn driver_seen(adapter: &wgpu::Adapter) {
+    if let Some(dir) = state_dir().filter(|_| plain()) {
+        let info = adapter.get_info();
+        driver_in(
+            dir,
+            &format!(
+                "{} {} {} {}",
+                info.vendor, info.device, info.driver, info.driver_info
+            ),
+        );
+    }
+}
+
+#[cfg(windows)]
+#[must_use]
+pub fn crash_to_tell() -> Option<bool> {
+    match TOLD.swap(0, std::sync::atomic::Ordering::Relaxed) {
+        x if x == Start::Once as u8 => Some(false),
+        x if x == Start::Lasting as u8 => Some(true),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+#[must_use]
+pub fn plain() -> bool {
+    PLAIN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+pub struct Opening(bool);
+
+#[cfg(windows)]
+#[must_use]
+pub fn opening() -> Opening {
+    static PREPARED: std::sync::Once = std::sync::Once::new();
+    PREPARED.call_once(|| {
+        if let Some(prepare) = BEFORE.get() {
+            prepare();
+        }
+    });
+    if let (Some(marker), Ok(mut open)) = (MARKER.get(), OPENING.lock()) {
+        if open.0 == 0 && !quitting() {
+            open.1 = hold(marker);
+        }
+        open.0 += 1;
+    }
+    Opening(false)
+}
+
+#[cfg(windows)]
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if let (Some(_), Ok(mut open)) = (MARKER.get(), OPENING.lock()) {
+            open.0 = open.0.saturating_sub(1);
+            if open.0 == 0 {
+                let_go_of_mine(&mut open);
+            }
+        }
+        if self.0 && !std::thread::panicking() {
+            if let Some(dir) =
+                state_dir().filter(|_| ONE_OFF.swap(false, std::sync::atomic::Ordering::Relaxed))
+            {
+                first_frame_in(dir);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+#[must_use]
+pub fn first_viewer_frame() -> Option<Opening> {
+    static FRAMED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let opened = OPENED.load(std::sync::atomic::Ordering::Relaxed);
+    (FRAMED.swap(opened, std::sync::atomic::Ordering::Relaxed) != opened).then(|| {
+        let mut frame = opening();
+        frame.0 = true;
+        frame
+    })
+}
 
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES

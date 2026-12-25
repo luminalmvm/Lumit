@@ -37,16 +37,16 @@ fn sim_steer(at: vec3<f32>, vel: vec3<f32>, r: f32, unit: f32, ways: vec3<f32>) 
             for (var x = -1; x <= 1; x = x + 1) {
                 let c = home + vec3<i32>(x, y, z);
                 let w = sim_cell(c);
-                var n = f32(atomicLoad(&cells[w]));
+                var n = f32(cells_in[w]);
                 var place = vec3<f32>(
-                    f32(atomicLoad(&cells[w + 1u])),
-                    f32(atomicLoad(&cells[w + 2u])),
-                    f32(atomicLoad(&cells[w + 3u])),
+                    f32(cells_in[w + 1u]),
+                    f32(cells_in[w + 2u]),
+                    f32(cells_in[w + 3u]),
                 );
                 var moving = vec3<f32>(
-                    f32(atomicLoad(&cells[w + 4u])),
-                    f32(atomicLoad(&cells[w + 5u])),
-                    f32(atomicLoad(&cells[w + 6u])),
+                    f32(cells_in[w + 4u]),
+                    f32(cells_in[w + 5u]),
+                    f32(cells_in[w + 6u]),
                 );
                 if (x == 0 && y == 0 && z == 0) {
                     let g = at / r;

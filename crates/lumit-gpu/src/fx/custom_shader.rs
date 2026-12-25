@@ -66,8 +66,8 @@ pub const LFX_PASS_SLOTS: u32 = 8;
 pub struct CustomShaderPipelines {
     pub(super) layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    /// Compiled pipelines, most recently used last, keyed by the source hash.
-    cache: Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
+    /// Compiled pipelines, most recently used last, keyed by the assembled source.
+    cache: Mutex<Vec<(Arc<str>, Arc<wgpu::ComputePipeline>)>>,
     /// The last pipeline that compiled, per effect instance — what an
     /// interactive render falls back to while the source will not compile.
     ///
@@ -84,11 +84,11 @@ pub struct CustomShaderPipelines {
     /// The LFX effects' layout: the same seven, then a picture per pass.
     lfx_layout: wgpu::BindGroupLayout,
     lfx_pipeline_layout: wgpu::PipelineLayout,
-    /// LFX pipelines, most recently used last, keyed by the module's hash.
-    lfx_cache: Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
+    /// LFX pipelines, most recently used last, keyed by the assembled module.
+    lfx_cache: Mutex<Vec<(Arc<str>, Arc<wgpu::ComputePipeline>)>>,
     /// LFX modules that would not compile, with the compiler's message, so a
     /// broken shader is checked once rather than every frame.
-    lfx_failed: Mutex<Vec<(u64, String)>>,
+    lfx_failed: Mutex<Vec<(Arc<str>, String)>>,
     blank: wgpu::Texture,
 }
 
@@ -262,14 +262,13 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         instance: u128,
-        source_hash: u64,
         assembled: &str,
     ) -> Result<(Arc<wgpu::ComputePipeline>, Option<String>), String> {
         let cs = &self.custom_shader;
         // Looked up, and released, before anything touches the device: a lock
         // held across a GPU call is the one docs/14 §5 names.
         if let Ok(mut cache) = cs.cache.lock() {
-            if let Some(i) = cache.iter().position(|(h, _)| *h == source_hash) {
+            if let Some(i) = cache.iter().position(|(h, _)| h.as_ref() == assembled) {
                 let hit = cache.remove(i);
                 let pipeline = hit.1.clone();
                 cache.push(hit);
@@ -277,7 +276,7 @@ impl FxEngine {
                 return Ok((pipeline, None));
             }
         }
-        match self.compile_shader(ctx, source_hash, assembled) {
+        match self.compile_shader(ctx, assembled) {
             Ok(pipeline) => {
                 self.remember_good(instance, &pipeline);
                 Ok((pipeline, None))
@@ -335,13 +334,11 @@ impl FxEngine {
     fn compile_shader(
         &self,
         ctx: &GpuContext,
-        source_hash: u64,
         assembled: &str,
     ) -> Result<Arc<wgpu::ComputePipeline>, String> {
         let cs = &self.custom_shader;
         self.compile_into(
             ctx,
-            source_hash,
             assembled,
             &cs.pipeline_layout,
             &cs.cache,
@@ -349,25 +346,24 @@ impl FxEngine {
         )
     }
 
-    pub fn prepare_shader(&self, ctx: &GpuContext, key: u64, text: &str) -> Result<(), String> {
+    pub fn prepare_shader(&self, ctx: &GpuContext, text: &str) -> Result<(), String> {
         if self
             .custom_shader
             .cache
             .lock()
-            .is_ok_and(|cache| cache.iter().any(|(stored, _)| *stored == key))
+            .is_ok_and(|cache| cache.iter().any(|(stored, _)| stored.as_ref() == text))
         {
             return Ok(());
         }
-        self.compile_shader(ctx, key, text).map(drop)
+        self.compile_shader(ctx, text).map(drop)
     }
 
     fn compile_into(
         &self,
         ctx: &GpuContext,
-        key: u64,
         assembled: &str,
         layout: &wgpu::PipelineLayout,
-        cache: &Mutex<Vec<(u64, Arc<wgpu::ComputePipeline>)>>,
+        cache: &Mutex<Vec<(Arc<str>, Arc<wgpu::ComputePipeline>)>>,
         limit: usize,
     ) -> Result<Arc<wgpu::ComputePipeline>, String> {
         // naga first, always: it is the only road that produces a *message*
@@ -397,12 +393,12 @@ impl FxEngine {
             if cache.len() >= limit {
                 cache.remove(0);
             }
-            cache.push((key, pipeline.clone()));
+            cache.push((Arc::from(assembled), pipeline.clone()));
         }
         Ok(pipeline)
     }
 
-    /// The pipeline for one LFX pass's module, cached by its text's hash.
+    /// The pipeline for one LFX pass's module, cached by its text.
     /// No stale fallback: an LFX shader is not typed into live.
     ///
     /// # Errors
@@ -410,12 +406,11 @@ impl FxEngine {
     pub fn lfx_pipeline(
         &self,
         ctx: &GpuContext,
-        key: u64,
         assembled: &str,
     ) -> Result<Arc<wgpu::ComputePipeline>, String> {
         let cs = &self.custom_shader;
         if let Ok(mut cache) = cs.lfx_cache.lock() {
-            if let Some(i) = cache.iter().position(|(h, _)| *h == key) {
+            if let Some(i) = cache.iter().position(|(h, _)| h.as_ref() == assembled) {
                 let hit = cache.remove(i);
                 let pipeline = hit.1.clone();
                 cache.push(hit);
@@ -426,13 +421,12 @@ impl FxEngine {
             .lfx_failed
             .lock()
             .ok()
-            .and_then(|failed| failed.iter().find(|(k, _)| *k == key).cloned())
+            .and_then(|failed| failed.iter().find(|(k, _)| k.as_ref() == assembled).cloned())
         {
             return Err(why);
         }
         let made = self.compile_into(
             ctx,
-            key,
             assembled,
             &cs.lfx_pipeline_layout,
             &cs.lfx_cache,
@@ -442,7 +436,7 @@ impl FxEngine {
             if failed.len() >= LFX_CACHE_ENTRIES {
                 failed.remove(0);
             }
-            failed.push((key, why.clone()));
+            failed.push((Arc::from(assembled), why.clone()));
         }
         made
     }

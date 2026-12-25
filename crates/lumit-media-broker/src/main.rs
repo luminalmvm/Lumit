@@ -15,6 +15,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    lumit_tether::end_with_parent();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match lumit_media::ai::helper::serve(&args, &mut std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,

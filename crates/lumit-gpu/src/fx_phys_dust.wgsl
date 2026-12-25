@@ -3,6 +3,7 @@
 @group(0) @binding(30) var<storage, read_write> phys_dust_sigma: array<atomic<u32>>;
 @group(0) @binding(31) var<storage, read_write> phys_haze_soften: array<f32>;
 @group(0) @binding(32) var<storage, read_write> phys_dust_bounds: array<atomic<u32>>;
+@group(0) @binding(33) var<storage, read> phys_dust_sigma_in: array<u32>;
 
 const PHYS_DUST_HEAD: u32 = 20u;
 const PHYS_DUST_SIDE: u32 = 32u;
@@ -123,7 +124,7 @@ fn phys_dust_blur_pass(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgr
             continue;
         }
         let w = select(0.5, 0.25, o.x != 0) * select(0.5, 0.25, o.y != 0) * select(0.5, 0.25, o.z != 0);
-        sum = sum + w * f32(atomicLoad(&phys_dust_sigma[phys_dust_index(at, d)])) / PHYS_DUST_FIXED;
+        sum = sum + w * f32(phys_dust_sigma_in[phys_dust_index(at, d)]) / PHYS_DUST_FIXED;
     }
     phys_haze_soften[i] = sum;
 }

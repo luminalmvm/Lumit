@@ -14,13 +14,12 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
-/// The session-lifetime renderer, created lazily on first use. `Failed` is the
-/// calm terminal state for a machine with no GPU adapter (or a device that would
-/// not open): once there, every render returns null without retrying.
+pub(crate) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
 enum Slot {
     Uninit,
     Busy(std::thread::ThreadId),
-    Failed,
+    Failed(web_time::Instant),
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
@@ -132,13 +131,15 @@ pub(crate) fn with_ready<R>(
 ) -> Option<R> {
     let mut renderer = Acquired::take()?;
     let guard = &mut renderer.0;
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost()) {
+    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost())
+        || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
+    {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
             Ok(renderer) => Slot::Ready(Box::new(renderer)),
-            Err(_) => Slot::Failed,
+            Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
     let Slot::Ready(renderer) = guard else {

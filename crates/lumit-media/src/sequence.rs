@@ -527,6 +527,7 @@ impl From<&MediaSource> for MediaSource {
 pub(crate) fn open_run(
     run: &Run,
     fps: (u32, u32),
+    sized: bool,
 ) -> Result<rsmpeg::avformat::AVFormatContextInput, MediaError> {
     use rsmpeg::avformat::{AVFormatContextInput, AVInputFormat};
     use rsmpeg::avutil::AVDictionary;
@@ -548,6 +549,9 @@ pub(crate) fn open_run(
     // and probing a path that names no file is a guess waiting to go wrong.
     let format = AVInputFormat::find(c"image2")
         .ok_or_else(|| MediaError::Ffmpeg("no image2 demuxer in this FFmpeg".into()))?;
+    if let Some(size) = crate::probe::png_size(&run.first).filter(|_| sized) {
+        return crate::probe::open_sized(&url, format.as_ptr(), options, size);
+    }
 
     AVFormatContextInput::builder()
         .url(&url)

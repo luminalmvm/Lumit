@@ -32,11 +32,18 @@ use uuid::Uuid;
 /// effectively never hit inside one revision.
 const MAX_NAMES: usize = 65_536;
 
+pub(crate) type NameKey = (u64, u32, Uuid, u32);
+
+pub(crate) fn tag(quality: lumit_render::plan::Quality) -> u32 {
+    quality.tag() | u32::from(quality.shown_size) << 31
+}
+
 /// The memo. One per worker thread, owned by its state; never shared.
 #[derive(Default)]
 pub(crate) struct NameCache {
     revision: u64,
     map: HashMap<(u32, Uuid, u64, u32), u128>,
+    pub(crate) ahead: Option<crate::name_ahead::NameAhead>,
 }
 
 impl NameCache {
@@ -69,12 +76,14 @@ impl NameCache {
     /// fill re-rendered for ever whenever the grid was up (its default).
     pub(crate) fn clear(&mut self) {
         self.map.clear();
+        self.ahead = None;
     }
 
     /// Forget one view's names, for when only that view's way of looking has
     /// changed (its 3D view) or the view has closed.
     pub(crate) fn forget_view(&mut self, view: u32) {
         self.map.retain(|key, _| key.0 != view);
+        self.ahead = None;
     }
 
     /// `compute` returning `None` (frame not nameable yet) is passed through
@@ -104,6 +113,16 @@ impl NameCache {
         }
         self.map.insert((view, comp, frame, tag), name);
         Some(name)
+    }
+
+    pub(crate) fn learn(&mut self, (revision, view, comp, tag): NameKey, frame: u64, name: u128) {
+        if revision != self.revision {
+            self.map.clear();
+            self.revision = revision;
+        }
+        if self.map.len() < MAX_NAMES {
+            self.map.insert((view, comp, frame, tag), name);
+        }
     }
 }
 

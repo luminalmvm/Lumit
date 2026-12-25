@@ -515,3 +515,28 @@ fn video_decoder_open_on_truncated_file_errors_not_panics() {
     };
     assert!(VideoDecoder::open(&truncated, index).is_err());
 }
+
+#[test]
+fn a_half_float_exr_keeps_its_values_exactly() {
+    use exr::prelude::*;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("half.exr");
+    let values = [0.5, 1.0, 1.22, 10.0, -0.75].map(f16::from_f32);
+    let channel = |name: &str| AnyChannel::new(name, FlatSamples::F16(values.to_vec()));
+    let channels = [channel("B"), channel("G"), channel("R")]
+        .into_iter()
+        .collect();
+    let layer = Layer::new(
+        (5, 1),
+        LayerAttributes::default(),
+        Encoding::FAST_LOSSLESS,
+        AnyChannels::sort(channels),
+    );
+    Image::from_layer(layer).write().to_file(&file).unwrap();
+    let src = MediaSource::file(&file);
+    let mut dec = VideoDecoder::open(&src, build_frame_index(&src).unwrap()).unwrap();
+    let frame = dec.frame_rgba(0, None).unwrap();
+    for (i, v) in values.map(f16::to_f32).into_iter().enumerate() {
+        assert_eq!(float_px(&frame, i), [v, v, v, 1.0]);
+    }
+}

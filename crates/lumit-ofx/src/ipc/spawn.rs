@@ -5,7 +5,7 @@
 //! The reading thread holds no lock and takes none.
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
 
 use interprocess::local_socket::traits::Stream as _;
@@ -15,27 +15,9 @@ use crate::ipc::broker::BrokerError;
 use crate::ipc::pipe;
 use crate::ipc::proto::BrokerMessage;
 
-/// Start the broker with no console window of its own.
-///
-/// A broker is a console program and Lumit is a windowed one, so on Windows
-/// every spawn opens a console window in front of the editor — one per plugin
-/// file, all at once, during the start-up scan. `CREATE_NO_WINDOW` gives the
-/// child no console at all instead. Nothing is lost by it: the protocol was
-/// never on the child's standard streams (see `ipc::pipe`), and its output is
-/// already sent to nowhere.
-pub(crate) fn no_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 pub(crate) struct Link {
-    pub(crate) child: BrokerProcess,
+    pub(crate) child: Child,
+    pub(crate) job: Option<lumit_tether::Job>,
     pub(crate) sender: SendHalf,
     pub(crate) incoming: Receiver<Incoming>,
 }
@@ -133,66 +115,4 @@ mod describe_deadline_tests {
         assert!(quirks.control_timeout < DESCRIBE_TIMEOUT);
         assert_eq!(describe_deadline(&quirks), DESCRIBE_TIMEOUT);
     }
-}
-
-pub(crate) struct BrokerProcess {
-    pub(crate) process: Child,
-    #[cfg(windows)]
-    _job: std::os::windows::io::OwnedHandle,
-}
-
-impl BrokerProcess {
-    pub(crate) fn launch(command: &mut Command) -> Result<Self, BrokerError> {
-        #[cfg(windows)]
-        let job = job_for_bundle().map_err(BrokerError::Spawn)?;
-        let child = Self {
-            process: command.spawn().map_err(BrokerError::Spawn)?,
-            #[cfg(windows)]
-            _job: job,
-        };
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
-            if unsafe {
-                AssignProcessToJobObject(child._job.as_raw_handle(), child.process.as_raw_handle())
-            } == 0
-            {
-                return Err(BrokerError::Spawn(std::io::Error::last_os_error()));
-            }
-        }
-        Ok(child)
-    }
-}
-
-impl Drop for BrokerProcess {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
-#[cfg(windows)]
-fn job_for_bundle() -> std::io::Result<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::System::JobObjects::*;
-    let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-    if handle.is_null() {
-        return Err(std::io::Error::last_os_error());
-    }
-    let job = unsafe { OwnedHandle::from_raw_handle(handle) };
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if unsafe {
-        SetInformationJobObject(
-            handle,
-            JobObjectExtendedLimitInformation,
-            std::ptr::from_ref(&limits).cast(),
-            std::mem::size_of_val(&limits) as u32,
-        )
-    } == 0
-    {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(job)
 }

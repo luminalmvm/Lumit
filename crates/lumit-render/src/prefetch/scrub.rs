@@ -54,6 +54,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn decode(&mut self, want: &PrefetchWant) {
+        super::yield_to_render();
         self.follow(want);
         // One layer of a layered file, or an Illustrator document, is
         // read by the file's own reader, as the render reads it. ffmpeg

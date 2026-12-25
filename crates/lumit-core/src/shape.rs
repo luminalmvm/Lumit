@@ -524,6 +524,71 @@ pub fn masks_on_art(
     Some(out)
 }
 
+#[must_use]
+pub fn static_json(
+    contents: &[ShapeEntry],
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> Option<std::sync::Arc<Vec<u8>>> {
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+    #[derive(Default)]
+    struct Entries {
+        doc: Weak<crate::model::Document>,
+        art: std::collections::HashMap<(usize, usize), Option<Arc<Vec<u8>>>>,
+        bytes: usize,
+    }
+    static CACHE: LazyLock<Mutex<Entries>> = LazyLock::new(Mutex::default);
+    let doc = &context.document;
+    let key = (contents.as_ptr() as usize, contents.len());
+    {
+        let cache = CACHE.lock().ok()?;
+        if std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+            if let Some(hit) = cache.art.get(&key) {
+                return hit.clone();
+            }
+        }
+    }
+
+    let id = context.layer?;
+    let layer = doc
+        .comp(context.comp?)?
+        .layers
+        .iter()
+        .find(|l| l.id == id)?;
+    let crate::model::LayerKind::Shape { contents: original } = &layer.kind else {
+        return None;
+    };
+    if !std::ptr::eq(original.as_slice(), contents) {
+        return None;
+    }
+    let moving = modifier::items(contents).iter().any(|item| {
+        item.path_is_animated()
+            || (doc.colour_mixing < crate::oklab::RGB && item.has_keyed_colour())
+    });
+    let json = if moving {
+        None
+    } else {
+        let text = serde_json::to_string(contents).ok()?;
+        (!text.contains("\"animation\":")).then(|| Arc::new(text.into_bytes()))
+    };
+
+    let mut cache = CACHE.lock().ok()?;
+    if !std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+        *cache = Entries {
+            doc: Arc::downgrade(doc),
+            ..Entries::default()
+        };
+    }
+    let bytes = json.as_ref().map_or(0, |j| j.capacity());
+    if cache.art.len() < 4096 && bytes <= (16 << 20) - cache.bytes {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.art.entry(key) {
+            slot.insert(json.clone());
+            cache.bytes += bytes;
+        }
+    }
+    json
+}
+
 /// `contents` as they are at `t`: every keyed or expression-driven number
 /// replaced by its value then, and every keyed path by its shape then.
 ///

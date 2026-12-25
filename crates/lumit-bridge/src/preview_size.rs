@@ -27,7 +27,7 @@ type Key = (Uuid, u32, u32);
 struct Book {
     cost: [Option<f64>; DIVISORS.len()],
     gesture: Option<Gesture>,
-    still: Option<(u64, Instant)>,
+    still: Option<(u64, u64, Instant)>,
     fill: Option<(u64, f64)>,
     dragged: bool,
     measure: Option<(u64, f64)>,
@@ -246,24 +246,36 @@ pub(crate) fn still_asked(
     view: u32,
     scale: f32,
     frame: u64,
+    revision: u64,
     now: Instant,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     with(key(comp, view, scale), |b| {
-        let moved = b.still.is_some_and(|(f, _)| f != frame);
+        let edited = b.still.is_some_and(|(f, r, _)| f == frame && r != revision);
+        let moved = b.still.is_some_and(|(f, _, _)| f != frame);
         let scrubbing = moved
             && b.still
-                .is_some_and(|(_, at)| now.saturating_duration_since(at) < SCRUB);
+                .is_some_and(|(_, _, at)| now.saturating_duration_since(at) < SCRUB);
         let dragged = b
             .gesture
             .is_some_and(|g| now.saturating_duration_since(g.last) < RECENT);
-        b.still = Some((frame, now));
-        (scrubbing, scrubbing || dragged)
+        b.still = Some((frame, revision, now));
+        (scrubbing, scrubbing || dragged || edited, edited)
+    })
+}
+
+pub(crate) fn edit_divisor(comp: Uuid, view: u32, scale: f32, limit: u32) -> u32 {
+    with(key(comp, view, scale), |b| {
+        if b.estimate(0).is_some_and(|cost| cost > SLOW * BUDGET) {
+            DIVISORS[b.fitting(top(limit))]
+        } else {
+            1
+        }
     })
 }
 
 pub(crate) fn still_done(comp: Uuid, view: u32, scale: f32, now: Instant) {
     with(key(comp, view, scale), |b| {
-        if let Some((_, at)) = b.still.as_mut() {
+        if let Some((_, _, at)) = b.still.as_mut() {
             *at = now;
         }
     });

@@ -44,7 +44,7 @@ impl Scalers {
         dst_h: i32,
     ) -> Result<DecodedFrame, MediaError> {
         if is_float(frame.format) {
-            return convert_linear_f32(frame, dst_w, dst_h);
+            return super::float::rgba(frame, dst_w, dst_h);
         }
         let width = u32::try_from(dst_w).unwrap_or(0);
         let height = u32::try_from(dst_h).unwrap_or(0);
@@ -66,20 +66,25 @@ impl Scalers {
             }
         }
         let target = yuv.unwrap_or(ffi::AV_PIX_FMT_RGBA);
-        let shape = Shape::of(frame, dst_w, dst_h);
-        let kept = match self.rgba.take() {
-            Some(kept) if kept.0 == shape => kept,
-            _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
-        };
-        let (_, sws) = self.rgba.insert(kept);
-        let out = match self.out.take() {
-            Some(out) if (out.width, out.height, out.format) == (dst_w, dst_h, target) => out,
-            _ => scaled_frame(dst_w, dst_h, target)?,
-        };
+        let large = i64::from(frame.width) * i64::from(frame.height) >= 1 << 21;
+        let rgb = crate::probe::pix_fmt_flag(frame.format, ffi::AV_PIX_FMT_FLAG_RGB);
         // The kept frame is written whole by every scale and only read after
         // it, so nothing carries from one frame on.
-        let out = self.out.insert(out);
-        sws.scale_frame(frame, 0, frame.height, out)?;
+        let out = if large && rgb {
+            let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
+            scale_threaded(frame, out)?;
+            out
+        } else {
+            let shape = Shape::of(frame, dst_w, dst_h);
+            let kept = match self.rgba.take() {
+                Some(kept) if kept.0 == shape => kept,
+                _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
+            };
+            let (_, sws) = self.rgba.insert(kept);
+            let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
+            sws.scale_frame(frame, 0, frame.height, out)?;
+            out
+        };
         if yuv.is_some() {
             return match yuv_to_rgba(out, matrix)? {
                 Some(rgba) => done(rgba),
@@ -189,63 +194,6 @@ fn is_float(format: i32) -> bool {
     crate::probe::pix_fmt_flag(format, ffi::AV_PIX_FMT_FLAG_FLOAT)
 }
 
-fn convert_linear_f32(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFrame, MediaError> {
-    let src_w = frame.width;
-    let src_h = frame.height;
-
-    let mut sws = SwsContext::get_context(
-        src_w,
-        src_h,
-        frame.format,
-        dst_w,
-        dst_h,
-        ffi::AV_PIX_FMT_GBRAPF32LE,
-        ffi::SWS_BILINEAR,
-        None,
-        None,
-        None,
-    )
-    .ok_or_else(|| MediaError::Ffmpeg("float swscale context creation failed".into()))?;
-
-    let mut out = AVFrame::new();
-    out.set_width(dst_w);
-    out.set_height(dst_h);
-    out.set_format(ffi::AV_PIX_FMT_GBRAPF32LE);
-    out.alloc_buffer()
-        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-    sws.scale_frame(frame, 0, src_h, &mut out)?;
-
-    let width = u32::try_from(dst_w).unwrap_or(0);
-    let height = u32::try_from(dst_h).unwrap_or(0);
-    let height_usize = height as usize;
-    let row_f32 = (width as usize).saturating_mul(4);
-
-    let mut planes: [Vec<u8>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-    for (i, plane) in planes.iter_mut().enumerate() {
-        let stride = usize::try_from(out.linesize[i]).unwrap_or(0);
-        let buf_len = stride
-            .checked_mul(height_usize)
-            .ok_or_else(|| MediaError::Ffmpeg("float frame buffer size overflow".into()))?;
-        let data = unsafe_plane_slice(&out, i, buf_len)?;
-        *plane = copy_tight_rows(data, stride, row_f32, height_usize)?;
-    }
-
-    let px = (width as usize).saturating_mul(height_usize);
-    let mut rgba = Vec::with_capacity(px.saturating_mul(16));
-    for n in 0..px {
-        let at = n.saturating_mul(4);
-        for plane in [&planes[2], &planes[0], &planes[1], &planes[3]] {
-            rgba.extend_from_slice(plane.get(at..at + 4).unwrap_or(&[0; 4]));
-        }
-    }
-    Ok(DecodedFrame {
-        width,
-        height,
-        rgba,
-        format: PixelFormat::LinearF32,
-    })
-}
-
 fn scale_context(
     frame: &AVFrame,
     dst_w: i32,
@@ -273,6 +221,38 @@ fn scale_context(
         crate::probe::use_yuv_matrix(&mut sws, frame.colorspace, frame.height, true);
     }
     Ok(sws)
+}
+
+pub(super) fn scale_threaded(frame: &AVFrame, out: &mut AVFrame) -> Result<(), MediaError> {
+    let failed = || MediaError::Ffmpeg("threaded swscale failed".into());
+    // SAFETY: the context is new and only ours, set up from the two frames before it is initialised and freed by its wrapper.
+    #[allow(unsafe_code)]
+    unsafe {
+        let raw = std::ptr::NonNull::new(ffi::sws_alloc_context()).ok_or_else(failed)?;
+        let _owned = SwsContext::from_raw(raw);
+        let c = raw.as_ptr();
+        (*c).threads = 0;
+        (*c).flags = ffi::SWS_BILINEAR as _;
+        ((*c).src_w, (*c).src_h, (*c).src_format) = (frame.width, frame.height, frame.format);
+        ((*c).dst_w, (*c).dst_h, (*c).dst_format) = (out.width, out.height, out.format);
+        let ready = ffi::sws_init_context(c, std::ptr::null_mut(), std::ptr::null_mut()) >= 0;
+        (ready && ffi::sws_scale_frame(c, out.as_mut_ptr(), frame.as_ptr()) >= 0)
+            .then_some(())
+            .ok_or_else(failed)
+    }
+}
+
+fn kept_frame(
+    slot: &mut Option<AVFrame>,
+    dst_w: i32,
+    dst_h: i32,
+    target: ffi::AVPixelFormat,
+) -> Result<&mut AVFrame, MediaError> {
+    let out = match slot.take() {
+        Some(out) if (out.width, out.height, out.format) == (dst_w, dst_h, target) => out,
+        _ => scaled_frame(dst_w, dst_h, target)?,
+    };
+    Ok(slot.insert(out))
 }
 
 fn scaled_frame(dst_w: i32, dst_h: i32, target: ffi::AVPixelFormat) -> Result<AVFrame, MediaError> {
@@ -592,14 +572,14 @@ fn code(v: i32) -> u8 {
     (v >> 16).clamp(0, 255) as u8
 }
 
-struct Matrix {
-    grey: i32,
-    ky: i32,
-    oy: i32,
-    rv: i32,
-    gu: i32,
-    gv: i32,
-    bu: i32,
+pub(super) struct Matrix {
+    pub(super) grey: i32,
+    pub(super) ky: i32,
+    pub(super) oy: i32,
+    pub(super) rv: i32,
+    pub(super) gu: i32,
+    pub(super) gv: i32,
+    pub(super) bu: i32,
 }
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -610,7 +590,7 @@ pub(super) fn vulkan_shader_matrix(matrix: i32, full_range: bool, depth: u32) ->
 }
 
 impl Matrix {
-    fn new(matrix: i32, full: bool, steps: i32) -> Self {
+    pub(super) fn new(matrix: i32, full: bool, steps: i32) -> Self {
         // SAFETY: `sws_getCoefficients` returns a pointer to one of
         // libswscale's static rows of four, for any value: an unknown matrix
         // gets BT.601's.

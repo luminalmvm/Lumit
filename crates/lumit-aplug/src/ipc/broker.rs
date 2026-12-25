@@ -62,6 +62,8 @@ use crate::transport::Transport;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+
 /// How long the host waits for a freshly spawned broker to connect and say
 /// hello. Separate from the action deadlines: this one is about a program
 /// starting, not about a plugin thinking.
@@ -216,25 +218,6 @@ pub fn broker_exe() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
-/// Start the broker with no console window of its own.
-///
-/// A broker is a console program and Lumit is a windowed one, so on Windows
-/// every spawn opens a console window in front of the editor — one per plugin
-/// file, all at once, during the start-up scan. `CREATE_NO_WINDOW` gives the
-/// child no console at all instead. Nothing is lost by it: the protocol was
-/// never on the child's standard streams (see `ipc::pipe`), and its output is
-/// already sent to nowhere.
-fn no_console(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 #[derive(Debug, Error)]
 pub enum BrokerError {
     #[error("the plugin broker would not start: {0}")]
@@ -312,6 +295,7 @@ struct Link {
     editors: editors::Replies,
     next_request: u64,
     child: Child,
+    job: lumit_tether::Job,
     sender: SendHalf,
     incoming: Receiver<Incoming>,
 }
@@ -386,11 +370,16 @@ impl Broker {
             // be able to reach the protocol, which is why the protocol is not
             // on standard output in the first place (see `ipc::pipe`).
             .stdout(Stdio::null());
-        no_console(&mut command);
+        lumit_tether::prepare(&mut command);
         for (key, value) in &self.config.env {
             command.env(key, value);
         }
         let mut child = command.spawn().map_err(BrokerError::Spawn)?;
+        let Some(job) = lumit_tether::Job::bind(&child, None) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(BrokerError::NoHandshake);
+        };
 
         // Hand the credential over and close the pipe. Closing matters: the
         // child reads exactly one line and would otherwise wait for an end that
@@ -415,10 +404,16 @@ impl Broker {
 
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok(Incoming::Connected(sender)) => sender,
-            _ => return Err(BrokerError::NoHandshake),
+            _ => {
+                drop(job);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BrokerError::NoHandshake);
+            }
         };
         self.link = Some(Link {
             child,
+            job,
             sender,
             incoming: rx,
             editors,
@@ -849,9 +844,28 @@ impl Broker {
     }
 
     fn kill(&mut self) {
+        self.end(Duration::ZERO);
+    }
+
+    fn end(&mut self, grace: Duration) {
         self.late_audio = None;
         if let Some(mut link) = self.link.take() {
-            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            if !grace.is_zero() {
+                let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            }
+            let deadline = Instant::now() + grace;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero()
+                    || matches!(
+                        link.incoming.recv_timeout(left),
+                        Ok(Incoming::Gone) | Err(_)
+                    )
+                {
+                    break;
+                }
+            }
+            drop(link.job);
             let _ = link.child.kill();
             let _ = link.child.wait();
         }
@@ -860,7 +874,7 @@ impl Broker {
 
 impl Drop for Broker {
     fn drop(&mut self) {
-        self.kill();
+        self.end(SHUTDOWN_GRACE);
     }
 }
 

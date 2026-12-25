@@ -30,8 +30,12 @@ Anything on the `OFX_PLUGIN_PATH` environment variable is scanned too; see
 [Add another folder](#add-another-folder). Each folder is searched four folders deep for
 `.ofx.bundle` bundles.
 
-The scan runs as Lumit starts, before its window opens, and the splash names each bundle
-as it is read. Install a plugin while Lumit is running and it appears the next time you
+The splash names each bundle as Lumit scans it, before the window opens. Lumit opens
+new and changed bundles at start-up. It uses the saved scan for unchanged bundles and
+opens them on first use.
+
+If the list of plugins, their versions or the parameter names or types differ from the
+saved scan, Lumit switches the bundle off for the session and scans it again at the next
 launch.
 
 A plugin Lumit cannot use is turned away, and the reason is written to `plugin-scan.txt`;
@@ -169,7 +173,8 @@ C:\…\Contents\Win64\Example.ofx: it holds no effect this host can drive
 | `it works only in …, which this host does not drive` | The plugin is none of the kinds Lumit drives: filter, general, generator and transition. |
 | `the plugin did not load (…)`<br/>`describe failed (…)`<br/>`describe in the … context failed (…)` | The plugin failed or refused as Lumit asked it what it is. The brackets hold its answer. |
 | `the host could not describe it (…)` | Lumit failed as it read the plugin. |
-| A line naming the `broker` | The broker is the process Lumit starts for the file. It did not start, the plugin's file could not be opened, or the plugin crashed or took more than 2 minutes to describe itself. |
+| `it did not describe itself in time and is set aside until it changes` | The bundle took more than two minutes. Lumit skips it until the file changes or Lumit is updated. The same line goes in `lumit-diagnostics.log`. |
+| A line naming the `broker` | The broker is the process Lumit starts for the file. It did not start, the plugin's file could not be opened, or the plugin crashed. |
 | `switched off in preferences` | The plugin is [switched off](#switch-one-off). |
 | `an effect of that name is already in the catalogue` | Another effect already has the plugin's identifier. |
 | `two parameters share the id …` | The plugin gives two of its parameters the same identifier. |
@@ -231,10 +236,8 @@ the CPU until Lumit is next started.
 
 ## When something goes wrong
 
-Each plugin bundle runs in a **process of its own**, so a plugin that crashes takes down
-its own process and nothing else. The frame it was in the middle of comes back unchanged,
-and Lumit carries on. The process starts when one of the bundle's plugins is first applied
-or drawn.
+Each plugin bundle runs in a **process of its own**. If it crashes, the frame comes back
+unchanged. The processes close when Lumit quits.
 
 On Windows, when Lumit closes a plugin process it also closes any helpers that process started, including preset browsers. This includes processes used during a scan.
 

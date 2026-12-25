@@ -53,6 +53,7 @@ mod windows;
 const PROTOCOL_ENV: &str = "LUMIT_APLUG_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {
+    lumit_tether::end_with_parent();
     #[cfg(windows)]
     lumit_aplug::win_editor::enable_per_monitor_dpi();
 

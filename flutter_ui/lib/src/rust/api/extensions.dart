@@ -96,6 +96,8 @@ Future<bool> extensionRemoveFolder({required String folder}) =>
     BridgeLib.instance.api
         .crateApiExtensionsExtensionRemoveFolder(folder: folder);
 
+void stopPlugins() => BridgeLib.instance.api.crateApiExtensionsStopPlugins();
+
 /// Where the extension `id` keeps what its page stores, which outlives an
 /// update of the extension. `None` when the platform has no home directory.
 String? extensionDataDir({required String id}) =>

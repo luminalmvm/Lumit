@@ -22,7 +22,7 @@ pub(super) fn ready_quality(
     let cached = |state: &mut WorkerState, quality: Quality| {
         let name = state
             .names
-            .get_or_compute(revision, view, comp, frame, quality.tag(), || {
+            .get_or_compute(revision, view, comp, frame, crate::names::tag(quality), || {
                 state
                     .renderer
                     .frame_key_presynced(document, comp, frame, quality)

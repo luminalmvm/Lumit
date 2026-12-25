@@ -150,6 +150,12 @@ pub(crate) fn record_dmabuf_failure(err: &str) {
 pub(crate) fn watch() {
     HOOK.call_once(|| {
         lumit_gpu::diagnostics_to(record);
+        #[cfg(windows)]
+        lumit_gpu::device::before_first_device(|| {
+            if let Some(dir) = lumit_project::cache_dir() {
+                lumit_gpu::device::guard_startup_with(dir);
+            }
+        });
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let thread = std::thread::current();

@@ -351,7 +351,7 @@ fn frame_name(
     let WorkerState {
         renderer, names, ..
     } = state;
-    names.get_or_compute(revision, view, comp, frame, quality.tag(), || {
+    names.get_or_compute(revision, view, comp, frame, crate::names::tag(quality), || {
         renderer.frame_key_presynced(document, comp, frame, quality)
     })
 }

@@ -244,7 +244,7 @@ pub(crate) fn scan_options(
     prefs: &lumit_project::plugins::PluginPrefs,
 ) -> lumit_ofx::discover::ScanOptions {
     lumit_ofx::gpu::set_enabled(!prefs.plugins_on_cpu);
-    lumit_ofx::gpu::set_adapter(lumit_gpu::preferred_card_name().as_deref());
+    lumit_ofx::gpu::set_adapter(lumit_gpu::adapter_summary);
     // The bundles that held nothing this host can drive, so the next start
     // does not start a broker for each of them again.
     if let Some(dir) = lumit_project::cache_dir() {
@@ -274,6 +274,7 @@ fn offer_bundles(installed: &[Installed]) {
         paths,
         disabled: lumit_project::plugins::PluginPrefs::load_default().disabled,
         hosting: lumit_ofx::discover::Hosting::Broker,
+        ..lumit_ofx::discover::ScanOptions::standard()
     };
     lumit_ofx::discover::scan(&options, &mut lumit_render::gpufx::ofx::register);
 }
@@ -464,6 +465,13 @@ pub fn extension_remove_folder(folder: String) -> bool {
     let removed = lumit_extensions::remove_dir(Path::new(&folder));
     register_effects();
     removed
+}
+
+#[frb(sync)]
+pub fn stop_plugins() {
+    #[cfg(windows)]
+    lumit_gpu::device::quit();
+    lumit_ofx::discover::stop_all_brokers();
 }
 
 /// Where the extension `id` keeps what its page stores, which outlives an

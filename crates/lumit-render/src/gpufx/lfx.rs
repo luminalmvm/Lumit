@@ -133,8 +133,8 @@ impl GpuEffect for LfxPass {
         // Every pipeline before any dispatch, so a pass that will not compile
         // costs nothing.
         let mut pipelines = Vec::with_capacity(program.passes.len());
-        for (key, text) in &program.passes {
-            match fx.lfx_pipeline(ctx, *key, text) {
+        for (_, text) in &program.passes {
+            match fx.lfx_pipeline(ctx, text) {
                 Ok(pipeline) => pipelines.push(pipeline),
                 Err(_) => return tex.clone(),
             }
@@ -201,8 +201,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         let Ok(under) = lumit_core::fx::shader::program_for(UNDER) else {
             return out;
         };
-        let Ok((pipeline, _)) = fx.shader_pipeline(ctx, 0, under.source_hash, &under.assembled)
-        else {
+        let Ok((pipeline, _)) = fx.shader_pipeline(ctx, 0, &under.assembled) else {
             return out;
         };
         let header = CustomShader::header(

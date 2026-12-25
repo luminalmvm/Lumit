@@ -126,6 +126,14 @@ jobs:
           - part: everything else
             test: --workspace --exclude lumit-render
             clippy: true
+    env:
+      MESA_VERSION: 26.3.1
+      MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+      VULKAN_RT_VERSION: 1.4.363.0
+      VULKAN_RT_SHA256: a25a927aa8b9f0371048f1861cf88ac3b9bc9b1fb332c42d897c8ab32695769a
+      # As in the `linux` job: with lavapipe installed, a GPU test that finds
+      # no adapter fails instead of skipping.
+      LUMIT_REQUIRE_GPU: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
@@ -134,6 +142,41 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
+      - name: Cache lavapipe and the Vulkan loader
+        id: vulkan
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vulkan
+          key: vulkan-${{ runner.os }}-mesa-${{ env.MESA_VERSION }}-rt-${{ env.VULKAN_RT_VERSION }}
+      # The driver is named to the loader in the registry, not in
+      # VK_DRIVER_FILES: every step here runs as an administrator, and the
+      # loader ignores that variable in an elevated process without a word.
+      # vulkaninfo then has to find lavapipe, so a runner without it stops
+      # here, named, rather than after the build.
+      - name: Install lavapipe and the Vulkan loader
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\vulkan"
+          if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
+            $mesa = "$env:RUNNER_TEMP\mesa.7z"
+            $rt = "$env:RUNNER_TEMP\vulkan-rt.zip"
+            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $mesa -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
+            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $rt -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_RT_VERSION/windows/VulkanRT-X64-$env:VULKAN_RT_VERSION-Components.zip"
+            foreach ($pinned in @(@($mesa, $env:MESA_SHA256), @($rt, $env:VULKAN_RT_SHA256))) {
+              $hash = (Get-FileHash $pinned[0] -Algorithm SHA256).Hash
+              if ($hash -ne $pinned[1]) { throw "$($pinned[0]) hash $hash is not the pinned $($pinned[1])" }
+            }
+            7z e $mesa "-o$dir" 'x64\vulkan_lvp.dll' 'x64\lvp_icd.x86_64.json'
+            if ($LASTEXITCODE) { throw 'lavapipe did not unpack' }
+            Expand-Archive $rt -DestinationPath "$env:RUNNER_TEMP\vulkan-rt"
+            Copy-Item "$env:RUNNER_TEMP\vulkan-rt\*\x64\*" $dir -Exclude '*.pdb'
+          }
+          reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE) { throw 'lavapipe was not registered' }
+          $dir >> $env:GITHUB_PATH
+          $found = & "$dir\vulkaninfo.exe" --summary
+          $found
+          if (-not ($found -match 'llvmpipe')) { throw 'The Vulkan loader did not find lavapipe' }
       - uses: ./.github/actions/desktop-media
       # bindgen (via rusty_ffmpeg) needs libclang. Pin LLVM 18: bindgen 0.71 emits
       # broken opaque structs against very new libclang (20+). Installed to a temp

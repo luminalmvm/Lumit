@@ -118,9 +118,15 @@ colour, and frames stored on the disk are blue.
 Either colour drawn dimmed is a frame cached at a lower resolution than the Viewer is
 showing. Nothing drawn is a frame that is not cached.
 
-While nothing is playing, Lumit goes on rendering the work area into the cache, starting
-at the playhead. It does not do this while the Viewer's exposure is off zero or tone
-mapping is on, or while a [3D viewport](/use/camera/#3d-viewport) is the active view.
+Choosing **Cache off** on the Viewer's [deck](/panels/viewer/#the-deck) clears
+finished frames from VRAM and RAM. Lumit draws each frame again on replay, but can
+still reuse decoded footage and the results of individual effects. Frames on disk stay
+there and are used again when caching is back on.
+
+With caching on and playback stopped, Lumit renders the work area into the cache, starting
+at the playhead. On slow frames it can delay or pause this work. It does not do this
+while the Viewer's exposure is off zero or tone mapping is on, or while a
+[3D viewport](/use/camera/#3d-viewport) is the active view.
 
 When the computer runs short of memory, Lumit gives back the least recently used half of
 the RAM tier. The budget stays as it is set.
@@ -155,11 +161,10 @@ render each frame in the composition, pausing audio if playback isn't realtime.
 realtime playback; if even quarter resolution isn't enough, it will only display frames it
 manages to render in time.
 
-Personally I'd normally recommend **Every frame** as the default option to use.
-
 The same choice is **Edit ▸ Settings ▸ Preview and cache ▸ When the machine cannot keep
 up**. **Quality tier** beside it reads the resolution adaptive playback has settled on, and
 **Reset** restarts it.
+
 
 While the preview is rendered smaller than the composition, the reading at the right of
 the Viewer bar shows both sizes, as `1920×1080 → 960×540`.
@@ -195,8 +200,13 @@ milliseconds goes coarser. The first drag in a composition starts at the first o
 half, a third and a quarter with no more pixels than 640×360, and at a quarter where none
 has. On graphics that share the computer's memory, no drag is drawn larger than that. Lens
 flares draw at **Draft** quality. A tenth of a second after the pointer stops, button held
-or not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings ▸ Preview
+or not, the picture starts to sharpen, sometimes in two steps. **Edit ▸ Settings ▸ Preview
 and cache ▸ Full resolution while dragging** renders a drag at the Viewer's own resolution.
+
+After an edit to a slow frame, the Viewer can show a smaller picture first, then sharpen
+it. A frame already in VRAM or RAM at the chosen resolution shows at that size. In a
+smaller preview of an edit or a drag, Lumit can draw shapes, solids and nested compositions
+at a lower resolution, simplify anti-aliasing and leave out layer motion blur.
 
 With a graphics card that has its own memory, a drag of the playhead is drawn smaller
 when full size cannot keep up. Lumit checks whether a smaller picture actually saves

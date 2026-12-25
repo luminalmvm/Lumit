@@ -59,11 +59,7 @@ fn main() {
 
     let t = Instant::now();
     let _fx = lumit_gpu::fx::FxEngine::new(&gpu);
-    println!(
-        "{:44} {:8.1} ms",
-        "FxEngine::new (every WGSL kernel)",
-        ms(t)
-    );
+    println!("{:44} {:8.1} ms", "FxEngine::new", ms(t));
 
     let t = Instant::now();
     let _scope = lumit_gpu::scope::ScopeEngine::new(&gpu);

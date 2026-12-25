@@ -18,6 +18,7 @@ path = "src/main.rs"
 lumit-aplug = { path = "../lumit-aplug" }
 # The handshake that proves the process on the other end of the pipe is Lumit.
 lumit-peer = { path = "../lumit-peer" }
+lumit-tether = { path = "../lumit-tether" }
 # The two ends of the pipe, named where the transport comes from.
 interprocess = "2"
 
