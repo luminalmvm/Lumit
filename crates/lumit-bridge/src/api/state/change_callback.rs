@@ -29,6 +29,9 @@ impl LumitBridgeState {
         crate::audio::revised(&document_change.doc);
 
         let (comp, layer, items) = scope::op_scope(&document_change.op);
+        let touched = (items && document_change.local)
+            .then(|| scope::touched_items(&document_change.op))
+            .flatten();
         // What this machine has and wants of a shared project's footage is
         // looked at again, on that project's own thread: a clip placed in
         // a composition is one it now wants a stand-in of.
@@ -76,6 +79,7 @@ impl LumitBridgeState {
                 .zip(layer)
                 .map(|(c, l)| LayerReference::new(project_id, c, l)),
             items,
+            touched,
             local: document_change.local,
             converted: taken(),
             autosave_failed: crate::autosave::unwritten(project_id),

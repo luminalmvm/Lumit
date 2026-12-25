@@ -574,9 +574,8 @@ void main() {
     /// item across the seam, layers and all for a composition. The name is
     /// cached with every other row fact now.
     ///
-    /// The gate is not zero: a click still rebuilds the panel, and a rebuild
-    /// still asks a folder what it holds. It is that the cost does not scale
-    /// with the document - which is what "really noticeable on folders" was.
+    /// The gate is that the cost does not scale with the document - which is
+    /// what "really noticeable on folders" was.
     testWidgets('clicking a project row re-reads no names', (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');

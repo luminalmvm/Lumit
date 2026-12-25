@@ -146,9 +146,9 @@ pub struct ScopedChange {
     pub layer: Option<LayerReference>,
     /// The project item list changed: an item was added, removed, renamed,
     /// refiled or relinked. The Project panel rebuilds on this and ignores
-    /// everything else, so tweaking a layer value no longer re-probes every
-    /// footage file on disk.
+    /// everything else.
     pub items: bool,
+    pub touched: Option<Vec<Uuid>>,
     /// An edit made on this machine. False for one from someone else in a
     /// shared project, and for anything that is not an edit at all.
     pub local: bool,

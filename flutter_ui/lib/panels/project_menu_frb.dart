@@ -18,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart'
     show BridgeFootageHere, BridgeFootageShare;
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
@@ -98,6 +99,15 @@ void eachInOneUndo(LumitState state, List<ItemReference> items,
   } finally {
     if (group) project.endUndoGroup();
   }
+}
+
+void moveProjectItems(LumitState state, List<ItemReference> items,
+    [UuidValue? folder]) {
+  try {
+    state.project?.moveItems(items: [
+      for (final item in items) UuidValue.fromString(projectItemId(item)),
+    ], folder: folder);
+  } catch (_) {}
 }
 
 List<ItemReference> outermostItems(List<ItemReference> items) {
@@ -274,7 +284,7 @@ Future<void> showProjectMenuFrb({
   required ItemReference item,
   required bool missing,
   required Offset position,
-  required VoidCallback onLocalEdit,
+  required void Function([Iterable<String>? touched]) onLocalEdit,
   Future<void> Function()? onRelink,
 
   VoidCallback? onFindMissing,
@@ -635,7 +645,7 @@ Future<void> showProjectMenuFrb({
                                   fpsNum: fpsNum, fpsDen: fpsDen);
                             }
                           });
-                          onLocalEdit();
+                          onLocalEdit(picked.map(projectItemId));
                         },
                       ),
                       const SizedBox(width: 6),
@@ -774,6 +784,7 @@ Future<void> showProjectMenuFrb({
   // Everything the commands below act on, with a refusal per item so
   // that one that has gone, or cannot do it, leaves the rest standing.
   final acts = targets ?? [item];
+  final ids = acts.map(projectItemId);
   switch (action) {
     case _ProjectMenuAction.open:
       if (item case ItemReference_Composition(:final field0)) {
@@ -785,7 +796,7 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.addToComp:
       addItemsToOpenComp(context, acts);
-      onLocalEdit();
+      onLocalEdit(const []);
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
     case _ProjectMenuAction.newCompFromSelection:
@@ -804,7 +815,7 @@ Future<void> showProjectMenuFrb({
           field0.setMulticam(on_: !isMulticam);
         } catch (_) {
         }
-        onLocalEdit();
+        onLocalEdit(ids);
       }
     case _ProjectMenuAction.openInSource:
       if (item case ItemReference_Footage(:final field0)) {
@@ -821,7 +832,7 @@ Future<void> showProjectMenuFrb({
     case _ProjectMenuAction.compSettings:
       if (item case ItemReference_Composition(:final field0)) {
         if (await showCompSettingsFrb(context: context, comp: field0)) {
-          onLocalEdit();
+          onLocalEdit(ids);
         }
       }
     case _ProjectMenuAction.setComps:
@@ -829,11 +840,11 @@ Future<void> showProjectMenuFrb({
         for (final target in acts)
           if (target case ItemReference_Composition(:final field0)) field0,
       ]);
-      if (applied) onLocalEdit();
+      if (applied) onLocalEdit(ids);
     case _ProjectMenuAction.duplicate:
       final copies = await duplicateProjectItems(context, acts);
       if (copies.isNotEmpty) {
-        onLocalEdit();
+        onLocalEdit(copies.map(projectItemId));
         onPick?.call(copies);
       }
     case _ProjectMenuAction.interpret:
@@ -849,7 +860,7 @@ Future<void> showProjectMenuFrb({
             : l10n.interpretSeveral(picked.length),
         colour: ui.colourSummary,
       );
-      if (applied) onLocalEdit();
+      if (applied) onLocalEdit(ids);
     case _ProjectMenuAction.rememberInterpretation:
       if (item case ItemReference_Footage(:final field0)) {
         await rememberInterpretation(field0);
@@ -859,7 +870,7 @@ Future<void> showProjectMenuFrb({
         for (final target in targets ?? [item])
           if (target case ItemReference_Footage(:final field0)) field0,
       ]);
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.rename:
       onStartRename?.call();
     case _ProjectMenuAction.relink:
@@ -894,7 +905,7 @@ Future<void> showProjectMenuFrb({
           field0.removeTranscript();
         }
       }, name: 'Delete transcript');
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.addAudioOnly:
       eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
           (target) {
@@ -902,7 +913,7 @@ Future<void> showProjectMenuFrb({
           openComp?.addAudioLayer(footage: field0, arrival: ui.streamsArrival);
         }
       });
-      onLocalEdit();
+      onLocalEdit(const []);
     case _ProjectMenuAction.setProxy:
       if (item case ItemReference_Footage(:final field0)) {
         final path = proxyPicker != null
@@ -911,7 +922,7 @@ Future<void> showProjectMenuFrb({
                 .then((paths) => paths.isEmpty ? null : paths.first);
         if (path == null) return;
         field0.setProxy(path: path);
-        onLocalEdit();
+        onLocalEdit(ids);
       }
     case _ProjectMenuAction.shareStandIn || _ProjectMenuAction.shareOriginal:
       final original = action == _ProjectMenuAction.shareOriginal;
@@ -982,7 +993,7 @@ Future<void> showProjectMenuFrb({
           if (field0.getProxy() != null) field0.setUseProxy(on_: on);
         }
       });
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.clearProxy:
       eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
           (target) {
@@ -990,17 +1001,17 @@ Future<void> showProjectMenuFrb({
           if (field0.getProxy() != null) field0.clearProxy();
         }
       });
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.moveToRoot:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false),
-          outermostItems(acts), (target) => target.moveToRoot());
-      onLocalEdit();
+      moveProjectItems(Provider.of<LumitState>(context, listen: false),
+          outermostItems(acts));
+      onLocalEdit(const []);
     case _ProjectMenuAction.updateTemplate:
       onUpdateTemplate?.call();
     case _ProjectMenuAction.updateAll:
       onUpdateAll?.call();
     case _ProjectMenuAction.delete:
-      if (await deleteProjectItems(context, acts)) onLocalEdit();
+      if (await deleteProjectItems(context, acts)) onLocalEdit(ids);
   }
 }
 
