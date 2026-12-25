@@ -158,8 +158,8 @@ impl DiskCache {
     }
 
     /// Park a frame on disk (write-behind). Errors are swallowed: a frame
-    /// that fails to store is simply re-rendered next time.
-    pub fn store(&mut self, frame: Parked<'_>) {
+    /// that fails to store is re-rendered next time. Answers which frames went.
+    pub fn store(&mut self, frame: Parked<'_>) -> Vec<u128> {
         let Parked {
             hash,
             width,
@@ -174,15 +174,17 @@ impl DiskCache {
             // as use, so a frame kept alive by being wanted is not evicted as
             // though it were forgotten.
             self.index.touch(hash, crate::index::now_secs());
-            return;
+            return Vec::new();
         }
         let path = path_for(&self.root, hash);
-        let Some(dir) = path.parent() else { return };
+        let Some(dir) = path.parent() else {
+            return Vec::new();
+        };
         if fs::create_dir_all(dir).is_err() {
-            return;
+            return Vec::new();
         }
         let Some((header, buf)) = self.blocks.encode(width, height, bgra, bytes) else {
-            return;
+            return Vec::new();
         };
         let tmp = path.with_extension("kfr.tmp");
         let write = fs::File::create(&tmp)
@@ -203,10 +205,11 @@ impl DiskCache {
                         last_used: crate::index::now_secs(),
                     },
                 );
-                self.enforce_cap();
+                self.enforce_cap()
             }
             Err(_) => {
                 let _ = fs::remove_file(&tmp);
+                Vec::new()
             }
         }
     }
@@ -254,11 +257,13 @@ impl DiskCache {
     /// large ÷ cheap-to-remake**, the same policy the tiers above use (docs/06
     /// §5.3), which is what the index exists to make possible. Before it, this
     /// walked the folder and could only sort by modification time.
-    fn enforce_cap(&mut self) {
+    fn enforce_cap(&mut self) -> Vec<u128> {
         let now = crate::index::now_secs();
-        for hash in self.index.victims(self.cap_bytes, now) {
+        let gone = self.index.victims(self.cap_bytes, now);
+        for &hash in &gone {
             self.remove(hash);
         }
+        gone
     }
 }
 
@@ -489,9 +494,11 @@ mod tests {
         // The dear one first, so being oldest is not what saves it.
         c.store(parked(1, 16, 16, &frame(16, 16, 1), 500));
         c.store(parked(2, 16, 16, &frame(16, 16, 2), 1));
-        c.store(parked(3, 16, 16, &frame(16, 16, 3), 1));
+        let gone = c.store(parked(3, 16, 16, &frame(16, 16, 3), 1));
 
         assert!(c.used_bytes() <= cap);
+        assert_eq!(gone.len(), 1);
+        assert!(!c.contains(gone[0]));
         assert!(
             c.contains(1),
             "the frame that cost 500 ms to make is the one worth keeping"
