@@ -213,7 +213,29 @@ pub fn input_devices() -> Vec<String> {
     names
 }
 
+#[cfg(target_os = "macos")]
+fn refused() -> bool {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    #[link(name = "AVFoundation", kind = "framework")]
+    extern "C" {
+        static AVMediaTypeAudio: *const AnyObject;
+    }
+    // SAFETY: a class method that takes a constant string and answers a number.
+    let status: isize = unsafe {
+        msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: AVMediaTypeAudio]
+    };
+    matches!(status, 1 | 2)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn refused() -> bool {
+    false
+}
+
 fn input_stream(name: Option<&str>) -> Result<(cpal::Stream, Arc<Input>, u16, u32), CaptureError> {
+    if refused() {
+        return Err(CaptureError::Device);
+    }
     let host = cpal::default_host();
     let device = match name {
         Some(name) => host.input_devices().ok().and_then(|mut devices| {
