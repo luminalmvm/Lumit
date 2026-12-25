@@ -510,7 +510,7 @@ impl Compositor {
         copies
             .entry(format)
             .or_insert_with(|| {
-                std::sync::Arc::new(crate::fullscreen_pipeline(
+                std::sync::Arc::new(crate::colour::fullscreen_pipeline(
                     &ctx.device,
                     &self.accum_pipeline_layout,
                     &self.shader,
