@@ -2098,9 +2098,15 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     WidgetsBinding.instance.scheduleFrameCallback((_) {
       _usageQueued = false;
       if (!mounted) return;
-      final project = _usageState.project;
-      final used = project?.usedItemIds().map((id) => id.toString()).toSet() ??
-          const <String>{};
+      final Set<String> used;
+      try {
+        used = {
+          for (final id in _usageState.project?.usedItemIds() ?? const [])
+            '$id'
+        };
+      } catch (_) {
+        return;
+      }
       if (!setEquals(_used, used)) setState(() => _used = used);
     });
   }
