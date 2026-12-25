@@ -22,7 +22,7 @@ pub(super) struct Soft {
 pub(super) enum Front<'a> {
     Base,
     Plane(&'a [[f32; 4]; 4]),
-    Moving(&'a [[f32; 4]; 4]),
+    Moving(&'a [[f32; 4]; 4], [u32; 4]),
     Depth(&'a wgpu::Texture),
 }
 
@@ -30,7 +30,7 @@ fn over_w(front: Front<'_>, (w, h): (f32, f32)) -> [f32; 4] {
     match front {
         Front::Base => [0.0; 4],
         Front::Depth(_) => [0.0, 0.0, 0.0, 2.0],
-        Front::Plane(m) | Front::Moving(m) => {
+        Front::Plane(m) | Front::Moving(m, _) => {
             let m = Mat4::from_cols_array_2d(m);
             let part = |k: usize| Vec3::new(m.col(k).x, m.col(k).y, m.col(k).w);
             let to_screen = Mat3::from_cols(part(0), part(1), part(3));
@@ -51,10 +51,16 @@ fn over_w(front: Front<'_>, (w, h): (f32, f32)) -> [f32; 4] {
 
 fn bounds(front: Front<'_>, (w, h): (u32, u32), room: f32) -> [u32; 4] {
     let whole = [0, 0, w, h];
-    let Front::Plane(m) = front else {
-        return whole;
+    let m = match front {
+        Front::Plane(m) => Mat4::from_cols_array_2d(m),
+        Front::Moving(_, [x0, y0, x1, y1]) => {
+            let room = room.ceil() as u32;
+            let even = |v: u32| v.saturating_sub(room) & !1;
+            let (x, y) = (even(x0), even(y0));
+            return [x, y, (x1 + room).min(w) - x, (y1 + room).min(h) - y];
+        }
+        Front::Base | Front::Depth(_) => return whole,
     };
-    let m = Mat4::from_cols_array_2d(m);
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
         let p = m.col(0) * u + m.col(1) * v + m.col(3);
