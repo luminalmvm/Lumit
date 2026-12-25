@@ -2851,6 +2851,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     return hits;
   }
 
+  Object? _carriedKey;
+  Set<String> _carriedClips = const {};
+
+  /// The picked clips a move carries, with their links when [linked].
+  Set<String> _carried(bool linked) {
+    final key = (_tracks, _selected, linked);
+    if (_carriedKey != key) {
+      _carriedKey = key;
+      _carriedClips = linked ? _withAllMates(_selected) : {..._selected};
+    }
+    return _carriedClips;
+  }
+
   Object? _boundsKey;
   late ({double earliest, Set<int> rows, int left, int right}) _bounds;
 
@@ -2912,7 +2925,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (next != null && linked) ...cutMatesOf(next.id.toString()),
       };
     } else if (move && tool != CutTool.slide && _selected.contains(id)) {
-      clips = {for (final each in _selected) ..._withMates(each)};
+      clips = _carried(linked);
     } else {
       clips = {id, if (linked) ...cutMatesOf(id)};
     }
