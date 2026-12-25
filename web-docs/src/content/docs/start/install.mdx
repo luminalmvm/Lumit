@@ -52,10 +52,6 @@ The Flatpak reads and writes your home folder and anything mounted under `/media
 flatpak override --user --filesystem=/data io.github.luminalmvm.Lumit
 ```
 
-File associations for `.lum` and `.lumfx` are not created after installing the flatpak.
-If you would like to be able to click on project files to open them directly, then clone
-the repository from GitHub, build it, and run `packaging/linux/install.sh`.
-
 `flatpak uninstall io.github.luminalmvm.Lumit` removes the Flatpak.
 
 The `.AppImage` runs without installing. It needs glibc 2.35 or newer and uses the
