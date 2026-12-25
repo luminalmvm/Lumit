@@ -246,7 +246,10 @@ fn a_layer_reaches_the_master_through_its_bus_and_sends() {
     assert!(near(meters.read(2).peak[0], 0.12), "and so does the other");
     assert!(near(meters.read(meter::MASTER).peak[0], 0.14));
 
+    let wide = |plan: &MixPlan| plan.peaks_wide(48_000, 0.0, 64.0 / 48_000.0, 1, &mut |_| None)[1];
+    assert!(near(wide(&plan), out[0]), "{}", wide(&plan));
     plan.nodes[0].out_on = false;
+    assert!(near(wide(&plan), 0.12 * 0.5), "{}", wide(&plan));
     let (out, meters) = run(plan);
     assert!(out.iter().all(|v| near(*v, 0.12 * 0.5)), "{}", out[0]);
     assert!(near(meters.read(0).peak[0], 0.2), "the layer still meters");
