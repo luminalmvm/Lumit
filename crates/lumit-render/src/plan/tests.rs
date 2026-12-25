@@ -235,6 +235,13 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         alone.layers[0].transform.scale_x = Property::fixed(100.0);
         alone.layers[0].transform.position_x = Property::fixed(63.75);
         assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].transform.opacity = Property::fixed(0.0);
+        assert!(plan(&alone).is_empty(), "a clip faded right out");
+        alone.layers[0].blend = lumit_core::model::BlendMode::Add;
+        assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].blend = lumit_core::model::BlendMode::Normal;
+        alone.layers[0].transform.opacity = Property::fixed(1.0);
+        assert_eq!(plan(&alone).len(), 1);
         let jobs = plan(outer);
         let who = if adjustment {
             "a layer acting as an adjustment"
@@ -260,6 +267,13 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         let jobs = plan(&cut);
         assert_eq!(jobs.len(), 1, "a layer read by an effect on the matte");
         assert_eq!(jobs[0].layer, matte_id);
+        for mut faded in [outer.clone(), cut] {
+            faded.layers[0].switches.visible = true;
+            faded.layers[0].transform.opacity = Property::fixed(0.0);
+            let jobs = plan(&faded);
+            assert_eq!(jobs.len(), 1, "faded right out but still read");
+            assert_eq!(jobs[0].layer, matte_id);
+        }
     }
 }
 

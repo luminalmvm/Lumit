@@ -1,6 +1,7 @@
 use super::{
     collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
-    outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
+    outside::{faded_out, outside_frame},
+    puppet_reference, rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
@@ -834,7 +835,7 @@ pub(super) fn walk(
                     && layer_moments[idx].is_empty()
                     && opened[idx].is_empty()
                     && sample_times[idx] == t
-                    && outside_frame(comp, layer, lt, nat_w, nat_h)
+                    && (faded_out(layer, lt) || outside_frame(comp, layer, lt, nat_w, nat_h))
                 {
                     continue;
                 }
