@@ -1,12 +1,16 @@
 use lumit_core::comp_graph::demands::{self, Docs, HostMoment, Visit};
 use lumit_core::comp_graph::time::{measures_motion, At, Clock};
 use lumit_core::comp_graph::{read_layer, CompGraph, GraphNode};
+use lumit_core::fx::temporal::shutter::Open;
 use lumit_core::group::retime::{GroupClocks, Moment};
+use lumit_core::group::LayerGroup;
 use lumit_core::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
 use uuid::Uuid;
 
-use super::moments::has;
-use super::{collect_comp_jobs, fit_texture, media_source, moment_offset, PlanContext};
+use super::moments::{has, mixes};
+use super::{
+    collect_comp_jobs, fit_texture, media_source, moment_offset, nested_graph_jobs, PlanContext,
+};
 use crate::decode::{CompJob, Cut, ShutterSample};
 
 pub(super) type Values = Vec<(String, EffectValue)>;
@@ -328,4 +332,119 @@ pub(super) fn read_elsewhen(
         }
     }
     out
+}
+
+pub(super) fn under_adjustments(
+    ctx: &PlanContext<'_>,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+    (stepped, opened): (&[f64], &[Vec<Open>]),
+    (into, between): (&mut [Vec<Moment>], &mut Vec<f64>),
+) {
+    let mut add = |at: usize, moment: Moment| {
+        if !into[at].contains(&moment) {
+            into[at].push(moment);
+        }
+    };
+    for (idx, layer) in comp.layers.iter().enumerate() {
+        let open = opened[idx].iter().map(|open| open.time);
+        let times = std::iter::once(stepped[idx]).chain(open);
+        let times: Vec<f64> = times.filter(|at| *at != t).collect();
+        if times.is_empty() || !layer.switches.visible || layer.audio_only {
+            continue;
+        }
+        let at = times.iter().copied().map(Moment::plain);
+        let hosted = hosted(ctx, comp, clocks, layer, (at, t));
+        between.extend(hosted.between);
+        let shows = match layer.is_adjustment() {
+            true => idx + 1..comp.layers.len(),
+            false => idx..idx + 1,
+        };
+        for moment in hosted.own {
+            shows.clone().for_each(|at| add(at, moment));
+        }
+        for (id, moment) in read_elsewhen(ctx, comp, clocks, layer, (t, &times), between) {
+            if let Some(at) = comp.layers.iter().position(|l| l.id == id) {
+                add(at, moment);
+            }
+        }
+    }
+}
+
+pub(super) struct Hosts<'a> {
+    pub(super) comp: &'a Composition,
+    pub(super) clocks: &'a GroupClocks<'a>,
+    pub(super) t: f64,
+    pub(super) stepped: &'a [f64],
+    pub(super) opened: &'a [Vec<Open>],
+    pub(super) moments: &'a [Vec<Moment>],
+}
+
+impl Hosts<'_> {
+    pub(super) fn on_layer(
+        &self,
+        ctx: &PlanContext<'_>,
+        (idx, layer): (usize, &Layer),
+        e: &EffectInstance,
+        lt: f64,
+        jobs: &mut Vec<CompJob>,
+        visited: &mut Vec<Uuid>,
+    ) {
+        let clocks = self.clocks;
+        let on = |at: &Moment| clocks.local_time_at(layer, at);
+        let open = self.opened[idx].iter().map(|open| open.local);
+        let mixed = self.moments[idx].iter().filter(|m| mixes(ctx.between, m));
+        let smooth = self.opened[idx].iter().filter(|open| !open.held);
+        let smooth = smooth.map(|open| open.local);
+        let between: Vec<f64> = mixed.map(on).chain(smooth).collect();
+        let own = clocks.local_time(layer, self.t) != lt;
+        let from = ctx.filed.filter(|_| !own);
+        let from = from.map_or(lt, |filed| clocks.local_time(layer, filed));
+        let stepped = clocks.local_time(layer, self.stepped[idx]);
+        let drawn = [lt, stepped].into_iter().filter(|at| *at != from);
+        let moments = self.moments[idx].iter().map(on);
+        let times: Vec<f64> = moments.chain(open).chain(drawn).collect();
+        let host = Host {
+            comp: self.comp,
+            layer: Some(layer),
+            t: self.t,
+            between: &between,
+        };
+        nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);
+    }
+
+    pub(super) fn on_group(
+        &self,
+        ctx: &PlanContext<'_>,
+        group: &LayerGroup,
+        jobs: &mut Vec<CompJob>,
+        visited: &mut Vec<Uuid>,
+    ) {
+        let from = ctx.filed.unwrap_or(self.t);
+        let layers = self.comp.layers.iter().enumerate();
+        let members: Vec<usize> = layers
+            .filter(|(_, l)| group.members.contains(&l.id))
+            .map(|(idx, _)| idx)
+            .collect();
+        let times = members.iter().flat_map(|&idx| {
+            let open = self.opened[idx].iter().map(|open| open.time);
+            let moments = self.moments[idx].iter().map(|at| at.time);
+            let drawn = [self.t, self.stepped[idx]].into_iter();
+            drawn.chain(open).chain(moments)
+        });
+        let times: Vec<f64> = times.filter(|at| *at != from).collect();
+        let smooth = members.iter().flat_map(|&idx| &self.opened[idx]);
+        let smooth = smooth.filter(|open| !open.held).map(|open| open.time);
+        let between: Vec<f64> = smooth.chain(ctx.between.iter().copied()).collect();
+        let host = Host {
+            comp: self.comp,
+            layer: None,
+            t: self.t,
+            between: &between,
+        };
+        for e in &group.effects {
+            nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);
+        }
+    }
 }

@@ -102,7 +102,7 @@ pub(crate) fn neighbours(
     let LayerKind::Sequence { clips } = &layer.kind else {
         return Vec::new();
     };
-    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
+    let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
         Shown::Nothing => [None, None],
         Shown::One { clip, .. } => [Some(clip.id), None],
@@ -136,7 +136,7 @@ pub(crate) fn own_neighbours(
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let mut own = layer.clone();
     (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
-    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
+    let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));

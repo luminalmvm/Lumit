@@ -390,6 +390,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         graph: lumit_core::graph::LayerGraph::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
     })
 }
@@ -760,4 +761,33 @@ fn an_expression_on_a_sound_effect_follows_the_time() {
     let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
     assert!((first - 0.5).abs() < 0.06, "starts at {first}");
     assert!((last - 0.05).abs() < 0.02, "ends at {last}");
+}
+
+#[test]
+fn a_wobble_keeps_its_place_wherever_its_run_starts() {
+    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+
+    let rate = 48_000;
+    let start = 37 * AUDIO_BLOCK_FRAMES;
+    let mut sound = vec![0.0f32; start * 2];
+    for n in 0..rate as usize {
+        let v = (n as f32 * 0.05).sin() * 0.5;
+        sound.extend([v, v]);
+    }
+    for name in ["tremolo", "chorus", "phaser", "vibrato", "wah"] {
+        let rack = audio_rack(&format!("audio_{name}"), &[("rate", 1.7)]);
+        let bake = |samples: &[f32], at: usize| {
+            super::bake::chain_bake(&rack, samples, at as i64, rate, true)
+                .expect("the rack opens")
+                .0
+        };
+        let whole = bake(&sound, 0);
+        let part = bake(&sound[start * 2..], start);
+        let apart = whole[start * 2..]
+            .iter()
+            .zip(&part)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(apart < 2e-3, "{name} is {apart} apart");
+    }
 }

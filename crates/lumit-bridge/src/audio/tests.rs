@@ -209,6 +209,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
             graph: lumit_core::graph::LayerGraph::default(),
             offset_s: 0.0,
             base_s: 0.0,
+            clock_s: 0.0,
             jobs: Default::default(),
         })),
         retime: None,
@@ -474,6 +475,7 @@ fn chain_of(
         graph: Default::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
     })
 }
@@ -813,6 +815,7 @@ fn a_volume_wired_to_what_another_layer_does_is_mixed_again() {
             graph: Default::default(),
             offset_s: 0.0,
             base_s: 0.0,
+            clock_s: 0.0,
             jobs: Default::default(),
         };
         chain.graph.nodes.push(instantiate(node).unwrap());

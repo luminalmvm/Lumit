@@ -132,6 +132,14 @@ impl GainReduction {
         }
     }
 
+    #[must_use]
+    pub fn from_db(self, db: f64) -> Self {
+        Self {
+            db: db.min(0.0),
+            ..self
+        }
+    }
+
     /// New times, the reduction in flight kept.
     pub fn set_times(&mut self, attack_ms: f64, release_ms: f64, rate: f64) {
         self.attack = coeff_of_ms(attack_ms, rate);
