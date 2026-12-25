@@ -62,9 +62,8 @@ use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentHandlerTrait, IComponentTrait, IEditController,
     IEditControllerTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
-    IParameterChangesTrait, MediaTypes_, ParamID, ParamValue, ParameterInfo,
-    ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_, ProcessSetup,
-    SymbolicSampleSizes_, TChar,
+    IParameterChangesTrait, MediaTypes_, ParamID, ParamValue, ParameterInfo, ProcessData,
+    ProcessModes_, ProcessSetup, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream, IBStreamTrait,
@@ -80,7 +79,7 @@ use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::vst3_buses::Buses;
 use crate::vst3_handle::Handle;
 use crate::vst3_link::{HostContext, Link};
-use crate::vst3_units::Units;
+use crate::vst3_units::{clap_flags_of, Units};
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -526,12 +525,26 @@ impl Vst3Instance {
         params
     }
 
-    /// Whether the plugin can report latency. Every VST3 processor can, so this
-    /// is always true — the number is still read off the live instance, because
-    /// latency changes with the parameters (§4).
-    #[must_use]
-    pub const fn reports_latency(&self) -> bool {
-        true
+    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+        let controller = self.controller.as_ref()?;
+        // SAFETY: the controller's own functions, on a live controller.
+        Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
+    }
+
+    pub(crate) fn settle(&self) {
+        let state = ComWrapper::new(Stream::default());
+        let (Some(controller), Some(pointer)) = (&self.controller, state.to_com_ptr::<IBStream>())
+        else {
+            return;
+        };
+        // SAFETY: the plugin's own functions, on its two live halves, with a
+        // stream that outlives both calls, outside a block.
+        unsafe {
+            if self.component.getState(pointer.as_ptr()) == kResultOk {
+                state.rewind();
+                controller.setComponentState(pointer.as_ptr());
+            }
+        }
     }
 
     /// The latency the plugin reports, in samples.
@@ -1174,36 +1187,6 @@ impl IParameterChangesTrait for Changes {
         // automating the host, which is the editor window's business (§6).
         std::ptr::null_mut()
     }
-}
-
-/// One VST3 parameter's flags, in CLAP's word.
-///
-/// The two standards ask the same four questions with different spellings, so
-/// the answer is translated once, here, and
-/// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
-/// stays one rule for both.
-fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
-    use clap_sys::ext::params::{
-        CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
-        CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
-    };
-    let mut flags = 0;
-    if info.flags & ParameterFlags_::kCanAutomate != 0 {
-        flags |= CLAP_PARAM_IS_AUTOMATABLE;
-    }
-    if info.flags & ParameterFlags_::kIsHidden != 0 {
-        flags |= CLAP_PARAM_IS_HIDDEN;
-    }
-    if info.flags & ParameterFlags_::kIsReadOnly != 0 {
-        flags |= CLAP_PARAM_IS_READONLY;
-    }
-    if info.flags & ParameterFlags_::kIsBypass != 0 {
-        flags |= CLAP_PARAM_IS_BYPASS;
-    }
-    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
-        flags |= CLAP_PARAM_IS_STEPPED;
-    }
-    flags
 }
 
 const PROCESSOR_LENGTH: usize = 4;
