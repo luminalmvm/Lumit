@@ -63,7 +63,7 @@ class _Account extends AccountState {
 void main() {
   setUpAll(initEngineForTests);
 
-  test('Delete on an item in two versions takes it off the account', () async {
+  (LibraryState, _Account, Directory) open({bool conflict = false}) {
     TestWidgetsFlutterBinding.ensureInitialized();
     final sep = Platform.pathSeparator;
     final dir = Directory.systemTemp.createTempSync('lumit-library-test');
@@ -88,23 +88,25 @@ void main() {
     libraryUseHome(home: home);
     expect(libraryFolders().lenses, startsWith(home),
         reason: 'the sync deletes files from the library it is given');
-    workspace.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
-    File('${dir.path}${sep}profiles$sep${profiles.current.id}.library.json')
-      ..createSync(recursive: true)
-      ..writeAsStringSync(jsonEncode({
-        'account': 'a',
-        'items': {
-          _id: {
-            'kind': 'themes',
-            'path': 'night.lumtheme',
-            'n': 1,
-            'files': const <Object>[],
+    if (conflict) {
+      workspace.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
+      File('${dir.path}${sep}profiles$sep${profiles.current.id}.library.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({
+          'account': 'a',
+          'items': {
+            _id: {
+              'kind': 'themes',
+              'path': 'night.lumtheme',
+              'n': 1,
+              'files': const <Object>[],
+            },
           },
-        },
-        'conflicts': {
-          _id: {'path': 'night.lumtheme', 'version': account.theirs},
-        },
-      }));
+          'conflicts': {
+            _id: {'path': 'night.lumtheme', 'version': account.theirs},
+          },
+        }));
+    }
     final keymap = KeymapState();
     final library = LibraryState(
         account: account,
@@ -114,6 +116,11 @@ void main() {
         presetsChanged: ValueNotifier(0));
     addTearDown(library.dispose);
     library.start();
+    return (library, account, dir);
+  }
+
+  test('Delete on an item in two versions takes it off the account', () async {
+    final (library, account, _) = open(conflict: true);
     await library.syncNow();
     final held = library.entries.firstWhere((e) => e.key == _id);
     expect(held.state, LibraryItemState.conflict);
@@ -126,5 +133,25 @@ void main() {
     await library.undelete(library.recentlyDeleted.single);
     await library.undo();
     expect(account.said.skip(1), ['POST restore', 'DELETE $_id?base=4']);
+  }, skip: !engineAvailable);
+
+  test('a file saved by renaming another over it is noticed', () async {
+    final (library, _, dir) = open();
+    await library.syncNow();
+    final folders = libraryFolders();
+    for (final (kind, path) in [
+      (LibraryKind.luts, '${folders.luts}/warm.cube'),
+      (LibraryKind.exports, folders.exportPresets),
+    ]) {
+      expect(path, startsWith(dir.path));
+      File('$path.part')
+        ..writeAsStringSync('{}')
+        ..renameSync(path);
+      for (var i = 0; i < 100; i++) {
+        if (library.entries.any((e) => e.kind == kind)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(library.entries.map((e) => e.kind), contains(kind));
+    }
   }, skip: !engineAvailable);
 }
