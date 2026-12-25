@@ -387,7 +387,16 @@ fn load(r: &mut Reader, light: bool) -> Result<ufbx::SceneRoot, SceneError> {
         let obj = r.read_file(r.path)?;
         for name in obj_libraries(&obj) {
             match find(&r.dir, &name) {
-                Some(file) => mtl.extend(r.read_file(&file)?),
+                Some(file) => {
+                    for line in r.read_file(&file)?.split(|&b| b == b'\n') {
+                        let line = line.trim_ascii();
+                        mtl.extend(line);
+                        if line == b"newmtl" {
+                            mtl.extend(b" unnamed");
+                        }
+                        mtl.push(b'\n');
+                    }
+                }
                 None => r.missing.push(name),
             }
             mtl.push(b'\n');

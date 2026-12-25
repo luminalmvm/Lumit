@@ -8,6 +8,7 @@ use crate::{Bounds, ModelScene};
 /// missing list. A node whose skin is broken loses it and draws at rest.
 pub fn settle(scene: &mut ModelScene) -> Vec<String> {
     name_takes(scene);
+    scene.clips.sort_by_key(|c| c.channels.is_empty());
     name_parts(scene);
     let broken = check_skins(scene);
     measure(scene);
@@ -225,7 +226,21 @@ mod tests {
     #[test]
     fn a_broken_skin_is_taken_away_and_named() {
         let mut good = skinned(vec![1], 0);
+        let channel = crate::Channel {
+            node: 0,
+            path: crate::Path::Translation,
+            interpolation: crate::Interpolation::Linear,
+            times: vec![0.0],
+            values: vec![0.0; 3],
+        };
+        let take = |name: &str, channels| crate::Clip {
+            name: name.into(),
+            duration: 1.0,
+            channels,
+        };
+        good.clips = vec![take("Take 001", vec![]), take("mixamo.com", vec![channel])];
         assert!(settle(&mut good).is_empty());
+        assert_eq!(good.clips[0].name, "mixamo.com", "a take that moves first");
         assert_eq!(good.nodes[0].skin, Some(0));
         assert_eq!(good.skins[0].boxes[0].max, [1.0, 2.0, 3.0]);
         for mut bad in [skinned(vec![7], 0), skinned(vec![1], 3), skinned(vec![], 0)] {

@@ -156,7 +156,7 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
     .unwrap();
     std::fs::write(
         dir.join("quad.mtl"),
-        "newmtl a\nmap_Kd paint.TGA\nnewmtl b\nmap_Kd paint.bmp\n",
+        "newmtl \nKd 1 1 1\nnewmtl a\nmap_Kd paint.TGA\nnewmtl b\nmap_Kd paint.bmp\n",
     )
     .unwrap();
     let targa = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 32];
@@ -170,7 +170,11 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
 
     let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     assert_eq!(scene.missing, Vec::<String>::new());
-    for m in scene.materials.iter().filter(|m| !m.name.is_empty()) {
+    for m in scene
+        .materials
+        .iter()
+        .filter(|m| ["a", "b"].contains(&m.name.as_str()))
+    {
         let texture = m.base_colour_texture.unwrap().texture;
         let image = scene.textures[texture].image.as_ref().unwrap();
         assert_eq!(image.rgba8, [10, 20, 30, 255], "{}", m.name);
