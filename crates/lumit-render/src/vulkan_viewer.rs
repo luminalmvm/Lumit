@@ -181,11 +181,10 @@ impl MailboxState {
                 break;
             }
         }
-        let interval_micros = if count > 0 {
-            let span = last.saturating_duration_since(oldest).as_micros() as u64;
-            let average = span / count;
+        let span = last.saturating_duration_since(oldest).as_micros() as u64;
+        let interval_micros = if let Some(average) = span.checked_div(count) {
             let overdue = (idle.as_micros() as u64).saturating_sub(average);
-            Some(span.saturating_add(overdue) / count)
+            span.saturating_add(overdue).checked_div(count)
         } else if idle >= Duration::from_secs(1) {
             Some(idle.as_micros() as u64)
         } else {

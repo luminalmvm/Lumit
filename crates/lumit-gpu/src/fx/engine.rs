@@ -272,7 +272,6 @@ impl FxEngine {
                         compilation_options: wgpu::PipelineCompilationOptions {
                             constants: &constants,
                             zero_initialize_workgroup_memory: zeroed,
-                            ..Default::default()
                         },
                         cache: None,
                     })

@@ -43,7 +43,7 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
                 let done = pool.install(move || {
                     let quit = || stop.load(Ordering::Relaxed) || ctx.device_lost();
                     kernels.into_iter().all(|kernel| {
-                        let go = lumit_gpu::pipeline_cache::background_ready(&ctx, &quit);
+                        let go = lumit_gpu::pipeline_cache::background_ready(&ctx, quit);
                         if go {
                             kernel(&quit);
                         }
