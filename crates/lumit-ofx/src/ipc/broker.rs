@@ -1,13 +1,5 @@
 //! The supervisor: spawning a broker, watching it, and outliving it.
 //!
-//! # In plain terms
-//!
-//! This is the half of out-of-process hosting that stays in Lumit. It starts a
-//! second program, hands it a bundle and a pipe, and from then on talks to the
-//! plugin only through that pipe. It never calls the plugin. That is the whole
-//! promise of docs/12 §1: a plugin cannot take Lumit down, because a plugin is
-//! not in Lumit.
-//!
 //! Three things it does that are worth reading before changing anything here:
 //!
 //! **Every action carries a deadline.** The deadline comes from the quirks table
@@ -20,14 +12,12 @@
 //! deadline and a dead process are the same kind of event: a strike. One or two
 //! strikes cost that frame and buy a restart; the third stops trying, and the
 //! effect renders as an errored placeholder from then on. A successful action
-//! puts the count back to nought — *consecutive* is the word docs/12 §2.3 uses
-//! and it is the word this obeys.
+//! puts the count back to nought (docs/12 §2.3).
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
-//! keeping: the host owns every parameter, so a new broker is told which plugins
-//! the host knows and to make each instance again with the values it should
-//! have. That is why parameter ownership is a non-negotiable in docs/12 §1 and
-//! not merely a nice arrangement.
+//! keeping: the host owns every parameter (docs/12 §1), so a new broker is told
+//! which plugins the host knows and to make each instance again with the values
+//! it should have.
 //!
 //! The frame the plugin died in the middle of does not come back empty: it comes
 //! back as its own input, with `errored` set, and the caller puts a calm badge
@@ -317,14 +307,6 @@ impl Broker {
         params: ParamSnapshot,
     ) -> Result<InstanceId, BrokerError> {
         self.wake()?;
-        // A ceiling on how many of one bundle's plugins may be alive at once.
-        //
-        // Every instance is memory and state inside the broker, and every one
-        // of them is rebuilt from scratch on a restart (this crate's replay, in
-        // `restart`) — so a project that had accumulated tens of thousands of
-        // them would turn every plugin crash into a very long pause. The
-        // ceiling is far above a real comp: a thousand instances of one
-        // bundle's plugins is a timeline nobody has built.
         if self.instances.len() >= MAX_LIVE_INSTANCES {
             return Err(BrokerError::TooManyInstances {
                 limit: MAX_LIVE_INSTANCES,
@@ -357,10 +339,6 @@ impl Broker {
 
     /// Replace an instance's values. The host owns them, so this is a note to
     /// the broker rather than a request.
-    ///
-    /// # Errors
-    ///
-    /// [`BrokerError`].
     pub fn set_params(
         &mut self,
         instance: InstanceId,
@@ -389,10 +367,6 @@ impl Broker {
     /// the control deadline, since Magic Bullet Looks stays in its editor until
     /// the user closes it. What comes back is what the plugin holds
     /// afterwards, which is how a look the user built reaches the document.
-    ///
-    /// # Errors
-    ///
-    /// [`BrokerError`].
     pub fn press(
         &mut self,
         instance: InstanceId,
@@ -430,10 +404,6 @@ impl Broker {
     /// panel, and hand back what the plugin holds once it has reacted. The
     /// wait is the render deadline: this is the work a plugin used to do at
     /// the top of a render, and a stock change can load a file.
-    ///
-    /// # Errors
-    ///
-    /// [`BrokerError`].
     pub fn settle(&mut self, instance: InstanceId, time: f64) -> Result<Settled, BrokerError> {
         if !self.instances.contains_key(&instance) {
             return Err(BrokerError::NoSuchInstance);
@@ -623,18 +593,6 @@ impl Broker {
         std::mem::take(&mut self.notes)
     }
 
-    /// The path the current ring was made at, for the tests that assert the
-    /// name is unguessable and that it is unlinked once both ends hold it.
-    ///
-    /// Not private, because those tests live in `lumit-ofx-broker` — the
-    /// package that owns the binary, which is the only place a test can spawn a
-    /// real second process. Not a general accessor either: it is named so that
-    /// nothing in the application reaches for it by accident.
-    #[must_use]
-    pub fn ring_path_for_test(&self) -> String {
-        self.ring.spec().path.clone()
-    }
-
     /// One action, with its deadline and its consequences: a failure is a
     /// strike, and a strike is either a restart or the end of the plugin.
     fn action(
@@ -773,10 +731,7 @@ impl Broker {
     ///
     /// Notes are absorbed on the way past, the way [`Self::exchange`] absorbs
     /// them: the plugin's own code has run by this point (the bundle is loaded
-    /// before the broker answers anything) and a plugin that used the message
-    /// suite while loading would otherwise put a `Note` where the
-    /// acknowledgement was expected — and leave the acknowledgement sitting in
-    /// the queue for whatever asked next. Which is exactly what happened.
+    /// before the broker answers anything).
     ///
     /// Losing the acknowledgement is not fatal: it costs the tidying, not the
     /// ring. The file is then removed by `Drop` as it always was.

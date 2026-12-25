@@ -170,26 +170,23 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for t in &root.textures {
         r.check()?;
-        let (file, bytes) = if t.content.is_empty() {
+        let bytes = if t.content.is_empty() {
             let file = [&t.absolute_filename, &t.relative_filename, &t.filename]
                 .into_iter()
                 .filter(|n| !n.is_empty())
                 .find_map(|n| find(&r.dir, n));
             match file {
-                Some(f) => {
-                    let bytes = r.read_file(&f)?;
-                    (Some(f), Some(bytes))
-                }
+                Some(f) => Some(r.read_file(&f)?),
                 None => {
                     let named = [&t.relative_filename, &t.filename]
                         .into_iter()
                         .find(|n| !n.is_empty());
                     r.missing.extend(named.map(|n| n.to_string()));
-                    (None, None)
+                    None
                 }
             }
         } else {
-            (None, Some(t.content.to_vec()))
+            Some(t.content.to_vec())
         };
         let name = [&t.relative_filename, &t.filename, &t.element.name]
             .into_iter()
@@ -206,7 +203,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         };
         scene.textures.push(Texture {
             name: t.element.name.to_string(),
-            file,
             image,
             wrap_u: wrap(t.wrap_u),
             wrap_v: wrap(t.wrap_v),
@@ -230,8 +226,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                     ymag: c.orthographic_size.y as f32 / 2.0,
                 },
             },
-            znear: c.near_plane as f32,
-            zfar: Some(c.far_plane as f32),
         })
         .collect();
 
@@ -253,7 +247,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 ufbx::LightType::Directional => l.intensity as f32,
                 _ => l.intensity as f32 / (4.0 * std::f32::consts::PI),
             },
-            range: None,
             // ufbx gives whole cone angles in degrees.
             inner_cone: (l.inner_angle as f32 / 2.0).to_radians(),
             outer_cone: (l.outer_angle as f32 / 2.0).to_radians(),
@@ -888,12 +881,10 @@ fn weld(p: &mut Primitive) {
 }
 
 fn pick<T: Copy>(values: &mut Vec<T>, keep: &[usize]) {
-    if !values.is_empty() {
-        *values = keep
-            .iter()
-            .filter_map(|&v| values.get(v).copied())
-            .collect();
-    }
+    *values = keep
+        .iter()
+        .filter_map(|&v| values.get(v).copied())
+        .collect();
 }
 
 fn quat(q: ufbx::Quat) -> [f32; 4] {

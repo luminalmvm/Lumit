@@ -578,6 +578,8 @@ fn an_after_effects_expression_reads_its_layer() {
     );
     assert_eq!(number("timeToFrames(1.5) + framesToTime(30)", 0.0), 90.5);
     assert_eq!(number("posterizeTime(2); time", 1.7), 1.5);
+    let frame = 48.0 * 1001.0 / 24_000.0;
+    assert_eq!(number("posterizeTime(23.976); time", frame), frame);
     assert_eq!(number("hasParent ? 1 : (parent == null ? 2 : 3)", 0.0), 2.0);
 }
 

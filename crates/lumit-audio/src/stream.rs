@@ -4,12 +4,11 @@
 //! # In plain terms
 //!
 //! Decoded sound is big: a minute of stereo is 23 MB, so the ten hours of
-//! footage a long cut names would be 14 GB if every file were decoded whole,
-//! which is what used to happen. Nearly all of that is sound nobody is about
-//! to hear. So a file's sound is cut into two-second **blocks**, a block is
-//! decoded when something is about to need it, and the blocks of every file
-//! share one byte budget: when it is full the block that has gone longest
-//! unwanted is dropped.
+//! footage a long cut names would be 14 GB if every file were decoded whole.
+//! So a file's sound is cut into two-second **blocks**, a block is decoded
+//! when something is about to need it, and the blocks of every file share one
+//! byte budget: when it is full the block that has gone longest unwanted is
+//! dropped.
 //!
 //! Three kinds of caller read a [`Source`], and they differ in one thing,
 //! which is whether they may wait:

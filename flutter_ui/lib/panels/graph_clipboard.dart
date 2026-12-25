@@ -134,12 +134,8 @@ String lumitVersion() {
 /// *and* easing — so a copied ramp can be scripted, inspected, or carried into
 /// another tool.
 ///
-/// **Returns whether anything was taken**. It used to return nothing
-/// at all, so a caller could not tell a copy that captured a curve from one
-/// that captured nothing — and the Timeline's caller reported success either
-/// way, which swallowed `Ctrl+C` and left the previous copy on the clipboard
-/// for the next Paste to put down. A copy that took nothing says so, and the
-/// chord falls through to whatever else the selection offers.
+/// **Returns whether anything was taken**: a copy that took nothing says so,
+/// and the chord falls through to whatever else the selection offers.
 bool copySelectedKeys({
   required CompositionReference comp,
   required List<GraphChannel> channels,
@@ -211,10 +207,6 @@ bool copySelectedKeys({
 /// Copy **whole rows** — every key of an animated channel, or the plain value
 /// of one that has none. What `Ctrl+C` does with property rows selected
 /// and no individual keyframes picked.
-///
-/// A row that is not animated still has a value, and that value is what a user
-/// selecting the row and pressing Copy is asking for; before this the chord
-/// found no keys, gave up, and quietly copied the whole layer instead.
 ///
 /// Returns whether anything was copied.
 bool copyChannels({
@@ -440,8 +432,7 @@ LumitClipGroup _transformClipGroup(
 ///
 /// [project] is what makes a paste **one undo step**: a clipboard that
 /// came off three properties on two layers writes one op per layer per kind,
-/// and one press of Ctrl+V is one press. Optional, so a caller with no project
-/// to hand — a widget test — pastes exactly as it always did.
+/// and one press of Ctrl+V is one press.
 ///
 /// [onPasted] hears where the pasted keys ended up, so they can be selected.
 Future<bool> pasteKeysAtPlayhead({

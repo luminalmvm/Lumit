@@ -263,6 +263,15 @@ fn posterize_held_time_snaps_to_the_grid() {
         let t = f64::from(k) / 25.0;
         assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
     }
+    let mut posterize = instantiate("posterize_time").unwrap();
+    let rate = posterize.params.iter_mut().find(|p| p.id == "rate");
+    rate.unwrap().value = EffectValue::Float(Property::fixed(23.976));
+    let stack = [posterize];
+    for k in 0..2000 {
+        let t = f64::from(k) * 1001.0 / 24_000.0;
+        let held = this_layer_effect_time(&stack, true, t, Rational::ZERO);
+        assert_eq!(held, t, "frame {k} at 23.976");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
@@ -6476,7 +6485,10 @@ fn every_parameter_declares_a_unit() {
             ("depth_points", "point_size"),
             ("smoke", "ember_size"),
             ("cloud", "cloud_size"),
+            ("cloud", "height"),
+            ("cloud", "altitude"),
             ("cloud", "detail_size"),
+            ("cloud", "high_cloud_height"),
             ("cloud", "wind_speed"),
             ("cloud", "fade_distance"),
             ("correction", "qual_blur"),

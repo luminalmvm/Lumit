@@ -7,11 +7,7 @@
 //!
 //! In plain terms: a *chord* is a key plus its held modifiers (`Mod+Shift+E`);
 //! a *context* is where you are (the whole app, the timeline, the viewer…); a
-//! *binding* ties a chord in a context to an *action*. Two bindings clash when
-//! the same chord could fire two different actions at once — and because a
-//! Global binding is live everywhere, it clashes with a same-chord binding in
-//! any context. That clash rule is the one genuinely fiddly thing here, so it
-//! is what the tests pin hardest.
+//! *binding* ties a chord in a context to an *action*.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -41,23 +37,16 @@ impl fmt::Display for ActionId {
 }
 
 impl ActionId {
-    /// What this action is called in Settings → Keymap: the left-hand column of
-    /// the table. Sentence case, British English, and it names the *effect*
-    /// rather than transliterating the id — a reader who has never seen
-    /// `playback.workarea.start` should still recognise "Go to work-area start".
+    /// What this action is called in Settings → Keymap.
     ///
     /// An unknown id falls back to its own text rather than a placeholder, so a
     /// keymap file carrying an action this build does not know still lists
-    /// something a person can match against, and adding an action can never
-    /// panic here for want of a row.
+    /// something a person can match against.
     #[must_use]
     pub fn description(&self) -> String {
         if let Some(n) = self.0.strip_prefix("workspace.switch.") {
             return format!("Switch to workspace {n}");
         }
-        // The numbered markers. Twenty actions, so they are described by
-        // their shape rather than listed one by one below — a table of twenty
-        // near-identical rows is exactly what this prefix form is for.
         // Digits only, so `marker.add.region` keeps its own row below.
         if let Some(n) = self
             .0
@@ -457,10 +446,6 @@ impl KeyContext {
         KeyContext::Mixer,
     ];
 
-    /// The heading Settings → Keymap puts above this context's table. Sentence
-    /// case, and it says *where* the binding is live rather than naming the
-    /// enum — "Anywhere" reads truthfully to someone who has never heard the
-    /// word "global".
     #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
@@ -532,11 +517,7 @@ pub struct Binding {
 /// One chord a panel takes over from an app-wide binding.
 ///
 /// Not a conflict: [`Keymap::lookup`] resolves it by a stated rule — the
-/// focused panel gets first refusal, and `Global` is the fallback — so the
-/// chord always runs exactly one action and which one is never in doubt.
-/// Worth *saying*, though, because the app-wide meaning silently stops working
-/// in that one panel, which is a thing somebody reading their keymap should be
-/// able to see.
+/// focused panel gets first refusal, and `Global` is the fallback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shadow {
     pub chord: Chord,
@@ -561,9 +542,7 @@ pub struct Keymap {
     /// when I was written". [`with_new_defaults`] needs the difference: the
     /// first must stay unbound, the second must pick up its default.
     ///
-    /// Absent from an older file, which is exactly right — nothing in one was
-    /// ever a deliberate unbind that outlived a restart, because the whole map
-    /// was replaced on load.
+    /// Absent from an older file.
     #[serde(default)]
     pub unbound: Vec<(KeyContext, ActionId)>,
 
@@ -740,13 +719,8 @@ impl Keymap {
             //
             // A `Global` binding under a scoped one is **not** one of those:
             // `lookup` resolves it by a stated precedence — the focused panel
-            // first, `Global` as the fallback — so the chord runs one action
-            // and which one is never ambiguous. Flagging it as a clash made
-            // the shipped default unable to give a panel a plain letter that
-            // transport already used, which is how `L` could not mean "reveal
-            // Audio" in the Timeline while J/K/L still shuttled everywhere
-            // else.
-            // [`Keymap::shadows`] reports those pairs instead.
+            // first, `Global` as the fallback. [`Keymap::shadows`] reports those
+            // pairs instead.
             let mut per_context: std::collections::HashMap<KeyContext, usize> =
                 std::collections::HashMap::new();
             for b in same {
@@ -826,17 +800,9 @@ impl Keymap {
         }
     }
 
-    pub fn unbind(&mut self, context: KeyContext, chord: &Chord) -> bool {
-        let before = self.bindings.len();
-        self.bindings
-            .retain(|b| !(b.context == context && &b.chord == chord));
-        self.bindings.len() != before
-    }
-
     /// The chord currently bound to `action` in `context`, if any. The table in
     /// Settings → Keymap is one row per (context, action), so this is what fills
-    /// its right-hand column — one action, one chord, like everything else
-    /// (Retime is no exception).
+    /// its right-hand column.
     #[must_use]
     pub fn binding_for(&self, context: KeyContext, action: &ActionId) -> Option<&Chord> {
         self.bindings
@@ -848,25 +814,13 @@ impl Keymap {
     /// Point `action` at `chord` in `context` — what clicking a row's chord and
     /// pressing a new one does.
     ///
-    /// This is *by action*, not by chord, and the difference is the whole
-    /// reason it exists: [`bind`](Self::bind) would leave the action's old
-    /// chord in place and the row would then answer to two keys, one of them
-    /// invisible in the table. So the action's previous binding in this context
-    /// goes first, and the new chord replaces whatever else held it there.
+    /// This is *by action*, not by chord: [`bind`](Self::bind) would leave the
+    /// action's old chord in place and the row would then answer to two keys,
+    /// one of them invisible in the table.
     ///
-    /// A chord already spoken for is never *refused*, and what happens to its
-    /// previous owner depends on where that owner lives:
-    ///
-    /// - **Same context**: it loses the chord, and its row in the table goes
-    ///   blank. Nothing is hidden — the user can see the key moved, and can
-    ///   give the emptied row a new one.
-    /// - **Overlapping context** (one of them `Global`): both keep their
-    ///   binding and the pair is reported by [`conflicts`](Self::conflicts) for
-    ///   the user to resolve.
-    ///
-    /// Refusing instead would make some rebinding orders impossible to type
-    /// your way out of — swapping two actions' keys needs an intermediate state
-    /// where one chord is claimed twice.
+    /// A chord already spoken for is never *refused*. In the same context its
+    /// previous owner loses it and that row goes blank; a `Global` binding and a
+    /// panel's both keep it, and [`shadows`](Self::shadows) reports the pair.
     pub fn rebind_action(&mut self, context: KeyContext, action: &ActionId, chord: Chord) {
         self.bindings
             .retain(|b| !(b.context == context && &b.action == action));
@@ -878,9 +832,7 @@ impl Keymap {
     }
 
     /// Leave `action` with no chord at all, and **remember that it was meant** —
-    /// otherwise the next start would hand it its default back, since a missing
-    /// binding is also what an action added since this file was written looks
-    /// like.
+    /// otherwise the next start would hand it its default back.
     pub fn unbind_action(&mut self, context: KeyContext, action: &ActionId) {
         self.bindings
             .retain(|b| !(b.context == context && &b.action == action));
@@ -901,9 +853,7 @@ impl Keymap {
             .filter(|b| {
                 b.action.0.to_ascii_lowercase().contains(&q)
                     || b.chord.to_string().to_ascii_lowercase().contains(&q)
-                    // The description too, because it is what the table shows:
-                    // searching for the words on screen and getting nothing is
-                    // the sort of thing that makes a search box feel broken.
+                    // The description too, because it is what the table shows.
                     || b.action.description().to_ascii_lowercase().contains(&q)
             })
             .collect()

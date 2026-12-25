@@ -79,8 +79,8 @@ String libraryFileName(LibraryEntry e) => e.path.split('/').last;
 /// "Undo delete · Teal grade".
 String libraryUndoWords(String label, {required bool redo}) {
   final cut = label.indexOf(':');
-  final action = cut < 0 ? label : label.substring(0, cut);
-  final names = cut < 0 ? '' : label.substring(cut + 1).trim();
+  final action = label.substring(0, cut);
+  final names = label.substring(cut + 1).trim();
   final verb =
       redo ? l10n.libraryRedoAction(action) : l10n.libraryUndoAction(action);
   return names.isEmpty ? verb : '$verb · $names';
@@ -303,8 +303,8 @@ class LibraryPoster extends StatelessWidget {
 
 class LibraryTile extends StatelessWidget {
   final LibraryEntry entry;
-  final double size;
-  const LibraryTile(this.entry, {super.key, this.size = 24});
+  static const double _size = 24;
+  const LibraryTile(this.entry, {super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -317,7 +317,7 @@ class LibraryTile extends StatelessWidget {
         modified: entry.modified,
         sample: 'Aa',
         style: t.body.copyWith(
-            color: t.textPrimary, fontSize: size * 0.5, height: 1),
+            color: t.textPrimary, fontSize: _size * 0.5, height: 1),
       );
     } else if (entry.colours.isNotEmpty) {
       face = ClipRRect(
@@ -332,17 +332,17 @@ class LibraryTile extends StatelessWidget {
           modified: entry.modified,
           fallback: Center(
             child: glyph.LumitIcon(libraryGlyph(entry),
-                size: size * 0.58, colour: t.textSecondary),
+                size: _size * 0.58, colour: t.textSecondary),
           ),
         ),
       );
     } else {
       face = glyph.LumitIcon(libraryGlyph(entry),
-          size: size * 0.58, colour: t.textSecondary);
+          size: _size * 0.58, colour: t.textSecondary);
     }
     return Container(
-      width: size,
-      height: size,
+      width: _size,
+      height: _size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: t.surface2,
@@ -384,12 +384,10 @@ class LibrarySwatches extends StatelessWidget {
 class LibraryDiscs extends StatelessWidget {
   final LibraryEntry entry;
   final List<LibraryMachine> machines;
-  final double size;
-  const LibraryDiscs(this.entry, this.machines, {super.key, this.size = 12});
+  const LibraryDiscs(this.entry, this.machines, {super.key});
 
   @override
   Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -400,8 +398,6 @@ class LibraryDiscs extends StatelessWidget {
             child: LibraryDisc(
               hold: libraryHoldOf(entry, m),
               initial: _initial(m),
-              size: size,
-              theme: t,
             ),
           ),
         ],
@@ -418,26 +414,20 @@ class LibraryDiscs extends StatelessWidget {
 class LibraryDisc extends StatelessWidget {
   final LibraryHold hold;
   final String initial;
-  final double size;
-  final LumitTheme theme;
-  const LibraryDisc(
-      {super.key,
-      required this.hold,
-      required this.initial,
-      required this.size,
-      required this.theme});
+  static const double _size = 12;
+  const LibraryDisc({super.key, required this.hold, required this.initial});
 
   @override
   Widget build(BuildContext context) {
-    final t = theme;
+    final t = ThemeScope.of(context).theme;
     final ink = switch (hold) {
       LibraryHold.newest => t.textSecondary,
       LibraryHold.older => t.textSecondary,
       LibraryHold.none => t.textMuted,
     };
     return SizedBox(
-      width: size,
-      height: size,
+      width: _size,
+      height: _size,
       child: CustomPaint(
         painter: _DiscPainter(hold, ink, t.surface1),
         child: hold == LibraryHold.none
@@ -446,7 +436,7 @@ class LibraryDisc extends StatelessWidget {
                 child: Text(
                   initial,
                   style: t.small.copyWith(
-                    fontSize: size * 0.58,
+                    fontSize: _size * 0.58,
                     height: 1,
                     fontWeight: FontWeight.w500,
                     color: hold == LibraryHold.newest ? t.surface1 : ink,

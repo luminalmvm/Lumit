@@ -2,10 +2,8 @@
 //!
 //! # In plain terms
 //!
-//! A host cannot be tested against nothing, and it should not be tested only
-//! against somebody else's plugin: a commercial plugin cannot be shipped in a
-//! repository, and a free one changes underneath the tests. So these are
-//! plugins of our own — the smallest things that are genuinely OFX plugins.
+//! These are plugins of our own — the smallest things that are genuinely OFX
+//! plugins.
 //! They export the two functions a bundle must export, accept the host, load,
 //! unload, describe themselves, and record what happened so a test can check
 //! the order.
@@ -59,7 +57,6 @@ static HOST: AtomicUsize = AtomicUsize::new(0);
 pub const SUITE_PROPERTY: u32 = 1;
 pub const SUITE_MEMORY: u32 = 2;
 pub const SUITE_MESSAGE: u32 = 4;
-/// Bit for `OfxInteractSuiteV1`, which an honest host does not hand out yet.
 pub const SUITE_INTERACT: u32 = 8;
 pub const SUITE_IMAGE_EFFECT: u32 = 16;
 pub const SUITE_PARAMETER: u32 = 32;
@@ -746,11 +743,6 @@ fn describe_full(
 
 /// `kOfxImageEffectActionGetRegionOfDefinition`: ask the host how big the input
 /// is, note what it said, and leave the answer to the host.
-///
-/// The plugin wants nothing from this action — its output is its input's size,
-/// which is what the host assumes anyway — but asking is the point. It is the
-/// first moment a plugin touches its clips, long before the render action, and
-/// the host has to have bound them by then.
 fn region_of_definition(handle: *mut c_void) -> OfxStatus {
     let Some(effect_suite) = image_effect_suite() else {
         return Status::ErrMissingHostFeature.code();
@@ -991,14 +983,12 @@ fn clip_handle(
 
 fn param_double(
     param_suite: &OfxParameterSuiteV1,
-    props_suite: &OfxPropertySuiteV1,
     effect_suite: &OfxImageEffectSuiteV1,
     effect: *mut c_void,
     name: &CStr,
     time: f64,
     fallback: f64,
 ) -> f64 {
-    let _ = props_suite;
     let mut params: OfxParamSetHandle = std::ptr::null_mut();
     // SAFETY: the host's own function, given a valid out-parameter.
     if unsafe { (effect_suite.get_param_set)(effect, &raw mut params) } != Status::Ok.code() {
@@ -1056,8 +1046,7 @@ fn render(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> OfxSta
 /// The crash is a real one: `abort` does not unwind, does not run destructors,
 /// and leaves the process dead the way a bad pointer does. That is the point —
 /// a host that only survives a tidy failure has not been tested.
-fn misbehave(props_suite: &OfxPropertySuiteV1, effect: *mut c_void, time: f64) {
-    let _ = props_suite;
+fn misbehave(effect: *mut c_void, time: f64) {
     if let Some(frame) = flag(CRASH_ON_FRAME_ENV) {
         if (time - frame).abs() < 0.5 {
             std::process::abort();
@@ -1097,7 +1086,7 @@ fn render_body(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> O
         (props_suite.prop_get_double)(in_args, c"OfxPropTime".as_ptr(), 0, &raw mut time);
     }
 
-    misbehave(props_suite, effect, time);
+    misbehave(effect, time);
 
     let output = clip_handle(effect_suite, effect, c"Output");
     let Some(destination) = fetch_image(effect_suite, props_suite, output, time) else {
@@ -1137,15 +1126,7 @@ fn render_body(variant: Variant, effect: *mut c_void, in_args: *mut c_void) -> O
     };
 
     let gain = if variant == Variant::Full || variant == Variant::Slim {
-        param_double(
-            param_suite,
-            props_suite,
-            effect_suite,
-            effect,
-            c"gain",
-            time,
-            1.0,
-        )
+        param_double(param_suite, effect_suite, effect, c"gain", time, 1.0)
     } else {
         1.0
     };

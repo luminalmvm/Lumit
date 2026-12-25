@@ -357,7 +357,6 @@ class _GradeSliderState extends State<GradeSlider> {
                   speed: (widget.max - widget.min) / 200,
                   decimals: widget.decimals,
                   signed: widget.signed,
-                  keyed: widget.keyed,
                   resetTo: widget.neutral,
                   onChangeStart: widget.onStart,
                   stageLive: false,

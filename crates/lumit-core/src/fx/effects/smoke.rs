@@ -6,12 +6,8 @@
 //! volumetric walk draws the result, lit by the comp's lights, cut off by what is
 //! in front of it. The layer's own picture never shows.
 
-use crate::fx::params::Value;
 use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
-use crate::fx::{
-    params::ParamId, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
-    schema::EffectSchema,
-};
+use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 use lumit_fx_macros::Effect;
 
@@ -753,8 +749,6 @@ impl EffectDef for SmokeDef {
     fn shape_inputs(&self) -> &'static [&'static str] {
         &["emit_layer", "collide_with"]
     }
-
-    fn resolve_derived(&self, _cx: &ResolveCx<'_>, _push: &mut dyn FnMut(ParamId, Value)) {}
 }
 
 /// Rows that only change how smoke is drawn, so a change to them keeps every
@@ -901,9 +895,8 @@ pub fn definition(
     layer: &Layer,
     inst: &EffectInstance,
 ) -> [u8; 32] {
-    use crate::fx::points::stepped::sim::{feed_beats, feed_place, feed_shape};
+    use crate::fx::points::stepped::sim::{feed_expressed, feed_place, feed_shape};
     let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 6");
-    feed_beats(comp, &mut h);
     crate::feed_json::feed_json(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {
@@ -923,20 +916,20 @@ pub fn definition(
     crate::feed_json::feed_json(&mut h, &layer.start_offset);
     // A wire into any of its rows, and what feeds it.
     crate::feed_json::feed_json(&mut h, &layer.graph);
-    feed_shape(doc, layer, &mut h);
+    let mut placed = feed_shape(doc, layer, &mut h);
     let mut hits = solid_layers(comp, inst, layer.id).peekable();
     let trails = matches!(inst.param("trail"), Some(EffectValue::Bool(true)));
     if hits.peek().is_some() || trails {
-        feed_place(comp, layer, &mut h);
+        placed |= feed_place(comp, layer, &mut h);
     }
     for l in hits {
-        feed_shape(doc, l, &mut h);
-        feed_place(comp, l, &mut h);
+        placed |= feed_shape(doc, l, &mut h);
+        placed |= feed_place(comp, l, &mut h);
     }
     if let Some(source) = emit_layer(comp, inst) {
-        feed_place(comp, layer, &mut h);
-        feed_shape(doc, source, &mut h);
-        feed_place(comp, source, &mut h);
+        placed |= feed_place(comp, layer, &mut h);
+        placed |= feed_shape(doc, source, &mut h);
+        placed |= feed_place(comp, source, &mut h);
         for e in source
             .effects
             .iter()
@@ -947,6 +940,7 @@ pub fn definition(
             ));
         }
     }
+    feed_expressed((doc, comp), layer, inst, (LOOK_ROWS, placed), &mut h);
     *h.finalize().as_bytes()
 }
 

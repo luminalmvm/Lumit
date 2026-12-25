@@ -524,9 +524,7 @@ impl Remote {
                     return;
                 }
                 self.progress(id, |j| {
-                    if stage != Stage::Paused {
-                        j.stage = stage;
-                    }
+                    j.stage = stage;
                     if stage == Stage::Sending {
                         (j.bytes, j.size) = (number("bytes").max(j.bytes), number("size"));
                     }

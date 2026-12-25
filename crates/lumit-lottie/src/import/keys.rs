@@ -12,8 +12,7 @@
 //! speed out; the in side is the same from the other corner. Nothing is
 //! approximated, and a key written by [`crate::keys`] reads back as it was.
 //!
-//! A position whose motion path curves (`to` and `ti` on its keys) has no
-//! equal in Lumit, which animates each axis on its own, so it is sampled a
+//! A position whose motion path curves (`to` and `ti` on its keys) is sampled a
 //! frame at a time along the path and fitted back into straight keys per
 //! axis ([`crate::fit::linear`]), close enough that no frame moves.
 //!

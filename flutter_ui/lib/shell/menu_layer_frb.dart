@@ -1,5 +1,4 @@
-// The Layer menu's built rows: the commands that were listed and marked "(Not
-// implemented)" while the engine calls behind them already existed.
+// The Layer menu's rows.
 //
 // In plain terms: none of this decides anything. Each row reads what a layer
 // currently holds out of the Dart read model and writes the changed thing back
@@ -12,10 +11,6 @@
 // it, as one undo step. A row whose command needs something that is not
 // there — no mask picked, no layer above to gate with — greys out rather
 // than failing when pressed.
-//
-// They live here rather than in menu_bar_frb.dart because that file is the
-// *tree*: the shape of the bar, and how the two renderers draw it. What a
-// Layer row does is not part of that shape.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';

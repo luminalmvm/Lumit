@@ -1,56 +1,23 @@
 //! Planar tracking (docs/impl/tracking.md §6): a flat patch of a shot
 //! followed frame by frame, as four corners.
 //!
-//! # In plain terms
-//!
-//! Somebody in the shot is holding a phone, and you want your own picture on
-//! its screen. The phone is *flat*, and a flat thing filmed by a camera has a
-//! very convenient property: however the camera moves and however the phone
-//! turns, what it does to the picture of that flat surface is always the same
-//! kind of warp — a **homography**, the four-corner stretch a Corner pin
-//! already applies. Eight numbers describe it completely.
-//!
-//! So the job is not "where did the phone go" but "which eight numbers, this
-//! frame". The recipe is:
-//!
-//! 1. The user draws a quad round the flat thing on one frame — the
-//!    **reference frame**. Everything else is measured against that one.
-//! 2. The ordinary tracker ([`crate::Tracker`]) follows specks, told to work
-//!    only inside the quad (an *inverted* exclusion mask, which is what a mask
-//!    the tracker must stay within already means).
-//! 3. For every later frame, take every speck that is on both the reference
-//!    frame and this one, and find the warp that best explains all of them at
-//!    once. Specks that disagree with the majority — one that crawled off onto
-//!    the hand holding the phone, one that latched onto a reflection — are set
-//!    aside by the same robust search the camera solve uses.
-//! 4. Push the four corners through that warp. Those are the answer.
-//!
 //! # Why it is measured from the reference frame and not from the frame before
 //!
 //! The obvious way is to warp frame 1 onto frame 2, frame 2 onto frame 3, and
 //! multiply as you go. It is also the way that **drifts**: every step's small
 //! error is multiplied into every step after it, and by frame three hundred
-//! the quad has quietly walked off the phone. Measuring each frame against the
+//! the quad has quietly walked off the surface. Measuring each frame against the
 //! *reference* frame instead makes every frame's error independent — frame
 //! three hundred is no worse than frame two, because nothing about frame two
 //! went into it.
 //!
 //! The price is that the reference frame's specks die out: they leave the
-//! picture, the phone turns away, someone walks in front. When too few of them
+//! picture, the surface turns away, someone walks in front. When too few of them
 //! are left to trust, the tracker **re-anchors** — it starts measuring against
 //! a recent frame instead, and remembers the one warp that takes the reference
 //! frame to that anchor. Error then accumulates once per re-anchor rather than
 //! once per frame, which over a long shot is the difference between a handful
 //! of small errors and thousands.
-//!
-//! # Refusing rather than guessing
-//!
-//! A quad drawn over a blank wall has nothing in it to follow, and no amount of
-//! arithmetic invents it. The answer is [`PlanarError::TooFewFeatures`] — a
-//! refusal, calmly, the way every other refusal in this crate is one. A track
-//! that starts well and then loses the surface part-way stops there and hands
-//! back the span that worked, exactly as the camera analysis truncates at a
-//! severed frame (docs/impl/tracking.md §5d).
 
 use crate::geom::{self, project};
 use crate::pairs::homography_ransac;
@@ -369,19 +336,6 @@ pub fn quad_outline(quad: Quad) -> Vec<[f64; 2]> {
 }
 
 /// What a point track was asked for.
-///
-/// # In plain terms
-///
-/// A planar track asks "which eight numbers is this frame", and it can only ask
-/// that of something flat. Sometimes there is nothing flat to ask about — a
-/// light on a car, a badge on a moving shoulder, two marks on opposite sides of
-/// a room. Then the honest question is much smaller: **where did this speck
-/// go**, asked of one small patch at a time.
-///
-/// Each patch is followed on its own, so two of them need no relation to each
-/// other whatever — different depths, different objects, opposite corners of
-/// the shot. One patch gives a position. Two give a position, a turn and a
-/// growth, from the line between them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointSettings {
     /// How far from a point a feature may sit and still be counted as part of

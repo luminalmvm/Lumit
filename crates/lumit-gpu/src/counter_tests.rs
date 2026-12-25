@@ -24,6 +24,20 @@ fn a_destroyed_device_reports_itself_lost() {
     assert!(handle.device_lost(), "and so is every handle on it");
 }
 
+#[test]
+fn a_read_the_device_is_lost_under_fails() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    let engine = ColourEngine::new(&ctx);
+    let read = engine
+        .upload_display8(&ctx, &[0; 4], 1, 1, false)
+        .map(|tex| engine.start_readback8(&ctx, &tex));
+    ctx.simulate_device_loss();
+    assert!(read.is_some_and(|mut read| read.wait(&ctx).is_err()));
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[test]

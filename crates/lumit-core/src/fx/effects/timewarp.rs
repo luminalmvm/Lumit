@@ -557,21 +557,24 @@ impl EffectDef for TimewarpDef {
         let comp_fps = markers.fps;
         let t = source_time(e, lt, comp_fps)?;
         let rate = match e.float_at("input_rate", lt) {
-            Some(r) if r >= 1.0 => r,
+            Some(r) if r >= 1.0 => crate::time::FrameRate::typed(r),
             _ => comp_fps.max(1.0),
         };
         let v = t * rate;
         // A whole frame often lands a hair under itself after the sums above,
         // and must still be that frame.
         let first = (v + 1e-6).floor();
-        let a = first / rate;
+        let a = crate::time::on_grid(first / rate);
         let phase = (v - first).max(0.0) as f32;
         let whole = matches!(e.param("method"), Some(EffectValue::Choice(0)));
         let blur = matches!(e.param("motion_blur"), Some(EffectValue::Bool(true)));
         let between = !whole && phase > 1e-4;
         Some(OwnMoments {
             a,
-            b: (between || blur).then(|| ((first + 1.0) / rate, if whole { 0.0 } else { phase })),
+            b: (between || blur).then(|| {
+                let next = crate::time::on_grid((first + 1.0) / rate);
+                (next, if whole { 0.0 } else { phase })
+            }),
         })
     }
 
@@ -586,7 +589,7 @@ impl EffectDef for TimewarpDef {
             .and_then(|m| m.b)
             .map_or(0.0, |(_, phase)| phase);
         let rate = match cx.inst.float_at("input_rate", cx.lt) {
-            Some(r) if r >= 1.0 => r,
+            Some(r) if r >= 1.0 => crate::time::FrameRate::typed(r),
             _ => fps,
         };
         let advance = rate_of_change(cx.inst, cx.lt, fps) * rate / fps;

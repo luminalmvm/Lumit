@@ -2,34 +2,8 @@
 //! Effects effect table
 //! ([docs/11-AE-IMPORT.md](../../../../docs/11-AE-IMPORT.md) §5).
 //!
-//! # In plain terms
-//!
-//! After Effects hands over an effect as a match name — `ADBE Twirl` — and a
-//! bag of numbered parameters: `ADBE Twirl-0001` is the Angle, `-0002` the
-//! Radius. This module is the half of the phrasebook that translates the warps,
-//! the wipes and the stylisers. Each entry says which Lumit effect does the same
-//! job, which of its controls each After Effects control becomes, and — the part
-//! that actually matters — **what has to happen to the number on the way**.
-//!
-//! Three kinds of thing happen to a number here:
-//!
-//! - **Nothing.** An angle is an angle and a per cent is a per cent, so it
-//!   carries across untouched.
-//! - **A change of base.** After Effects measures Twirl's radius as a per cent
-//!   of the layer; Lumit measures every distance in px@comp (docs/08 §2.3),
-//!   and scales it to the preview raster itself so that a half-resolution
-//!   preview looks like the export. Same length, different spelling — the
-//!   import multiplies through, and the report says it did.
-//! - **A split, a collapse or a refusal.** After Effects' Spherize has one
-//!   signed radius where Lumit has a size and a direction; its Warp has fifteen
-//!   styles where Lumit has thirteen; its Card Wipe has a whole camera rig that
-//!   Lumit deliberately does not (docs/06 keeps cameras on the composition). A
-//!   split is exact, a collapse says so in the report, and a refusal is reported
-//!   rather than approximated — **never guessed at**.
-//!
-//! Whatever happens, the keyframes come too: a conversion is applied to every
-//! key's value and to the speed of every bezier handle, so an animated radius
-//! arrives animating the same way.
+//! A control Lumit has no match for is reported rather than approximated —
+//! **never guessed at**.
 
 use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::model::{EffectInstance, EffectValue};
@@ -43,14 +17,6 @@ use super::{srgb_to_linear, Conv};
 type Build = for<'a, 'b, 'c> fn(&'a mut Fx<'b, 'c>);
 
 /// This half's conversions, keyed by the name `ae-effect-map.toml` calls them.
-///
-/// Which After Effects match name reaches which of these is the shipped table's
-/// business ([`super::table`], docs/11 §5) rather than this file's — the names
-/// are Adobe's and we get them wrong, so they live in a file that can be
-/// corrected without a rebuild. What stays here is the arithmetic: a change of
-/// base, an option list that maps by position, a control After Effects splits
-/// where Lumit joins. A row naming a conversion this build does not have simply
-/// goes unclaimed, so an edited table can never ask for code that is not here.
 fn conversion(key: &str) -> Option<Build> {
     Some(match key {
         "transform" => transform as Build,
@@ -107,8 +73,8 @@ pub(crate) fn claim(
 }
 
 fn transform(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "anchor_x", "anchor_y", Unit::Px);
-    fx.point(2, "position_x", "position_y", Unit::Px);
+    fx.point(1, "anchor_x", "anchor_y");
+    fx.point(2, "position_x", "position_y");
     // AE's Uniform Scale ties Width to Height and hides Width. Lumit has two
     // axes and a chain between them, so both take the one number and the chain
     // arrives closed. Nothing is lost, so nothing is reported.
@@ -240,7 +206,7 @@ fn set_channels(fx: &mut Fx<'_, '_>) {
 /// so each axis is scaled by the comp's own extent.
 fn motion_tile(fx: &mut Fx<'_, '_>) {
     let (comp_w, comp_h) = fx.conv.size;
-    fx.point(1, "tile_centre_x", "tile_centre_y", Unit::Px);
+    fx.point(1, "tile_centre_x", "tile_centre_y");
     fx.carry(2, "tile_width", Unit::Scale(comp_w / 100.0));
     fx.carry(3, "tile_height", Unit::Scale(comp_h / 100.0));
     fx.carry(4, "output_width", Unit::Scale(comp_w / 100.0));
@@ -261,7 +227,7 @@ fn offset(fx: &mut Fx<'_, '_>) {
 }
 
 fn mirror(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "centre_x", "centre_y", Unit::Px);
+    fx.point(1, "centre_x", "centre_y");
     fx.carry(2, "angle", Unit::Direct);
 }
 
@@ -269,7 +235,7 @@ fn optics_compensation(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "fov", Unit::Direct);
     fx.toggle(2, "reverse");
     fx.choice(3, "orientation", &[0, 1, 2], "Horizontal");
-    fx.point(4, "centre_x", "centre_y", Unit::Px);
+    fx.point(4, "centre_x", "centre_y");
     fx.drop_ae(5); // Optimal Pixels
     fx.drop_ae(6); // Resize — effects render at the frame's raster (docs/08 §2.3)
 }
@@ -286,7 +252,7 @@ fn turbulent_displace(fx: &mut Fx<'_, '_>) {
     );
     fx.carry(2, "amount", Unit::Px);
     fx.carry(3, "size", Unit::Px);
-    fx.point(4, "offset_x", "offset_y", Unit::Px);
+    fx.point(4, "offset_x", "offset_y");
     fx.carry(5, "complexity", Unit::Direct);
     fx.carry(6, "evolution", Unit::Direct);
     fx.toggle(8, "cycle_evolution");
@@ -302,10 +268,10 @@ fn turbulent_displace(fx: &mut Fx<'_, '_>) {
 }
 
 fn corner_pin(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "upper_left_x", "upper_left_y", Unit::Px);
-    fx.point(2, "upper_right_x", "upper_right_y", Unit::Px);
-    fx.point(3, "lower_left_x", "lower_left_y", Unit::Px);
-    fx.point(4, "lower_right_x", "lower_right_y", Unit::Px);
+    fx.point(1, "upper_left_x", "upper_left_y");
+    fx.point(2, "upper_right_x", "upper_right_y");
+    fx.point(3, "lower_left_x", "lower_left_y");
+    fx.point(4, "lower_right_x", "lower_right_y");
 }
 
 /// AE `ADBE Displacement Map` → Displacement map (docs/11 §5): the map layer is
@@ -323,8 +289,6 @@ fn displacement_map(fx: &mut Fx<'_, '_>) {
     fx.choice(6, "matte_placement", &[2, 1, -1], "As placed in comp");
     fx.drop_ae(7); // Edge Behavior — Lumit's Edges default is Repeat, AE's wrap
     fx.drop_ae(8); // Expand Output
-                   // AE's "Off" channel means "do not displace on this axis", which is an
-                   // Amount of 0 (docs/11 §5). `channel` writes it.
 }
 
 /// AE `ADBE Polar Coordinates` → Polar coordinates (docs/11 §5): both
@@ -339,7 +303,7 @@ fn polar_coordinates(fx: &mut Fx<'_, '_>) {
 fn twirl(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "angle", Unit::Direct);
     fx.carry(2, "radius", Unit::LayerPct);
-    fx.point(3, "centre_x", "centre_y", Unit::Px);
+    fx.point(3, "centre_x", "centre_y");
     fx.set("edge", EffectValue::Choice(0));
 }
 
@@ -351,13 +315,13 @@ fn spherize(fx: &mut Fx<'_, '_>) {
     let sign = fx.sign(1);
     fx.carry(1, "radius", Unit::Scale(sign));
     fx.set("bulge", float(if sign < 0.0 { -100.0 } else { 100.0 }));
-    fx.point(2, "centre_x", "centre_y", Unit::Px);
+    fx.point(2, "centre_x", "centre_y");
     fx.set("edge", EffectValue::Choice(0));
 }
 
 fn ripple(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "radius", Unit::LayerPct);
-    fx.point(2, "centre_x", "centre_y", Unit::Px);
+    fx.point(2, "centre_x", "centre_y");
     // AE's Type of Conversion lists Asymmetric first — its default, and Lumit's.
     fx.choice(3, "wave_type", &[1, 0], "Asymmetric");
     fx.carry(5, "wave_width", Unit::Px);
@@ -376,46 +340,23 @@ fn wave_warp(fx: &mut Fx<'_, '_>) {
     fx.carry(5, "wave_speed", Unit::Direct);
     fx.carry(7, "phase", Unit::Direct);
     fx.drop_ae(8); // Antialiasing (Best Quality)
-                   // docs/11 §5 also names a Warp Axis here; the 2026-08-20 audit shows
-                   // `ADBE Wave Warp` has no such property (that is `ADBE WRPMESH`'s), and the
-                   // audit is the ground truth the same paragraph cites. The row is corrected.
 }
 
 /// AE `ADBE BEZMESH` → Bezier warp (docs/11 §5): twelve points in AE's own
 /// clockwise walk from the upper left.
 fn bezier_warp(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "upper_left_x", "upper_left_y", Unit::Px);
-    fx.point(2, "top_left_tangent_x", "top_left_tangent_y", Unit::Px);
-    fx.point(3, "top_right_tangent_x", "top_right_tangent_y", Unit::Px);
-    fx.point(4, "upper_right_x", "upper_right_y", Unit::Px);
-    fx.point(5, "right_top_tangent_x", "right_top_tangent_y", Unit::Px);
-    fx.point(
-        6,
-        "right_bottom_tangent_x",
-        "right_bottom_tangent_y",
-        Unit::Px,
-    );
-    fx.point(7, "lower_right_x", "lower_right_y", Unit::Px);
-    fx.point(
-        8,
-        "bottom_right_tangent_x",
-        "bottom_right_tangent_y",
-        Unit::Px,
-    );
-    fx.point(
-        9,
-        "bottom_left_tangent_x",
-        "bottom_left_tangent_y",
-        Unit::Px,
-    );
-    fx.point(10, "lower_left_x", "lower_left_y", Unit::Px);
-    fx.point(
-        11,
-        "left_bottom_tangent_x",
-        "left_bottom_tangent_y",
-        Unit::Px,
-    );
-    fx.point(12, "left_top_tangent_x", "left_top_tangent_y", Unit::Px);
+    fx.point(1, "upper_left_x", "upper_left_y");
+    fx.point(2, "top_left_tangent_x", "top_left_tangent_y");
+    fx.point(3, "top_right_tangent_x", "top_right_tangent_y");
+    fx.point(4, "upper_right_x", "upper_right_y");
+    fx.point(5, "right_top_tangent_x", "right_top_tangent_y");
+    fx.point(6, "right_bottom_tangent_x", "right_bottom_tangent_y");
+    fx.point(7, "lower_right_x", "lower_right_y");
+    fx.point(8, "bottom_right_tangent_x", "bottom_right_tangent_y");
+    fx.point(9, "bottom_left_tangent_x", "bottom_left_tangent_y");
+    fx.point(10, "lower_left_x", "lower_left_y");
+    fx.point(11, "left_bottom_tangent_x", "left_bottom_tangent_y");
+    fx.point(12, "left_top_tangent_x", "left_top_tangent_y");
     fx.carry(14, "quality", Unit::Direct);
     fx.differs(
         "Quality buys Newton steps where After Effects' bought smaller triangles — the number \
@@ -479,7 +420,7 @@ fn roughen_edges(fx: &mut Fx<'_, '_>) {
     fx.carry(4, "fractal_influence", Unit::Factor);
     fx.carry(5, "scale", Unit::Px);
     fx.drop_ae(6); // Stretch Width or Height
-    fx.point(7, "offset_x", "offset_y", Unit::Px);
+    fx.point(7, "offset_x", "offset_y");
     fx.carry(8, "complexity", Unit::Direct);
     fx.carry(9, "evolution", Unit::Direct);
     fx.toggle(12, "cycle_evolution");
@@ -539,8 +480,6 @@ fn texturize(fx: &mut Fx<'_, '_>) {
     }
 }
 
-/// AE `ADBE Channel Blur` → Channel blur (docs/11 §5): the four radii are
-/// pixels on both sides.
 fn channel_blur(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "red", Unit::Px);
     fx.carry(2, "green", Unit::Px);
@@ -561,15 +500,13 @@ fn linear_wipe(fx: &mut Fx<'_, '_>) {
 fn radial_wipe(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "completion", Unit::Direct);
     fx.carry(2, "start_angle", Unit::Direct);
-    fx.point(3, "centre_x", "centre_y", Unit::Px);
+    fx.point(3, "centre_x", "centre_y");
     fx.choice(4, "wipe", &[0, 1, 2], "Clockwise");
     fx.carry(5, "feather", Unit::Px);
 }
 
-/// AE `ADBE IRIS_WIPE` → Iris wipe (docs/11 §5): the two radii are pixels on
-/// both sides (docs/08 §3.71's fourth note).
 fn iris_wipe(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "centre_x", "centre_y", Unit::Px);
+    fx.point(1, "centre_x", "centre_y");
     fx.carry(2, "points", Unit::Direct);
     fx.carry(3, "outer_radius", Unit::Px);
     fx.toggle(4, "use_inner_radius");
@@ -628,12 +565,6 @@ fn card_wipe(fx: &mut Fx<'_, '_>) {
     }
 }
 
-// The Expression Controls (docs/11 §5's five pending rows). Each is one
-// property onto one row, in the same units, with nothing to convert and nothing
-// left behind — the only rows in this file with no report of any kind. What
-// makes them worth writing down at all is what they carry: the keyframes and
-// the expressions on that one property, which is the whole of a CC-pack rig.
-
 fn slider_control(fx: &mut Fx<'_, '_>) {
     fx.carry(1, "slider", Unit::Direct);
 }
@@ -655,11 +586,8 @@ fn colour_control(fx: &mut Fx<'_, '_>) {
     fx.colour(1, "colour");
 }
 
-/// AE `ADBE Point Control` → Point control (docs/08 §3.84): AE's raster pixels
-/// become px@comp, which is the same number read against the composition
-/// (docs/08 §2.3).
 fn point_control(fx: &mut Fx<'_, '_>) {
-    fx.point(1, "point_x", "point_y", Unit::Px);
+    fx.point(1, "point_x", "point_y");
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -866,9 +794,9 @@ impl<'a, 'c> Fx<'a, 'c> {
         self.set(id, EffectValue::Float(converted));
     }
 
-    fn point(&mut self, n: u32, id_x: &str, id_y: &str, unit: Unit) {
-        self.carry_axis(n, 0, id_x, unit);
-        self.carry_axis(n, 1, id_y, unit);
+    fn point(&mut self, n: u32, id_x: &str, id_y: &str) {
+        self.carry_axis(n, 0, id_x, Unit::Px);
+        self.carry_axis(n, 1, id_y, Unit::Px);
     }
 
     /// The same number without a report row: for the two rows that have to look

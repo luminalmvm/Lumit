@@ -11,14 +11,6 @@ type Tex = wgpu::Texture;
 
 /// Particulate's GPU op, built from the resolved bag and the schedule threaded
 /// beside it (docs/08 §3.86, points-stream.md §3.3).
-///
-/// Nothing here decides anything: `Particulate::points` and
-/// `Particulate::draw_style` did the reducing, in the one expression the CPU
-/// reference also reads, and this only lays the numbers out the way the kernel
-/// wants them. The two things it *does* work out are the two the bag cannot
-/// carry — the candidate window, and each recorded frame's distance from the
-/// evaluation time, subtracted in `f64` so a two-second age never has to be
-/// recovered from inside an hour-long clock.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn particulate_op<'a>(
     packed: &'a lumit_core::fx::points::PointsParams,
@@ -136,7 +128,8 @@ pub(crate) fn sprite_atlas(
 /// The per-frame table the kernel searches: `[birth offset, bits of
 /// (t − that frame's start), the frame's first birth index low and high]`,
 /// the steady flow's frames oldest first and then the bursts', with a closing
-/// offset that is the candidate count.
+/// offset that is the candidate count. The times are subtracted in `f64` so a
+/// two-second age never has to be recovered from inside an hour-long clock.
 pub(crate) fn particulate_frames(
     sched: &lumit_core::fx::points::schedule::PointsSchedule,
 ) -> Vec<[u32; 4]> {
@@ -167,12 +160,6 @@ pub(crate) fn particulate_frames(
 /// Sprite layer means the mode arrives as Disc, because a render mode must
 /// always draw something (particulate.md §2) and one branch resolved host-side
 /// cannot come to mean two things in two places.
-///
-/// **The degradation rung is [`lumit_gpu::fx::particulate::ParticulateOp::cap`]**:
-/// halve it and the newest half is what draws, by the same rule the cap itself
-/// applies. This pass always hands over the *declared* cap, which is why the
-/// rung is never on the export path — there is nothing on this path that could
-/// turn it on.
 pub(crate) struct Particulate;
 
 /// The ready-made Sprite shapes uploaded on one device, by shape and Star

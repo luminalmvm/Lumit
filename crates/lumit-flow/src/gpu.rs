@@ -579,6 +579,9 @@ impl GpuFlow {
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
             .map_err(|e| FlowError::Readback(e.to_string()))?;
+        self.ctx
+            .readable()
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
         let data = slice.get_mapped_range();
         let vals: &[f32] = bytemuck::cast_slice(&data);
         let parse = |offset: usize| {

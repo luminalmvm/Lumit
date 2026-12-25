@@ -602,8 +602,7 @@ pub fn import_after_effects_shortcuts(text: &str) -> Result<AfterEffectsImport, 
         return Err(NotAfterEffects);
     }
 
-    let preset = after_effects_preset();
-    let mut keymap = preset.clone();
+    let mut keymap = after_effects_preset();
     let mut actions = 0;
     for slot in slots {
         if slot.chords.is_empty() {
@@ -621,13 +620,6 @@ pub fn import_after_effects_shortcuts(text: &str) -> Result<AfterEffectsImport, 
             keymap.bind(slot.context, chord, slot.action.clone());
         }
         actions += 1;
-    }
-    // An action that lost its only key to another is unbound on purpose, or
-    // the next start would hand it its default back on top of the new owner.
-    for b in &preset.bindings {
-        if keymap.binding_for(b.context, &b.action).is_none() {
-            keymap.unbind_action(b.context, &b.action);
-        }
     }
     Ok(AfterEffectsImport { keymap, actions })
 }

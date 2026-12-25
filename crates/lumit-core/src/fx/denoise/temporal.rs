@@ -199,9 +199,6 @@ pub fn accumulate(
 ) -> Vec<f32> {
     let n = (w as usize) * (h as usize) * 4;
     let usable: Vec<&[f32]> = aligned.iter().copied().filter(|a| a.len() == n).collect();
-    if current.len() != n {
-        return plain(current);
-    }
     let mut out = vec![0.0f32; n];
     for y in 0..h {
         for x in 0..w {

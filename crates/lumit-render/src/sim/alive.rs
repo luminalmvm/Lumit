@@ -175,12 +175,13 @@ pub(super) fn note(
         }
     }
     let read = staging.clone();
+    let gpu = ctx.clone_handle();
     staging
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |done| {
             let ms = began.elapsed().as_secs_f64() * 1000.0;
             let mut particles = None;
-            if done.is_ok() {
+            if done.is_ok() && !gpu.device_lost() {
                 particles = first_word(&read);
                 read.unmap();
             }

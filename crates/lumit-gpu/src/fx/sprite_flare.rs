@@ -11,9 +11,9 @@ use crate::{GpuContext, OwnShaders};
 
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
-use super::lens_blur::{bind_layout, scratch, Slot};
+use super::lens_blur::{bind_layout, Slot};
 use super::lens_flare::detect::{DetectParams, DETECT_TILE, TILE_BYTES};
-use super::{work_texture, FxEngine};
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// Floats in one instance, as `lumit_core::fx::flare::instances` packs it.
 /// This crate never depends on `lumit-core`, so the shape is restated.
@@ -327,7 +327,6 @@ impl FxEngine {
         use wgpu::util::DeviceExt;
         use wgpu::BindingResource as R;
         use wgpu::BufferUsages as B;
-        use wgpu::TextureUsages as U;
         let slots = if op.spots.is_some() {
             SPOT_SLOTS
         } else {
@@ -434,14 +433,7 @@ impl FxEngine {
             }),
             B::UNIFORM,
         );
-        let light = scratch(
-            ctx,
-            w,
-            h,
-            LIGHT_FORMAT,
-            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-            "fx-sprite-flare-light",
-        );
+        let light = work_texture_as(ctx, w, h, LIGHT_FORMAT, "fx-sprite-flare-light");
         let out = work_texture(ctx, w, h, "fx-sprite-flare-out");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (v_src, v_light, v_out) = (view(src), view(&light), view(&out));
@@ -552,16 +544,7 @@ impl FxEngine {
         rp.draw(0..6, 0..count);
         drop(rp);
         let soft = if op.defocus > 0.0 {
-            let half = |label| {
-                scratch(
-                    ctx,
-                    w,
-                    h,
-                    LIGHT_FORMAT,
-                    U::STORAGE_BINDING | U::TEXTURE_BINDING,
-                    label,
-                )
-            };
+            let half = |label| work_texture_as(ctx, w, h, LIGHT_FORMAT, label);
             let over = half("fx-sprite-flare-over");
             let v_over = view(&over);
             let over_group = group(

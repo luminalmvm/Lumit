@@ -4,15 +4,12 @@ import FlutterMacOS
 import UserNotifications
 
 class MainFlutterWindow: NSWindow {
-  // The zero-copy Viewer bridge: holds the 'lumit/viewer_texture'
-  // channel and the IOSurface textures registered on it for as long as the
-  // window's engine lives. See windows/runner/flutter_window.cpp for the
-  // sibling. Every window's views draw from the one engine, so one serves all.
+  // The zero-copy Viewer bridge: the 'lumit/viewer_texture' channel and the
+  // IOSurface textures registered on it. Every window's views draw from the one
+  // engine, so one serves all.
   private var viewerTextureBridge: ViewerTextureBridge?
 
-  /// The name AppKit files this window's frame under in the user's defaults —
-  /// its own machine-local store, which is why nothing here writes a file the
-  /// way the Windows runner does.
+  /// The name AppKit files this window's frame under in the user's defaults.
   private static let savedFrameName = "LumitMainWindow"
 
   /// Whether the window was zoomed, which the saved frame does not say.
@@ -835,14 +832,9 @@ class MainFlutterWindow: NSWindow {
       self.reveal()
     }
 
-    // Open where the last run left the window, and zoomed — macOS's word for
-    // maximised — when there is nothing to go back to. `setFrameUsingName`
-    // says so by returning false, and AppKit pulls a restored frame back onto
-    // a screen that still exists by itself, so an unplugged display needs no
-    // code here the way it does on Windows. AppKit saves the frame but not
-    // whether it was zoomed, so that is kept beside it each time the window
-    // changes size, and a window closed zoomed opens zoomed, as it does on
-    // Windows (windows/runner/win32_window.cpp).
+    // Open where the last run left the window, and zoomed when there is nothing
+    // to go back to. AppKit pulls a restored frame back onto a screen that still
+    // exists, but does not save whether it was zoomed, so that is kept beside it.
     if !setFrameUsingName(Self.savedFrameName)
       || (UserDefaults.standard.bool(forKey: Self.savedZoomedName) && !isZoomed)
     {

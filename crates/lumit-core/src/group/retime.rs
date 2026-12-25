@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{order::GroupOrder, LayerGroup};
 use crate::anim::{Animation, Property};
 use crate::model::{Composition, Layer};
-use crate::time::{CompTime, Rational};
+use crate::time::{on_grid, CompTime, Rational};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moment {
@@ -107,7 +107,7 @@ impl<'a> GroupClocks<'a> {
             .iter()
             .filter(|group| !off.iter().any(|o| o.id == group.id))
             .filter_map(|group| group.retime.as_ref())
-            .fold(at.time, |time, curve| curve.value_at(time))
+            .fold(at.time, |time, curve| on_grid(curve.value_at(time)))
     }
 
     pub fn local_time_at(&self, layer: &Layer, at: &Moment) -> f64 {
@@ -234,7 +234,7 @@ fn through(groups: &[&LayerGroup], time: f64) -> f64 {
     groups
         .iter()
         .filter_map(|group| group.retime.as_ref())
-        .fold(time, |time, curve| curve.value_at(time))
+        .fold(time, |time, curve| on_grid(curve.value_at(time)))
 }
 
 pub fn active(group: &LayerGroup) -> bool {
@@ -253,5 +253,36 @@ pub(crate) fn valid(curve: &Property) -> bool {
                 && keys.windows(2).all(|pair| pair[0].time < pair[1].time)
         }
         Animation::Expression(_) => false,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sped_up_layer_group_or_clip_shows_whole_frames() {
+        let at = |frame| Rational::new(frame, 30).unwrap();
+        let mut twice = Layer::identity_retime(at(0), at(300));
+        if let Animation::Keyframed(keys) = &mut twice.animation {
+            keys[1].value = 20.0;
+        }
+        let group: LayerGroup = serde_json::from_value(serde_json::json!({
+            "id": Uuid::nil(), "name": "", "members": [], "retime": twice,
+        }))
+        .unwrap();
+        let kind = crate::model::LayerKind::Null;
+        let mut layer = crate::edits::base_layer(String::new(), kind, at(300), Default::default());
+        let source = crate::sequence::ClipSource::Footage(Uuid::nil());
+        let mut clip = crate::sequence::Clip::new(source, at(0), at(600), at(0), at(300));
+        clip.retime = Some(twice.clone());
+        layer.retime = Some(twice);
+        for frame in 0..300 {
+            let (t, shown) = (at(frame).to_f64(), at(frame * 2).to_f64());
+            assert_eq!(through(&[&group], t), shown);
+            assert_eq!(layer.source_time_at(t), shown);
+            assert_eq!(clip.source_time(t), shown);
+        }
     }
 }

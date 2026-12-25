@@ -453,7 +453,6 @@ class StyleSheet {
       kickerTracking: num('kickertracking', b.kickerTracking),
       kickerMono: flag('kickermono', b.kickerMono),
       kickerSize: num('kickersize', b.kickerSize),
-      kickerWeight: b.kickerWeight,
     );
   }
 

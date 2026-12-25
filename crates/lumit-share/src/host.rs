@@ -21,7 +21,7 @@ use parking_lot::Mutex;
 use std::net::{IpAddr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver as Done, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver as Done};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use uuid::Uuid;
@@ -107,6 +107,7 @@ struct Hub {
     reach: Mutex<Reach>,
     relay: Mutex<Option<(String, Relayed)>>,
     bulk: Mutex<Option<Arc<bulk::Hub>>>,
+    reading: Mutex<()>,
 }
 
 /// A project being shared from this machine.
@@ -224,6 +225,7 @@ pub fn host(
         reach: Mutex::new(Reach::Off),
         relay: Mutex::new(None),
         bulk: Mutex::new(None),
+        reading: Mutex::new(()),
     });
     // Weak, or the store would hold the hub that holds the store.
     let tapped = Arc::downgrade(&hub);
@@ -868,7 +870,7 @@ impl Hub {
             return Ok(());
         }
 
-        let (out, outbox) = sync_channel(wire::OUTBOX);
+        let (out, outbox) = wire::queue(wire::OUTBOX, wire::OUTBOX_BYTES);
         let seat_out = out.clone();
         let seated = self.store.frozen(|document| {
             let mut seats = self.seats.lock();
@@ -969,21 +971,28 @@ impl Hub {
         true
     }
 
-    fn listen(&self, (peer, token): (u32, u64), receiver: &mut Receiver, out: &SyncSender<Out>) {
+    fn listen(&self, (peer, token): (u32, u64), receiver: &mut Receiver, out: &wire::Queue) {
         while !self.stop.load(Ordering::Relaxed) {
-            let Ok(bytes) = receiver.read(wire::EDIT_LIMIT) else {
+            let Ok(bytes) = receiver.recv(wire::EDIT_LIMIT) else {
+                break;
+            };
+            let _one_at_a_time = wire::is_long(&bytes).then(|| self.reading.lock());
+            let Ok(bytes) = wire::unpack(bytes, wire::EDIT_LIMIT) else {
                 break;
             };
             let message = decode(&bytes, &self.names, self.root.as_deref());
             // Only an edit is ever large. Anything else that size is not
             // something this program sends, and it would be queued for other
             // people as it is.
-            if bytes.len() > wire::NOTE_LIMIT && !matches!(message, Ok(Message::Submit { .. })) {
+            if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
                 break;
             }
             match message {
                 Ok(Message::Submit { id, mut op, was }) => {
-                    place(&mut op, &self.store.snapshot(), self.root.as_deref());
+                    let sane = sane(&op);
+                    if sane {
+                        place(&mut op, &self.store.snapshot(), self.root.as_deref());
+                    }
                     let tag = RemoteTag { peer, id };
                     // Applied, the tap has already told everyone, this guest
                     // included. Refused, only this guest needs to hear, and
@@ -994,7 +1003,7 @@ impl Hub {
                     if !self.hear(peer, token, id) {
                         break;
                     }
-                    if sane(&op) && self.store.commit_remote(&op, Some(&was), tag).is_ok() {
+                    if sane && self.store.commit_remote(&op, Some(&was), tag).is_ok() {
                         continue;
                     }
                     let Ok(bytes) = encode(&Message::Rejected { id }, &self.names) else {
@@ -1047,7 +1056,8 @@ impl Hub {
         seats.people.retain(|p| p.id != id);
         seats.changed = true;
         drop(seats);
-        if let Some(bulk) = self.bulk.lock().clone() {
+        let bulk = self.bulk.lock().clone();
+        if let Some(bulk) = bulk {
             bulk.forget(id);
         }
     }

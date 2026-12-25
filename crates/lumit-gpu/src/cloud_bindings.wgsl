@@ -12,6 +12,5 @@
 @group(1) @binding(11) var gas_env_samp: sampler;
 @group(1) @binding(12) var<uniform> gas_env: Environment;
 @group(1) @binding(13) var gas_room_map: texture_2d<f32>;
-@group(1) @binding(14) var gas_shape_room: texture_3d<f32>;
 @group(1) @binding(15) var gas_cache: texture_3d<f32>;
 @group(1) @binding(16) var<storage, read> gas_map: array<u32>;

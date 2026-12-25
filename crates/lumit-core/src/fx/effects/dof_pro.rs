@@ -92,7 +92,7 @@ pub const DOF_PRO_ENABLED_WHEN: &[EnabledWhen] = &[
     EnabledWhen {
         param: "use_focus_point",
         on: "depth",
-        cond: EnabledCond::LayerSet,
+        cond: EnabledCond::Or("use_focus_point", &EnabledCond::LayerSet),
     },
     EnabledWhen {
         param: "depth_channel",

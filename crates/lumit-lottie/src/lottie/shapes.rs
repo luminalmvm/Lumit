@@ -541,8 +541,6 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
     }
 }
 
-/// An item's outline: colour, opacity, width and dashes, with its caps and
-/// joins.
 pub(super) fn line_ends(st: &mut Map<String, Value>, c: &Clock, ends: Option<&StrokeEnds>) {
     let (cap, join) = ends.map_or((2, 2), StrokeEnds::lottie);
     st.insert("lc".into(), Value::from(cap));

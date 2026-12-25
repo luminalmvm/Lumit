@@ -146,12 +146,7 @@ impl Echo {
     /// mode clamps to the 0..=13 range the CPU oracle and WGSL kernel branch
     /// over. Both render paths read this one method, so the CPU reference and the
     /// WGSL kernel cannot drift apart.
-    pub fn packed(self) -> ([f32; 16], u32, f32) {
-        let (weights, _, mode, mix) = self.packed_with_start();
-        (weights, mode, mix)
-    }
-
-    /// [`Echo::packed`] with the layer's own intensity: Starting intensity
+    /// The second number is the layer's own intensity: Starting intensity
     /// scales the frame itself and every echo after it. **Blend** averages
     /// them, which is Add with every weight shared out over the images.
     pub fn packed_with_start(self) -> ([f32; 16], f32, u32, f32) {

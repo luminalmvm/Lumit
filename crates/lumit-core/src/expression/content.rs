@@ -29,7 +29,7 @@ impl io::Write for Finder {
     }
 }
 
-fn expressed(value: &impl Serialize) -> bool {
+pub(crate) fn expressed(value: &impl Serialize) -> bool {
     serde_json::to_writer(Finder, value).is_err()
 }
 

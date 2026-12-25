@@ -458,9 +458,6 @@ fn refine(
 ) -> (Vec<f32>, Vec<f32>, Vec<u8>) {
     let (w, h) = (a.w, a.h);
     let n = w * h;
-    if w < 3 || h < 3 {
-        return (u_in.to_vec(), v_in.to_vec(), vec![0; n]);
-    }
     let (ax, ay) = sobel(a);
     let (from, to) = (Sides::new(a), Sides::new(b));
     let mut flow: Vec<[f32; 2]> = u_in.iter().zip(v_in).map(|(&u, &v)| [u, v]).collect();
@@ -756,9 +753,6 @@ pub(super) fn flow_core(
     set: &FlowSettings,
 ) -> FlowField {
     let (w0, h0) = (pa[0].w, pa[0].h);
-    if w0 < PATCH || h0 < PATCH {
-        return FlowField::zeroed(w0, h0);
-    }
     let levels = pa.len();
     let top = &pa[levels - 1];
     let mut du = vec![0f32; top.w * top.h];

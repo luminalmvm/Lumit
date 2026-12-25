@@ -1,7 +1,5 @@
-// The graph editor's painters: the grid and the curves, a key's glyph, and a
-// tangent endpoint's ring. Split out of graph_editor_frb.dart, which
-// re-exports them. The handles painter stays with the pane — it reads the
-// state's private geometry.
+// The handles painter stays in graph_editor_frb.dart: it reads the state's
+// private geometry.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';

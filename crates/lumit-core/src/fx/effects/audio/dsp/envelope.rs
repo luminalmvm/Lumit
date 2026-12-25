@@ -62,49 +62,31 @@ impl PeakFollower {
     }
 }
 
-/// The same ballistics over the square of the signal, rooted on the way out.
+/// One pole over the square of the signal, rooted on the way out.
 #[derive(Clone, Copy, Debug)]
 pub struct RmsFollower {
-    attack: f64,
-    release: f64,
+    coeff: f64,
     mean_square: f64,
 }
 
 impl RmsFollower {
     #[must_use]
-    pub fn new(attack_ms: f64, release_ms: f64, rate: f64) -> Self {
+    pub fn new(window_ms: f64, rate: f64) -> Self {
         Self {
-            attack: coeff_of_ms(attack_ms, rate),
-            release: coeff_of_ms(release_ms, rate),
+            coeff: coeff_of_ms(window_ms, rate),
             mean_square: 0.0,
         }
-    }
-
-    /// New times, the envelope in flight kept.
-    pub fn set_times(&mut self, attack_ms: f64, release_ms: f64, rate: f64) {
-        self.attack = coeff_of_ms(attack_ms, rate);
-        self.release = coeff_of_ms(release_ms, rate);
     }
 
     pub fn reset(&mut self) {
         self.mean_square = 0.0;
     }
 
-    #[must_use]
-    pub fn value(&self) -> f64 {
-        self.mean_square.max(0.0).sqrt()
-    }
-
     pub fn process(&mut self, sample: f32) -> f64 {
         let x = f64::from(sample);
         let square = x * x;
-        let coeff = if square > self.mean_square {
-            self.attack
-        } else {
-            self.release
-        };
-        self.mean_square = square + (self.mean_square - square) * coeff;
-        self.value()
+        self.mean_square = square + (self.mean_square - square) * self.coeff;
+        self.mean_square.max(0.0).sqrt()
     }
 }
 

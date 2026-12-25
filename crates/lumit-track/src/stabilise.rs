@@ -23,6 +23,7 @@ use lumit_core::stabilise::motion::{
 use crate::{Correspondence, Track, TrackSet};
 
 mod layers;
+pub mod pieces;
 mod readout;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,48 +81,13 @@ pub fn analyse(
     let s = shape.scale;
     let (agree, close) = (agree_px(s), close_px(s));
     let layer = [f64::from(shape.width), f64::from(shape.height)];
-    let size = set.source_size();
     let count = frames as usize - 1;
 
-    let mut found: Vec<Vec<layers::Layer>> = Vec::with_capacity(count);
-    let mut share: Vec<[[Option<f64>; layers::MOST]; layers::MOST]> = Vec::with_capacity(count);
-    let mut seen_by: Vec<(u32, bool)> = Vec::with_capacity(count);
-    let mut ids_then: Vec<u32> = Vec::new();
-    let mut previous_seen = 0u32;
-    let mut walk = Walk::new(set.tracks());
-    for f in first..last {
-        if stop() {
-            return Err(StabiliseError::Cancelled);
-        }
-        let pts = walk.step(f);
-        let seen = u32::try_from(pts.len()).unwrap_or(u32::MAX);
-        let jumped = usize::try_from(f - shape.decoded_from)
-            .ok()
-            .and_then(|i| jumps.get(i).copied())
-            .unwrap_or(false);
-        let collapsed = seen < MIN_KEPT.max(previous_seen / 4);
-        let cut = jumped && collapsed;
-        previous_seen = seen;
-        let here = if cut {
-            Vec::new()
-        } else {
-            layers::split(&pts, size, f)
-        };
-        let ids_now: Vec<u32> = pts.iter().map(|c| c.id).collect();
-        let mut links = [[None; layers::MOST]; layers::MOST];
-        if let Some(then) = found.last() {
-            for (a, now) in here.iter().enumerate().take(layers::MOST) {
-                for (b, before) in then.iter().enumerate().take(layers::MOST) {
-                    links[a][b] =
-                        layers::shared(&now.members, &before.members, &ids_now, &ids_then);
-                }
-            }
-        }
-        found.push(here);
-        share.push(links);
-        seen_by.push((seen, cut));
-        ids_then = ids_now;
-    }
+    let Ways {
+        mut found,
+        share,
+        seen_by,
+    } = ways(set, (first, last), shape.decoded_from, jumps, stop)?;
     let chosen = layers::choose(&found, &share, stop).ok_or(StabiliseError::Cancelled)?;
 
     let mut steps = Vec::with_capacity(count);
@@ -207,6 +173,68 @@ pub fn analyse(
         runs,
         readout,
     })
+}
+
+type Links = [[Option<f64>; layers::MOST]; layers::MOST];
+
+struct Ways {
+    found: Vec<Vec<layers::Layer>>,
+    share: Vec<Links>,
+    seen_by: Vec<(u32, bool)>,
+}
+
+fn links(now: &[layers::Layer], then: &[layers::Layer], ids: (&[u32], &[u32])) -> Links {
+    let mut out = [[None; layers::MOST]; layers::MOST];
+    for (row, now) in out.iter_mut().zip(now) {
+        for (link, then) in row.iter_mut().zip(then) {
+            *link = layers::shared(&now.members, &then.members, ids.0, ids.1);
+        }
+    }
+    out
+}
+
+fn ways(
+    set: &TrackSet,
+    (first, last): (i64, i64),
+    decoded_from: i64,
+    jumps: &[bool],
+    stop: &dyn Fn() -> bool,
+) -> Result<Ways, StabiliseError> {
+    let count = usize::try_from(last - first).unwrap_or(0);
+    let mut out = Ways {
+        found: Vec::with_capacity(count),
+        share: Vec::with_capacity(count),
+        seen_by: Vec::with_capacity(count),
+    };
+    let mut ids_then: Vec<u32> = Vec::new();
+    let mut previous_seen = 0u32;
+    let mut walk = Walk::new(set.tracks());
+    for f in first..last {
+        if stop() {
+            return Err(StabiliseError::Cancelled);
+        }
+        let pts = walk.step(f);
+        let seen = u32::try_from(pts.len()).unwrap_or(u32::MAX);
+        let jumped = usize::try_from(f - decoded_from)
+            .ok()
+            .and_then(|i| jumps.get(i).copied())
+            .unwrap_or(false);
+        let collapsed = seen < MIN_KEPT.max(previous_seen / 4);
+        let cut = jumped && collapsed;
+        previous_seen = seen;
+        let here = if cut {
+            Vec::new()
+        } else {
+            layers::split(&pts, set.source_size(), f)
+        };
+        let ids_now: Vec<u32> = pts.iter().map(|c| c.id).collect();
+        let then = out.found.last().map_or(&[][..], |l| &l[..]);
+        out.share.push(links(&here, then, (&ids_now, &ids_then)));
+        out.found.push(here);
+        out.seen_by.push((seen, cut));
+        ids_then = ids_now;
+    }
+    Ok(out)
 }
 
 /// The tracks alive across each step in turn, walked once in birth order, so

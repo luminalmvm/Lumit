@@ -528,9 +528,7 @@ pub fn remember_empty_bundles_in(file: PathBuf) {
 struct KnownEmpty {
     version: String,
     bundles: BTreeMap<String, (u64, u128)>,
-    #[serde(default)]
     slow: BTreeMap<String, (u64, u128)>,
-    #[serde(default)]
     slow_build: String,
 }
 
@@ -762,21 +760,14 @@ impl PluginHost for Absent {
     }
 }
 
-/// Turn one described plugin into a catalogue entry, unless something says not
-/// to. The three refusals, in the order they are cheapest to answer:
-///
-/// 1. the user switched it off;
-/// 2. this session already registered it (a rescan);
-/// 3. Lumit cannot write its declaration down (two rows on one id, say).
-///
-/// The host is built **last**, and lazily, so a plugin refused for any of those
-/// reasons costs no process and no bundle load.
 enum Made {
     Known,
     Refused(String),
     Ready(&'static dyn EffectDef),
 }
 
+/// The host is built **last**, and lazily, so a refused plugin costs no process
+/// and no bundle load.
 fn make(
     descriptor: &PluginDescriptor,
     options: &ScanOptions,

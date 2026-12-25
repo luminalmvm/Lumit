@@ -15,14 +15,12 @@ import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
 class ScriptDialogs {
-  /// Where the window opens. Null, or gone, answers every window as closed.
-  final BuildContext? context;
+  /// Where the window opens. Once gone, every window is answered as closed.
+  final BuildContext context;
+
+  ScriptDialogs(this.context);
 
   /// Hands the engine what was done, as JSON, or null for closed.
-  final void Function(String? event) answer;
-
-  ScriptDialogs(this.context, {this.answer = _answer});
-
   static void _answer(String? event) => answerScriptDialog(event: event);
 
   final ValueNotifier<Map<String, dynamic>?> _tree = ValueNotifier(null);
@@ -36,15 +34,14 @@ class ScriptDialogs {
     try {
       parsed = jsonDecode(tree) as Map<String, dynamic>;
     } catch (_) {
-      answer(null);
+      _answer(null);
       return;
     }
     _tree.value = parsed;
     _waiting = false;
     if (_close != null) return;
-    final context = this.context;
-    if (context == null || !context.mounted) {
-      answer(null);
+    if (!context.mounted) {
+      _answer(null);
       return;
     }
     var taken = false;
@@ -89,14 +86,14 @@ class ScriptDialogs {
       _send(cancel['id'] as String, _valuesOf(tree));
     } else if (!_waiting) {
       _waiting = true;
-      answer(null);
+      _answer(null);
     }
   }
 
   bool _send(String id, Map<String, Object?> values) {
     if (_waiting) return false;
     _waiting = true;
-    answer(jsonEncode({'id': id, 'values': values}));
+    _answer(jsonEncode({'id': id, 'values': values}));
     return true;
   }
 }

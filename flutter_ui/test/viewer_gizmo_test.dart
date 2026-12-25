@@ -606,7 +606,7 @@ void main() {
   /// **Ctrl+Shift+T turns the picked points on screen**: about the middle of
   /// the box round them, the handles turned with them, and each point taken
   /// back into its own layer, so a turned and scaled layer turns as it looks.
-  group('pointsTurned', () {
+  group('turnedOnScreen', () {
     test('turns two mask points a quarter turn about their box', () {
       final b = box(rotation: 30, scale: 50, masks: [squareMask()]);
       final mask = b.masks.single;
@@ -615,9 +615,9 @@ void main() {
         maskPointKey(b.id, mask.id, 1),
       };
       final before = pathPointsOf(b);
-      final rect = pickedPointsBox([b], keys)!;
-      final c = rect.center;
-      final turned = maskEdited(b, mask, pointsTurned(b, keys, c, math.pi / 2))!;
+      final c = pickedPointsFrame([b], keys, b, 0)!.centre;
+      final turned = maskEdited(
+          b, mask, pointsMapped(b, keys, turnedOnScreen(c, math.pi / 2)))!;
       final after = pathPointsOf(box(rotation: 30, scale: 50, masks: [turned]));
       for (final i in [0, 1]) {
         final d = before[i].at - c;
@@ -638,8 +638,9 @@ void main() {
       final keys = {
         for (var i = 0; i < 4; i++) shapePointKey(b.id, item.id, i),
       };
-      final c = pickedPointsBox([b], keys)!.center;
-      final contents = shapeContentsEdited(b, pointsTurned(b, keys, c, math.pi))!;
+      final c = pickedPointsFrame([b], keys, b, 0)!.centre;
+      final contents = shapeContentsEdited(
+          b, pointsMapped(b, keys, turnedOnScreen(c, math.pi)))!;
       final turned = (contents.single.kind as BridgeShapeEntryKind_Item).field0;
       expect(turned.vertices[0].x, closeTo(item.vertices[2].x, 1e-6));
       expect(turned.vertices[0].y, closeTo(item.vertices[2].y, 1e-6));
@@ -647,7 +648,9 @@ void main() {
 
     test('needs two points for a box', () {
       final b = box(masks: [squareMask()]);
-      expect(pickedPointsBox([b], {maskPointKey(b.id, b.masks.single.id, 0)}),
+      expect(
+          pickedPointsFrame(
+              [b], {maskPointKey(b.id, b.masks.single.id, 0)}, b, 0),
           isNull);
     });
   });

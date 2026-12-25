@@ -3,34 +3,8 @@
 //! both of which are one Retime in Lumit
 //! ([docs/11](../../../../docs/11-AE-IMPORT.md) §3, docs/04-RETIMING.md).
 //!
-//! # In plain terms
-//!
-//! A layer is the part of an import where the most small facts have to survive
-//! at once, and most of them map straight across: the stacking order is the
-//! order, the in and out points are the in and out points, the switches are
-//! the switches. Three do not, and each gets its own care here.
-//!
-//! **The matte.** After Effects has had two ways of saying "use that layer's
-//! alpha to cut this one out": the old way, where the matte is simply whatever
-//! sits directly above, and the new way, where the layer is chosen from a
-//! dropdown. Lumit has only the second, so the old form is resolved to the
-//! layer above and both arrive as one thing.
-//!
-//! **Time stretch.** A layer stretched to 50% plays at double speed. Lumit has
-//! no stretch switch — it has Retime, which says the same thing in a more
-//! general way — so the stretch becomes the straight-line Retime that plays
-//! the source at that rate: source time is layer time times the rate, which is
-//! After Effects' own arithmetic. A *negative* stretch means "backwards", and
-//! needs no special case, because After Effects has already turned the layer
-//! round for us — it puts the layer's own zero at the far end of the bar, so
-//! layer time runs negative there and the same multiplication comes out
-//! walking back towards the beginning of the source.
-//!
-//! **Time remap.** This one is already a Retime — AE's time-remap value graph
-//! and Lumit's Retime value graph are the same mathematical object — so it is
-//! a value copy, and a hold key on it *is* a freeze without anything having to
-//! translate it. When a layer has both, the remap wins, because in After
-//! Effects it does too.
+//! When a layer has both a stretch and a remap, the remap wins, because in
+//! After Effects it does too.
 
 use std::collections::BTreeMap;
 
@@ -64,14 +38,16 @@ pub(crate) fn map_layer(
     comp: &ItemPath,
     ae: &AeLayer,
     items: &Items,
-    ids: &BTreeMap<u32, Uuid>,
     origins: &mut BTreeMap<Uuid, (f64, f64)>,
 ) -> Option<Layer> {
     let name = ae.name.clone().unwrap_or_else(|| "(unnamed)".to_string());
     // A layer with no stacking index cannot be parented to, cannot be a matte,
     // and cannot be placed. It is the one layer-level skip, and it is a row
     // rather than a failure: the rest of the composition still imports.
-    let Some(id) = ae.index.and_then(|index| ids.get(&index).copied()) else {
+    let Some(id) = ae
+        .index
+        .and_then(|index| conv.layer_ids.get(&index).copied())
+    else {
         conv.report
             .row(comp.layer(&name), Outcome::Skipped, Reason::LayerUnreadable);
         return None;
@@ -125,13 +101,6 @@ pub(crate) fn map_layer(
     // Which layer an effect parameter means by "this one" (docs/11 §5's Set
     // Channels row).
     conv.self_index = index;
-    // **An effect is measured against the layer, not the composition**. After
-    // Effects runs an effect on the layer's own raster, so Motion Tile's per
-    // cents are per cents of *that* frame and its Tile Center is a point in it;
-    // a 2560 × 1088 precomp sitting in a 1920 × 816 comp took the comp's
-    // numbers and imported with its tile cut from up and to the left of the
-    // middle. A layer with no source of its own — text, a shape, a null — draws
-    // at the comp's size, which is what the fallback is.
     let comp_size = conv.size;
     conv.size = ae
         .source_id
@@ -235,8 +204,8 @@ pub(crate) fn map_layer(
         out_point,
         start_offset,
         transform,
-        matte: matte(conv, &path, ae, index, ids),
-        parent: parent(conv, &path, ae, ids),
+        matte: matte(conv, &path, ae, index),
+        parent: parent(conv, &path, ae),
         label,
         markers: markers(conv, &ae.markers)
             .into_iter()
@@ -734,9 +703,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
 ///
 /// After Effects gives a layer one level per channel and Lumit gives it one
 /// level, so a mix that rides the two apart cannot come across whole: the left
-/// channel is what arrives, and the report says what the right one was. Read as
-/// a flat 0 dB instead — which is what this was — every layer plays at unity
-/// and a song mixed twenty decibels down comes back at full.
+/// channel is what arrives, and the report says what the right one was.
 fn volume(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> LumProperty {
     let audio = group(props, "ADBE Audio Group");
     let Some(node) = child(audio, "ADBE Audio Levels") else {
@@ -868,13 +835,7 @@ fn standard(ae: &str) -> Option<BlendMode> {
     })
 }
 
-fn matte(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    index: u32,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<MatteRef> {
+fn matte(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, index: u32) -> Option<MatteRef> {
     let matte = ae.matte.as_ref()?;
     let (channel, inverted) = match matte.kind.as_deref() {
         Some("ALPHA") => (MatteChannel::Alpha, false),
@@ -886,7 +847,7 @@ fn matte(
     // The 23.0+ form names the layer; the legacy form means the one above,
     // which in AE's 1-based top-first stack is this index minus one.
     let target = matte.layer_index.unwrap_or(index.saturating_sub(1));
-    let Some(layer) = ids.get(&target).copied() else {
+    let Some(layer) = conv.layer_ids.get(&target).copied() else {
         conv.report.row(
             path.clone(),
             Outcome::Adjusted,
@@ -904,14 +865,9 @@ fn matte(
     })
 }
 
-fn parent(
-    conv: &mut Conv<'_>,
-    path: &ItemPath,
-    ae: &AeLayer,
-    ids: &BTreeMap<u32, Uuid>,
-) -> Option<Uuid> {
+fn parent(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer) -> Option<Uuid> {
     let index = ae.parent_index?;
-    match ids.get(&index).copied() {
+    match conv.layer_ids.get(&index).copied() {
         Some(id) => Some(id),
         None => {
             conv.report.row(

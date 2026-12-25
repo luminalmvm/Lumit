@@ -104,12 +104,8 @@ impl HeadlessRenderer {
         // shares a genuinely smaller texture; Dart stretches it into the same
         // Viewer rect, which is what makes the tier cheaper at all.
         let (aw, ah) = prepared.size();
-        // Re-create the shared texture when it is missing or the size changed
-        // (a comp resize or a tier change) — a new handle is reported then,
-        // which the bridge relays so Dart re-registers.
         // Reuse the target for this size when we already hold one — the same
-        // handle comes back, so Dart does not re-register and nothing has to be
-        // bound afresh. Only a size never seen (or long unused) mints one.
+        // handle comes back, so Dart does not re-register.
         let found = self
             .shared
             .iter()
@@ -144,32 +140,6 @@ impl HeadlessRenderer {
             .ok_or_else(|| "headless render: shared texture missing after create".to_string())
     }
 
-    /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
-    /// texture, returning its exported fd and DRM metadata
-    /// ([`SharedFrameInfoLinux`]) — the Linux sibling of [`Self::render_to_shared`].
-    /// The frame never leaves the graphics card: it is composited and
-    /// display-encoded by the same interactive path (so it shares the drag fast
-    /// path), then copied into the DMA-BUF texture instead of being read back.
-    ///
-    /// The texture is created on the first call and re-used across frames (a
-    /// stable fd); a comp of different dimensions re-creates it and reports the new
-    /// fd. `Err` on an unknown comp, when wgpu is not on the Vulkan backend, when
-    /// the external-memory extensions were not enabled, or any Vulkan failure — the
-    /// bridge turns that into "no shared frame" and Dart falls back to read-back.
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
-    pub fn render_to_shared_dmabuf(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-        cacheable: bool,
-        view: u32,
-    ) -> Result<SharedFrameInfoLinux, String> {
-        let prepared = self.render_prepared(doc, comp_id, frame, quality, false, cacheable)?;
-        self.present_prepared_dmabuf(&prepared, view)
-    }
-
     #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
     pub fn present_prepared_dmabuf(
         &mut self,
@@ -178,9 +148,6 @@ impl HeadlessRenderer {
     ) -> Result<SharedFrameInfoLinux, String> {
         let shown = &prepared.texture;
         let (aw, ah) = prepared.size();
-        // Re-create the DMA-BUF texture when it is missing or the size changed
-        // (a comp resize or a tier change) — a new fd is reported then, which
-        // the bridge relays so Dart re-registers.
         // Per size and reused — see `shared` for why re-creating churns
         // handles the frontend cannot keep up with.
         let found = self
@@ -253,9 +220,6 @@ impl HeadlessRenderer {
         view: u32,
     ) -> Result<SharedFrameInfo, String> {
         let (aw, ah) = prepared.size();
-        // Re-create the surface when it is missing or the size changed (a comp
-        // resize or a tier change) — a new id is reported then, which the bridge
-        // relays so Dart re-registers.
         // Per size and reused — see `shared`.
         let found = self
             .shared_iosurface
@@ -321,19 +285,7 @@ impl HeadlessRenderer {
         self.shared.len()
     }
 
-    #[cfg(all(windows, feature = "shared-texture"))]
-    #[must_use]
-    pub fn shared_targets(&self) -> Vec<(u32, u32, u32)> {
-        self.shared
-            .iter()
-            .map(|(v, sh)| (*v, sh.width, sh.height))
-            .collect()
-    }
-
     /// Let go of whatever [`shared_pool_evictions`] says may go.
-    ///
-    /// One method for all three platforms' pools because only one of them is
-    /// compiled into any given build, and the rule they apply is the same one.
     #[cfg(any(
         all(windows, feature = "shared-texture"),
         all(target_os = "linux", feature = "shared-texture-linux"),

@@ -287,6 +287,7 @@ impl Realiser<'_> {
                 neighbour: None,
                 most: None,
                 names: &[],
+                from: 0,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
@@ -322,7 +323,7 @@ impl Realiser<'_> {
                 &[],
                 &[],
                 &tables,
-                &self.render_layer_inputs(&m.own.dof_inputs, lw, lh, m.natural_size, None),
+                &self.render_op_inputs(&m.fx, &m.own.dof_inputs, (lw, lh), m.natural_size, None),
                 &self.load_flare_lens(&m.own.flare_lens_files),
                 &self.render_layer_inputs(&m.own.mattes, lw, lh, m.natural_size, None),
                 &m.own.mask_paths,

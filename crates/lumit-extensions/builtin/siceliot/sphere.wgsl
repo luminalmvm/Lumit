@@ -39,7 +39,7 @@ struct Params {
     roughness: f32,
     /// @bounded(0, 100) @default(100) Metal
     metal: f32,
-    /// @bounded(0, 100) @default(0) Reflective
+    /// @bounded(0, 100) @default(0) @reads_input(0) Reflective
     reflective: f32,
     /// @toggle @default(0) Internal shadows
     internal_shadows: u32,

@@ -90,10 +90,8 @@ impl ThreadSafety {
 
 /// The one lock every `kOfxImageEffectRenderUnsafe` plugin queues behind.
 ///
-/// Process-wide rather than per-bundle because this package hosts in process
-/// and there is one bundle in it; docs/12 §2.3 puts the real boundary at the
-/// bundle, which is a process of its own once the broker lands, and then this
-/// lock *is* the bundle's.
+/// Process-wide rather than per-bundle because docs/12 §2.3 puts the real
+/// boundary at the bundle, which is a process of its own.
 static UNSAFE_PLUGIN_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) fn render_lock(safety: ThreadSafety, instance: &Arc<Mutex<()>>) -> Option<RenderGuard> {
@@ -225,7 +223,6 @@ fn same(held: &PropValue, handed: &PropValue) -> bool {
 }
 
 pub struct InstanceState {
-    pub context: Context,
     pub params: ParamSnapshot,
     /// What the host last handed over. A value that differs from this next
     /// time is one the host changed, and the plugin is told so; a value that
@@ -235,13 +232,10 @@ pub struct InstanceState {
     /// has relisted since.
     pub described_options: BTreeMap<String, PropValue>,
     pub pending: Vec<String>,
-    pub thread_safety: ThreadSafety,
     /// The pictures for the render **currently in flight**, by clip name.
     ///
-    /// Empty at every other moment. `clipGetImage` answers out of this map and
-    /// nothing else, so a plugin that squirrels a clip handle away and fetches
-    /// an image outside a render gets `kOfxStatFailed`, which is the truth:
-    /// there is no frame to give it.
+    /// Empty at every other moment, so a plugin that fetches an image outside a
+    /// render gets `kOfxStatFailed`.
     pub images: BTreeMap<String, Image>,
     /// The pictures for **other times** than the one being rendered, keyed by
     /// clip and by [`time_key`].
@@ -252,7 +246,6 @@ pub struct InstanceState {
     /// in-process there is nothing to prefetch from, so the map is empty and
     /// every time answers with the frame in hand.
     pub images_at: BTreeMap<(String, i64), Image>,
-    pub lock: Arc<Mutex<()>>,
 }
 
 impl InstanceState {
@@ -328,11 +321,11 @@ impl Instance {
 
         // Everything below can fail, and a half-built instance must not be left
         // in the registry, so the one failure path releases it.
-        let built = build(handle, descriptor, context, starting, thread_safety);
+        let built = build(handle, descriptor, starting);
         if built.is_err() {
             release_descriptor(handle);
         }
-        let lock = built?;
+        built?;
 
         let status = plugin.action(actions::CREATE_INSTANCE, Some(handle), None, None);
         if !matches!(status, Status::Ok | Status::ReplyDefault) {
@@ -343,7 +336,7 @@ impl Instance {
             handle,
             context,
             thread_safety,
-            lock,
+            lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -458,7 +451,7 @@ impl Instance {
         if pending.is_empty() {
             return Ok(());
         }
-        let told = self.notify(plugin, &pending, values::CHANGE_USER_EDITED, time);
+        let told = self.notify(plugin, &pending, time);
         if pending.len() > 1 {
             let mut state = state();
             if let Some(instance) = state.effects.get_mut(self.handle)?.instance.as_mut() {
@@ -501,7 +494,6 @@ impl Instance {
         plugin: &PluginRef,
         name: &str,
         value: PropValue,
-        reason: &str,
         time: f64,
     ) -> Result<(), Status> {
         {
@@ -515,18 +507,12 @@ impl Instance {
             instance.params.set(name, value.clone());
             instance.sent.set(name, value);
         }
-        self.notify(plugin, &[name.to_owned()], reason, time)
+        self.notify(plugin, &[name.to_owned()], time)
     }
 
-    fn notify(
-        &self,
-        plugin: &PluginRef,
-        names: &[String],
-        reason: &str,
-        time: f64,
-    ) -> Result<(), Status> {
+    fn notify(&self, plugin: &PluginRef, names: &[String], time: f64) -> Result<(), Status> {
         let mut wrapper = PropertySet::new();
-        if let Ok(reason) = PropValue::string(reason) {
+        if let Ok(reason) = PropValue::string(values::CHANGE_USER_EDITED) {
             wrapper.seed(keys::CHANGE_REASON, reason);
         }
         let wrapper = state().props.insert(wrapper)?;
@@ -545,7 +531,7 @@ impl Instance {
             if let Ok(name) = PropValue::string(name) {
                 in_args.seed(keys::NAME, name);
             }
-            if let Ok(reason) = PropValue::string(reason) {
+            if let Ok(reason) = PropValue::string(values::CHANGE_USER_EDITED) {
                 in_args.seed(keys::CHANGE_REASON, reason);
             }
             in_args.seed(keys::TIME, PropValue::double(time));
@@ -614,13 +600,7 @@ impl Instance {
         );
         set_images(self.handle, images, BTreeMap::new())?;
         set_project_size(self.handle, width as f64, height as f64)?;
-        let outcome = self.changed(
-            plugin,
-            name,
-            PropValue::Int(vec![0]),
-            values::CHANGE_USER_EDITED,
-            time,
-        );
+        let outcome = self.changed(plugin, name, PropValue::Int(vec![0]), time);
         // Off again whatever the plugin did, so the next render starts clean.
         let _ = take_images(self.handle);
         outcome?;
@@ -653,11 +633,8 @@ impl Instance {
 fn build(
     handle: Handle,
     descriptor: &PluginDescriptor,
-    context: Context,
     params: ParamSnapshot,
-    thread_safety: ThreadSafety,
-) -> Result<Arc<Mutex<()>>, Status> {
-    let lock = Arc::new(Mutex::new(()));
+) -> Result<(), Status> {
     let mut state = state();
 
     for param in &descriptor.params {
@@ -700,17 +677,14 @@ fn build(
         })
         .collect();
     state.effects.get_mut(handle)?.instance = Some(InstanceState {
-        context,
         described_options,
         sent: params.clone(),
         pending: Vec::new(),
         params,
-        thread_safety,
         images: BTreeMap::new(),
         images_at: BTreeMap::new(),
-        lock: Arc::clone(&lock),
     });
-    Ok(lock)
+    Ok(())
 }
 
 /// The properties an instance's own set carries beyond what the descriptor

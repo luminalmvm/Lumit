@@ -93,7 +93,6 @@ void main() {
           rgb: grey,
           neutral: 1,
           reach: 1,
-          masterSpan: 1,
           size: 100,
           enabled: true,
           keyed: false,

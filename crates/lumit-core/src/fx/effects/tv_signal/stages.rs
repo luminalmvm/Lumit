@@ -386,9 +386,6 @@ fn mixed(rgba: &mut [f32], keep: f32, stage: impl FnOnce(&mut [f32])) {
 }
 
 pub fn run(rgba: &mut [f32], w: u32, h: u32, plan: &Plan) {
-    if plan.is_identity() || w == 0 || h == 0 {
-        return;
-    }
     if let Some(s) = &plan.shift {
         mixed(rgba, plan.keep.shift, |rgba| shift_blocks(rgba, w, h, s));
         round_all(rgba);

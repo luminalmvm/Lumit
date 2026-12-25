@@ -87,7 +87,7 @@ enum Cmd {
     Slow(u32),
     Seek(f64),
     /// Seek and play, the sound there made ready first so it is heard from
-    /// its first frame ([`lumit_audio::AudioEngine::start_at`]).
+    /// its first frame ([`lumit_audio::AudioEngine::start_in`]).
     Start(f64, Option<(f64, f64)>),
     /// Sound `len` seconds from `at` once, with the transport stopped.
     Scrub {

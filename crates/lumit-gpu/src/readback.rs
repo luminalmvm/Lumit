@@ -46,6 +46,7 @@ pub fn read8(
     rx.recv()
         .map_err(|e| GpuError::Readback(e.to_string()))?
         .map_err(|e| GpuError::Readback(e.to_string()))?;
+    ctx.readable()?;
 
     let data = slice.get_mapped_range();
     let mut out = Vec::with_capacity((row * size.height) as usize);

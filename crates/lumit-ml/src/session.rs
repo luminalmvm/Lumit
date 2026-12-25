@@ -173,22 +173,15 @@ impl Session {
         self.provider
     }
 
-    /// The model's own input names and shapes, so a caller can check them
-    /// against what its manifest claims before it feeds anything. A dimension
-    /// the graph leaves open reads `-1`.
+    /// The model's own input names, so a caller can check them
+    /// against what its manifest claims before it feeds anything.
     #[must_use]
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn inputs(&self) -> Vec<(String, Vec<i64>)> {
+    pub fn inputs(&self) -> Vec<String> {
         self.inner
             .inputs()
             .iter()
-            .map(|outlet| {
-                let shape = match outlet.dtype() {
-                    ort::value::ValueType::Tensor { shape, .. } => shape.to_vec(),
-                    _ => Vec::new(),
-                };
-                (outlet.name().to_owned(), shape)
-            })
+            .map(|outlet| outlet.name().to_owned())
             .collect()
     }
 
@@ -338,7 +331,7 @@ impl Session {
     }
 
     #[must_use]
-    pub fn inputs(&self) -> Vec<(String, Vec<i64>)> {
+    pub fn inputs(&self) -> Vec<String> {
         match self.inner {}
     }
 

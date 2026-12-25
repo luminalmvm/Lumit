@@ -2,7 +2,7 @@
 //! filled ahead of the playhead, so the callback finds the rack's output
 //! waiting for it (docs/09-AUDIO.md).
 //!
-//! It runs beside the filling thread at normal priority, and may allocate
+//! It runs beside the filling thread, and may allocate
 //! and wait; the callback never waits for it. A rack that cannot keep up is
 //! heard as silence on its node, counted as starved frames, never as a late
 //! callback. On the page, which has one thread, the same step runs a few

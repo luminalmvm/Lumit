@@ -8,6 +8,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
+import '../theme/theme.dart' show DensityTokens;
 import '../widgets/controls.dart';
 import '../widgets/playhead_clock.dart';
 import '../widgets/time_readout.dart';
@@ -59,15 +60,13 @@ class AudioChromeStrip extends StatelessWidget {
         readoutPadding.horizontal +
         2;
     return Container(
-      height: t.density.navigatorBand + t.density.timelineChromeRow,
+      height: DensityTokens.navigatorBand + t.density.timelineChromeRow,
       color: t.surface1,
       padding: const EdgeInsets.only(left: 10, right: 8),
       child: LayoutBuilder(
         builder: (context, box) {
-          // The ladder a narrow outline goes down: the well keeps its floor,
-          // and the frame count and the comp's length go together as soon as
-          // what is left will not hold them. The clock is what stays, because
-          // a strip that cannot say the time is not worth its row.
+          // The clock is what stays, because a strip that cannot say the time
+          // is not worth its row.
           final whole = audioTimelineChromeCarriesCount(
             strip: box.maxWidth,
             clock: clockWidth,
@@ -78,8 +77,6 @@ class AudioChromeStrip extends StatelessWidget {
             children: [
               // Both readouts stand in slots wide enough for the longest thing
               // they can say and both can be typed into, as the Timeline's are.
-              // Only they listen to the playhead: the rest of this half stands
-              // still while it runs.
               ListenableBuilder(
                 listenable: Listenable.merge([ui.playheadFrame, ui.workspace]),
                 builder: (context, _) {
@@ -125,14 +122,9 @@ class AudioChromeStrip extends StatelessWidget {
                   );
                 },
               ),
-              // How many frames there are in all, after the frame the playhead is
-              // on. Outside the listener, because a comp's length does not move
-              // as the playhead does.
               if (whole) const SizedBox(width: 4),
               if (whole) Text(length, style: countFace),
               const SizedBox(width: outlineGap),
-              // The well takes what is left of the row and is the first to give
-              // it back, so a narrow outline still reads its clock.
               Expanded(
                 child: timelineChromeControl(
                   t,

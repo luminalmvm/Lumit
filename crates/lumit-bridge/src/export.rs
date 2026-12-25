@@ -794,6 +794,10 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
     driving::queue_again(id)
 }
 
+pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
+    driving::relinked(relink, ops);
+}
+
 pub(crate) fn today() -> String {
     names::today()
 }
@@ -900,6 +904,13 @@ pub(crate) fn queue_job_ready(id: u32) {
 
 pub(crate) fn queue_job_landed(job: uuid::Uuid) -> bool {
     driving::job_landed(job)
+}
+
+#[cfg(all(test, feature = "media"))]
+pub(crate) fn queue_document_for_test(
+    id: u32,
+) -> Option<std::sync::Arc<lumit_core::model::Document>> {
+    driving::queue_document_for_test(id)
 }
 
 #[cfg(all(test, feature = "media"))]

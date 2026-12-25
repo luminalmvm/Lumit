@@ -695,7 +695,7 @@ void main() {
             Align(
               alignment: Alignment.topLeft,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                ProjectMark(wrap: LineBubble.new),
+                ProjectMark(),
                 ActivityMark(),
               ]),
             ),

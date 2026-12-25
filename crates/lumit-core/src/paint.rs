@@ -205,24 +205,7 @@ impl PaintStroke {
         }
     }
 
-    /// The stroke's bounding box in layer coordinates, brush width included, or
-    /// `None` when it has no points. Used to skip strokes that cannot touch the
-    /// raster being drawn.
-    ///
-    /// The **whole** path, untrimmed: this answers "where could this stroke
-    /// ever be", which is what a caller asking about a stroke wants. The
-    /// rasteriser measures the trimmed piece itself.
-    pub fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
-        bounds_of(&self.points, self.width)
-    }
-
-    /// The piece of the path drawn at `t`, in the order it was painted — the
-    /// whole path when Start is 0 and End is 100, which is nearly always.
-    pub fn drawn_at(&self, t: f64) -> Vec<(f64, f64)> {
-        self.drawn_pressed_at(t).0
-    }
-
-    /// [`drawn_at`](Self::drawn_at) with the pressure at each surviving point
+    /// The piece of the path drawn at `t`, with the pressure at each surviving point
     /// beside it — empty when the stroke has no pressures at all, which is the
     /// constant 1.0.
     pub fn drawn_pressed_at(&self, t: f64) -> (Vec<(f64, f64)>, Vec<f64>) {
@@ -438,29 +421,6 @@ pub fn apply_strokes_f32(
         };
         composite_f32(rgba, source.as_deref(), w, sx, sy, stroke, &coverage);
     }
-}
-
-/// The 0..255 coverage a stroke's brush leaves on a `w`×`h` raster, or `None`
-/// when it cannot touch it at all.
-///
-/// Public because the same numbers answer "did this stroke mark this pixel",
-/// which is what the tests ask and what a GPU path would upload.
-pub fn coverage_of(
-    stroke: &PaintStroke,
-    w: u32,
-    h: u32,
-    sx: f64,
-    sy: f64,
-    t: f64,
-) -> Option<Vec<u8>> {
-    let mut coverage = Coverage::default();
-    coverage.fill(stroke, w, h, sx, sy, t)?;
-    let mut image = vec![0u8; (w as usize).checked_mul(h as usize)?];
-    for (y, x, row) in coverage.rows() {
-        let start = (y as usize) * (w as usize) + x as usize;
-        image[start..start + row.len()].copy_from_slice(row);
-    }
-    Some(image)
 }
 
 #[derive(Clone, Copy)]

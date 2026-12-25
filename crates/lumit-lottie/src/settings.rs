@@ -1,8 +1,3 @@
-//! How a vector export is asked for: the format, how text and pictures go
-//! out, the frame rate, the span and the players the check judges against.
-//!
-//! Runs wherever the caller runs; nothing here does any work.
-
 use lumit_core::time::FrameRate;
 
 use crate::check::Players;

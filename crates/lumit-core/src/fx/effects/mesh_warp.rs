@@ -47,8 +47,6 @@ use lumit_fx_macros::Effect;
 
 pub const MAX_CELLS: u32 = 31;
 
-pub const MAX_VERTICES: usize = ((MAX_CELLS + 1) * (MAX_CELLS + 1)) as usize;
-
 /// The six rows of one crossing, by the end of their id: where it is, how far
 /// its row handle reaches, how far its column handle reaches.
 pub const AXES: [&str; 6] = ["x", "y", "hx", "hy", "vx", "vy"];
@@ -102,11 +100,6 @@ pub fn vertex_id(rows: u32, columns: u32, r: u32, c: u32, axis: &str) -> String 
     format!("mesh_{rows}x{columns}_r{r}c{c}_{axis}")
 }
 
-#[must_use]
-pub fn is_vertex_id(id: &str) -> bool {
-    id.starts_with("mesh_")
-}
-
 /// Where crossing `(r, c)` sits on a flat grid, per cent of the layer.
 #[must_use]
 pub fn rest(rows: u32, columns: u32, r: u32, c: u32) -> (f64, f64) {
@@ -145,13 +138,9 @@ pub fn rest_value(rows: u32, columns: u32, r: u32, c: u32, axis: &str) -> f64 {
 pub fn grid_of(inst: &EffectInstance) -> (u32, u32) {
     let read = |id: &str, default: i64| -> i64 {
         match inst.params.iter().find(|p| p.id == id).map(|p| &p.value) {
-            Some(EffectValue::Float(p)) => match &p.animation {
-                crate::anim::Animation::Static(v) => v.round() as i64,
-                crate::anim::Animation::Keyframed(keys) => {
-                    keys.first().map_or(default, |k| k.value.round() as i64)
-                }
-                crate::anim::Animation::Expression(_) => default,
-            },
+            Some(EffectValue::Float(p)) => {
+                p.underneath(f64::MIN).map_or(default, |v| v.round() as i64)
+            }
             _ => default,
         }
     };
@@ -592,6 +581,18 @@ mod tests {
         let (s, _, _) = surface(&p, 0.5, 0.5);
         let (u, v) = source_of(&p, s[0], s[1], 100.0, 100.0).unwrap();
         assert!((u - 0.5).abs() < 1e-3 && (v - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_expression_on_rows_keeps_the_grid() {
+        let mut inst = crate::fx::builtins::instantiate("mesh_warp").unwrap();
+        for p in &mut inst.params {
+            if let (true, EffectValue::Float(rows)) = (p.id == "rows", &mut p.value) {
+                *rows = crate::anim::Property::fixed(2.0);
+                rows.set_animation(crate::anim::Animation::Expression("value".into()));
+            }
+        }
+        assert_eq!(grid_of(&inst), (2, 7));
     }
 
     #[test]

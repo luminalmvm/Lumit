@@ -1,13 +1,6 @@
 //! Footage interpretation: how a file's frames are read before the engine
 //! sees them (docs/01-GLOSSARY.md: Interpretation).
 //!
-//! In plain terms: the file says one thing and the user knows better. Its
-//! alpha was saved against a colour, it was shot at 60 fps to be played at 24,
-//! it is interlaced, its pixels aren't square, or it should play three times
-//! over. None of that changes the file. It changes which of the file's frames
-//! is "frame 12", how many there are, how fast they run and what the pixels of
-//! one mean.
-//!
 //! Everything here is arithmetic on frame numbers and on decoded pixels, and
 //! opens no file. The probe, the frame index and the decoder apply it, so
 //! whatever asks them about an interpreted [`crate::sequence::MediaSource`] is answered

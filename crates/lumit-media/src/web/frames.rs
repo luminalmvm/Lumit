@@ -246,24 +246,8 @@ impl VideoDecoder {
         Ok(Self(Video::open(src.into(), index)?))
     }
 
-    pub fn open_with(
-        src: impl Into<MediaSource>,
-        index: FrameIndex,
-        _allow_hardware: bool,
-    ) -> Result<Self, MediaError> {
-        Self::open(src, index)
-    }
-
     pub fn frame_count(&self) -> usize {
         self.0.index.frame_count()
-    }
-
-    pub fn seeks(&self) -> usize {
-        0
-    }
-
-    pub fn is_hardware(&self) -> bool {
-        false
     }
 
     pub fn card_bytes(&self) -> u64 {

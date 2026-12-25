@@ -1,10 +1,5 @@
-//! A previewed value standing in for the stored one.
-
 use super::*;
 
-// The live value-drag preview renders a comp patched with the provisional
-// value. Patching a layer's Position X to 500 must show through as the
-// draw's position, without touching the committed document.
 #[test]
 fn patch_layer_prop_overrides_the_previewed_value() {
     use lumit_core::model::TransformProp;
@@ -72,7 +67,6 @@ fn patch_layer_prop_overrides_the_previewed_value() {
     };
 
     let patched = patch_layer_prop(&comp, layer.id, TransformProp::PositionX, 500.0);
-    // The committed comp is untouched (default position 0).
     assert_eq!(comp.layers[0].transform.position_x.value_at(0.0), 0.0);
 
     let lp = CompLayerPixels {

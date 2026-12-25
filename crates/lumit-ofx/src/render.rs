@@ -210,7 +210,6 @@ impl RenderRequest {
 
 pub struct Rendered {
     pub frame: Frame16,
-    pub region_of_definition: RectI,
     /// `getFramesNeeded`'s answer: per clip, the first and last frame the
     /// plugin wants to see. The evaluation graph's temporal edges are made from
     /// this (docs/05 §4.2), and the engine decodes the frames it names for the
@@ -496,14 +495,12 @@ pub fn render_with_prefetch(
     };
     Ok(Rendered {
         frame,
-        region_of_definition: answers.region_of_definition,
         frames_needed: answers.frames_needed,
         identity_of: answers.identity_of,
     })
 }
 
 struct Answers {
-    region_of_definition: RectI,
     frames_needed: BTreeMap<String, (f64, f64)>,
     /// The clip the plugin said this frame is a copy of, if it said so — in
     /// which case no render happened at all.
@@ -601,7 +598,6 @@ fn ask(
             .flatten()
             .cloned();
         return Ok(Answers {
-            region_of_definition,
             frames_needed,
             identity_of: Some(clip),
             identity_frame,
@@ -612,7 +608,6 @@ fn ask(
 
     render_sequence(plugin, handle, request, token)?;
     Ok(Answers {
-        region_of_definition,
         frames_needed,
         identity_of: None,
         identity_frame: None,

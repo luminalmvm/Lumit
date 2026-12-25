@@ -96,6 +96,13 @@ fn films_seed_is_open_while_anything_reads_it() {
             grain || weave || flicker
         );
     }
+    film.params
+        .iter_mut()
+        .find(|p| p.id == "dust")
+        .unwrap()
+        .value = EffectValue::Float(Property::fixed(20.0));
+    assert!(enabled::param_enabled(&film, "seed"));
+    assert!(enabled::param_enabled(&film, "animate"));
 }
 
 #[test]

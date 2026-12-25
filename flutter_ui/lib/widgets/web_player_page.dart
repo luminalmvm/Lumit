@@ -74,7 +74,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
         svg.setAttribute('height', '100%');
         svg.pauseAnimations();
         svg.setCurrentTime(d.frame / fps);
-        lumit.call('ready', {});
         if (playing) play();
       });
       return;
@@ -84,7 +83,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:transparent}
       rendererSettings: { preserveAspectRatio: 'xMidYMid meet' }
     });
     anim.addEventListener('DOMLoaded', function () {
-      lumit.call('ready', {});
       if (playing) anim.goToAndPlay(d.frame, true); else anim.goToAndStop(d.frame, true);
     });
     anim.addEventListener('enterFrame', function () { report(Math.floor(anim.currentFrame)); });

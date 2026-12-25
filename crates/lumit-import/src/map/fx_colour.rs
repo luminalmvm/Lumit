@@ -1,31 +1,8 @@
 //! The effect mapping table, colour / blur / generate / temporal half
 //! ([docs/11-AE-IMPORT.md](../../../../docs/11-AE-IMPORT.md) §5).
 //!
-//! # In plain terms
-//!
-//! An After Effects effect and its Lumit counterpart do the same job with
-//! controls that are *nearly* the same and never quite. This file is the list
-//! of the differences, written down once per effect: which AE dial becomes
-//! which Lumit dial, what arithmetic turns one number into the other, and —
-//! the part that matters most — what could not come across at all, so the
-//! import report can say so rather than the picture quietly changing.
-//!
-//! Four rules run through the whole of it.
-//!
-//! **A dial is converted, not guessed.** Where the two sides measure in
-//! different units the conversion is arithmetic on every value *and on every
-//! keyframe*: a glow threshold that After Effects measured as a display value
-//! becomes scene-linear light, including the number on each key and the speed
-//! of each handle. A blur radius needs no arithmetic — After Effects' pixels
-//! are Lumit's px@comp (docs/08 §2.3). Where the
-//! conversion is not a straight line — a colour crossing from display space
-//! into scene-linear light — the values are still exact and the *handles* are
-//! not, and that is a report row of its own.
-//!
 //! **What has no counterpart is reported, never approximated into something
-//! that looks similar.** docs/11 §5 says this effect by effect and this file
-//! obeys it literally: an After Effects control Lumit does not have leaves a
-//! row naming it, and the effect still imports.
+//! that looks similar.**
 //!
 //! **An option list maps by position, and the position is pinned.** After
 //! Effects stores a dropdown as a number, so a wrong order is a silently wrong
@@ -81,11 +58,7 @@ pub(super) fn claim(
 fn build(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<EffectInstance> {
     let row = super::table::table().row(match_name_of(node))?;
     // A row the table deliberately sends to a placeholder, naming what does the
-    // job in Lumit instead (docs/11 §5). Curves is not one of them any more:
-    // its point list is the property After Effects' own scripting cannot read,
-    // but the direct `.aep` route reads it out of the file, so the effect maps
-    // on that route and takes the ordinary placeholder road on the Bridge's,
-    // where there are no bytes to decode.
+    // job in Lumit instead (docs/11 §5).
     if let Some(instead) = &row.suggest {
         suggest(conv, path, node, instead);
         return None;
@@ -285,9 +258,9 @@ impl<'a> Fx<'a> {
 
     /// An AE point onto Lumit's adjacent `_x`/`_y` pair (docs/08 §1.1 — a
     /// point is two floats and a naming convention).
-    pub(super) fn point(&mut self, conv: &mut Conv<'_>, ae_id: &str, x: &str, y: &str, k: f64) {
-        self.float_axis(conv, ae_id, 0, x, k, 0.0);
-        self.float_axis(conv, ae_id, 1, y, k, 0.0);
+    pub(super) fn point(&mut self, conv: &mut Conv<'_>, ae_id: &str, x: &str, y: &str) {
+        self.float_axis(conv, ae_id, 0, x, 1.0, 0.0);
+        self.float_axis(conv, ae_id, 1, y, 1.0, 0.0);
     }
 
     /// An AE colour onto a Lumit colour. The three light channels cross from
@@ -546,10 +519,8 @@ fn directional_blur(
     fx.done()
 }
 
-/// "Radial Blur" → **Radial blur** (docs/08 §3.10). Amount carries as pixels
-/// and the centre is a point on both sides — AE's layer pixels are Lumit's
-/// px@comp, so the two numbers copy across — while AE's antialiasing and seed
-/// have no counterpart.
+/// "Radial Blur" → **Radial blur** (docs/08 §3.10). AE's layer pixels are
+/// Lumit's px@comp.
 fn radial_blur(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -558,7 +529,7 @@ fn radial_blur(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     fx.float(conv, "ADBE Radial Blur-0001", "amount", 1.0, 0.0);
-    fx.point(conv, "ADBE Radial Blur-0002", "centre_x", "centre_y", 1.0);
+    fx.point(conv, "ADBE Radial Blur-0002", "centre_x", "centre_y");
     // 1 Spin, 2 Zoom — AE's default of 1 is Spin, which is Lumit's 0.
     fx.choice(conv, "ADBE Radial Blur-0003", "radial_type", |v| {
         (u32::from(v == 2), None)
@@ -687,10 +658,8 @@ fn channel_group(v: i64) -> Option<&'static str> {
     }
 }
 
-/// "Curves" → **Curves** (docs/08 §3.30). All five channels' control
-/// points live in one arbitrary-data blob that After Effects' own scripting
-/// refuses to hand over; [`super::curves`] reads it out of the file
-/// itself, and the five point lists land on Lumit's five in the same order.
+/// "Curves" → **Curves** (docs/08 §3.30). [`super::curves`] reads the points
+/// out of the file itself.
 ///
 /// **The Bridge route still gets a placeholder.** Its capture has the property
 /// but no bytes — nothing to decode — so the effect falls through to the
@@ -713,8 +682,6 @@ fn curves(
     {
         fx.set(lumit, EffectValue::Curve(points));
     }
-    // The two honest differences, both of them about the line rather than the
-    // points. The points themselves cross exactly.
     fx.differs(
         conv,
         "the curve bends scene-linear light where After Effects bent display values, so the \
@@ -729,9 +696,7 @@ fn curves(
     fx.done()
 }
 
-/// "Levels" → **Levels** (docs/08 §3.31). The scripting DOM exposes one set of
-/// five numbers plus the Channel picker that says which channel they belong
-/// to, so the import writes that channel's group and leaves the others neutral.
+/// "Levels" → **Levels** (docs/08 §3.31).
 fn levels(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -783,11 +748,9 @@ fn levels(
     fx.done()
 }
 
-/// "Hue/Saturation" → **Hue and saturation** (docs/08 §3.33), on the same
-/// shape as Levels: one set of three sliders and a picker naming the range
-/// they belong to. A colourised instance is the one case that takes the
-/// placeholder road, because Colorize discards the source hue and no Lumit
-/// control does that.
+/// "Hue/Saturation" → **Hue and saturation** (docs/08 §3.33). A colourised
+/// instance is the one case that takes the placeholder road, because Colorize
+/// discards the source hue and no Lumit control does that.
 fn hue_saturation(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -848,9 +811,7 @@ fn hue_saturation(
     fx.done()
 }
 
-/// "Brightness & Contrast" → **Brightness** (docs/08 §3.32). One effect
-/// carrying both sliders under AE's names and AE's neutral point, so both
-/// numbers cross unchanged.
+/// "Brightness & Contrast" → **Brightness** (docs/08 §3.32).
 fn brightness(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -1192,8 +1153,7 @@ fn exposure(
 /// into), so the file row lands empty and the report names it: the
 /// effect is in the stack, in the right place, with the right neighbours, and
 /// the `.cube` is re-picked once. Input space is left at Linear, which is what
-/// After Effects applies the table in and what this effect did before the row
-/// existed.
+/// After Effects applies the table in.
 fn apply_colour_lut(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -1205,9 +1165,7 @@ fn apply_colour_lut(
     fx.done()
 }
 
-/// "Fill" → **Fill** (docs/08 §3.34). Exact for a whole-alpha fill; a
-/// mask-targeted one, with its Invert and the two Feather controls, is
-/// reported rather than approximated.
+/// "Fill" → **Fill** (docs/08 §3.34).
 fn fill(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -1241,9 +1199,9 @@ fn gradient(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "ADBE Ramp-0001", "start_x", "start_y", 1.0);
+    fx.point(conv, "ADBE Ramp-0001", "start_x", "start_y");
     fx.colour(conv, "ADBE Ramp-0002", "start_colour");
-    fx.point(conv, "ADBE Ramp-0003", "end_x", "end_y", 1.0);
+    fx.point(conv, "ADBE Ramp-0003", "end_x", "end_y");
     fx.colour(conv, "ADBE Ramp-0004", "end_colour");
     // 1 Linear Ramp, 2 Radial Ramp — AE's default of 1 is Lumit's 0.
     fx.choice(conv, "ADBE Ramp-0005", "shape", |v| {
@@ -1263,8 +1221,7 @@ fn gradient(
     fx.done()
 }
 
-/// "Noise" → **Noise** (docs/08 §3.36). Amount and colour noise map directly;
-/// AE's "Clip result values" has no counterpart, scene-linear having headroom.
+/// "Noise" → **Noise** (docs/08 §3.36).
 fn noise(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -1338,7 +1295,7 @@ fn fractal_noise(
         fx.float(conv, ae, lumit, AE_FRACTAL_SCALE_BASE, 0.0);
     }
     fx.rebased(conv, "Scale");
-    fx.point(conv, "ADBE Fractal Noise-0013", "offset_x", "offset_y", 1.0);
+    fx.point(conv, "ADBE Fractal Noise-0013", "offset_x", "offset_y");
     fx.float(conv, "ADBE Fractal Noise-0015", "complexity", 1.0, 0.0);
     fx.float(conv, "ADBE Fractal Noise-0017", "sub_influence", 1.0, 0.0);
     fx.float(conv, "ADBE Fractal Noise-0018", "sub_scaling", 1.0, 0.0);
@@ -1377,8 +1334,8 @@ fn beam(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "ADBE Laser-0001", "start_x", "start_y", 1.0);
-    fx.point(conv, "ADBE Laser-0002", "end_x", "end_y", 1.0);
+    fx.point(conv, "ADBE Laser-0001", "start_x", "start_y");
+    fx.point(conv, "ADBE Laser-0002", "end_x", "end_y");
     let at_zero = |fx: &Fx<'_>, id: &str| match fx.inst.param(id) {
         Some(EffectValue::Float(p)) => p.value_at(0.0),
         _ => 0.0,
@@ -1441,14 +1398,8 @@ fn lightning(
             ),
         },
     );
-    fx.point(conv, "ADBE Lightning 2-0002", "origin_x", "origin_y", 1.0);
-    fx.point(
-        conv,
-        "ADBE Lightning 2-0003",
-        "direction_x",
-        "direction_y",
-        1.0,
-    );
+    fx.point(conv, "ADBE Lightning 2-0002", "origin_x", "origin_y");
+    fx.point(conv, "ADBE Lightning 2-0003", "direction_x", "direction_y");
     fx.float(conv, "ADBE Lightning 2-0004", "conductivity", 1.0, 0.0);
     fx.float(conv, "ADBE Lightning 2-0006", "core_radius", 1.0, 0.0);
     fx.colour(conv, "ADBE Lightning 2-0008", "core_colour");
@@ -1493,7 +1444,7 @@ fn radio_waves(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "APC Radio Waves-0004", "centre_x", "centre_y", 1.0);
+    fx.point(conv, "APC Radio Waves-0004", "centre_x", "centre_y");
 
     // §2.4 forbids an effect that reads the clock, so the clock becomes two
     // keyframes running at one second a second across the layer's own span —
@@ -1742,9 +1693,7 @@ fn add_grain(
     fx.done()
 }
 
-/// "Scribble" → **Scribble** (docs/08 §3.78), the first import to carry a mask
-/// reference across. The mask, the stroke and the wiggle convert; the
-/// edge options, the variations and the multi-mask fill types are reported.
+/// "Scribble" → **Scribble** (docs/08 §3.78).
 fn scribble(
     conv: &mut Conv<'_>,
     path: &ItemPath,

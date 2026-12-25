@@ -39,8 +39,6 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-pub const COLOUR_WARPER: &str = "colour_warper";
-
 pub const RESOLUTION_OPTIONS: [&str; 2] = ["Six hues", "Eight hues"];
 
 pub const RINGS: usize = 3;

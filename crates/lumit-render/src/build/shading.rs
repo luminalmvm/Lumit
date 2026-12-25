@@ -54,9 +54,6 @@ pub fn shading_lights(
     if unlit {
         lights.retain(|l| l.shadow_darkness > 0.0);
     }
-    if lights.is_empty() {
-        return Vec::new();
-    }
     if lights.len() > lumit_gpu::fx::lighting::MAX_LIT_LIGHTS {
         let (lx, ly) = (
             read(layer, &layer.transform.position_x),
@@ -206,10 +203,8 @@ pub fn shading_material(
     }
 }
 
-/// A point through a column-major placement matrix, done by hand so the render
-/// crate does not take a maths dependency for nine multiplies. Placements are
-/// affine — the camera's perspective is applied later — so there is no w to
-/// divide by.
+/// A point through a column-major placement matrix. Placements are affine — the
+/// camera's perspective is applied later — so there is no w to divide by.
 pub(crate) fn place_point(m: &[[f32; 4]; 4], x: f32, y: f32, z: f32) -> [f32; 3] {
     [0, 1, 2].map(|k| m[0][k] * x + m[1][k] * y + m[2][k] * z + m[3][k])
 }

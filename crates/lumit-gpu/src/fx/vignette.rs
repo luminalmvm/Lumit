@@ -2,11 +2,6 @@ use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
 
-/// One resolved vignette (docs/08 §3.14): darkens toward black away from
-/// the frame centre. Radius/Softness/Roundness are already-clamped
-/// fractions; the kernel derives the distance metric from its own
-/// `textureDimensions`, exactly like the CPU reference derives it from
-/// `w`/`h` — no raster conversion happens host-side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VignetteOp {
     /// 0..1: darkening strength; 0 is the neutral point.

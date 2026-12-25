@@ -43,13 +43,9 @@ const double _dragSlop = 6.0;
 /// degradation ladder, step 5, and the "every panel declares a minimum" rule
 /// that goes with it).
 ///
-/// In plain terms: a panel shrinks by shedding — a word here, a column there —
-/// but every panel reaches a width where there is nothing left to shed and the
-/// only honest answers are to slide the content sideways or to paint outside
-/// the box. This number is where that line is, and [PanelFloor] is what does
-/// the sliding. Dragging a seam past it is refused outright, so the ordinary
-/// way of making a panel narrow never reaches the scrolling case at all; the
-/// scroll is for the window that is simply too small to hold the workspace.
+/// [PanelFloor] does the sliding. Dragging a seam past it is refused outright,
+/// so the scroll is for the window that is simply too small to hold the
+/// workspace.
 ///
 /// The numbers are what each panel measurably needs once its own ladder has
 /// run out — the width its narrowest useful arrangement lays out at without
@@ -160,10 +156,8 @@ double dockMinHeight(DockNode node) => switch (node) {
 /// Holds [child] to [minWidth] and slides it sideways when the pane is
 /// narrower than that (§12A.6's ladder, step 5).
 ///
-/// In plain terms: rather than squeeze a panel into a box it cannot fit, give
-/// it the box it needs and let the user push it left and right. Every docked
-/// panel is wrapped in one of these, which is why a panel nobody has audited
-/// for narrow widths still cannot paint outside its pane.
+/// Every docked panel is wrapped in one of these, which is why a panel nobody
+/// has audited for narrow widths still cannot paint outside its pane.
 class PanelFloor extends StatelessWidget {
   final double minWidth;
   final Widget child;
@@ -933,7 +927,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
                 FloatingTitleLine(
                   theme: t,
                   window: host.window.handle,
-                  onTop: w.onTop,
                   onMenu: edge.onMenu,
                 ),
               Expanded(child: area!),
@@ -1057,15 +1050,13 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   Widget _buildSplit(BuildContext context, DockSplit split, {_Edge? edge}) {
     final t = ThemeScope.of(context).theme;
     final horizontal = split.axis == DockAxis.horizontal;
-    final shown = [for (var i = 0; i < split.children.length; i++) i];
     return LayoutBuilder(
       builder: (context, box) {
         final seams =
-            (shown.length - 1) * _Divider.extentFor(t.tokens.tileGap);
-        final weights = _givenWay(split, shown,
-            (horizontal ? box.maxWidth : box.maxHeight) - seams);
-        final children =
-            _splitChildren(context, t, split, shown, weights, edge);
+            (split.children.length - 1) * _Divider.extentFor(t.tokens.tileGap);
+        final weights = _givenWay(
+            split, (horizontal ? box.maxWidth : box.maxHeight) - seams);
+        final children = _splitChildren(context, t, split, weights, edge);
         // Every child fills its slot across the split too. A stack with
         // every panel shut is no taller than its headers, and stood in the
         // middle of its slot.
@@ -1090,18 +1081,16 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
           ? dockMinWidth(child)
           : dockMinHeight(child);
 
-  /// What each shown child of a split is drawn at along [room]: its share,
+  /// What each child of a split is drawn at along [room]: its share,
   /// except that a child smaller than its panels' least is grown to it, the
   /// room coming off the sibling with the most to spare above its own. Only
   /// the drawing gives way; the shares the user dragged stay as they were,
   /// and a bigger window puts them back.
-  List<double> _givenWay(DockSplit split, List<int> shown, double room) {
-    final total = shown.fold<double>(0, (sum, i) => sum + split.shares[i]);
-    if (total <= 0 || !room.isFinite || room <= 0) {
-      return [for (final i in shown) split.shares[i]];
-    }
-    final width = [for (final i in shown) split.shares[i] / total * room];
-    final least = [for (final i in shown) _least(split, split.children[i])];
+  List<double> _givenWay(DockSplit split, double room) {
+    final total = split.shares.fold<double>(0, (sum, share) => sum + share);
+    if (total <= 0 || !room.isFinite || room <= 0) return split.shares;
+    final width = [for (final share in split.shares) share / total * room];
+    final least = [for (final child in split.children) _least(split, child)];
     for (var k = 0; k < width.length; k++) {
       var short = least[k] - width[k];
       while (short > 0.5) {
@@ -1124,14 +1113,15 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   }
 
   List<Widget> _splitChildren(BuildContext context, LumitTheme t,
-      DockSplit split, List<int> shown, List<double>? weights,
+      DockSplit split, List<double> weights,
       [_Edge? edge]) {
     final horizontal = split.axis == DockAxis.horizontal;
     // The buttons are in the corner the line ends at: the left one in a
     // right to left language.
-    final last = edge?.direction == TextDirection.rtl ? 0 : shown.length - 1;
+    final last =
+        edge?.direction == TextDirection.rtl ? 0 : split.children.length - 1;
     final children = <Widget>[];
-    for (final (k, i) in shown.indexed) {
+    for (var i = 0; i < split.children.length; i++) {
       // Side by side, every child runs along the top edge. One above
       // another, only the first does.
       final _Edge? along = edge == null
@@ -1139,33 +1129,30 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
           : horizontal
               ? (
                   host: edge.host,
-                  corner: edge.corner && k == last,
+                  corner: edge.corner && i == last,
                   direction: edge.direction,
                   onMenu: edge.onMenu,
                 )
-              : k == 0
+              : i == 0
                   ? edge
                   : null;
       children.add(Expanded(
         // Flex is integer; scale the weight up to keep precision.
-        flex: ((weights?[k] ?? split.shares[i]) * 10000)
-            .round()
-            .clamp(1, 1 << 30),
+        flex: (weights[i] * 10000).round().clamp(1, 1 << 30),
         child: _buildNode(context, split.children[i], edge: along),
       ));
-      if (k < shown.length - 1) {
-        final j = shown[k + 1];
+      if (i < split.children.length - 1) {
         children.add(_Divider(
           horizontal: horizontal,
           gap: t.tokens.tileGap,
           onDrag: (delta, totalExtent) {
             setState(() {
-              _resize(split, i, j, horizontal ? delta.dx : delta.dy,
+              _resize(split, i, i + 1, horizontal ? delta.dx : delta.dy,
                   totalExtent);
             });
           },
           onDragEnd: widget.onLayoutChanged,
-          onReset: (extent) => _equalise(split, i, j, extent),
+          onReset: (extent) => _equalise(split, i, i + 1, extent),
         ));
       }
     }
@@ -1788,17 +1775,10 @@ class _DividerState extends State<_Divider> {
     // The visible gap keeps the token width; the hit area is padded to a
     // comfortable 7 px so a 1 px hairline is still grabbable.
     final hit = _Divider.extentFor(widget.gap);
-    // **The whole seam is painted, not just the hairline in it** (owner, desk
-    // test). The hit padding is layout, so the panes stand `hit` apart whatever
-    // the token says — and only `gap` of that was ever painted, leaving 3 px of
-    // nothing either side of the hairline. Nothing composites onto whatever
-    // happens to be underneath, and under Sharp that is the dock's `surface_0`
-    // — the same value the Graph panel grounds its canvas in, so the seam
-    // between the small Viewer and the Node panel read as a slot with the graph
-    // showing through it. Every split is this one widget, so every seam had it.
-    //
-    // The ground goes edge to edge; the hairline stays [gap] wide inside it, so
-    // hover and drag still light a hairline rather than the whole band.
+    // The whole seam is painted, not just the hairline in it: the hit padding
+    // is layout, so the panes stand `hit` apart whatever the token says, and
+    // what is underneath would show through the rest. The hairline stays [gap]
+    // wide inside it, so hover and drag do not light the whole band.
     return MouseRegion(
       cursor: _corner.isNotEmpty
           ? (defaultTargetPlatform == TargetPlatform.macOS
@@ -1829,14 +1809,9 @@ class _DividerState extends State<_Divider> {
           position: d.globalPosition,
           builder: (close) => FloatSurface(
             child: IntrinsicWidth(
-              child: MenuRow(
-                key: const ValueKey('seam-menu-reset'),
-                onPressed: () {
-                  close(null);
-                  widget.onReset(_extent());
-                },
-                child: MenuLabel(l10n.resetSplit),
-              ),
+              child: commandRow(l10n.resetSplit,
+                  () => widget.onReset(_extent()), () => close(null),
+                  id: 'seam-menu-reset'),
             ),
           ),
         ),
@@ -1992,7 +1967,6 @@ class _TabGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final shown = [for (var i = 0; i < tabs.children.length; i++) i];
     final front = tabs.active.clamp(0, tabs.children.length - 1);
     final active = tabs.children[front];
 
@@ -2005,7 +1979,7 @@ class _TabGroup extends StatelessWidget {
           _onTop(
             edge,
             TabWheel(
-              count: shown.length,
+              count: tabs.children.length,
               front: () => tabs.active,
               onFront: (i) {
                 tabs.active = i;
@@ -2014,7 +1988,6 @@ class _TabGroup extends StatelessWidget {
               },
               child: _TabStrip(
                 tabs: tabs,
-                shown: shown,
                 front: front,
                 drag: drag,
                 onClose: onClose,
@@ -2022,20 +1995,11 @@ class _TabGroup extends StatelessWidget {
               ),
             ),
           ),
-          // Two requirements meet here, each once lost to the other. Panel
-          // state, scroll offsets, twirl-downs, survives a tab switch, so a
-          // hidden tab's subtree stays MOUNTED (the TF round 5 fix, pinned by
-          // dock_panel_state_test). And a hidden tab is never BUILT (Airyzz's
-          // "dont build invisible panels", restored after a merge overwrote
-          // it): not at all before it is first shown, and not again while
-          // hidden, _KeepAlivePane returns the same built instance, and an
-          // identical child short-circuits Flutter's rebuild, so the dock
-          // rebuilding sixty times a second never reaches a hidden panel.
           Expanded(
             child: Stack(
               children: [
-                for (final i in shown)
-                  _paneBody(context, tabs.children[i].id, i == front),
+                for (final (i, child) in tabs.children.indexed)
+                  _paneBody(context, child.id, i == front),
               ],
             ),
           ),
@@ -2081,9 +2045,6 @@ double _tabChrome(LumitTheme t) {
 /// The whole line, its margins included, takes the group's right-click.
 class _TabStrip extends StatefulWidget {
   final DockTabs tabs;
-
-  /// The tabs not popped out, by index into the group.
-  final List<int> shown;
   final int front;
   final _DragController drag;
   final void Function(PaneId) onClose;
@@ -2091,7 +2052,6 @@ class _TabStrip extends StatefulWidget {
 
   const _TabStrip({
     required this.tabs,
-    required this.shown,
     required this.front,
     required this.drag,
     required this.onClose,
@@ -2103,8 +2063,6 @@ class _TabStrip extends StatefulWidget {
 }
 
 class _TabStripState extends State<_TabStrip> {
-  final ScrollController _scroll = ScrollController();
-
   /// Whether the strip holds more than it shows, as its last layout found.
   /// Worked out from the names' widths rather than from the scroll view, so
   /// the mark that appears cannot change the answer that put it there.
@@ -2113,12 +2071,6 @@ class _TabStripState extends State<_TabStrip> {
   /// Each name's width as measured, by its words and style, so a dock
   /// redrawing every frame measures nothing twice.
   final Map<(String, TextStyle, TextScaler), double> _words = {};
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
 
   void _front(int i) {
     widget.tabs.active = i;
@@ -2167,15 +2119,16 @@ class _TabStripState extends State<_TabStrip> {
   (Map<int, double>, bool) _fit(
       LumitTheme t, TextStyle ambient, double room, TextScaler scaler) {
     final words = {
-      for (final i in widget.shown) i: _word(t, ambient, i, scaler)
+      for (var i = 0; i < widget.tabs.children.length; i++)
+        i: _word(t, ambient, i, scaler)
     };
     final rest = [
-      for (final i in widget.shown)
+      for (var i = 0; i < widget.tabs.children.length; i++)
         if (i != widget.front) i
     ]..sort((a, b) => words[a]!.compareTo(words[b]!));
     // A pixel short, so rounding never tips a strip that fits into scrolling.
     var left = room -
-        widget.shown.length * _tabChrome(t) -
+        widget.tabs.children.length * _tabChrome(t) -
         (words[widget.front] ?? 0) -
         1;
     if (rest.fold<double>(0, (sum, i) => sum + words[i]!) <= left) {
@@ -2226,8 +2179,8 @@ class _TabStripState extends State<_TabStrip> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _tabRows(widget.tabs, widget.shown, widget.front,
-                () => close(null), _front),
+            children: _tabRows(
+                widget.tabs, widget.front, () => close(null), _front),
           ),
         ),
       ),
@@ -2268,10 +2221,10 @@ class _TabStripState extends State<_TabStrip> {
             final row = Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final i in widget.shown)
+                for (final (i, child) in widget.tabs.children.indexed)
                   _TabPill(
-                    pane: widget.tabs.children[i].id,
-                    title: paneTitle(widget.tabs.children[i].id),
+                    pane: child.id,
+                    title: paneTitle(child.id),
                     active: i == widget.front,
                     word: caps[i],
                     drag: widget.drag,
@@ -2312,7 +2265,6 @@ class _TabStripState extends State<_TabStrip> {
                           behavior: ScrollConfiguration.of(context)
                               .copyWith(overscroll: false),
                           child: SingleChildScrollView(
-                            controller: _scroll,
                             scrollDirection: Axis.horizontal,
                             child: strip,
                           ),
@@ -2340,18 +2292,12 @@ class _TabStripState extends State<_TabStrip> {
 
 const double _tabMarkWidth = 24;
 
-List<Widget> _tabRows(DockTabs tabs, List<int> shown, int front,
-        VoidCallback close, void Function(int) pick) =>
+List<Widget> _tabRows(DockTabs tabs, int front, VoidCallback close,
+        void Function(int) pick) =>
     [
-      for (final i in shown)
-        MenuRow(
-          key: ValueKey<String>('dock-tabs-${tabs.children[i].id.panel.name}'),
-          onPressed: () {
-            close();
-            pick(i);
-          },
-          child: MenuLabel(paneTitle(tabs.children[i].id), ticked: i == front),
-        ),
+      for (final (i, child) in tabs.children.indexed)
+        commandRow(paneTitle(child.id), () => pick(i), close,
+            id: 'dock-tabs-${child.id.panel.name}', ticked: i == front),
     ];
 
 /// A tab body that is mounted always, built only while visible.
@@ -2523,8 +2469,7 @@ class _TabPillState extends State<_TabPill> {
 
 class DockTabMark extends StatelessWidget {
   final PaneId? pane;
-  final bool quiet;
-  const DockTabMark({super.key, this.pane, this.quiet = false});
+  const DockTabMark({super.key, this.pane});
 
   static BoxDecoration line(Materials m, bool focused) => BoxDecoration(
         color: focused ? m.accentLine : m.inkAt(0.42),
@@ -2535,8 +2480,7 @@ class DockTabMark extends StatelessWidget {
   Widget build(BuildContext context) => DockPaneFocus(
         pane: pane,
         builder: (context, focused) => DecoratedBox(
-          decoration:
-              line(ThemeScope.of(context).theme.m, focused && !quiet),
+          decoration: line(ThemeScope.of(context).theme.m, focused),
         ),
       );
 }
@@ -2658,29 +2602,25 @@ void _showPaneMenu(
   VoidCallback? onGroupChanged,
   bool listTabs = false,
 }) {
-  final dock = _DockScope.of(context);
-  final root = dock?.widget.root;
+  final dock = _DockScope.of(context)!;
+  final root = dock.widget.root;
   // Null outside the shell (a bare widget test), where there is no workspace
   // to reset.
   final ui = Provider.of<LumitUiState?>(context, listen: false);
-  final others = group == null || dock == null
+  final others = group == null
       ? const <PaneId>[]
       : [
           for (final c in group.children)
             if (c.id != pane) c.id,
         ];
-  final maximised = dock?.widget.maximised;
-  final windows = popOutAvailable && root != null;
-  final floating = root == null ? null : windowOf(root, pane);
-  final groupFloats = windows &&
+  final maximised = dock.widget.maximised;
+  final floating = windowOf(root, pane);
+  final groupFloats = popOutAvailable &&
       group != null &&
       group.children.length > 1 &&
       (floating == null
           ? mainPanesIn(root).length > group.children.length
           : panesIn(floating.root).length > group.children.length);
-  final shown = !listTabs || group == null
-      ? const <int>[]
-      : [for (var i = 0; i < group.children.length; i++) i];
   showLumitPopup<void>(
     context: context,
     position: position,
@@ -2690,47 +2630,35 @@ void _showPaneMenu(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (shown.length > 1) ...[
-              ..._tabRows(group!, shown, group.active, () => close(null), (i) {
+            if (listTabs && group != null && group.children.length > 1) ...[
+              ..._tabRows(group, group.active, () => close(null), (i) {
                 group.active = i;
-                dock?.widget.activePanel.value = group.children[i].id;
+                dock.widget.activePanel.value = group.children[i].id;
                 onGroupChanged?.call();
               }),
               const MenuDivider(),
             ],
+            commandRow(l10n.closePanel, () => onClose(pane), () => close(null),
+                id: 'tab-menu-close'),
+            if (others.isNotEmpty)
+              commandRow(l10n.closeOtherPanels,
+                  () => dock._closeOthers(pane, group!), () => close(null),
+                  id: 'tab-menu-close-others'),
             MenuRow(
-              key: const ValueKey('tab-menu-close'),
+              key: const ValueKey('tab-menu-maximise'),
               onPressed: () {
                 close(null);
-                onClose(pane);
+                maximised.value =
+                    shownMaximised(dock.widget.root, maximised.value, pane)
+                        ? null
+                        : pane;
               },
-              child: MenuLabel(l10n.closePanel),
+              child: MenuLabel(l10n.maximisePanel,
+                  action: 'panel.maximise',
+                  ticked:
+                      shownMaximised(dock.widget.root, maximised.value, pane)),
             ),
-            if (others.isNotEmpty)
-              MenuRow(
-                key: const ValueKey('tab-menu-close-others'),
-                onPressed: () {
-                  close(null);
-                  dock!._closeOthers(pane, group!);
-                },
-                child: MenuLabel(l10n.closeOtherPanels),
-              ),
-            if (maximised != null)
-              MenuRow(
-                key: const ValueKey('tab-menu-maximise'),
-                onPressed: () {
-                  close(null);
-                  maximised.value =
-                      shownMaximised(dock.widget.root, maximised.value, pane)
-                          ? null
-                          : pane;
-                },
-                child: MenuLabel(l10n.maximisePanel,
-                    action: 'panel.maximise',
-                    ticked:
-                        shownMaximised(dock!.widget.root, maximised.value, pane)),
-              ),
-            if (windows) ...[
+            if (popOutAvailable) ...[
               const MenuDivider(),
               MenuRow(
                 key: const ValueKey('tab-menu-pop-out'),
@@ -2738,92 +2666,68 @@ void _showPaneMenu(
                 enabled: canFloat(root, pane),
                 onPressed: () {
                   close(null);
-                  dock!._float(pane);
+                  dock._float(pane);
                 },
                 child: MenuLabel(l10n.panelToNewWindow,
                     action: 'panel.float'),
               ),
               if (groupFloats)
-                MenuRow(
-                  key: const ValueKey('tab-menu-pop-out-group'),
-                  onPressed: () {
-                    close(null);
-                    dock!._float(pane, group: true);
-                  },
-                  child: MenuLabel(l10n.groupToNewWindow),
-                ),
+                commandRow(l10n.groupToNewWindow,
+                    () => dock._float(pane, group: true), () => close(null),
+                    id: 'tab-menu-pop-out-group'),
               if (floating != null)
                 MenuRow(
                   key: const ValueKey('tab-menu-dock'),
                   onPressed: () {
                     close(null);
-                    dock!._dockPane(pane);
+                    dock._dockPane(pane);
                   },
                   child: MenuLabel(l10n.panelToMainWindow,
                       action: 'panel.dock'),
                 ),
               if (floating != null)
-                MenuRow(
-                  key: const ValueKey('tab-menu-on-top'),
-                  onPressed: () {
-                    close(null);
-                    dock!._setOnTop(floating.id, !floating.onTop);
-                  },
-                  child: MenuLabel(l10n.windowKeepOnTop,
-                      ticked: floating.onTop),
-                ),
+                commandRow(
+                    l10n.windowKeepOnTop,
+                    () => dock._setOnTop(floating.id, !floating.onTop),
+                    () => close(null),
+                    id: 'tab-menu-on-top',
+                    ticked: floating.onTop),
             ],
-            if (dock != null) ...[
-              const MenuDivider(),
-              SubmenuRow(
-                key: const ValueKey('tab-menu-add'),
-                closeParent: () => close(null),
-                submenu: (dismiss) => _addPanelMenu(dock, pane, dismiss),
-                child: MenuLabel(l10n.addPanel),
-              ),
-            ],
+            const MenuDivider(),
+            SubmenuRow(
+              key: const ValueKey('tab-menu-add'),
+              closeParent: () => close(null),
+              submenu: (dismiss) => _addPanelMenu(dock, pane, dismiss),
+              child: MenuLabel(l10n.addPanel),
+            ),
             if (group != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('tab-menu-stacked'),
-                onPressed: () {
-                  close(null);
-                  group.stacked = !group.stacked;
-                  if (group.stacked && group.open.isEmpty) {
-                    group.setOpen(group.activePane.id, true);
+              commandRow(l10n.panelGroupStacked, () {
+                group.stacked = !group.stacked;
+                if (group.stacked && group.open.isEmpty) {
+                  group.setOpen(group.activePane.id, true);
+                }
+                onGroupChanged?.call();
+              }, () => close(null),
+                  id: 'tab-menu-stacked', ticked: group.stacked),
+              if (group.stacked)
+                commandRow(l10n.panelGroupSolo, () {
+                  group.solo = !group.solo;
+                  // Turning it on keeps the panel that was clicked and
+                  // shuts the rest, which is what the setting now means.
+                  if (group.solo && group.isOpen(pane)) {
+                    group.setOpen(pane, true);
+                  } else if (group.solo && group.open.length > 1) {
+                    group.setOpen(group.open.first, true);
                   }
                   onGroupChanged?.call();
-                },
-                child: MenuLabel(l10n.panelGroupStacked, ticked: group.stacked),
-              ),
-              if (group.stacked)
-                MenuRow(
-                  key: const ValueKey('tab-menu-solo'),
-                  onPressed: () {
-                    close(null);
-                    group.solo = !group.solo;
-                    // Turning it on keeps the panel that was clicked and
-                    // shuts the rest, which is what the setting now means.
-                    if (group.solo && group.isOpen(pane)) {
-                      group.setOpen(pane, true);
-                    } else if (group.solo && group.open.length > 1) {
-                      group.setOpen(group.open.first, true);
-                    }
-                    onGroupChanged?.call();
-                  },
-                  child: MenuLabel(l10n.panelGroupSolo, ticked: group.solo),
-                ),
+                }, () => close(null), id: 'tab-menu-solo', ticked: group.solo),
             ],
             if (ui != null) ...[
               const MenuDivider(),
-              MenuRow(
-                key: const ValueKey('tab-menu-reset'),
-                onPressed: () {
-                  close(null);
-                  ui.resetLayout();
-                },
-                child: MenuLabel(l10n.menuResetWorkspace),
-              ),
+              commandRow(
+                  l10n.menuResetWorkspace, ui.resetLayout, () => close(null),
+                  id: 'tab-menu-reset'),
             ],
           ],
         ),
@@ -2887,14 +2791,9 @@ Widget _addPanelMenu(_DockWidgetState dock, PaneId beside, VoidCallback dismiss)
         for (final (i, group) in groups.indexed) ...[
           if (i > 0) const MenuDivider(),
           for (final panel in group)
-            MenuRow(
-              key: ValueKey<String>('tab-menu-add-${panel.name}'),
-              onPressed: () {
-                dismiss();
-                dock._addPanel(panel, beside: beside);
-              },
-              child: MenuLabel(panel.title),
-            ),
+            commandRow(panel.title, () => dock._addPanel(panel, beside: beside),
+                dismiss,
+                id: 'tab-menu-add-${panel.name}'),
         ],
       ],
     ),
@@ -3189,12 +3088,8 @@ class _PaneChrome extends StatelessWidget {
                 : null;
     final body = Stack(
       children: [
-        // **Nothing paints outside its pane**, step 5 of the
-        // degradation ladder: below the panel's declared minimum the
-        // content keeps that width and slides. Wrapped here rather
-        // than in each panel so a panel that has not thought about
-        // narrow widths still cannot overflow, and so there is one
-        // place to read the rule.
+        // Wrapped here rather than in each panel so a panel that has not
+        // thought about narrow widths still cannot overflow.
         PanelFloor(
           minWidth: panelMinWidth(pane.panel),
           // Its own layer, so a panel redrawing every frame while playing
@@ -3234,17 +3129,15 @@ class _PaneChrome extends StatelessWidget {
             duration: scope.motion.mark.duration,
             curve: scope.motion.mark.curve,
             decoration: _paneDecoration(context, t, onRoom, card, style),
-            // A style's own edge paints over the content. It is ALWAYS
-            // supplied, a pane without one wears a transparent border,
-            // so the composed widget chain (the internal DecoratedBox) keeps a
-            // constant shape across the active flip. A null-vs-non-null
+            // A style's own edge paints over the content: a fill inside can't
+            // cover it where the corner curves. It is ALWAYS supplied, a pane
+            // without one wears a transparent border, so the composed widget
+            // chain (the internal DecoratedBox) keeps a constant shape across
+            // the active flip. A null-vs-non-null
             // foregroundDecoration would add or remove a layer, forcing Flutter
             // to discard the pane's Element subtree and rebuild it with fresh
             // State — losing scroll offsets and the gesture recogniser the
             // activating pointer-down had just armed (the first-click-drag bug).
-            //
-            // A style's own edge is drawn here too, for the same reason: over
-            // the content, a fill inside can't cover it where the corner curves.
             foregroundDecoration: BoxDecoration(
               border: Border.all(
                 color: edged.borderWidth == 0
@@ -3260,10 +3153,9 @@ class _PaneChrome extends StatelessWidget {
             ),
             padding: round ? EdgeInsets.all(t.tokens.cardPadding) : null,
             // A card is cut to its corners. A pane on the room is not a card:
-            // its tiles are, and each has corners of its own. Cutting the
-            // pane to the card radius took a second, wider corner off the
-            // outer half of the Viewer's pills (a 16 corner off a capsule of
-            // 14) and cut their shadows off at the pane's edge.
+            // its tiles are, and each has corners of its own. The card radius
+            // would take a second, wider corner off the Viewer's pills and cut
+            // their shadows off at the pane's edge.
             clipBehavior: card ? Clip.antiAlias : Clip.none,
             // Always there, alone or in a group, so a pane dragged from one
             // to the other keeps the same shape under its key and its State.

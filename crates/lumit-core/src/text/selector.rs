@@ -1,4 +1,5 @@
-use serde::{Deserialize, Serialize};
+use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{hundred, is_default, is_static_hundred, is_static_zero, is_zero};
 use crate::anim::Property;
@@ -201,6 +202,27 @@ fn two_hundred() -> Property {
 
 fn is_static_two_hundred(p: &Property) -> bool {
     matches!(p.animation, crate::anim::Animation::Static(v) if v == 200.0) && p.extra.is_empty()
+}
+
+pub(super) fn read_list<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<RangeSelector>, D::Error> {
+    struct Named(RangeSelector);
+    struct Fields;
+    impl<'de> Visitor<'de> for Fields {
+        type Value = Named;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a selector's fields")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Named, A::Error> {
+            RangeSelector::deserialize(MapAccessDeserializer::new(map)).map(Named)
+        }
+    }
+    impl<'de> Deserialize<'de> for Named {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            d.deserialize_map(Fields)
+        }
+    }
+    let read = Vec::<Named>::deserialize(d)?;
+    Ok(read.into_iter().map(|Named(selector)| selector).collect())
 }
 
 /// Which stretch of the words an animator applies to, in **per cent of the

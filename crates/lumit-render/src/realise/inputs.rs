@@ -374,6 +374,24 @@ impl Realiser<'_> {
         }
     }
 
+    pub(super) fn render_op_inputs(
+        &self,
+        ops: &lumit_core::fx::params::ResolvedStack,
+        inputs: &[LayerInputDraw],
+        (w, h): (u32, u32),
+        of: (f32, f32),
+        below: Option<&wgpu::Texture>,
+    ) -> Vec<crate::fxops::LayerInput> {
+        let takes = |def| lumit_core::fx::moments::takes_layer_pictures(def);
+        let reads = ops.iter().filter(|op| takes(op.def));
+        let mut reads = reads.map(|op| op.def.reads_layer(op.params));
+        let read = |d| match reads.next() {
+            Some(false) => &LayerInputDraw::Absent,
+            _ => d,
+        };
+        self.render_each(inputs.iter().map(read), w, h, of, below)
+    }
+
     /// [`LayerInputDraw::ThisLayer`] renders nothing here: it names the texture
     /// `run_ops` is carrying, so it passes through as [`LayerInput::ThisLayer`].
     ///
@@ -388,12 +406,22 @@ impl Realiser<'_> {
         of: (f32, f32),
         below: Option<&wgpu::Texture>,
     ) -> Vec<crate::fxops::LayerInput> {
+        self.render_each(inputs.iter(), w, h, of, below)
+    }
+
+    fn render_each<'d>(
+        &self,
+        inputs: impl Iterator<Item = &'d LayerInputDraw>,
+        w: u32,
+        h: u32,
+        of: (f32, f32),
+        below: Option<&wgpu::Texture>,
+    ) -> Vec<crate::fxops::LayerInput> {
         use crate::fxops::LayerInput;
         let mut blank = None;
         let mut plain =
             std::collections::HashMap::<u128, (&crate::draw::DofInputDraw, LayerInput)>::new();
         inputs
-            .iter()
             .map(|slot| {
                 let d = match slot {
                     LayerInputDraw::Absent => return LayerInput::Absent,
@@ -527,6 +555,7 @@ impl Realiser<'_> {
                         neighbour: None,
                         most: None,
                         names: &[],
+                        from: 0,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.

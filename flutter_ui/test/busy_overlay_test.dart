@@ -30,8 +30,10 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(800, 600));
     final busy = ValueNotifier<String?>(null);
     addTearDown(busy.dispose);
+    final progress = ValueNotifier<double?>(null);
+    addTearDown(progress.dispose);
 
-    await tester.pumpWidget(_harness(BusyOverlay(busy: busy)));
+    await tester.pumpWidget(_harness(BusyOverlay(busy: busy, progress: progress)));
 
     final job = Completer<void>();
     final shown = showBusyWhile(busy, 'Detecting beats', job.future);

@@ -117,34 +117,6 @@ pub fn group_of(stack: &[Uuid], groups: &[LayerGroup], layer: Uuid) -> Option<Uu
         .map(|g| g.id)
 }
 
-/// Whether `members` sit together in the stack — what `Op::GroupLayers`
-/// requires before it will make a group at all.
-///
-/// Grouping a scattered selection would make a group that is half-drawn the
-/// moment it exists ([`drawn_members`] keeps the first run and drops the
-/// rest), and a fold that silently loses layers is worse than a refusal. The
-/// Timeline's answer to a scattered selection is to say so, not to rearrange
-/// the stack behind the user's back: moving layers to make them adjacent
-/// changes what the comp *looks like*, and grouping must never be one of the
-/// things that does.
-#[must_use]
-pub fn is_contiguous(stack: &[Uuid], members: &[Uuid]) -> bool {
-    if members.is_empty() {
-        return false;
-    }
-    let mut indices: Vec<usize> = stack
-        .iter()
-        .enumerate()
-        .filter(|(_, id)| members.contains(id))
-        .map(|(i, _)| i)
-        .collect();
-    if indices.len() != members.len() {
-        return false;
-    }
-    indices.sort_unstable();
-    indices.windows(2).all(|w| w[1] == w[0] + 1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

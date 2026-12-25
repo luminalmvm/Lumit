@@ -346,8 +346,8 @@ fn a_time_loop_reuses_the_precomps_inside_it() {
     assert_eq!(lap, own, "a lap later, the same picture");
     assert_eq!(
         counts,
-        (made + 3, served + 1),
-        "the looped comp is served, and only this frame's own is made"
+        (made + 1, served + 1),
+        "the looped comp is served, and what the loop replaces is not made"
     );
 }
 

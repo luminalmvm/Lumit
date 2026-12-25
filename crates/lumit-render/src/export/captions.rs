@@ -1,14 +1,6 @@
 //! Captions at export: drawn into the picture, written beside the file, or
 //! carried inside it as a subtitle stream.
 //!
-//! # In plain terms
-//!
-//! A caption layer is a Text layer, so by default it is drawn into the
-//! picture like any other. Asked for a file instead, the export leaves the
-//! comp's own caption layers out of the picture and writes what each one
-//! shows across the export as an `.srt` or `.vtt` beside the video. Asked to
-//! carry them, it writes each as a subtitle stream inside the video file.
-//!
 //! Only the comp's own layers count: a caption layer inside a precomp is part
 //! of that precomp's picture. The captions are read frame by frame over the
 //! frames the export writes, so they follow cuts, Retime and the layer's in

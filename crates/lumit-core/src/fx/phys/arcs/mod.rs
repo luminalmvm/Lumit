@@ -249,39 +249,6 @@ pub fn bolt_seed(seed: u32, bolt: u32) -> u32 {
     }
 }
 
-#[must_use]
-pub fn part_line(start: Vec3, end: Vec3, motion: Vec3, t: f64, cycle: f32, open: f32) -> [Vec3; 2] {
-    let t = if 0.0 < cycle {
-        let c = f64::from(cycle);
-        t - (t / c).floor() * c
-    } else {
-        t
-    };
-    let tc = t as f32;
-    let mv = |p: Vec3| {
-        [
-            motion[0] * tc + p[0],
-            motion[1] * tc + p[1],
-            motion[2] * tc + p[2],
-        ]
-    };
-    let (mut a, mut b) = (mv(start), mv(end));
-    if open != 0.0 {
-        let d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
-        let l = (d[1] * d[1] + d[0] * d[0] + d[2] * d[2]).sqrt();
-        if 1e-6 < l {
-            let k = open * 0.5 * tc;
-            let r = 1.0 / l;
-            for c in 0..3 {
-                let o = d[c] * r * k;
-                a[c] -= o;
-                b[c] += o;
-            }
-        }
-    }
-    [a, b]
-}
-
 pub(crate) fn push(out: &mut Vec<Segment>, seg: Segment) {
     if out.len() < MAX_SEGMENTS {
         out.push(seg);
