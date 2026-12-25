@@ -43422,12 +43422,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeParamPair dco_decode_bridge_param_pair(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeParamPair(
       stem: dco_decode_String(arr[0]),
       x: dco_decode_String(arr[1]),
       y: dco_decode_String(arr[2]),
+      isPoint: dco_decode_bool(arr[3]),
     );
   }
 
@@ -55149,7 +55150,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_stem = sse_decode_String(deserializer);
     var var_x = sse_decode_String(deserializer);
     var var_y = sse_decode_String(deserializer);
-    return BridgeParamPair(stem: var_stem, x: var_x, y: var_y);
+    var var_isPoint = sse_decode_bool(deserializer);
+    return BridgeParamPair(
+        stem: var_stem, x: var_x, y: var_y, isPoint: var_isPoint);
   }
 
   @protected
@@ -67789,6 +67792,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.stem, serializer);
     sse_encode_String(self.x, serializer);
     sse_encode_String(self.y, serializer);
+    sse_encode_bool(self.isPoint, serializer);
   }
 
   @protected

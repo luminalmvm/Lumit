@@ -2677,10 +2677,13 @@ class EffectPointRowFrb extends StatelessWidget {
   /// engine cannot.
   final BridgeRowRef? controlRow;
 
+  final bool isPoint;
+
   const EffectPointRowFrb({
     super.key,
     this.ownerLayerId,
     this.controlRow,
+    required this.isPoint,
     required this.effectId,
     required this.xParam,
     required this.yParam,
@@ -2713,6 +2716,7 @@ class EffectPointRowFrb extends StatelessWidget {
   /// could not tell Radial blur's per-cent `centre_x` from the dozen effects
   /// whose `centre_x` is px@comp — so all of them wrote per cent.
   bool? get _pickPixels => switch (xParam.unit) {
+        _ when !isPoint => null,
         BridgeUnit.px => true,
         BridgeUnit.percent => false,
         _ => null,
@@ -3660,6 +3664,9 @@ String? pairStemOf(String effect, String xId) {
   return null;
 }
 
+bool pairIsPoint(String effect, String xId) =>
+    cachedListPairs(effect).any((pair) => pair.x == xId && pair.isPoint);
+
 /// [rows] with a plugin's own lists in place of the ones its choices
 /// described. A plugin refills one choice from another, a film stock from its
 /// category, and the row draws the list the instance holds now.
@@ -3800,6 +3807,8 @@ Map<String, String> disabledReasons(
   final out = <String, String>{};
   for (final rule in cachedListEnabledWhen(effect)) {
     if (!greyed.contains(rule.param) || out.containsKey(rule.param)) continue;
+    final value = values[rule.on_];
+    if (value == null || _ruleHolds(rule.cond, value, values)) continue;
     final on = params[rule.on_];
     if (on == null) continue;
     final control = engineLabel(on.label);

@@ -34,6 +34,8 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show cachedListParameters, pairIsPoint;
 import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart'
@@ -1059,6 +1061,60 @@ void main() {
       expect(half('centre_x'), closeTo(want.dx, 0.01),
           reason: "a pick writes the layer's own pixels");
       expect(half('centre_y'), closeTo(want.dy, 0.01));
+    });
+
+    testWidgets('only a pair that is a place is marked and picked',
+        (tester) async {
+      final p = withLayer();
+      final layer = halfSizeLayer(p.comp);
+      layer.addEffect(name: 'particulate');
+      final stack = layer.getEffects();
+      final grid = cachedListParameters('particulate')
+          .firstWhere((r) => r.id == 'emitter_shape')
+          .kind as BridgeParamKind_Choice;
+      stack.single.setValue(
+          id: 'emitter_shape',
+          value: BridgeEffectValue.choice(grid.options.length - 1));
+      layer.setEffects(effects: stack);
+      final fx = layer.getEffects().single.id();
+      p.uiState
+        ..setSelection([layer])
+        ..setEffectSelection(layer, [fx])
+        ..model.refresh();
+      tester.view.physicalSize = const Size(1180, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1180, 4000),
+        child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              SizedBox(width: 700, height: 500, child: ViewerPanelFrb()),
+              Expanded(child: EffectControlsPanelFrb()),
+            ]),
+      ));
+      await tester.pump();
+
+      Finder mark(String id) => find.byKey(ValueKey<String>(
+          'viewer-fx-point-${layer.internallayerId}/$fx/$id'));
+      Finder dropper(String id) =>
+          find.byKey(ValueKey<String>('dropper-fx-$fx-$id'));
+      expect(mark('emitter_position_x'), findsOneWidget);
+      expect(dropper('emitter_position_x'), findsOneWidget);
+      expect(find.byKey(ValueKey<String>('fx-row-$fx-grid_spacing_x-pair')),
+          findsOneWidget);
+      expect(dropper('grid_spacing_x'), findsNothing);
+      for (final id in ['grid_spacing_x', 'emitter_speed_x', 'force_offset_x']) {
+        expect(mark(id), findsNothing, reason: '$id is a distance');
+      }
+      expect(mark('position_x'), findsNothing,
+          reason: 'a row the panel hides has no mark');
+
+      expect(pairIsPoint('offset', 'shift_x'), isTrue);
+      expect(pairIsPoint('grid', 'position_x'), isTrue);
+      expect(pairIsPoint('grid', 'spacing_x'), isFalse);
     });
 
     /// Denoise's square is in its layer's own pixels too: on a layer at half

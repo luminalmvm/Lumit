@@ -3885,6 +3885,7 @@ class _EffectSection extends StatelessWidget {
                     : pointControlRow(owner, id, param, next,
                         engineLabel(pointStem(param.label))),
             ownerLayerId: layer.internallayerId,
+            isPoint: pairIsPoint(info.name, param.id),
             effectId: id,
             xParam: param,
             yParam: next,
