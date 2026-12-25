@@ -14,10 +14,10 @@ use lumit_core::model::{
 use lumit_core::sequence::{shown_at, Clip, ClipSource, Shown};
 use uuid::Uuid;
 
-use super::{below_draws_cloned, repeats};
+use super::{below_draws_cloned, repeats, shared_moments};
 use crate::cache::NestedKeyer;
 use crate::decode::CompLayerPixels;
-use crate::draw::{AccumulationBelow, CompLayerDraw, DofInputDraw, LayerInputDraw};
+use crate::draw::{AccumulationBelow, CompLayerDraw, DofInputDraw, LayerInputDraw, ShutterSample};
 
 type Sample = (Vec<CompLayerDraw>, Option<CameraPose>);
 
@@ -43,7 +43,8 @@ pub(super) fn below(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let force_mb = p.forced_layer_mb();
     let below = &comp.layers[idx + 1..];
-    let samples: Vec<Sample> = offsets
+    let _open = shared_moments::open();
+    let samples = offsets
         .iter()
         .map(|off| {
             let tau = held_in(comp, t_comp + off * dt);
@@ -66,19 +67,30 @@ pub(super) fn below(
                     None => None,
                 };
             }
-            below_draws_cloned(
+            let moment = shared_moments::Moment {
                 doc,
                 comp,
-                below,
-                tau,
-                frame_t,
-                force_mb,
-                &at_moment_by_layer,
-                visited,
+                layer: layer.id,
+                times: (tau, frame_t),
+                force: force_mb,
                 clone,
-                None,
-                false,
-            )
+                pixels: &at_moment_by_layer,
+            };
+            moment.once(|| {
+                below_draws_cloned(
+                    doc,
+                    comp,
+                    below,
+                    tau,
+                    frame_t,
+                    force_mb,
+                    &at_moment_by_layer,
+                    visited,
+                    clone,
+                    None,
+                    false,
+                )
+            })
         })
         .collect();
     Some(average(&p, samples))
@@ -100,9 +112,10 @@ pub(super) fn precomp(
             return None;
         }
     }
+    let _open = shared_moments::open();
     let samples = moments
         .into_iter()
-        .map(|(at, nt)| build(at, nt, force))
+        .map(|(at, nt)| Arc::new(build(at, nt, force).into()))
         .collect();
     Some(average(&p, samples))
 }
@@ -159,7 +172,7 @@ pub(super) fn clips(
     Some(AccumulationBelow { matte, ..below })
 }
 
-fn average(p: &AccumulationMbParams, samples: Vec<Sample>) -> AccumulationBelow {
+fn average(p: &AccumulationMbParams, samples: Vec<Arc<ShutterSample>>) -> AccumulationBelow {
     AccumulationBelow {
         samples,
         mix: (p.blend, p.mix as f32),
