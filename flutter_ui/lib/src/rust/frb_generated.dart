@@ -40937,8 +40937,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportSpec dco_decode_bridge_export_spec(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 45)
-      throw Exception('unexpected arr length: expect 45 but see ${arr.length}');
+    if (arr.length != 44)
+      throw Exception('unexpected arr length: expect 44 but see ${arr.length}');
     return BridgeExportSpec(
       preset: dco_decode_String(arr[0]),
       codec: dco_decode_String(arr[1]),
@@ -40969,22 +40969,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       region: dco_decode_list_prim_f_64_strict(arr[26]),
       metadata: dco_decode_list_bridge_metadata_field(arr[27]),
       qualityDivisor: dco_decode_u_32(arr[28]),
-      diskCacheReadOnly: dco_decode_bool(arr[29]),
-      effects: dco_decode_bool(arr[30]),
-      honourSolo: dco_decode_bool(arr[31]),
-      renderGuides: dco_decode_bool(arr[32]),
-      motionBlur: dco_decode_u_32(arr[33]),
-      retimeBlend: dco_decode_u_32(arr[34]),
-      useProxies: dco_decode_bool(arr[35]),
-      makeANoise: dco_decode_bool(arr[36]),
-      openFolder: dco_decode_bool(arr[37]),
-      gifDither: dco_decode_u_32(arr[38]),
-      gifPalettePerFrame: dco_decode_bool(arr[39]),
-      gifPlays: dco_decode_u_32(arr[40]),
-      captions: dco_decode_bridge_captions_out(arr[41]),
-      loudness: dco_decode_opt_box_autoadd_bridge_export_loudness(arr[42]),
-      stems: dco_decode_bool(arr[43]),
-      also: dco_decode_list_bridge_export_also(arr[44]),
+      effects: dco_decode_bool(arr[29]),
+      honourSolo: dco_decode_bool(arr[30]),
+      renderGuides: dco_decode_bool(arr[31]),
+      motionBlur: dco_decode_u_32(arr[32]),
+      retimeBlend: dco_decode_u_32(arr[33]),
+      useProxies: dco_decode_bool(arr[34]),
+      makeANoise: dco_decode_bool(arr[35]),
+      openFolder: dco_decode_bool(arr[36]),
+      gifDither: dco_decode_u_32(arr[37]),
+      gifPalettePerFrame: dco_decode_bool(arr[38]),
+      gifPlays: dco_decode_u_32(arr[39]),
+      captions: dco_decode_bridge_captions_out(arr[40]),
+      loudness: dco_decode_opt_box_autoadd_bridge_export_loudness(arr[41]),
+      stems: dco_decode_bool(arr[42]),
+      also: dco_decode_list_bridge_export_also(arr[43]),
     );
   }
 
@@ -52461,7 +52460,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_region = sse_decode_list_prim_f_64_strict(deserializer);
     var var_metadata = sse_decode_list_bridge_metadata_field(deserializer);
     var var_qualityDivisor = sse_decode_u_32(deserializer);
-    var var_diskCacheReadOnly = sse_decode_bool(deserializer);
     var var_effects = sse_decode_bool(deserializer);
     var var_honourSolo = sse_decode_bool(deserializer);
     var var_renderGuides = sse_decode_bool(deserializer);
@@ -52508,7 +52506,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         region: var_region,
         metadata: var_metadata,
         qualityDivisor: var_qualityDivisor,
-        diskCacheReadOnly: var_diskCacheReadOnly,
         effects: var_effects,
         honourSolo: var_honourSolo,
         renderGuides: var_renderGuides,
@@ -65773,7 +65770,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_list_prim_f_64_strict(self.region, serializer);
     sse_encode_list_bridge_metadata_field(self.metadata, serializer);
     sse_encode_u_32(self.qualityDivisor, serializer);
-    sse_encode_bool(self.diskCacheReadOnly, serializer);
     sse_encode_bool(self.effects, serializer);
     sse_encode_bool(self.honourSolo, serializer);
     sse_encode_bool(self.renderGuides, serializer);
