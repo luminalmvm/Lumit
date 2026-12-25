@@ -12733,14 +12733,22 @@ fn wgsl_radio_waves_matches_the_cpu_oracle() {
         furthest(&run(later))
     );
 
-    let area = |v: &[f32]| (0..v.len() / 4).filter(|i| v[i * 4 + 3] > 0.25).count();
+    let from_centre = |v: &[f32]| {
+        let (mut ink, mut far) = (0.0f32, 0.0f32);
+        for (i, px) in v.chunks_exact(4).enumerate() {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            ink += px[3];
+            far += px[3] * (x as f32 - 23.5).hypot(y as f32 - 23.5);
+        }
+        far / ink
+    };
     let mut poly_alone = polygon;
     poly_alone.composite_on_original = false;
     let mut star_alone = star;
     star_alone.composite_on_original = false;
     assert!(
-        area(&run(star_alone)) < area(&run(poly_alone)),
-        "a star's outline must be shorter than its polygon's"
+        from_centre(&run(star_alone)) < from_centre(&run(poly_alone)) - 1.0,
+        "a star must draw in towards the middle of its polygon"
     );
 }
 
