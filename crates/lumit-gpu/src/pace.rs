@@ -3,7 +3,11 @@ use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-const MOST_SHARED: u64 = 1 << 15;
+const MOST_SHARED: u64 = if cfg!(target_os = "macos") {
+    1 << 16
+} else {
+    1 << 15
+};
 const MOST_DISCRETE: u64 = 1 << 18;
 const TARGET: f32 = 0.05;
 const LONGEST: f32 = 0.4;
@@ -326,7 +330,7 @@ mod tests {
             run.took(run.next(), None, run.next() as f32 * 1e-12);
         }
         assert!(run.next() > 1920 * 1080);
-        for (shared, cap) in [(true, 32_768), (false, 262_144)] {
+        for (shared, cap) in [(true, MOST_SHARED), (false, MOST_DISCRETE)] {
             for marches in [1, 4, 16] {
                 let jobs = sent((1920, 1080), shared, marches);
                 let most = jobs.iter().map(|t| u64::from(t[2]) * u64::from(t[3]));
