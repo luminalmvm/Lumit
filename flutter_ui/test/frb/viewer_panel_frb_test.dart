@@ -1109,6 +1109,8 @@ void main() {
       for (final id in ['grid_spacing_x', 'emitter_speed_x', 'force_offset_x']) {
         expect(mark(id), findsNothing, reason: '$id is a distance');
       }
+      expect(mark('position_x'), findsNothing,
+          reason: 'a row the panel hides has no mark');
 
       expect(pairIsPoint('offset', 'shift_x'), isTrue);
       expect(pairIsPoint('grid', 'position_x'), isTrue);
