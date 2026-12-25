@@ -8,7 +8,7 @@
   "crates/lumit-aplug/src/describe.rs": 78,
   "crates/lumit-aplug/src/discover.rs": 109,
   "crates/lumit-aplug/src/instance.rs": 117,
-  "crates/lumit-aplug/src/ipc/broker.rs": 161,
+  "crates/lumit-aplug/src/ipc/broker.rs": 160,
   "crates/lumit-aplug/src/ipc/handles.rs": 38,
   "crates/lumit-aplug/src/ipc/mod.rs": 33,
   "crates/lumit-aplug/src/ipc/pipe.rs": 54,
