@@ -289,7 +289,7 @@ function Invoke-Ingest([string]$file) {
             $arb[$key] = $text
         }
         else {
-            Add-ArbKey $arb $key $text $en
+            Add-ArbKey $arb $key $text
             $new++
         }
         # What this translation was made from. If the translator worked from an English
@@ -315,26 +315,21 @@ function Invoke-Ingest([string]$file) {
     return [pscustomobject]@{ Locale = $locale; Count = $accept.Count; New = $new; Changed = $changed; Stale = $arrivedStale; Translator = $translator }
 }
 
-# Put a key where a sorted file would have it, and carry English's note across so the
-# file keeps the shape it has. The .arb files are not actually sorted - they are in the
-# order the application grew - so this inserts rather than re-sorting the file, which
-# would be a 2,000-line diff that says nothing about what a translator sent.
-function Add-ArbKey($arb, [string]$key, [string]$text, $en) {
-    $meta = if ($en.Contains("@$key")) { $en["@$key"] } else { $null }
+# Put a key where a sorted file would have it. The .arb files are not actually sorted -
+# they are in the order the application grew - so this inserts rather than re-sorting the
+# file, which would be a 2,000-line diff that says nothing about what a translator sent.
+# English's note stays in app_en.arb, the only file it is read from.
+function Add-ArbKey($arb, [string]$key, [string]$text) {
     $out = [ordered]@{}
     $placed = $false
     foreach ($k in @($arb.Keys)) {
         if (-not $placed -and -not $k.StartsWith('@') -and [string]::CompareOrdinal($k, $key) -gt 0) {
             $out[$key] = $text
-            if ($meta) { $out["@$key"] = $meta }
             $placed = $true
         }
         $out[$k] = $arb[$k]
     }
-    if (-not $placed) {
-        $out[$key] = $text
-        if ($meta) { $out["@$key"] = $meta }
-    }
+    if (-not $placed) { $out[$key] = $text }
     $arb.Clear()
     foreach ($k in $out.Keys) { $arb[$k] = $out[$k] }
 }
@@ -351,7 +346,6 @@ function Invoke-Prune {
             $isStale = (-not $gone) -and $state[$loc].Contains($k) -and -not ($state[$loc][$k] -ceq [string]$en[$k]) -and -not ($arb[$k] -ceq [string]$en[$k])
             if (-not ($gone -or $isStale)) { continue }
             $arb.Remove($k)
-            if ($arb.Contains("@$k")) { $arb.Remove("@$k") }
             if ($state[$loc].Contains($k)) { $state[$loc].Remove($k) }
             if ($gone) { $dropped++ } else { $expired++; Write-Host "  $loc : $k expired (English was reworded)" }
         }
@@ -436,8 +430,8 @@ function Invoke-SelfTest {
         Assert ($r.Translator -eq 'someone') 'the name the page stamped on the file comes back for the commit message'
         $de = Read-JsonMap (Join-Path $tmp 'app_de.arb')
         Assert ($de['files'] -ceq '{count} Dateien' -and $de['apply'] -ceq 'Anwenden') 'the translations reached the .arb'
-        Assert ($de.Contains('@files')) "English's note came with the new key"
-        Assert ((@($de.Keys) -join ',') -eq '@@locale,apply,files,@files,gone,zoom') 'a new key lands in sorted position'
+        Assert (-not $de.Contains('@files')) "English's note stays in the English file"
+        Assert ((@($de.Keys) -join ',') -eq '@@locale,apply,files,gone,zoom') 'a new key lands in sorted position'
         $st = Read-State
         Assert ($st['de']['files'] -ceq '{count} files') 'the sidecar remembers the English it was translated from'
         $s = (Get-Status | Where-Object { $_.Locale -eq 'de' })
