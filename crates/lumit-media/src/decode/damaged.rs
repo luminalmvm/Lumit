@@ -126,7 +126,8 @@ impl VideoDecoder {
         }
         let on_card = !self.decoder.hw_device_ctx.is_null();
         let whole = self.damage.lost == 0;
-        if on_card || whole && next.is_err() && !self.damage.ended {
+        let own_way = on_card || self.run.is_some();
+        if own_way || whole && next.is_err() && !self.damage.ended {
             return Err(match next {
                 Ok((got, _)) => {
                     MediaError::Ffmpeg(format!("seek overshot: wanted pts {want}, got {got}"))
