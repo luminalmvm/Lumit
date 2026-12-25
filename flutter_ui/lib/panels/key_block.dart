@@ -1,14 +1,6 @@
 // The block tools' arithmetic: what a marquee's catch of keyframes measures,
-// where a stretch handle puts each of them, and where Reverse and Stagger do
+// where a stretch handle puts each of them, and where Stagger does
 // (docs/15 §12A.1a).
-//
-// In plain terms: select several keyframes and they become one *block* — a box
-// with a handle at each end and a badge saying how many keys it holds and how
-// many frames it spans. Drag a handle and the block stretches: the end you did
-// not touch stays put, the end you dragged goes where you put it, and every key
-// between them slides to keep its share of the span. Reverse turns the block
-// back to front in time, values travelling with their keys. Stagger fans them
-// out by a fixed number of frames.
 //
 // Pure, so all of it unit-tests without a widget tree and none of it crosses
 // the bridge — the same bargain `graph_maths.dart` and `easing_curve.dart`
@@ -107,18 +99,6 @@ class KeyStretch {
   KeyStretch movedTo(double to) =>
       KeyStretch(keys: keys, anchor: anchor, from: from, to: to);
 
-  /// The scale the block is being multiplied by: how much of the original span
-  /// the dragged span now is.
-  ///
-  /// A block whose two ends started on the same frame has no span to scale, and
-  /// dividing by it is how a stretch becomes infinities — it reports 1, which
-  /// leaves every key where it is.
-  double get scale {
-    final was = from - anchor;
-    if (was == 0) return 1;
-    return (to - anchor) / was;
-  }
-
   /// Where [frame] lands under this stretch: its distance from the anchor,
   /// scaled.
   ///
@@ -189,26 +169,6 @@ double clampStretch({
   return to > anchor - minBlockSpan ? anchor - minBlockSpan : to;
 }
 
-/// [frames] mirrored within their own span: the first key's time goes to the
-/// last's and back, so the block plays backwards while staying exactly where it
-/// was on the Timeline.
-///
-/// Returned in the same order as it was given, so a caller can pair each new
-/// time with the key it belongs to — **the value travels with its key**, which
-/// is what makes this a reverse rather than a re-ordering of values under
-/// fixed times.
-List<double> reversedFrames(List<double> frames) {
-  if (frames.isEmpty) return const [];
-  var lo = frames.first;
-  var hi = frames.first;
-  for (final f in frames) {
-    if (f < lo) lo = f;
-    if (f > hi) hi = f;
-  }
-  final sum = lo + hi;
-  return [for (final f in frames) sum - f];
-}
-
 enum StaggerOrder {
   /// The first row's keys stay put and each row below is pushed later.
   topDown,
@@ -221,11 +181,7 @@ enum StaggerOrder {
 /// after another rather than together.
 ///
 /// [rank] is the row's place in the block, counted from the top; [rows] is how
-/// many rows the block covers. Bottom-up counts the same ranks from the other
-/// end, so the two orders are one arithmetic and not two.
-///
-/// A [step] of zero is the identity, which is what makes zero the resting value
-/// of the popover's field rather than a special case anywhere else.
+/// many rows the block covers.
 double staggeredFrame(
   double frame, {
   required int rank,

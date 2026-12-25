@@ -609,7 +609,13 @@ mixin _GradeModel on State<GradePanelFrb> {
         : all
             ? _targets
             : [if (shown != null) shown];
+    final rests = onto == null &&
+        values.entries.every((e) => _atRest(e.key, e.value(null)));
+    if (rests && _touchAdded && _touches == 1 && shots.length == 1) {
+      return _touchCancel();
+    }
     for (final s in shots) {
+      if (rests && !_wearsNode(s)) continue;
       final id = onto?.$2 ?? _ensureOn(s);
       if (id == null) continue;
       final list = onto?.$3;
@@ -754,6 +760,18 @@ mixin _GradeModel on State<GradePanelFrb> {
     _tell();
   }
 
+  bool _atRest(String id, BridgeEffectValue value) {
+    final kind = _kind(id);
+    return kind != null && value == defaultEffectValue(kind);
+  }
+
+  bool _wearsNode(GradeShot s) {
+    final shown = _shot;
+    return shown != null && s.same(shown)
+        ? _node != null
+        : _stackOf(s).any((e) => e.name == _nodeName);
+  }
+
   /// The current node on [s], by [_ensureOn]'s rule, without adding one. A
   /// shared node is its reference in the shot.
   Set<UuidValue> _nodeOn(GradeShot s) {
@@ -857,7 +875,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,
-          {bool ticked = false, bool enabled = true, String? action}) =>
+          {bool? ticked, bool enabled = true, String? action}) =>
       MenuRow(
         key: ValueKey<String>(key),
         enabled: enabled,
@@ -883,11 +901,11 @@ mixin _GradeModel on State<GradePanelFrb> {
           _row('grade-row-reset', l10n.reset, close,
               () => _within(aside, () => _reset(rows))),
       ],
-      if (menu != null) paramCopyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramKeyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramLastRows(context, menu, close, tickColumn: true),
+      if (menu != null) paramCopyRows(context, menu, close),
+      if (menu != null) paramKeyRows(context, menu, close),
+      if (menu != null) paramLastRows(context, menu, close),
       if (menu != null)
-        paramControlRows(context, menu, close, tickColumn: true),
+        paramControlRows(context, menu, close),
       // The node's and the grade's rows are the current node's, whatever
       // the row was aimed at.
       ..._within(null, () => _groundGroups(close)),

@@ -2,6 +2,16 @@ const OFF_ABS: f32 = 3.0;
 const OFF_REL: f32 = 0.05;
 const OFF_MOST: f32 = 4.0;
 const SHARE_FLOOR: f32 = 1e-4;
+const PATCH_ROWS: f32 = 180.0;
+const PATCH_FALL: f32 = 0.14;
+const NO_BETTER_LO: f32 = 0.8;
+const NO_BETTER_HI: f32 = 1.4;
+const APART_LO: f32 = 0.02;
+const APART_HI: f32 = 0.06;
+const DIFFER_LO: f32 = 0.04;
+const DIFFER_HI: f32 = 0.08;
+const AT_ODDS_LO: f32 = 0.3;
+const AT_ODDS_HI: f32 = 0.6;
 
 struct Passing {
     m: vec2f,
@@ -76,6 +86,57 @@ fn sharp(which: u32, at: vec2f, size: vec2f) -> vec4f {
     return clamp(sum, low, high);
 }
 
+fn lit(which: u32, at: vec2i) -> f32 {
+    return brightness(picture_at(which, at));
+}
+
+fn lit_between(which: u32, at: vec2f) -> f32 {
+    let q = vec2i(floor(at));
+    let t = at - floor(at);
+    let top = mix(lit(which, q), lit(which, q + vec2i(1, 0)), t.x);
+    let low = mix(lit(which, q + vec2i(0, 1)), lit(which, q + vec2i(1, 1)), t.x);
+    return mix(top, low, t.y);
+}
+
+fn within(at: vec2f, size: vec2f) -> bool {
+    return all(at >= vec2f(0.0)) && all(at <= size - 1.0);
+}
+
+fn motion_fails(pixel: vec2f, back: vec2f, onto: vec2f, size: vec2f) -> f32 {
+    let start = vec2i(round(pixel + back));
+    let across = vec2f(start) - back + onto;
+    let step = max(size.y / PATCH_ROWS, 1.0);
+    var moved = 0.0;
+    var still = 0.0;
+    var total = 0.0;
+    for (var j = -2; j <= 2; j++) {
+        for (var i = -2; i <= 2; i++) {
+            if (((i + j) & 1) != 0) {
+                continue;
+            }
+            let by = vec2i(round(step * vec2f(f32(i), f32(j))));
+            let sent = vec2f(start + by);
+            let met = across + vec2f(by);
+            if (!within(sent, size) || !within(met, size)) {
+                continue;
+            }
+            let weight = exp(-PATCH_FALL * f32(i * i + j * j));
+            moved += weight * abs(lit(0u, start + by) - lit_between(1u, met));
+            still += weight * abs(lit(0u, vec2i(pixel) + by) - lit(1u, vec2i(pixel) + by));
+            total += weight;
+        }
+    }
+    let ratio = moved / max(still, 1e-3);
+    return smoothstep(NO_BETTER_LO, NO_BETTER_HI, ratio) * smoothstep(APART_LO, APART_HI, moved / max(total, 1.0));
+}
+
+fn at_odds(a: vec4f, b: vec4f, made: vec4f, pixel: vec2i, phase: f32) -> f32 {
+    let differ = abs(brightness(a) - brightness(b));
+    let plain = mix(picture_at(0u, pixel), picture_at(1u, pixel), phase);
+    let ratio = differ / max(abs(brightness(made) - brightness(plain)), 1e-3);
+    return smoothstep(DIFFER_LO, DIFFER_HI, differ) * smoothstep(AT_ODDS_LO, AT_ODDS_HI, ratio);
+}
+
 struct Made {
     picture: vec4f,
     sure: f32,
@@ -95,5 +156,11 @@ fn in_between(at: vec2f, pixel: vec2f, pixels_per_motion: f32, size: vec2f, phas
     }
     let share = vec2f(1.0 - phase, phase) * (kept + SHARE_FLOOR);
     let picture = (share.x * a + share.y * b) / (share.x + share.y);
-    return Made(picture, min(2.0 * dot(seen, best.there), 1.0));
+    let shown = seen * best.there;
+    var sure = min(2.0 * (shown.x + shown.y), 1.0);
+    let both = min(shown.x, shown.y) * at_odds(a, b, picture, vec2i(pixel), phase);
+    if (both > 0.0) {
+        sure *= 1.0 - both * motion_fails(pixel, pixels_per_motion * back, pixels_per_motion * onto, size);
+    }
+    return Made(picture, sure);
 }

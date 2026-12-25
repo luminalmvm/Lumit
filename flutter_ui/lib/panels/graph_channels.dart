@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../widgets/controls.dart' show fixedText;
 import 'audio_master_track.dart' show masterLaneId;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
@@ -271,13 +272,9 @@ class GraphChannel {
   });
 
   /// The hard bounds the engine will clamp a written value to, where this
-  /// channel has any (docs/08 §1.2) — either side open on its own.
-  ///
-  /// Read so the curve drawn *during* a drag can agree with where the key will
-  /// actually come to rest: the commit and the preview pixels have always
-  /// clamped, and a line that overshot on the way was the drawing disagreeing
-  /// with both. A transform, a mask value and the Retime are unbounded here,
-  /// which is the honest answer — their limits are not a parameter's range.
+  /// channel has any (docs/08 §1.2) — either side open on its own. A transform,
+  /// a mask value and the Retime are unbounded here: their limits are not a
+  /// parameter's range.
   (double?, double?) get hardBounds => switch (param?.kind) {
         BridgeParamKind_Float(:final hardMin, :final hardMax) => (
             hardMin,
@@ -301,12 +298,8 @@ class GraphChannel {
   /// The curve's value at `t` seconds as the pane should **draw** it: the
   /// engine's own evaluation, held inside the hard range.
   ///
-  /// Clamping the dragged key was only half of M28. A cubic span between two
-  /// in-range keys bulges past both of them, so the line still crossed a bound
-  /// the parameter cannot hold — most visibly while a key was being pushed
-  /// against one, which is where it was reported. docs/08 §1.2 is plain that a
-  /// hard range MUST NOT be exceeded, so a line drawn outside one is drawing a
-  /// value that does not exist.
+  /// A cubic span between two in-range keys bulges past both of them, and
+  /// docs/08 §1.2 is plain that a hard range MUST NOT be exceeded.
   double drawnValueAt(List<BridgeKeyframe> keys, double t) =>
       clampToBounds(evaluateKeys(keys, t));
 
@@ -747,8 +740,6 @@ List<GraphChannel> graphChannels({
       continue;
     }
 
-    // A mask's numbers. Its shape is deliberately absent: a path has no
-    // value axis to draw against, so it keeps its lane diamonds and no curve.
     if (path.startsWith('${masksPath(layerId)}/')) {
       final rest = path.substring(masksPath(layerId).length + 1);
       final slash = rest.indexOf('/');
@@ -835,7 +826,7 @@ int keyHeldFrame(BridgeKeyframe key, double fps) =>
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.
 String graphNumberText(double v) =>
-    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+    v == v.roundToDouble() ? v.round().toString() : fixedText(v, 2);
 
 /// What rides beside a graph channel's value, or null for a number with no
 /// unit - the readout row's answer to §12A.3's rule.

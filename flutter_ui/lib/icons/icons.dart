@@ -1,19 +1,11 @@
 // Lumit's icons, as the rest of the app still asks for them: a [LumitIcon]
 // enum with a size and a colour.
 //
-// **What it draws is now Lumit's own set** (docs/15-DESIGN.md §5):
-// every member that has a glyph in `lumit_icons.dart` renders that glyph
-// through [glyph.LumitIcon], exactly as a call site of the new set would. The
-// enum stays so the twenty-odd call sites need not change while the panels are
-// rebuilt one at a time — it is a name for a glyph, no longer a lookup into a
-// second icon family.
-//
-// **The set owes nothing now**: the deep tools (puppet, roto, vertex, camera
-// navigation), the star and solid marks, the label tag, the snap magnet, tone
-// map, the node panel's mark and the filled key were the last stand-ins, and
-// each is drawn. Iconoir is gone from the app with them.
-// One mark stays painter-drawn on purpose, the zoom slider's hills, and it
-// says below why a glyph would be the worse drawing.
+// Every member that has a glyph in `lumit_icons.dart` renders that glyph
+// through [glyph.LumitIcon] (docs/15-DESIGN.md §5), exactly as a call site of
+// the new set would. The enum stays so the call sites need not change while the
+// panels are rebuilt one at a time. One mark stays painter-drawn on purpose, the
+// zoom slider's hills.
 
 import 'package:flutter/widgets.dart';
 
@@ -58,17 +50,9 @@ enum LumitIcon {
   /// which is a *file* mark, not the layer switch [audio] draws.
   audioFile,
 
-  /// The Project panel's bottom-bar controls: bring a file in, and make a
-  /// composition. Both carry the plus the mockup gives a "new this" button.
-  import,
-  newComposition,
-
   /// A Solid: a swatch — a frame with one flat block in it. Deliberately not
   /// `Still`, which is a photograph in a frame and would say "an image file"
   /// over a layer that is one flat colour.
-  ///
-  /// An Adjustment layer used to share this mark; it has its own now
-  /// ([adjustment]).
   solid,
   sequence,
   text,
@@ -90,11 +74,6 @@ enum LumitIcon {
   /// twin of an outlined idea as a *second meaning*; this is one meaning in a
   /// second state, and the Timeline draws the pair side by side.
   keyframeFilled,
-  stopwatch,
-
-  /// The render-time measuring switch: an hourglass. [stopwatch] is the mark
-  /// that starts a property animating, and the two stand a few rows apart.
-  renderTime,
   twirlClosed,
   twirlOpen,
 
@@ -102,12 +81,9 @@ enum LumitIcon {
   /// one line. The set's `Collapse` is the twirl triangle [twirlOpen] draws,
   /// which is a different switch entirely, so this has a glyph of its own.
   collapse,
-  flow,
   cube3d,
 
   magnet,
-  eyedropper,
-  reset,
   motionBlur,
 
   /// The effects mark: the layer switch, the Effect controls' empty states and
@@ -115,11 +91,6 @@ enum LumitIcon {
   /// `Effects switch`. The set's `Add effect` is a bare plus and belongs on a
   /// button that adds one, which is a different call and not this member.
   fx,
-
-  label,
-
-  /// Shy: hide-from-the-layer-list, and the master filter that honours it.
-  shy,
 
   shyHidden,
 
@@ -225,11 +196,6 @@ enum LumitIcon {
 
   aperture,
 
-  /// The Viewer bar's tone-map switch: the transfer curve against the
-  /// dashed line of doing nothing. The gap between them is the whole of what
-  /// the switch is for — the values above 1 an ordinary display cannot show.
-  toneMap,
-
   checkerboard,
 
   /// The Viewer bar's grid-and-guides menu: a wire lattice. It is
@@ -238,12 +204,6 @@ enum LumitIcon {
   /// alternation. The two sit beside each other on the bar and must not read as
   /// the same switch twice.
   grid,
-
-  channels,
-
-  /// A matte: a shape cut out of a square. The channel picker's alpha face —
-  /// alpha is not a colour, so it gets a mark rather than a tint.
-  matte,
 
   toStart,
   previousFrame,
@@ -257,30 +217,17 @@ enum LumitIcon {
   playOnce,
 
   /// An Adjustment layer: the set's half-filled circle, the mark for "this
-  /// changes what is under it". It had been drawn as [solid], because the set
-  /// was read as owing a drawing here — but the drawing was already in the
-  /// set, unused, and a solid colour is not what an adjustment layer is.
+  /// changes what is under it".
   adjustment,
 }
 
 /// The size an icon draws at (15-DESIGN §5: 16px for panels, 20px for the
 /// transport).
 ///
-/// **These are not free numbers.** A glyph is drawn on a grid with a 1.5-unit
-/// stroke, so on a 24-unit grid the stroke's width on screen is
-/// `size / 24 * 1.5` — at 16 that is exactly one pixel at 100% display
-/// scaling, and at 20 it is 1.25. The panel icons had been drawn at 10–13,
-/// where the stroke comes to 0.63–0.81 of a pixel: there is no such pixel, so
-/// the renderer spreads each line across two of them at partial strength and
-/// the whole set reads as smeared and unevenly weighted. That is the "crunch",
-/// and no amount of anti-aliasing fixes it — anti-aliasing is what is *doing*
-/// it. The cure is drawing at a size whose stroke a pixel can hold. Lumit's own
-/// set is drawn on a 16-unit grid instead, which is why this is the default.
-///
-/// **It is a default, not a law**: a panel whose approved mockup computes a
-/// smaller glyph renders it at the mockup's size and passes that size here —
-/// the Project panel's 13 in a row and 14 on its bottom bar. The stroke
-/// softens a little there, and that is the mockups' own look.
+/// **These are not free numbers.** Lumit's own set is drawn on a 16-unit grid,
+/// which is why this is the default. A panel whose approved mockup computes a
+/// smaller glyph passes that size here: the Project panel's 13 in a row and 14
+/// on its bottom bar.
 const double iconSize = 16;
 const double iconSizeTransport = 20;
 
@@ -334,7 +281,6 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.anchorPoint => LumitIcons.anchor,
       LumitIcon.camera => LumitIcons.camera,
       LumitIcon.brush => LumitIcons.paint,
-      LumitIcon.eyedropper => LumitIcons.eyedropper,
       LumitIcon.eye => LumitIcons.visible,
       LumitIcon.eyeClosed => LumitIcons.hidden,
       LumitIcon.audio => LumitIcons.audio,
@@ -342,12 +288,9 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.circleFilled => LumitIcons.solo,
       LumitIcon.lock => LumitIcons.lock,
       LumitIcon.unlock => LumitIcons.unlocked,
-      LumitIcon.shy => LumitIcons.shy,
       LumitIcon.shyHidden => LumitIcons.shyOn,
       LumitIcon.motionBlur => LumitIcons.motionBlur,
-      LumitIcon.flow => LumitIcons.flow,
       LumitIcon.cube3d => LumitIcons.threeD,
-      LumitIcon.matte => LumitIcons.matte,
       // The twirl: shut points the way it will open, open points down.
       LumitIcon.twirlClosed => LumitIcons.expand,
       LumitIcon.twirlOpen => LumitIcons.collapse,
@@ -362,26 +305,20 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.playOnce => LumitIcons.playOnce,
       LumitIcon.timelineBars => LumitIcons.layers,
       LumitIcon.graphCurve => LumitIcons.scopes,
-      LumitIcon.stopwatch => LumitIcons.stopwatch,
-      LumitIcon.renderTime => LumitIcons.renderTime,
       LumitIcon.fx => LumitIcons.effectsSwitch,
       LumitIcon.prevKeyframe => LumitIcons.previousKey,
       LumitIcon.nextKeyframe => LumitIcons.nextKey,
       LumitIcon.keyframeAdd => LumitIcons.addKey,
       LumitIcon.keyframe => LumitIcons.animated,
-      LumitIcon.reset => LumitIcons.reset,
       LumitIcon.link => LumitIcons.link,
       LumitIcon.unlink => LumitIcons.unlink,
       LumitIcon.checkerboard => LumitIcons.transparency,
       LumitIcon.grid => LumitIcons.grid,
-      LumitIcon.channels => LumitIcons.channels,
       LumitIcon.aperture => LumitIcons.exposure,
       LumitIcon.snapshot => LumitIcons.snapshot,
       LumitIcon.folder => LumitIcons.folder,
       LumitIcon.comp => LumitIcons.composition,
       LumitIcon.audioFile => LumitIcons.audioFile,
-      LumitIcon.import => LumitIcons.import,
-      LumitIcon.newComposition => LumitIcons.newComposition,
       LumitIcon.footage || LumitIcon.film => LumitIcons.footage,
       LumitIcon.sequence => LumitIcons.sequence,
       LumitIcon.adjustment => LumitIcons.adjustment,
@@ -422,10 +359,8 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.worldAxes => LumitIcons.worldAxes,
       LumitIcon.viewAxes => LumitIcons.viewAxes,
       LumitIcon.collapse => LumitIcons.collapseTransformations,
-      LumitIcon.label => LumitIcons.label,
       LumitIcon.magnet => LumitIcons.snap,
       LumitIcon.keyframeFilled => LumitIcons.selectedKey,
-      LumitIcon.toneMap => LumitIcons.toneMap,
       LumitIcon.nullLayer => LumitIcons.nullLayer,
       LumitIcon.particles => LumitIcons.particles,
       LumitIcon.smoke => LumitIcons.smoke,

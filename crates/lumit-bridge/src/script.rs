@@ -828,7 +828,7 @@ impl Host for AppHost<'_> {
         scale: f32,
         out: &Path,
     ) -> Result<(u32, u32), ScriptError> {
-        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out)
+        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out, &self.stop)
             .map_err(ScriptError::Failed)
     }
 
@@ -848,6 +848,10 @@ impl Host for AppHost<'_> {
 
     fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<lumit_core::time::Duration> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_length(layer)
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
     }
 
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {

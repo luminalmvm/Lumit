@@ -1,19 +1,9 @@
 //! The generic points draw: a host-built set of points through
 //! Particulate's own instanced quad.
 //!
-//! **In plain terms.** Particulate works its particles out *on the card*,
-//! because there can be a million of them and each one is a page of algebra.
-//! The **generators** are not like that: a grid is closed-form arithmetic over
-//! a few hundred cells, and a scatter's candidates are two hashes each. Working
-//! those out on the host and posting the answers costs less than a compute pass
-//! would, and it buys something better than speed — the points a generator
-//! *draws* are, bit for bit, the points its CPU reference evaluated, so the two
-//! cannot drift.
-//!
-//! What arrives here is [`DrawPoint`]s. What happens to them is that they are
-//! laid out in the very stream layout Particulate's compaction writes, and
-//! handed to the very pipeline Particulate's quads go through. One rasteriser
-//! for the whole family: a disc drawn by Grid is the disc Particulate draws.
+//! Working the points out on the host and posting the answers costs less than a
+//! compute pass would, and the points a generator *draws* are, bit for bit, the
+//! points its CPU reference evaluated, so the two cannot drift.
 
 use crate::GpuContext;
 
@@ -22,7 +12,6 @@ use super::{
     FxEngine,
 };
 
-/// A set of points on the card, bound for drawing.
 struct Ready {
     empty: wgpu::BindGroup,
     draw: wgpu::BindGroup,
@@ -32,12 +21,8 @@ struct Ready {
 /// **Which picture-derived field a point is put to a vote against**, in the
 /// vertex stage.
 ///
-/// One rejection, two rules, because the two effects that want one differ only
-/// in what they read off the pixel under a point: Scatter asks how covered it
-/// is, Emit from image asks how bright it is. A refused point is given no size,
-/// which draws nothing at all — a disc of no radius covers no pixel — rather
-/// than being compacted away, because the picture is the only thing the pass
-/// makes.
+/// A refused point is given no size, which draws nothing at all, rather than
+/// being compacted away, because the picture is the only thing the pass makes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FieldTest {
     /// Every point stands. Particulate's were decided by the compaction, and a
@@ -155,10 +140,8 @@ pub struct PointsDrawOp<'a> {
     /// `None` on a 2D layer — where it is not the identity matrix but no
     /// matrix at all, so the positions' bits are left alone.
     pub projection: Option<[[f32; 4]; 3]>,
-    /// **The rejection**: which picture-derived field each point
-    /// is put to a vote against, and by what rule. The test happens in the
-    /// vertex stage because that is the only place a host-built point set can
-    /// meet a picture that exists only on the card.
+    /// The test happens in the vertex stage because that is the only place a
+    /// host-built point set can meet a picture that exists only on the card.
     pub field: FieldTest,
     /// The seed the acceptance die is drawn from; unread under
     /// [`FieldTest::None`].
@@ -166,15 +149,10 @@ pub struct PointsDrawOp<'a> {
     /// Which coverage the quad is filled with — the kernel's own mode codes,
     /// matching `lumit_core::fx::points::RenderMode`: 0 a feathered disc (or a
     /// capsule, when a point's tail is not its head), 1 a **sprite**.
-    ///
-    /// Sprite mode is Clone to points', and it is the same mode
-    /// Particulate's own draw runs — one rasteriser for the whole family, so a
-    /// stamp laid by a consumer is the stamp Particulate lays.
     pub mode: u32,
     /// The picture Sprite mode stamps. `None` in every other mode, and an unset
     /// one leaves the mode as the caller declared it: the *host* decides what an
-    /// absent source means, because one branch resolved there cannot come to
-    /// mean two things in two places.
+    /// absent source means.
     pub sprite: Option<&'a wgpu::Texture>,
 }
 
@@ -185,11 +163,6 @@ impl FxEngine {
     /// `field` is the picture the rejection reads from — a bound matte's for
     /// Scatter, the Source layer's for Emit from image, or `None` for the
     /// input itself. Unread under [`FieldTest::None`].
-    ///
-    /// The picture is copied first and the discs drawn over it, so this is an
-    /// ordinary "picture in, picture out" pass — and an empty set, a Mix of
-    /// nothing, or a field the alpha refused entirely all leave the input
-    /// exactly as it arrived.
     pub fn points_draw(
         &self,
         ctx: &GpuContext,
@@ -335,6 +308,7 @@ impl FxEngine {
         }
         // A kept point wrote white and a refused one nothing.
         self.points_probe(ctx, src, w, h, field, op)
+            .unwrap_or_else(|| vec![[0.0; 4]; count])
             .iter()
             .map(|px| px.iter().any(|v| *v > 0.0))
             .collect()
@@ -342,7 +316,7 @@ impl FxEngine {
 
     /// The colour of `field` under each of `op`'s points, premultiplied RGBA,
     /// one per point in order. `None` reads `src`. A point off the picture
-    /// reads its nearest edge. Costs one small synchronous readback.
+    /// reads its nearest edge. Costs one small readback, `None` if it failed.
     pub fn points_sampled(
         &self,
         ctx: &GpuContext,
@@ -351,7 +325,7 @@ impl FxEngine {
         h: u32,
         field: Option<&wgpu::Texture>,
         op: &PointsDrawOp<'_>,
-    ) -> Vec<[f32; 4]> {
+    ) -> Option<Vec<[f32; 4]>> {
         let plain = PointsDrawOp {
             field: FieldTest::None,
             ..*op
@@ -360,8 +334,8 @@ impl FxEngine {
     }
 
     /// One pixel per point, drawn by the vertex stage and read back: white or
-    /// nothing under a field test, the field's own colour without one. A
-    /// readback that fails answers black for every point.
+    /// nothing under a field test, the field's own colour without one. `None`
+    /// when the readback failed.
     fn points_probe(
         &self,
         ctx: &GpuContext,
@@ -370,10 +344,10 @@ impl FxEngine {
         h: u32,
         field: Option<&wgpu::Texture>,
         op: &PointsDrawOp<'_>,
-    ) -> Vec<[f32; 4]> {
+    ) -> Option<Vec<[f32; 4]>> {
         let count = op.points.len();
         if count == 0 {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let pw = ((count as f64).sqrt().ceil() as u32).max(1);
         let ph = (count as u32).div_ceil(pw).max(1);
@@ -413,33 +387,31 @@ impl FxEngine {
             target.size(),
         );
         ctx.submit([encoder.finish()]);
-        let mut read = vec![[0.0f32; 4]; count];
         // The browser build answers with what an earlier frame kept.
-        if let Some(data) =
-            crate::device::read_buffer::<u8>(ctx, ("points-stood", count, w, h), &buffer)
-        {
-            for (i, out) in read.iter_mut().enumerate() {
-                let at = (i as u32 / pw * padded + i as u32 % pw * bytes) as usize;
-                let Some(px) = data.get(at..at + bytes as usize) else {
-                    continue;
+        let data = crate::device::read_buffer::<u8>(ctx, ("points-stood", count, w, h), &buffer);
+        ctx.recycle(target);
+        let data = data?;
+        let mut read = vec![[0.0f32; 4]; count];
+        for (i, out) in read.iter_mut().enumerate() {
+            let at = (i as u32 / pw * padded + i as u32 % pw * bytes) as usize;
+            let Some(px) = data.get(at..at + bytes as usize) else {
+                continue;
+            };
+            for (c, v) in out.iter_mut().enumerate() {
+                *v = match bytes {
+                    16 => px
+                        .get(c * 4..c * 4 + 4)
+                        .and_then(|b| b.try_into().ok())
+                        .map_or(0.0, f32::from_le_bytes),
+                    8 => px
+                        .get(c * 2..c * 2 + 2)
+                        .and_then(|b| b.try_into().ok())
+                        .map_or(0.0, |b| super::common::f16_to_f32(u16::from_le_bytes(b))),
+                    _ => px.get(c).map_or(0.0, |b| f32::from(*b) / 255.0),
                 };
-                for (c, v) in out.iter_mut().enumerate() {
-                    *v = match bytes {
-                        16 => px
-                            .get(c * 4..c * 4 + 4)
-                            .and_then(|b| b.try_into().ok())
-                            .map_or(0.0, f32::from_le_bytes),
-                        8 => px
-                            .get(c * 2..c * 2 + 2)
-                            .and_then(|b| b.try_into().ok())
-                            .map_or(0.0, |b| super::common::f16_to_f32(u16::from_le_bytes(b))),
-                        _ => px.get(c).map_or(0.0, |b| f32::from(*b) / 255.0),
-                    };
-                }
             }
         }
-        ctx.recycle(target);
-        read
+        Some(read)
     }
 
     /// One set of points, sent to the card. A pixel per point when `probe` gives
@@ -615,7 +587,6 @@ impl FxEngine {
         self.particulate_tiles(ctx, &mut enc, binds, &args, w, h, run.count, base)
     }
 
-    /// Every run over `target`, in order, in one pass.
     fn points_lay(
         &self,
         ctx: &GpuContext,

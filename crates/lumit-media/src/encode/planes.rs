@@ -136,10 +136,6 @@ pub(super) fn f32_to_i16(s: f32) -> i16 {
     (s.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
 
-/// Exact byte length of one packed frame at `bytes_per_px`, checked against
-/// overflow so a nonsensical width/height (bad caller input, not file input,
-/// but the rule is the same: no panics — docs/14-ENGINEERING-RULES.md §4)
-/// errors instead of overflowing `i32` arithmetic.
 pub(super) fn frame_len(width: i32, height: i32, bytes_per_px: usize) -> Result<usize, MediaError> {
     let bytes = i32::try_from(bytes_per_px)
         .map_err(|_| MediaError::Ffmpeg("frame dimensions overflow".into()))?;
@@ -152,10 +148,6 @@ pub(super) fn frame_len(width: i32, height: i32, bytes_per_px: usize) -> Result<
 
 /// Scatter interleaved scene-linear float RGBA into a planar `gbrapf32le`
 /// frame — the one shape OpenEXR's encoder takes.
-///
-/// The mirror of the float decode's interleave (docs/impl/media-io.md §5a):
-/// G, B, R, A planes out of R, G, B, A samples in, four bytes moved per
-/// sample and nothing converted.
 pub(super) fn copy_planar_f32_into(
     frame: &mut AVFrame,
     rgba: &[u8],

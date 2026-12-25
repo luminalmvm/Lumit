@@ -561,7 +561,8 @@ impl VideoDecoder {
         self.reopen(None, false)?;
         say_once(format!("hardware decode: dropped to software: {err}"));
         let frame = self.decode_exact_once(n)?;
-        if let Some(device) = device.filter(|d| !unchecked(*d, kind.0)) {
+        let read = !self.damage.stood_in;
+        if let Some(device) = device.filter(|d| read && !unchecked(*d, kind.0)) {
             let kind = (device, kind.0, kind.1);
             if verdict(kind) != Some(false) {
                 judge(kind, false);

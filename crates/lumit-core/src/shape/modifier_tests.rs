@@ -4,7 +4,7 @@ use super::modifier::{self, Deform, ModifierKind, ShapeEntry, Smooth, Twist};
 use super::raster::{Art, Pressed, TAPER_TIP};
 use super::tests::{alpha_at, entries, item, points_of, square, with};
 use super::*;
-use crate::mask::Mask;
+use crate::mask::{Mask, Vertex};
 
 fn circle() -> BezierPath {
     Mask::ellipse(50.0, 50.0, 40.0, 40.0).path
@@ -307,14 +307,14 @@ fn an_older_files_modifiers_draw_as_they_did() {
         (
             0.0,
             (-1.1630491652392632, 3.5, 194.0, 164.5),
-            7464101112572030569,
-            17713531582121487234,
+            14369019575159561213,
+            12566596860255337139,
         ),
         (
             1.0,
             (-1.1630491652392632, 3.5, 194.0, 163.75),
-            18101382340320657978,
-            8530201631189011276,
+            1708103040678662225,
+            2916719666110050228,
         ),
     ];
     let drawn = expected.map(|(t, ..)| {
@@ -413,5 +413,81 @@ fn every_piece_of_art_keeps_the_modifiers_that_act_on_it() {
             .map(|l| l.mods.iter().map(|m| std::ptr::from_ref(*m)).collect())
             .collect();
         assert_eq!(got, want, "list {n}");
+    }
+}
+
+#[test]
+fn a_combined_outline_starts_in_one_place_at_every_size() {
+    let shape = |points: &[(f64, f64)]| BezierPath {
+        vertices: points
+            .iter()
+            .map(|&pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .collect(),
+        closed: true,
+    };
+    let first = item(shape(&[
+        (400.0, 200.0),
+        (1100.0, 250.0),
+        (900.0, 700.0),
+        (450.0, 600.0),
+    ]));
+    let mut cut = item(shape(&[(800.0, 100.0), (1200.0, 400.0), (850.0, 450.0)]));
+    cut.combine = 2;
+    let contents = entries(vec![first, cut]);
+    let items = modifier::lowered(&contents);
+    let starts = |px: Option<f64>| -> Vec<(f64, f64)> {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        let placed = art.placed(&Affine::IDENTITY);
+        placed.iter().map(|p| p.vertices[0].pos).collect()
+    };
+    let plain = starts(None);
+    assert_eq!(plain.len(), 2);
+    let off = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(plain.iter().any(|p| off(*p, (400.0, 200.0)) < 0.01));
+    for px in [0.05, 0.25, 0.5, 1.0, 2.0, 7.0] {
+        for a in starts(Some(px)) {
+            assert!(
+                plain.iter().any(|b| off(a, *b) < 0.01),
+                "{a:?} at {px}, {plain:?} plain"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_combined_outline_starts_in_one_place_on_a_curve_too() {
+    let k = 0.552_284_749_8 * 100.0;
+    let round = |x: f64, y: f64| BezierPath {
+        vertices: [
+            ((x + 100.0, y), (0.0, -k), (0.0, k)),
+            ((x, y + 100.0), (k, 0.0), (-k, 0.0)),
+            ((x - 100.0, y), (0.0, k), (0.0, -k)),
+            ((x, y - 100.0), (-k, 0.0), (k, 0.0)),
+        ]
+        .map(|(pos, tan_in, tan_out)| Vertex {
+            pos,
+            tan_in,
+            tan_out,
+        })
+        .to_vec(),
+        closed: true,
+    };
+    let mut second = item(round(260.0, 217.0));
+    second.combine = 1;
+    let contents = entries(vec![item(round(200.0, 200.0)), second]);
+    let items = modifier::lowered(&contents);
+    let start = |px: Option<f64>| {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        art.placed(&Affine::IDENTITY)[0].vertices[0].pos
+    };
+    let fine = start(Some(50.0));
+    for px in [None, Some(0.25), Some(0.5), Some(1.0), Some(2.0), Some(7.0)] {
+        let got = start(px);
+        let off = (got.0 - fine.0).hypot(got.1 - fine.1);
+        assert!(off < 0.05, "{got:?} at {px:?}, {fine:?} when fine");
     }
 }

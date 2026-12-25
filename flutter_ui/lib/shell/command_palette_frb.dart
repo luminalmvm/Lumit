@@ -95,9 +95,9 @@ Future<void> showCommandPaletteFrb({
 
 /// How well `needle` matches `haystack`, or null for no match.
 ///
-/// Lower is better. The score is the span the match occupies plus where it
-/// starts, so "comp" scores better against "Composition settings" than against
-/// "New composition": earlier and tighter wins. One or two letters match as
+/// Lower is better. The score is where the match ends, so "comp" scores
+/// better against "Composition settings" than against "New composition":
+/// earlier and tighter wins. One or two letters match as
 /// a subsequence; three or more have to sit in the name whole from the start
 /// of a word, or each start a word, since a loose subsequence had "fit"
 /// finding Photo filter and a match inside a word had "reset" finding every
@@ -113,7 +113,6 @@ int? paletteScore(String needle, String haystack) {
   }
   final (lower, starts) = _words(haystack);
   var at = 0;
-  var first = -1;
   var last = 0;
   for (final rune in want.runes) {
     final char = String.fromCharCode(rune);
@@ -124,11 +123,10 @@ int? paletteScore(String needle, String haystack) {
       }
     }
     if (found < 0) return null;
-    if (first < 0) first = found;
     last = found;
     at = found + 1;
   }
-  return (last - first) + first;
+  return last;
 }
 
 final RegExp _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
@@ -357,7 +355,7 @@ class _PaletteState extends State<_Palette> {
               child: Opacity(opacity: 0.6, child: ProBadge()),
             ),
           if (command.ticked) ...[
-            menuTick(true, colour: t.textMuted),
+            MenuTick(true, colour: t.textMuted),
             const SizedBox(width: 8),
           ],
           if (command.disabled ?? command.shortcut case final note?)

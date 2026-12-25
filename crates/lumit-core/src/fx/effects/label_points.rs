@@ -618,9 +618,10 @@ impl LabelPoints {
         let scale_column = column_of("label_scale");
         let step_column = column_of("text_step");
         let rotation_column = column_of("label_rotation");
-        chosen
-            .iter()
-            .skip(chosen.len().saturating_sub(most))
+        use rayon::prelude::*;
+        chosen[chosen.len().saturating_sub(most)..]
+            .par_iter()
+            .with_min_len(64)
             .map(|&i| {
                 let seen = stream.projected(i);
                 let id = stream.id.get(i).copied().unwrap_or(0);
@@ -636,14 +637,21 @@ impl LabelPoints {
                     if !text.contains('{') {
                         return text.to_owned();
                     }
-                    let filled = text
-                        .replace("{index}", &i.to_string())
-                        .replace("{id}", &id.to_string())
-                        .replace("{number}", &number(stream.index_of(i), decimals))
-                        .replace("{x}", &number(seen[0], decimals))
-                        .replace("{y}", &number(seen[1], decimals))
-                        .replace("{size}", &number(get(&stream.size, i), decimals))
-                        .replace("{age}", &number(get(&stream.age, i), decimals));
+                    let tokens: [(&str, &dyn Fn() -> String); 7] = [
+                        ("{index}", &|| i.to_string()),
+                        ("{id}", &|| id.to_string()),
+                        ("{number}", &|| number(stream.index_of(i), decimals)),
+                        ("{x}", &|| number(seen[0], decimals)),
+                        ("{y}", &|| number(seen[1], decimals)),
+                        ("{size}", &|| number(get(&stream.size, i), decimals)),
+                        ("{age}", &|| number(get(&stream.age, i), decimals)),
+                    ];
+                    let mut filled = std::borrow::Cow::Borrowed(text);
+                    for (token, value) in tokens {
+                        if filled.contains(token) {
+                            filled = filled.replace(token, &value()).into();
+                        }
+                    }
                     random_text(&filled, seed, id)
                 };
                 let mut text = String::new();

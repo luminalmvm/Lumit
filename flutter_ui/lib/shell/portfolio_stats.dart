@@ -57,9 +57,6 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
     final s = p.stats;
     final live = ThemeScope.of(context).motion.carries;
     final swap = ThemeScope.of(context).motion.swap;
-    for (final (place, _) in s.where) {
-      _country(place);
-    }
     Widget figure(String id, String label, String value, num n, String under) =>
         Container(
           key: ValueKey<String>('portfolio-stat-$id'),
@@ -162,8 +159,6 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
                         grid: t.hairline,
                         label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
                         day: _day,
-                        tip: t.textPrimary,
-                        tipInk: t.surface0,
                         tipStyle: t.mono.copyWith(fontSize: 10, color: t.surface0),
                         words: (d) => [
                           portfolioDayLabel(d.$1),
@@ -354,7 +349,7 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
 
 class _Chart extends CustomPainter {
   final List<(String, int, int)> days;
-  final Color line, bar, grid, tip, tipInk;
+  final Color line, bar, grid;
   final TextStyle label, tipStyle;
   final int? day;
   final List<String> Function((String, int, int)) words;
@@ -366,8 +361,6 @@ class _Chart extends CustomPainter {
     required this.grid,
     required this.label,
     required this.day,
-    required this.tip,
-    required this.tipInk,
     required this.tipStyle,
     required this.words,
   });
@@ -437,7 +430,7 @@ class _Chart extends CustomPainter {
     if (bx + boxW > size.width) bx = x(at) - 10 - boxW;
     final rect = Rect.fromLTWH(bx, 8, boxW, boxH);
     canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-        Paint()..color = tip);
+        Paint()..color = line);
     for (final (i, s) in lines.indexed) {
       _text(canvas, s, Offset(bx + pad, 8 + pad + lh * i + lh / 2), tipStyle);
     }

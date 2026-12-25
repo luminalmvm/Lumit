@@ -22,14 +22,8 @@
 //     NVIDIA card in the first place, so the two agree and nothing has to be
 //     refused? The runner asks once, before GTK starts (gpu_offload.cc).
 //
-// **Why they are in a header of their own.** Everything else in the runner
-// needs GTK, EGL and a real graphics card to run at all, so none of it can be
-// tested where it is written. These two decisions are the part that can be
-// wrong in a way nobody would see until a laptop crashed, and they are plain
-// arithmetic on plain values. So they are kept free of every one of those
-// dependencies (the C++ standard library and nothing else), and
-// gpu_device_match_test.cc runs them on any machine with a compiler. CI builds
-// and runs that test in the `flutter-linux` job.
+// They are kept free of GTK and EGL (the C++ standard library and nothing
+// else), so gpu_device_match_test.cc runs them on any machine with a compiler.
 //
 // A card is named the way the kernel names it: by the major and minor numbers
 // of its device node under /dev/dri. A card has up to two nodes, a *primary*

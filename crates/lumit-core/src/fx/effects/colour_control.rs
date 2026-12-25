@@ -1,8 +1,4 @@
 //! Colour control (docs/08 §3.83): one colour, held for something else to read.
-//!
-//! **In plain terms.** A swatch that tints nothing. It is where a rig keeps its
-//! colour, so that six effects reading it through expressions all change
-//! together when the swatch is changed once.
 
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;

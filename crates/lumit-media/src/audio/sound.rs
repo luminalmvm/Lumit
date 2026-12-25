@@ -154,9 +154,7 @@ impl AudioReader {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn picture_starts(input: &AVFormatContextInput) -> Option<f64> {
     let streams = input.streams();
-    let picture = streams
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)?;
+    let picture = streams.get(crate::undated::picture(input)?)?;
     let still = picture.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
     let (num, den) = (picture.time_base.num, picture.time_base.den);
     if still || picture.start_time == ffi::AV_NOPTS_VALUE || num <= 0 || den <= 0 {
@@ -184,17 +182,18 @@ mod tests {
         let beep = "aevalsrc=0.5*sin(2*PI*1000*t)*between(t\\,1\\,1.2):s=48000:d=3";
         let picture = "testsrc2=s=64x64:r=30:d=3";
         let cases = [
-            ("together.mkv", "[0]null[v];[1]anull[a]", 1.0),
-            ("late.mkv", "[0]null[v];[1]atrim=0.5[a]", 1.0),
-            ("late.mp4", "[0]null[v];[1]atrim=0.5[a]", 1.0),
-            ("early.mp4", "[0]trim=0.5[v];[1]anull[a]", 0.5),
+            ("together.mkv", "aac", "[0]null[v];[1]anull[a]", 1.0),
+            ("padded.mkv", "ac3", "[0]null[v];[1]anull[a]", 1.0),
+            ("late.mkv", "aac", "[0]null[v];[1]atrim=0.5[a]", 1.0),
+            ("late.mp4", "aac", "[0]null[v];[1]atrim=0.5[a]", 1.0),
+            ("early.mp4", "aac", "[0]trim=0.5[v];[1]anull[a]", 0.5),
         ];
-        for (name, cut, want) in cases {
+        for (name, codec, cut, want) in cases {
             let file = dir.path().join(name);
             let made = Command::new(bin)
                 .args(["-v", "error", "-y", "-f", "lavfi", "-i", picture])
                 .args(["-f", "lavfi", "-i", beep, "-filter_complex", cut])
-                .args(["-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-c:a", "aac"])
+                .args(["-map", "[v]", "-map", "[a]", "-c:v", "mpeg4", "-c:a", codec])
                 .arg(&file)
                 .status()
                 .is_ok_and(|status| status.success());
@@ -205,7 +204,7 @@ mod tests {
             let whole = decode_all(&file, RATE).unwrap();
             let heard = |s: &f32| s.abs() > 0.1;
             let at = whole.samples.iter().position(heard).unwrap() as f64 / 2.0 / f64::from(RATE);
-            assert!((at - want).abs() < 0.01, "{name}: heard at {at}");
+            assert!((at - want).abs() < 0.002, "{name}: heard at {at}");
 
             let mut reader = SoundReader::open(&SoundSource::file(&file), RATE).unwrap();
             assert_eq!(reader.length().unwrap(), whole.frames() as u64, "{name}");

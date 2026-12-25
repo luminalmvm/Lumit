@@ -6,10 +6,10 @@
 // which carries an `EffectDragData`: onto a layer's row or bar in the Timeline,
 // or onto the Effect controls panel, where it lands on that panel's one layer.
 //
-// The list comes from `listEffects`, so the panel never holds a copy of what
-// effects exist. Adding a built-in to the engine puts it here with no Dart
-// change at all. The headings keep the engine's order and the effects under
-// each are sorted by name.
+// The list is the engine's own, kept by `effectSchema` until the catalogue
+// changes, so the panel never holds a copy of what effects exist. Adding a
+// built-in to the engine puts it here with no Dart change at all. The headings
+// keep the engine's order and the effects under each are sorted by name.
 //
 // **Plugins are in that same list** (docs/12 §2.6). An OFX plugin the
 // engine found on this machine arrives as one more entry, under a heading that
@@ -17,23 +17,6 @@
 // it groups, folds, searches, stars and drags exactly as a built-in does. The
 // one difference the spec asks for is a small provenance tag in the row's
 // context menu, which is also where the plugin can be switched off.
-//
-// **Favourites** (owner, desk test). A star on the row under the pointer and
-// on every row already starred, and the ones starred gather under a
-// Favourites heading above everything else: the effects you
-// reach for are four or five of the forty, and hunting them down their
-// categories every time is the panel's oldest annoyance. A star is a
-// *preference*, so it lives in the workspace and survives a restart, not in
-// this widget beside the folds.
-//
-// **Every heading twirls.** A category — and the saved-preset group above them
-// — folds its rows away behind the set's triangle, the same one the Timeline
-// and the Project panel fold with: right is shut, down is open. Which headings
-// are shut is *view* state, so it lives in this widget and dies with the
-// session rather than crossing the bridge. A search overrides it: while the
-// field has something in it every match shows, whatever was folded, because a
-// search that hides what it found is a trap. Clearing the field puts the folds
-// back exactly as they were.
 //
 // **Saved presets are grouped by folder.** A group is a folder inside the
 // preset library, nested as deep as the folders go, and folds like a
@@ -234,7 +217,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     // declares. Under a heading the effects are sorted by name below.
     final grouped = <String, List<BridgeEffectInfo>>{};
     final headings = <String, String>{};
-    for (final effect in (widget.effectsLister ?? listEffects)()) {
+    final all = widget.effectsLister?.call() ?? effectSchema.effects;
+    for (final effect in all) {
       // A discovered plugin arrives with its own declared grouping as its
       // category (docs/12 §2.6), so it groups and folds through exactly this
       // map — no second list, no plugin branch. A plugin that declared no
@@ -262,8 +246,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       effects.sort(byEffectLabel);
     }
     _categories = grouped.keys.toList();
-    final anyFavourite = (widget.effectsLister ?? listEffects)()
-            .any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
+    final anyFavourite =
+        all.any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
         _presets.any((p) =>
             ui.workspace.isFavouriteEffect(_presetFavouriteKey(p.name))) ||
         _anyFavouriteTemplate(ui);
@@ -283,9 +267,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             least: 140,
             child: Row(
             children: [
-              // The star by the search box narrows the list to the favourites.
-              // Nothing to narrow to until something is starred, and starring
-              // the last one off lets go of it.
               LumitTooltip(
                 message: l10n.tipFavouritesOnly,
                 child: HouseButton(
@@ -429,10 +410,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final project = layers.length > 1 ? app.project : null;
     project?.beginUndoGroup();
     try {
-      for (final layer in layers) {
-        await data.landOn(layer,
-            clip: clip?.clip, atFrame: ui.playheadFrame.value);
-      }
+      await data.landOnEach(layers,
+          clip: clip?.clip, atFrame: ui.playheadFrame.value);
     } finally {
       project?.endUndoGroup();
     }
@@ -706,7 +685,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             enabled: canApply,
             onPressed: () => run(() => _applyPreset(ui, preset)),
             child: MenuLabel(l10n.effectAddToSelected,
-                enabled: canApply, ticked: false),
+                enabled: canApply),
           ),
           MenuRow(
             key: const ValueKey('preset-favourite'),
@@ -719,12 +698,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-rename'),
               onPressed: () => run(() => renamePreset(context, ui, preset)),
-              child: MenuLabel(l10n.renameEllipsis, ticked: false),
+              child: MenuLabel(l10n.renameEllipsis),
             ),
           MenuRow(
             key: const ValueKey('preset-reveal'),
             onPressed: () => run(() => revealInFolder(path: preset.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           if (own)
             presetMoveToRow(
@@ -741,7 +720,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-delete'),
               onPressed: () => run(() => deletePreset(context, ui, preset)),
-              child: MenuLabel(l10n.delete, ticked: false),
+              child: MenuLabel(l10n.delete),
             ),
           ],
         ];
@@ -1199,7 +1178,7 @@ class _EffectRow extends StatelessWidget {
                   onApply();
                 },
                 child: MenuLabel(l10n.effectAddToSelected,
-                    enabled: applies, ticked: false),
+                    enabled: applies),
               ),
               MenuRow(
                 key: ValueKey<String>('fx-favourite-${effect.name}'),
@@ -1216,12 +1195,12 @@ class _EffectRow extends StatelessWidget {
                     close(null);
                     openExternalLink(page);
                   },
-                  child: MenuLabel(l10n.effectManualPage, ticked: false),
+                  child: MenuLabel(l10n.effectManualPage),
                 ),
               if (effect.namespace != 'builtin') ...[
                 const MenuDivider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 4, 10, 4),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                   child: Text(
                     audio
                         ? l10n.effectFromAudioPlugin
@@ -1259,7 +1238,7 @@ class _EffectRow extends StatelessWidget {
                     effectSchema.forget();
                     onCatalogueChanged();
                   },
-                  child: MenuLabel(l10n.switchPluginOff, ticked: false),
+                  child: MenuLabel(l10n.switchPluginOff),
                 ),
             ],
           ),

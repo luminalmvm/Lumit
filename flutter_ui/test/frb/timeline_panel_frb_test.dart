@@ -1505,6 +1505,79 @@ void main() {
           reason: 'with the magnet off it may land between frames');
     });
 
+    testWidgets('a lane keyframe goes past the next and stays the picked one',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (i, f) in [600, 1200, 2400].indexed)
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: 10.0 * i,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId, group: 'Transform');
+      final row = '${layer.internallayerId}/transform/opacity';
+      double x(int i) =>
+          tester.getCenter(find.byKey(ValueKey<String>('tl-key-$row#$i'))).dx;
+      List<double> values() => [
+            for (final k
+                in (layer.getTransform().opacity as BridgeScalar_Keyframed)
+                    .field0)
+              k.value
+          ];
+
+      await tester.drag(find.byKey(ValueKey<String>('tl-key-$row#0')),
+          Offset((x(1) + x(2)) / 2 - x(0), 0));
+      await tester.pumpAndSettle();
+      expect(values(), [10, 0, 20]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      expect(values(), [10, 20]);
+    });
+
+    testWidgets('a press on a keyframe takes it, not its close neighbour',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      void key(List<int> frames) => layer.setTransform(
+            prop: BridgeTransformProp.opacity,
+            value: BridgeScalar.keyframed([
+              for (final (i, f) in frames.indexed)
+                BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: f),
+                  value: 10.0 * i,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear(),
+                ),
+            ]),
+          );
+      key([600, 1200]);
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId, group: 'Transform');
+      Rect slot(int i) => tester.getRect(find.byKey(ValueKey<String>(
+          'tl-key-${layer.internallayerId}/transform/opacity#$i')));
+      final at = slot(0).center;
+      final perFrame = (slot(1).center.dx - at.dx) / 600;
+      final close = 600 + (4 / perFrame).round();
+      key([600, close]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      await tester.dragFrom(at, const Offset(-40, 0));
+      await tester.pumpAndSettle();
+      final [first, second] =
+          (layer.getTransform().opacity as BridgeScalar_Keyframed).field0;
+      expect(first.time.num / first.time.den * 60, lessThan(590));
+      expect(second.time, p.comp.timeOfFrame(frame: close));
+    });
+
     /// **The one-frame regression.** A real drag is many pointer moves with a
     /// rebuild between each; the tests above are one move, which is the only
     /// reason they passed. Part-way through a real drag the snap indicator

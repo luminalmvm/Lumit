@@ -43,8 +43,6 @@ pub const QUALIFIER_OPTIONS: [&str; 5] = ["Off", "HSL", "RGB", "Luma", "3D"];
 
 pub const WINDOW_OPTIONS: [&str; 5] = ["Off", "Ellipse", "Rectangle", "Polygon", "Gradient"];
 
-/// Correction's controls. The ids are fixed: the Grade panel and the solvers
-/// write them by name.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "correction",
@@ -570,31 +568,22 @@ pub struct Correction {
     #[toggle(label = "Smooth", default = true)]
     pub win1_smooth: bool,
 
-    /// Window 2's shape. Off leaves the picture unlimited by it.
     #[choice(label = "Window 2", options = WINDOW_OPTIONS, default = 0)]
     pub win2_shape: u32,
-    /// The window's centre, px@comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub win2_x: f32,
-    /// px@comp; see `win2_x`.
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub win2_y: f32,
-    /// The window's box, px@comp.
     #[slider(label = "Width", min = 0.0, max = 3840.0, default = 768.0, hard_min = 0.0, unit = Px)]
     pub win2_w: f32,
-    /// px@comp; see `win2_w`.
     #[slider(label = "Height", min = 0.0, max = 2160.0, default = 432.0, hard_min = 0.0, unit = Px)]
     pub win2_h: f32,
-    /// The box's turn, clockwise.
     #[dial(label = "Angle", default = 0.0, step = 15.0)]
     pub win2_angle: f32,
-    /// A rectangle's corners, as a share of its shorter side.
     #[bounded(label = "Roundness", min = 0.0, max = 100.0, default = 0.0, unit = Percent)]
     pub win2_round: f32,
-    /// How far the edge fades outwards, px@comp.
     #[slider(label = "Outer softness", min = 0.0, max = 1000.0, default = 40.0, hard_min = 0.0, unit = Px)]
     pub win2_soft: f32,
-    /// How far the edge fades inwards, px@comp.
     #[slider(label = "Inner softness", min = 0.0, max = 1000.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub win2_soft_in: f32,
     #[bounded(label = "Opacity", min = 0.0, max = 100.0, default = 100.0, unit = Percent)]
@@ -603,37 +592,27 @@ pub struct Correction {
     pub win2_invert: bool,
     #[toggle(label = "Subtract", default = false)]
     pub win2_subtract: bool,
-    /// A polygon's points, in -1..1 of the box.
     #[shape(label = "Points")]
     pub win2_points: ShapePoints,
     #[toggle(label = "Smooth", default = true)]
     pub win2_smooth: bool,
 
-    /// Window 3's shape. Off leaves the picture unlimited by it.
     #[choice(label = "Window 3", options = WINDOW_OPTIONS, default = 0)]
     pub win3_shape: u32,
-    /// The window's centre, px@comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub win3_x: f32,
-    /// px@comp; see `win3_x`.
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub win3_y: f32,
-    /// The window's box, px@comp.
     #[slider(label = "Width", min = 0.0, max = 3840.0, default = 768.0, hard_min = 0.0, unit = Px)]
     pub win3_w: f32,
-    /// px@comp; see `win3_w`.
     #[slider(label = "Height", min = 0.0, max = 2160.0, default = 432.0, hard_min = 0.0, unit = Px)]
     pub win3_h: f32,
-    /// The box's turn, clockwise.
     #[dial(label = "Angle", default = 0.0, step = 15.0)]
     pub win3_angle: f32,
-    /// A rectangle's corners, as a share of its shorter side.
     #[bounded(label = "Roundness", min = 0.0, max = 100.0, default = 0.0, unit = Percent)]
     pub win3_round: f32,
-    /// How far the edge fades outwards, px@comp.
     #[slider(label = "Outer softness", min = 0.0, max = 1000.0, default = 40.0, hard_min = 0.0, unit = Px)]
     pub win3_soft: f32,
-    /// How far the edge fades inwards, px@comp.
     #[slider(label = "Inner softness", min = 0.0, max = 1000.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub win3_soft_in: f32,
     #[bounded(label = "Opacity", min = 0.0, max = 100.0, default = 100.0, unit = Percent)]
@@ -642,37 +621,27 @@ pub struct Correction {
     pub win3_invert: bool,
     #[toggle(label = "Subtract", default = false)]
     pub win3_subtract: bool,
-    /// A polygon's points, in -1..1 of the box.
     #[shape(label = "Points")]
     pub win3_points: ShapePoints,
     #[toggle(label = "Smooth", default = true)]
     pub win3_smooth: bool,
 
-    /// Window 4's shape. Off leaves the picture unlimited by it.
     #[choice(label = "Window 4", options = WINDOW_OPTIONS, default = 0)]
     pub win4_shape: u32,
-    /// The window's centre, px@comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub win4_x: f32,
-    /// px@comp; see `win4_x`.
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub win4_y: f32,
-    /// The window's box, px@comp.
     #[slider(label = "Width", min = 0.0, max = 3840.0, default = 768.0, hard_min = 0.0, unit = Px)]
     pub win4_w: f32,
-    /// px@comp; see `win4_w`.
     #[slider(label = "Height", min = 0.0, max = 2160.0, default = 432.0, hard_min = 0.0, unit = Px)]
     pub win4_h: f32,
-    /// The box's turn, clockwise.
     #[dial(label = "Angle", default = 0.0, step = 15.0)]
     pub win4_angle: f32,
-    /// A rectangle's corners, as a share of its shorter side.
     #[bounded(label = "Roundness", min = 0.0, max = 100.0, default = 0.0, unit = Percent)]
     pub win4_round: f32,
-    /// How far the edge fades outwards, px@comp.
     #[slider(label = "Outer softness", min = 0.0, max = 1000.0, default = 40.0, hard_min = 0.0, unit = Px)]
     pub win4_soft: f32,
-    /// How far the edge fades inwards, px@comp.
     #[slider(label = "Inner softness", min = 0.0, max = 1000.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub win4_soft_in: f32,
     #[bounded(label = "Opacity", min = 0.0, max = 100.0, default = 100.0, unit = Percent)]
@@ -681,7 +650,6 @@ pub struct Correction {
     pub win4_invert: bool,
     #[toggle(label = "Subtract", default = false)]
     pub win4_subtract: bool,
-    /// A polygon's points, in -1..1 of the box.
     #[shape(label = "Points")]
     pub win4_points: ShapePoints,
     #[toggle(label = "Smooth", default = true)]

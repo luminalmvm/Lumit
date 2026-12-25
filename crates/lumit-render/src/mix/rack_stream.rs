@@ -145,6 +145,7 @@ impl RackOpener for NodeRack {
             chain: Arc::clone(&self.chain),
             links,
             rate,
+            offline,
             steady: 0,
             src: Vec::new(),
             dst: Vec::new(),
@@ -184,6 +185,7 @@ struct NodeStream {
     chain: Arc<AudioChain>,
     links: Vec<Link>,
     rate: u32,
+    offline: bool,
     steady: i64,
     src: Vec<f32>,
     dst: Vec<f32>,
@@ -214,9 +216,13 @@ impl RackStream for NodeStream {
     }
 
     fn tail(&self) -> u32 {
+        let rings = |l: &Link| self.offline && l.processor.may_ring_on();
         self.links
             .iter()
-            .map(|l| l.processor.tail())
+            .map(|l| {
+                let ring = if rings(l) { self.rate } else { 0 };
+                l.processor.tail().max(ring)
+            })
             .fold(0u32, u32::saturating_add)
     }
 
@@ -230,6 +236,7 @@ impl RackStream for NodeStream {
             steady,
             src,
             dst,
+            offline: _,
         } = self;
         src.clear();
         src.extend_from_slice(&input[..n]);
@@ -298,6 +305,10 @@ impl RackStream for NodeStream {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+
+    fn wants_reopen(&self) -> bool {
+        self.links.iter().any(|l| l.processor.wants_reopen())
     }
 
     fn quick(&self) -> bool {

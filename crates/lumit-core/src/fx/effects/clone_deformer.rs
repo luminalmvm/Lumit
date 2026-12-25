@@ -49,7 +49,6 @@ use std::borrow::Cow;
 
 pub const MATCH_NAME: &str = "clone_deformer";
 
-pub const MODE_RASTER: u32 = 0;
 pub const MODE_VECTOR: u32 = 1;
 
 pub const DEFORM_ALIGN: u32 = 0;
@@ -223,7 +222,7 @@ pub fn contours_of(line: &MaskPolyline) -> Outline {
     let mut out: Outline = Vec::new();
     let mut run: Vec<[f32; 2]> = Vec::new();
     for (i, p) in line.points.iter().enumerate() {
-        let joins = i > 0 && line.arc.get(i) <= line.arc.get(i - 1);
+        let joins = line.starts_path(i);
         if joins && run.len() >= 3 {
             out.push(std::mem::take(&mut run));
         } else if joins {

@@ -372,3 +372,126 @@ fn a_row_of_compositions_read_as_a_matte_keeps_to_its_slowed_group() {
     assert_eq!((lit(false, 10), lit(false, 25)), (0, all));
     assert_eq!((lit(true, 20), lit(true, 50)), (0, all));
 }
+
+#[test]
+fn a_shutter_inside_a_shutter_draws_each_moment_once() {
+    use crate::build::shared_moments::testing::{APART, REUSED};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (96u32, 32u32);
+    let (mut doc, moving, solid) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let key = |time, value| lumit_core::anim::Keyframe {
+        time: seconds(time),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, w, h);
+    mover.transform.position_x.animation =
+        lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 600.0)]);
+    mover.transform.rotation.animation =
+        lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 300.0)]);
+    let shutter = || {
+        let mut l = matrix_layer("Shutter", LayerKind::Adjustment, w, h);
+        l.effects.push(blur(100.0));
+        l
+    };
+    doc.comp_mut(moving).unwrap().layers = vec![shutter(), mover];
+    let outer = push_comp(&mut doc, "Outer", w, h);
+    let nested = || matrix_layer("Inner", LayerKind::Precomp { comp: moving }, w, h);
+    doc.comp_mut(outer).unwrap().layers = vec![shutter(), nested(), nested()];
+    let doc = std::sync::Arc::new(doc);
+    let mut draw = |frame, apart| {
+        APART.set(apart);
+        REUSED.set(0);
+        let drawn = r.render_preview(&doc, outer, frame, Quality::default(), 1.0);
+        APART.set(false);
+        (drawn.expect("render").0, REUSED.get())
+    };
+    for frame in [0, 2, 9] {
+        let (want, none) = draw(frame, true);
+        let (got, reused) = draw(frame, false);
+        assert_eq!(none, 0);
+        assert!(reused > 70, "{reused} moments were found again");
+        let apart = want.iter().zip(&got).map(|(a, b)| a.abs_diff(*b)).max();
+        assert_eq!(apart, Some(0), "frame {frame}");
+    }
+}
+
+#[test]
+fn an_earlier_moment_is_drawn_once_for_all_the_frames_that_show_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (64, 16);
+    let (mut doc, inner, solid) = matrix_base(w, h, LinearColour([0.2, 0.2, 0.2, 1.0]));
+    let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, 8, 8);
+    mover.transform.position_x = ramp(0.0, 640.0, 2);
+    let mut below = vec![mover];
+    let fixture = footage_fixture();
+    if let Some((_, file)) = &fixture {
+        let item = push_footage_item(&mut doc, file.to_str().unwrap());
+        let mut footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+        footage.retime = Some(eight_times());
+        below.push(footage);
+    }
+    doc.comp_mut(inner).unwrap().layers = below.clone();
+    let echo = || with("echo", &[("echoes", 4.0)]);
+    let hold = || with("posterize_time", &[("rate", 6.0)]);
+    let above = |effect| {
+        let mut above = matrix_layer("Above", LayerKind::Adjustment, w, h);
+        above.effects = vec![effect];
+        [vec![above], below.clone()].concat()
+    };
+    let on_nested = |effect| {
+        let mut nested = matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h);
+        nested.effects = vec![effect];
+        vec![nested]
+    };
+    let rows = [
+        ("Echo above", above(echo()), 12),
+        ("Echo on a Precomp", on_nested(echo()), 12),
+        ("Posterize time above", above(hold()), 3),
+        ("Posterize time on a Precomp", on_nested(hold()), 3),
+        ("Timewarp on a Precomp", on_nested(with("timewarp", &[])), 3),
+        (
+            "Motion blur on a Precomp",
+            on_nested(with("motion_blur", &[])),
+            3,
+        ),
+    ];
+    for (name, layers, again) in rows {
+        let comp = push_comp(&mut doc, name, w, h);
+        doc.comp_mut(comp).unwrap().layers = layers;
+        let mut edited = doc.clone();
+        for id in [inner, comp] {
+            for layer in &mut edited.comp_mut(id).unwrap().layers {
+                if layer.name == "Mover" {
+                    layer.transform.position_x = ramp(64.0, 0.0, 1);
+                }
+            }
+        }
+        let docs = [doc.clone(), edited].map(std::sync::Arc::new);
+        let draw = |r: &mut HeadlessRenderer, (doc, frame): (usize, u64)| {
+            let quality = crate::plan::Quality::default();
+            let shown = r.render_preview(&docs[doc], comp, frame, quality, 1.0);
+            shown.expect("render").0
+        };
+        r.clear_frame_textures();
+        let before = r.nested_frame_counts().1;
+        let in_order = [6, 7, 8, 9].map(|frame| (0, frame));
+        let mut played: Vec<_> = in_order.map(|at| (at, draw(&mut r, at))).into();
+        let reused = r.nested_frame_counts().1 - before;
+        assert!(reused >= again, "{name} used {reused} again");
+        let jumping = [(1, 9), (1, 7), (0, 8), (1, 8), (0, 6)];
+        played.extend(jumping.map(|at| (at, draw(&mut r, at))));
+        for (at, played) in played {
+            r.clear_frame_textures();
+            let alone = draw(&mut r, at);
+            assert!(alone == played, "{name} at {at:?} is the same alone");
+        }
+    }
+}

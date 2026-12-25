@@ -6,10 +6,7 @@
 //! stops a flat gradient looking like a computer drew it.
 //!
 //! The only number the kernel wants that is not a control is *which frame this
-//! is*, because grain that does not move is not grain. That is worked out at
-//! resolve time from the layer's own clock ([`EffectDef::resolve_derived`]) and
-//! handed over as a plain integer, so the kernel never sees time and two
-//! exports agree bit-for-bit (§2.4).
+//! is*, because grain that does not move is not grain.
 
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -85,9 +82,7 @@ impl Noise {
 
     /// The numbers the kernel wants (docs/impl/effect-registry.md §2.4). Amount
     /// becomes a plain fraction of scene-linear scale, and the tick is pinned to
-    /// zero when Animate is off — which is the whole of what that switch does,
-    /// decided here rather than in two kernels. Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
+    /// zero when Animate is off — which is the whole of what that switch does.
     #[must_use]
     pub fn packed(self, tick: i32) -> Packed {
         (

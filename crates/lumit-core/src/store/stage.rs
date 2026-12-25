@@ -3,9 +3,11 @@ use crate::model::{Document, LayerKind};
 use crate::ops::{apply, Op};
 use crate::sequence::Clip;
 use parking_lot::Mutex;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::ThreadId;
+use uuid::Uuid;
 
 const SLOTS: usize = 4;
 
@@ -55,12 +57,15 @@ fn moves_time(base: &Document, op: &Op) -> bool {
             let Some(LayerKind::Sequence { clips: old }) = was.map(|l| &l.kind) else {
                 return true;
             };
-            clips.len() != old.len()
-                || clips.iter().any(|c| {
-                    old.iter()
-                        .find(|o| o.id == c.id)
-                        .is_none_or(|o| !same_timing(o, c))
-                })
+            if clips.len() != old.len() {
+                return true;
+            }
+            let mut held: HashMap<Uuid, &Clip> = HashMap::with_capacity(old.len());
+            for o in old {
+                held.entry(o.id).or_insert(o);
+            }
+            let same = |c: &Clip| held.get(&c.id).is_some_and(|o| same_timing(o, c));
+            !clips.iter().all(same)
         }
         _ => false,
     }

@@ -595,55 +595,53 @@ impl Turbiniu {
                 for u in plan.samples(start, end, steps) {
                     stations.push(station(u).0);
                 }
-                if stations.len() >= 2 {
-                    let last = stations.len() - 1;
-                    let mut before = None;
-                    let mut after = None;
-                    if joined {
-                        if plan.closed {
-                            before = Some(stations[last - 1].xy);
-                            after = Some(stations[1].xy);
-                        } else if plan.wraps {
-                            if span_idx > 0 {
-                                let (a, b) = plan.spans[span_idx - 1];
-                                let at = plan.samples(a, b, steps);
-                                before = Some(warped_sample(at[at.len() - 2]).point);
-                            }
-                            if let Some(&(a, b)) = plan.spans.get(span_idx + 1) {
-                                let at = plan.samples(a, b, steps);
-                                after = Some(warped_sample(at[1]).point);
-                            }
+                let last = stations.len() - 1;
+                let mut before = None;
+                let mut after = None;
+                if joined {
+                    if plan.closed {
+                        before = Some(stations[last - 1].xy);
+                        after = Some(stations[1].xy);
+                    } else if plan.wraps {
+                        if span_idx > 0 {
+                            let (a, b) = plan.spans[span_idx - 1];
+                            let at = plan.samples(a, b, steps);
+                            before = Some(warped_sample(at[at.len() - 2]).point);
+                        }
+                        if let Some(&(a, b)) = plan.spans.get(span_idx + 1) {
+                            let at = plan.samples(a, b, steps);
+                            after = Some(warped_sample(at[1]).point);
                         }
                     }
-                    mesh.strip(
-                        stations,
-                        before,
-                        after,
-                        [
-                            plan.leading(span_idx) && self.cap_begin == 0,
-                            plan.trailing(span_idx) && self.cap_end == 0,
-                        ],
+                }
+                mesh.strip(
+                    stations,
+                    before,
+                    after,
+                    [
+                        plan.leading(span_idx) && self.cap_begin == 0,
+                        plan.trailing(span_idx) && self.cap_end == 0,
+                    ],
+                );
+                if plan.leading(span_idx) {
+                    let outward = unit(sub(stations[0].xy, stations[1].xy));
+                    mesh.cap(
+                        centred(stations[0], normal(scale(outward, -1.0))),
+                        outward,
+                        self.cap_begin,
+                        self.arrow_length_begin,
+                        self.arrow_angle_begin,
                     );
-                    if plan.leading(span_idx) {
-                        let outward = unit(sub(stations[0].xy, stations[1].xy));
-                        mesh.cap(
-                            centred(stations[0], normal(scale(outward, -1.0))),
-                            outward,
-                            self.cap_begin,
-                            self.arrow_length_begin,
-                            self.arrow_angle_begin,
-                        );
-                    }
-                    if plan.trailing(span_idx) {
-                        let outward = unit(sub(stations[last].xy, stations[last - 1].xy));
-                        mesh.cap(
-                            centred(stations[last], normal(outward)),
-                            outward,
-                            self.cap_end,
-                            self.arrow_length_end,
-                            self.arrow_angle_end,
-                        );
-                    }
+                }
+                if plan.trailing(span_idx) {
+                    let outward = unit(sub(stations[last].xy, stations[last - 1].xy));
+                    mesh.cap(
+                        centred(stations[last], normal(outward)),
+                        outward,
+                        self.cap_end,
+                        self.arrow_length_end,
+                        self.arrow_angle_end,
+                    );
                 }
             }
         };

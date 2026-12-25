@@ -14,9 +14,7 @@ impl GpuEffect for Dof {
     }
     /// **Depth of field's matte is its depth pass**: the referenced
     /// layer rendered alone at this raster, arriving on the one matte carriage
-    /// every effect's matte uses. It declares no other aux, so this stays
-    /// [`AuxKind::None`] — the matte is not an aux kind, it rides beside
-    /// whatever kind an effect asks for.
+    /// every effect's matte uses.
     fn run(
         &self,
         fx: &FxEngine,
@@ -30,10 +28,6 @@ impl GpuEffect for Dof {
         let Some(depth) = aux.matte() else {
             return tex.clone();
         };
-        // A slot only ever arrives for an op whose matte row names something
-        // (`build.rs`'s `mattes_for` predicate), so a depth pass being *here* is
-        // precisely what "a depth layer is bound" meant in the old resolve arm —
-        // the fact the bag cannot carry, since a Layer row never reaches it.
         let e = effects::dof::Dof::read(p);
         let d = e.packed(true, effects::dof::Dof::blades_of(p));
         fx.dof(

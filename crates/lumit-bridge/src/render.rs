@@ -160,7 +160,31 @@ pub(crate) fn with_ready<R>(
     }
     let made = f(renderer);
     *used = web_time::Instant::now();
+    if lumit_budget::process::exporting() || renderer.ledger().spare(lumit_budget::Tier::Vram) == 0
+    {
+        leave_room(&mut guard);
+    }
     Some(made)
+}
+
+fn leave_room(slot: &mut Slot) -> u64 {
+    let Slot::Ready(renderer, _) = &*slot else {
+        return 0;
+    };
+    let vram = lumit_budget::Tier::Vram;
+    let held = renderer.ledger().used(vram);
+    if held <= renderer.ledger().budget(vram) / 8 {
+        return 0;
+    }
+    *slot = Slot::Uninit;
+    held
+}
+
+pub(crate) fn make_room() -> u64 {
+    match RENDERER.get().map(Mutex::try_lock) {
+        Some(Ok(mut slot)) => leave_room(&mut slot),
+        _ => 0,
+    }
 }
 
 const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
@@ -360,10 +384,15 @@ pub(crate) fn save_frame(
     frame: u64,
     scale: f32,
     out: &std::path::Path,
+    stop: &std::sync::atomic::AtomicBool,
 ) -> Result<(u32, u32), String> {
     use std::io::Write;
     if cfg!(target_arch = "wasm32") {
         return Err("The frame could not be rendered.".into());
+    }
+    let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+    if !lumit_render::stabilise::wait_for(doc, Some(comp), &stopped) {
+        return Err("The frame was stopped.".into());
     }
     let (rgba, width, height) = drawn(doc, comp, frame, scale)
         .map_err(|why| format!("The frame could not be drawn: {why}"))?;
@@ -520,6 +549,21 @@ mod tests {
         super::let_go_if_unused();
         let held = slot.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
+    }
+
+    #[test]
+    fn a_renderer_holding_much_of_the_card_makes_room() {
+        let Ok(renderer) = lumit_render::headless::HeadlessRenderer::new() else {
+            return;
+        };
+        let ledger = std::sync::Arc::clone(renderer.ledger());
+        let vram = lumit_budget::Tier::Vram;
+        let mut slot = super::Slot::Ready(Box::new(renderer), web_time::Instant::now());
+        assert_eq!(super::leave_room(&mut slot), 0);
+        assert!(matches!(slot, super::Slot::Ready(..)));
+        let _held = ledger.reserve(vram, ledger.budget(vram) / 4);
+        assert!(super::leave_room(&mut slot) > 0);
+        assert!(matches!(slot, super::Slot::Uninit));
     }
 
     #[test]

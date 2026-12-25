@@ -98,14 +98,12 @@ class TranscriptModel {
   final List<TranscriptSpeaker> speakers;
   final int fpsNum;
   final int fpsDen;
-  final String language;
 
   const TranscriptModel({
     required this.tokens,
     required this.speakers,
     required this.fpsNum,
     required this.fpsDen,
-    this.language = '',
   });
 
   static const empty =
@@ -248,14 +246,6 @@ class TranscriptSelection {
     return (lo, hi);
   }
 
-  int get count {
-    var n = 0;
-    for (final (a, b) in ranges) {
-      n += b - a;
-    }
-    return n;
-  }
-
   TranscriptSelection adding((int, int) range, {int? caret}) {
     final all = [...ranges, range]..sort((a, b) => a.$1.compareTo(b.$1));
     final joined = <(int, int)>[];
@@ -338,10 +328,22 @@ class TranscriptParagraph extends TranscriptBlock {
     required this.placeholderOf,
   }) : super(from, to);
 
+  TranscriptParagraph _moved(int from, int to, bool heading, int? speaker,
+          double headingHeight) =>
+      TranscriptParagraph(
+        from: from,
+        to: to,
+        heading: heading,
+        speaker: speaker,
+        headingHeight: headingHeight,
+        painter: painter,
+        charStart: charStart,
+        charEnd: charEnd,
+        placeholderOf: placeholderOf,
+      );
+
   @override
   double get height => headingHeight + painter.height;
-
-  double get textTop => headingHeight;
 
   List<LineMetrics>? _lines;
   List<LineMetrics> get lines => _lines ??= painter.computeLineMetrics();
@@ -502,7 +504,20 @@ class TranscriptLayout {
     required double width,
     required bool pauseLabels,
     required double headingHeight,
+    TranscriptLayout? replacing,
   }) {
+    final spare = <String, List<TranscriptParagraph>>{};
+    if (replacing != null &&
+        replacing._suits(model, styles, width, pauseLabels)) {
+      for (final b in replacing.blocks) {
+        if (b is! TranscriptParagraph) continue;
+        spare
+            .putIfAbsent(_shown(replacing.model, b.from, b.to), () => [])
+            .add(b);
+      }
+    } else {
+      replacing?.dispose();
+    }
     final tokens = model.tokens;
     final blocks = <TranscriptBlock>[];
     final blockOf = List<int>.filled(tokens.length, 0);
@@ -542,15 +557,56 @@ class TranscriptLayout {
           at - lastHeading >= minute;
       if (speaker != null) lastSpeaker = speaker;
       if (heading) lastHeading = at;
-      final paragraph = _lay(model, styles, width, i, j, heading, speaker,
-          heading ? headingHeight : 0, pauseLabels);
+      final above = heading ? headingHeight : 0.0;
+      final same = spare.isEmpty ? null : spare[_shown(model, i, j)];
+      final paragraph = same != null && same.isNotEmpty
+          ? same.removeLast()._moved(i, j, heading, speaker, above)
+          : _lay(model, styles, width, i, j, heading, speaker, above,
+              pauseLabels);
       for (var k = i; k < j; k++) {
         blockOf[k] = blocks.length;
       }
       blocks.add(paragraph);
       i = j;
     }
+    for (final left in spare.values) {
+      for (final p in left) {
+        p.painter.dispose();
+      }
+    }
     return TranscriptLayout._(model, styles, width, blocks, blockOf, pauseLabels);
+  }
+
+  bool _suits(TranscriptModel model, TranscriptStyles styles, double width,
+          bool pauseLabels) =>
+      this.width == width &&
+      this.pauseLabels == pauseLabels &&
+      this.model.fpsNum == model.fpsNum &&
+      this.model.fpsDen == model.fpsDen &&
+      this.styles.size == styles.size &&
+      this.styles.word == styles.word &&
+      this.styles.filler == styles.filler &&
+      this.styles.removed == styles.removed &&
+      this.styles.uncertain == styles.uncertain &&
+      this.styles.pauseLabel == styles.pauseLabel;
+
+  static String _shown(TranscriptModel model, int from, int to) {
+    final out = StringBuffer();
+    for (var i = from; i < to; i++) {
+      final t = model.tokens[i];
+      final pause = t.kind == TranscriptKind.pause;
+      final look = t.kind.index |
+          (t.isFiller ? 4 : 0) |
+          (t.confidence < 0.5 ? 8 : 0) |
+          (t.spaceBefore ? 16 : 0);
+      out
+        ..write(look)
+        ..write(',')
+        ..write(pause ? t.silence : t.text.length)
+        ..write(':');
+      if (!pause) out.write(t.text);
+    }
+    return out.toString();
   }
 
   static int? _speakerFrom(List<TranscriptToken> tokens, int i) {

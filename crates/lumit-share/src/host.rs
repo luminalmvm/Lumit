@@ -7,9 +7,10 @@
 use crate::bulk::{self, Footage, Held, Limits, Wanted};
 use crate::invite::{locked_key, Lock};
 use crate::kept::{HostLog, Pair};
+use crate::link::Link;
 use crate::local::{place, sane};
 use crate::reach::{self, Closed};
-use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender};
+use crate::wire::{self, decode, encode, Message, Names, Out, Packet, Receiver, Sender};
 use crate::{
     dialled, invite::Invite, local_address, room, Event, Events, Person, Presence, Reach, Refusal,
     Relayed, ShareError, MAX_PEOPLE,
@@ -20,7 +21,7 @@ use parking_lot::Mutex;
 use std::net::{IpAddr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver as Done, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver as Done};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use uuid::Uuid;
@@ -53,13 +54,6 @@ struct Greeter {
 const BEAT: Duration = Duration::from_millis(50);
 
 const HEARD: usize = 4 * MAX_PEOPLE;
-
-struct Link {
-    id: u32,
-    token: u64,
-    out: SyncSender<Out>,
-    socket: TcpStream,
-}
 
 struct Seats {
     /// The invite's secret. Replaced when a guest is removed, so it is read
@@ -113,6 +107,7 @@ struct Hub {
     reach: Mutex<Reach>,
     relay: Mutex<Option<(String, Relayed)>>,
     bulk: Mutex<Option<Arc<bulk::Hub>>>,
+    reading: Mutex<()>,
 }
 
 /// A project being shared from this machine.
@@ -230,6 +225,7 @@ pub fn host(
         reach: Mutex::new(Reach::Off),
         relay: Mutex::new(None),
         bulk: Mutex::new(None),
+        reading: Mutex::new(()),
     });
     // Weak, or the store would hold the hub that holds the store.
     let tapped = Arc::downgrade(&hub);
@@ -746,10 +742,10 @@ impl Hub {
     /// Queue for every guest what `bytes` gives for it. A guest whose queue
     /// is full has fallen too far behind to catch up and is dropped. It
     /// reconnects and is sent the document afresh.
-    fn send_each(seats: &mut Seats, bytes: impl Fn(u32) -> Arc<[u8]>) {
+    fn send_each(seats: &mut Seats, bytes: impl Fn(u32) -> Arc<Packet>) {
         let before = seats.links.len();
-        seats.links.retain(|link| {
-            if link.out.try_send(Out::Bytes(bytes(link.id))).is_ok() {
+        seats.links.retain_mut(|link| {
+            if link.send(bytes(link.id)) {
                 return true;
             }
             let _ = link.socket.shutdown(Shutdown::Both);
@@ -874,7 +870,7 @@ impl Hub {
             return Ok(());
         }
 
-        let (out, outbox) = sync_channel(wire::OUTBOX);
+        let (out, outbox) = wire::queue(wire::OUTBOX, wire::OUTBOX_BYTES);
         let seat_out = out.clone();
         let seated = self.store.frozen(|document| {
             let mut seats = self.seats.lock();
@@ -907,12 +903,7 @@ impl Hub {
                 host: false,
                 look: false,
             });
-            seats.links.push(Link {
-                id,
-                token,
-                out: seat_out,
-                socket,
-            });
+            seats.links.push(Link::new(id, token, seat_out, socket));
             seats.changed = true;
             let heard = seats.heard.iter().find(|(t, _)| *t == token);
             let heard = heard.map_or(0, |(_, id)| *id);
@@ -939,7 +930,8 @@ impl Hub {
         let spawned = thread::Builder::new()
             .name("lumit-share-send".into())
             .spawn(move || match welcome {
-                Ok(bytes) if sender.send(&bytes).is_ok() => {
+                Ok(bytes) if sender.send(bytes.wire()).is_ok() => {
+                    drop(bytes);
                     wire::write_loop(sender, &outbox, &hub.names, || None);
                 }
                 _ => sender.close(),
@@ -954,7 +946,7 @@ impl Hub {
 
     fn refuse(&self, sender: &mut Sender, refusal: Refusal) {
         if let Ok(bytes) = encode(&Message::Refused(refusal), &self.names) {
-            let _ = sender.send(&bytes);
+            let _ = sender.send(bytes.wire());
         }
         sender.close();
     }
@@ -979,21 +971,28 @@ impl Hub {
         true
     }
 
-    fn listen(&self, (peer, token): (u32, u64), receiver: &mut Receiver, out: &SyncSender<Out>) {
+    fn listen(&self, (peer, token): (u32, u64), receiver: &mut Receiver, out: &wire::Queue) {
         while !self.stop.load(Ordering::Relaxed) {
             let Ok(bytes) = receiver.recv(wire::EDIT_LIMIT) else {
+                break;
+            };
+            let _one_at_a_time = wire::is_long(&bytes).then(|| self.reading.lock());
+            let Ok(bytes) = wire::unpack(bytes, wire::EDIT_LIMIT) else {
                 break;
             };
             let message = decode(&bytes, &self.names, self.root.as_deref());
             // Only an edit is ever large. Anything else that size is not
             // something this program sends, and it would be queued for other
             // people as it is.
-            if bytes.len() > wire::NOTE_LIMIT && !matches!(message, Ok(Message::Submit { .. })) {
+            if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
                 break;
             }
             match message {
                 Ok(Message::Submit { id, mut op, was }) => {
-                    place(&mut op, &self.store.snapshot(), self.root.as_deref());
+                    let sane = sane(&op);
+                    if sane {
+                        place(&mut op, &self.store.snapshot(), self.root.as_deref());
+                    }
                     let tag = RemoteTag { peer, id };
                     // Applied, the tap has already told everyone, this guest
                     // included. Refused, only this guest needs to hear, and
@@ -1004,7 +1003,7 @@ impl Hub {
                     if !self.hear(peer, token, id) {
                         break;
                     }
-                    if sane(&op) && self.store.commit_remote(&op, Some(&was), tag).is_ok() {
+                    if sane && self.store.commit_remote(&op, Some(&was), tag).is_ok() {
                         continue;
                     }
                     let Ok(bytes) = encode(&Message::Rejected { id }, &self.names) else {
@@ -1037,8 +1036,8 @@ impl Hub {
             if let Ok(bytes) = encode(&Message::Presence { peer, presence }, &self.names) {
                 // Latest wins, so a guest with a full queue misses this one
                 // rather than being dropped for it.
-                for link in seats.links.iter().filter(|l| l.id != peer) {
-                    let _ = link.out.try_send(Out::Bytes(bytes.clone()));
+                for link in seats.links.iter_mut().filter(|l| l.id != peer) {
+                    link.look(peer, bytes.clone());
                 }
             }
             seats.people.clone()
@@ -1057,7 +1056,8 @@ impl Hub {
         seats.people.retain(|p| p.id != id);
         seats.changed = true;
         drop(seats);
-        if let Some(bulk) = self.bulk.lock().clone() {
+        let bulk = self.bulk.lock().clone();
+        if let Some(bulk) = bulk {
             bulk.forget(id);
         }
     }

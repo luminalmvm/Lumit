@@ -45,20 +45,14 @@ const double _countSpare = 8;
 /// the row wears.
 const double _nameFloor = 96;
 
-/// The row's label square: an 8px hue-quartered mark in a 14px slot —
-/// the slot is the hit target, and its width is fixed so the squares
-/// stand in a column however deep the rows are indented.
-
 /// The label chip an untagged item's kind wears by default — the mockup's own
 /// per-type tints, which are the label palette's chips: azure for
 /// picture footage, indigo for sound, amber for solids. Folders and
 /// compositions stay muted, so they wear no chip at all (`0`).
 ///
-/// One function because two places must agree on it: the row's glyph draws
-/// this colour, and the panel's swatch filter matches on it — the colour a
-/// fresh item is *wearing* is an answer the filter has to honour, and
-/// the two used to disagree, which made a just-imported clip invisible to the
-/// very colour it was showing.
+/// One function because two places must agree on it: the row's glyph draws this
+/// colour, and the panel's swatch filter matches on it — the colour a fresh
+/// item is *wearing* is an answer the filter has to honour.
 int projectDefaultLabel(ItemReference item, {required bool audio}) =>
     switch (item) {
       ItemReference_Footage() => audio ? 6 : 1,
@@ -161,14 +155,15 @@ final Map<String, double> _lineWidths = {};
 
 /// Relink: ask which file [footage] is now, and point it there. The files
 /// that moved with it are found from the one. False when none was picked.
-Future<bool> relinkFootage(FootageReference footage,
-    {Future<String?> Function()? picker}) async {
+Future<bool> relinkFootage(LumitState app, FootageReference footage,
+    {Future<String?> Function()? picker, VoidCallback? onPicked}) async {
   final path = picker != null
       ? await picker()
       : await pickFootage()
           .then((paths) => paths.isEmpty ? null : paths.first);
   if (path == null) return false;
-  footage.relink(path: path);
+  onPicked?.call();
+  await app.relink(footage, path);
   return true;
 }
 
@@ -306,7 +301,7 @@ class ProjectRowFrb extends StatefulWidget {
 
   /// Called after an edit this row made, so the panel re-reads at once rather
   /// than waiting for the engine's change stream to come back around.
-  final VoidCallback onLocalEdit;
+  final void Function([Iterable<String>? touched]) onLocalEdit;
 
   final ValueChanged<int> onSetLabel;
 
@@ -314,7 +309,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// kind but a folder, which is what makes a folder row the only drop target.
   final void Function(List<ItemReference> items)? onDropItems;
   final void Function(List<ItemReference> items)? onFileOut;
-  final Future<String?> Function()? relinkPicker;
+  final ValueChanged<FootageReference> onRelink;
 
   /// Bring in the library's newer version of this composition's graphics
   /// template. Null when the library has none, and the row wears no Update
@@ -363,7 +358,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.onSetLabel,
     this.onDropItems,
     this.onFileOut,
-    this.relinkPicker,
+    required this.onRelink,
     this.onUpdate,
   });
 
@@ -411,7 +406,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     final text = _rename?.text.trim() ?? '';
     if (text.isNotEmpty && text != widget.name) {
       item.rename(name: text);
-      widget.onLocalEdit();
+      widget.onLocalEdit([projectItemId(item)]);
     }
     _rename?.dispose();
     _rename = null;
@@ -450,16 +445,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// gesture arena — the arena waits out the empty-area double-tap window,
   /// which is exactly the lag being avoided.
   ///
-  /// All it settles is the one thing the down stroke could not: **a plain
-  /// click on one row of a multi-selection collapses the selection to it**.
-  /// A click on a row that is already the only one selected does nothing at
-  /// all, which is what clicking something already chosen means everywhere
-  /// else in the application. It used to *open* the row — and because
-  /// this is the raw pointer-up, "the second click of a double-click" and "a
-  /// click on a row selected a minute ago" were the same event: selecting a
-  /// clip and clicking it again raised New composition. That is exactly the
-  /// mistake click-to-rename was taken out for, made a second time under
-  /// another name. Opening is [_open], on the double-tap.
+  /// All it settles is the one thing the down stroke could not: **a plain click
+  /// on one row of a multi-selection collapses the selection to it**. A click
+  /// on a row that is already the only one selected does nothing at all, which
+  /// is what clicking something already chosen means everywhere else in the
+  /// application. Opening is [_open], on the double-tap.
   void _handlePointerUp(PointerUpEvent event) {
     if (!_primaryDown) return;
     _primaryDown = false;
@@ -474,11 +464,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// sized and timed to it (or loads into the Viewer's source side when one
   /// is on screen), a folder opens and shuts.
   ///
-  /// On the double-tap, which is the gesture it always meant — the row's own
-  /// recogniser, which fires on the second click's *up* rather than waiting a
-  /// further window, so nothing about the speed of it changed. Selection is
-  /// still on the down stroke, so the pair still reads as "select, then open"
-  /// in one motion.
+  /// On the double-tap, which fires on the second click's *up* rather than
+  /// waiting a further window.
   void _open() {
     if (widget.renaming) return;
     if (item case ItemReference_Composition(:final field0)) {
@@ -512,12 +499,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     if (item is ItemReference_Folder) widget.onToggleFolder();
   }
 
-  Future<void> _doRelink(FootageReference footage) async {
-    if (await relinkFootage(footage, picker: widget.relinkPicker)) {
-      widget.onLocalEdit();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -533,9 +514,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           behavior: HitTestBehavior.opaque,
           // **This is where opening a row happens**. It also claims
           // double-clicks on the row in the gesture arena, so the panel's
-          // empty-area double-tap (import) never fires for a double-click on
-          // an item — which is why it was registered even while it did
-          // nothing.
+          // empty-area double-tap (import) never fires for a double-click on an
+          // item.
           onDoubleTap: _open,
           onSecondaryTapDown: (d) {
             // A right-click on a row already in the selection keeps it: the menu
@@ -572,15 +552,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                 // desk test). The indent and the badges come out of it exactly
                 // as they always did.
                 Expanded(child: _nameAndBadges(t)),
-                // **The row's own label square** (the owner's ask): a
-                // hue-quartered mark that opens the eight-colour picker to
-                // tag this row — and the rest of the selection when the row
-                // is part of one, the same reach the menu's chip strip has.
-                // At the row's right, before the metadata columns, so the
-                // squares stand in their own column and the mockup's name
-                // cluster keeps its measured places. No gap of its own: the
-                // slot's inset either side of the 8px square is the standoff,
-                // and the first cell brings the usual row gap with it.
                 ...widget.columns.cells(
                   items: widget.cells.items,
                   size: widget.cells.size,
@@ -740,11 +711,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// has not decoded yet.
   ///
   /// **A colour tag takes the glyph over** (docs/07 §3.1, §12A.3a: the tag
-  /// tints the icon's strokes rather than adding a dot). The per-type tint is
-  /// what an *untagged* item wears — a default, not a fact — so a tag that
-  /// left it alone would need a mark of its own, which is what the mockup
-  /// deliberately does not draw. Missing still wins over both: a file that is
-  /// not there is more urgent than what colour someone filed it under.
+  /// tints the icon's strokes rather than adding a dot). Missing still wins
+  /// over both: a file that is not there is more urgent than what colour
+  /// someone filed it under.
   ///
   /// **A folder hands its colour down** (A12): a row with no tag of its own
   /// wears the nearest tagged ancestor folder's, and only an item with neither
@@ -944,12 +913,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     builder: (context, lit) => GestureDetector(
                       key: ValueKey<String>(key),
                       behavior: HitTestBehavior.opaque,
-                      onTap: () =>
-                          _doRelink((item as ItemReference_Footage).field0),
+                      onTap: () => widget
+                          .onRelink((item as ItemReference_Footage).field0),
                       // Claims a double-click here too, so the row never
                       // opens New composition over the badge.
-                      onDoubleTap: () =>
-                          _doRelink((item as ItemReference_Footage).field0),
+                      onDoubleTap: () => widget
+                          .onRelink((item as ItemReference_Footage).field0),
                       child: HouseBadge(
                         label: label,
                         dot: false,

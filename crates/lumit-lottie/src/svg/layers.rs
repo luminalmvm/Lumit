@@ -96,7 +96,7 @@ impl Svg<'_> {
                 &[&layer.transform.opacity],
                 &[tolerance::PERCENT],
             )
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         if !matches!(&opacity, Value::Still(v) if v.first().is_some_and(|o| *o >= 1.0)) {
             let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0), 4);
             self.attr(tag, "opacity", &opacity, &unit);
@@ -282,8 +282,12 @@ impl Svg<'_> {
             && (keyed(&tr.position_x) || keyed(&tr.position_y));
         if curved {
             let flat = !layer.switches.three_d;
+            let start = layer.start_offset.0.to_f64();
             let p = self.sampled(scope, layer, &[px, px], &mut |lt| {
-                let at = position(tr, lt, flat, &|p| p.value_at(lt));
+                let context = self.context(scope, layer, lt + start);
+                let at = position(tr, lt, flat, &|p| {
+                    p.value_at_with_context(lt, context.clone())
+                });
                 vec![at.0, at.1]
             });
             open += self.factor(out, "translate", &p, &[px, px], &pair);

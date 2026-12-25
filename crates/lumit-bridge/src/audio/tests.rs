@@ -395,10 +395,12 @@ impl lumit_core::fx::registry::EffectDef for TestInsertDef {
         _rate: u32,
         _offline: bool,
     ) -> Option<Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>> {
-        Some(Arc::new(TestInsert {
-            refuse: self.refuse,
-            latency: self.latency,
-        }))
+        (self.refuse != Some(usize::MAX)).then(|| {
+            Arc::new(TestInsert {
+                refuse: self.refuse,
+                latency: self.latency,
+            }) as Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>
+        })
     }
 }
 
@@ -573,6 +575,20 @@ fn an_animated_plugin_parameter_bakes_per_block_and_repeats_exactly() {
 /// input unchanged, everything either side is processed, and the splice is
 /// ramped rather than cut — a hole in the music would be worse than a block
 /// of it slightly wrong, and a click worse than either.
+#[test]
+fn a_plugin_that_will_not_open_wears_a_badge() {
+    let name = "clap:lumit.test.shut";
+    register_insert(name, Some(usize::MAX), 0);
+    let insert = insert_instance(name, Property::fixed(1.0));
+    let id = insert.id;
+    let mut one = job("a.mp4", 0.0, 1.0, 0.0);
+    one.chain = Some(chain_of(vec![insert]));
+    let source = tone(48_000, 1.0, 0.8);
+    let dry = baked(&[(source, one)], 48_000, 1.0);
+    assert!((dry[0] - 0.8).abs() < 1e-6, "the sound plays dry");
+    assert!(lumit_render::gpufx::ofx::error_of(id).is_some());
+}
+
 #[test]
 fn a_refused_block_ships_dry_and_the_rest_still_plays() {
     let rate = 48_000u32;

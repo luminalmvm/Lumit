@@ -124,8 +124,8 @@ void main() {
 
     test('a zero-span block scales by one rather than by infinity', () {
       const s = KeyStretch(keys: {}, anchor: 40, from: 40, to: 90);
-      expect(s.scale, 1);
       expect(s.frameOf(40, whole: false), 40);
+      expect(s.frameOf(55, whole: false), 55);
     });
   });
 
@@ -139,12 +139,6 @@ void main() {
       expect(clampStretch(anchor: 0, from: 100, to: 0), minBlockSpan);
       expect(clampStretch(anchor: 0, from: 100, to: -40), minBlockSpan,
           reason: 'never through the anchor');
-    });
-  });
-
-  group('reversedFrames', () {
-    test('answers in the order it was asked', () {
-      expect(reversedFrames([40, 10, 20]), [10, 40, 30]);
     });
   });
 

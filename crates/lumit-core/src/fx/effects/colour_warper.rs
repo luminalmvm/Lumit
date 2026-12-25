@@ -1,18 +1,6 @@
 //! Colour warper: a mesh over the colour wheel, its points dragged to move
 //! whole families of colour at once.
 //!
-//! **In plain terms.** Picture the vectorscope with a web laid over it:
-//! spokes at even hues and three rings out to full colour, plus the centre.
-//! Drag a point and the colours under it go where it went, the ones round it
-//! following smoothly, fading out by the next spoke and ring. Hue and
-//! saturation move together. Luma stays put unless Keep luma is off, when the
-//! brightest channel stays put instead. A mesh at rest changes nothing.
-//!
-//! # Rows
-//!
-//! `resolution` (6 or 8 hues, by 3 rings), `points` (Shape: each mesh
-//! point's move, below), `keep_luma`, `strength` and `mix`.
-//!
 //! `points` holds one move a mesh point, in the chroma plane's own units
 //! (`(Cb, Cr)` over 0.5, so the outer ring is 1 from the centre). Point 0 is
 //! the centre; ring `r` (1..3) spoke `k` is point `1 + (r − 1)·n + k`, `n` the
@@ -38,8 +26,6 @@ use crate::fx::{
     params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
-
-pub const COLOUR_WARPER: &str = "colour_warper";
 
 pub const RESOLUTION_OPTIONS: [&str; 2] = ["Six hues", "Eight hues"];
 

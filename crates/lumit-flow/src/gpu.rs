@@ -12,6 +12,7 @@
 //! to the CPU path.
 
 use crate::{patch_count, FlowField, Gray, PATCH, VR_ROUNDS};
+use lumit_gpu::compiling::kernels;
 use lumit_gpu::GpuContext;
 use lumit_gpu::OwnShaders;
 use thiserror::Error;
@@ -173,8 +174,16 @@ impl GpuFlow {
         // Its answer is read back in place, which the browser build can't
         // wait for, so there the processor does this.
         lumit_gpu::device::wait_here().map_err(|e| FlowError::Readback(e.to_string()))?;
-        let ctx = ctx.clone_handle();
         ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = Self::build(ctx);
+        match pollster::block_on(ctx.device.pop_error_scope()) {
+            Some(e) => Err(FlowError::Pipeline(e.to_string())),
+            None => Ok(made),
+        }
+    }
+
+    pub(crate) fn build(ctx: &GpuContext) -> Self {
+        let ctx = ctx.clone_handle();
         let shader = ctx.device.own_shader(wgpu::include_wgsl!("dis.wgsl"));
         let layout = ctx
             .device
@@ -207,31 +216,40 @@ impl GpuFlow {
                 bind_group_layouts: &[&layout],
                 push_constant_ranges: &[],
             });
-        let make = |entry: &str| {
-            ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&pipeline_layout),
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        zero_initialize_workgroup_memory: false,
-                        ..Default::default()
-                    },
-                    cache: ctx.pipeline_cache(),
-                })
+        let options = wgpu::PipelineCompilationOptions {
+            zero_initialize_workgroup_memory: false,
+            ..Default::default()
         };
+        let names = [
+            "downsample",
+            "sobel",
+            "upsample_init",
+            "inverse_search",
+            "densify",
+            "smooth_flow",
+            "smooth_to_refine",
+            "vr_round",
+            "vr_round_between",
+            "vr_pick",
+            "vr_finish",
+        ];
+        let [downsample, sobel, upsample_init, inverse_search, densify, smooth, smooth_to_refine, round, round_between, vr_pick, vr_finish] =
+            kernels(
+                &ctx,
+                &options,
+                names.map(|n| (n, &shader, &pipeline_layout)),
+            );
         let pipelines = Pipelines {
-            downsample: make("downsample"),
-            sobel: make("sobel"),
-            upsample_init: make("upsample_init"),
-            inverse_search: make("inverse_search"),
-            densify: make("densify"),
-            smooth: make("smooth_flow"),
-            smooth_to_refine: make("smooth_to_refine"),
-            vr_rounds: [make("vr_round"), make("vr_round_between")],
-            vr_pick: make("vr_pick"),
-            vr_finish: make("vr_finish"),
+            downsample,
+            sobel,
+            upsample_init,
+            inverse_search,
+            densify,
+            smooth,
+            smooth_to_refine,
+            vr_rounds: [round, round_between],
+            vr_pick,
+            vr_finish,
         };
         let mk_dummy = |label: &str| {
             ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -291,10 +309,7 @@ impl GpuFlow {
                     cache: ctx.pipeline_cache(),
                 });
         let card = crate::card::CardPipelines::new(&ctx);
-        if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
-            return Err(FlowError::Pipeline(e.to_string()));
-        }
-        Ok(GpuFlow {
+        GpuFlow {
             ctx,
             layout,
             pipelines,
@@ -306,7 +321,7 @@ impl GpuFlow {
             plan: None,
             stop: None,
             may_yield: false,
-        })
+        }
     }
 
     /// Both flow directions for a luma pair (A→B, B→A), matching the CPU
@@ -563,6 +578,9 @@ impl GpuFlow {
         self.ctx.device.poll(wgpu::Maintain::Wait);
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
+        self.ctx
+            .readable()
             .map_err(|e| FlowError::Readback(e.to_string()))?;
         let data = slice.get_mapped_range();
         let vals: &[f32] = bytemuck::cast_slice(&data);
@@ -899,7 +917,7 @@ impl GpuFlow {
             [&levels[0].dense_ab, &levels[0].dense_ba],
             [&warp, &warp2],
             (&init, &duv, &tmp),
-            &levels[0].luma_a,
+            [&levels[0].luma_a, &levels[0].luma_b],
         );
         let plan = Plan {
             w,

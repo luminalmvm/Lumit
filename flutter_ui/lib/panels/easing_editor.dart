@@ -1,13 +1,6 @@
 // The easing editor: a unit box you shape an ease in, and a button that stamps
 // it onto the selected keyframes (docs/07 §5.3 and §5.4).
 //
-// The graph editor shapes one span at a time, in the units that span happens
-// to use. This is the same shape drawn once, in the abstract: the travel runs
-// left to right across the box, from nothing done to all done, and the two
-// handles bend it. Because the box is unitless the shape is reusable, and
-// Apply puts it on every span the selection covers, whatever those spans move
-// by (`applyEasingToSelection`).
-//
 // **One editor, shown two ways**. By default it is the Easing panel
 // (`easing_panel_frb.dart`), which stays on screen while the selection changes
 // underneath it. Settings ▸ Interface ▸ Editing turns it back into a popup that
@@ -217,6 +210,8 @@ class _EasingEditorState extends State<EasingEditor>
 
   /// Which handle the pointer has hold of, or is over: 1, 2 or null.
   int? _dragging;
+  EasingCurve? _was;
+  Offset _grip = Offset.zero;
   int? _hovering;
 
   /// Apply as you shape: a handle let go, a number typed or Reverse applies
@@ -336,8 +331,9 @@ class _EasingEditorState extends State<EasingEditor>
   void _grab(Offset local) {
     final handle = _handleAt(local);
     if (handle == null) return;
+    _was = _curve;
+    _grip = _pointOf(handle) - local;
     setState(() => _dragging = handle);
-    _drag(local);
   }
 
   /// Shift snaps to twentieths, Alt mirrors the other handle round the
@@ -346,8 +342,9 @@ class _EasingEditorState extends State<EasingEditor>
     final handle = _dragging;
     if (handle == null) return;
     final b = _geom.box;
-    var x = (local.dx - b.left) / b.width;
-    var y = (b.bottom - local.dy) / b.height;
+    final at = local + _grip;
+    var x = (at.dx - b.left) / b.width;
+    var y = (b.bottom - at.dy) / b.height;
     final keys = HardwareKeyboard.instance;
     if (keys.isShiftPressed) {
       x = (x * 20).round() / 20;
@@ -365,6 +362,7 @@ class _EasingEditorState extends State<EasingEditor>
   void _release() {
     if (_dragging == null) return;
     setState(() => _dragging = null);
+    if (identical(_curve, _was)) return;
     _show(_curve);
     _applyIfLive();
   }

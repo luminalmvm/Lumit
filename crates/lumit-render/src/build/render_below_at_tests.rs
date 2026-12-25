@@ -280,7 +280,7 @@ fn soloing_a_time_adjustment_keeps_the_layers_below_it_hidden() {
     }
 }
 
-fn accumulation_adjustment(samples: f64) -> Layer {
+pub(super) fn accumulation_adjustment(samples: f64) -> Layer {
     let mut e = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
     for p in &mut e.params {
         if p.id == "samples" {

@@ -583,11 +583,13 @@ impl LoadedConfig {
                     name: name.to_string(),
                 })?;
             let step = match (dir, &look.transform, &look.inverse_transform) {
-                (Direction::Forward, Some(spec), _) => self.resolve_spec(&look.name, spec, 0)?,
-                (Direction::Inverse, _, Some(spec)) => self.resolve_spec(&look.name, spec, 0)?,
-                (Direction::Inverse, Some(spec), None) => self
-                    .resolve_spec(&look.name, spec, 0)?
-                    .inverted(&look.name)?,
+                (Direction::Forward, Some(spec), _) | (Direction::Inverse, _, Some(spec)) => {
+                    self.resolve_spec(&look.name, spec, 0)?
+                }
+                (Direction::Inverse, Some(spec), None) | (Direction::Forward, None, Some(spec)) => {
+                    self.resolve_spec(&look.name, spec, 0)?
+                        .inverted(&look.name)?
+                }
                 _ => Chain::identity(),
             };
             if step.is_identity() {
@@ -1126,6 +1128,7 @@ looks:
     name: warm
     process_space: lin
     transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9]}
+  - !<Look> {name: cool, process_space: lin, inverse_transform: !<CDLTransform> {slope: [1.1, 1, 0.9]}}
 colorspaces:
   - !<ColorSpace>
     name: lin
@@ -1138,6 +1141,8 @@ colorspaces:
         assert!(close(forward.eval([0.5; 3]), [0.55, 0.5, 0.45], 1e-4));
         let back = loaded.look_between(None, "-warm", None).expect("resolves");
         assert!(close(back.eval(forward.eval([0.5; 3])), [0.5; 3], 1e-4));
+        let cool = loaded.look_between(None, "cool", None).expect("resolves");
+        assert!(close(cool.eval([0.55, 0.5, 0.45]), [0.5; 3], 1e-4));
         let via = loaded
             .look_between(Some("half"), "warm", Some("half"))
             .expect("resolves");
@@ -1146,7 +1151,7 @@ colorspaces:
             loaded.look_between(None, "cold", None),
             Err(ColourError::UnknownLook { .. })
         ));
-        assert_eq!(loaded.config.look_names(), vec!["warm"]);
+        assert_eq!(loaded.config.look_names(), ["cool", "warm"]);
     }
 
     fn aces_shaped() -> String {

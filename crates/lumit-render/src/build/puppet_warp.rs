@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+const STEP: u32 = 32;
+
 pub(super) fn footage_at<'a>(
     planned: &HashMap<Uuid, &'a CompLayerPixels>,
     shown: &HashMap<Uuid, &'a CompLayerPixels>,
@@ -113,29 +115,56 @@ pub(super) fn warp_puppet(
             },
         );
     }
-    let mut made = std::mem::replace(&mut pixels.0, Arc::<Vec<u8>>::default().into()).into_arc();
+    let margin = margin_of(&mesh, &solution, natural, (w, h));
     let deep = pixels.4 == lumit_media::decode::PixelFormat::Srgb16;
-    let mut codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&made));
+    let codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&pixels.0));
     let warp = match pixels.4 {
         lumit_media::decode::PixelFormat::Srgb8 => lumit_core::puppet::apply_puppet,
         _ => lumit_core::puppet::apply_puppet_f32,
     };
-    warp(
-        match codes.as_mut() {
-            Some(codes) => codes.as_mut_slice(),
-            None => Arc::make_mut(&mut made).as_mut_slice(),
-        },
-        w,
-        h,
-        f64::from(natural.0),
-        f64::from(natural.1),
+    let bent = warp(
+        codes.as_ref().map_or(pixels.0.as_slice(), Vec::as_slice),
+        (w, h),
+        (f64::from(natural.0), f64::from(natural.1)),
+        margin,
         &mesh,
         &solution,
     );
-    if let Some(codes) = codes {
-        made = Arc::new(lumit_media::decode::depth::srgb16_of_codes(&codes));
+    if let Some(bent) = bent {
+        let bent = if deep {
+            lumit_media::decode::depth::srgb16_of_codes(&bent)
+        } else {
+            bent
+        };
+        pixels.0 = crate::draw::Bytes::from(Arc::new(bent)).with_margin(margin);
     }
-    pixels.0 = made.into();
+}
+
+fn margin_of(
+    mesh: &lumit_core::puppet::PuppetMesh,
+    solution: &lumit_core::puppet::PuppetSolution,
+    natural: (f32, f32),
+    (w, h): (u32, u32),
+) -> [u32; 2] {
+    let (nw, nh) = (f64::from(natural.0.max(1.0)), f64::from(natural.1.max(1.0)));
+    let (sx, sy) = (f64::from(w) / nw, f64::from(h) / nh);
+    let mut past = [0.0f64; 2];
+    for ([x, y], [rx, ry]) in solution.vertices.iter().zip(&mesh.vertices) {
+        if (x - rx).abs().max((y - ry).abs()) > 0.5 {
+            past[0] = past[0].max(-x * sx).max((x - nw) * sx);
+            past[1] = past[1].max(-y * sy).max((y - nh) * sy);
+        }
+    }
+    let stepped = |past: f64| (past.ceil() as u32).div_ceil(STEP).saturating_mul(STEP);
+    let room = lumit_core::largest_picture::room;
+    let mut margin = [room(stepped(past[0]), w), room(stepped(past[1]), h)];
+    let most = super::SHAPE_RASTER_PIXELS.max(f64::from(w) * f64::from(h));
+    let area = |[x, y]: [u32; 2]| f64::from(w + x * 2) * f64::from(h + y * 2);
+    while area(margin) > most {
+        lumit_core::largest_picture::note_cut();
+        margin = margin.map(|m| m / 2);
+    }
+    margin
 }
 
 /// The unmoved mesh of a layer a puppet tool is armed on but nobody has pinned,

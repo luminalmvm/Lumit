@@ -45,9 +45,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::MlError,
     manifest::{Arch, Task},
-    runtime,
-    session::Prefer,
-    store,
+    runtime, store,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -76,9 +74,6 @@ pub struct Speech {
     whisper: whisper::Whisper,
     ear: vad::Ear,
     voices: Option<voices::Voices>,
-    identity: [u8; 32],
-    model: String,
-    translates: bool,
 }
 
 #[derive(Debug)]
@@ -157,10 +152,6 @@ impl Speech {
     /// [`crate::session::Session::open`] answers for a pack that is there and
     /// will not open.
     pub fn open(translate: bool) -> Result<Self, MlError> {
-        Self::open_on(Prefer::Platform, translate)
-    }
-
-    fn open_on(prefer: Prefer, translate: bool) -> Result<Self, MlError> {
         if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
             return Err(MlError::RuntimeMissing);
         }
@@ -169,45 +160,19 @@ impl Speech {
         else {
             return Err(MlError::PackUnreadable);
         };
-        let whisper = whisper::Whisper::open(&installed.path, names, prefer)?;
+        let whisper = whisper::Whisper::open(&installed.path, names)?;
         let ear = vad::Ear::open(&installed.path, names)?;
         let voices = voices::Voices::open(&installed.path, names)?;
         Ok(Speech {
             whisper,
             ear,
             voices,
-            identity: store::identity(&installed.manifest),
-            model: format!("{} {}", installed.manifest.id, installed.manifest.version),
-            translates: names.translates,
         })
-    }
-
-    /// What this pack is, for the key a transcription is filed under (§7).
-    #[must_use]
-    pub fn identity(&self) -> [u8; 32] {
-        self.identity
-    }
-
-    #[must_use]
-    pub fn provider(&self) -> &'static str {
-        self.whisper.provider()
-    }
-
-    #[must_use]
-    pub fn model(&self) -> String {
-        self.model.clone()
     }
 
     #[must_use]
     pub fn tells_speakers(&self) -> bool {
         self.voices.is_some()
-    }
-
-    /// Whether the pack writes other languages in English well, so that
-    /// [`Options::translate`] is worth offering.
-    #[must_use]
-    pub fn translates(&self) -> bool {
-        self.translates
     }
 
     /// Start writing down one recording.
@@ -273,14 +238,6 @@ pub fn cluster(items: &[&[Voice]], count: Option<u32>) -> Vec<Vec<u32>> {
 #[must_use]
 pub fn languages() -> &'static [(&'static str, &'static str)] {
     &languages::LANGUAGES
-}
-
-#[must_use]
-pub fn installed() -> bool {
-    matches!(
-        runtime::status(),
-        runtime::RuntimeStatus::Present | runtime::RuntimeStatus::Loaded { .. }
-    ) && store::find(Task::Speech).is_some()
 }
 
 #[cfg(test)]

@@ -48,11 +48,12 @@ use serde::{Deserialize, Serialize};
 use crate::abi::AnyModule;
 use crate::def::AudioEffectDef;
 use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
-use crate::ipc::broker::{Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT};
+use crate::ipc::broker::{
+    Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT, OPEN_PATIENCE,
+};
 use crate::schema::{match_name, schema_of};
 
-const DESCRIBE_VERSION: u32 = 2;
-const PATIENCE_LATER: Duration = Duration::from_secs(30);
+const DESCRIBE_VERSION: u32 = 3;
 
 pub const SILENT_LINE: &str =
     "it isn't answering, so Lumit goes on without it and asks again at the next start";
@@ -226,10 +227,8 @@ pub struct DiscoveredPlugin {
     /// The name the catalogue answers to — the standard's prefix and the
     /// plugin's own id: `clap:<id>` or `vst3:<class id>`.
     pub match_name: String,
-    pub identifier: String,
     pub label: String,
     pub vendor: String,
-    pub module: PathBuf,
     pub def: AudioEffectDef,
 }
 
@@ -351,7 +350,7 @@ pub fn ask_again(
     cache: &mut ScanCache,
 ) -> ScanOutcome {
     let again = Asking {
-        patience: PATIENCE_LATER,
+        patience: OPEN_PATIENCE,
         again: true,
     };
     let mut outcome = ask(late, disabled, exe, cache, again, &mut |_, _, _| {});
@@ -487,6 +486,7 @@ fn describe_brokered(
     let mut config = BrokerConfig::new(binary);
     config.disabled = Arc::clone(disabled);
     config.exe = exe.map(Path::to_path_buf);
+    config.patience = patience;
     // The shipped quirks are keyed by plugin id and a scan does not know
     // one yet, so a describe runs on the defaults. The per-plugin entry
     // is read where it matters — when a layer opens a live instance.
@@ -527,10 +527,8 @@ fn offer(
         };
         outcome.found.push(DiscoveredPlugin {
             match_name: match_name(descriptor),
-            identifier: descriptor.id.clone(),
             label: descriptor.label.clone(),
             vendor: descriptor.vendor.clone(),
-            module: binary.to_path_buf(),
             def: AudioEffectDef::new(descriptor, schema, binary),
         });
     }

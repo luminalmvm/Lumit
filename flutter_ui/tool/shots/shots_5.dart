@@ -29,6 +29,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show effectSchema;
 import 'package:lumit_flutter/panels/effects_presets_panel_frb.dart';
 import 'package:lumit_flutter/panels/scopes_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -120,12 +122,8 @@ Future<void> main() async {
   final written = <File>[];
   if (library != null) {
     for (final name in ['Neon grade', 'Soft bloom']) {
-      // Written whether or not one of this name is already there, and taken
-      // away again on the way out either way. It used to skip an existing file
-      // and then delete nothing — so a sweep that died before its last shot
-      // left two presets in the library, and the *next* run skipped them,
-      // never deleted them, and photographed them in every panel that lists
-      // the library.
+      // Written, and taken away again, whether or not one of this name is
+      // already there: a sweep that died early leaves its presets behind.
       final file = File('$library/$name.lumfx')
         ..writeAsStringSync(gameplay.savePreset(name: name));
       written.add(file);
@@ -225,7 +223,7 @@ Future<void> main() async {
   ui.workspace.touch();
   await pause(1.5);
 
-  final scan = await rescanPlugins(again: false);
+  final scan = await effectSchema.scanned(() => rescanPlugins(again: false));
   final plugins =
       listEffects().where((e) => e.namespace == 'ofx').toList(growable: false);
   // ignore: avoid_print

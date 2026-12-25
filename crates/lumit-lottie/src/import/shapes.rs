@@ -213,17 +213,15 @@ fn walk<'v>(
                     .push((at, arts.into_iter().map(Box::new).map(Piece::Art).collect()));
             }
             "tm" | "rp" | "op" => {
-                if let Some(kind) = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?
-                {
-                    let arts: usize = level.blocks.iter().map(|(_, a)| a.len()).sum();
-                    cx.budget.take_items((level.drawn.len() + arts) as u64)?;
-                    for d in &mut level.drawn {
-                        d.mods.push(kind.clone());
-                    }
-                    for piece in level.blocks.iter_mut().flat_map(|(_, p)| p) {
-                        if let Piece::Art(art) = piece {
-                            art.mods.push(kind.clone());
-                        }
+                let kind = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?;
+                let arts: usize = level.blocks.iter().map(|(_, a)| a.len()).sum();
+                cx.budget.take_items((level.drawn.len() + arts) as u64)?;
+                for d in &mut level.drawn {
+                    d.mods.push(kind.clone());
+                }
+                for piece in level.blocks.iter_mut().flat_map(|(_, p)| p) {
+                    if let Piece::Art(art) = piece {
+                        art.mods.push(kind.clone());
                     }
                 }
             }
@@ -564,9 +562,9 @@ fn modifier(
     ty: &str,
     chain: &Affine,
     paths: usize,
-) -> Result<Option<ModifierKind>, LottieError> {
+) -> Result<ModifierKind, LottieError> {
     let clock = cx.clock;
-    Ok(Some(match ty {
+    Ok(match ty {
         "tm" => {
             if num(node.get("m")) == Some(2.0) && paths > 1 {
                 cx.approximated(here.clone(), "Trim paths");
@@ -620,7 +618,7 @@ fn modifier(
                 .carried(chain),
             )
         }
-    }))
+    })
 }
 
 /// A path carried through a still transform: points through the whole of it,
@@ -667,6 +665,7 @@ fn outlined(fill: &mut Art, line: &Art) -> bool {
         && fill.mods == line.mods;
     if one {
         f.stroke.clone_from(&l.stroke);
+        f.stroke_gradient.clone_from(&l.stroke_gradient);
         f.stroke_width.clone_from(&l.stroke_width);
         f.stroke_ends.clone_from(&l.stroke_ends);
         f.dashes.clone_from(&l.dashes);

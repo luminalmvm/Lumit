@@ -1,18 +1,7 @@
 // Menu hover intent: the "safe triangle" a pointer travels through on its way
-// from a submenu row to its flyout.
-//
-// In plain terms: when a submenu is open beside a menu, the diagonal path from
-// the row to the flyout crosses the rows below it. Without care, brushing one
-// of those rows on the way switches the menu underneath the pointer and the
-// flyout vanishes before it can be reached. The classic fix — the one menu
-// toolkits and the JavaScript "hover intent" plugins use — is to draw an
-// imaginary triangle from where the pointer is to the flyout's near corners,
-// and treat any movement inside it as travel *towards* the flyout: the switch
-// to the row actually under the pointer is held back briefly, and only lands
-// if the pointer stops there or leaves the triangle.
-//
-// This file is the pure geometry, kept free of widgets so it can be tested as
-// arithmetic; `controls.dart` owns the timers and the hover state.
+// from a submenu row to its flyout. The diagonal path crosses the rows below, so
+// movement inside the triangle is travel *towards* the flyout: the switch to the
+// row actually under the pointer is held back briefly.
 
 import 'dart:ui';
 
@@ -24,9 +13,7 @@ import 'package:flutter/foundation.dart';
 const Duration menuHoverGrace = Duration(milliseconds: 300);
 
 /// Draw the live triangle over the menus — the Debug panel's switch, off in
-/// every ordinary session. The geometry is invisible by nature, so the only
-/// way to tell a working guard from a broken one is to look at it; this makes
-/// it visible without changing a single decision the guard takes.
+/// every ordinary session.
 final ValueNotifier<bool> debugShowSafeTriangles = ValueNotifier<bool>(false);
 
 class SafeTriangle {

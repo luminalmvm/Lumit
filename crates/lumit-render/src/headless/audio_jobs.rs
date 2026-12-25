@@ -33,26 +33,22 @@ pub(crate) fn driven_volume_of(
     })
 }
 
-/// The layer's **audio insert chain**, or `None` for a layer with an empty
-/// effect stack — which is most of them, and is what keeps a mix with no
+/// The layer's **audio insert chain**, or `None` where nothing switched on in
+/// its stack sounds — which is most layers, and is what keeps a mix with no
 /// plugin in it exactly the mix it was.
-///
-/// Whether any entry in the stack is *audio* is deliberately not asked here:
-/// the catalogue answers that when the chain opens, and asking twice would put
-/// the question in two places that could disagree.
 ///
 /// The layer's **fx switch** is read here (docs/09 §6): until the Audio
 /// timeline it silenced a layer's picture effects and left its audio plugins
 /// processing, so a project saved with the switch off on a layer carrying an
 /// audio plugin plays and exports without that plugin from this version on.
-pub(super) fn audio_chain_of(
+pub(crate) fn audio_chain_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
     offset_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if layer.effects.is_empty() || !layer.switches.fx {
+    if !layer.switches.fx || !crate::mix::rack_stream::sounds(&layer.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -90,8 +86,8 @@ fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::job
     })
 }
 
-/// The **clip's own** rack, or `None` where the clip has no stack or has
-/// bypassed it (docs/impl/audio-timeline.md §4).
+/// The **clip's own** rack, or `None` where nothing in the clip's stack sounds
+/// or the clip has bypassed it (docs/impl/audio-timeline.md §4).
 ///
 /// `offset_s` is the clip's own start on the mixed timeline, not the layer's:
 /// a parameter keyed on a clip's effect is keyed from the clip's start, as the
@@ -104,7 +100,7 @@ fn clip_chain_of(
     start_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if clip.effects.is_empty() || !clip.fx {
+    if !clip.fx || !crate::mix::rack_stream::sounds(&clip.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -135,6 +131,21 @@ impl AudioJobsBuilder {
             fold: true,
             ..Self::default()
         }
+    }
+
+    pub(crate) fn folded_with_files(
+        doc: &Arc<Document>,
+        comp: &Composition,
+    ) -> (
+        Vec<AudioJob>,
+        Option<std::collections::HashSet<SoundSource>>,
+    ) {
+        let mut builder = Self {
+            asked: Some(Default::default()),
+            ..Self::folded()
+        };
+        let jobs = builder.audio_jobs(doc, comp);
+        (jobs, builder.asked)
     }
 
     /// The comp's audio jobs (empty for a silent comp) — the same list export,
@@ -372,7 +383,7 @@ impl AudioJobsBuilder {
                     // The layer's own rack is the **bus**: the mixer sums what
                     // arrives through this carrier and the rack hears the sum,
                     // ahead of the Volume and Pan beside it here.
-                    chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
+                    chain: audio_chain_of(doc, comp, layer, offset_s, base_s),
                     retime,
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
                 });
@@ -634,7 +645,7 @@ impl AudioJobsBuilder {
                     }
                     None => (clip_in, clip_out),
                 };
-                let rack = clip_chain_of(doc, comp, layer, clip, start_s, base_s);
+                let stacked = clip.fx && !clip.effects.is_empty();
                 let mut inner = carriers.to_vec();
                 inner.push(crate::mix::jobs::Carrier {
                     volume: layer.volume_db.clone(),
@@ -644,23 +655,23 @@ impl AudioJobsBuilder {
                     driven: driven.clone(),
                     // The row's rack as a bus over the comp's sum, as a
                     // Precomp layer's is.
-                    chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
+                    chain: audio_chain_of(doc, comp, layer, offset_s, base_s),
                     // The retime is the clip's, so it goes on the innermost
                     // carrier and is heard ahead of both racks.
-                    retime: if rack.is_none() { retime.clone() } else { None },
+                    retime: if stacked { None } else { retime.clone() },
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
                 });
                 // The clip's own rack is a bus inside the row's, so it
                 // hears the comp first, as a footage clip's rack hears its
                 // file ahead of the row's.
-                if let Some(rack) = rack {
+                if stacked {
                     inner.push(crate::mix::jobs::Carrier {
                         volume: lumit_core::anim::Property::zero(),
                         pan: lumit_core::anim::Property::zero(),
                         offset_s: start_s,
                         fade: None,
                         driven: None,
-                        chain: Some(rack),
+                        chain: clip_chain_of(doc, comp, layer, clip, start_s, base_s),
                         retime,
                         scope: None,
                     });
@@ -728,86 +739,85 @@ impl AudioJobsBuilder {
     ///
     /// Answered through the same per-item probe cache, so asking about every
     /// row of a comp probes each file once.
-    pub fn layer_has_audio(&mut self, doc: &Document, layer: &lumit_core::model::Layer) -> bool {
-        layer.is_bus() || self.kind_has_audio(doc, &layer.kind, &mut Vec::new())
+    pub fn layer_has_audio(
+        &mut self,
+        doc: &Arc<Document>,
+        layer: &lumit_core::model::Layer,
+    ) -> bool {
+        let owner = doc.items.iter().find_map(|item| match item {
+            ProjectItem::Composition(c) if c.layers.iter().any(|l| l.id == layer.id) => Some(c),
+            _ => None,
+        });
+        layer.is_bus() || self.could_sound(doc, owner.map(|c| &**c), layer, &mut Vec::new())
     }
 
-    pub(super) fn kind_has_audio(
+    fn could_sound(
         &mut self,
-        doc: &Document,
-        kind: &LayerKind,
+        doc: &Arc<Document>,
+        owner: Option<&Composition>,
+        layer: &lumit_core::model::Layer,
         visited: &mut Vec<Uuid>,
     ) -> bool {
-        match kind {
-            LayerKind::Footage { item, .. } => match doc.item(*item) {
-                Some(ProjectItem::Footage(f)) => self.item_has_audio(*item, &footage_path(f)),
-                _ => false,
-            },
-            LayerKind::Precomp { comp: nested_id } => {
-                // The same cycle guard the mixing walk carries: a comp that
-                // (transitively) contains itself stops here rather than
-                // recursing forever.
-                if visited.contains(nested_id) {
-                    return false;
-                }
-                let Some(nested) = doc.comp(*nested_id) else {
-                    return false;
-                };
-                visited.push(*nested_id);
-                let mut has = false;
-                for l in &nested.layers {
-                    if self.kind_has_audio(doc, &l.kind, visited) {
-                        has = true;
-                        break;
-                    }
-                }
-                // A node graph has no layers, so what could sound is its Read
-                // boxes (docs/impl/node-graph-comp.md §5.10) - every one of
-                // them, not only the Output's cone, because rewiring the graph
-                // must not make the row's switch appear and vanish.
-                if let Some(graph) = &nested.graph {
-                    for node in &graph.nodes {
-                        let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
-                            continue;
-                        };
-                        let read = doc
-                            .item(*item)
-                            .and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
-                        if read.is_some_and(|l| self.kind_has_audio(doc, &l.kind, visited)) {
-                            has = true;
-                            break;
-                        }
-                    }
-                }
-                visited.pop();
-                has
+        use lumit_core::sequence::ClipSource;
+        use lumit_core::template::placed;
+        let first = layer.in_point.0.to_f64();
+        let local = |at: f64| lumit_core::time::layer_time(at, layer.start_offset.0);
+        let start = layer.start_offset.0.to_f64();
+        let file = |own: &mut Self, item: Uuid| match doc.item(item) {
+            Some(ProjectItem::Footage(f)) => own.item_has_audio(item, &footage_path(f)),
+            _ => false,
+        };
+        match &layer.kind {
+            LayerKind::Footage { item, .. } => file(self, *item),
+            LayerKind::Precomp { comp } => {
+                // A copy of a template sounds as its own values make it.
+                let made =
+                    owner.and_then(|o| placed::for_layer(doc, o, layer, local(first), first, None));
+                self.comp_has_audio(made.as_ref().unwrap_or(doc), *comp, visited)
             }
-            LayerKind::Sequence { clips } => {
-                let mut has = false;
-                for clip in clips {
-                    let sounds = match clip.source {
-                        lumit_core::sequence::ClipSource::Footage(item) => match doc.item(item) {
-                            Some(ProjectItem::Footage(f)) => {
-                                self.item_has_audio(item, &footage_path(f))
-                            }
-                            _ => false,
-                        },
-                        lumit_core::sequence::ClipSource::Comp(comp) => {
-                            self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
-                        }
-                        lumit_core::sequence::ClipSource::Solid(_) => false,
-                    };
-                    if sounds {
-                        has = true;
-                        break;
-                    }
+            LayerKind::Sequence { clips } => clips.iter().any(|clip| match clip.source {
+                ClipSource::Footage(item) => file(self, item),
+                ClipSource::Comp(comp) => {
+                    let at = clip.place_start.to_f64();
+                    let made =
+                        owner.and_then(|o| placed::for_clip(doc, o, layer, clip, at, at + start));
+                    self.comp_has_audio(made.as_ref().unwrap_or(doc), comp, visited)
                 }
-                has
-            }
+                ClipSource::Solid(_) => false,
+            }),
             // Every other kind is silent, and a switch that did nothing would
             // be worse than no switch at all.
             _ => false,
         }
+    }
+
+    fn comp_has_audio(&mut self, doc: &Arc<Document>, id: Uuid, visited: &mut Vec<Uuid>) -> bool {
+        // The same cycle guard the mixing walk carries: a comp that
+        // (transitively) contains itself stops here.
+        if visited.contains(&id) {
+            return false;
+        }
+        let Some(nested) = doc.comp(id) else {
+            return false;
+        };
+        visited.push(id);
+        let mut layers = nested.layers.iter();
+        // A node graph has no layers, so what could sound is its Read
+        // boxes (docs/impl/node-graph-comp.md §5.10) - every one of
+        // them, not only the Output's cone, because rewiring the graph
+        // must not make the row's switch appear and vanish.
+        let mut boxes = nested.graph.iter().flat_map(|graph| &graph.nodes);
+        let has = layers.any(|l| self.could_sound(doc, Some(nested), l, visited))
+            || boxes.any(|node| {
+                let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
+                    return false;
+                };
+                let item = doc.item(*item);
+                let read = item.and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
+                read.is_some_and(|l| self.could_sound(doc, Some(nested), &l, visited))
+            });
+        visited.pop();
+        has
     }
 
     /// What a layer or clip of footage `item` at `path` sounds, given the
@@ -845,16 +855,22 @@ impl AudioJobsBuilder {
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
         let now = SoundSource::file(path);
-        let there = lumit_media::is_file(path);
+        if let Some(asked) = self.asked.as_mut().filter(|asked| !asked.contains(&now)) {
+            asked.insert(now.clone());
+        }
+        let mut last = 0;
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            let same = |at: &SoundSource| *at == now || (!there && at.path == path);
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| same(at)) {
-                return *count;
+            if let Some((at, count)) = memo.get(&item).filter(|(at, _)| at.path == path) {
+                if *at == now {
+                    return *count;
+                }
+                last = *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
-        if !there {
-            return 0;
+        if !lumit_media::is_file(path) {
+            self.asked = None;
+            return last;
         }
         // The lock is not held across the probe: FFI, and as slow as opening a
         // file (14-ENGINEERING-RULES §5). Two threads racing one new item probe

@@ -346,8 +346,8 @@ fn a_time_loop_reuses_the_precomps_inside_it() {
     assert_eq!(lap, own, "a lap later, the same picture");
     assert_eq!(
         counts,
-        (made + 3, served + 1),
-        "the looped comp is served, and only this frame's own is made"
+        (made + 1, served + 1),
+        "the looped comp is served, and what the loop replaces is not made"
     );
 }
 
@@ -799,5 +799,97 @@ fn a_retimed_group_plays_the_other_moments_inside_it_on_its_own_clock() {
         };
         assert_eq!(frame(true, 20), frame(false, 10), "{kind}");
         assert_ne!(frame(false, 20), frame(false, 10), "{kind} moves");
+    }
+}
+
+#[test]
+fn points_picked_by_a_picture_follow_it_when_it_changes() {
+    use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+    use lumit_core::model::{EffectInstance, EffectValue, TextDocument};
+    let Ok(mut warm) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let build = |text: &str, x: f64, spacing: f64| {
+        let (mut doc, comp_id, _) = matrix_base(64, 32, LinearColour([0.8, 0.1, 0.1, 1.0]));
+        let set = |inst: &mut EffectInstance, id: &str, value: EffectValue| {
+            let row = inst.params.iter_mut().find(|p| p.id == id);
+            row.unwrap_or_else(|| panic!("no parameter {id}")).value = value;
+        };
+        let float = |v: f64| EffectValue::Float(Property::fixed(v));
+        let document = TextDocument {
+            text: text.into(),
+            expression: None,
+            keys: None,
+            number: None,
+            size: 40.0,
+            fill: LinearColour([1.0; 4]),
+            path: None,
+            path_offset: Property::zero(),
+            animators: Vec::new(),
+            style: Box::default(),
+            paragraph: Default::default(),
+            captions: None,
+            extra: serde_json::Map::new(),
+        };
+        let mut words = matrix_layer("Words", LayerKind::Text { document }, 0, 0);
+        words.switches.visible = false;
+        words.transform.position_x = Property::fixed(x);
+        words.transform.position_y = Property::fixed(30.0);
+        let mut grid = lumit_core::fx::builtins::instantiate("grid").unwrap();
+        for (id, v) in [
+            ("columns", 16.0),
+            ("rows", 8.0),
+            ("spacing_x", spacing),
+            ("spacing_y", 4.0),
+            ("position_x", 32.0),
+            ("position_y", 16.0),
+            ("size", 3.0),
+            ("mix", 0.0),
+        ] {
+            set(&mut grid, id, float(v));
+        }
+        let mut pick = lumit_core::fx::builtins::instantiate("pick_points").unwrap();
+        set(&mut pick, "pattern", EffectValue::Choice(8));
+        set(&mut pick, "from", float(1.0));
+        set(&mut pick, "image_layer", EffectValue::Layer(Some(words.id)));
+        set(&mut pick, "image_layer_placement", EffectValue::Choice(0));
+        let edges = vec![Edge {
+            from: OutputRef::EffectData {
+                effect: grid.id,
+                port: "points".into(),
+            },
+            to: InputRef::Param {
+                node: NodeRef::Effect(pick.id),
+                port: "points".into(),
+            },
+        }];
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.layers[0].effects = vec![grid, pick];
+        comp.layers[0].graph = LayerGraph {
+            edges,
+            ..LayerGraph::default()
+        };
+        comp.layers.push(words);
+        (DocumentStore::new(doc).snapshot(), comp_id)
+    };
+    let kept = || (crate::gpufx::SAMPLED.lock().unwrap().take()).map_or(0, |shelf| shelf.len());
+    let shot = |r: &mut HeadlessRenderer, (doc, id): &(Arc<Document>, Uuid)| {
+        r.render_rgba(doc, *id, 0, 1.0).unwrap().0
+    };
+    let looks = [
+        build("M", 8.0, 4.0),
+        build("I", 8.0, 4.0),
+        build("M", 20.0, 4.0),
+        build("M", 8.0, 3.0),
+    ];
+    kept();
+    let after: Vec<_> = looks.iter().map(|look| shot(&mut warm, look)).collect();
+    assert_eq!(kept(), looks.len(), "each picture of still text is kept");
+    for (i, look) in looks.iter().enumerate() {
+        kept();
+        let mut cold = HeadlessRenderer::new().unwrap();
+        assert!(after[i] == shot(&mut cold, look), "look {i} reads as new");
+        assert!(!after[..i].contains(&after[i]), "look {i} draws its own");
     }
 }

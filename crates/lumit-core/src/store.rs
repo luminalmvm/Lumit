@@ -9,16 +9,15 @@ use crate::model::Document;
 use crate::ops::{apply, Op, OpError};
 use crate::shared::{any_overlap, footprint, land, plan_merge, Conflict, Key};
 use arc_swap::{ArcSwap, ArcSwapOption};
+use packed::Packed;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct JournalEntry {
-    pub op: Op,
-    pub inverse: Op,
+struct JournalEntry {
+    op: Packed,
+    inverse: Packed,
     /// [`Op::name`] of the op as it was committed, pinned at that moment and
     /// carried through every undo and redo of this step.
     ///
@@ -31,12 +30,10 @@ pub struct JournalEntry {
     /// ops, and a name is for the list on screen.
     ///
     /// Usually the op's own name; a script's run carries the script's.
-    #[serde(skip)]
-    pub name: Cow<'static, str>,
+    name: Cow<'static, str>,
     /// The store revision this step was made at. A shared project compares it
     /// with when someone else last changed the same part of the document.
-    #[serde(skip)]
-    pub at: u64,
+    at: u64,
 }
 
 /// Who a remote edit came from, as whoever delivered it names them.
@@ -181,6 +178,7 @@ struct Journal {
     /// its first edit.
     group_name: Option<Cow<'static, str>>,
     unrecorded: u64,
+    spares: spare::Spares,
     shared: Option<Shared>,
 }
 
@@ -224,6 +222,19 @@ pub struct DocumentStore {
     /// freshens on this instead of re-reading the world per rebuild.
     revision: std::sync::atomic::AtomicU64,
     staging: stage::Staging,
+}
+
+fn changes_nothing(op: &Op, inverse: &Op) -> bool {
+    match (op, inverse) {
+        (Op::Batch { ops }, Op::Batch { ops: inverses }) => {
+            ops.len() == inverses.len()
+                && ops
+                    .iter()
+                    .zip(inverses.iter().rev())
+                    .all(|(op, inverse)| changes_nothing(op, inverse))
+        }
+        _ => op == inverse,
+    }
 }
 
 impl DocumentStore {
@@ -395,14 +406,6 @@ impl DocumentStore {
         self.current.store(Arc::new(doc));
     }
 
-    fn push_step(journal: &mut Journal, entry: JournalEntry) {
-        journal.undo.push(entry);
-        if journal.undo.len() > MAX_UNDO_DEPTH {
-            let overflow = journal.undo.len() - MAX_UNDO_DEPTH;
-            journal.undo.drain(..overflow);
-        }
-    }
-
     /// Begin an **undo group**: every [`Self::commit`] until the matching
     /// [`Self::end_undo_group`] becomes one step in the history.
     ///
@@ -464,7 +467,7 @@ impl DocumentStore {
     fn fold_group(journal: &mut Journal) {
         journal.group_redo = None;
         let named = journal.group_name.take();
-        let Some(held) = journal.group.take() else {
+        let Some(held) = journal.take_group() else {
             return;
         };
         let mut held = held;
@@ -472,19 +475,17 @@ impl DocumentStore {
             0 => return,
             1 => held.remove(0),
             _ => {
-                let mut inverses: Vec<Op> = held.iter().map(|e| e.inverse.clone()).collect();
-                inverses.reverse();
                 // The gesture is named after the first thing it did, which is
                 // what `Op::name` says of any batch.
                 let name = held
                     .first()
                     .map_or(Cow::Borrowed("Several changes"), |e| e.name.clone());
                 let at = held.first().map_or(0, |e| e.at);
+                let (ops, inverses): (Vec<_>, Vec<_>) =
+                    held.into_iter().map(|e| (e.op, e.inverse)).unzip();
                 JournalEntry {
-                    op: Op::Batch {
-                        ops: held.into_iter().map(|e| e.op).collect(),
-                    },
-                    inverse: Op::Batch { ops: inverses },
+                    op: Packed::batch(ops),
+                    inverse: Packed::batch(inverses.into_iter().rev()),
                     name,
                     at,
                 }
@@ -493,7 +494,7 @@ impl DocumentStore {
         if let Some(name) = named {
             entry.name = name;
         }
-        Self::push_step(journal, entry);
+        journal.push_step(entry);
     }
 
     /// Close the open group by taking back everything committed inside it,
@@ -514,7 +515,7 @@ impl DocumentStore {
     pub fn abandon_undo_group(&self) -> Result<(), OpError> {
         let mut journal = self.journal.lock();
         journal.depth = 0;
-        let Some(held) = journal.group.take() else {
+        let Some(held) = journal.take_group() else {
             return Ok(());
         };
         let shared = journal.shared.is_some();
@@ -522,23 +523,24 @@ impl DocumentStore {
         let mut moved: Vec<(Op, Op)> = Vec::new();
         let mut failed = None;
         for entry in held.iter().rev() {
-            let mut next = doc.clone();
-            let undone = if shared {
-                land(&mut next, &entry.inverse, Some(&entry.op))
-            } else {
-                apply(&mut next, &entry.inverse).map(|op| (entry.inverse.clone(), op))
-            };
-            match undone {
-                Err(_) if shared => {}
-                Err(e) => {
-                    failed = Some(e);
-                    break;
+            let inverse = entry.inverse.unpack();
+            if !shared {
+                match apply(&mut doc, &inverse) {
+                    Ok(op) => moved.push((inverse, op)),
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
                 }
-                Ok(_) if journal.overwrites_others(&doc, &next, entry.at) => {}
-                Ok(step) => {
+                continue;
+            }
+            let mut next = doc.clone();
+            match land(&mut next, &inverse, Some(&entry.op.unpack())) {
+                Ok(step) if !journal.overwrites_others(&doc, &next, entry.at) => {
                     moved.push(step);
                     doc = next;
                 }
+                _ => {}
             }
         }
         if let Some(e) = failed {
@@ -568,62 +570,71 @@ impl DocumentStore {
     }
 
     pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None)
+        self.commit_as(op, None, false)
+    }
+
+    pub fn commit_apart(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        self.commit_as(op, None, true)
     }
 
     /// [`Self::commit`] for an edit made against an older document, such as
     /// one a merge held back. Only what its author changed from `was` is
     /// written ([`land`]).
     pub fn commit_over(&self, op: Op, was: &Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, Some(was))
+        self.commit_as(op, Some(was), false)
     }
 
-    fn commit_as(&self, op: Op, was: Option<&Op>) -> Result<Arc<Document>, OpError> {
+    fn commit_as(&self, op: Op, was: Option<&Op>, apart: bool) -> Result<Arc<Document>, OpError> {
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
         let op = crate::finite::finite(op)?;
         let mut journal = self.journal.lock();
-        let mut doc = Document::clone(&self.snapshot());
-        let (op, inverse) = match was {
-            Some(_) => land(&mut doc, &op, was)?,
+        let mut arc = journal.spares.take(self.snapshot());
+        let doc = Arc::make_mut(&mut arc);
+        let (mut op, inverse) = match was {
+            Some(_) => land(doc, &op, was)?,
             None => {
-                let inverse = apply(&mut doc, &op)?;
+                let inverse = apply(doc, &op)?;
                 (op, inverse)
             }
         };
 
-        let observed = op.clone();
         let name = op.name().into();
         journal.moved_locally(&op, &inverse);
         let at = self.revision() + 1;
-        let entry = JournalEntry {
-            op,
-            inverse,
-            name,
-            at,
-        };
         // Inside a group the entry waits to be folded; outside one it is the
         // step. Redo is cleared either way — the document has moved, so the
         // forward history is gone whether or not a gesture is still running.
         // A group keeps it aside until it folds, in case it is taken back.
-        if entry.op == entry.inverse {
+        if changes_nothing(&op, &inverse) {
             journal.unrecorded = at;
         } else {
+            let inverse = Packed::new(inverse, journal.latest());
+            let entry = JournalEntry {
+                op: Packed::copy(&mut op, [&inverse]),
+                inverse,
+                name,
+                at,
+            };
             match journal.group {
-                Some(ref mut held) => held.push(entry),
-                None => Self::push_step(&mut journal, entry),
+                Some(ref mut held) if !apart => held.push(entry),
+                _ => journal.push_step(entry),
             }
-            if journal.group.is_some() && journal.group_redo.is_none() {
+            if apart {
+                journal.group_redo = None;
+            } else if journal.group.is_some() && journal.group_redo.is_none() {
                 journal.group_redo = Some(std::mem::take(&mut journal.redo));
             }
             journal.redo.clear();
         }
-        let arc = Arc::new(doc);
+        if was.is_none() && journal.group.is_some() {
+            journal.spares.keep(&arc, &op);
+        }
         self.current.store(arc.clone());
         self.bump_revision();
         drop(journal);
-        self.notify(observed, true);
+        self.notify(op, true);
 
         Ok(arc)
     }
@@ -632,7 +643,7 @@ impl DocumentStore {
         let mut journal = self.journal.lock();
         let shared = journal.shared.is_some();
         let before = self.snapshot();
-        let (entry, doc, applied, op) = loop {
+        let (entry, doc, mut applied, op) = loop {
             let Some(entry) = journal.undo.pop() else {
                 return Ok(None);
             };
@@ -641,10 +652,11 @@ impl DocumentStore {
             // In a shared project the step is landed, so it takes back what
             // this person changed and leaves what anyone else has changed
             // around it since.
+            let inverse = entry.inverse.unpack();
             let undone = if shared {
-                land(&mut doc, &entry.inverse, Some(&entry.op))
+                land(&mut doc, &inverse, Some(&entry.op.unpack()))
             } else {
-                apply(&mut doc, &entry.inverse).map(|op| (entry.inverse.clone(), op))
+                apply(&mut doc, &inverse).map(|op| (inverse, op))
             };
             match undone {
                 // In a shared project a step can stop applying because someone
@@ -656,11 +668,10 @@ impl DocumentStore {
                 Ok((applied, op)) => break (entry, doc, applied, op),
             }
         };
-        let observed = applied.clone();
         journal.moved_locally(&applied, &op);
         journal.redo.push(JournalEntry {
-            op,
-            inverse: applied,
+            op: Packed::new(op, [&entry.op, &entry.inverse]),
+            inverse: Packed::copy(&mut applied, [&entry.inverse, &entry.op]),
             name: entry.name,
             at: self.revision() + 1,
         });
@@ -670,7 +681,7 @@ impl DocumentStore {
         drop(journal);
         // The observer sees the *inverse* — the op that actually moved the
         // document — not the op being undone.
-        self.notify(observed, true);
+        self.notify(applied, true);
 
         Ok(Some(arc))
     }
@@ -679,15 +690,16 @@ impl DocumentStore {
         let mut journal = self.journal.lock();
         let shared = journal.shared.is_some();
         let before = self.snapshot();
-        let (entry, doc, applied, inverse) = loop {
+        let (entry, doc, mut applied, inverse) = loop {
             let Some(entry) = journal.redo.pop() else {
                 return Ok(None);
             };
             let mut doc = Document::clone(&before);
+            let op = entry.op.unpack();
             let redone = if shared {
-                land(&mut doc, &entry.op, Some(&entry.inverse))
+                land(&mut doc, &op, Some(&entry.inverse.unpack()))
             } else {
-                apply(&mut doc, &entry.op).map(|inverse| (entry.op.clone(), inverse))
+                apply(&mut doc, &op).map(|inverse| (op, inverse))
             };
             match redone {
                 Err(_) if shared => {}
@@ -696,11 +708,10 @@ impl DocumentStore {
                 Ok((applied, inverse)) => break (entry, doc, applied, inverse),
             }
         };
-        let observed = applied.clone();
         journal.moved_locally(&applied, &inverse);
         journal.undo.push(JournalEntry {
-            op: applied,
-            inverse,
+            op: Packed::copy(&mut applied, [&entry.op, &entry.inverse]),
+            inverse: Packed::new(inverse, [&entry.inverse, &entry.op]),
             name: entry.name,
             at: self.revision() + 1,
         });
@@ -708,7 +719,7 @@ impl DocumentStore {
         self.current.store(arc.clone());
         self.bump_revision();
         drop(journal);
-        self.notify(observed, true);
+        self.notify(applied, true);
 
         Ok(Some(arc))
     }
@@ -1024,6 +1035,7 @@ impl DocumentStore {
     pub fn rejoin(&self, theirs: Document, heard: u64) -> (Vec<Conflict>, Vec<Op>, Arc<Document>) {
         let mut journal = self.journal.lock();
         let before = self.snapshot();
+        let open = journal.group.is_some();
         let Some(shared) = journal.shared.as_mut() else {
             return (Vec::new(), Vec::new(), before);
         };
@@ -1040,6 +1052,7 @@ impl DocumentStore {
         for (op, _) in since.iter().take(taken) {
             let _ = apply(&mut own, op);
         }
+        let changed = open.then(|| footprint(&own, &theirs));
         let merge = plan_merge(&own, theirs, since.get(taken..).unwrap_or_default());
         let mut pending = VecDeque::with_capacity(merge.clean.len());
         for (op, was) in merge.clean {
@@ -1058,7 +1071,9 @@ impl DocumentStore {
             });
         }
         shared.link = Link::Guest { pending };
-        shared.touched.clear();
+        let at = self.revision() + 1;
+        let changed = changed.into_iter().flatten().map(|key| (key, at));
+        shared.touched = changed.collect();
         journal.undo.clear();
         journal.redo.clear();
         journal.group_redo = None;
@@ -1070,6 +1085,8 @@ impl DocumentStore {
 
 mod history;
 mod journal;
+mod packed;
+mod spare;
 mod stage;
 
 #[cfg(test)]
@@ -1082,8 +1099,10 @@ mod tests {
     use uuid::Uuid;
 
     mod change_observer;
+    mod list_history;
     mod reshape;
     mod shared_project;
+    mod spare_documents;
     mod staged_edits;
 
     /// **The arrangement is carried, not edited**. Moving a panel is not
@@ -1617,6 +1636,11 @@ mod tests {
         store.commit(notes("b")).unwrap();
         store.undo().unwrap();
         store.commit(notes("a")).unwrap();
+        store
+            .commit(Op::Batch {
+                ops: vec![notes("a"), Op::SetCacheLocation { location: None }],
+            })
+            .unwrap();
         assert!(store.can_redo());
         assert!(!store.undo_takes_back(store.revision()));
         store.undo().unwrap();

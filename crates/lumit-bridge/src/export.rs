@@ -360,8 +360,8 @@ pub(crate) fn to_export_spec(
     use lumit_media::encode::{BitDepth, Metadata};
     use lumit_render::export::format::AudioDepth;
     use lumit_render::export::{
-        AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, DiskCachePolicy, ExportSpec,
-        MotionBlurOverride, RenderOptions, RetimeBlendOverride, WhenDone,
+        AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, ExportSpec, MotionBlurOverride,
+        RenderOptions, RetimeBlendOverride, WhenDone,
     };
     let default_spec = ExportSpec::default();
     let mut metadata = Metadata::new();
@@ -461,11 +461,6 @@ pub(crate) fn to_export_spec(
                 divisor: spec.quality_divisor.clamp(1, 4),
                 ..lumit_render::plan::Quality::default()
             },
-            disk_cache: if spec.disk_cache_read_only {
-                DiskCachePolicy::ReadOnly
-            } else {
-                DiskCachePolicy::Off
-            },
             effects: spec.effects,
             honour_solo: spec.honour_solo,
             render_guides: spec.render_guides,
@@ -523,7 +518,7 @@ pub(crate) fn from_export_spec(
 ) -> Option<BridgeExportSpec> {
     use lumit_media::encode::BitDepth;
     use lumit_render::export::{
-        AlphaMode, Bitrate, Channels, DiskCachePolicy, MotionBlurOverride, RetimeBlendOverride,
+        AlphaMode, Bitrate, Channels, MotionBlurOverride, RetimeBlendOverride,
     };
     let (bitrate_auto, bitrate_mbps, peak_mbps) = match spec.bitrate {
         Bitrate::Auto => (true, 0, 0),
@@ -586,7 +581,6 @@ pub(crate) fn from_export_spec(
             })
             .collect(),
         quality_divisor: spec.render.quality.divisor.clamp(1, 4),
-        disk_cache_read_only: spec.render.disk_cache == DiskCachePolicy::ReadOnly,
         effects: spec.render.effects,
         honour_solo: spec.render.honour_solo,
         render_guides: spec.render.render_guides,
@@ -800,6 +794,10 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
     driving::queue_again(id)
 }
 
+pub(crate) fn relinked(relink: uuid::Uuid, ops: Option<&crate::relink::Edits<'_>>) {
+    driving::relinked(relink, ops);
+}
+
 pub(crate) fn today() -> String {
     names::today()
 }
@@ -906,6 +904,13 @@ pub(crate) fn queue_job_ready(id: u32) {
 
 pub(crate) fn queue_job_landed(job: uuid::Uuid) -> bool {
     driving::job_landed(job)
+}
+
+#[cfg(all(test, feature = "media"))]
+pub(crate) fn queue_document_for_test(
+    id: u32,
+) -> Option<std::sync::Arc<lumit_core::model::Document>> {
+    driving::queue_document_for_test(id)
 }
 
 #[cfg(all(test, feature = "media"))]

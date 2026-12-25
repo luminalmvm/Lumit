@@ -154,10 +154,6 @@ impl<'a> Iterator for Chunks<'a> {
         size_bytes.copy_from_slice(header.get(4..8)?);
         let size = u32::from_be_bytes(size_bytes) as usize;
 
-        // The one check everything else rests on: a declared size may never
-        // reach past the bytes we actually hold. Because the body is a slice of
-        // the caller's buffer, this also caps the size against the file length
-        // — there is no length to allocate from, only one to bound.
         if size > after_header.len() {
             self.done = true;
             return Some(Err(RifxError::Overrun {
@@ -253,10 +249,7 @@ pub fn open_form<'a>(bytes: &'a [u8], wanted: &FourCc) -> Result<Chunks<'a>, Rif
 /// damaged size word or a corrupted `LIST` name at the root costs everything
 /// underneath, however intact. This scan does not open boxes: it looks for the
 /// twelve-byte shape `LIST` ▸ size ▸ *type* at every offset and hands each
-/// match to the walker as if it were the top of a file. That keeps every
-/// safety the walk has — the declared size is still bounded by the bytes that
-/// actually follow, and a match whose size overruns is dropped rather than
-/// read — while asking nothing of the bytes *before* it. Nested lists are
+/// match to the walker as if it were the top of a file. Nested lists are
 /// found at their own offsets, so a caller collecting one kind of record need
 /// not descend.
 ///
@@ -278,14 +271,12 @@ pub fn u8_at(body: &[u8], offset: usize) -> Option<u8> {
     body.get(offset).copied()
 }
 
-/// Read a big-endian `u16` from a fixed-layout record.
 pub fn u16_at(body: &[u8], offset: usize) -> Option<u16> {
     let end = offset.checked_add(2)?;
     let slice = body.get(offset..end)?;
     Some(u16::from_be_bytes([*slice.first()?, *slice.get(1)?]))
 }
 
-/// Read a big-endian `u32` from a fixed-layout record.
 pub fn u32_at(body: &[u8], offset: usize) -> Option<u32> {
     let end = offset.checked_add(4)?;
     let slice = body.get(offset..end)?;
@@ -294,12 +285,10 @@ pub fn u32_at(body: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_be_bytes(raw))
 }
 
-/// Read a big-endian `i32` from a fixed-layout record.
 pub fn i32_at(body: &[u8], offset: usize) -> Option<i32> {
     u32_at(body, offset).map(|raw| raw as i32)
 }
 
-/// Read a big-endian `f32` from a fixed-layout record.
 pub fn f32_at(body: &[u8], offset: usize) -> Option<f32> {
     u32_at(body, offset).map(f32::from_bits)
 }

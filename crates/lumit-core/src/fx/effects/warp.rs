@@ -1,12 +1,4 @@
-//! Warp (docs/08 §3.56): the fourteen bend presets — AE's Warp, which is
-//! Photoshop's.
-//!
-//! **In plain terms.** Thirteen named ways of bending a picture, each one a
-//! single slider deep. Pick the shape you want by its name — Arc, Flag, Fisheye,
-//! Twist — turn Bend up, and the two Distortion sliders taper the result as if
-//! it were seen at an angle. It is the effect to reach for when the bend is a
-//! *look* rather than something to be dragged into place; §3.55 is the one for
-//! dragging.
+//! Warp (docs/08 §3.56): the fourteen bend presets.
 //!
 //! One kernel runs all fourteen: the frame is normalised to −1..1 on each axis,
 //! the chosen style moves the sample there, and the **difference** is carried
@@ -27,8 +19,6 @@ use lumit_fx_macros::Effect;
     cost = Cheap,
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Bend and both distortions per pixel: white bends the full \
@@ -36,8 +26,6 @@ use lumit_fx_macros::Effect;
     ),
 )]
 pub struct Warp {
-    /// Which bend. Photoshop's thirteen and Fisheye lens — people reach for
-    /// these by look, not by formula (§3.56's third note).
     #[choice(
         label = "Style",
         options = [
@@ -121,10 +109,6 @@ impl Warp {
     /// before it stops being a picture.
     pub const MAX_TAPER: f32 = 0.9;
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    /// Three per cents become fractions, the style becomes a code, and nothing
-    /// else can be lifted out of the kernel — every style is a function of the
-    /// pixel.
     #[must_use]
     pub fn packed(self) -> cpu::WarpParams {
         cpu::WarpParams {

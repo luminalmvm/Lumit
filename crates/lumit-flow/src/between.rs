@@ -34,7 +34,6 @@ pub struct Pair {
     depth: Depth,
     frames: [wgpu::Buffer; 2],
     motion: Motion,
-    hud: bool,
     _held: Option<lumit_budget::Reservation>,
 }
 
@@ -44,9 +43,46 @@ struct Motion {
     masks: wgpu::Buffer,
 }
 
+impl Motion {
+    fn bytes(&self) -> u64 {
+        u64::from(self.both.width()) * u64::from(self.both.height()) * 20
+    }
+}
+
 type Seen = ([u128; 2], (u32, u32), wgpu::TextureFormat, FlowSettings);
 
 const SEEN: usize = 2;
+
+const SEEN_SHARE: u64 = 8;
+
+struct Kept<T>(Vec<(Seen, T, lumit_budget::Reservation)>);
+
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: Clone> Kept<T> {
+    fn find(&self, seen: Option<Seen>) -> Option<T> {
+        let held = self.0.iter().find(|s| Some(s.0) == seen);
+        held.map(|s| s.1.clone())
+    }
+
+    fn keep(&mut self, ctx: &GpuContext, seen: Seen, made: &T, bytes: u64) {
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / SEEN_SHARE;
+        if ctx.vram_pressure().should_trim() || bytes > most {
+            return;
+        }
+        let used = |kept: &Self| kept.0.iter().map(|s| s.2.bytes()).sum::<u64>();
+        while !self.0.is_empty() && (self.0.len() >= SEEN || used(self) + bytes > most) {
+            self.0.remove(0);
+        }
+        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            self.0.push((seen, made.clone(), held));
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -78,31 +114,35 @@ struct Canvas {
     _held: Option<lumit_budget::Reservation>,
 }
 
+struct Room {
+    size: (u32, u32),
+    frames: [wgpu::Buffer; 2],
+    out: wgpu::Buffer,
+    _held: Option<lumit_budget::Reservation>,
+}
+
+pub(crate) fn warm(ctx: &GpuContext) {
+    drop(Kernels::build(ctx, FRAMES, buffer(READ), buffer(WRITE)));
+}
+
+const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT / 4;
+
 #[derive(Default)]
 pub(crate) struct Between {
     frames: Option<Kernels>,
     pictures: Option<(wgpu::TextureFormat, Kernels)>,
     canvas: Option<Canvas>,
-    seen: Vec<(Seen, Motion, lumit_budget::Reservation)>,
+    room: Option<Room>,
+    seen: Kept<Motion>,
+    settled: Kept<(wgpu::Texture, wgpu::Texture)>,
 }
 
 impl Between {
     pub(crate) fn let_go(&mut self) {
         self.canvas = None;
-        self.seen.clear();
-    }
-
-    fn keep(&mut self, ctx: &GpuContext, seen: Seen, motion: &Motion) {
-        if ctx.vram_pressure().should_trim() {
-            return;
-        }
-        if self.seen.len() >= SEEN {
-            self.seen.remove(0);
-        }
-        let bytes = u64::from(motion.both.width()) * u64::from(motion.both.height()) * 20;
-        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
-            self.seen.push((seen, motion.clone(), held));
-        }
+        self.room = None;
+        self.seen.0.clear();
+        self.settled.0.clear();
     }
 }
 
@@ -159,8 +199,21 @@ impl Kernels {
                 (PICTURES.replace("rgba16float", name), PICTURE, answer)
             }
         };
+        ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = Self::build(ctx, &front, source, answer);
+        match pollster::block_on(ctx.device.pop_error_scope()) {
+            Some(e) => Err(FlowError::Pipeline(e.to_string())),
+            None => Ok(made),
+        }
+    }
+
+    fn build(
+        ctx: &GpuContext,
+        front: &str,
+        source: wgpu::BindingType,
+        answer: wgpu::BindingType,
+    ) -> Self {
         let device = &ctx.device;
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("flow-between"),
             source: wgpu::ShaderSource::Wgsl(format!("{front}\n{CORE}\n{IN_BETWEEN}").into()),
@@ -182,26 +235,17 @@ impl Kernels {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let make = |name: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&pipelines),
-                module: &shader,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: ctx.pipeline_cache(),
-            })
-        };
-        let kernels = Self {
-            prep: make("syn_prep"),
-            hud: make("syn_hud"),
-            post: make("syn_post"),
-            blend: make("syn_blend"),
+        let [prep, hud, post, blend] = lumit_gpu::compiling::kernels(
+            ctx,
+            &Default::default(),
+            ["syn_prep", "syn_hud", "syn_post", "syn_blend"].map(|n| (n, &shader, &pipelines)),
+        );
+        Self {
+            prep,
+            hud,
+            post,
+            blend,
             layout,
-        };
-        match pollster::block_on(device.pop_error_scope()) {
-            Some(e) => Err(FlowError::Pipeline(e.to_string())),
-            None => Ok(kernels),
         }
     }
 
@@ -375,6 +419,47 @@ impl FlowEngine {
         self.or_missed(made).ok()
     }
 
+    pub fn settled_between(
+        &mut self,
+        ctx: &GpuContext,
+        (a, b): (&wgpu::Texture, &wgpu::Texture),
+        names: Option<[u128; 2]>,
+        set: &FlowSettings,
+    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        let seen = names.map(|n| (n, (a.width(), a.height()), a.format(), *set));
+        if let Some(held) = self.between.settled.find(seen) {
+            return Some(held);
+        }
+        let made = self.settled_textures(ctx, a, b, set)?;
+        if let Some(seen) = seen {
+            let one =
+                |t: &wgpu::Texture| lumit_gpu::texture_bytes(t.format(), t.width(), t.height());
+            let bytes = one(&made.0) + one(&made.1);
+            self.between.settled.keep(ctx, seen, &made, bytes);
+        }
+        Some(made)
+    }
+
+    #[must_use]
+    pub fn takes_video(width: u32) -> bool {
+        width > 0 && width.is_multiple_of(ROW)
+    }
+
+    pub fn between_video(
+        &mut self,
+        ctx: &GpuContext,
+        frames: [&wgpu::Texture; 2],
+        names: [u128; 2],
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Option<wgpu::Texture> {
+        let made =
+            self.gpu
+                .as_mut()?
+                .between_video(ctx, &mut self.between, (frames, names), phi, set);
+        self.or_missed(made).ok()
+    }
+
     fn or_missed<T>(&mut self, made: Result<T, FlowError>) -> Result<T, Missed> {
         made.map_err(|e| match e {
             FlowError::NoRoom => Missed::NoRoom,
@@ -435,7 +520,6 @@ impl crate::gpu::GpuFlow {
             depth,
             frames,
             motion: made?,
-            hud: set.hud_guard,
             _held: held,
         })
     }
@@ -514,11 +598,7 @@ impl crate::gpu::GpuFlow {
         else {
             return Err(FlowError::Pipeline("nothing to paint with".into()));
         };
-        let set = FlowSettings {
-            hud_guard: pair.hud,
-            ..*set
-        };
-        let params = params(pair.size, &pair.motion.both, words, phi, &set);
+        let params = params(pair.size, &pair.motion.both, words, phi, set);
         let [a, b] = &pair.frames;
         let bind = kernels.bind(
             ctx,
@@ -549,6 +629,8 @@ impl crate::gpu::GpuFlow {
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
             .map_err(|e| FlowError::Readback(e.to_string()))?;
+        ctx.readable()
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
         let pixels = slice.get_mapped_range().to_vec();
         canvas.staging.unmap();
         Ok(pixels)
@@ -572,8 +654,7 @@ impl crate::gpu::GpuFlow {
         };
         let (_, kernels) = between.pictures.insert((ctx.working(), kernels));
         let seen = names.map(|n| (n, size, a.format(), *set));
-        let held = between.seen.iter().find(|s| Some(s.0) == seen);
-        let held = held.map(|s| s.1.clone());
+        let held = between.seen.find(seen);
         let measure = held.is_none();
         let motion = held.unwrap_or_else(|| {
             let both = lumit_gpu::fx::common::flow_texture(ctx, at.0 as u32, at.1 as u32);
@@ -616,7 +697,139 @@ impl crate::gpu::GpuFlow {
         drop(encoder);
         ctx.flush_paced();
         if let Some(seen) = seen.filter(|_| measure) {
-            between.keep(ctx, seen, &motion);
+            between.seen.keep(ctx, seen, &motion, motion.bytes());
+        }
+        Ok(out)
+    }
+
+    fn room(&self, between: &mut Between, size: (u32, u32)) -> Result<(), FlowError> {
+        if between.room.as_ref().is_some_and(|r| r.size == size) {
+            return Ok(());
+        }
+        between.room = None;
+        let bytes = frame_bytes(size, Depth::Eight);
+        let held = self.reserve(bytes * 3)?;
+        let ctx = &self.ctx;
+        let frame = || {
+            storage(
+                ctx,
+                "flow-between-frame",
+                bytes,
+                wgpu::BufferUsages::COPY_DST,
+            )
+        };
+        between.room = Some(Room {
+            size,
+            frames: [frame(), frame()],
+            out: storage(ctx, "flow-between-out", bytes, wgpu::BufferUsages::COPY_SRC),
+            _held: held,
+        });
+        Ok(())
+    }
+
+    fn between_video(
+        &mut self,
+        ctx: &GpuContext,
+        between: &mut Between,
+        ([a, b], names): ([&wgpu::Texture; 2], [u128; 2]),
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Result<wgpu::Texture, FlowError> {
+        let size = (a.width(), a.height());
+        let limits = ctx.device.limits();
+        let most = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
+        if size != (b.width(), b.height())
+            || [a, b]
+                .iter()
+                .any(|t| t.format() != wgpu::TextureFormat::Rgba8UnormSrgb)
+            || !FlowEngine::takes_video(size.0)
+            || frame_bytes(size, Depth::Eight) > most
+        {
+            return Err(FlowError::DimensionMismatch);
+        }
+        let whole = (size.0 as usize, size.1 as usize);
+        let Some(at) = self.plan_of(whole, set)? else {
+            return Err(FlowError::DimensionMismatch);
+        };
+        self.room(between, size)?;
+        let kernels = match between.frames.take() {
+            Some(kernels) => kernels,
+            None => Kernels::new(ctx, None)?,
+        };
+        let kernels = between.frames.insert(kernels);
+        let Some(room) = between.room.as_ref() else {
+            return Err(FlowError::NoRoom);
+        };
+        let seen = (names, size, a.format(), *set);
+        let held = between.seen.find(Some(seen));
+        let measure = held.is_none();
+        let motion = held.unwrap_or_else(|| {
+            let both = kept(ctx, at.0 as u32, at.1 as u32);
+            Motion {
+                masks: masks(ctx, &both),
+                both,
+            }
+        });
+        let words = Depth::Eight.words();
+        let params = params(size, &motion.both, words, phi, set);
+        let [fa, fb] = &room.frames;
+        let bind = kernels.bind(
+            ctx,
+            &params,
+            [
+                fa.as_entire_binding(),
+                fb.as_entire_binding(),
+                room.out.as_entire_binding(),
+            ],
+            &motion,
+            self.card()?.1.rough(),
+        );
+        let measuring = match measure {
+            true => Some((
+                self.frame_lumas(&room.frames, whole, at, words)?,
+                self.settling(ctx, &motion.both)?,
+            )),
+            false => None,
+        };
+        let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("flow-between-video"),
+            size: a.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: a.format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let laid = |buffer| wgpu::TexelCopyBufferInfo {
+            buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size.0 * 4),
+                rows_per_image: None,
+            },
+        };
+        let mut encoder = ctx.encoder("flow-between");
+        for (picture, buffer) in [a, b].into_iter().zip(&room.frames) {
+            encoder.copy_texture_to_buffer(picture.as_image_copy(), laid(buffer), a.size());
+        }
+        if let Some((lumas, settling)) = measuring {
+            self.record_frame_lumas(&mut encoder, &lumas, at);
+            self.record_solve(&mut encoder);
+            self.record_settling(&mut encoder, settling);
+        }
+        {
+            let mut pass = pass(&mut encoder);
+            if measure {
+                kernels.mask(&mut pass, &bind, (params.fw, params.fh));
+            }
+            kernels.paint(&mut pass, &bind, size);
+        }
+        encoder.copy_buffer_to_texture(laid(&room.out), out.as_image_copy(), a.size());
+        drop(encoder);
+        ctx.flush_paced();
+        if measure {
+            between.seen.keep(ctx, seen, &motion, motion.bytes());
         }
         Ok(out)
     }

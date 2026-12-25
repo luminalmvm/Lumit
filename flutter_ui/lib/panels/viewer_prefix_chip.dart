@@ -8,17 +8,6 @@
 // effects stopping there: the blur applied and nothing after it. Click it again
 // and the finished picture comes back. Nothing is soloed, bypassed or switched
 // off, and the document is not touched.
-//
-// **Why it is a chip and not a panel.** It used to be one: a
-// second, locked viewport showing a 256-pixel thumbnail. The owner's ruling is
-// that a node preview is just the viewer — so the question is answered in the
-// Viewer, at its own size and quality, through the one frame transport, and a
-// whole second viewport went away.
-//
-// **What it costs.** The chip draws from the Dart-side read model and the
-// selection, so a rebuild and a hover cost nothing at the seam. Toggling it
-// costs exactly one render — the same render a playhead step costs — because
-// the point rides the render request the Viewer was going to make anyway.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';

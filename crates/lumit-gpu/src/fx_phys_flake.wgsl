@@ -56,9 +56,9 @@ fn phys_taps(level: u32, x: f32, y: f32, blur: f32, widened: f32) -> PhysTaps {
     iris.rim = 0.0;
     iris.onion = 0.0;
     let sa = sqrt(iris.aspect);
-    let size = vec2<f32>(f32(phys_level_dim(phys_view.size.x, level)), f32(phys_level_dim(phys_view.size.y, level)));
-    let hd = max(length(size) * 0.5, 0.001);
-    let pc = vec2<f32>(x, y) - size * 0.5;
+    let middle = phys_level_middle(level);
+    let hd = max(length(middle - f32(phys_level_rim(level))), 0.001);
+    let pc = vec2<f32>(x, y) - middle;
     let rho = length(pc) / hd;
     let ks = sqrt(1.0 + 2.0 * max(iris.swirl, 0.0) * rho * rho);
     let n = pc / max(length(pc), 0.001);
@@ -136,7 +136,10 @@ fn phys_flake_prepare(slot: u32) -> PhysFlakeTask {
     let margin = 1.5 * r * scale + 2.0;
     let lw = f32(phys_level_dim(phys_view.size.x, level));
     let lh = f32(phys_level_dim(phys_view.size.y, level));
-    if (max(a.x, b.x) * scale < -margin || min(a.x, b.x) * scale > margin + lw || max(a.y, b.y) * scale < -margin || min(a.y, b.y) * scale > margin + lh) {
+    let rim = f32(phys_level_rim(level));
+    let low = min(a.xy, b.xy) * scale + rim;
+    let high = max(a.xy, b.xy) * scale + rim;
+    if (high.x < -margin || low.x > margin + lw || high.y < -margin || low.y > margin + lh) {
         return out;
     }
     let mid = (p0 + p1) * 0.5;
@@ -538,6 +541,7 @@ fn phys_flakes(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) gr
     }
     let lanes = max(PHYS_LANES / max(job.n, 1u), 1u);
     let first = lane % lanes;
+    let rim = f32(phys_level_rim(job.level));
     for (var i = lane / lanes; i < job.n; i = i + PHYS_LANES) {
         let f = (f32(i) + 0.5) / f32(job.n);
         let eye = phys_eye_at(mix(job.u0, job.u1, f));
@@ -546,16 +550,16 @@ fn phys_flakes(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) gr
         if (c.z < 0.01) {
             continue;
         }
-        let x = c.x * job.scale;
-        let y = c.y * job.scale;
+        let x = c.x * job.scale + rim;
+        let y = c.y * job.scale + rim;
         if (job.point != 0u) {
             phys_flake_disc(job, x, y, c.z, first, lanes);
             continue;
         }
         let pa = phys_project(job.ta * job.half + pos, eye);
         let pb = phys_project(job.tb * job.half + pos, eye);
-        let along = vec2<f32>(pa.x * job.scale - x, pa.y * job.scale - y);
-        let side = vec2<f32>(pb.x * job.scale - x, pb.y * job.scale - y);
+        let along = (pa.xy - c.xy) * job.scale;
+        let side = (pb.xy - c.xy) * job.scale;
         if (phys_look.cells.x != 0u) {
             phys_sprite_quad(job, x, y, along, side, c.z, first, lanes);
             continue;

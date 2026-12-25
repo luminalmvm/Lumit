@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -89,7 +90,6 @@ Future<bool> showParticleDesigner({
   final project = app.project;
   var landed = false;
   bool? used;
-  final steps = project?.appliedSteps() ?? 0;
   project?.beginUndoGroup();
   try {
     used = await showLumitModal<bool>(
@@ -115,11 +115,11 @@ Future<bool> showParticleDesigner({
       ),
     );
   } finally {
-    project?.endUndoGroup();
+    used == true ? project?.endUndoGroup() : project?.abandonUndoGroup();
   }
   if (used == true) return true;
-  if (landed && (project?.appliedSteps() ?? 0) > steps) {
-    app.undo();
+  if (landed) {
+    app.notifyDocumentChanged();
   } else {
     home.draw?.call(home.read());
   }

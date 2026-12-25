@@ -2,22 +2,16 @@
 //!
 //! # In plain terms
 //!
-//! Two processes agree on one piece of memory that is *the same memory* in both
-//! of them — write it here, read it there, no copy in between — and the pipe
-//! carries only the slot number.
-//!
-//! The block is divided into equal **slots**, used in turn. A slot holds one
+//! The ring is divided into equal **slots**, used in turn. A slot holds one
 //! block of sound: 512 frames of interleaved stereo float, four kilobytes, plus
 //! a header. That is small, which is why the whole ring is a hundred and
 //! thirty kilobytes and its size is a constant rather than a budget — the video
 //! host's ring has to be sized from the frame size because a 4K frame is a
 //! hundred megabytes; a block of sound is a block of sound.
 //!
-//! Every slot begins with a header, and the header is the whole contract for the
-//! bytes after it: how many samples there are and a hash of them. The reader
-//! checks the hash. Shared memory is the one place where a wrong answer arrives
-//! silently — no error, no status, just the previous block's samples — and the
-//! hash is what turns that into a noticed fault.
+//! The header holds how many samples there are and a hash of them. The reader
+//! checks the hash, because shared memory is the one place where a wrong answer
+//! arrives silently.
 //!
 //! **Interleaved, as Lumit carries sound.** The de-interleaving into the planes
 //! both plugin standards want happens inside the broker, where

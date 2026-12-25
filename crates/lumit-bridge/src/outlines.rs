@@ -19,7 +19,7 @@ pub(crate) fn add_above(
     apart: bool,
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
-    let layer = source.item()?;
+    let mut layer = source.item()?;
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
@@ -32,6 +32,9 @@ pub(crate) fn add_above(
     } else {
         vec![contents]
     };
+    if let LayerKind::Shape { contents } = &mut layer.kind {
+        contents.clear();
+    }
 
     let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
@@ -370,6 +373,20 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
         }
     }
     groups
+}
+
+impl LayerReference {
+    pub(crate) fn at_head(
+        &self,
+        layer: &lumit_core::model::Layer,
+    ) -> Option<lumit_core::expression::OnLayer> {
+        let doc = self.document().ok()?;
+        Some(lumit_core::expression::OnLayer::head(
+            doc,
+            self.comp_id,
+            layer,
+        ))
+    }
 }
 
 #[cfg(all(test, feature = "media"))]

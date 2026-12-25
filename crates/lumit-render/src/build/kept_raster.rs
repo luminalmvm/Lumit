@@ -64,6 +64,14 @@ static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new
 
 const HELD_NAMES: usize = 4096;
 
+static LARGE: std::sync::Mutex<Option<Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn let_go_of_large() {
+    if let Ok(mut large) = LARGE.lock() {
+        *large = None;
+    }
+}
+
 fn find<T, R>(index: &Index<T>, name: u128, read: impl FnOnce(&T) -> Option<R>) -> Option<R> {
     index.lock().ok()?.as_ref()?.get(&name).and_then(read)
 }
@@ -96,6 +104,11 @@ pub(super) fn lent(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u
 fn made(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
     let made = make();
     remember(name, &made);
+    if made.len() > RASTER_BYTES && made.len() as u64 <= PLANNED_BYTES {
+        if let Ok(mut large) = LARGE.lock() {
+            *large = Some(Arc::clone(&made));
+        }
+    }
     made
 }
 
@@ -228,7 +241,7 @@ pub(crate) struct ShapeArt<'c> {
     lt: f64,
     mix: (bool, u32),
     deep: bool,
-    name: Option<u128>,
+    name: u128,
 }
 
 impl ShapeArt<'_> {
@@ -248,21 +261,20 @@ impl ShapeArt<'_> {
         kept(name, || Arc::new(self.make()))
     }
 
-    pub(crate) fn owned(self) -> Option<ShapeArt<'static>> {
-        let name = self.name?;
-        let ready = held(name);
+    pub(crate) fn owned(self) -> ShapeArt<'static> {
+        let ready = held(self.name);
         let contents = match ready {
             Some(_) => Vec::new(),
             None => self.contents.into_owned(),
         };
-        Some(ShapeArt {
+        ShapeArt {
             contents: Cow::Owned(contents),
             ready,
             ..self
-        })
+        }
     }
 
-    pub(crate) fn name(&self) -> Option<u128> {
+    pub(crate) fn name(&self) -> u128 {
         self.name
     }
 
@@ -272,13 +284,12 @@ impl ShapeArt<'_> {
         u64::from(made) * u64::from(self.size.0) * u64::from(self.size.1) * bytes
     }
 
-    pub(crate) fn keep(&self) -> Option<(u128, Arc<Vec<u8>>)> {
-        let name = self.name?;
+    pub(crate) fn keep(&self) -> (u128, Arc<Vec<u8>>) {
         let rgba = match &self.ready {
             Some(rgba) => Arc::clone(rgba),
-            None => self.kept(name),
+            None => self.kept(self.name),
         };
-        Some((name, rgba))
+        (self.name, rgba)
     }
 }
 
@@ -320,7 +331,7 @@ pub(crate) fn planned_shape(
         inputs: None,
     });
     let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
-    shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned()
+    Some(shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned())
 }
 
 pub(crate) fn shape_art<'c>(
@@ -421,7 +432,7 @@ pub(crate) fn shape_art<'c>(
         }
     }
     let deep = lumit_core::shape::needs_depth(&contents, lt);
-    let name = Some(shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix));
+    let name = shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix);
     Some(ShapeArt {
         contents,
         ready: None,
@@ -447,17 +458,14 @@ pub(super) fn shape(
     seen: &Seen,
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
-    let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
+    let (size, name, natural, origin) = (art.size, art.name, art.natural, art.origin);
     let corner = art.corner;
     let format = depth(art.deep);
-    let rgba = match named {
-        Some(name) => match later_held(name) {
-            Some(alive) => alive,
-            None => art.owned()?.later(name),
-        },
-        None => Arc::new(art.make()).into(),
+    let rgba = match later_held(name) {
+        Some(alive) => alive,
+        None => art.owned().later(name),
     };
-    let raster = ((rgba, size.0, size.1, natural), named);
+    let raster = ((rgba, size.0, size.1, natural), Some(name));
     Some((raster, origin, format, corner))
 }
 
@@ -516,7 +524,12 @@ mod tests {
 
     /// `document` on a layer drawn at layer time 1.
     fn drawn(document: &TextDocument) -> Drawn {
-        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let (((rgba, w, h, _), name), ..) = lifted_on(layer, document);
+        (rgba.to_vec(), w, h, name.unwrap())
+    }
+
+    fn lifted_on(mut layer: Layer, document: &TextDocument) -> Lifted {
         layer.kind = LayerKind::Text {
             document: document.clone(),
         };
@@ -557,9 +570,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), ..) =
-            text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen);
-        (rgba.to_vec(), w, h, name.unwrap())
+        text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
     }
 
     /// "hello" keyed at 0 and "goodbye" at 2, the first key leaving `out`.
@@ -625,6 +636,50 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn letters_pushed_left_of_a_magnified_layer_are_in_the_part_drawn() {
+        let mut layer = crate::build::render_below_at_tests::text_layer(600.0);
+        layer.transform.position_y = Property::fixed(-3600.0);
+        layer.transform.scale_x = Property::fixed(6000.0);
+        layer.transform.scale_y = Property::fixed(6000.0);
+        let LayerKind::Text { document } = &layer.kind else {
+            panic!("a text layer");
+        };
+        let mut document = document.clone();
+        let mut push = lumit_core::text::TextAnimator::new("Push");
+        push.position_x = Property::fixed(-100.0);
+        document.animators.push(push);
+        let (((_, _, _, natural), _), origin, ..) = lifted_on(layer, &document);
+        let (left, right) = (-origin.0, natural.0 - origin.0);
+        assert!(left <= -10.0 && right >= 22.0, "{left} to {right}");
+    }
+
+    #[test]
+    fn a_picture_too_large_for_the_shelf_is_drawn_once_a_frame() {
+        let makes = std::cell::Cell::new(0);
+        let ask = |name| {
+            kept(name, || {
+                makes.set(makes.get() + 1);
+                Arc::new(vec![0; RASTER_BYTES + 1])
+            });
+        };
+        let once = (0..20).any(|turn| {
+            makes.set(0);
+            ask(u128::MAX - turn);
+            ask(u128::MAX - turn);
+            makes.get() == 1
+        });
+        assert!(
+            once,
+            "another test's frame may end between two asks, not every time"
+        );
+        let_go_of_large();
+        makes.set(0);
+        ask(u128::MAX);
+        assert_eq!(makes.get(), 1, "let go of when the frame ends");
+        let_go_of_large();
     }
 
     #[test]

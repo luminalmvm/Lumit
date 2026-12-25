@@ -1,7 +1,5 @@
-// The real file dialogues (the file_selector plugin), isolated behind plain
-// functions so AppStateStub can hold them as injectable seams. A dialogue
-// cannot open in a widget test, so tests supply their own stubs and never touch
-// a plugin channel; this file is only ever exercised in the running app.
+// The real file dialogues (the file_selector plugin). A dialogue cannot open in
+// a widget test, so this file is only ever exercised in the running app.
 
 import 'dart:io' hide Platform;
 
@@ -138,7 +136,7 @@ Future<void> _allowFootage(LumitState app) async {
   for (final footage in footageIn(app.project?.getItems() ?? const [])) {
     try {
       final path = footage.filePath();
-      if (back.contains(path)) footage.relink(path: path);
+      if (back.contains(path)) await app.relink(footage, path);
     } catch (_) {
     }
   }
@@ -433,13 +431,6 @@ Future<String?> pickBlenderScene() async =>
           label: l10n.fileTypeBlender, extensions: const ['blend', 'jsx']),
     ]))
         ?.path;
-
-/// Pick a Lumit Bridge bundle **folder** (docs/11 §2.1), because a folder is
-/// what the Bridge's script writes: ExtendScript has no zip. The quieter of the
-/// two import routes — a zipped bundle goes through [pickAeProject]. Null when
-/// cancelled.
-Future<String?> pickAeBundle() =>
-    _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
 
 Future<String?> pickFolder() =>
     _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);

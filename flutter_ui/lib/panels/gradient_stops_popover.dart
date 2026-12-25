@@ -303,6 +303,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   }
 
   _Stop? _dragging;
+  double _grip = 0;
   bool _pulledOff = false;
   bool _dirty = false;
 
@@ -372,6 +373,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
       setState(() {
         _selected = best!;
         _dragging = _isEnd(best) ? null : best;
+        _grip = _xOf(best) - local.dx;
         _pulledOff = false;
         _dirty = false;
       });
@@ -389,6 +391,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
       _between.add(made);
       _selected = made;
       _dragging = made;
+      _grip = 0;
       _pulledOff = false;
       _dirty = true;
     });
@@ -402,7 +405,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     final away = math.max(_bar.top - local.dy, local.dy - _stripHeight);
     setState(() {
       held.position =
-          ((local.dx - _bar.left) / _bar.width * 100).clamp(0.0, 100.0);
+          ((local.dx + _grip - _bar.left) / _bar.width * 100).clamp(0.0, 100.0);
       _pulledOff = away > _pullOff;
       _dirty = true;
     });

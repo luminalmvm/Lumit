@@ -1,5 +1,4 @@
-//! The limiter: a ceiling the sound is not allowed through
-//! (docs/impl/audio-effects.md §4).
+//! The limiter: a ceiling the sound is not allowed through.
 //!
 //! # In plain terms
 //!
@@ -64,8 +63,6 @@ const TRUE_PEAK_OFF: f64 = 0.0;
     category = Audio,
     cost = Trivial,
     roi = Exact,
-    // Sound, and no picture at all: no matte row, and nothing to draw
-    // (docs/impl/audio-effects.md §2).
     matte = false,
 )]
 pub struct AudioLimiter {
@@ -88,7 +85,6 @@ pub struct AudioLimiter {
     pub true_peak: i32,
 }
 
-/// The Limiter's behaviour: one live instance per bake.
 pub struct AudioLimiterDef;
 
 impl EffectDef for AudioLimiterDef {

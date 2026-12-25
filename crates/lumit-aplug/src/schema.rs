@@ -2,15 +2,11 @@
 //!
 //! # In plain terms
 //!
-//! Lumit's own effects are declared once, in a struct that says what the effect
-//! is called, what family it belongs to and what its controls are
-//! (docs/impl/effect-registry.md). Everything downstream — the Add-effect menu,
-//! Effect controls, keyframes, expressions — reads that one declaration. A CLAP
-//! plugin has just told us the same facts in CLAP's words. This module writes
-//! them in Lumit's, so an audio plugin's Threshold keyframes exactly as a
-//! built-in's Radius does. "The stack is the rack": there is no separate audio
-//! effect list to write a second kind of declaration for
-//! (docs/impl/audio-plugins.md §2).
+//! A CLAP plugin has just told us what its controls are in CLAP's words. This
+//! module writes them in Lumit's (docs/impl/effect-registry.md), so an audio
+//! plugin's Threshold keyframes exactly as a built-in's Radius does. "The stack
+//! is the rack": there is no separate audio effect list to write a second kind
+//! of declaration for (docs/impl/audio-plugins.md §2).
 //!
 //! # The mapping decisions, written down once
 //!
@@ -49,10 +45,8 @@
 //!   claim about frames would be a claim about something it never sees. No
 //!   matte row: a plugin's rows are its own.
 //!
-//! **The strings are leaked, once.** [`EffectSchema`] is a `'static`
-//! declaration because a built-in's is a compile-time constant; a plugin's is
-//! discovered at start-up and then lives as long as the session, so leaking it
-//! is the honest spelling of that lifetime.
+//! **The strings are leaked, once**: a plugin's [`EffectSchema`] lives as long
+//! as the session.
 
 use lumit_core::fx::{
     params::ParamId, params::Unit, schema::CostClass, schema::EffectSchema, schema::EffectTraits,
@@ -84,15 +78,9 @@ pub fn row_id(param: &ParamDescription) -> String {
 }
 
 /// One schema row's way **back** to the CLAP parameter it came from.
-///
-/// The trip out is [`schema_of`]; the trip home is this. A resolved bag is
-/// keyed by [`ParamId`] hashes and the names are gone, so the routes are worked
-/// out once, from the same enumeration that minted the rows, and nothing has to
-/// guess at the reverse of the spelling rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValueRoute {
     pub id: ParamId,
-    pub row: String,
     pub param: u32,
 }
 
@@ -105,13 +93,9 @@ pub struct ValueRoute {
 pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
     plugin
         .rows()
-        .map(|param| {
-            let row = row_id(param);
-            ValueRoute {
-                id: ParamId::new(&row),
-                row,
-                param: param.id,
-            }
+        .map(|param| ValueRoute {
+            id: ParamId::new(&row_id(param)),
+            param: param.id,
         })
         .collect()
 }

@@ -85,6 +85,11 @@ fn span(i: usize, from: usize, to: usize) -> (usize, usize) {
 }
 
 pub(super) fn rgba(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFrame, MediaError> {
+    if frame.linesize.iter().any(|&stride| stride < 0) {
+        let upright = super::fields::top_row_first(frame)
+            .ok_or_else(|| MediaError::Ffmpeg("a picture could not be copied".into()))?;
+        return rgba(&upright, dst_w, dst_h);
+    }
     let size = |v: i32| usize::try_from(v).unwrap_or(0);
     let (sw, sh) = (size(frame.width), size(frame.height));
     let (dw, dh) = (size(dst_w).min(sw), size(dst_h).min(sh));
@@ -103,7 +108,7 @@ pub(super) fn rgba(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFra
                         let mut sum = -0.0f32;
                         for y in y0..y1 {
                             for x in x0..x1 {
-                                sum += ch.at(x, y);
+                                sum += super::depth::finite(ch.at(x, y));
                             }
                         }
                         sum / n
@@ -120,4 +125,33 @@ pub(super) fn rgba(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFra
     };
     let size = |v: i32| u32::try_from(v).unwrap_or(0);
     Ok(crate::interpret::resize(frame, size(dst_w), size(dst_h)))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    #[test]
+    fn a_picture_stored_from_its_bottom_row_up_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("float.pfm");
+        let mut bytes = b"PF\n2 2\n-1.0\n".to_vec();
+        for value in [
+            0.25f32, 0.5, 0.75, 0.5, 0.5, 0.5, 1.0, 2.0, 3.0, 4.0, 4.0, 4.0,
+        ] {
+            bytes.extend(value.to_le_bytes());
+        }
+        std::fs::write(&file, bytes).unwrap();
+        let index = crate::index::build_frame_index(&file).unwrap();
+        let mut dec = crate::decode::VideoDecoder::open_with(&file, index, false).unwrap();
+        let frame = dec.frame_rgba(0, None).unwrap();
+        let read: Vec<f32> = frame
+            .rgba
+            .chunks(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        let rows = [
+            1.0, 2.0, 3.0, 1.0, 4.0, 4.0, 4.0, 1.0, 0.25, 0.5, 0.75, 1.0, 0.5, 0.5, 0.5, 1.0,
+        ];
+        assert_eq!(read, rows);
+    }
 }

@@ -29,6 +29,7 @@ mod grow;
 mod inputs;
 mod kept;
 pub(crate) mod lighting;
+mod looped;
 mod mattes;
 mod neighbour_textures;
 mod order;
@@ -294,6 +295,7 @@ impl Realiser<'_> {
             .filter(|(d, _)| d.background)
             .and_then(|(d, e)| self.environment_background(e, d, camera, (width, height)));
         let environment = lit_by.as_ref().map(|(_, e)| e);
+        let on_ground = acc.is_none();
         let mut start = 0usize;
         // The depth of the layers below, made only when an adjustment layer's
         // effect reads it, as metres per unit of the camera's view.
@@ -324,7 +326,7 @@ impl Realiser<'_> {
                     self.segment_key(acc_key, camera, at, background, &layers[start..i])
                 })
                 .flatten();
-            let below = self.kept_segment(&mut below_key, || {
+            let below = self.kept_segment(&mut below_key, !l.flow_below.is_empty(), || {
                 self.realise_segment(
                     camera,
                     width,
@@ -360,8 +362,13 @@ impl Realiser<'_> {
             // identical to export. The adjustment stack runs on the
             // comp-sized composite, so its depth inputs resample to comp size.
             let tables = self.load_tables(&l.colour_tables);
-            let layer_inputs =
-                self.render_layer_inputs(&l.dof_inputs, tw, th, l.natural_size, depth.as_ref());
+            let layer_inputs = self.render_op_inputs(
+                &l.fx,
+                &l.dof_inputs,
+                (tw, th),
+                l.natural_size,
+                depth.as_ref(),
+            );
             let mattes = self.render_layer_inputs(&l.mattes, tw, th, l.natural_size, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // The stack was resolved against the comp raster; this render
@@ -395,7 +402,7 @@ impl Realiser<'_> {
             let fx_input = if let Some(ab) = &l.accumulation_below {
                 self.accumulate_below(width, height, background, ab, &below)
             } else if let Some(tb) = &l.temporal_below {
-                self.realise(tb.camera, width, height, background, &tb.draws)
+                self.realise_moment(tb.camera, (width, height), background, &tb.draws)
             } else {
                 below.clone()
             };
@@ -472,7 +479,9 @@ impl Realiser<'_> {
                 )
             };
             let everywhere = mattes::adjusts_everything(l, (width, height));
-            let adjusted = if everywhere && background == [0.0; 4] {
+            let covered = background == [0.0; 4]
+                || (on_ground && mattes::stays_solid(l, &layers[..i], background));
+            let adjusted = if everywhere && covered {
                 processed
             } else {
                 let coverage = if everywhere {

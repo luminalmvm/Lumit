@@ -111,9 +111,6 @@ impl Scalers {
         dst_w: i32,
         dst_h: i32,
     ) -> Result<Option<&AVFrame>, MediaError> {
-        if is_float(frame.format) {
-            return Ok(None);
-        }
         let Some(target) = yuv_target(frame.format) else {
             return Ok(None);
         };

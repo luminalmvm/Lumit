@@ -277,16 +277,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       accepts: effectFilter,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 16),
-                    child: Text(l10n.addEffect),
-                  ),
+                  child: MenuLabel(l10n.addEffect),
                 ),
                 if (layer != null)
                   row(
                     'paste',
                     MenuLabel(l10n.menuPaste,
-                        action: 'edit.paste', ticked: false, enabled: pastable),
+                        action: 'edit.paste', enabled: pastable),
                     () => _pastePickedEffects(ui),
                     enabled: pastable,
                   ),
@@ -294,18 +291,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'select-all',
                     MenuLabel(l10n.fxMenuSelectAll,
-                        action: 'edit.select.all', ticked: false),
+                        action: 'edit.select.all'),
                     () => ui.setEffectSelection(
                         layer, [for (final e in effects) e.id]),
                   ),
               ],
               [
                 if (effects.isNotEmpty) ...[
-                  row('expand', MenuLabel(l10n.fxMenuExpandAll, ticked: false),
+                  row('expand', MenuLabel(l10n.fxMenuExpandAll),
                       () => _foldAll(effects, true)),
                   row(
                       'collapse',
-                      MenuLabel(l10n.fxMenuCollapseAll, ticked: false),
+                      MenuLabel(l10n.fxMenuCollapseAll),
                       () => _foldAll(effects, false)),
                 ],
                 // The filter reaches Transform too, so it is there with no
@@ -314,7 +311,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'filter',
                     MenuLabel(l10n.filterRows,
-                        action: 'panel.search.focus', ticked: false),
+                        action: 'panel.search.focus'),
                     _filter.show,
                   ),
                 if (effects.any((e) => e.hideDisabledRows))
@@ -333,10 +330,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ],
               [
                 if (layer != null && effects.isNotEmpty)
-                  row('save', MenuLabel(l10n.savePresetEllipsis, ticked: false),
+                  row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => _saveStackPreset(ui, layer)),
                 if (layer != null)
-                  row('load', MenuLabel(l10n.loadPresetEllipsis, ticked: false),
+                  row('load', MenuLabel(l10n.loadPresetEllipsis),
                       () async {
                     final path = await pickPresetToOpen();
                     if (path == null) return;
@@ -356,7 +353,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                       'remove-all',
                       MenuLabel(l10n.fxMenuRemoveAll,
-                          action: 'effect.remove.all', ticked: false), () {
+                          action: 'effect.remove.all'), () {
                     removeAllEffects(app, [layer]);
                     ui.clearEffectSelection();
                     changed();
@@ -1417,7 +1414,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         isGroupOpen: _isGroupOpen,
         onToggleGroup: _toggleGroup,
         allLayers: ui.model.layers,
-        playheadFrame: playhead,
         onSeek: ui.scrubTo,
         onLive: (effect, param, value) => setState(() {
           _effects.live(comp, layer, effect, param, value,
@@ -1882,7 +1878,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         acceptsLights: info.switches.acceptsLights,
                         material: info.material,
                         corrected: info.trackCorrected,
-                        playheadFrame: playhead,
                         onSeek: ui.scrubTo,
                         onChanged: ui.model.refresh,
                         open: _isOpen('transform'),
@@ -3772,7 +3767,6 @@ class _EffectSection extends StatelessWidget {
         comp: comp,
         ownerLayerId: layer.internallayerId,
         ownerLayers: allLayers,
-        playheadFrame: playheadFrame,
         onSeek: onSeek,
         onWrite: onWrite,
         onLive: onLive,
@@ -3825,7 +3819,6 @@ class _EffectSection extends StatelessWidget {
                 _ => curveIdentity,
               },
           ],
-          resetTip: l10n.tipResetCurve,
           rests: [
             for (final p in run)
               if (p.kind case BridgeParamKind_Curve(:final default_))
@@ -3885,13 +3878,13 @@ class _EffectSection extends StatelessWidget {
                     : pointControlRow(owner, id, param, next,
                         engineLabel(pointStem(param.label))),
             ownerLayerId: layer.internallayerId,
+            isPoint: pairIsPoint(info.name, param.id),
             effectId: id,
             xParam: param,
             yParam: next,
             xValue: stagedValue(id, param.id) ?? values[param.id],
             yValue: stagedValue(id, next.id) ?? values[next.id],
             comp: comp,
-            playheadFrame: playheadFrame,
             onSeek: onSeek,
             onWrite: onWrite,
             onLive: onLive,
@@ -4322,7 +4315,6 @@ class TransformCard extends StatelessWidget {
   bool get isCamera => kind == BridgeLayerKind.camera;
 
   final bool corrected;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final bool open;
@@ -4341,7 +4333,6 @@ class TransformCard extends StatelessWidget {
     required this.acceptsLights,
     required this.material,
     required this.corrected,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     required this.open,
@@ -4369,7 +4360,6 @@ class TransformCard extends StatelessWidget {
       acceptsLights: acceptsLights,
       material: material,
       axisModes: axisModes,
-      playheadFrame: playheadFrame,
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,

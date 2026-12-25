@@ -648,16 +648,6 @@ impl CompGraph {
         })
     }
 
-    /// Whether any Read box brings project item `id` in - the node graph's twin
-    /// of `layer_names_item`, so the Project panel's *in use* badge and the
-    /// export's footage list cannot under-report a graph.
-    #[must_use]
-    pub fn read_names_item(&self, item: Uuid) -> bool {
-        self.nodes
-            .iter()
-            .any(|n| matches!(n, GraphNode::Read { item: named, .. } if *named == item))
-    }
-
     /// A copy whose Output shows `node`'s picture - the Viewer's *at this box*
     /// reading (§4.5).
     ///
@@ -926,7 +916,7 @@ pub fn read_paths(
         let mut bounds: Option<[f32; 4]> = None;
         for i in 0..line.points.len() {
             // A step with no length joins two paths of one run.
-            if i > 0 && line.arc[i] <= line.arc[i - 1] {
+            if line.starts_path(i) {
                 out.extend(bounds.take());
             }
             let p = line.points[i];

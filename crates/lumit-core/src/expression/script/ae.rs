@@ -7,23 +7,24 @@
 //! an expression that reads one slider pays for one slider.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use uuid::Uuid;
 
 use super::ae_parts::{transform_name, Parts, Tr};
 use super::interp::{fail, parse_int, to_number, Interp, Res, Value};
+use super::linked::LastRun;
 use super::names::{CONVERSIONS, FUNCTIONS, PROPERTY_METHODS, VALUES};
 use super::parse::Binary;
 use super::Slot;
 use crate::anim::{Animation, Property};
+use crate::expression::point_row::point_of;
 use crate::expression::space::{self, Way};
 use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
-use crate::time::layer_time;
+use crate::time::{layer_time, on_grid, FrameRate};
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
@@ -69,6 +70,7 @@ pub(super) struct Ae<'a> {
     timeless: bool,
     draws: u64,
     point: std::cell::OnceCell<Option<Point<'a>>>,
+    last: LastRun,
 }
 
 struct Point<'a> {
@@ -105,6 +107,7 @@ impl<'a> Ae<'a> {
             timeless: false,
             draws: 0,
             point: std::cell::OnceCell::new(),
+            last: LastRun::default(),
         };
         ae.seed = ae.own_seed();
         ae
@@ -148,14 +151,9 @@ impl<'a> Ae<'a> {
     fn point(&self) -> Option<&Point<'a>> {
         self.point
             .get_or_init(|| {
-                if self.slot.values().len() < 2 || self.slot.seed == 0 {
-                    return None;
-                }
-                let comp = self.comp(self.context.comp?)?;
-                let layer = self.layer(comp.id, self.context.layer?)?;
                 let kept = super::own_keys();
                 let keys = kept.as_deref().map(|kept| kept.keys.as_slice());
-                let rows = crate::expression::point_row::rows_of(comp, layer, &self.slot, keys)?;
+                let (layer, rows) = point_of(self.context, &self.slot, keys)?;
                 Some(Point { layer, rows })
             })
             .as_ref()
@@ -175,10 +173,17 @@ impl<'a> Ae<'a> {
             })
     }
 
-    fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
+    fn sample(
+        &self,
+        last: &LastRun,
+        comp: Uuid,
+        layer: &Layer,
+        property: &Property,
+        t: f64,
+    ) -> f64 {
         let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
-            Animation::Expression(_) => {
+            Animation::Expression(text) => {
                 // The property this expression is written on, or the other
                 // half of its own point, reads as it was before the expression:
                 // that is what `[position[0], 540]` on a position means in
@@ -195,36 +200,18 @@ impl<'a> Ae<'a> {
                 }
                 let half = self.context.layer == Some(layer.id) && self.is_half(property);
                 let was = super::FOR_ITS_HALF.replace(half);
-                let value = self.sample_driven(comp, layer, property, local, t);
-                super::FOR_ITS_HALF.set(was);
-                value
-            }
-            _ => property.value_at(local),
-        }
-    }
-
-    fn sample_driven(
-        &self,
-        comp: Uuid,
-        layer: &Layer,
-        property: &Property,
-        local: f64,
-        t: f64,
-    ) -> f64 {
-        match &property.animation {
-            // Only a property that is itself an expression needs a context
-            // of its own, a level deeper so two that read each other stop.
-            Animation::Expression(_) => property.value_at_with_context(
-                local,
-                Arc::new(ExpressionContext {
-                    document: self.context.document.clone(),
+                // Only a property that is itself an expression needs a context
+                // of its own, a level deeper so two that read each other stop.
+                let context = ExpressionContext {
                     comp: Some(comp),
                     layer: Some(layer.id),
                     comp_time: t,
-                    current_depth: self.context.current_depth + 1,
-                    inputs: self.context.inputs.clone(),
-                }),
-            ),
+                    ..self.context.increase_depth()
+                };
+                let value = last.value(property, text, context, local);
+                super::FOR_ITS_HALF.set(was);
+                value
+            }
             _ => property.value_at(local),
         }
     }
@@ -361,7 +348,7 @@ impl<'a> Ae<'a> {
             }
         ) {
             let local = layer_time(t, layer.start_offset.0);
-            let read = |p: &Property| self.sample(comp, layer, p, t);
+            let read = |p: &Property| self.sample(&self.last, comp, layer, p, t);
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
         }
@@ -369,7 +356,7 @@ impl<'a> Ae<'a> {
             .props
             .iter()
             .flatten()
-            .map(|p| self.sample(comp, layer, p, t))
+            .map(|p| self.sample(&self.last, comp, layer, p, t))
             .chain(parts.tail.iter().flatten().copied())
             .collect();
         if let Some(channels) = parts.colour {
@@ -880,7 +867,8 @@ impl<'a> Interp<'a> {
         // where its own layer is reads itself as it was before the expression.
         let clocks = GroupClocks::new(found_comp);
         let at = |l: &Layer| clocks.comp_time_from(ae.context.layer, l.id, t);
-        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, at(l));
+        let last = LastRun::default();
+        let read = |l: &Layer, property: &Property| ae.sample(&last, comp, l, property, at(l));
         let space = space::space(&ae.context.document, found_comp, found, &at, &read);
         // Each layer placed reads nine properties.
         self.spend(space.cost as usize * 9)?;
@@ -1284,7 +1272,7 @@ impl<'a> Interp<'a> {
                 };
                 // A hair over, so a time that is a whole frame in decimal and
                 // a whisker under it in binary still counts as that frame.
-                Value::Num((t * fps + 1e-6).floor())
+                Value::Num((t * FrameRate::typed(fps) + 1e-6).floor())
             }
             "framesToTime" => {
                 let fps = match &second {
@@ -1294,9 +1282,10 @@ impl<'a> Interp<'a> {
                 Value::Num(to_number(&first) / fps)
             }
             "posterizeTime" => {
-                let fps = to_number(&first);
+                let fps = FrameRate::typed(to_number(&first));
                 if fps > 0.0 {
-                    self.ae.time = (self.ae.context.comp_time * fps + 1e-6).floor() / fps;
+                    let held = (self.ae.context.comp_time * fps + 1e-6).floor() / fps;
+                    self.ae.time = on_grid(held);
                 }
                 Value::Num(self.ae.time)
             }

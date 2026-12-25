@@ -47,7 +47,6 @@ class ViewerMenuHost {
   late CompositionReference comp;
   late int viewId;
   double? zoom;
-  double shownScale = 1;
   late ValueChanged<double?> onZoom;
   ViewerChannel channel = ViewerChannel.rgb;
   late ValueChanged<ViewerChannel> onChannel;
@@ -72,26 +71,7 @@ class ViewerMenuHost {
 
 typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
 
-/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
-/// column, which every row in a Viewer menu keeps so the names share one edge.
-Widget viewerRow(
-  String text,
-  VoidCallback? pick,
-  VoidCallback close, {
-  String? id,
-  String? action,
-  bool ticked = false,
-}) =>
-    MenuRow(
-      key: id == null ? null : ValueKey<String>(id),
-      enabled: pick != null,
-      onPressed: () {
-        close();
-        pick?.call();
-      },
-      child: MenuLabel(text,
-          action: action, ticked: ticked, enabled: pick != null),
-    );
+const viewerRow = commandRow;
 
 Widget viewerSub(
   String text,
@@ -111,7 +91,7 @@ Widget viewerSub(
           ),
         ),
       ),
-      child: MenuLabel(text, ticked: false),
+      child: MenuLabel(text),
     );
 
 class ViewerRightClick extends StatelessWidget {
@@ -784,7 +764,7 @@ void showViewerPictureMenu({
           closeParent: close,
           submenu: (dismiss) =>
               menuEntriesFlyout(_newLayerRows(context, app), dismiss),
-          child: MenuLabel(l10n.menuNew, ticked: false),
+          child: MenuLabel(l10n.menuNew),
         ),
         viewerRow(
             l10n.menuPaste,

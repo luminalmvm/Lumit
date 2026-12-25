@@ -255,11 +255,6 @@ impl HeadlessRenderer {
         self.colour_view = view;
     }
 
-    #[must_use]
-    pub fn colour_view(&self) -> Option<&(String, String)> {
-        self.colour_view.as_ref()
-    }
-
     /// Deliver into one of the config's colour spaces. The export path sets
     /// this; nothing else does.
     pub fn set_colour_output(&mut self, space: Option<String>) {
@@ -276,26 +271,6 @@ impl HeadlessRenderer {
             .filter(|l| l.usable())
             .and_then(|l| l.artefact(&crate::colour::Edge::Output(name.to_string())))
             .is_some()
-    }
-
-    /// Let a Custom shader that will not compile keep drawing with the last
-    /// pipeline that did (custom-shader.md §3.2).
-    ///
-    /// **Off unless an interactive surface turns it on**, which is why it is a
-    /// call rather than a default: editing a shader means being syntactically
-    /// broken most of the time, and a Viewer that went black on every keystroke
-    /// would be unusable — but a frame drawn that way is a picture with a badge
-    /// over it, not a fact about the project, so it is shown and discarded. An
-    /// export renderer is a renderer of its own on a device of its own, and
-    /// never calls this: it renders a broken shader as identity and puts the
-    /// error in the log, because an export that silently used yesterday's shader
-    /// would be worse than one that says the shader is broken.
-    pub fn allow_stale_shaders(&self, on: bool) {
-        if let Some(parts) = self.parts.as_ref() {
-            for fx in parts.fx_all() {
-                fx.allow_stale_shaders(on);
-            }
-        }
     }
 
     #[must_use]
@@ -333,6 +308,10 @@ impl HeadlessRenderer {
         };
         let artefact = loaded.artefact(&edge)?;
         Some(crate::colour::tables(&artefact))
+    }
+
+    pub(crate) fn shows_through_a_config(&self) -> bool {
+        self.display_tables().is_some()
     }
 
     /// Leave the fronted comp's background colour out of the composite, so
@@ -385,13 +364,6 @@ impl HeadlessRenderer {
                 // saying so keeps its frames sharing the full frame's names.
                 && (r[0] > 0.0 || r[1] > 0.0 || r[2] < 1.0 || r[3] < 1.0)
         });
-    }
-
-    /// The region of interest, as fractions of the comp; `None` is the whole
-    /// frame.
-    #[must_use]
-    pub fn region(&self) -> Option<[f32; 4]> {
-        self.region
     }
 
     /// The region in comp pixels for a `w`×`h` composition, rounded out to

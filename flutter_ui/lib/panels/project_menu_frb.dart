@@ -1,10 +1,5 @@
 // The Project panel's context menus: a row's, the blank ground's and the column
 // headings'.
-//
-// **In plain terms**: the lists that appear when you right-click something in
-// the Project panel, and the code that carries out whichever line was picked.
-// Each is one function because a menu is one gesture: the rows it draws and the
-// work it does after the click are two halves of the same answer.
 
 import 'dart:async';
 
@@ -18,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart'
     show BridgeFootageHere, BridgeFootageShare;
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
@@ -98,6 +94,15 @@ void eachInOneUndo(LumitState state, List<ItemReference> items,
   } finally {
     if (group) project.endUndoGroup();
   }
+}
+
+void moveProjectItems(LumitState state, List<ItemReference> items,
+    [UuidValue? folder]) {
+  try {
+    state.project?.moveItems(items: [
+      for (final item in items) UuidValue.fromString(projectItemId(item)),
+    ], folder: folder);
+  } catch (_) {}
 }
 
 List<ItemReference> outermostItems(List<ItemReference> items) {
@@ -266,26 +271,21 @@ List<LayerReference> placeProjectItems(
 }
 
 /// The project context menu.
-///
-/// The item's own commands, then the clipboard, then where it is filed and its
-/// colour, with Delete last.
 Future<void> showProjectMenuFrb({
   required BuildContext context,
   required ItemReference item,
   required bool missing,
   required Offset position,
-  required VoidCallback onLocalEdit,
+  required void Function([Iterable<String>? touched]) onLocalEdit,
   Future<void> Function()? onRelink,
 
   VoidCallback? onFindMissing,
 
-  /// Put the row into its in-place rename editor. Null where the menu is
-  /// raised from somewhere with no row to edit.
-  VoidCallback? onStartRename,
+  /// Put the row into its in-place rename editor.
+  required VoidCallback onStartRename,
 
-  /// Tag the item. Null where the menu is raised with no row to tag, which is
-  /// what makes the Label row absent rather than dead.
-  ValueChanged<int>? onSetLabel,
+  /// Tag the item.
+  required ValueChanged<int> onSetLabel,
 
   int label = 0,
 
@@ -307,20 +307,17 @@ Future<void> showProjectMenuFrb({
   /// entry off the menu rather than opening onto nothing.
   List<(String, ItemReference)> folders = const [],
 
-  void Function(ItemReference folder)? onMoveToFolder,
+  required void Function(ItemReference folder) onMoveToFolder,
 
   void Function(List<ItemReference> items)? onPick,
 
-  /// **What the commands act on**: the whole selection when [item] is
-  /// part of it, and [item] alone when it is not — the panel's `_targets`,
-  /// which **Move to folder** already took while Delete, Move to root and the
-  /// two proxy switches beside it read the clicked row alone.
+  /// **What the commands act on**: the whole selection when [item] is part of
+  /// it, and [item] alone when it is not — the panel's `_targets`.
   ///
-  /// Left off (a menu raised with no row behind it) means [item] alone.
   /// **Make proxy stays singular** whatever is passed: a transcode is one at a
   /// time by the engine's own design, and starting four would be refused three
   /// times over.
-  List<ItemReference>? targets,
+  required List<ItemReference> targets,
 
   bool atRoot = false,
 
@@ -371,7 +368,7 @@ Future<void> showProjectMenuFrb({
   };
   final originalMb = shared == null
       ? 0
-      : ((targets ?? [item]).fold<num>(0, (sum, target) {
+      : (targets.fold<num>(0, (sum, target) {
                 if (target is! ItemReference_Footage) return sum;
                 try {
                   final state = target.field0.shareState();
@@ -404,7 +401,7 @@ Future<void> showProjectMenuFrb({
     ItemReference_Footage(:final field0) => field0.sequenceRate(),
     _ => null,
   };
-  final picked = targets ?? [item];
+  final picked = targets;
   final several = picked.length > 1;
   final transcribed = picked.any((target) {
     try {
@@ -470,7 +467,7 @@ Future<void> showProjectMenuFrb({
                   key: 'new-folder'),
               row(_ProjectMenuAction.makeProxy, l10n.makeProxies,
                   key: 'make-proxies',
-                  enabled: (targets ?? [item]).any(_holdsFootage)),
+                  enabled: targets.any(_holdsFootage)),
               if (onUpdateAll != null)
                 row(_ProjectMenuAction.updateAll, l10n.templateUpdateAll,
                     key: 'update-all'),
@@ -537,8 +534,6 @@ Future<void> showProjectMenuFrb({
                 row(_ProjectMenuAction.removeTranscript,
                     l10n.projectRemoveTranscript,
                     key: 'remove-transcript'),
-            ],
-            if (isFootage) ...[
               const MenuDivider(),
               // One command under two names: a broken row is relinked, and a
               // row whose file is there is pointed at another one. The engine
@@ -587,16 +582,15 @@ Future<void> showProjectMenuFrb({
                 submenu: (dismiss) => _flyout([
                   row(_ProjectMenuAction.setProxy, l10n.setProxyEllipsis,
                       key: 'set-proxy',
-                      enabled: !several,
-                      ticked: proxy == null ? null : false),
+                      enabled: !several),
                   row(_ProjectMenuAction.makeProxy, l10n.makeProxy,
-                      key: 'make-proxy', ticked: proxy == null ? null : false),
+                      key: 'make-proxy'),
                   if (proxy != null) ...[
                     const MenuDivider(),
                     row(_ProjectMenuAction.useProxy, l10n.useProxy,
                         key: 'use-proxy', ticked: proxy.enabled),
                     row(_ProjectMenuAction.clearProxy, l10n.clearProxy,
-                        key: 'clear-proxy', ticked: false),
+                        key: 'clear-proxy'),
                   ],
                 ]),
                 child: Text(l10n.projectProxy),
@@ -609,40 +603,39 @@ Future<void> showProjectMenuFrb({
             // choices: a run corrected from a 3D render is as likely to want
             // 12 as 24, and typing it is one gesture where hunting a list is
             // two.
-            if (item is ItemReference_Footage)
-              if (sequenceRate case final rate?)
-                Padding(
-                  key: const ValueKey('project-menu-sequence-rate'),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: Row(
-                    children: [
-                      // The label takes whatever the well and its unit leave,
-                      // so a longer word in another language shortens rather
-                      // than pushing the field off the menu.
-                      Expanded(
-                        child: Text(l10n.sequenceRate, style: menuTheme.small),
-                      ),
-                      _SequenceRateField(
-                        theme: menuTheme,
-                        rate: rate,
-                        onRate: (fpsNum, fpsDen) {
-                          close(null);
-                          eachInOneUndo(app, picked, (target) {
-                            if (target case ItemReference_Footage(:final field0)
-                                when field0.sequenceRate() != null) {
-                              field0.setSequenceRate(
-                                  fpsNum: fpsNum, fpsDen: fpsDen);
-                            }
-                          });
-                          onLocalEdit();
-                        },
-                      ),
-                      const SizedBox(width: 6),
-                      Text(l10n.unitFps, style: menuTheme.small),
-                    ],
-                  ),
+            if (sequenceRate case final rate?)
+              Padding(
+                key: const ValueKey('project-menu-sequence-rate'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Row(
+                  children: [
+                    // The label takes whatever the well and its unit leave,
+                    // so a longer word in another language shortens rather
+                    // than pushing the field off the menu.
+                    Expanded(
+                      child: Text(l10n.sequenceRate, style: menuTheme.small),
+                    ),
+                    _SequenceRateField(
+                      theme: menuTheme,
+                      rate: rate,
+                      onRate: (fpsNum, fpsDen) {
+                        close(null);
+                        eachInOneUndo(app, picked, (target) {
+                          if (target case ItemReference_Footage(:final field0)
+                              when field0.sequenceRate() != null) {
+                            field0.setSequenceRate(
+                                fpsNum: fpsNum, fpsDen: fpsDen);
+                          }
+                        });
+                        onLocalEdit(picked.map(projectItemId));
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    Text(l10n.unitFps, style: menuTheme.small),
+                  ],
                 ),
+              ),
             if (shared != null &&
                 online &&
                 shared.here != BridgeFootageHere.original) ...[
@@ -683,7 +676,7 @@ Future<void> showProjectMenuFrb({
             row(_ProjectMenuAction.duplicate, l10n.menuDuplicate,
                 key: 'duplicate', chord: 'item.duplicate'),
             const MenuDivider(),
-            if (onMoveToFolder != null && folders.isNotEmpty)
+            if (folders.isNotEmpty)
               SubmenuRow(
                 key: const ValueKey('project-menu-move-to-folder'),
                 closeParent: () => close(null),
@@ -708,58 +701,57 @@ Future<void> showProjectMenuFrb({
             // chips ARE the choice, so putting them on the menu row costs one
             // click where a submenu costs two and a hover in between. The same
             // shape the Timeline's layer swatch offers, and the same palette.
-            if (onSetLabel != null)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(l10n.label, style: menuTheme.body)),
-                    for (var i = 0; i < LumitTheme.labelCount; i++)
-                      _menuChipTip(
-                        // The neutral chip is the way back, and what it goes
-                        // back *to* depends on where the item sits (A12):
-                        // inside a tagged folder it hands the row back to the
-                        // folder's colour, outside one it leaves the row with
-                        // none. Same chip, two words. The colours themselves
-                        // say what they are, so only this one is named.
-                        i == 0
-                            ? (inherited != 0
-                                ? l10n.tipLabelInherit
-                                : l10n.tipLabelNoColour)
-                            : null,
-                        HoverMark(
-                          swells: true,
-                          builder: (context, lit) => GestureDetector(
-                            key: ValueKey<String>('project-menu-label-$i'),
-                            onTap: () {
-                              onSetLabel(i);
-                              close(null);
-                            },
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              margin: const EdgeInsetsDirectional.only(start: 2),
-                              decoration: BoxDecoration(
-                                color: menuTheme.labelColour(i),
-                                shape: BoxShape.circle,
-                                border: i == label
-                                    ? Border.all(color: menuTheme.textPrimary)
-                                    : null,
-                              ),
-                              foregroundDecoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: menuTheme.textPrimary
-                                        .withValues(alpha: 0.7 * lit)),
-                              ),
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(l10n.label, style: menuTheme.body)),
+                  for (var i = 0; i < LumitTheme.labelCount; i++)
+                    _menuChipTip(
+                      // The neutral chip is the way back, and what it goes
+                      // back *to* depends on where the item sits (A12):
+                      // inside a tagged folder it hands the row back to the
+                      // folder's colour, outside one it leaves the row with
+                      // none. Same chip, two words. The colours themselves
+                      // say what they are, so only this one is named.
+                      i == 0
+                          ? (inherited != 0
+                              ? l10n.tipLabelInherit
+                              : l10n.tipLabelNoColour)
+                          : null,
+                      HoverMark(
+                        swells: true,
+                        builder: (context, lit) => GestureDetector(
+                          key: ValueKey<String>('project-menu-label-$i'),
+                          onTap: () {
+                            onSetLabel(i);
+                            close(null);
+                          },
+                          child: Container(
+                            width: 10,
+                            height: 10,
+                            margin: const EdgeInsetsDirectional.only(start: 2),
+                            decoration: BoxDecoration(
+                              color: menuTheme.labelColour(i),
+                              shape: BoxShape.circle,
+                              border: i == label
+                                  ? Border.all(color: menuTheme.textPrimary)
+                                  : null,
+                            ),
+                            foregroundDecoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: menuTheme.textPrimary
+                                      .withValues(alpha: 0.7 * lit)),
                             ),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
+            ),
             const MenuDivider(),
             row(_ProjectMenuAction.delete, l10n.delete,
                 key: 'delete', chord: 'edit.delete.selection'),
@@ -773,7 +765,8 @@ Future<void> showProjectMenuFrb({
   if (!context.mounted) return;
   // Everything the commands below act on, with a refusal per item so
   // that one that has gone, or cannot do it, leaves the rest standing.
-  final acts = targets ?? [item];
+  final acts = targets;
+  final ids = acts.map(projectItemId);
   switch (action) {
     case _ProjectMenuAction.open:
       if (item case ItemReference_Composition(:final field0)) {
@@ -785,7 +778,7 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.addToComp:
       addItemsToOpenComp(context, acts);
-      onLocalEdit();
+      onLocalEdit(const []);
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
     case _ProjectMenuAction.newCompFromSelection:
@@ -804,7 +797,7 @@ Future<void> showProjectMenuFrb({
           field0.setMulticam(on_: !isMulticam);
         } catch (_) {
         }
-        onLocalEdit();
+        onLocalEdit(ids);
       }
     case _ProjectMenuAction.openInSource:
       if (item case ItemReference_Footage(:final field0)) {
@@ -821,7 +814,7 @@ Future<void> showProjectMenuFrb({
     case _ProjectMenuAction.compSettings:
       if (item case ItemReference_Composition(:final field0)) {
         if (await showCompSettingsFrb(context: context, comp: field0)) {
-          onLocalEdit();
+          onLocalEdit(ids);
         }
       }
     case _ProjectMenuAction.setComps:
@@ -829,16 +822,16 @@ Future<void> showProjectMenuFrb({
         for (final target in acts)
           if (target case ItemReference_Composition(:final field0)) field0,
       ]);
-      if (applied) onLocalEdit();
+      if (applied) onLocalEdit(ids);
     case _ProjectMenuAction.duplicate:
       final copies = await duplicateProjectItems(context, acts);
       if (copies.isNotEmpty) {
-        onLocalEdit();
+        onLocalEdit(copies.map(projectItemId));
         onPick?.call(copies);
       }
     case _ProjectMenuAction.interpret:
       final picked = [
-        for (final target in targets ?? [item])
+        for (final target in targets)
           if (target case ItemReference_Footage(:final field0)) field0,
       ];
       final applied = await showInterpretFootageFrb(
@@ -849,19 +842,19 @@ Future<void> showProjectMenuFrb({
             : l10n.interpretSeveral(picked.length),
         colour: ui.colourSummary,
       );
-      if (applied) onLocalEdit();
+      if (applied) onLocalEdit(ids);
     case _ProjectMenuAction.rememberInterpretation:
       if (item case ItemReference_Footage(:final field0)) {
         await rememberInterpretation(field0);
       }
     case _ProjectMenuAction.applyInterpretation:
       applyRememberedInterpretation([
-        for (final target in targets ?? [item])
+        for (final target in targets)
           if (target case ItemReference_Footage(:final field0)) field0,
       ]);
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.rename:
-      onStartRename?.call();
+      onStartRename();
     case _ProjectMenuAction.relink:
       await onRelink?.call();
     case _ProjectMenuAction.reload:
@@ -894,7 +887,7 @@ Future<void> showProjectMenuFrb({
           field0.removeTranscript();
         }
       }, name: 'Delete transcript');
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.addAudioOnly:
       eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
           (target) {
@@ -902,7 +895,7 @@ Future<void> showProjectMenuFrb({
           openComp?.addAudioLayer(footage: field0, arrival: ui.streamsArrival);
         }
       });
-      onLocalEdit();
+      onLocalEdit(const []);
     case _ProjectMenuAction.setProxy:
       if (item case ItemReference_Footage(:final field0)) {
         final path = proxyPicker != null
@@ -911,7 +904,7 @@ Future<void> showProjectMenuFrb({
                 .then((paths) => paths.isEmpty ? null : paths.first);
         if (path == null) return;
         field0.setProxy(path: path);
-        onLocalEdit();
+        onLocalEdit(ids);
       }
     case _ProjectMenuAction.shareStandIn || _ProjectMenuAction.shareOriginal:
       final original = action == _ProjectMenuAction.shareOriginal;
@@ -982,7 +975,7 @@ Future<void> showProjectMenuFrb({
           if (field0.getProxy() != null) field0.setUseProxy(on_: on);
         }
       });
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.clearProxy:
       eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
           (target) {
@@ -990,17 +983,17 @@ Future<void> showProjectMenuFrb({
           if (field0.getProxy() != null) field0.clearProxy();
         }
       });
-      onLocalEdit();
+      onLocalEdit(ids);
     case _ProjectMenuAction.moveToRoot:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false),
-          outermostItems(acts), (target) => target.moveToRoot());
-      onLocalEdit();
+      moveProjectItems(Provider.of<LumitState>(context, listen: false),
+          outermostItems(acts));
+      onLocalEdit(const []);
     case _ProjectMenuAction.updateTemplate:
       onUpdateTemplate?.call();
     case _ProjectMenuAction.updateAll:
       onUpdateAll?.call();
     case _ProjectMenuAction.delete:
-      if (await deleteProjectItems(context, acts)) onLocalEdit();
+      if (await deleteProjectItems(context, acts)) onLocalEdit(ids);
   }
 }
 
@@ -1065,7 +1058,7 @@ void showProjectGroundMenu({
                 dismiss();
                 onSort(c);
               })),
-              child: Text(l10n.projectSortBy),
+              child: MenuLabel(l10n.projectSortBy),
             ),
             if (onExpandAll != null)
               row('expand-all', l10n.expandAll, onExpandAll),
@@ -1155,10 +1148,7 @@ void showProjectColumnMenu({
               dismiss();
               onSort(c);
             })),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: 16),
-              child: Text(l10n.projectSortBy),
-            ),
+            child: MenuLabel(l10n.projectSortBy),
           ),
           MenuRow(
             key: const ValueKey('project-column-reset'),
@@ -1166,7 +1156,7 @@ void showProjectColumnMenu({
               close(null);
               onReset();
             },
-            child: MenuLabel(l10n.projectResetColumns, ticked: false),
+            child: MenuLabel(l10n.projectResetColumns),
           ),
         ],
       ),

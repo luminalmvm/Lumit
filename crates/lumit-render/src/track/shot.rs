@@ -8,9 +8,27 @@ use super::{
     track_points_effects, Job,
 };
 
+pub(super) fn warm(
+    doc: &Document,
+    comp: &Composition,
+    row: &Layer,
+    seen: &mut Vec<(Uuid, f64, f64)>,
+    out: &mut Vec<Job>,
+) {
+    if camera_track_effect(row).is_none()
+        && planar_track_effect(row).is_none()
+        && track_points_effects(row).next().is_none()
+    {
+        return;
+    }
+    for shown in lumit_core::planes::sources::of_layer(row) {
+        warm_file(doc, comp, row, &shown, seen, out);
+    }
+}
+
 /// The tracks of one file `row` plays, where `layer` is `row` as the Footage
 /// layer it amounts to there.
-pub(super) fn warm(
+fn warm_file(
     doc: &Document,
     comp: &Composition,
     row: &Layer,
@@ -21,12 +39,6 @@ pub(super) fn warm(
     let LayerKind::Footage { item: media } = layer.kind else {
         return;
     };
-    if camera_track_effect(layer).is_none()
-        && planar_track_effect(layer).is_none()
-        && track_points_effects(layer).next().is_none()
-    {
-        return;
-    }
     let Some(footage) = doc.items.iter().find_map(|i| match i {
         ProjectItem::Footage(f) if f.id == media => Some(f),
         _ => None,

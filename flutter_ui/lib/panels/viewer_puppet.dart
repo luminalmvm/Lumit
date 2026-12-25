@@ -1,32 +1,5 @@
 // The Puppet tools over the picture: the mesh ghost, the pins, and the gestures
 // that place and move them (docs/impl/puppet.md §5, docs/07 §1.7).
-//
-// **In plain terms.** With a puppet tool in hand, a thin wireframe appears over
-// the **selected layer**: that is the mesh, a net of small triangles laid over
-// everything the layer draws. Clicking on it drives a pin in. Dragging a pin
-// takes that spot of the picture with it, and the mesh bends to follow — every
-// triangle turning and sliding rather than stretching, which is what makes an
-// arm bend at the elbow instead of smearing.
-//
-// Four kinds of pin, one per tool. A **position** pin moves a spot. A **starch**
-// pin stiffens the region round it. An **overlap** pin says which part draws in
-// front where the picture folds over itself. A **bend** pin turns and scales the
-// region round it without travelling — so a hand waves from the wrist.
-//
-// **The wireframe is the engine's own mesh, not a copy.** No triangle is in the
-// document or in a project file; the render builds the mesh from the layer's
-// alpha and leaves the one it just used where this can read it
-// ([PuppetGhosts]). So the wireframe cannot disagree with the pixels, and a
-// hover asks the engine nothing at all.
-//
-// **Two refusals, both calm.** A click on a layer with nothing opaque under it,
-// and a click outside the mesh, are refused with a line in the status area and
-// no dialogue — and no block is made, so nothing has to be undone.
-//
-// **One gesture is one undo step.** A pin is placed with one op, which for the
-// first pin is the block and the pin together; a drag commits once on release,
-// through the ordinary property rules, so with the stopwatch on a keyframe
-// lands where every other keyframe does.
 
 import 'dart:math' as math;
 
@@ -135,6 +108,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// Where the dragged pin is now, in layer pixels — what the overlay draws
   /// while the pointer is down. The document still holds where it was.
   Offset? _dragTo;
+  Offset _grip = Offset.zero;
 
   double? _dragRotation;
   double? _dragScale;
@@ -482,9 +456,12 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final from = _downAt ?? details.localPosition;
     final pin = _pinNear(box, from);
     if (pin == null) return;
+    final at = puppetPinAt(
+        pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
     setState(() {
       _dragging = pin.id;
       _held = pin;
+      _grip = box.map.toScreen(at.dx, at.dy) - from;
     });
   }
 
@@ -536,7 +513,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
           turn - 360 * (turn / 360).roundToDouble());
       return;
     }
-    setState(() => _dragTo = box.map.layerOf(details.localPosition));
+    setState(() => _dragTo = box.map.layerOf(details.localPosition + _grip));
   }
 
   void _onPanEnd() {

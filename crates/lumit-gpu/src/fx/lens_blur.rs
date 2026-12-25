@@ -8,7 +8,7 @@ use crate::GpuContext;
 
 use super::lens_blur_depth::{DepthFx, LensBlurPrep};
 use super::lens_blur_rays::{RayLensData, RayLensGpu, SceneLayers, SCENE_LAYERS_MAX};
-use super::{work_texture, FxEngine};
+use super::{work_texture, work_texture_as, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensBlurOp {
@@ -384,19 +384,6 @@ pub(super) fn bind_layout(
     })
 }
 
-/// A frame-sized scratch texture of a fixed format, charged to this frame.
-pub(super) fn scratch(
-    ctx: &GpuContext,
-    w: u32,
-    h: u32,
-    format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
-    label: &str,
-) -> wgpu::Texture {
-    debug_assert!(crate::WORK_USAGE.contains(usage));
-    super::work_texture_as(ctx, w, h, format, label)
-}
-
 impl FxEngine {
     /// Depth of field pro over a linear working texture (premultiplied), returning a
     /// new one of the same size. `depth` is the matte, or `None` to put the whole
@@ -426,7 +413,6 @@ impl FxEngine {
             return src.clone();
         };
         use wgpu::util::DeviceExt;
-        use wgpu::TextureUsages as U;
         let (tw, th) = (w.div_ceil(TILE), h.div_ceil(TILE));
         let params = Params {
             w,
@@ -484,52 +470,53 @@ impl FxEngine {
         let ubuf = uniform(&params);
         let small = op.quality > 0 && op.rays == 0 && !op.display_depth;
         let (fw, fh, ftw, fth) = if small { (1, 1, 1, 1) } else { (w, h, tw, th) };
-        let info = scratch(
+        let info = work_texture_as(
             ctx,
             w,
             h,
             wgpu::TextureFormat::Rgba16Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-info",
         );
-        let tiles = scratch(
+        let tiles = work_texture_as(
             ctx,
             ftw,
             fth,
             wgpu::TextureFormat::R32Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-tiles",
         );
-        let reach = scratch(
+        let reach = work_texture_as(
             ctx,
             ftw,
             fth,
             wgpu::TextureFormat::R32Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-reach",
         );
-        let acc = scratch(
+        let acc = work_texture_as(
             ctx,
             fw,
             fh,
             wgpu::TextureFormat::Rgba16Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
             "fx-lens-blur-acc",
         );
-        let both = scratch(
+        let both = work_texture_as(
             ctx,
             fw,
             fh,
             wgpu::TextureFormat::Rgba32Uint,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-both",
         );
-        let smoothed = scratch(
+        let blocks = work_texture_as(
+            ctx,
+            fw.div_ceil(2).max(fw.div_ceil(4) + fw.div_ceil(8)),
+            fh.div_ceil(2) + fh.div_ceil(4),
+            wgpu::TextureFormat::Rgba32Uint,
+            "fx-lens-blur-blocks",
+        );
+        let smoothed = work_texture_as(
             ctx,
             w,
             h,
             wgpu::TextureFormat::Rgba16Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
             "fx-lens-blur-smoothed",
         );
         let out = work_texture(ctx, w, h, "fx-lens-blur-out");
@@ -546,6 +533,7 @@ impl FxEngine {
         );
         let v_smoothed = view(&smoothed);
         let v_both = view(&both);
+        let v_blocks = view(&blocks);
         let v_aperture = view(aperture.unwrap_or(src));
         let metres = depth.filter(|_| op.depth_bound).map(|d| {
             super::lens_blur_depth::metres(&fx.depth, ctx, d, &v_src, w, h, op, b.focal_mm)
@@ -609,6 +597,7 @@ impl FxEngine {
                     (44, T(&v_aperture)),
                     (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                     (47, T(&v_both)),
+                    (49, T(&v_blocks)),
                 ],
             )
         };
@@ -737,6 +726,7 @@ impl FxEngine {
                     (0, T(&v_src)),
                     (4, T(&v_info)),
                     (46, T(&v_both)),
+                    (48, T(&v_blocks)),
                     (3, u.clone()),
                 ],
             );
@@ -801,7 +791,7 @@ impl FxEngine {
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         drop(pass);
         drop(enc);
-        for t in [info, tiles, reach, acc, both, smoothed]
+        for t in [info, tiles, reach, acc, both, blocks, smoothed]
             .into_iter()
             .chain(metres)
             .chain(mask)

@@ -4,11 +4,6 @@
 //! **In plain terms.** A crosshair you can drag on the picture and keyframe, and
 //! which draws nothing itself. An expression reads it, so one dragged point can
 //! move a flare, a mask and a light together.
-//!
-//! It is two parameters rather than one, because a point in Lumit is an adjacent
-//! `_x`/`_y` pair the panel folds into a single row with a crosshair pick
-//! (docs/08 §1.1) — a point needs no schema kind of its own, only the naming
-//! convention.
 
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;

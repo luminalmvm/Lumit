@@ -798,6 +798,12 @@ impl Host for Headless {
     }
 
     #[cfg(feature = "media")]
+    fn may_write_over(&self, comp: Uuid, out: &Path) -> Result<(), ScriptError> {
+        lumit_render::export::own_footage::refuse(&self.store.snapshot(), comp, &[], [out])
+            .map_err(ScriptError::Failed)
+    }
+
+    #[cfg(feature = "media")]
     fn export_frame(
         &self,
         comp: Uuid,
@@ -831,7 +837,8 @@ impl Host for Headless {
     ) -> Result<(u32, u32), ScriptError> {
         let doc = self.store.snapshot();
         self.load_plugins(&doc);
-        crate::render::save_frame(&doc, comp, frame, scale, out).map_err(ScriptError::Failed)
+        let stop = super::interrupt::stop_flag();
+        crate::render::save_frame(&doc, comp, frame, scale, out, &stop).map_err(ScriptError::Failed)
     }
 
     fn parent_ops(&self, comp: Uuid, layer: Uuid, parent: Option<Uuid>, at: CompTime) -> Vec<Op> {
@@ -848,6 +855,10 @@ impl Host for Headless {
         crate::script_action::registered(self.bridge_state(), |project| {
             LayerReference::new(project, comp, layer.id).source_length(layer)
         })?
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
     }
 
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {

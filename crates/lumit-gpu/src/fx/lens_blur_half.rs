@@ -1,6 +1,7 @@
 use crate::GpuContext;
 
-use super::lens_blur::{scratch, LensBlurFx, GATHER_MAX_SAMPLES, GATHER_SAMPLES_PER_SUBMIT, TILE};
+use super::lens_blur::{LensBlurFx, GATHER_MAX_SAMPLES, GATHER_SAMPLES_PER_SUBMIT, TILE};
+use super::work_texture_as;
 
 const LEVELS: u32 = 5;
 const MASK_TILE: u32 = 32;
@@ -107,12 +108,11 @@ pub(super) fn highlights(
 ) -> wgpu::Texture {
     use wgpu::BindingResource::TextureView as T;
     let (mw, mh) = (w.div_ceil(MASK_TILE), h.div_ceil(MASK_TILE));
-    let mask = scratch(
+    let mask = work_texture_as(
         ctx,
         mw,
         mh,
         wgpu::TextureFormat::R32Float,
-        wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
         "fx-lens-blur-sprite-mask",
     );
     let group = bind(
@@ -153,19 +153,9 @@ pub(super) fn gather(
     use wgpu::util::DeviceExt;
     use wgpu::BindingResource::TextureView as T;
     use wgpu::TextureFormat as F;
-    use wgpu::TextureUsages as U;
     let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
     let (tw, th) = (hw.div_ceil(TILE), hh.div_ceil(TILE));
-    let tex = |w, h, format, label| {
-        scratch(
-            ctx,
-            w,
-            h,
-            format,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
-            label,
-        )
-    };
+    let tex = |w, h, format, label| work_texture_as(ctx, w, h, format, label);
     let [src, info] = reduced(fx, ctx, (w, h), full, [v_src, v_info], bind, run);
     let tiles = tex(tw, th, F::R32Float, "fx-lens-blur-half-tiles");
     let reach = tex(tw, th, F::R32Float, "fx-lens-blur-half-reach");
@@ -227,6 +217,7 @@ pub(super) fn gather(
                 (44, T(v_aperture)),
                 (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 (47, T(v_both)),
+                (49, T(v_both)),
             ],
         );
         let mut enc = ctx.encoder("fx-lens-blur-half-gather");

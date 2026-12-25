@@ -52,7 +52,8 @@ the top, so its samples do not depend on what was played.
 ## 3. The document
 
 - Every edit is an op (`AddLayer`, `SetKeyframe`, ...) with an inverse. Applying one
-  makes a new immutable snapshot. Today that clones the whole `Document`.
+  makes a new immutable snapshot. Today that clones the whole `Document`, unless the open
+  undo group has an earlier one that nobody is reading. That one is brought up to date.
 - Undo and redo walk the journal. Autosave appends the same journal to disk. Recovery is
   the last snapshot plus a journal replay.
 - Every entity has a stable UUID. Nothing is identified by index or position.

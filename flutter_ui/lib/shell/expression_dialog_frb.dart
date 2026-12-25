@@ -1,16 +1,8 @@
-// Animation ▸ Add expression (on the shared dialogue pattern).
-//
-// In plain terms: instead of keyframes, a property can be given a small
-// program that works its value out every frame. It is written in JavaScript or
-// in Rhai, whichever the dropdown in the footer says, and the source is stored
-// in the document exactly as it is typed.
+// The node graph's expression box.
 //
 // A code well rather than a one-line field: an expression is written in lines,
 // and Enter inside it makes a new one. The dialogue's own Apply is what
 // commits, which is why the button is the only way out that keeps the text.
-//
-// It decides nothing. It collects a text and the language it is in; the menu
-// row writes them onto every picked property.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';

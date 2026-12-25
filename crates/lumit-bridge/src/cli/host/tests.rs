@@ -89,8 +89,37 @@ fn a_frame_is_a_png_of_the_size_asked_for() {
 }
 
 #[test]
+fn a_frame_waits_for_the_stabilise_it_shows() {
+    use lumit_render::{stabilise::progress, track::Progress};
+    let dir = tempfile::tempdir().unwrap();
+    let host = Headless::new_project();
+    let run = |name: &str, args| lumit_script::dispatch(&host, name, args).unwrap();
+    for name in ["Inner", "Shot"] {
+        let args = serde_json::json!({ "name": name, "width": 64, "height": 32, "duration": 240 });
+        run("comp.new", args);
+    }
+    let solid = serde_json::json!({ "comp": "Inner", "kind": "solid", "colour": [1.0, 0.5, 0.0] });
+    run("layer.add", solid);
+    let inner = serde_json::json!({ "comp": "Shot", "kind": "precomp", "item": "Inner" });
+    let layer = run("layer.add", inner);
+    let args = serde_json::json!({ "comp": "Shot", "layer": layer["id"], "effect": "stabilise" });
+    let added = run("effect.add", args);
+    let effect = Uuid::try_parse(added["id"].as_str().unwrap()).unwrap();
+    let out = dir.path().join("shot.png");
+    let args = serde_json::json!({ "comp": "Shot", "out": out });
+    if lumit_script::dispatch(&host, "comp.frame", args).is_err() {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    }
+    assert!(matches!(
+        progress(effect),
+        Some(Progress::Done | Progress::Failed(_))
+    ));
+}
+
+#[test]
 #[cfg(feature = "media")]
-fn a_precomp_that_leaves_its_attributes_is_the_size_of_the_footage() {
+fn footage_sizes_the_precomp_it_leaves_and_is_never_written_over() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("wide.png");
     let mut png = png::Encoder::new(std::fs::File::create(&file).unwrap(), 300, 200);
@@ -110,10 +139,55 @@ fn a_precomp_that_leaves_its_attributes_is_the_size_of_the_footage() {
         "layer.add",
         serde_json::json!({ "comp": "Shot", "kind": "footage", "item": item }),
     );
+    let was = std::fs::read(&file).unwrap();
+    let over = serde_json::json!({ "comp": "Shot", "out": file, "overwrite": true });
+    assert!(lumit_script::dispatch(&host, "comp.frame", over).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), was);
     let inner = run(
         "comp.precompose",
         serde_json::json!({ "comp": "Shot", "layers": [layer["id"]], "leave_attributes": true }),
     );
     let size = (&inner["comp"]["width"], &inner["comp"]["height"]);
     assert_eq!((size.0.as_u64(), size.1.as_u64()), (Some(300), Some(200)));
+}
+
+#[test]
+fn a_part_matte_follows_the_copy_a_precompose_makes() {
+    use lumit_core::model::EffectValue;
+    let host = Headless::new_project();
+    let run = |name: &str, args| lumit_script::dispatch(&host, name, args).unwrap();
+    let made = run("comp.new", serde_json::json!({ "name": "Shot" }));
+    let id = |v: &serde_json::Value| Uuid::try_parse(v["id"].as_str().unwrap()).unwrap();
+    let comp = id(&made);
+    let solid = serde_json::json!({ "comp": "Shot", "kind": "solid" });
+    let (read, matte) = (
+        id(&run("layer.add", solid.clone())),
+        id(&run("layer.add", solid)),
+    );
+    let number = |id: Uuid| lumit_scene::parts::layer_number(id.as_bytes()).to_string();
+    let mut e = lumit_core::fx::builtins::instantiate("part_matte").unwrap();
+    for p in &mut e.params {
+        match p.id.as_str() {
+            "source" => p.value = EffectValue::Layer(Some(read)),
+            "parts" => p.value = EffectValue::Text(number(read)),
+            _ => {}
+        }
+    }
+    let effects = vec![e];
+    let op = lumit_core::ops::Op::SetLayerEffects {
+        comp,
+        layer: matte,
+        effects,
+    };
+    host.store.commit(op).unwrap();
+    run(
+        "comp.precompose",
+        serde_json::json!({ "comp": "Shot", "layers": [read] }),
+    );
+    let doc = host.store.snapshot();
+    let mut layers = doc.comp(comp).unwrap().layers.iter();
+    let e = &layers.find(|l| l.id == matte).unwrap().effects[0];
+    let copy = e.layer_ref("source").unwrap();
+    assert_ne!(copy, read);
+    assert_eq!(e.text("parts"), Some(number(copy).as_str()));
 }

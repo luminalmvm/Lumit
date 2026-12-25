@@ -80,7 +80,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
             run();
           },
           child: Row(children: [
-            menuTick(on),
+            MenuTick(on),
             SizedBox(
                 width: 20,
                 child: Text(a.number > 0 ? '${a.number}' : '',
@@ -112,11 +112,11 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
                 alsoHeard.contains(a.id),
                 () => hearToo(a.id, !alsoHeard.contains(a.id))),
       ]),
-      _cell(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
+      _row(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
           () => ui.showAngles(mc)),
-      _cell(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
+      _row(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
           () => _openAsComposition(ui, comp, clip)),
-      _cell(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
+      _row(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
         ui.multicam.flatten(_selectedIds());
         _afterWrite();
       }),
@@ -142,7 +142,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
     return [
       _flyout(close, 'ctl-head-sync-angle', l10n.multicamSyncToAngle, [
         for (final a in others)
-          _cell(close, 'ctl-head-sync-angle-${a.id}', a.name,
+          _row(close, 'ctl-head-sync-angle-${a.id}', a.name,
               () => ui.multicam.syncAngle(comp, layer, a.id)),
       ]),
     ];

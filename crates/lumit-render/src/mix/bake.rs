@@ -65,7 +65,7 @@ pub fn chain_bake_until(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Option<(Vec<f32>, u32)> {
-    use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
+    use lumit_core::fx::audio_chain::{AUDIO_BLOCK_FRAMES, RING_BLOCKS, SETTLE_FRAMES};
 
     let frames = samples.len() / 2;
     if frames == 0 {
@@ -87,11 +87,17 @@ pub fn chain_bake_until(
     // The tail belongs in the block count too: `run_chain` runs the extra
     // frames, and a row automated past the input's end still wants a value for
     // every one of them.
+    let heard = (frames + latency).div_ceil(AUDIO_BLOCK_FRAMES);
     let tail = opened
         .iter()
-        .map(|(_, _, processor)| processor.tail() as usize)
+        .map(|(instance, def, processor)| {
+            let values = bake_values(chain, instance, *def, start_frame, heard, rate);
+            lumit_core::fx::audio_chain::longest_tail(processor.as_ref(), &values) as usize
+        })
         .sum::<usize>();
-    let blocks = (frames + latency + tail).div_ceil(AUDIO_BLOCK_FRAMES);
+    let ring = opened.iter().any(|(_, _, p)| p.may_ring_on());
+    let ring = if ring { RING_BLOCKS } else { 0 };
+    let blocks = (frames + latency + tail + SETTLE_FRAMES).div_ceil(AUDIO_BLOCK_FRAMES) + ring;
     let ids: Vec<Uuid> = opened.iter().map(|(instance, _, _)| instance.id).collect();
     let links: Vec<lumit_core::fx::audio_chain::ChainLink> = opened
         .into_iter()
@@ -113,6 +119,8 @@ pub fn chain_bake_until(
     }
     Some((out.samples, out.latency))
 }
+
+const NOT_OPENED: &str = "The plugin would not open.";
 
 pub(super) type Opened<'a> = (
     &'a lumit_core::model::EffectInstance,
@@ -141,7 +149,12 @@ pub(super) fn open_links(
         if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
             place(chain, processor.as_ref(), start_frame, rate);
             wind(chain, processor.as_ref(), start_frame, rate);
+            if crate::gpufx::ofx::error_of(instance.id).as_deref() == Some(NOT_OPENED) {
+                crate::gpufx::ofx::note(instance.id, None);
+            }
             opened.push((instance, def, processor));
+        } else if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+            crate::gpufx::ofx::note(instance.id, Some(NOT_OPENED.to_owned()));
         }
     }
     opened

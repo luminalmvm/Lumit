@@ -1,15 +1,10 @@
-// The Mixer's small controls: the meters with their clip lamp and the
-// gain-reduction bar, the fader, the pots, the dB well, the switches and the
-// chips a strip wears. Each draws what it is handed and hands its gestures
-// back; the strip decides what they write.
-
 import '../state/os_keys.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
 import '../theme/theme.dart' show ShapeTokens;
@@ -71,10 +66,6 @@ double faderY(double height, double db) =>
 const double _meterWidth = 11;
 const double _reductionWidth = 2;
 
-/// One strip's stereo meters: RMS body, peak behind, and the panel's own
-/// hold line, on the fader's scale beside them, with the gain-reduction bar
-/// at the right.
-///
 /// A [RepaintBoundary] around a [CustomPaint] whose painter repaints off the
 /// feed's frame notifier directly: a meter tick is a repaint of this band
 /// and a rebuild of nothing.
@@ -306,6 +297,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
           child: GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onVerticalDragStart: (_) {
               _from = faderFraction(widget.db);
               _travel = 0;
@@ -477,6 +469,7 @@ class _PanPotState extends State<PanPot> {
         builder: (context, lit) => GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onVerticalDragStart: (_) {
             _live = widget.value;
             _escape.begin(widget.onCancel);
@@ -571,7 +564,7 @@ class _DbWellState extends State<DbWell> {
     final t = ThemeScope.of(context).theme;
     final shown = widget.db <= faderFloorDb
         ? l10n.volumeNegInf
-        : widget.db.toStringAsFixed(1);
+        : fixedText(widget.db, 1);
     return Container(
       width: 50,
       height: 16,
@@ -620,8 +613,7 @@ class _DbWellState extends State<DbWell> {
 class SwitchGlyph extends StatelessWidget {
   final String keyName;
 
-  final String? mark;
-  final LumitIcon? icon;
+  final String mark;
   final bool on;
   final String tip;
   final VoidCallback onTap;
@@ -629,8 +621,7 @@ class SwitchGlyph extends StatelessWidget {
   const SwitchGlyph({
     super.key,
     required this.keyName,
-    this.mark,
-    this.icon,
+    required this.mark,
     required this.on,
     required this.tip,
     required this.onTap,
@@ -653,7 +644,7 @@ class SwitchGlyph extends StatelessWidget {
             curve: scope.motion.mark.curve,
             builder: (context, ink, _) {
               final colour = Color.lerp(ink, t.textPrimary, on ? lit : 0)!;
-              return ToggleGlyph(mark ?? glyphOf(icon!)!,
+              return ToggleGlyph(mark,
                   on: on, size: 12, colour: colour);
             },
           ),

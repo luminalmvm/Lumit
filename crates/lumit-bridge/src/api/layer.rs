@@ -633,6 +633,17 @@ pub struct BridgeMask {
 /// a string until it runs — so it is passed through and the renderer's own
 /// reads keep their clamps.
 #[frb(ignore)]
+fn path_key_order(keys: &[BridgeKeyframe]) -> Vec<usize> {
+    let order: Vec<usize> = keys.iter().map(|k| k.value as usize).collect();
+    let mut seen = order.clone();
+    seen.sort_unstable();
+    if seen.into_iter().eq(0..keys.len()) {
+        order
+    } else {
+        (0..keys.len()).collect()
+    }
+}
+
 pub(crate) fn clamped_property(
     scalar: &BridgeScalar,
     offset: Rational,
@@ -1210,9 +1221,7 @@ pub(crate) fn clip_source_duration(
             }
             #[cfg(feature = "media")]
             {
-                // The answer already held, not a fresh look at the disk: this
-                // runs for every clip of the comp each time the read model is
-                // built.
+                // The answer already held, not a fresh look at the disk.
                 let probed = crate::probe::held_or_probed(&_path)?;
                 // The only sanctioned route back from the container's
                 // floating-point duration is an explicit grid
@@ -1237,7 +1246,7 @@ fn bridge_clip(
     clip: &lumit_core::sequence::Clip,
 ) -> BridgeClip {
     use lumit_core::time::CompTime;
-    let source_duration = clip_source_duration(state, doc, clip.source);
+    let source_duration = crate::probe::drawn_length(state, doc, clip.source);
     // A clip's `place_*` are in layer time; every frame below carries the
     // layer's own zero already added.
     let at = |t: lumit_core::time::Rational| {
@@ -2479,7 +2488,7 @@ pub(crate) fn rational_of(r: lumit_core::time::Rational) -> BridgeRational {
 /// normalised: it means the caller built a time wrongly, and quietly fixing it
 /// would put a span somewhere nobody asked for.
 #[frb(ignore)]
-fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
+pub(crate) fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
@@ -3369,11 +3378,12 @@ impl LayerReference {
             if j == i {
                 continue;
             }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
+            if key.time == to {
                 return Ok(false);
             }
         }
         mask.path_keys[i].time = to;
+        mask.path_keys.sort_by_key(|k| k.time);
         self.commit_masks(masks)?;
         Ok(true)
     }
@@ -3406,6 +3416,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -3413,7 +3424,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &masks[at].path_keys[i]
+                &masks[at].path_keys[order[i]]
             } else {
                 match masks[at].path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,
@@ -3881,8 +3892,7 @@ impl LayerReference {
         before: &[lumit_core::shape::modifier::ShapeEntry],
         items: Vec<lumit_core::shape::modifier::ShapeEntry>,
     ) -> Vec<lumit_core::ops::Op> {
-        // Both boxes on the same clock, the head of the layer, so the delta
-        // is the edit's own, not the repeater's animation moving underneath it.
+        let _on = self.at_head(layer);
         let shift = lumit_core::shape::corner_shift(before, &items);
         self.shape_ops_by(layer, shift, items)
     }
@@ -3965,6 +3975,7 @@ impl LayerReference {
         if lumit_core::shape::contents_bounds(before, 0.0).is_none() {
             let offset = layer.start_offset.0;
             let items = crate::api::shape::write_entries(&contents, before, offset, None)?;
+            let _on = self.at_head(&layer);
             if let Some((x, y, ..)) = lumit_core::shape::contents_bounds(&items, 0.0) {
                 let ops = self.shape_ops_by(&layer, (x, y), items);
                 return self.commit(lumit_core::ops::Op::Batch { ops });
@@ -4008,11 +4019,12 @@ impl LayerReference {
             if j == i {
                 continue;
             }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
+            if key.time == to {
                 return Ok(false);
             }
         }
         item.path_keys[i].time = to;
+        item.path_keys.sort_by_key(|k| k.time);
         self.commit_shape_items(&layer, before, items)?;
         Ok(true)
     }
@@ -4045,6 +4057,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -4052,7 +4065,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &item.path_keys[i]
+                &item.path_keys[order[i]]
             } else {
                 match item.path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,
@@ -4245,9 +4258,6 @@ impl LayerReference {
     /// keeps what it lands on, so the overlap becomes a crossfade
     /// (docs/impl/audio-timeline.md §2); without it the drop overwrites, which
     /// is what a picture row does, since it can show only one clip at a time.
-    ///
-    /// A drop before the row's own zero lands at the zero: a clip's place is
-    /// layer time and cannot go negative.
     #[frb(sync)]
     pub fn add_clip(
         &self,
@@ -4278,12 +4288,12 @@ impl LayerReference {
             .unwrap_or((Rational::ZERO, whole, whole))
         };
 
-        let at = self.layer_time_of_frame(&comp, &layer, at_frame)?;
         let mut clips = clips.clone();
+        let (at, zero) = zero_before(&comp, &layer, &mut clips, at_frame)?;
         let clip = lumit_core::sequence::Clip::new(source, source_in, source_out, at, length);
         let dropped = clip.id;
         clips.push(clip);
-        self.commit_clips(placed(clips, dropped, overlap))
+        self.commit_clips_with_offset(placed(clips, dropped, overlap), zero)
     }
 
     /// Move a clip to `to_frame`, on this layer, on `target`, or onto a row
@@ -4336,10 +4346,11 @@ impl LayerReference {
                 };
                 let mut theirs = theirs.clone();
                 let mut moved = moved;
-                moved.place_start = self.layer_time_of_frame(&comp, &onto, to_frame)?;
+                let (at, zero) = zero_before(&comp, &onto, &mut theirs, to_frame)?;
+                moved.place_start = at;
                 let dropped = moved.id;
                 theirs.push(moved);
-                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
+                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), zero)?);
             }
             None => {
                 let mut moved = moved;
@@ -4375,24 +4386,6 @@ impl LayerReference {
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
-    }
-
-    /// A comp frame as a time on `layer`'s own clock, never before its zero.
-    ///
-    /// A clip's place is layer time and cannot go negative, so a drop before
-    /// the start of the row lands at the start of the row.
-    #[frb(ignore)]
-    fn layer_time_of_frame(
-        &self,
-        comp: &lumit_core::model::Composition,
-        layer: &Layer,
-        frame: i64,
-    ) -> Result<Rational, BridgeError> {
-        let at = shown_moment(comp, layer.id, frame)?
-            .0
-            .checked_sub(layer.start_offset.0)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        Ok(if at.is_negative() { Rational::ZERO } else { at })
     }
 
     /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
@@ -6327,6 +6320,7 @@ impl LayerReference {
                     ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
                 })
                 .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
+            LayerKind::Text { .. } => lumit_text::seed::seed_size(&doc, comp, layer),
             _ => return None,
         };
         (w > 0 && h > 0).then_some((w, h))
@@ -7982,6 +7976,25 @@ pub(crate) fn sequenced(layer: &Layer) -> Result<Layer, BridgeError> {
     converted.audio_streams = Default::default();
     converted.kind = LayerKind::Sequence { clips: vec![clip] };
     Ok(converted)
+}
+
+#[frb(ignore)]
+fn zero_before(
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    clips: &mut [lumit_core::sequence::Clip],
+    frame: i64,
+) -> Result<(Rational, lumit_core::time::CompTime), BridgeError> {
+    let at = shown_moment(comp, layer.id, frame)?.0;
+    let was = layer.start_offset.0;
+    let zero = was.min(at);
+    let bad = |_| BridgeError::InvalidTime;
+    let shift = was.checked_sub(zero).map_err(bad)?;
+    for clip in clips {
+        clip.place_start = clip.place_start.checked_add(shift).map_err(bad)?;
+    }
+    let at = at.checked_sub(zero).map_err(bad)?;
+    Ok((at, lumit_core::time::CompTime(zero)))
 }
 
 /// The row after a clip has been put down on it.

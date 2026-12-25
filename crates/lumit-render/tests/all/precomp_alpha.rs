@@ -172,3 +172,90 @@ fn an_adjustment_layer_leaves_the_background_behind_it() {
     let ground: Vec<f32> = GROUND.repeat((SIZE * SIZE) as usize);
     assert_close(&frame(&mut r, doc, main, 0), &ground, "cropped");
 }
+
+#[test]
+fn the_background_shows_through_whatever_an_adjustment_layer_leaves_open() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    const BACK: [f32; 4] = [0.4, 0.3, 0.1, 1.0];
+    const UNDER: [f32; 4] = [0.2, 0.1, 0.4, 1.0];
+    let half = |l: &mut Layer| l.transform.opacity = Property::fixed(50.0);
+    let masked = |l: &mut Layer| {
+        let mask = lumit_core::mask::Mask::rectangle(0.0, 0.0, f64::from(SIZE / 2), 100.0);
+        l.masks.push(mask);
+    };
+    let adjust = |doc: &mut Document, at, (name, row, v), edit: &dyn Fn(&mut Layer)| {
+        solid(doc, at, [1.0; 4], |l| {
+            l.adjustment = true;
+            let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+            let param = effect.params.iter_mut().find(|p| p.id == row).unwrap();
+            param.value = EffectValue::Float(Property::fixed(v));
+            l.effects.push(effect);
+            edit(l);
+        });
+    };
+    let sum = |a: f32, b: f32| [0, 1, 2].map(|c| UNDER[c] * a + BACK[c] * b);
+    let (brighter, gone) = (("exposure", "stops", 1.0), ("crop", "left", 100.0));
+    type Edit<'a> = &'a dyn Fn(&mut Layer);
+    let same: Edit = &|_| {};
+    let cases: [(&str, _, Edit, Edit, [[f32; 3]; 2]); 8] = [
+        ("solid", brighter, same, same, [sum(2.0, 0.0); 2]),
+        ("see-through", brighter, same, &half, [sum(1.0, 1.0); 2]),
+        ("half on", brighter, &half, same, [sum(1.5, 0.0); 2]),
+        (
+            "masked",
+            brighter,
+            &masked,
+            same,
+            [2.0, 1.0].map(|k| sum(k, 0.0)),
+        ),
+        ("cleared", gone, same, same, [sum(0.0, 1.0); 2]),
+        (
+            "cleared, see-through",
+            gone,
+            same,
+            &half,
+            [sum(0.0, 1.0); 2],
+        ),
+        ("cleared, half on", gone, &half, same, [sum(0.5, 0.5); 2]),
+        (
+            "cleared, masked",
+            gone,
+            &masked,
+            same,
+            [sum(0.0, 1.0), sum(1.0, 0.0)],
+        ),
+    ];
+    for (what, effect, on_adjustment, on_under, [left, right]) in cases {
+        let mut doc = Document::new();
+        let main = comp(&mut doc);
+        for item in &mut doc.items {
+            if let ProjectItem::Composition(c) = item {
+                Arc::make_mut(c).background = LinearColour(BACK);
+            }
+        }
+        adjust(&mut doc, main, effect, on_adjustment);
+        solid(&mut doc, main, UNDER, on_under);
+        let want: Vec<f32> = (0..SIZE * SIZE)
+            .flat_map(|i| {
+                let [r, g, b] = if i % SIZE < SIZE / 2 { left } else { right };
+                [r, g, b, 1.0]
+            })
+            .collect();
+        assert_close(&frame(&mut r, doc, main, 0), &want, what);
+    }
+
+    let mut doc = Document::new();
+    let inner = comp(&mut doc);
+    let main = comp(&mut doc);
+    adjust(&mut doc, inner, brighter, same);
+    solid(&mut doc, inner, UNDER, half);
+    let placed = layer(&doc, main, LayerKind::Precomp { comp: inner });
+    push(&mut doc, main, placed);
+    solid(&mut doc, main, BACK, |_| {});
+    let [r_, g, b] = sum(1.0, 0.5);
+    let want = [r_, g, b, 1.0].repeat((SIZE * SIZE) as usize);
+    assert_close(&frame(&mut r, doc, main, 0), &want, "over nothing");
+}

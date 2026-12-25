@@ -36,8 +36,8 @@ fn named(node: &Property, name: &str) -> String {
 fn shared(conv: &mut Conv<'_>, fx: &mut Fx<'_>, node: &Property) {
     let id = |name: &str| named(node, name);
     fx.set("source", EffectValue::Choice(SOURCE_LAYER));
-    fx.point(conv, &id("Start Point"), "from_x", "from_y", 1.0);
-    fx.point(conv, &id("End Point"), "to_x", "to_y", 1.0);
+    fx.point(conv, &id("Start Point"), "from_x", "from_y");
+    fx.point(conv, &id("End Point"), "to_x", "to_y");
     // A path chosen is what the bands are laid along.
     fx.mask(conv, &id("Path"), "path");
     if fx.still(conv, &id("Path")).is_some_and(|v| v >= 1.0) && !conv.masks.is_empty() {

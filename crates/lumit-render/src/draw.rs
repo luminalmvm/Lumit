@@ -204,12 +204,57 @@ pub struct DofInputDraw {
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub moment: bool,
 }
 
 impl DofInputDraw {
     pub(crate) fn plain_name(&self) -> Option<u128> {
         let plain = self.fx.is_empty() && self.nested.is_none();
         self.rgba.raster_name().filter(|_| plain)
+    }
+
+    pub(crate) fn past_edges(
+        &self,
+        texels: [u32; 2],
+    ) -> ([f32; 2], Option<std::borrow::Cow<'_, MapPlace>>) {
+        let place = self.place.as_deref();
+        if texels == [0, 0] {
+            return (self.natural, place.map(std::borrow::Cow::Borrowed));
+        }
+        let per = self.natural[0] / self.tex_w.max(1) as f32;
+        let [x, y] = texels.map(|n| n as f32 * per);
+        let moved = lumit_gpu::composite::place_matrix(
+            (-x, -y),
+            (0.0, 0.0),
+            (100.0, 100.0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let onto = |to| lumit_gpu::composite::concat_place(to, moved);
+        (
+            [self.natural[0] + x * 2.0, self.natural[1] + y * 2.0],
+            place.map(|p| {
+                std::borrow::Cow::Owned(MapPlace {
+                    placed: p.placed.map(onto),
+                    ..*p
+                })
+            }),
+        )
+    }
+
+    pub(crate) fn name_at(
+        &self,
+        working: wgpu::TextureFormat,
+        raster: (u32, u32),
+        of: (f32, f32),
+    ) -> Option<u128> {
+        let name = self.plain_name().filter(|_| self.colour_space.is_none())?;
+        let lie = (self.tex_w, self.tex_h, self.format, self.natural);
+        let place = self.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let words = format!("{:?}", (lie, place, working, raster, of));
+        Some(crate::cache::folded(b"layerinput/", name, words.as_bytes()))
     }
 
     pub(crate) fn lies_like(&self, other: &Self) -> bool {
@@ -222,7 +267,7 @@ impl DofInputDraw {
 
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct MapPlace {
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
@@ -414,6 +459,7 @@ pub enum DrawSource {
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
         scale: f32,
+        held: bool,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,
@@ -438,7 +484,7 @@ pub enum DrawSource {
 type Make = Box<dyn Fn() -> std::sync::Arc<Vec<u8>> + Send + Sync>;
 
 #[derive(Clone)]
-pub struct Bytes(std::sync::Arc<Later>);
+pub struct Bytes(std::sync::Arc<Later>, [u32; 2]);
 
 pub(crate) struct Later {
     made: std::sync::OnceLock<std::sync::Arc<Vec<u8>>>,
@@ -450,7 +496,19 @@ impl Bytes {
     pub(crate) fn raster(name: u128, ready: Option<std::sync::Arc<Vec<u8>>>, make: Make) -> Self {
         let made = ready.map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from);
         let (raster, make) = (Some(name), Some(make));
-        Self(std::sync::Arc::new(Later { made, raster, make }))
+        Self(std::sync::Arc::new(Later { made, raster, make }), [0; 2])
+    }
+
+    pub(crate) fn with_margin(self, margin: [u32; 2]) -> Self {
+        Self(self.0, margin)
+    }
+
+    pub(crate) fn margin(&self) -> [u32; 2] {
+        self.1
+    }
+
+    pub(crate) fn size(&self, (w, h): (u32, u32)) -> (u32, u32) {
+        (w + self.1[0] * 2, h + self.1[1] * 2)
     }
 
     pub(crate) fn made(&self) -> Option<&std::sync::Arc<Vec<u8>>> {
@@ -471,7 +529,7 @@ impl Bytes {
     }
 
     pub(crate) fn upgrade(held: &std::sync::Weak<Later>) -> Option<Self> {
-        held.upgrade().map(Self)
+        held.upgrade().map(|later| Self(later, [0; 2]))
     }
 
     pub(crate) fn transient(&self) -> std::sync::Arc<Vec<u8>> {
@@ -490,7 +548,7 @@ impl Bytes {
 impl From<std::sync::Arc<Vec<u8>>> for Bytes {
     fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
         let (made, raster, make) = (rgba.into(), None, None);
-        Self(std::sync::Arc::new(Later { made, raster, make }))
+        Self(std::sync::Arc::new(Later { made, raster, make }), [0; 2])
     }
 }
 
@@ -538,7 +596,7 @@ pub struct TemporalBelow {
 /// on every ordinary draw and every non-accumulation adjustment.
 pub struct AccumulationBelow {
     /// One below-stack draw list + camera per sub-frame sample time `τ_k`.
-    pub samples: Vec<(Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>)>,
+    pub samples: Vec<std::sync::Arc<ShutterSample>>,
     /// The Blend row's mode, and its Mix, 0..1 (1 = full accumulation blur).
     pub mix: (u32, f32),
     /// **The Matte, scaling Shutter angle per pixel** (docs/08 §2.6).
@@ -557,6 +615,12 @@ pub struct AccumulationBelow {
     /// (`AccumulationMbParams::shutter_anchor`): the point a darker matte
     /// shrinks the shutter toward, so black is the unblurred frame.
     pub anchor: f32,
+}
+
+pub struct ShutterSample {
+    pub draws: Vec<CompLayerDraw>,
+    pub camera: Option<lumit_core::model::CameraPose>,
+    pub name: std::sync::OnceLock<u128>,
 }
 
 pub struct CompLayerDraw {

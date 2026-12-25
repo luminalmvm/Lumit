@@ -33,12 +33,6 @@ impl DisplayParams {
     }
 }
 
-impl Default for DisplayParams {
-    fn default() -> Self {
-        Self::NEUTRAL
-    }
-}
-
 impl ColourEngine {
     pub fn new(ctx: &GpuContext) -> Self {
         // The OCIO sampler is prepended rather than included: WGSL has no
@@ -189,7 +183,7 @@ impl ColourEngine {
         };
         // All eight are started here, so they compile side by side.
         let linearise = make(WORKING_FORMAT, "linearise", "fs_copy");
-        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio");
+        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio_in");
         let linearise_decode = make(WORKING_FORMAT, "linearise-decode", "fs_decode");
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
@@ -308,7 +302,7 @@ impl ColourEngine {
         LinearisePair {
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
             decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
-            ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio"),
+            ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio_in"),
         }
     }
 }
@@ -567,15 +561,6 @@ impl ColourEngine {
     /// a DXGI share handle must be BGRA or ANGLE cannot open the surface, and
     /// it declines silently. Encoded by the same hardware sRGB write as
     /// [`Self::display`], so the values are bit-identical, reordered.
-    pub fn display_bgra(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        view: DisplayParams,
-    ) -> wgpu::Texture {
-        self.display_bgra_through(ctx, src, view, None)
-    }
-
     pub fn display_bgra_through(
         &self,
         ctx: &GpuContext,

@@ -635,10 +635,12 @@ impl LayerReference {
         let mut parts = parts.into_iter();
         let kept = parts.next().unwrap_or_default();
         let mut ops = self.shape_ops(&layer, before, kept);
+        let mut blank = layer.clone();
+        blank.kind = lumit_core::model::LayerKind::Shape { contents: vec![] };
         let mut copies = Vec::new();
         for (n, part) in parts.enumerate() {
             let mut copy =
-                lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
+                lumit_core::edits::layer_copy(&blank).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
             // The new layer's picture is its own art's box, so its anchor
             // follows that box's corner from the one the art was drawn in,
@@ -689,11 +691,13 @@ impl LayerReference {
             .to_f64();
         let t = lumit_core::group::retime::GroupClocks::new(&comp).comp_time(layer.id, t);
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let mut on = None;
         let (contents, origin) = match &layer.kind {
             LayerKind::Text { document } => {
                 crate::outlines::text_art(self, &layer, document, t, lt)?
             }
             LayerKind::Shape { contents } => {
+                on = self.at_head(&layer);
                 let corner = lumit_core::shape::contents_bounds(contents, 0.0);
                 let (x0, y0, ..) = corner.ok_or(BridgeError::NothingToConvert)?;
                 (contents.clone(), (x0, y0))
@@ -720,7 +724,9 @@ impl LayerReference {
         if contents.is_empty() {
             return Err(BridgeError::NothingToConvert);
         }
-        crate::outlines::add_above(self, contents, origin, apart)
+        let made = crate::outlines::add_above(self, contents, origin, apart);
+        drop(on);
+        made
     }
 
     /// Whether this layer reads an Illustrator file, so Shapes from vector

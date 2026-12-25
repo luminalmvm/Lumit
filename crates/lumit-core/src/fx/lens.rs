@@ -21,7 +21,7 @@ pub struct LensRow {
     pub ior: f32,
     /// Abbe number of what follows (0 for air).
     pub abbe: f32,
-    /// Clear semi-aperture, mm.
+    /// Clear diameter, mm, though the files name the column `semi_ap`.
     pub semi_ap_mm: f32,
     /// The coating column: 0 bare, 1 coated, 2 and up multicoat.
     pub coating: f32,

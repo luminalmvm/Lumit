@@ -67,6 +67,13 @@ pub const AUDIO_BLOCK_SAMPLES: usize = AUDIO_BLOCK_FRAMES * AUDIO_CHANNELS;
 /// The splice ramp either side of a dry stretch: 5 ms at 48 kHz.
 pub const AUDIO_SPLICE_FRAMES: usize = 240;
 
+const RING_STEP_BLOCKS: usize = 188;
+pub const RING_BLOCKS: usize = RING_STEP_BLOCKS * 15;
+pub const SETTLE_FRAMES: usize = 4096;
+const SETTLED: f32 = 1e-6;
+const RING_QUIET: f64 = 1e-5;
+const RING_FALL: f64 = 0.95;
+
 /// One live audio effect the mixer can play sound through.
 ///
 /// Implemented by the plugin host (`lumit-aplug`'s brokered CLAP instance
@@ -115,6 +122,18 @@ pub trait AudioProcessor: Send + Sync {
     /// one moves the sound earlier, this one lets it finish.
     fn tail(&self) -> u32 {
         0
+    }
+
+    fn tail_at(&self, _values: &[(ParamId, f64)]) -> u32 {
+        self.tail()
+    }
+
+    fn may_ring_on(&self) -> bool {
+        false
+    }
+
+    fn wants_reopen(&self) -> bool {
+        false
     }
 
     /// Whether this effect has to hear its whole input before its first
@@ -202,6 +221,11 @@ pub fn run_chain(chain: &[ChainLink], input: &[f32]) -> ChainOutput {
     })
 }
 
+pub fn longest_tail(processor: &dyn AudioProcessor, values: &[Vec<(ParamId, f64)>]) -> u32 {
+    let tails = values.iter().map(|rows| processor.tail_at(rows));
+    tails.fold(processor.tail(), u32::max)
+}
+
 /// [`run_chain`], given up between blocks once `stop` is raised: `None` then,
 /// and nothing of the run is kept. A long bake a newer edit has made stale
 /// stops within a block of being asked.
@@ -219,7 +243,7 @@ pub fn run_chain_until(
     // Tails sum as latencies do: an echo into a reverb rings for both.
     let tail: u32 = chain
         .iter()
-        .map(|link| link.processor.tail())
+        .map(|link| longest_tail(link.processor.as_ref(), &link.values))
         .fold(0u32, u32::saturating_add);
     if chain.is_empty() || frames == 0 {
         return Some(ChainOutput {
@@ -243,14 +267,21 @@ pub fn run_chain_until(
     // processor cannot be asked for half a block and the last one is simply
     // silent past the end.
     let wanted = frames + latency as usize + tail as usize;
-    let blocks = wanted.div_ceil(AUDIO_BLOCK_FRAMES);
+    let rings = chain.iter().any(|link| link.processor.may_ring_on());
+    let settle = if rings {
+        0
+    } else {
+        SETTLE_FRAMES.saturating_sub(tail as usize)
+    };
+    let blocks = (wanted + settle).div_ceil(AUDIO_BLOCK_FRAMES);
+    let mut end = blocks;
     let padded = blocks * AUDIO_BLOCK_SAMPLES;
 
     let mut src = vec![0.0f32; padded];
     let head = (frames * AUDIO_CHANNELS).min(padded);
     src[..head].copy_from_slice(&input[..head]);
     let mut dst = vec![0.0f32; padded];
-    let mut wet = vec![false; blocks];
+    let mut wet = Vec::with_capacity(blocks);
     let mut dry_blocks = 0usize;
     let mut dry_by_link = vec![0usize; chain.len()];
 
@@ -264,39 +295,104 @@ pub fn run_chain_until(
             }
         }
         link.processor.look(&src, &link.values);
-        for (b, flag) in wet.iter_mut().enumerate() {
-            if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                return None;
-            }
-            let at = b * AUDIO_BLOCK_SAMPLES;
-            let end = at + AUDIO_BLOCK_SAMPLES;
-            let values = link
-                .values
-                .get(b)
-                .or_else(|| link.values.last())
-                .map_or(&[][..], Vec::as_slice);
-            let steady = (b * AUDIO_BLOCK_FRAMES) as i64;
-            *flag = link
-                .processor
-                .process(&src[at..end], &mut dst[at..end], values, steady);
-            if !*flag {
-                dst[at..end].copy_from_slice(&src[at..end]);
-                dry_blocks += 1;
-                dry_by_link[li] += 1;
-            }
+        wet.clear();
+        run_link(link, &src, &mut dst, &mut wet, end, stop)?;
+        if link.processor.may_ring_on() {
+            end = ring_on(link, &mut src, &mut dst, &mut wet, end, stop)?;
         }
+        let dry = wet.iter().filter(|came_back| !**came_back).count();
+        dry_blocks += dry;
+        dry_by_link[li] += dry;
         splice(&mut dst, &src, &wet);
         std::mem::swap(&mut src, &mut dst);
     }
 
-    src.truncate(wanted * AUDIO_CHANNELS);
+    let heard = if end > blocks {
+        end * AUDIO_BLOCK_FRAMES
+    } else {
+        let after = &src[wanted * AUDIO_CHANNELS..];
+        let sounding = after.iter().rposition(|s| settle > 0 && s.abs() > SETTLED);
+        wanted + sounding.map_or(0, |i| i / AUDIO_CHANNELS + 1)
+    };
+    src.truncate(heard * AUDIO_CHANNELS);
     Some(ChainOutput {
         samples: src,
         dry_blocks,
         dry_by_link,
         latency,
-        tail,
+        tail: tail.saturating_add((heard - wanted) as u32),
     })
+}
+
+fn run_link(
+    link: &ChainLink,
+    src: &[f32],
+    dst: &mut [f32],
+    wet: &mut Vec<bool>,
+    end: usize,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<()> {
+    for b in wet.len()..end {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let span = b * AUDIO_BLOCK_SAMPLES..(b + 1) * AUDIO_BLOCK_SAMPLES;
+        let (from, to) = (src.get(span.clone())?, dst.get_mut(span)?);
+        let values = link
+            .values
+            .get(b)
+            .or_else(|| link.values.last())
+            .map_or(&[][..], Vec::as_slice);
+        let steady = (b * AUDIO_BLOCK_FRAMES) as i64;
+        let came_back = link.processor.process(from, to, values, steady);
+        if !came_back {
+            to.copy_from_slice(from);
+        }
+        wet.push(came_back);
+    }
+    Some(())
+}
+
+fn ring_on(
+    link: &ChainLink,
+    src: &mut Vec<f32>,
+    dst: &mut Vec<f32>,
+    wet: &mut Vec<bool>,
+    from: usize,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<usize> {
+    let mut end = from;
+    let mut last = f64::INFINITY;
+    'ring: while end < from + RING_BLOCKS {
+        let next = end + RING_STEP_BLOCKS;
+        src.resize(next * AUDIO_BLOCK_SAMPLES, 0.0);
+        dst.resize(next * AUDIO_BLOCK_SAMPLES, 0.0);
+        for b in end..next {
+            run_link(link, src, dst, wet, b + 1, stop)?;
+            if wet.last() == Some(&false) {
+                break 'ring;
+            }
+        }
+        let level = level_of(dst.get(end * AUDIO_BLOCK_SAMPLES..)?);
+        if level < RING_QUIET {
+            break;
+        }
+        if level > last * RING_FALL {
+            end = from;
+            break;
+        }
+        last = level;
+        end = next;
+    }
+    src.truncate(end * AUDIO_BLOCK_SAMPLES);
+    dst.truncate(end * AUDIO_BLOCK_SAMPLES);
+    wet.truncate(end);
+    Some(end)
+}
+
+fn level_of(samples: &[f32]) -> f64 {
+    let sum: f64 = samples.iter().map(|s| f64::from(*s).powi(2)).sum();
+    (sum / samples.len().max(1) as f64).sqrt()
 }
 
 /// Crossfade the wet signal to and from the dry one across every edge of a dry
@@ -605,6 +701,83 @@ mod tests {
             (out.samples[AUDIO_BLOCK_SAMPLES] - 0.5).abs() < 1e-6,
             "the echo lands in the block the tail bought"
         );
+    }
+
+    #[test]
+    fn an_effect_that_holds_sound_back_gives_all_of_it_at_the_end() {
+        use crate::fx::effects::audio::modulation::harness;
+        let input = [0.5; AUDIO_BLOCK_SAMPLES * 2];
+        for (name, held) in [("audio_chorus", 1000..4096), ("audio_vibrato", 1..1024)] {
+            let def = crate::fx::catalogue::BUILTIN_DEFS.get(name).unwrap();
+            let values = harness::values(def, &[]);
+            let processor = harness::open(def, &values);
+            let out = run_chain(
+                &[ChainLink {
+                    processor,
+                    values: vec![values],
+                }],
+                &input,
+            );
+            assert!(held.contains(&out.tail), "{name}: {}", out.tail);
+        }
+        let gain = link(Gain::new(None), vec![vec![(ParamId::new("p1"), 1.0)]]);
+        assert_eq!(run_chain(&[gain], &input).samples, input);
+    }
+
+    struct Rings {
+        fall: f32,
+        dies_at: usize,
+        level: Mutex<f32>,
+    }
+
+    impl AudioProcessor for Rings {
+        fn process(
+            &self,
+            input: &[f32],
+            output: &mut [f32],
+            _values: &[(ParamId, f64)],
+            steady: i64,
+        ) -> bool {
+            let mut level = self.level.lock().unwrap();
+            *level = (*level * self.fall).max(input[0]);
+            output.fill(*level);
+            (steady as usize) / AUDIO_BLOCK_FRAMES < self.dies_at
+        }
+
+        fn may_ring_on(&self) -> bool {
+            true
+        }
+    }
+
+    fn rung(fall: f32, dies_at: usize) -> ChainOutput {
+        let rings = ChainLink {
+            processor: Arc::new(Rings {
+                fall,
+                dies_at,
+                level: Mutex::new(0.0),
+            }),
+            values: Vec::new(),
+        };
+        let after = link(Gain::new(None), vec![vec![(ParamId::new("p1"), 2.0)]]);
+        run_chain(&[rings, after], &[0.5; AUDIO_BLOCK_SAMPLES * 2])
+    }
+
+    #[test]
+    fn a_plugin_that_reports_no_tail_is_heard_until_it_dies_away() {
+        let out = rung(0.99, usize::MAX);
+        let blocks = out.samples.len() / AUDIO_BLOCK_SAMPLES;
+        assert!((900..1300).contains(&blocks), "{blocks} blocks");
+        assert!((out.samples[2 * AUDIO_BLOCK_SAMPLES] - 0.99).abs() < 1e-4);
+        assert!(out.samples[out.samples.len() - 1] < 1e-4);
+        assert_eq!(out.tail as usize, (blocks - 2) * AUDIO_BLOCK_FRAMES);
+    }
+
+    #[test]
+    fn a_plugin_that_never_dies_away_or_stops_answering_ends_with_its_sound() {
+        for out in [rung(1.0, usize::MAX), rung(0.99, 50)] {
+            assert_eq!(out.samples.len(), 2 * AUDIO_BLOCK_SAMPLES);
+            assert_eq!((out.tail, out.dry_blocks), (0, 0));
+        }
     }
 
     #[test]

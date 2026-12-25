@@ -378,7 +378,7 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                           : _sample == null
                               ? const SizedBox.shrink()
                               : Text(
-                                  '= ${_sample!.toStringAsFixed(widget.decimals)}',
+                                  '= ${fixedText(_sample!, widget.decimals)}',
                                   key:
                                       const ValueKey('expression-editor-value'),
                                   style: t.mono.copyWith(color: t.textMuted),

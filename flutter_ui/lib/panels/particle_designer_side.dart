@@ -285,7 +285,6 @@ extension _Side on _ParticleDesignerState {
                   else
                     curveIdentity,
               ],
-              resetTip: l10n.tipResetCurve,
               plotSize: 120,
               onLive: (c, points) =>
                   _set(id, curves[c].id, curveValue(points), live: true),
@@ -399,6 +398,7 @@ extension _Side on _ParticleDesignerState {
                               _lifeColours[i],
                               values[_lifeColours[i]],
                               params[_lifeColours[i]]!),
+                          dragStartBehavior: DragStartBehavior.down,
                           onHorizontalDragUpdate: i == 0 || i == 3
                               ? null
                               : (d) => slide(i, d.delta.dx),

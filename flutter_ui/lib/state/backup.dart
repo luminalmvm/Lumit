@@ -855,6 +855,11 @@ class BackupState extends ChangeNotifier {
       // One written before the last save holds nothing the save has not.
       final written = await File(newest.path).lastModified();
       if (!written.isAfter(await File(path).lastModified())) return false;
+      if (_autosaveRead case (final file, final at, final hash)
+          when file == newest.path && at == written) {
+        final fact = _fact(to);
+        if (fact['auto'] == hash || fact['sent'] == hash) return false;
+      }
       if (_pumping != null || !identical(project, _project)) return false;
       return await _alone(_save(to, newest.path, project, auto: true));
     } catch (_) {
@@ -862,6 +867,8 @@ class BackupState extends ChangeNotifier {
       return false;
     }
   }
+
+  (String, DateTime, String)? _autosaveRead;
 
   /// The newest save of each project that has not gone yet.
   final Map<String, _Save> _waiting = {};
@@ -882,7 +889,7 @@ class BackupState extends ChangeNotifier {
   Future<void> _drain() async {
     while (_waiting.isNotEmpty && !_gone) {
       final save = _waiting.remove(_waiting.keys.first)!;
-      if (!await _send(save)) break;
+      if (!await _send(save) && _waiting.containsKey(save.id)) break;
     }
   }
 
@@ -912,7 +919,9 @@ class BackupState extends ChangeNotifier {
       if (await File(save.path).length() > backupLargest) {
         throw const CloudError('too_large', 413);
       }
+      final written = save.auto ? await File(save.path).lastModified() : null;
       final (size, hash, shape) = await _measureShape(save.path);
+      if (written != null) _autosaveRead = (save.path, written, hash);
       if (save.auto) {
         // The file as it was last saved, or the autosave last sent, over
         // again. Neither holds anything new.

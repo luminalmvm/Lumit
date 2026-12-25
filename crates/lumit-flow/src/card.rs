@@ -49,13 +49,13 @@ struct Step {
 
 pub(crate) struct CardPlan {
     size: (u32, u32),
-    measured: Vec<Step>,
+    measured: [Vec<Step>; 2],
     settle: Vec<Step>,
     trusted: [Vec<Step>; 2],
     fields: [wgpu::Buffer; 4],
     soft: wgpu::Buffer,
     rough: wgpu::Buffer,
-    luma: wgpu::Buffer,
+    lumas: [wgpu::Buffer; 2],
 }
 
 pub(crate) struct Settling {
@@ -133,21 +133,31 @@ impl CardPipelines {
         let frames = device.own_shader(wgpu::include_wgsl!("luma_frames.wgsl"));
         let work = device.own_shader(wgpu::include_wgsl!("card.wgsl"));
         let out = device.own_shader(wgpu::include_wgsl!("card_out.wgsl"));
-        let make = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, name: &str| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let bound = |layout: &wgpu::BindGroupLayout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("flow-card"),
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: ctx.pipeline_cache(),
             })
         };
+        let (inner, last, first) = (bound(&layout), bound(&out_layout), bound(&frame_layout));
+        let [agree, soften, push_first, push, pull_top, pull, pull_first, write, write_both, frame_luma] =
+            lumit_gpu::compiling::kernels(
+                ctx,
+                &Default::default(),
+                [
+                    ("agree", &work, &inner),
+                    ("soften", &work, &inner),
+                    ("push_first", &work, &inner),
+                    ("push", &work, &inner),
+                    ("pull_top", &work, &inner),
+                    ("pull", &work, &inner),
+                    ("pull_first", &work, &inner),
+                    ("write_field", &out, &last),
+                    ("write_both", &out, &last),
+                    ("frame_luma", &frames, &first),
+                ],
+            );
         let filler = || {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("flow-card-unused"),
@@ -157,16 +167,16 @@ impl CardPipelines {
             })
         };
         Self {
-            agree: make(&work, &layout, "agree"),
-            soften: make(&work, &layout, "soften"),
-            push_first: make(&work, &layout, "push_first"),
-            push: make(&work, &layout, "push"),
-            pull_top: make(&work, &layout, "pull_top"),
-            pull: make(&work, &layout, "pull"),
-            pull_first: make(&work, &layout, "pull_first"),
-            write: make(&out, &out_layout, "write_field"),
-            write_both: make(&out, &out_layout, "write_both"),
-            frame_luma: make(&frames, &frame_layout, "frame_luma"),
+            agree,
+            soften,
+            push_first,
+            push,
+            pull_top,
+            pull,
+            pull_first,
+            write,
+            write_both,
+            frame_luma,
             layout,
             out_layout,
             frame_layout,
@@ -250,7 +260,7 @@ impl CardPlan {
         [on, back]: [&wgpu::Buffer; 2],
         [on_settled, back_settled]: [&wgpu::Buffer; 2],
         (pyramid, raw, soft): (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer),
-        luma: &wgpu::Buffer,
+        lumas: [&wgpu::Buffer; 2],
     ) -> Self {
         let (w, h) = (size.0 as u32, size.1 as u32);
         let own = Params {
@@ -313,7 +323,7 @@ impl CardPlan {
         }
         Self {
             size: (w, h),
-            measured: trust(on, back),
+            measured: [trust(on, back), trust(back, on)],
             settle,
             trusted: [
                 trust(on_settled, back_settled),
@@ -322,7 +332,7 @@ impl CardPlan {
             fields: [on, back, on_settled, back_settled].map(Clone::clone),
             soft: soft.clone(),
             rough: pyramid.clone(),
-            luma: luma.clone(),
+            lumas: lumas.map(Clone::clone),
         }
     }
 
@@ -334,10 +344,10 @@ impl CardPlan {
         &self,
         ctx: &GpuContext,
         p: &CardPipelines,
-        field: usize,
+        [field, luma]: [&wgpu::Buffer; 2],
         (to, sign, still): (&wgpu::Texture, f32, bool),
         guide: Option<&wgpu::Texture>,
-    ) -> Option<Step> {
+    ) -> Step {
         let params = Params {
             w: self.size.0,
             h: self.size.1,
@@ -347,8 +357,8 @@ impl CardPlan {
             still: u32::from(still),
             ..Params::default()
         };
-        let from = [self.fields.get(field)?, &self.soft, &self.luma];
-        Some(Self::writing(ctx, p, &p.write, params, from, guide, to))
+        let from = [field, &self.soft, luma];
+        Self::writing(ctx, p, &p.write, params, from, guide, to)
     }
 
     fn writing(
@@ -418,10 +428,21 @@ impl FlowEngine {
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         set: &FlowSettings,
-        turned: bool,
+        scale: f32,
     ) -> Option<wgpu::Texture> {
-        let made = self.gpu.as_mut()?.field_texture(ctx, a, b, set, turned);
-        self.kept(made)
+        let made = self.gpu.as_mut()?.fields(ctx, [a, b], set, (scale, false));
+        self.kept(made).map(|(on, _)| on)
+    }
+
+    pub fn fields_both_ways(
+        &mut self,
+        ctx: &GpuContext,
+        between: [&wgpu::Texture; 2],
+        set: &FlowSettings,
+    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        let made = self.gpu.as_mut()?.fields(ctx, between, set, (1.0, true));
+        let (on, back) = self.kept(made)?;
+        Some((on, back?))
     }
 
     pub fn settled_textures(
@@ -448,28 +469,30 @@ impl FlowEngine {
 }
 
 impl crate::gpu::GpuFlow {
-    fn field_texture(
+    fn fields(
         &mut self,
         ctx: &GpuContext,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
+        [a, b]: [&wgpu::Texture; 2],
         set: &FlowSettings,
-        turned: bool,
-    ) -> Result<wgpu::Texture, FlowError> {
+        (scale, both): (f32, bool),
+    ) -> Result<(wgpu::Texture, Option<wgpu::Texture>), FlowError> {
         let (w, h) = (a.width(), a.height());
         let still = a == b;
         let Some(size) = self.plan_for(a, b, set)? else {
             let trust = if still { 1.0 } else { crate::VALID_DIM };
-            return Ok(same_everywhere(ctx, [0.0, 0.0, trust, 0.0], w, h));
+            let same = || same_everywhere(ctx, [0.0, 0.0, trust, 0.0], w, h);
+            return Ok((same(), both.then(same)));
         };
-        let out = lumit_gpu::fx::common::flow_texture(ctx, w, h);
-        let sign = if turned { -1.0 } else { 1.0 };
+        let field = || lumit_gpu::fx::common::flow_texture(ctx, w, h);
+        let (on, back) = (field(), both.then(field));
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
-        let write = plan
-            .write(ctx, p, 0, (&out, sign, still), Some(a))
-            .ok_or_else(missing)?;
+        let [first, second, ..] = &plan.fields;
+        let [of_a, of_b] = &plan.lumas;
+        let mut writes = vec![plan.write(ctx, p, [first, of_a], (&on, scale, still), Some(a))];
+        if let Some(back) = &back {
+            writes.push(plan.write(ctx, p, [second, of_b], (back, scale, still), Some(b)));
+        }
         let mut encoder = ctx.encoder("flow-field");
         if !still {
             self.record_luma(&mut encoder, &lumas, size);
@@ -477,14 +500,16 @@ impl crate::gpu::GpuFlow {
         }
         {
             let mut pass = pass(&mut encoder, "flow-field");
-            if !still {
-                run(&mut pass, &plan.measured);
+            for (trust, write) in plan.measured.iter().zip(&writes) {
+                if !still {
+                    run(&mut pass, trust);
+                }
+                run(&mut pass, std::slice::from_ref(write));
             }
-            run(&mut pass, &[write]);
         }
         drop(encoder);
         ctx.flush_paced();
-        Ok(out)
+        Ok((on, back))
     }
 
     fn settled_textures(
@@ -503,15 +528,12 @@ impl crate::gpu::GpuFlow {
         let on = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let back = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
         let still = a == b;
-        let on_out = plan
-            .write(ctx, p, 2, (&on, 1.0, still), None)
-            .ok_or_else(missing)?;
-        let back_out = plan
-            .write(ctx, p, 3, (&back, 1.0, still), None)
-            .ok_or_else(missing)?;
+        let [_, _, settled, settled_back] = &plan.fields;
+        let [of_a, of_b] = &plan.lumas;
+        let on_out = plan.write(ctx, p, [settled, of_a], (&on, 1.0, still), None);
+        let back_out = plan.write(ctx, p, [settled_back, of_b], (&back, 1.0, still), None);
         let mut encoder = ctx.encoder("flow-settled");
         if !still {
             self.record_luma(&mut encoder, &lumas, size);
@@ -553,7 +575,7 @@ impl crate::gpu::GpuFlow {
                 p,
                 &p.write_both,
                 params,
-                [on, back, &plan.luma],
+                [on, back, &plan.lumas[0]],
                 None,
                 both,
             ),

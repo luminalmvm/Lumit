@@ -51,14 +51,6 @@ impl<'a> FlowField<'a> {
             height,
         })
     }
-
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
 }
 
 /// Derive the next frame's seeds from the previous frame's matte.
@@ -134,10 +126,6 @@ pub fn warp_and_seed(
 /// boundary is a couple of pixels out as often as a flow field's is, and a seed
 /// planted on the wrong side of an edge is an error the geodesic walk carries
 /// across the whole region.
-///
-/// The mask arrives as a **borrowed plain slice**, like the flow does and for
-/// the same reason: whoever ran the model owns it, and nothing that opens one
-/// comes anywhere near this crate.
 ///
 /// The frame's own strokes are stamped on top afterwards by the caller, which
 /// is how the user outranks the machine.
