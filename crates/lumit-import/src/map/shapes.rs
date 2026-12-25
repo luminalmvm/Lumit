@@ -120,8 +120,15 @@ struct Drawn {
     /// Operators worked into the points, each after this many of the
     /// innermost group transforms, which is the space it was in.
     bakes: Vec<(usize, Bake)>,
-    merge: Option<(usize, u32)>,
+    merges: Vec<Merge>,
     copies: Vec<(usize, usize, Repeater)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Merge {
+    level: usize,
+    of: usize,
+    mode: u32,
 }
 
 #[derive(Clone)]
@@ -133,17 +140,18 @@ enum Reach {
 impl Drawn {
     fn meet(&mut self, level: usize, reach: &Reach) {
         match reach {
-            Reach::Trim([start, end, offset]) => self.mods.push(ModifierKind::Trim(Trim {
-                start: start.clone(),
-                end: end.clone(),
-                offset: offset.clone(),
-                extra: serde_json::Map::new(),
-            })),
+            Reach::Trim([start, end, offset]) => self.mods.push(ModifierKind::Trim(
+                Trim::either_way(start.clone(), end.clone(), offset.clone()),
+            )),
             Reach::Path(Op::Bake(bake)) => {
                 let depth = self.chain.len().saturating_sub(level);
                 self.bakes.push((depth, bake.clone()));
             }
-            Reach::Path(Op::Merge(mode)) => self.merge = Some((level, *mode)),
+            Reach::Path(Op::Merge { of, mode }) => self.merges.push(Merge {
+                level,
+                of: *of,
+                mode: *mode,
+            }),
             Reach::Path(Op::Offset(amount, _)) => self.mods.push(ModifierKind::Offset(Offset {
                 amount: amount.clone(),
                 extra: serde_json::Map::new(),
@@ -391,7 +399,7 @@ fn walk(
                 chain: chain.to_vec(),
                 mods: Vec::new(),
                 bakes: Vec::new(),
-                merge: None,
+                merges: Vec::new(),
                 copies: Vec::new(),
             };
             for (level, reach) in below(at) {
@@ -440,6 +448,7 @@ fn walk(
             kept_still(conv, &here);
         }
         let (dashes, dash_offset) = dashes(conv, &here, props);
+        let mut before: &[Merge] = &[];
         let mut painted: Vec<(Art, Option<u32>)> = drawn
             .iter()
             .filter(|(above, _)| *above < at)
@@ -453,26 +462,39 @@ fn walk(
                 let between = d.copies.iter().filter(|(l, n, _)| *l > level || *n < at);
                 art.mods
                     .extend(between.map(|(.., copies)| ModifierKind::Repeat(copies.clone())));
-                let merge = d.merge.filter(|(l, _)| *l >= level);
-                Some((art, merge.map(|(_, mode)| mode)))
+                let both = |m: &&Merge| m.level >= level && before.contains(m);
+                let mode = d.merges.iter().find(both).map(|m| m.mode);
+                before = &d.merges;
+                Some((art, mode))
             })
             .collect();
-        if !match_name_of(node).ends_with("Stroke") {
-            let even_odd = still_value(props, "ADBE Vector Fill Rule", 1.0) == 2.0;
-            holes(&mut painted, even_odd, chain.iter().any(|x| x.faded));
-        }
-        let mut merged = Vec::new();
-        for (mut art, mode) in painted {
-            let Some(mode) = mode else {
-                items.push((at, art));
-                continue;
-            };
-            art.item.combine = if merged.is_empty() { 0 } else { mode };
-            merged.push(art);
+        let filled = !match_name_of(node).ends_with("Stroke");
+        let even_odd = filled && still_value(props, "ADBE Vector Fill Rule", 1.0) == 2.0;
+        if painted.iter().all(|(_, mode)| mode.unwrap_or(0) == 0) {
+            painted.iter_mut().for_each(|(_, mode)| *mode = None);
+            if filled {
+                holes(&mut painted, even_odd, chain.iter().any(|x| x.faded));
+            }
         }
         // Pushed backwards, as the whole list is turned round at the end and a
         // run of combined items has to start with the topmost.
-        items.extend(merged.into_iter().rev().map(|item| (at, item)));
+        let mut run: Vec<Art> = Vec::new();
+        for (mut art, mode) in painted {
+            match mode {
+                Some(mode) if !run.is_empty() => {
+                    let same = || area(&art) * area(&run[0]) >= 0.0;
+                    art.item.combine = match mode {
+                        0 if even_odd => 4,
+                        0 if filled && !same() => 2,
+                        0 => 1,
+                        mode => mode,
+                    };
+                }
+                _ => items.extend(run.drain(..).rev().map(|art| (at, art))),
+            }
+            run.push(art);
+        }
+        items.extend(run.into_iter().rev().map(|art| (at, art)));
     }
     for (at, copies) in repeaters {
         for (_, art) in items.iter_mut().filter(|(above, _)| *above < at) {
@@ -513,27 +535,29 @@ fn dashes(
     (out, one(conv, path, list, "ADBE Vector Stroke Offset", 0.0))
 }
 
+fn area(art: &Art) -> f64 {
+    let v = &art.item.path.vertices;
+    (0..v.len())
+        .map(|i| {
+            let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
+            let ring = [
+                a.pos,
+                (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
+                (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
+                b.pos,
+            ];
+            ring.windows(2)
+                .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
+                .sum::<f64>()
+        })
+        .sum::<f64>()
+}
+
 fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool, faded: bool) {
     if painted.len() < 2 || painted.iter().any(|(_, merge)| merge.is_some()) {
         return;
     }
-    let area = |(art, _): &(Art, Option<u32>)| {
-        let v = &art.item.path.vertices;
-        (0..v.len())
-            .map(|i| {
-                let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
-                let ring = [
-                    a.pos,
-                    (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
-                    (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
-                    b.pos,
-                ];
-                ring.windows(2)
-                    .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
-                    .sum::<f64>()
-            })
-            .sum::<f64>()
-    };
+    let area = |(art, _): &(Art, Option<u32>)| area(art);
     let largest = painted
         .iter()
         .map(area)
