@@ -19620,6 +19620,10 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportSettings": "Export settings",
+  "@panelExportSettings": {
+    "description": "Panel name: the settings a composition is exported with."
+  },
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
@@ -41498,13 +41502,53 @@
   "@assetsView": {
     "description": "Display and ordering menu for media."
   },
-  "assetsViewProject": "Show Project",
-  "@assetsViewProject": {
-    "description": "Open the current project panel from Library."
-  },
   "assetsLibrary": "Library",
   "@assetsLibrary": {
     "description": "Project and Library browser. Library."
+  },
+  "assetsList": "List",
+  "@assetsList": {
+    "description": "Project and Library browser: the view that shows items as rows of text."
+  },
+  "assetsPictures": "Pictures",
+  "@assetsPictures": {
+    "description": "Project and Library browser: the view that shows each item as a picture."
+  },
+  "assetsStrips": "Filmstrips",
+  "@assetsStrips": {
+    "description": "Project and Library browser: the view that shows each clip as a strip of its frames."
+  },
+  "assetsSmart": "Smart folders",
+  "@assetsSmart": {
+    "description": "Project and Library browser: heading above Favourites, Unused and Missing, which fill themselves."
+  },
+  "assetsAllMedia": "All media",
+  "@assetsAllMedia": {
+    "description": "Project and Library browser: the top of the folder tree, which shows everything at once."
+  },
+  "assetsAscending": "Ascending",
+  "@assetsAscending": {
+    "description": "Project and Library browser: sort order, smallest or earliest first."
+  },
+  "assetsDescending": "Descending",
+  "@assetsDescending": {
+    "description": "Project and Library browser: sort order, largest or latest first."
+  },
+  "assetsOpenTab": "Open in new tab",
+  "@assetsOpenTab": {
+    "description": "Project and Library browser: open a folder in its own tab at the top of the panel."
+  },
+  "assetsCloseTab": "Close tab",
+  "@assetsCloseTab": {
+    "description": "Project and Library browser: close a folder that was opened in its own tab."
+  },
+  "assetsSearchTip": "Search",
+  "@assetsSearchTip": {
+    "description": "Project and Library browser: the button that opens the search field in a narrow panel."
+  },
+  "assetsClearRange": "Clear In and Out",
+  "@assetsClearRange": {
+    "description": "Project and Library browser: remove the marked part of a clip."
   },
   "assetsPreviewSize": "Preview size",
   "@assetsPreviewSize": {
@@ -41522,14 +41566,6 @@
   "@assetsForward": {
     "description": "Project and Library browser. Forward."
   },
-  "assetsFilters": "Filter items",
-  "@assetsFilters": {
-    "description": "Project and Library browser. Filter items."
-  },
-  "assetsAll": "All items",
-  "@assetsAll": {
-    "description": "Project and Library browser. All items."
-  },
   "assetsFavourites": "Favourites",
   "@assetsFavourites": {
     "description": "Project and Library browser. Favourites."
@@ -41542,7 +41578,7 @@
   "@assetsUnused": {
     "description": "Project and Library browser. Unused."
   },
-  "assetsMissing": "Missing media",
+  "assetsMissing": "Missing",
   "@assetsMissing": {
     "description": "Project and Library browser. Missing media."
   },
@@ -41719,10 +41755,6 @@
   "@assetsLocate": {
     "description": "Project and Library browser. Locate file."
   },
-  "assetsFilmstrip": "Filmstrip",
-  "@assetsFilmstrip": {
-    "description": "Project and Library browser. Filmstrip."
-  },
   "assetsChange": "Replace footage…",
   "@assetsChange": {
     "description": "Project and Library browser. Replace footage."
@@ -41731,10 +41763,6 @@
   "@assetsBusy": {
     "description": "Project and Library browser. Adding to Library."
   },
-  "assetsSelect": "Save selected items",
-  "@assetsSelect": {
-    "description": "Project and Library browser. Save selected items."
-  },
   "assetsLocation": "Show Library folder",
   "@assetsLocation": {
     "description": "Project and Library browser. Show Library folder."
@@ -41742,10 +41770,6 @@
   "assetsType": "Type",
   "@assetsType": {
     "description": "Project and Library browser. Type."
-  },
-  "assetsFolder": "Folder",
-  "@assetsFolder": {
-    "description": "Project and Library browser. Folder."
   },
   "assetsByName": "Name",
   "@assetsByName": {
@@ -41758,10 +41782,6 @@
   "assetsRefresh": "Refresh",
   "@assetsRefresh": {
     "description": "Project and Library browser. Refresh."
-  },
-  "assetsUp": "Parent folder",
-  "@assetsUp": {
-    "description": "Project and Library browser. Parent folder."
   },
   "fxStayBehind": "Stay behind",
   "@fxStayBehind": {

@@ -10,19 +10,19 @@ final _movies = RegExp(
     caseSensitive: false);
 bool _allowed(String path) =>
     _images.hasMatch(path) || _sounds.hasMatch(path) || _movies.hasMatch(path);
-_Filter _type(String name, BridgeMediaInfo? info) {
+_Kind _type(String name, BridgeMediaInfo? info) {
   if (info != null) {
     return info.videoCodec == null
-        ? _Filter.audio
+        ? _Kind.audio
         : info.isStill
-            ? _Filter.stills
-            : _Filter.video;
+            ? _Kind.stills
+            : _Kind.video;
   }
   return _sounds.hasMatch(name)
-      ? _Filter.audio
+      ? _Kind.audio
       : _images.hasMatch(name)
-          ? _Filter.stills
-          : _Filter.video;
+          ? _Kind.stills
+          : _Kind.video;
 }
 
 double _seconds(BridgeMediaInfo? info) => info == null || info.duration.den == 0
@@ -63,203 +63,38 @@ Future<ui.Image?> _pixels(BridgeRenderedFrame? f) async {
   return result.future;
 }
 
-class _AssetTile extends StatefulWidget {
-  const _AssetTile(
-      {super.key,
-      required this.view,
-      required this.title,
-      required this.icon,
-      required this.name,
-      required this.type,
-      this.path,
-      this.footage,
-      this.comp,
-      this.cells,
-      this.tint,
-      this.openFolder,
-      this.disclosure,
-      this.package = false,
-      this.filmstrip = false,
-      this.poster = 0,
-      this.duration = 0,
-      this.detail = '',
-      this.info,
-      this.favourite = false,
-      this.onStar,
-      this.onPosition,
-      this.missing = false,
-      this.version = 0,
-      this.onFacts});
-  final _View view;
-  final Widget title;
-  final String name, icon, detail;
-  final Color? tint;
+/// Where an item's pictures come from.
+class _Source {
   final String? path;
-  final ProjectCells? cells;
   final FootageReference? footage;
   final CompositionReference? comp;
-  final BridgeMediaInfo? info;
-  final _Filter type;
-  final VoidCallback? openFolder;
-  final Widget? disclosure;
-  bool get folder => openFolder != null || disclosure != null;
-  final bool package, favourite, missing, filmstrip;
-  final int poster, version;
-  final double duration;
-  final VoidCallback? onStar;
-  final void Function(int)? onPosition;
-  final void Function(BridgeMediaInfo)? onFacts;
-  @override
-  State<_AssetTile> createState() => _AssetTileState();
-}
+  final bool package;
+  final int poster;
+  const _Source(
+      {this.path,
+      this.footage,
+      this.comp,
+      this.package = false,
+      this.poster = 0});
 
-class _AssetTileState extends State<_AssetTile> {
-  ui.Image? poster, strip, live;
-  List<ui.Image> film = const [];
-  int? filmed;
-  final filmKey = Object();
-  Future<void> _film() async {
-    final version = widget.version;
-    if (!mounted ||
-        !preview ||
-        audio ||
-        count < 3 ||
-        !widget.filmstrip ||
-        filmed == version) {
-      return;
+  Future<ui.Image?> frame(int at, {int edge = 448}) async {
+    if (comp case final comp?) {
+      return Workspace.compStill(comp, at, maxEdge: edge);
     }
-    final next = <ui.Image>[];
-    try {
-      for (final part in [.1, .5, .9]) {
-        final image = await picture((part * (count - 1)).round());
-        if (image != null) next.add(image);
-        if (!mounted || image == null) break;
-      }
-    } catch (_) {}
-    if (!mounted || next.length < 3) {
-      for (final image in next) {
-        image.dispose();
-      }
-      return;
+    if (footage case final f?) {
+      return _pixels(await f.thumbnail(maxEdge: edge, frame: at));
     }
-    final old = film;
-    setState(() {
-      film = next;
-      filmed = version;
-    });
-    for (final image in old) {
-      image.dispose();
-    }
-  }
-
-  BridgeMediaInfo? facts;
-  int? frame;
-  double? location;
-  int count = 1;
-  bool hover = false, reading = false, offline = false;
-  bool get missing => widget.missing || offline;
-  Timer? timer;
-  bool get audio =>
-      widget.type == _Filter.audio ||
-      facts != null && facts!.videoCodec == null;
-  bool get preview => widget.view != _View.list && !widget.missing;
-  @override
-  void initState() {
-    super.initState();
-    if (!widget.folder) _TileQueue.add(this, load);
-  }
-
-  @override
-  void didUpdateWidget(_AssetTile old) {
-    super.didUpdateWidget(old);
-    if (old.version != widget.version && !widget.folder) {
-      _TileQueue.add(this, load);
-    }
-  }
-
-  void _show(ui.Image? image) {
-    if (image == null) return;
-    poster?.dispose();
-    poster = image;
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    _TileQueue.tasks.remove(this);
-    _TileQueue.tasks.remove(filmKey);
-    for (final image in film) {
-      image.dispose();
-    }
-    poster?.dispose();
-    strip?.dispose();
-    live?.dispose();
-    super.dispose();
-  }
-
-  Future<ui.Image?> picture(int at) async {
-    if (widget.comp case final comp?) {
-      return Workspace.compStill(comp, at, maxEdge: 448);
-    }
-    if (widget.footage case final f?) {
-      return _pixels(await f.thumbnail(maxEdge: 448, frame: at));
-    }
-    if (widget.path case final path?) {
+    if (path case final path?) {
       return _pixels(
-          await libraryThumbnail(path: path, maxEdge: 448, frame: at));
+          await libraryThumbnail(path: path, maxEdge: edge, frame: at));
     }
     return null;
   }
 
-  Future<void> load() async {
-    if (!mounted || widget.missing) return;
-    try {
-      if (widget.footage == null &&
-          widget.path != null &&
-          !await File(widget.path!).exists()) {
-        if (mounted) setState(() => offline = true);
-        return;
-      }
-      if (!mounted || widget.view == _View.list && widget.package) return;
-      if (widget.package) {
-        if (preview) {
-          _show(
-              await decodeAssetTile(await templatePoster(path: widget.path!)));
-        }
-        count = 24;
-      } else if (widget.comp case final comp?) {
-        count = comp.durationFrames().toInt();
-        if (preview) _show(await picture(widget.poster));
-      } else if (widget.path != null || widget.footage != null) {
-        facts = widget.info ??
-            await (widget.footage?.mediaInfo() ??
-                libraryMediaInfo(path: widget.path!));
-        if (!mounted) return;
-        if (facts case final f?) {
-          widget.onFacts?.call(f);
-          if (!f.isStill && f.fpsDen > 0) {
-            count = (_seconds(f) * f.fpsNum / f.fpsDen).round();
-          }
-        }
-        if (audio) {
-          count = (_seconds(facts) * 30).ceil().clamp(1, 1 << 40);
-        } else if (preview) {
-          _show(await _cached());
-        }
-      }
-    } catch (_) {}
-    if (!mounted) {
-      poster?.dispose();
-      poster = null;
-      return;
-    }
-    if (widget.filmstrip && !widget.package) _TileQueue.add(filmKey, _film);
-    setState(() {});
-  }
-
-  Future<ui.Image?> _cached() async {
-    final path = widget.path;
-    if (path == null || widget.footage != null) return picture(widget.poster);
+  Future<ui.Image?> still() async {
+    final path = this.path;
+    if (package) return decodeAssetTile(await templatePoster(path: path!));
+    if (path == null || footage != null) return frame(poster);
     final stat = await File(path).stat();
     if (stat.type != FileSystemEntityType.file) return null;
     final hash = sha256
@@ -267,7 +102,7 @@ class _AssetTileState extends State<_AssetTile> {
           path,
           stat.size,
           stat.modified.millisecondsSinceEpoch,
-          widget.poster
+          poster
         ].join('|')))
         .toString();
     final root = assetPosterFolder().path;
@@ -281,8 +116,7 @@ class _AssetTileState extends State<_AssetTile> {
         if (image != null) return image;
       }
     } catch (_) {}
-    if (!mounted) return null;
-    final image = await picture(widget.poster);
+    final image = await frame(poster);
     if (image != null) {
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -302,6 +136,189 @@ class _AssetTileState extends State<_AssetTile> {
       } catch (_) {}
     }
     return image;
+  }
+}
+
+typedef _Range = ({double from, double to});
+
+class _AssetTile extends StatefulWidget {
+  const _AssetTile(
+      {super.key,
+      required this.view,
+      required this.title,
+      required this.icon,
+      required this.type,
+      required this.source,
+      this.cells,
+      this.tint,
+      this.duration = 0,
+      this.longest,
+      this.detail = '',
+      this.info,
+      this.used = const [],
+      this.range,
+      this.onRange,
+      this.selected = false,
+      this.favourite = false,
+      this.onStar,
+      this.onPosition,
+      this.missing = false,
+      this.version = 0,
+      this.onFacts});
+  final _View view;
+  final Widget title;
+  final String icon, detail;
+  final Color? tint;
+  final ProjectCells? cells;
+  final _Source source;
+  final BridgeMediaInfo? info;
+  final _Kind type;
+  final bool favourite, missing, selected;
+  final int version;
+  final double duration;
+
+  /// The longest clip shown, which fills the row a filmstrip is measured by.
+  final ValueListenable<double>? longest;
+
+  /// The parts compositions show, and the part marked to bring in, in seconds.
+  final List<_Range> used;
+  final _Range? range;
+  final ValueChanged<_Range>? onRange;
+  final VoidCallback? onStar;
+  final void Function(int)? onPosition;
+  final void Function(BridgeMediaInfo)? onFacts;
+  @override
+  State<_AssetTile> createState() => _AssetTileState();
+}
+
+class _AssetTileState extends State<_AssetTile> {
+  ui.Image? poster, sheet, live;
+  final film = <int, ui.Image?>{};
+  final _old = <int>{};
+  List<int> _cells = const [];
+  final _filmKey = Object();
+
+  BridgeMediaInfo? facts;
+  int? frame;
+  double? location;
+  int count = 1;
+  bool hover = false, reading = false, offline = false;
+  bool get missing => widget.missing || offline;
+  Timer? timer;
+  _Source get source => widget.source;
+  bool get audio =>
+      widget.type == _Kind.audio || facts != null && facts!.videoCodec == null;
+  bool get preview => widget.view != _View.list && !widget.missing;
+
+  @override
+  void initState() {
+    super.initState();
+    _TileQueue.add(this, load);
+  }
+
+  @override
+  void didUpdateWidget(_AssetTile old) {
+    super.didUpdateWidget(old);
+    if (old.version != widget.version) {
+      _old.addAll(film.keys);
+      _TileQueue.add(this, load);
+    }
+  }
+
+  void _show(ui.Image? image) {
+    if (image == null) return;
+    poster?.dispose();
+    poster = image;
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    _escape.dispose();
+    _TileQueue.tasks.remove(this);
+    _TileQueue.tasks.remove(_filmKey);
+    for (final image in film.values) {
+      image?.dispose();
+    }
+    film.clear();
+    poster?.dispose();
+    sheet?.dispose();
+    live?.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    if (!mounted || widget.missing) return;
+    try {
+      final path = source.path;
+      if (source.footage == null &&
+          path != null &&
+          !await File(path).exists()) {
+        if (mounted) setState(() => offline = true);
+        return;
+      }
+      if (!mounted || widget.view == _View.list && source.package) return;
+      if (source.package) {
+        if (preview) _show(await source.still());
+        count = 24;
+      } else if (source.comp case final comp?) {
+        count = comp.durationFrames().toInt();
+        if (preview) _show(await source.still());
+      } else if (path != null || source.footage != null) {
+        facts = widget.info ??
+            await (source.footage?.mediaInfo() ??
+                libraryMediaInfo(path: path!));
+        if (!mounted) return;
+        if (facts case final f?) {
+          widget.onFacts?.call(f);
+          if (!f.isStill && f.fpsDen > 0) {
+            count = (_seconds(f) * f.fpsNum / f.fpsDen).round();
+          }
+        }
+        if (audio) {
+          count = (_seconds(facts) * 30).ceil().clamp(1, 1 << 40);
+        } else if (preview) {
+          _show(await source.still());
+        }
+      }
+    } catch (_) {}
+    if (!mounted) {
+      poster?.dispose();
+      poster = null;
+      return;
+    }
+    setState(() {});
+    _TileQueue.add(_filmKey, _fill);
+  }
+
+  /// Read the strip's frames one at a time, so no clip holds up the others.
+  Future<void> _fill() async {
+    if (!mounted) return;
+    if (source.package) {
+      if (widget.view != _View.strips || sheet != null) return;
+      ui.Image? image;
+      try {
+        image =
+            await decodeAssetTile(await templatePreview(path: source.path!));
+      } catch (_) {}
+      if (!mounted) return image?.dispose();
+      setState(() => sheet = image);
+      return;
+    }
+    final next = _cells
+        .where((at) => !film.containsKey(at) || _old.contains(at))
+        .firstOrNull;
+    if (next == null) return;
+    _old.remove(next);
+    ui.Image? image;
+    try {
+      image = await source.frame(next, edge: 224);
+    } catch (_) {}
+    if (!mounted) return image?.dispose();
+    final before = film[next];
+    setState(() => film[next] = image);
+    before?.dispose();
+    _TileQueue.add(_filmKey, _fill);
   }
 
   void seek(double? position) {
@@ -328,18 +345,18 @@ class _AssetTileState extends State<_AssetTile> {
     reading = true;
     final requested = frame!;
     try {
-      if (widget.package) {
-        if (strip == null) {
+      if (source.package) {
+        if (sheet == null) {
           final img =
-              await decodeAssetTile(await templatePreview(path: widget.path!));
+              await decodeAssetTile(await templatePreview(path: source.path!));
           if (!mounted) {
             img?.dispose();
             return;
           }
-          setState(() => strip = img);
+          setState(() => sheet = img);
         }
       } else {
-        final img = await picture(requested);
+        final img = await source.frame(requested);
         if (!mounted || frame == null) {
           img?.dispose();
           return;
@@ -350,81 +367,233 @@ class _AssetTileState extends State<_AssetTile> {
     } catch (_) {
     } finally {
       reading = false;
-      if (mounted && !widget.package && frame != null && frame != requested) {
+      if (mounted && !source.package && frame != null && frame != requested) {
         _TileQueue.add(this, scrub);
       }
     }
   }
 
-  Widget _image(LumitTheme t, double seconds) {
-    final showStrip = frame != null && strip != null;
-    final img = showStrip ? strip : live ?? poster;
-    final image = LayoutBuilder(
-        builder: (context, box) => MouseRegion(
-            onEnter: (_) {
-              if (widget.package && loops(context)) {
-                timer?.cancel();
-                timer = Timer.periodic(const Duration(milliseconds: 90),
-                    (t) => seek((t.tick % 24) / 23));
-              }
-            },
-            onHover: (e) {
+  // Marking a part: a sideways drag along a filmstrip. A drag that starts on
+  // the marked part, or goes upwards, carries the clip instead.
+
+  static const double _grip = 6;
+  final _escape = DragEscape();
+  (double, double)? _marking;
+
+  (double, double)? _shown(double seconds) {
+    if (_marking case (final a, final b)) {
+      return (math.min(a, b), math.max(a, b));
+    }
+    final range = widget.range;
+    if (range == null || seconds <= 0) return null;
+    return (
+      (range.from / seconds).clamp(0.0, 1.0),
+      (range.to / seconds).clamp(0.0, 1.0)
+    );
+  }
+
+  bool _marks(double x, double width, double seconds) {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed) {
+      return false;
+    }
+    final now = _shown(seconds);
+    if (now == null) return true;
+    final (from, to) = (now.$1 * width, now.$2 * width);
+    return x < from + _grip || x > to - _grip;
+  }
+
+  void _mark(double x, double width) {
+    if (!_escape.running) return;
+    final at = (x / width).clamp(0.0, 1.0);
+    setState(() => _marking = (_marking!.$1, at));
+    seek(at);
+  }
+
+  Widget _marker(double width, double seconds, Widget child) =>
+      widget.onRange == null || seconds <= 0 || count < 2 || missing
+          ? child
+          : RawGestureDetector(
+              gestures: {
+                _RangeDrag: GestureRecognizerFactoryWithHandlers<_RangeDrag>(
+                    () => _RangeDrag(),
+                    (drag) => drag
+                      ..takes = ((at) => _marks(at.dx, width, seconds))
+                      ..onStart = (d) {
+                        final x = d.localPosition.dx;
+                        final now = _shown(seconds);
+                        final at = (x / width).clamp(0.0, 1.0);
+                        _escape.begin(() => setState(() => _marking = null));
+                        setState(() => _marking = switch (now) {
+                              (final a, final b)
+                                  when (x - a * width).abs() <= _grip =>
+                                (b, a),
+                              (final a, final b)
+                                  when (x - b * width).abs() <= _grip =>
+                                (a, b),
+                              _ => (at, at),
+                            });
+                      }
+                      ..onUpdate = ((d) => _mark(d.localPosition.dx, width))
+                      ..onCancel = _escape.revert
+                      ..onEnd = (_) {
+                        final range = _shown(seconds);
+                        final keep = _escape.end();
+                        setState(() => _marking = null);
+                        if (!keep || range == null) return;
+                        if ((range.$2 - range.$1) * width < 3) return;
+                        widget.onRange!(
+                            (from: range.$1 * seconds, to: range.$2 * seconds));
+                      }),
+              },
+              child: child);
+
+  /// A picture or a strip, with what lies over it.
+  Widget _well(LumitTheme t, double seconds, Widget Function(Size) inside) {
+    final picture = LayoutBuilder(builder: (context, box) {
+      final width = box.maxWidth;
+      final range = _shown(seconds);
+      final at = location;
+      final time = at != null && seconds > 0 && width >= 90 ? at * seconds : null;
+      final star = widget.onStar != null && (hover || widget.favourite);
+      return MouseRegion(
+          onEnter: (_) {
+            if (source.package && loops(context)) {
               timer?.cancel();
-              if (box.maxWidth > 0) {
-                seek((e.localPosition.dx / box.maxWidth).clamp(0, 1));
-              }
-            },
-            onExit: (_) {
-              timer?.cancel();
-              seek(null);
-            },
-            child: ClipRRect(
-                borderRadius: BorderRadius.circular(t.tokens.rSm),
-                child: Container(
-                    color: t.surface0,
-                    child: Stack(fit: StackFit.expand, children: [
-                      if (widget.filmstrip && film.length == 3 && frame == null)
-                        Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final still in film)
-                                Expanded(
-                                    child: RawImage(
-                                        image: still, fit: BoxFit.cover))
-                            ])
-                      else if (img != null)
-                        CustomPaint(
-                            painter: AssetFramePainter(
-                                picture: img,
-                                frame: showStrip ? frame : null,
-                                frames: 24))
-                      else if (audio &&
-                          widget.path != null &&
-                          seconds > 0 &&
-                          !missing)
-                        Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
-                            child: MediaWaveform(
-                                path: widget.path!, seconds: seconds))
-                      else
-                        Center(
-                            child: glyph.LumitIcon(
-                                missing ? LumitIcons.missing : widget.icon,
-                                size: math.min(box.maxHeight * .52, 28),
-                                colour: missing ? t.warning : t.textMuted)),
-                      if (location != null && (count > 1 || audio))
-                        Positioned(
-                            left: (box.maxWidth - 1) * location!,
-                            top: 0,
-                            bottom: 0,
-                            width: 1,
-                            child: ColoredBox(color: t.textPrimary)),
-                    ])))));
-    return _skim(image, seconds);
+              timer = Timer.periodic(const Duration(milliseconds: 90),
+                  (t) => seek((t.tick % 24) / 23));
+            }
+          },
+          onHover: (e) {
+            timer?.cancel();
+            if (width > 0) seek((e.localPosition.dx / width).clamp(0, 1));
+          },
+          onExit: (_) {
+            timer?.cancel();
+            seek(null);
+          },
+          child: _marker(
+              width,
+              seconds,
+              ClipRRect(
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
+                  child: ColoredBox(
+                      color: t.surface0,
+                      child: Stack(fit: StackFit.expand, children: [
+                        inside(box.biggest),
+                        if (seconds > 0 && (widget.used.isNotEmpty || range != null))
+                          IgnorePointer(
+                              child: CustomPaint(
+                                  painter: _PartsPainter(
+                                      used: [
+                                for (final part in widget.used)
+                                  (part.from / seconds, part.to / seconds)
+                              ],
+                                      range: range,
+                                      ink: t.textPrimary,
+                                      ground: t.surface0))),
+                        if (at != null && (count > 1 || audio))
+                          Positioned(
+                              left: (width - 1) * at,
+                              top: 0,
+                              bottom: 0,
+                              width: 1,
+                              child: ColoredBox(color: t.textPrimary)),
+                        if (time != null)
+                          Positioned(
+                              right: 4,
+                              bottom: 5,
+                              child: _backed(
+                                  t,
+                                  Text(_duration(time),
+                                      textDirection: TextDirection.ltr,
+                                      style: projectMetaStyle(t)
+                                          .copyWith(color: t.textPrimary)))),
+                        if (star)
+                          PositionedDirectional(
+                              top: 4,
+                              end: 4,
+                              child: _backed(
+                                  t, _starButton(t, widget.favourite, widget.onStar),
+                                  pad: 3)),
+                      ])))));
+    });
+    return _ring(t, widget.selected, _skim(picture, seconds));
+  }
+
+  Widget _backed(LumitTheme t, Widget child, {double pad = 0}) => DecoratedBox(
+      decoration: BoxDecoration(
+          color: t.surface0.withValues(alpha: .72),
+          borderRadius: BorderRadius.circular(t.tokens.rSm)),
+      child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: math.max(pad, 4), vertical: math.max(pad, 1)),
+          child: child));
+
+  Widget _still(LumitTheme t, double seconds, Size box) {
+    final sheeted = frame != null && sheet != null;
+    final img = sheeted ? sheet : live ?? poster;
+    if (img != null) {
+      return CustomPaint(
+          painter: AssetFramePainter(
+              picture: img, frame: sheeted ? frame : null, frames: 24));
+    }
+    return _bare(t, seconds, box);
+  }
+
+  Widget _bare(LumitTheme t, double seconds, Size box) {
+    final path = source.path;
+    if (audio && path != null && seconds > 0 && !missing) {
+      return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: MediaWaveform(path: path, seconds: seconds));
+    }
+    return Center(
+        child: glyph.LumitIcon(missing ? LumitIcons.missing : widget.icon,
+            size: math.min(box.height * .52, 28),
+            colour: missing ? t.warning : t.textMuted));
+  }
+
+  /// Frames are read at one of these places along a clip, so a panel dragged
+  /// wider reads only the ones it hasn't got.
+  static const int _places = 48;
+
+  Widget _film(LumitTheme t, double seconds, Size box) {
+    final info = facts;
+    final shape = info != null && info.width > 0 && info.height > 0
+        ? (info.width / info.height).clamp(.5, 2.4)
+        : 16 / 9;
+    final cell = box.height * shape;
+    if (audio || missing || cell <= 0 || count < 2) {
+      return _still(t, seconds, box);
+    }
+    final cells = (box.width / cell).ceil();
+    _cells = [
+      for (var i = 0; i < cells; i++)
+        (((i + .5) * cell / box.width).clamp(0.0, 1.0) * _places).round() *
+            (count - 1) ~/
+            _places
+    ];
+    if (!source.package &&
+        _cells.any((at) => !film.containsKey(at) || _old.contains(at))) {
+      _TileQueue.add(_filmKey, _fill);
+    }
+    if (source.package ? sheet == null : film.values.every((i) => i == null)) {
+      return _still(t, seconds, box);
+    }
+    return CustomPaint(
+        painter: _FilmPainter(
+            film: film,
+            cells: _cells,
+            cell: cell,
+            count: count,
+            sheet: source.package ? sheet : null,
+            live: live,
+            at: location));
   }
 
   Widget _skim(Widget child, double seconds) {
-    final path = widget.path;
+    final path = source.path;
     if (!audio || missing || path == null || path.isEmpty || seconds <= 0) {
       return child;
     }
@@ -435,196 +604,435 @@ class _AssetTileState extends State<_AssetTile> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final info = facts ?? widget.info;
-    final cells = info != null ? _mediaCells(info) : widget.cells;
     final seconds = widget.duration > 0
         ? widget.duration
         : info?.isStill == true
             ? 0.0
             : _seconds(info);
-    final grid = widget.view == _View.grid && !widget.folder;
-    final details = widget.view == _View.details && !widget.folder;
-    final tint = widget.tint ??
-        (widget.type == _Filter.audio
-            ? t.labelColour(6)
-            : widget.type == _Filter.video || widget.type == _Filter.stills
-                ? t.labelColour(1)
-                : t.textMuted);
-    final missingIcon = missing && !grid && !details;
-    final icon = glyph.LumitIcon(missingIcon ? LumitIcons.missing : widget.icon,
-        size: projectRowIconSize,
-        colour: missingIcon
-            ? t.warning
-            : missing
-                ? t.textMuted
-                : tint);
-    final meta = projectMetaStyle(t);
-    final duration = seconds > 0 ? _duration(seconds) : cells?.duration;
-    final mark = widget.onStar != null && (hover || widget.favourite)
-        ? LumitTooltip(
-            message: widget.favourite ? l10n.assetsUnstar : l10n.assetsStar,
-            child: HouseButton(
-                small: true,
-                frameless: true,
-                padding: EdgeInsets.zero,
-                onPressed: widget.onStar,
-                child: glyph.LumitIcon(
-                    widget.favourite ? LumitIcons.starOn : LumitIcons.star,
-                    size: projectRowIconSize,
-                    colour: widget.favourite ? t.textPrimary : t.textMuted)))
-        : null;
-    Widget title() => Expanded(child: widget.title);
-    final factsLine = [
-      if (missing)
-        l10n.projectItemMissing
-      else if (widget.detail.isNotEmpty)
-        widget.detail
-      else ...[
-        if (cells?.size case final size?) size,
-        if (cells?.fps case final fps?) '$fps ${l10n.unitFps}',
-        if (info?.videoCodec == null &&
-            info?.audioCodec != null &&
-            info!.channels > 0)
-          projectChannelText(info.channels),
-      ]
-    ];
-    Widget typeMark({bool trailingStar = false}) => SizedBox(
-        width: 16,
-        height: 18,
-        child: !trailingStar && mark != null ? mark : Center(child: icon));
-    final row = MouseRegion(
-        onEnter: (_) => setState(() => hover = true),
-        onExit: (_) => setState(() => hover = false),
-        child: LayoutBuilder(builder: (context, box) {
-          final width = box.maxWidth;
-          if (widget.folder) {
-            final count = int.tryParse(widget.detail);
-            final ink = widget.tint ?? t.labelColour(0);
-            final arrow = widget.disclosure ??
-                GestureDetector(
-                    onTap: widget.openFolder,
-                    behavior: HitTestBehavior.opaque,
-                    child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: SizedBox(
-                            width: 14,
-                            height: projectRowHeight,
-                            child: Center(
-                                child: Caret(
-                                    colour: t.textMuted,
-                                    direction: Directionality.of(context) ==
-                                            TextDirection.ltr
-                                        ? AxisDirection.right
-                                        : AxisDirection.left)))));
-            return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(children: [
-                  arrow,
-                  const SizedBox(width: 4),
-                  glyph.LumitIcon(LumitIcons.folder,
-                      size: box.maxHeight < 28 ? 15 : 19, colour: ink),
-                  const SizedBox(width: 6),
-                  Flexible(child: widget.title),
-                  if (count != null &&
-                      width >= 137 + 6 * (widget.detail.length - 1)) ...[
-                    const SizedBox(width: 7),
-                    LumitTooltip(
-                        message: l10n.projectItemCount(count),
-                        child: HouseBadge(label: '$count', dot: false)),
-                  ],
-                  if (widget.onStar != null) ...[
-                    const SizedBox(width: 4),
-                    SizedBox(width: 16, child: mark)
-                  ]
-                ]));
-          }
-          if (grid) {
-            final showTime = !missing &&
-                duration != null &&
-                width >= (duration.length > 5 ? 209 : 164);
-            return Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(4, 4, 4, 3),
-                child: Column(children: [
-                  Expanded(child: _image(t, seconds)),
-                  SizedBox(
-                      height: 25,
-                      child: Row(children: [
-                        typeMark(),
-                        const SizedBox(width: 4),
-                        title(),
-                        if (showTime) ...[
-                          const SizedBox(width: 6),
-                          Text(duration, style: meta)
-                        ]
-                      ])),
-                ]));
-          }
-          final thumb = math.min((box.maxHeight - 8) * 16 / 9, width * .36);
-          final secondLine =
-              details && box.maxHeight >= t.density.secondaryRow + 21;
-          final separate = !missing && width >= (secondLine ? 390 : 300);
-          final time = separate ? cells?.duration ?? duration : duration;
-          final parts = [
-            if (!separate && time != null && !missing) time,
-            ...factsLine,
-          ];
-          final summary = secondLine && parts.isNotEmpty;
-          final trailingStar = widget.onStar != null && width >= 292;
-          return Padding(
-              padding: EdgeInsetsDirectional.only(
-                  start: details ? 4 : projectRowPadding,
-                  end: projectRowPadding),
-              child: Row(children: [
-                if (details) ...[
-                  SizedBox(
-                      width: thumb,
-                      height: thumb * .5625,
-                      child: _image(t, seconds)),
-                  const SizedBox(width: projectRowGap),
-                ],
-                if (!summary) ...[
-                  typeMark(trailingStar: trailingStar),
-                  const SizedBox(width: 5)
-                ],
-                if (summary)
-                  Expanded(
-                      child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                        SizedBox(
-                            height: t.density.secondaryRow,
-                            child: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: widget.title)),
-                        Row(children: [
-                          typeMark(trailingStar: trailingStar),
-                          const SizedBox(width: 5),
-                          Expanded(
-                              child: projectFacts(
-                                  parts.join(' · '),
-                                  missing
-                                      ? meta.copyWith(color: t.warning)
-                                      : meta)),
-                        ])
-                      ]))
-                else
-                  title(),
-                if (separate && time != null) ...[
-                  const SizedBox(width: projectRowGap),
-                  Text(time, style: meta)
-                ],
-                if (trailingStar) ...[
-                  const SizedBox(width: 4),
-                  SizedBox(width: 16, child: mark),
-                ],
-              ]));
-        }));
+    final face = switch (widget.view) {
+      _View.list => _skim(_row(t, info, seconds), seconds),
+      _View.pictures => _card(t, seconds),
+      _View.strips => _strip(t, seconds),
+    };
     return Semantics(
         label: [
-          if (missing && !details) l10n.projectItemMissing,
+          if (missing) l10n.projectItemMissing,
           if (widget.favourite) l10n.assetsFavourites,
         ].join(', '),
-        child: widget.view == _View.list ? _skim(row, seconds) : row);
+        child: MouseRegion(
+            onEnter: (_) => setState(() => hover = true),
+            onExit: (_) => setState(() => hover = false),
+            child: face));
+  }
+
+  Widget _icon(LumitTheme t) => glyph.LumitIcon(
+      missing ? LumitIcons.missing : widget.icon,
+      size: projectRowIconSize,
+      colour: missing
+          ? t.warning
+          : widget.tint ??
+              switch (widget.type) {
+                _Kind.audio => t.labelColour(6),
+                _Kind.video || _Kind.stills => t.labelColour(1),
+                _ => t.textMuted,
+              });
+
+  Widget _card(LumitTheme t, double seconds) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: _well(t, seconds, (box) => _still(t, seconds, box))),
+        SizedBox(
+            height: _captionHeight,
+            child: LayoutBuilder(
+                builder: (context, box) => Row(children: [
+                      _icon(t),
+                      const SizedBox(width: 6),
+                      Expanded(child: widget.title),
+                      if (seconds > 0 && !missing && box.maxWidth >= 128) ...[
+                        const SizedBox(width: 6),
+                        Text(_duration(seconds),
+                            textDirection: TextDirection.ltr,
+                            style: projectMetaStyle(t)),
+                      ],
+                    ]))),
+      ]);
+
+  Widget _strip(LumitTheme t, double seconds) =>
+      ValueListenableBuilder<double>(
+          valueListenable: widget.longest!,
+          builder: (context, longest, _) =>
+              LayoutBuilder(builder: (context, box) {
+                final high = box.maxHeight - _captionHeight;
+                final least = math.min(high * 16 / 9, box.maxWidth);
+                final wide = longest <= 0 || seconds <= 0
+                    ? least
+                    : (box.maxWidth * seconds / longest)
+                        .clamp(least, box.maxWidth);
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                          width: wide,
+                          height: high,
+                          child: _well(
+                              t, seconds, (box) => _film(t, seconds, box))),
+                      SizedBox(
+                          height: _captionHeight,
+                          child: Row(children: [
+                            _icon(t),
+                            const SizedBox(width: 6),
+                            Flexible(child: widget.title),
+                            if (seconds > 0 && !missing) ...[
+                              const SizedBox(width: 10),
+                              Text(_duration(seconds),
+                                  textDirection: TextDirection.ltr,
+                                  style: projectMetaStyle(t)),
+                            ],
+                          ])),
+                    ]);
+              }));
+
+  Widget _row(LumitTheme t, BridgeMediaInfo? info, double seconds) {
+    final meta = projectMetaStyle(t);
+    final cells = info != null ? _mediaCells(info) : widget.cells;
+    final fps = cells?.fps;
+    Widget cell(double width, String? text) => SizedBox(
+        width: width,
+        child: Text(text ?? '',
+            style: meta, maxLines: 1, overflow: TextOverflow.ellipsis));
+    return LayoutBuilder(
+        builder: (context, box) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: projectRowPadding),
+            child: Row(children: [
+              _icon(t),
+              const SizedBox(width: projectRowGap),
+              Expanded(child: widget.title),
+              if (missing)
+                Text(l10n.projectItemMissing,
+                    style: meta.copyWith(color: t.warning))
+              else if (widget.detail.isNotEmpty && box.maxWidth >= 220)
+                Text(widget.detail, style: meta)
+              else if (box.maxWidth >= 380) ...[
+                const SizedBox(width: projectRowGap),
+                cell(74, cells?.size),
+                cell(56, fps == null ? null : '$fps ${l10n.unitFps}'),
+              ],
+              const SizedBox(width: projectRowGap),
+              if (box.maxWidth >= 180)
+                SizedBox(
+                    width: 40,
+                    child: seconds > 0 && !missing
+                        ? Text(_duration(seconds),
+                            textAlign: TextAlign.end,
+                            textDirection: TextDirection.ltr,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                            style: meta)
+                        : null),
+              SizedBox(
+                  width: 24,
+                  child: widget.onStar != null && (hover || widget.favourite)
+                      ? _starButton(t, widget.favourite, widget.onStar)
+                      : null),
+            ])));
+  }
+}
+
+Widget _starButton(LumitTheme t, bool on, VoidCallback? star) => LumitTooltip(
+    message: on ? l10n.assetsUnstar : l10n.assetsStar,
+    child: HouseButton(
+        small: true,
+        frameless: true,
+        padding: EdgeInsets.zero,
+        onPressed: star,
+        child: glyph.LumitIcon(on ? LumitIcons.starOn : LumitIcons.star,
+            size: projectRowIconSize,
+            colour: on ? t.textPrimary : t.textMuted)));
+
+Widget _ring(LumitTheme t, bool on, Widget child) => Stack(
+    fit: StackFit.expand,
+    clipBehavior: Clip.none,
+    children: [
+      child,
+      if (on)
+        Positioned(
+            left: -3,
+            right: -3,
+            top: -3,
+            bottom: -3,
+            child: IgnorePointer(
+                child: DecoratedBox(
+                    decoration: BoxDecoration(
+                        border: Border.all(color: t.textPrimary, width: 1.5),
+                        borderRadius:
+                            BorderRadius.circular(t.tokens.rSm + 3))))),
+    ]);
+
+class _RangeDrag extends HorizontalDragGestureRecognizer {
+  _RangeDrag()
+      : super(
+            supportedDevices: dragDevices,
+            allowedButtonsFilter: (buttons) => buttons == kPrimaryButton);
+  bool Function(Offset at)? takes;
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      (takes?.call(event.localPosition) ?? false) &&
+      super.isPointerAllowed(event);
+}
+
+/// The marked part of a clip, and a line under the parts compositions show.
+class _PartsPainter extends CustomPainter {
+  final List<(double, double)> used;
+  final (double, double)? range;
+  final Color ink, ground;
+  const _PartsPainter(
+      {required this.used,
+      required this.range,
+      required this.ink,
+      required this.ground});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    if (range case (final from, final to)) {
+      final box = Rect.fromLTRB(
+          from * size.width, 0, math.max(from * size.width + 2, to * size.width), size.height);
+      paint.color = ground.withValues(alpha: .5);
+      canvas
+        ..drawRect(Rect.fromLTRB(0, 0, box.left, size.height), paint)
+        ..drawRect(Rect.fromLTRB(box.right, 0, size.width, size.height), paint);
+      canvas.drawRect(
+          box.deflate(1),
+          Paint()
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+    }
+    for (final (from, to) in used) {
+      final line = Rect.fromLTRB(from.clamp(0, 1) * size.width, size.height - 2,
+          to.clamp(0, 1) * size.width, size.height);
+      if (line.width <= 0) continue;
+      canvas
+        ..drawRect(line.translate(0, -1), paint..color = ground.withValues(alpha: .5))
+        ..drawRect(line, paint..color = ink.withValues(alpha: .85));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PartsPainter old) =>
+      old.range != range ||
+      old.ink != ink ||
+      old.ground != ground ||
+      !listEquals(old.used, used);
+}
+
+class _FilmPainter extends CustomPainter {
+  final Map<int, ui.Image?> film;
+  final List<int> cells;
+  final double cell;
+  final int count;
+  final ui.Image? sheet, live;
+  final double? at;
+  const _FilmPainter(
+      {required this.film,
+      required this.cells,
+      required this.cell,
+      required this.count,
+      required this.sheet,
+      required this.live,
+      required this.at});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final under = at == null ? -1 : (at! * size.width / cell).floor();
+    for (final (i, frame) in cells.indexed) {
+      final box = Rect.fromLTWH(i * cell, 0, cell, size.height);
+      if (sheet case final sheet?) {
+        final shown = i == under ? at! : frame / math.max(1, count - 1);
+        final wide = sheet.width / 24;
+        final from = Rect.fromLTWH((shown * 23).round() * wide, 0, wide,
+            sheet.height.toDouble());
+        canvas.drawImageRect(
+            sheet, from, box, Paint()..filterQuality = FilterQuality.medium);
+        continue;
+      }
+      final image = i == under ? live ?? film[frame] : film[frame];
+      if (image == null) continue;
+      paintImage(
+          canvas: canvas,
+          rect: box,
+          image: image,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FilmPainter old) => true;
+}
+
+/// A folder: the first few pictures inside it, or a short row above the strips.
+class _FolderTile extends StatefulWidget {
+  final _View view;
+  final Widget title;
+  final int? count;
+  final Color? tint;
+  final String icon;
+  final bool selected, favourite;
+  final VoidCallback? onStar;
+
+  /// The pictures to show, asked for again whenever [stamp] changes.
+  final Future<List<_Source>> Function() pictures;
+  final Object stamp;
+  const _FolderTile(
+      {super.key,
+      required this.view,
+      required this.title,
+      required this.pictures,
+      required this.stamp,
+      this.icon = LumitIcons.folder,
+      this.count,
+      this.tint,
+      this.selected = false,
+      this.favourite = false,
+      this.onStar});
+  @override
+  State<_FolderTile> createState() => _FolderTileState();
+}
+
+class _FolderTileState extends State<_FolderTile> {
+  List<ui.Image> images = const [];
+  bool hover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.view == _View.pictures) _TileQueue.add(this, _load);
+  }
+
+  @override
+  void didUpdateWidget(_FolderTile old) {
+    super.didUpdateWidget(old);
+    if (widget.view == _View.pictures && old.stamp != widget.stamp) {
+      _TileQueue.add(this, _load);
+    }
+  }
+
+  @override
+  void dispose() {
+    _TileQueue.tasks.remove(this);
+    for (final image in images) {
+      image.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final stamp = widget.stamp;
+    final next = <ui.Image>[];
+    try {
+      for (final source in await widget.pictures()) {
+        if (!mounted || stamp != widget.stamp) break;
+        try {
+          if (await source.still() case final image?) next.add(image);
+        } catch (_) {}
+      }
+    } catch (_) {}
+    final old = images;
+    if (!mounted || stamp != widget.stamp) {
+      for (final image in next) {
+        image.dispose();
+      }
+      return;
+    }
+    setState(() => images = next);
+    for (final image in old) {
+      image.dispose();
+    }
+  }
+
+  Widget _name(LumitTheme t) => Row(children: [
+        glyph.LumitIcon(widget.icon,
+            size: projectRowIconSize, colour: widget.tint ?? t.labelColour(0)),
+        const SizedBox(width: 6),
+        Expanded(child: widget.title),
+        if (widget.onStar != null &&
+            widget.view != _View.pictures &&
+            (hover || widget.favourite)) ...[
+          const SizedBox(width: 4),
+          _starButton(t, widget.favourite, widget.onStar),
+        ],
+        if (widget.count case final count?) ...[
+          const SizedBox(width: 6),
+          Text('$count', style: projectMetaStyle(t)),
+        ],
+      ]);
+
+  Widget _collage(LumitTheme t) {
+    Widget line(Iterable<ui.Image> images) => Expanded(
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 3,
+                children: [
+              for (final image in images)
+                Expanded(
+                    child: ClipRRect(
+                        borderRadius: BorderRadius.circular(t.tokens.rSm / 2),
+                        child: RawImage(
+                            image: image,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.medium)))
+            ]));
+    if (images.isEmpty) {
+      return Center(
+          child: glyph.LumitIcon(widget.icon, size: 28, colour: t.textMuted));
+    }
+    return Padding(
+        padding: const EdgeInsets.all(5),
+        child: Column(spacing: 3, children: [
+          line(images.take(2)),
+          if (images.length > 2) line(images.skip(2)),
+        ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return MouseRegion(
+        onEnter: (_) => setState(() => hover = true),
+        onExit: (_) => setState(() => hover = false),
+        child: widget.view != _View.pictures
+            ? HoverFill(
+                selected: widget.selected,
+                inset: widget.view == _View.list,
+                radius: BorderRadius.circular(t.m.rSm),
+                child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal:
+                            widget.view == _View.list ? projectRowPadding : 7),
+                    child: _name(t)))
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                    child: _ring(
+                        t,
+                        widget.selected,
+                        DecoratedBox(
+                            decoration: BoxDecoration(
+                                color: hover ? t.surface3 : t.surface2,
+                                borderRadius:
+                                    BorderRadius.circular(t.tokens.rSm)),
+                            child: Stack(fit: StackFit.expand, children: [
+                              _collage(t),
+                              if (widget.onStar != null &&
+                                  (hover || widget.favourite))
+                                PositionedDirectional(
+                                    top: 6,
+                                    end: 6,
+                                    child: _starButton(
+                                        t, widget.favourite, widget.onStar)),
+                            ])))),
+                SizedBox(height: _captionHeight, child: _name(t)),
+              ]));
   }
 }
 

@@ -273,7 +273,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// Bring in the library's newer version of this composition's graphics
   /// template. Null when the library has none, and the row wears no Update
   /// badge.
-  final Widget Function(Widget, Widget?)? preview;
+  final Widget Function(Widget name, bool selected)? preview;
   final VoidCallback? openFolder;
   final VoidCallback? onUpdate;
 
@@ -464,11 +464,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       container: true,
       button: true,
       selected: widget.selected,
-      child: HoverFill(
-      selected: widget.selected,
-      inset: widget.preview == null,
-      radius: widget.preview == null ? null : BorderRadius.circular(t.m.rSm),
-      child: Listener(
+      child: _fill(Listener(
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,
         onPointerUp: _handlePointerUp,
@@ -488,7 +484,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             if (!widget.selected) widget.onSelect(SelectMode.replace);
             widget.onMenu(d.globalPosition);
           },
-          child: widget.preview?.call(_nameAndBadges(t), item is ItemReference_Folder ? _twirl(t) : null) ?? Container(
+          child: widget.preview?.call(_nameAndBadges(t), widget.selected) ??
+              Container(
             height: projectRowHeight,
             foregroundDecoration: widget.holders.isEmpty
                 ? null
@@ -628,6 +625,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     return row;
   }
+
+  /// A picture wears its own ring, so only a line of the list is filled.
+  Widget _fill(Widget child) => widget.preview != null
+      ? child
+      : HoverFill(selected: widget.selected, inset: true, child: child);
 
   void _pull(DragUpdateDetails details) {
     final box = context.findRenderObject();

@@ -5,9 +5,16 @@ typedef _Band = ({
   int end,
   double top,
   double height,
-  double left,
-  double width
+  double width,
+  double under
 });
+
+const double _gap = 8, _lineGap = 10;
+
+/// The name under a picture or a filmstrip.
+const double _captionHeight = 22;
+
+double _stripHeight(double size) => 30 + size * .5;
 
 class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   final _bands = <_Band>[];
@@ -17,67 +24,51 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   final _View view;
   late final double bottom;
   _BrowserLayout(_Browse b, this.width, int count,
-      {int folders = 0,
-      List<_TreeRow>? tree,
-      int rootDepth = 0,
-      this.rtl = false})
+      {int folders = 0, this.rtl = false})
       : view = b.view {
-    var top = 0.0;
-    final grid = view == _View.grid;
-    final compact = view == _View.list;
-    final available = width - 12;
-    final desired = 104 + (b.size - 40) / 60 * (math.min(available, 350) - 104);
-    final line = compact ? projectRowHeight : 24 + b.size * 1.1;
-    int depth(int i) =>
-        tree == null ? 0 : (tree[i].depth - rootDepth).clamp(0, 5);
-    bool folder(int i) =>
-        tree == null ? i < folders : tree[i].item is ItemReference_Folder;
-    for (var i = 0; i < count;) {
-      final bin = folder(i);
-      final level = depth(i);
-      final indent = compact
-          ? 0.0
-          : math.min(level * projectIndentPerDepth, available * .18);
-      final room = available - indent;
-      final cols = grid && bin
-          ? math.max(1, ((room + 6) / 158).floor())
-          : grid
-              ? math.max(
-                  1,
-                  math.min(((room + 6) / 117).floor(),
-                      ((available + 6) / (desired + 6)).round()))
-              : 1;
-      final cell = (room + 6) / cols - 6;
-      final height = bin
-          ? grid
-              ? 43.0
-              : math.min(line, 32.0)
-          : grid
-              ? (cell * .8 + desired * .2 - 8) * .5625 + 38
-              : line;
-      var end = i + 1;
-      while (end < count &&
-          end - i < cols &&
-          folder(end) == bin &&
-          depth(end) == level) {
-        end++;
+    var top = view == _View.list ? 0.0 : _gap;
+    final available = math.max(1.0, width - 2 * _edge);
+    void band(int from, int to, double least, double Function(double) tall,
+        double under) {
+      final cols = least.isInfinite
+          ? 1
+          : math.max(1, ((available + _gap) / (least + _gap)).floor());
+      final cell = (available + _gap) / cols - _gap;
+      for (var i = from; i < to; i += cols) {
+        final end = math.min(to, i + cols);
+        for (var j = i; j < end; j++) {
+          _rows.add(_bands.length);
+        }
+        final height = tall(cell);
+        _bands.add((
+          first: i,
+          end: end,
+          top: top,
+          height: height,
+          width: cell,
+          under: under
+        ));
+        top += height + under;
       }
-      for (var j = i; j < end; j++) {
-        _rows.add(_bands.length);
-      }
-      _bands.add((
-        first: i,
-        end: end,
-        top: top,
-        height: height,
-        left: 6 + indent,
-        width: cell
-      ));
-      top += height;
-      i = end;
+    }
+
+    switch (view) {
+      case _View.list:
+        band(0, count, double.infinity, (_) => projectRowHeight, 0);
+      case _View.pictures:
+        final least = width < 260 ? 76 + b.size * .4 : 96 + b.size * 1.05;
+        band(0, count, least, (cell) => cell * 9 / 16 + _captionHeight,
+            _lineGap);
+      case _View.strips:
+        band(0, folders, 118, (_) => 26, 4);
+        if (folders > 0) top += 4;
+        band(folders, count, double.infinity,
+            (_) => _stripHeight(b.size) + _captionHeight, _lineGap);
     }
     bottom = top;
   }
+
+  double get _edge => view == _View.list ? 0 : _gap;
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) => this;
@@ -116,12 +107,11 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
           crossAxisExtent: width);
     }
     final row = _bands[_rows[index]];
-    final left = row.left + (index - row.first) * (row.width + 6);
+    final left = _edge + (index - row.first) * (row.width + _gap);
     return SliverGridGeometry(
       scrollOffset: row.top,
       crossAxisOffset: rtl ? width - left - row.width : left,
-      mainAxisExtent: row.height -
-          (view == _View.grid && row.height > projectRowHeight ? 6 : 0),
+      mainAxisExtent: row.height,
       crossAxisExtent: row.width,
     );
   }
@@ -136,7 +126,7 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
           item.scrollOffset + item.mainAxisExtent <= box.top) {
         continue;
       }
-      if (view == _View.grid &&
+      if (view == _View.pictures &&
           (item.crossAxisOffset >= box.right ||
               item.crossAxisOffset + item.crossAxisExtent <= box.left)) {
         continue;
@@ -189,7 +179,7 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
     if (!scroll.hasClients || at < 0 || at >= _rows.length) return;
     final pos = scroll.position;
     final band = _bands[_rows[at]];
-    final end = band.top + band.height;
+    final end = band.top + band.height + band.under;
     if (band.top < pos.pixels || end > pos.pixels + pos.viewportDimension) {
       scroll.jumpTo(
           (band.top < pos.pixels ? band.top : end - pos.viewportDimension)
@@ -209,23 +199,6 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
             scrollCacheExtent: const ScrollCacheExtent.pixels(120),
             gridDelegate: this,
             itemCount: length,
-            itemBuilder: (context, index) {
-              final row = _bands[_rows[index]];
-              final child = item(context, index);
-              if (row.left <= 6 || index != row.first) return child;
-              final t = ThemeScope.of(context).theme;
-              return Stack(
-                  clipBehavior: Clip.none,
-                  fit: StackFit.expand,
-                  children: [
-                    PositionedDirectional(
-                        start: -6,
-                        top: 0,
-                        bottom: 0,
-                        width: t.m.edge,
-                        child: ColoredBox(color: t.m.line)),
-                    child,
-                  ]);
-            },
+            itemBuilder: item,
           ));
 }

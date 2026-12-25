@@ -1,17 +1,32 @@
 import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import '../main.dart';
 import '../l10n/strings.dart';
 import '../src/rust/api/composition.dart';
+import '../src/rust/api/effect.dart' show BridgeRational;
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/project.dart';
 import '../src/rust/api/project_item.dart';
 import '../state/drag_payloads.dart';
 import '../state/media_library.dart' show assetJoin, MediaLibrary;
 import 'place_items.dart';
+
+/// Mark the part of [footage] that placing it brings in, on its own frames.
+void markFootage(FootageReference footage, BridgeMediaInfo info,
+    ({double from, double to}) part) {
+  final (rate, over) =
+      info.fpsNum > 0 && info.fpsDen > 0 ? (info.fpsNum, info.fpsDen) : (1000, 1);
+  int frame(double seconds) => (seconds * rate / over).round();
+  final from = frame(part.from);
+  final to = math.max(from + 1, frame(part.to));
+  footage.setTrim(
+      trimIn: BridgeRational(num: from * over, den: rate),
+      trimOut: BridgeRational(num: to * over, den: rate));
+}
 
 class LibraryReceiver {
   const LibraryReceiver(this.save);
@@ -70,6 +85,14 @@ Future<List<FootageReference>> importLibraryFiles(
     if (result.cancelled || project != app.project) return [];
     app.notifyDocumentChanged();
     collect(project.getItems());
+  }
+  final marks = MediaLibrary.current.marks;
+  for (final path in files) {
+    final (item, part) = (byPath[key(path)], marks[path]);
+    if (item == null || part == null) continue;
+    final info = await item.mediaInfo();
+    if (project != app.project) return [];
+    if (info != null) markFootage(item, info, part);
   }
   return [
     for (final path in files)

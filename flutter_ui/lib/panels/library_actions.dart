@@ -286,8 +286,8 @@ extension _AssetActions on _LibraryContentsState {
     }
     await _change(() => lib.remove(ids));
     _clear();
-    if (b.folder.isNotEmpty && find(b.folder) == null) {
-      _enter('', 0);
+    if (_gone(b.folder)) {
+      _enter(b.root, 0);
     } else {
       _redraw();
     }
@@ -428,15 +428,17 @@ extension _AssetActions on _LibraryContentsState {
     });
   }
 
-  void _menu(LibraryAsset e, Offset at) {
+  void _menu(LibraryAsset e, Offset at, {bool only = false}) {
     final saved = lib.entries.containsKey(e.id);
     final next = !e.favourite;
-    final items = _picked.toList();
-    final ids = selected.toSet();
+    final items = only ? [e] : _picked.toList();
+    final ids = only ? {e.id} : selected.toSet();
     final target = context.read<LumitUiState>().selectedProjectItem.value;
     _options(context, at, [
       if (items.length == 1)
         (e.folder ? l10n.assetsOpen : l10n.assetsPreview, () => _use(e), null),
+      if (e.folder && saved && items.length == 1)
+        (l10n.assetsOpenTab, () => widget.openTab(e.id), null),
       if (e.path.isNotEmpty)
         (
           l10n.projectShowInFolder,
@@ -448,6 +450,17 @@ extension _AssetActions on _LibraryContentsState {
           target is ItemReference_Footage)
         (l10n.assetsChange, () => _replace(target, e), null),
       if (!e.folder && canUse) ...[
+        if (items.any((a) => lib.marks.containsKey(lib.resolve(a))))
+          (
+            l10n.assetsClearRange,
+            () {
+              for (final a in items) {
+                lib.marks.remove(lib.resolve(a));
+              }
+              _redraw();
+            },
+            null
+          ),
         (l10n.assetsImport, () => _use(e, projectOnly: true), null),
         (l10n.assetsPlace, !canPlace ? null : () => _use(e, place: true), null),
       ],

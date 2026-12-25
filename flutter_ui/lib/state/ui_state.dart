@@ -6143,6 +6143,11 @@ class LumitUiState extends ChangeNotifier {
   final Set<String> projectStars = {};
   final Map<String, int> projectPosters = {};
   final List<String> recentProjectItems = [];
+  String projectFolder = '';
+  List<String> projectTabs = const [];
+
+  /// Goes up each time a project's saved session is taken on.
+  int projectSession = 0;
 
   ViewerOverlays get viewerOverlays =>
       viewerOverlaysByComp[_selectedComp?.internalid.toString()] ??
@@ -6960,6 +6965,8 @@ class LumitUiState extends ChangeNotifier {
         stars: projectStars.toList(),
         posters: Map.of(projectPosters),
         recentItems: List.of(recentProjectItems),
+        projectFolder: projectFolder,
+        projectTabs: projectTabs,
         folds: folds.toJson());
   }
 
@@ -7077,6 +7084,9 @@ class LumitUiState extends ChangeNotifier {
       projectStars.clear();
       projectPosters.clear();
       recentProjectItems.clear();
+      projectFolder = '';
+      projectTabs = const [];
+      projectSession++;
       // The views go with the project: what each was showing is a reference to
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
@@ -7123,6 +7133,8 @@ class LumitUiState extends ChangeNotifier {
       projectStars.addAll(session.stars);
       projectPosters.addAll(session.posters);
       recentProjectItems.addAll(session.recentItems);
+      projectFolder = session.projectFolder;
+      projectTabs = session.projectTabs;
       final forSetup = session.setupDocks[displaySetup];
       final dock =
           forSetup != null && (_floats(forSetup) || _floats(session.dock))

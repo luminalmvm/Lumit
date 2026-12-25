@@ -99,8 +99,12 @@ class MediaLibrary extends ChangeNotifier {
   File get _file => File(assetJoin(root, 'catalog.json'));
   late final Future<void> ready;
   final entries = <String, LibraryAsset>{};
-  bool busy = false, cancelled = false, failed = false;
+  bool busy = false, cancelled = false, failed = false, loaded = false;
   final progress = ValueNotifier<double>(0);
+
+  /// The part of a file marked to bring in, in seconds, by its path. Kept
+  /// until Lumit closes; in a project the clip holds its own.
+  final marks = <String, ({double from, double to})>{};
   static String newId() => const Uuid().v4();
   String _whole(String path) =>
       assetJoin(root, path.replaceAll('/', Platform.pathSeparator));
@@ -123,6 +127,7 @@ class MediaLibrary extends ChangeNotifier {
     } catch (_) {
       failed = true;
     }
+    loaded = true;
     notifyListeners();
   }
 

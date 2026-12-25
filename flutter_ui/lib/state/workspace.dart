@@ -174,6 +174,10 @@ class SavedSession {
   final Map<String, int> posters;
   final List<String> recentItems;
 
+  /// The folder the Project panel shows, and the folders open beside it.
+  final String projectFolder;
+  final List<String> projectTabs;
+
   const SavedSession({
     this.openComps = const [],
     this.activeComp,
@@ -197,6 +201,8 @@ class SavedSession {
     this.stars = const [],
     this.posters = const {},
     this.recentItems = const [],
+    this.projectFolder = '',
+    this.projectTabs = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -216,6 +222,8 @@ class SavedSession {
         if (stars.isNotEmpty) 'stars': stars,
         if (posters.isNotEmpty) 'posters': posters,
         if (recentItems.isNotEmpty) 'recent_items': recentItems,
+        if (projectFolder.isNotEmpty) 'project_folder': projectFolder,
+        if (projectTabs.isNotEmpty) 'project_tabs': projectTabs,
         'viewer_looks': {
           for (final e in viewerLooks.entries)
             e.key: {'stops': e.value.stops, 'tone_map': e.value.toneMap},
@@ -324,6 +332,9 @@ class SavedSession {
                 e.key as String: e.value as int,
         },
         recentItems: _idsFromJson(j['recent_items']),
+        projectFolder:
+            j['project_folder'] is String ? j['project_folder'] : '',
+        projectTabs: _idsFromJson(j['project_tabs']),
       );
 
   static List<String> _idsFromJson(Object? raw) =>
@@ -1175,6 +1186,9 @@ class Workspace extends ChangeNotifier {
   bool precomposeOpenNewComp = false;
 
   Map<String, dynamic>? lastCompSettings;
+
+  /// The Start in Cut tick of the New composition window, as it was last left.
+  bool startInCut = false;
 
   Map<String, dynamic> captionSettings = {};
 
@@ -2118,6 +2132,12 @@ class Workspace extends ChangeNotifier {
     settingsChanged();
   }
 
+  void rememberStartInCut(bool value) {
+    if (startInCut == value) return;
+    startInCut = value;
+    settingsChanged();
+  }
+
   void setCaptionSettings(Map<String, dynamic> settings) {
     captionSettings = settings;
     settingsChanged();
@@ -2911,6 +2931,7 @@ class Workspace extends ChangeNotifier {
         'precompose_adjust_duration': precomposeAdjustDuration,
         'precompose_open_new_comp': precomposeOpenNewComp,
         'last_comp_settings': lastCompSettings,
+        'start_in_cut': startInCut,
         'caption_settings': captionSettings,
         'caption_styles': captionStyles,
         'stagger_step': staggerStep,
@@ -3213,6 +3234,7 @@ class Workspace extends ChangeNotifier {
     precomposeMoveAttributes = j['precompose_move_attributes'] as bool? ?? true;
     precomposeAdjustDuration = j['precompose_adjust_duration'] as bool? ?? true;
     precomposeOpenNewComp = j['precompose_open_new_comp'] as bool? ?? false;
+    startInCut = j['start_in_cut'] == true;
     lastCompSettings = j['last_comp_settings'] is Map<String, dynamic>
         ? j['last_comp_settings'] as Map<String, dynamic>
         : null;

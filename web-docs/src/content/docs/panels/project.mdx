@@ -27,25 +27,37 @@ outside a timeline.
 
 `Ctrl+0` shows or hides the Project panel. **Project** holds this project's items.
 **Library** holds material you can use in any project. Switch between them at the
-top of the panel. Each keeps its own folder, search and selection as you switch.
+top of the panel. Each keeps its own view, preview size, sort, search and open folder.
 
-Drag **Preview size** at the top to change how much you see. At the left end,
-names fit in compact rows. Click a column heading in Project to sort. As you drag
-right, previews grow beside the names, media details appear and the files flow
-into a grid. The size is shared across Project and Library and saved per workspace.
+| View | What it shows |
+| --- | --- |
+| **List** | A row for each item. In Project the rows have [columns](#columns), and the chevron beside a folder opens it in place. |
+| **Pictures** | A picture for each item, one folder at a time. A folder shows the first pictures inside it. |
+| **Filmstrips** | A strip of frames for each clip, or its waveform. The longest clip on show fills the row and the others are drawn to the same scale. |
 
-Folders stay compact as previews grow. A small count beside a folder shows how
-many items it contains. In thumbnail rows, Lumit shows the details that fit.
-Hover over a shortened line of details to read the rest.
+**Preview size** on the bottom bar sets how large pictures and filmstrips are.
 
-Double-click a folder or select it and press
-`Enter` to go inside. In Project, click the chevron to expand a folder in place.
-Click a name in the path to go back up. The arrows and the Back and Forward mouse
-buttons retrace your steps.
-Importing footage in a project folder files it there.
+**Folders** shows every folder beside the items, with how many items each one holds.
+Drag its edge to change its width, and drag items onto a folder to file them. In a
+narrow panel it becomes a menu above the items. Library opens with it showing.
 
-Use the filter menu to find a type, favourites or recent items. Project can also
-show missing and unused items. Use the star beside a preview to mark a favourite. `Ctrl+F` focuses search. Library searches names, tags and paths.
+- **All media** shows everything at once, whatever folder it is in. In Library a
+  connected folder is shown as a folder.
+- **Favourites** shows the items you gave a star. The star is on the item's picture, or on
+  its menu.
+- **Unused** shows what no composition uses, and **Missing** the footage whose file cannot
+  be found. Both are in Project only.
+
+Double-click a folder or select it and press `Enter` to go inside. With **Folders** off,
+the path above the items leads back up. The Back and Forward mouse buttons retrace
+your steps. Importing footage in a project folder files it there.
+
+`Ctrl`-click or middle-click a folder in **Folders**, or choose **Open in new tab** on its
+menu, to keep it open beside Project and Library. Middle-click the tab to close it. The
+folders open in Project are saved with the project.
+
+The arrows button sorts by name, type, size, date and more, and sets the direction.
+`Ctrl+F` focuses search. Library searches names, tags and paths.
 
 ## Library
 
@@ -69,7 +81,8 @@ adding it to the project. This works for files, compositions, node graphs and
 arrangements. For a file, mark In and Out in Source and use Insert or Overwrite
 to place just that stretch. Lumit reuses an existing project item when possible.
 When only that file is selected, **Insert** in Library also uses the marked range.
-The marks last while the preview is open.
+The marks last while the preview is open. A part marked on a
+[filmstrip](#previewing-footage) lasts until Lumit closes.
 
 To change the source of a project item, select that footage in Project, switch to Library and use **Replace
 footage** on the replacement. This changes every use of the selected footage in
@@ -92,8 +105,7 @@ project leave the saved edit alone.
 ## Project list
 
 Click a column heading to sort the tree by that column, and again to reverse the order. A
-folder keeps its own items. Numbers in a name sort by value, *Shot 2* before *Shot 10*. The
-sort lasts until the panel is closed.
+folder keeps its own items. Numbers in a name sort by value, *Shot 2* before *Shot 10*.
 
 A file or solid no composition uses has a muted name.
 
@@ -125,10 +137,16 @@ row's first frame in place of its glyph, at the row's height. Off by default.
 
 ## Previewing footage
 
-Click once to select. Move across a video thumbnail to scrub it, then right-click
-and choose **Set poster frame** to keep that frame. **Filmstrip** shows three
-samples. Move across an audio waveform, or a compact audio row, to hear the sound
-at the pointer while playback is stopped.
+Click once to select. Move across a picture or a filmstrip to scrub it, then right-click
+and choose **Set poster frame** to keep that frame. Move across an audio waveform, or an
+audio row, to hear the sound at the pointer while playback is stopped.
+
+Drag sideways along a filmstrip to mark the part you want. Placing the clip brings in that
+part alone. Drag either end of the mark to move it, and drag from inside the mark, or
+upwards, to carry the clip. **Clear In and Out** on the item's menu removes the mark.
+
+A line along the bottom of a picture or a filmstrip shows the parts of the clip that
+compositions use.
 
 Double-click to open the [source view](/use/cutting/#the-source-view). For sound,
 click the waveform to seek or drag to scrub. You can listen before making a
@@ -136,7 +154,7 @@ composition. With the source view active, `Space` plays the source. Click the
 timeline to drive the composition again. Selecting a file in Project or Library
 does not take over playback.
 
-Turn on **Information** in the view menu for extra details about a single selection.
+Right-click empty space and turn on **Information** for details about a single selection.
 
 ## Bringing things in
 
@@ -317,6 +335,7 @@ table says one row.
 | Command | On | Does |
 | --- | --- | --- |
 | **Open** | Folders | Enters the folder. |
+| **Open in new tab** | Folders | Opens the folder beside Project and Library. |
 | **New folder** | Folders | Makes a folder inside this one. |
 | **Make proxies** | Folders | Queues a proxy for every footage item in the folder and in the folders inside it. |
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |
@@ -333,6 +352,7 @@ table says one row.
 | **Add audio only** | Footage with sound, with a composition open | Adds the item's sound to the open composition as an Audio layer. |
 | **Open in source view** | One footage item, with a source view on screen | Loads it into the source view. |
 | **Transcribe**, **Remove transcript** | Footage with sound | Writes down what is said in the file, or removes the transcript once there is one. See [Captions](/use/captions/#transcripts). |
+| **Clear In and Out** | Footage with a marked part | Removes the mark. |
 | **Relink…** | One missing footage item | Points the item at the file's new path. |
 | **Replace footage…** | One footage item that is found | Points the item at a different file. |
 | **Find missing footage** | Footage, while any is missing | Narrows the tree to the missing rows. |
@@ -365,6 +385,7 @@ Right-click the empty space in the tree, or the bottom bar.
 | **Expand all**, **Collapse all** | Opens or shuts every folder. |
 | **Find missing footage** | Narrows the tree to the missing rows. Absent while nothing is missing. |
 | **Use proxies** | The [proxies](#proxies) switch on the bottom bar. |
+| **Information** | Shows the details of a single selection above the bottom bar. |
 | **Thumbnails on footage rows** | The switch in **Settings ▸ Appearance ▸ Panels**. |
 
 ## Proxies
@@ -399,6 +420,7 @@ The bar's controls are marks, named by their tooltips.
 | **Import footage** | Opens the import dialogue. |
 | **New folder** | Makes a folder. |
 | **New composition** | Raises **New composition**. Footage dropped on it fills the dialogue in and lands in the composition. |
+| **Preview size** | How large pictures and filmstrips are. Absent from the list. |
 | **Using proxies**, **Using originals** | Whether the project reads proxies at all. Absent from an empty project. |
 | The count | How many items the project holds, how many are missing, and how many are selected. Its tooltip counts the compositions, footage items, solids and folders. Absent from an empty project. |
 

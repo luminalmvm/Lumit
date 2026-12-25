@@ -406,6 +406,20 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/></svg>';
   static const String search =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4"/><path d="M10 10l4 4"/></svg>';
+  static const String list =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>';
+  static const String pictures =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>';
+  static const String filmstrips =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="4" rx="1"/><path d="M6 2.75v4M10 2.75v4"/><rect x="1.75" y="9.25" width="8.5" height="4" rx="1"/><path d="M6 9.25v4"/></svg>';
+  static const String sort =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.75 10.75 5 13l2.25-2.25M11 13V3M8.75 5.25 11 3l2.25 2.25"/></svg>';
+  static const String allMedia =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.25" y="6.25" width="11.5" height="7.25" rx="1.25"/><path d="M4 4h8M5.5 1.9h5"/></svg>';
+  static const String unused =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.3 2.3"/></svg>';
+  static const String folders =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.25 3v10"/></svg>';
   static const String import =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M5 7l3 3 3-3M2 13h12"/></svg>';
   static const String relink =
@@ -753,6 +767,13 @@ abstract final class LumitIcons {
     'Sequence': sequence,
     'Audio file': audioFile,
     'Search': search,
+    'List': list,
+    'Pictures': pictures,
+    'Filmstrips': filmstrips,
+    'Sort': sort,
+    'All media': allMedia,
+    'Unused': unused,
+    'Folders': folders,
     'Import': import,
     'Relink': relink,
     'Missing': missing,
