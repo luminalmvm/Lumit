@@ -149,7 +149,15 @@ fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
         return;
     };
     let middle = [("centre_x", 32.0), ("centre_y", 24.0)];
-    let cases: [(&str, &str, f64, f64, &[(&str, f64)]); 11] = [
+    let line = [
+        ("start_x", 6.0),
+        ("start_y", 20.3),
+        ("end_x", 58.0),
+        ("end_y", 27.0),
+        ("halo", 0.0),
+        ("glow_intensity", 0.0),
+    ];
+    let cases: [(&str, &str, f64, f64, &[(&str, f64)]); 12] = [
         ("sharpen_simple", "radius", 1.0, 0.1, &[("amount", 0.5)]),
         ("median", "radius", 0.0, 0.1, &[]),
         ("median", "radius", 1.0, 0.1, &[("alpha", 1.0)]),
@@ -167,6 +175,7 @@ fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
         ("radial_wipe", "completion", 40.0, 0.04, &middle),
         ("venetian_blinds", "completion", 30.0, 0.8, &[]),
         ("iris_wipe", "outer_radius", 14.0, 0.1, &middle),
+        ("energy_line", "core_size", 0.1, 0.04, &line),
     ];
     let on = bars();
     let mut wrong = Vec::new();
