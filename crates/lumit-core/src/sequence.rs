@@ -592,10 +592,10 @@ impl Clip {
     /// meaningful when [`Self::contains`] is true.
     pub fn source_time(&self, lt: f64) -> f64 {
         let clip_time = crate::time::layer_time(lt, self.place_start);
-        match &self.retime {
+        crate::time::on_grid(match &self.retime {
             Some(map) => map.value_at(clip_time),
             None => self.source_in.to_f64() + clip_time,
-        }
+        })
     }
 
     /// [`Self::source_time`] held inside the clip's trim, which is the moment
@@ -631,6 +631,7 @@ impl Clip {
     /// so the frame key, the decode plan and the draw agree on it.
     pub fn nested_time(&self, nested: &Composition, lt: f64) -> f64 {
         let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
+        let last = crate::time::on_grid(last);
         if self.retime.is_none() {
             // A template with an intro or an outro fits the clip's length:
             // its ends keep their speed and the stretch between them takes

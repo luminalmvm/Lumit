@@ -1,6 +1,7 @@
 use super::{
-    ahead, collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed,
-    moments, outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
+    ahead, collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source,
+    media_source::slate_job, moment_filed, moments, outside::outside_frame, puppet_reference,
+    rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
@@ -404,7 +405,11 @@ pub(super) fn walk(
                     // item's pixels come from, and the probe to believe about
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
-                    let (fps, nat_w, nat_h, src_frames) = probe.video()?;
+                    let (fps, nat_w, nat_h, src_frames) = if probe.slates() {
+                        (1.0, comp.width, comp.height, 1)
+                    } else {
+                        probe.video()?
+                    };
                     let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
@@ -451,7 +456,7 @@ pub(super) fn walk(
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
                         share: 1.0,
-                        slate: false,
+                        slate: probe.slates(),
                         channels: lumit_core::fx::temporal::stack_extracted_channels(
                             &layer.effects,
                             layer.switches.fx,
@@ -820,26 +825,8 @@ pub(super) fn walk(
                 // picture instead of silently vanishing. Sized to the comp
                 // because a file we cannot open has no size to report.
                 if probe.slates() {
-                    jobs.push(CompJob {
-                        layer: layer.id,
-                        at: t,
-                        item: *item,
-                        source: media_source(doc, *item, media),
-                        source_frame: 0,
-                        target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
-                        blend: None,
-                        flow: None,
-                        temporal: Vec::new(),
-                        flow_neighbours: Vec::new(),
-                        share: 1.0,
-                        slate: true,
-                        channels: None,
-                        shutter: Vec::new(),
-                        shutter_flow: None,
-                        cuts: Vec::new(),
-                    });
+                    let source = media_source(doc, *item, media);
+                    jobs.push(slate_job(layer.id, (*item, source), t, comp));
                     continue;
                 }
                 // Not probed yet, or audio-only: no picture. Retried once the
@@ -912,7 +899,6 @@ pub(super) fn walk(
                 // mapped through the retime like the primary frame. Empty
                 // unless the stack actually reads other frames, so a plain
                 // footage layer decodes exactly one frame.
-                let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let rate = (fps, src_frames);
                 let (temporal, share) =
                     ahead::neighbours(layer, (lt, comp_dt), &flow_neighbours, source_frame, rate);

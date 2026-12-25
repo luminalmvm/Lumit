@@ -781,12 +781,8 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
     let mut current: Vec<(f64, f64)> = Vec::new();
     for (i, p) in poly.points.iter().enumerate() {
         let here = (f64::from(p[0]) + x0, f64::from(p[1]) + y0);
-        if i > 0 {
-            let jump = poly.arc.get(i) == poly.arc.get(i - 1)
-                && poly.points.get(i - 1).is_some_and(|q| q != p);
-            if jump && !current.is_empty() {
-                out.push(std::mem::take(&mut current));
-            }
+        if poly.starts_path(i) && !current.is_empty() {
+            out.push(std::mem::take(&mut current));
         }
         current.push(here);
     }

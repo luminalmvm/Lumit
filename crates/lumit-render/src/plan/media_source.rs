@@ -1,4 +1,5 @@
-use lumit_core::model::Document;
+use crate::decode::CompJob;
+use lumit_core::model::{Composition, Document};
 use std::path::PathBuf;
 use uuid::Uuid;
 
@@ -39,4 +40,32 @@ pub(super) fn media_source(
         stamp: None,
     }
     .stamped()
+}
+
+pub(super) fn slate_job(
+    layer: Uuid,
+    (item, source): (Uuid, lumit_media::sequence::MediaSource),
+    at: f64,
+    comp: &Composition,
+) -> CompJob {
+    CompJob {
+        layer,
+        at,
+        item,
+        source,
+        source_frame: 0,
+        target_width: None,
+        natural_w: comp.width,
+        natural_h: comp.height,
+        blend: None,
+        flow: None,
+        temporal: Vec::new(),
+        flow_neighbours: Vec::new(),
+        share: 1.0,
+        slate: true,
+        channels: None,
+        shutter: Vec::new(),
+        shutter_flow: None,
+        cuts: Vec::new(),
+    }
 }

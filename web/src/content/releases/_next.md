@@ -137,11 +137,13 @@ section below, and when the release note is written the lines move into it.
 - An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
 - See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
 - An export with transparency keeps the colour of soft edges and part-clear areas, where **Straight** came out too bright and **Premultiplied** left a pale fringe. EXR files were already right. A new export looks different from an older one at its soft edges, glows and shadows.
+- An export with **Stems** works when a bus has a very long name, where it stopped with an error.
 - A WAV export over 4 GB says how long it is, where other programs could read only part of it.
 - An imported Lottie keeps the keyframes on a gradient's colours, a hard edge where two colours meet, an off-centre highlight and a gradient outline, and its keyframed colours change as a Lottie player shows them. Import the file again to pick this up.
 - A mask on a Shape layer from After Effects or a Lottie stays in place while the shape under it changes size, where it moved with the shape. Import the file again to pick this up.
 - **Expansion** on an inverted mask grows the hole in an SVG export, as it does in the Viewer, where it shrank it.
 - In an SVG export, a value whose easing passes its limit, such as **Opacity** past 100%, keeps its timing.
+- An outline with two points almost touching stays whole in an SVG export and in effects that follow it, such as Contour points and Energy line, where it could be split and its fill lose wedges.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
@@ -153,3 +155,6 @@ section below, and when the release note is written the lines move into it.
 - A puppet bent past its own layer shows the whole bend, where it was cut off in a straight line. A bent Solid has clean edges, where they were blurred steps.
 - Tile with its centre or output size between whole pixels keeps the picture sharp and where it was, where it moved by half a pixel.
 - Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
+- A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
+- Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
