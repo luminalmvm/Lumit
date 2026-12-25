@@ -37,9 +37,15 @@ extension _Library on _ParticleDesignerState {
     try {
       text = await readEffectPreset(path: preset.path);
     } catch (_) {
-      return;
+      return _unreadable();
     }
     if (mounted) _applyText(text, scope);
+  }
+
+  void _unreadable() {
+    if (!mounted) return;
+    Provider.of<LumitState>(context, listen: false)
+        .postNotice(l10n.keymapFileUnreadable, error: true);
   }
 
   void _applyText(String text, _Scope scope) {
@@ -47,9 +53,9 @@ extension _Library on _ParticleDesignerState {
     try {
       fresh = widget.layer.particlePresetSystems(text: text, atFrame: _start);
     } catch (_) {
-      return;
+      return _unreadable();
     }
-    if (fresh.isEmpty) return;
+    if (fresh.isEmpty) return _unreadable();
     final first = {for (final v in fresh.first.getInfo().values) v.id: v.value};
     _closeTiles();
     switch (scope) {
@@ -151,7 +157,7 @@ extension _Library on _ParticleDesignerState {
     try {
       text = await readEffectPreset(path: path);
     } catch (_) {
-      return;
+      return _unreadable();
     }
     if (mounted) _applyText(text, _Scope.effect);
   }

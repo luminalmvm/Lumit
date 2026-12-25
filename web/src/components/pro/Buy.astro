@@ -321,6 +321,8 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
           if (p) form.querySelector<HTMLInputElement>(`input[name=plan][value=${p}]`)!.checked = true;
           step = "account";
           say("");
+          busy(false);
+          go.hidden = false;
           show();
           dialog.showModal();
         });
@@ -352,6 +354,7 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
         go.hidden = true;
         const made = await call<{ url: string }>("/v1/billing/checkout", { plan: plan() }, token);
         void call("/v1/auth/signout", {}, token);
+        if (!dialog.open) return;
         go.hidden = false;
         if (failed(made) || !made.url) {
           step = "account";
@@ -375,8 +378,10 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
           if (mode === "create" && !field("born").value) return say(why.need_birth_date!);
           busy(true, "Working...");
           key = await passwordKey(email, password);
+          if (!dialog.open) return;
           if (mode === "create") {
             const r = await call("/v1/auth/signup", { email, key, name: field("name").value.trim(), born: field("born").value });
+            if (!dialog.open) return;
             busy(false);
             if (failed(r)) {
               show();
@@ -388,6 +393,7 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
             return;
           }
           const r = await call<{ access: string }>("/v1/auth/signin", { email, key, device });
+          if (!dialog.open) return failed(r) ? undefined : void call("/v1/auth/signout", {}, r.access);
           if (failed(r)) {
             busy(false);
             show();
@@ -406,6 +412,7 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
           if (!/^\d{6}$/.test(code)) return say(why.bad_code!);
           busy(true, "Working...");
           const r = await call<{ access: string }>("/v1/auth/verify", { email, code, key, device });
+          if (!dialog.open) return failed(r) ? undefined : void call("/v1/auth/signout", {}, r.access);
           if (failed(r)) {
             busy(false);
             show();

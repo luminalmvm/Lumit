@@ -40,7 +40,7 @@ mixin _GradeGeneric on _GradeModel, _GradePrimaries {
                 value: _editor.stagedValue(node.id, p.id) ?? values[p.id],
                 comp: _clocked!,
                 playheadFrame: ui.playheadFrame.value,
-                onSeek: (frame) => ui.playheadFrame.value = frame,
+                onSeek: ui.scrubTo,
                 ownerLayerId: shot.layer.internallayerId,
                 ownerLayers: layers,
                 enabled: node.enabled,

@@ -1145,20 +1145,12 @@ pub fn run_ops(
             .max(1e-6);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
-            let slid = |p: lumit_core::fx::points::Projection| {
-                let [mut x, mut y, w] = p.m;
-                for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                    *x += inset[0] * w;
-                    *y += inset[1] * w;
-                }
-                lumit_core::fx::points::Projection { m: [x, y, w] }
-            };
             let mut s = s.clone();
             if !crate::realise::scene::placed_in_scene(&resolved) {
-                s.projection = Some(slid(s.projection.unwrap_or_default()));
+                s.projection = Some(s.projection.unwrap_or_default().moved_by(inset));
             }
             for stream in &mut s.input {
-                stream.projection = slid(stream.projection);
+                stream.projection = stream.projection.moved_by(inset);
             }
             s
         });

@@ -585,8 +585,8 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         onClip ? settings.cutFreezeSeconds : settings.retimeHoldSeconds;
     return SizedBox(
       width: 100,
-      child: IgnorePointer(
-        ignoring: !live,
+      child: Inert(
+        inert: !live,
         child: LumitTooltip(
           message: l10n.duration,
           child: TimeReadout(

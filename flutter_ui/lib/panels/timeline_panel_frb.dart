@@ -5959,7 +5959,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 });
               },
               onMasterDbLive: (db) => setState(() => _masterDrag = db),
-              onMasterDbCancel: () => setState(() => _masterDrag = null),
+              onMasterDbCancel: () => setState(() {
+                _masterDrag = null;
+                _master = comp.masterVolume();
+              }),
               onOpen: () => _openAudioWorkspace(ui),
               onMenu: (at) => _soundMixMenu(ui, comp, at),
               ),

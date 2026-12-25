@@ -633,6 +633,6 @@ String? audioLevelReading(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Static(:final field0) when field0.abs() < 0.05 => null,
       BridgeScalar_Static(:final field0) => field0 <= volumeBandFloorDb
           ? l10n.volumeNegInf
-          : '${field0.toStringAsFixed(1)} dB',
+          : '${field0.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
       _ => null,
     };

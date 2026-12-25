@@ -438,8 +438,8 @@ class _MixBarState extends State<_MixBar> {
           );
         },
       );
-      return IgnorePointer(
-        ignoring: !widget.enabled,
+      return Inert(
+        inert: !widget.enabled,
         child: Opacity(
           opacity: widget.enabled ? 1 : 0.5,
           child: Listener(

@@ -39,5 +39,9 @@ void main() {
 
     tracker.report(_report(7, done: true));
     expect(tracker.visible, isFalse, reason: 'the frame arrived');
+
+    tracker.report(_report(7, fraction: 0.1));
+    expect(tracker.fraction, closeTo(0.1, 1e-9));
+    tracker.report(_report(7, done: true));
   });
 }

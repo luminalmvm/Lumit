@@ -12320,19 +12320,19 @@
   },
   "projectTypeComposition": "Composition",
   "@projectTypeComposition": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFolder": "Folder",
   "@projectTypeFolder": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFootage": "Footage",
   "@projectTypeFootage": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeSolid": "Solid",
   "@projectTypeSolid": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Capitalised, as in the English."
   },
   "ramTier": "RAM",
   "@ramTier": {
@@ -18318,7 +18318,7 @@
   "@bakeFailed": {
     "description": "Bake points status line when the bake failed."
   },
-  "bakeBaked": "Baked {frames} frames",
+  "bakeBaked": "{frames, plural, =1{Baked 1 frame} other{Baked {frames} frames}}",
   "@bakeBaked": {
     "description": "Bake points status line when a bake is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
@@ -18400,7 +18400,7 @@
   "@planarSolvingSurface": {
     "description": "Planar track status line in Effect controls: the frames are in and the movement is being computed."
   },
-  "planarTracked": "Tracked over {frames} frames",
+  "planarTracked": "{frames, plural, =1{Tracked over 1 frame} other{Tracked over {frames} frames}}",
   "@planarTracked": {
     "description": "Planar track status line when a whole track is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
@@ -26862,6 +26862,10 @@
   "@settingsExtensionsMachineFolder": {
     "description": "Row title in the Extension folders section of Settings: the folder shared by every account on this computer, where an extension's own installer may put it. Its path is shown underneath."
   },
+  "settingsExtensionsFolderNotAdded": "Couldn't add that folder. It may be in the list already.",
+  "@settingsExtensionsFolderNotAdded": {
+    "description": "Error notice in Settings when a folder chosen under Add a folder could not be added to the extension folders."
+  },
   "settingsExtensionsAddFolder": "Add a folder",
   "@settingsExtensionsAddFolder": {
     "description": "Row title in the Extension folders section of Settings, beside a Choose button: pick another folder for Lumit to look in for extensions."
@@ -27401,6 +27405,15 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "libraryNotAdded": "{n, plural, =1{1 file couldn't be added} other{{n} files couldn't be added}}",
+  "@libraryNotAdded": {
+    "description": "Error notice after files are added to the library, when some could not be read or are not a kind the library holds: how many.",
+    "placeholders": {
+      "n": {
+        "type": "int"
       }
     }
   },

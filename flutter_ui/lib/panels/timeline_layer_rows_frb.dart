@@ -12,6 +12,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries;
+import '../state/layer_bounds.dart' show meshKindOf;
 import '../state/clipboard.dart' show ClipboardKind;
 import '../state/tools.dart' show ToolMode;
 import '../state/comp_time.dart';
@@ -794,6 +795,12 @@ class FoldRow extends StatelessWidget {
     );
   }
 
+  bool _solid(BuildContext context) =>
+      switch (context.read<LumitUiState>().model.byId(layer.internallayerId)) {
+        final entry? => meshKindOf(entry.info) == BridgeLayerKind.model,
+        null => false,
+      };
+
   /// An animator heading's More menu, from its button or a right-click.
   void _animatorMenu(BuildContext context, Offset at, int index) {
     final animators = layer.getText()?.animators;
@@ -1093,9 +1100,10 @@ class FoldRow extends StatelessWidget {
                         position: at,
                         width: 190,
                         rows: (close) => animateMenuRows(
+                          context: context,
                           close: () => close(null),
                           layer: layer,
-                          solid: false,
+                          solid: _solid(context),
                           onChanged: onChanged,
                           comp: comp,
                           frame:
@@ -1148,7 +1156,7 @@ class FoldRow extends StatelessWidget {
                           animators: document.animators,
                           index: index,
                           style: document.style,
-                          solid: false,
+                          solid: _solid(context),
                           put: (next) {
                             writeTextAnimator(layer, index, next);
                             onChanged();

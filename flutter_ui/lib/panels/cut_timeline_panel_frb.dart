@@ -471,7 +471,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
-    _workPreview.dispose();
     for (final image in _thumbs.values) {
       image?.dispose();
     }
@@ -4027,6 +4026,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       compMarkers: markersOf(comp),
       keyRows: const [],
       playheadFrame: ui.playheadFrame.value,
+      playhead: ui.playheadFrame,
       work: work,
       fps: fps,
       grid: beatGridOf(comp),

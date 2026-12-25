@@ -3362,7 +3362,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               key: const ValueKey('viewer-menu-layer'),
               closeParent: close,
               submenu: (dismiss) => viewerLayerFlyout(
-                  context, dismiss, top?.id ?? picked.first),
+                  context, dismiss, top?.id ?? picked.first, details.globalPosition),
               child: MenuLabel(
                   top == null ? l10n.menuLayer : names[top.id] ?? l10n.menuLayer,
                   ticked: false),
@@ -4493,8 +4493,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   void _onPanEnd() {
-    _commitDrag(release: true);
-    _onPanCancel();
+    try {
+      _commitDrag(release: true);
+    } finally {
+      _onPanCancel();
+    }
   }
 
   void _commitDrag({bool release = false}) {
@@ -5423,6 +5426,8 @@ BridgeTransform transformWith(
     rotationX: put(rotationX, tf.rotationX),
     rotationY: put(rotationY, tf.rotationY),
     opacity: tf.opacity,
+    light: tf.light,
+    material: tf.material,
     camera: camera == null
         ? null
         : BridgeCameraChannels(

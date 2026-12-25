@@ -741,7 +741,7 @@ void pickShots(LumitUiState ui, BridgeShot current,
   ui.setSelection(layers);
   final frame = ui.playheadFrame.value;
   if (frame < current.startFrame || frame >= current.endFrame) {
-    ui.playheadFrame.value = current.startFrame;
+    ui.scrubTo(current.startFrame);
   }
 }
 
