@@ -174,38 +174,54 @@ impl Stretch {
         rings: &mut RingSource,
         acc: &mut meter::MeterAccs,
     ) -> usize {
-        let lo = want.saturating_sub(self.seek);
-        let missed = plan.mix_block(lo, &mut self.span, work, rings, Some(acc), None);
         let hop = self.hop;
+        let ahead = hop - hop / self.slow.max(1) as usize;
+        let before = ahead + self.seek;
+        let early = before.saturating_sub(want);
+        self.span[..early * 2].fill(0.0);
+        let missed = plan.mix_block(
+            want.saturating_sub(before),
+            &mut self.span[early * 2..],
+            work,
+            rings,
+            Some(acc),
+            None,
+        );
         let span = &self.span;
         let mono = |i: usize| span[i * 2] + span[i * 2 + 1];
-        // Where the grain starts, as an offset into `span`: `want` itself
+        if !self.joined {
+            for j in 0..hop {
+                let (w, k) = (self.window[hop + j], before + j);
+                self.tail[j * 2] = span[k * 2] * w;
+                self.tail[j * 2 + 1] = span[k * 2 + 1] * w;
+                self.carry[j] = mono(k);
+            }
+        }
+        // Where the grain starts, as an offset into `span`: its own place
         // unless another start near it clearly sounds more like what the
         // last grain would have carried on into.
-        let mut best = want - lo;
-        if self.joined {
-            let carry = &self.carry;
-            let score = |d: usize| {
-                let (mut dot, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
-                for j in (0..hop).step_by(4) {
-                    let (x, y) = (carry[j], mono(d + j));
-                    dot += x * y;
-                    a += x * x;
-                    b += y * y;
-                }
-                if a > 0.0 && b > 0.0 {
-                    dot / (a * b).sqrt()
-                } else {
-                    0.0
-                }
-            };
-            let mut best_score = score(best) + 1e-3;
-            for d in (0..=want - lo + self.seek).step_by(2) {
-                let s = score(d);
-                if s > best_score {
-                    best_score = s;
-                    best = d;
-                }
+        let mut best = self.seek;
+        let carry = &self.carry;
+        let score = |d: usize| {
+            let (mut dot, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
+            for j in (0..hop).step_by(4) {
+                let (x, y) = (carry[j], mono(d + j));
+                dot += x * y;
+                a += x * x;
+                b += y * y;
+            }
+            if a > 0.0 && b > 0.0 {
+                dot / (a * b).sqrt()
+            } else {
+                0.0
+            }
+        };
+        let mut best_score = score(best) + 1e-3;
+        for d in (0..=2 * self.seek).step_by(2) {
+            let s = score(d);
+            if s > best_score {
+                best_score = s;
+                best = d;
             }
         }
         for j in 0..hop {
@@ -274,6 +290,37 @@ mod tests {
                 .map(|w| (w[1] - w[0]).abs())
                 .fold(0.0f32, f32::max);
             assert!(step < 0.06, "a step of {step} at 1/{slow}");
+        }
+    }
+
+    #[test]
+    fn slowed_sound_is_heard_with_its_picture() {
+        let rate = 48_000u32;
+        let mut samples = vec![0.0f32; rate as usize * 2];
+        samples[12_000 * 2..12_020 * 2].fill(0.5);
+        for slow in [2u32, 4, 8] {
+            let buffer = AudioBuffer {
+                rate,
+                samples: samples.clone(),
+            };
+            let shared = Shared::new(Some(crate::plan_of(Arc::new(buffer))));
+            shared.playing.store(true, Ordering::Relaxed);
+            shared.slow.store(slow, Ordering::Relaxed);
+            let (mut stretch, mut scrub) = (Stretch::new(rate), Scrub::default());
+            let mut work = MixWork::new(rate);
+            let mut plans = Plans::new(rate, &shared);
+            let mut out = vec![0.0f32; 480 * 2];
+            let (mut sum, mut at, mut n) = (0.0f64, 0.0f64, 0.0f64);
+            while n < 14_000.0 * f64::from(slow) {
+                assert!(stretch.fill(&shared, &mut plans, &mut scrub, &mut work, &mut out, 2));
+                for f in out.chunks_exact(2) {
+                    sum += f64::from(f[0]);
+                    at += n * f64::from(f[0]);
+                    n += 1.0;
+                }
+            }
+            let off = at / sum - 12_010.0 * f64::from(slow);
+            assert!(off.abs() < 480.0, "{off} frames out at 1/{slow}");
         }
     }
 }

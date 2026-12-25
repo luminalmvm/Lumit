@@ -366,6 +366,35 @@ fn time_effects_follow_the_layers_own_motion() {
 }
 
 #[test]
+fn a_layer_that_holds_itself_steps_under_a_shutter() {
+    let (mut doc, mut comp) = moving_solid(vec![effect_with("posterize_time", &[("rate", 2.0)])]);
+    let id = comp.layers[0].id;
+    let blur = crate::build::render_below_at_tests::accumulation_adjustment(4.0);
+    let shutter = lumit_core::fx::temporal::stack_accumulation_mb(&blur.effects, true, 0.0);
+    let offsets = shutter.unwrap().sample_offsets();
+    let above = blur.id;
+    comp.layers.insert(0, blur);
+    *doc.comp_mut(comp.id).unwrap() = comp.clone();
+    let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+    let doc = std::sync::Arc::new(doc);
+    let draws = build_comp_draws(&doc, &comp, 0.5, &map, &mut vec![comp.id]);
+    let below = draws.iter().find(|d| d.layer == above).unwrap();
+    let samples = &below.accumulation_below.as_ref().unwrap().samples;
+    let at = |draws: &[crate::draw::CompLayerDraw]| {
+        let held = draws.iter().find(|d| d.layer == id).unwrap();
+        match &held.source {
+            DrawSource::Nested { draws, .. } => draws[0].position.0,
+            _ => held.position.0,
+        }
+    };
+    for (off, sample) in offsets.iter().zip(samples) {
+        let wanted = if *off < 0.0 { 20.0 } else { 50.0 };
+        let shown = at(&sample.draws);
+        assert!((shown - wanted).abs() < 1e-3, "{off}: {shown}");
+    }
+}
+
+#[test]
 fn a_cut_layer_shows_the_moments_before_its_cut() {
     let cut = CompTime(Rational::new(1, 2).unwrap());
     let t = 0.65;
@@ -436,6 +465,28 @@ fn echo_time_spaces_the_echoes() {
             );
         }
     }
+}
+
+#[test]
+fn echoes_a_whole_number_of_frames_apart_land_on_those_frames() {
+    let echo = [effect_with("echo", &[("echoes", 16.0)])];
+    let at = |fps: f64, frame: f64| {
+        let (t, dt) = (lumit_core::time::on_grid(frame / fps), 1.0 / fps);
+        lumit_core::fx::follow::neighbour_times(&echo, t, t, dt)
+            .into_iter()
+            .map(|(offset, at, _)| (frame - at * fps, -offset, at))
+            .collect::<Vec<_>>()
+    };
+    for (fps, step) in [(30.0, 1), (30000.0 / 1001.0, 1), (60.0, 2)] {
+        for (back, k, seen) in at(fps, 40.0) {
+            assert!((back - f64::from(k * step)).abs() < 1e-5, "{fps}: {back}");
+            let next = at(fps, 40.0 + f64::from(step));
+            let again = next.iter().find(|(_, other, _)| *other == k + 1);
+            assert!(k == 16 || again.is_some_and(|n| n.2.to_bits() == seen.to_bits()));
+        }
+    }
+    let between = at(24.0, 40.0).iter().find(|e| e.1 == 1).unwrap().0;
+    assert!((between - 0.7992).abs() < 1e-3, "{between}");
 }
 
 #[test]

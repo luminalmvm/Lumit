@@ -11,14 +11,11 @@
 //! Lumit do the same.
 //!
 //! **The path type is the mask's.** One `BezierPath` in the document, one set of
-//! maths, one vertex type crossing the bridge. A shape's path and a mask's path
-//! differ in what they *do*, not in what they are, which is why the shape tools
-//! could draw both from the same geometry from the day they landed.
+//! maths, one vertex type crossing the bridge.
 //!
 //! **The layer's own size is the art's bounding box**, and it changes as the art
-//! is edited. Every other layer kind has a size fixed by its source; this is the
-//! first that does not, and anything caching "how big is this layer" has to
-//! follow the document's revision rather than assume.
+//! is edited, so anything caching "how big is this layer" has to follow the
+//! document's revision.
 //!
 //! **The contents is a list of entries** ([`modifier::ShapeEntry`]): pieces of
 //! art, the modifiers that act on the art above them, and groups of either,
@@ -200,10 +197,6 @@ pub struct ShapeItem {
     /// modifiers of the *first* item in it: the ones after it lend their path
     /// and nothing else. A combine on the very first item of the list has
     /// nothing before it to join and draws on its own.
-    ///
-    /// A choice rather than a `Property`, for [`gradient`](Self::gradient)'s
-    /// reason: what a combine *is* does not tween, and a number half way
-    /// between subtract and intersect would have to mean something.
     #[serde(default, skip_serializing_if = "is_flat")]
     pub combine: u32,
     /// **Stroke taper**: the outline thinning towards its ends. `None` is
@@ -838,10 +831,6 @@ pub fn outline_at(contents: &[ShapeEntry], t: f64) -> crate::mask::MaskPolyline 
 /// outline sits over its own fill. The buffer starts transparent: a shape layer
 /// is its art and nothing else.
 ///
-/// The fill's coverage comes from the **mask rasteriser** — the same scanline
-/// walk, with the same two vertical subsamples, that decides which pixels a mask
-/// gates. One path type, one rasteriser.
-///
 /// `t` is the **layer's** own clock, the one its masks and its paint are
 /// read on: it is what a keyframed trim is sampled at.
 // The box is four numbers and the raster is two; bundling them into a struct
@@ -911,6 +900,7 @@ pub mod morph;
 pub mod primitive;
 mod raster;
 pub mod solid;
+mod start;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

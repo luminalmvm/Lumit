@@ -96,7 +96,7 @@ impl Svg<'_> {
                 &[&layer.transform.opacity],
                 &[tolerance::PERCENT],
             )
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         if !matches!(&opacity, Value::Still(v) if v.first().is_some_and(|o| *o >= 1.0)) {
             let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0), 4);
             self.attr(tag, "opacity", &opacity, &unit);

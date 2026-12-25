@@ -5,7 +5,6 @@ use crate::fx::schema::{EnabledCond, EnabledWhen, ParamGroup};
 /// Shown only while Lighting is Custom.
 const CUSTOM_RIG: Option<(&str, &[u32])> = Some(("lighting", &[8]));
 
-/// Shown only for a stereogram.
 const STEREOGRAM_ONLY: Option<(&str, &[u32])> = Some(("recording", &[super::STEREOGRAM]));
 
 const fn group(

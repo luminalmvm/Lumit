@@ -394,7 +394,7 @@ impl RackPuller {
             .as_ref()
             .map_or((0, 0), |s| (s.latency() as usize, s.tail() as usize));
         let reach = if self.offline {
-            self.rate as usize
+            start.clamp(0, i64::from(self.rate)) as usize
         } else {
             self.rate as usize / LIVE_RUN_IN
         };

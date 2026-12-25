@@ -154,9 +154,7 @@ impl AudioReader {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn picture_starts(input: &AVFormatContextInput) -> Option<f64> {
     let streams = input.streams();
-    let picture = streams
-        .iter()
-        .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)?;
+    let picture = streams.get(crate::undated::picture(input)?)?;
     let still = picture.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
     let (num, den) = (picture.time_base.num, picture.time_base.den);
     if still || picture.start_time == ffi::AV_NOPTS_VALUE || num <= 0 || den <= 0 {

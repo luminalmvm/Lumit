@@ -1272,6 +1272,7 @@ fn comp_walk(
             place: None,
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            moment: false,
         })
     };
 
@@ -1872,6 +1873,7 @@ fn comp_walk(
                 place: None,
                 points_schedules,
                 mask_paths,
+                moment: false,
             })
         };
 
@@ -2102,6 +2104,7 @@ fn comp_walk(
             (None, None) => moments::plain_input(doc, src, pixels_for(src)?),
         };
         input.place = place;
+        input.moment = upto.is_some();
         if src.switches.fx {
             let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
                 Some(n) => (src.effects[..n.min(src.effects.len())].into(), &[]),
@@ -2605,6 +2608,7 @@ fn comp_walk(
                 paint_time: t_comp,
                 flow: None,
                 scale: 1.0,
+                held: false,
             },
             natural_size: (w, h),
             position: (w * 0.5, h * 0.5),
@@ -2905,8 +2909,8 @@ fn comp_walk(
         // members, and that picture is built again at each moment the effect
         // reads; the effect and every effect after it run on it, in comp
         // space (`follow`).
-        if !adjusts && !with.rebuild && !spliced && comp.graph.is_none() {
-            if let Some(split) = follow::split(doc, layer) {
+        if !adjusts && !spliced && comp.graph.is_none() {
+            if let Some(split) = follow::split_in(doc, layer, with.rebuild) {
                 if let Some(d) = follow::wrap(
                     follow::Frame {
                         doc,
@@ -2916,7 +2920,7 @@ fn comp_walk(
                         t: (t_comp, filed_t),
                         lt: (lt, effect_lt, frame_lt),
                     },
-                    pixels_by_layer,
+                    (placed.as_ref().unwrap_or(frame_pixels), pixels_by_layer),
                     visited,
                     &with,
                     |tail, at| resolve(tail, at, shared_at(layer.id)),
@@ -3072,6 +3076,7 @@ fn comp_walk(
                             paint_time: lt,
                             flow: None,
                             scale: 1.0,
+                            held: false,
                         },
                         (nested.width as f32, nested.height as f32),
                     ))
@@ -3179,7 +3184,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
                         let filed = clocks.filed_at(layer.id, t_comp, o);
@@ -3417,7 +3422,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .map(|(offset, measure)| {
                         let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
@@ -3510,6 +3515,7 @@ fn comp_walk(
                         paint_time: lt,
                         flow,
                         scale,
+                        held: false,
                     },
                     (nested.width as f32, nested.height as f32),
                 )

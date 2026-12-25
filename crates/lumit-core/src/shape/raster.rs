@@ -1,5 +1,6 @@
 use super::geometry::{
-    densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
+    densified, dist, flatten_path, flatten_within, polyline_path, segment_at, transform_path,
+    Affine,
 };
 use super::gradient::{Field, ALONG, ANGLE, RADIAL};
 use super::ink::{encoded, shade, Ink, Shade, Steps};
@@ -241,8 +242,20 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
             return Vec::new();
         }
     }
+    let from = first.item.path_at(t).vertices.first().map(|v| v.pos);
+    let curves: Vec<[(f64, f64); 4]> = run
+        .iter()
+        .flat_map(|art| {
+            let path = art.item.path_at(t);
+            let n = path.vertices.len();
+            (0..n).map(|i| segment_at(&path, i)).collect::<Vec<_>>()
+        })
+        .collect();
     acc.into_iter()
-        .map(|c| {
+        .map(|mut c| {
+            if let Some(from) = from {
+                super::start::start_near(&mut c, [from.0, from.1], &curves);
+            }
             let around = c.iter().chain(c.first());
             around.map(|&[x, y]| (x, y)).collect()
         })

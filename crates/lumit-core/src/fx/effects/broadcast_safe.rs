@@ -1,13 +1,6 @@
 //! Broadcast safe (docs/08 §3.69): the signal clamped to a legal amplitude —
 //! AE's Broadcast Colors.
 //!
-//! **In plain terms.** Analogue television carries brightness and colour in one
-//! wire, added together, and a transmitter will distort or refuse a signal whose
-//! total swings too far. A saturated red on a bright background can be perfectly
-//! legal on its own and illegal once the two are added. This measures that total
-//! for every pixel and either pulls the pixel down until it is legal, drains the
-//! colour out of it until it is, or shows you which pixels the problem is in.
-//!
 //! **It is a delivery tool, not a look** — hence Utility — and it is named for
 //! what it does rather than for what AE calls it (docs/01).
 

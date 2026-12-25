@@ -168,7 +168,6 @@ pub(super) fn frame(f: &HolographicFoil, time: f64, turn: Option<[f64; 3]>) -> M
     }
 }
 
-/// Column `c` of `m`.
 pub(super) fn column(m: &Mat, c: usize) -> [f64; 3] {
     [m[0][c], m[1][c], m[2][c]]
 }

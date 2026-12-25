@@ -96,6 +96,8 @@ pub fn start(
     let delivered = frame::delivered(&spec, c);
     let size = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
     let (fps_num, fps_den) = fps_rational(span.out_fps);
+    let mut pack = Pack::new(&spec, c, size);
+    pack.drawn_by(&renderer);
     let page = Page::open(&Settings {
         name: &name.to_string_lossy(),
         codec,
@@ -122,7 +124,7 @@ pub fn start(
         total: span.total,
     });
     let export = WebExport {
-        pack: Pack::new(&spec, c, size),
+        pack,
         channels: usize::from(spec.audio_layout.channels()),
         doc,
         comp,

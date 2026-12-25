@@ -32,6 +32,33 @@ use crate::placement::BakedPlace;
 
 pub(super) use follow::split;
 
+pub(super) fn split_in(doc: &Document, layer: &Layer, rebuild: bool) -> Option<(usize, Follow)> {
+    split(doc, layer).filter(|(_, how)| !rebuild || *how == Follow::Hold)
+}
+
+type Pixels<'a> = HashMap<Uuid, &'a CompLayerPixels>;
+
+fn held_pixels<'a>(
+    (planned, now): (&Pixels<'a>, &Pixels<'a>),
+    layer: Uuid,
+    (held, frame_t, dt): (&Moment, f64, f64),
+) -> Pixels<'a> {
+    let (tag, frame) = held.on.map_or((0.0, frame_t), |on| (on.tag, on.frame));
+    let offset = tag + crate::plan::moment_offset(held.time, frame, dt);
+    let filed = |lp: &&CompLayerPixels| {
+        let mut moments = lp.shutter.iter();
+        offset == 0.0 || moments.any(|(o, _)| o.to_bits() == offset.to_bits())
+    };
+    let mut pixels = planned.clone();
+    if !planned.get(&layer).is_some_and(filed) {
+        match now.get(&layer) {
+            Some(lp) => pixels.insert(layer, lp),
+            None => pixels.remove(&layer),
+        };
+    }
+    pixels
+}
+
 pub(super) struct Frame<'a> {
     pub doc: &'a Arc<Document>,
     pub comp: &'a Composition,
@@ -67,6 +94,7 @@ pub(super) struct Spliced {
     pub held: Option<f64>,
     from: Option<f64>,
     echoes: Vec<(i32, f64)>,
+    unseen: Vec<i32>,
 }
 
 impl Spliced {
@@ -99,13 +127,21 @@ impl Spliced {
                 let lt = clocks.local_time(layer, t);
                 let tail = follow::tail(layer, at, how);
                 let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
+                let gone = reads
+                    .iter()
+                    .filter(|(_, at, measure)| measure.is_none() && !clocks.in_span_at(layer, at));
                 Self {
+                    unseen: gone.map(|(o, ..)| *o).collect(),
                     echoes: reads.into_iter().map(|(o, m, _)| (o, m.time)).collect(),
                     ..Self::default()
                 }
             }
             _ => Self::default(),
         }
+    }
+
+    pub(super) fn sees(&self, offset: i32) -> bool {
+        !self.unseen.contains(&offset)
     }
 
     pub(super) fn at(&self, offset: i32, t: f64, dt: f64) -> f64 {
@@ -143,7 +179,8 @@ impl Spliced {
                 .map(|(o, rgba)| (*o, Arc::clone(rgba), now.width, now.height))
                 .collect();
         }
-        self.echoes.iter().filter_map(then).collect()
+        let seen = self.echoes.iter().filter(|(o, _)| self.sees(*o));
+        seen.filter_map(then).collect()
     }
 }
 
@@ -212,7 +249,7 @@ fn path_rows(tail: &Layer) -> impl Iterator<Item = &'static str> + '_ {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn wrap(
     f: Frame<'_>,
-    pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
+    (planned, pixels_by_layer): (&Pixels<'_>, &Pixels<'_>),
     visited: &mut Vec<Uuid>,
     with: &Walk<'_>,
     resolve: impl Fn(&Layer, f64) -> (Vec<Uuid>, lumit_core::fx::params::ResolvedStack),
@@ -236,6 +273,12 @@ pub(super) fn wrap(
         t,
         with.on.map_or(frame_t, |on| on.frame),
     );
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let held = times.first().filter(|_| how == Follow::Hold).map(|held| {
+        let on = held.on.or(with.on);
+        let at = (&Moment { on, ..*held }, frame_t, dt);
+        held_pixels((planned, pixels_by_layer), layer.id, at)
+    });
     let mut walk =
         |tau: Moment, (rebuild, reach): (bool, bool), sampled: bool, mb: Option<MotionBlur>| {
             let forced = mb.map(|mb| lumit_core::fx::temporal::motion_blur_forced(&inner, mb));
@@ -248,7 +291,7 @@ pub(super) fn wrap(
                 &within,
                 tau.time,
                 frame_t,
-                pixels_by_layer,
+                held.as_ref().unwrap_or(pixels_by_layer),
                 visited,
                 None,
                 false,
@@ -267,12 +310,12 @@ pub(super) fn wrap(
         Follow::Hold => times.first().copied().unwrap_or(Moment::plain(t)),
         Follow::Neighbours | Follow::Moments => Moment::plain(t),
     };
-    let members = walk(now, (false, how != Follow::Neighbours), false, None);
+    let reach = how != Follow::Neighbours;
+    let members = walk(now, (with.rebuild, reach), false, None);
     if members.is_empty() {
         return None;
     }
     let tail = follow::tail(layer, at, how);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The same picture at another moment. A neighbour carries no neighbours
     // of its own.
     let mut then = |tau: Moment, reach: bool, sampled: bool, mb: Option<MotionBlur>| {
@@ -347,7 +390,10 @@ pub(super) fn wrap(
                     if i == nearer {
                         placed = placed_in(&draws, layer.id, comp, camera);
                     }
-                    LayerInputDraw::Layer(picture_of(comp, draws, camera, at))
+                    LayerInputDraw::Layer(crate::draw::DofInputDraw {
+                        moment: true,
+                        ..picture_of(comp, draws, camera, at)
+                    })
                 })
                 .collect(),
         )
@@ -405,6 +451,7 @@ pub(super) fn wrap(
             paint_time: t,
             flow: None,
             scale: 1.0,
+            held: how == Follow::Hold,
         },
         natural_size: (w, h),
         position: (w * 0.5, h * 0.5),

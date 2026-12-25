@@ -5,6 +5,7 @@ use lumit_core::expression::ExpressionContext;
 use lumit_core::model::TextDocument;
 use lumit_core::text::selector::{SelectorKind, SelectorMode, SelectorShape};
 use lumit_core::text::{GlyphXform, TextAnimator};
+use lumit_text::{vertical, BlockLayout, TextBlock};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Said {
@@ -53,6 +54,41 @@ pub fn moved(
             &spoken,
         ),
         None => lumit_core::text::glyph_xforms(&document.animators, words, lt, &spoken),
+    }
+}
+
+#[must_use]
+pub fn pivots(block: &TextBlock<'_>, laid: &BlockLayout) -> Vec<Option<(f64, f64)>> {
+    let mut out = vec![None; block.text.chars().count()];
+    for line in &laid.lines {
+        for (j, pair) in line.carets.windows(2).enumerate() {
+            if let (Some(slot), [a, b]) = (out.get_mut(line.start + j), pair) {
+                let along = (a + b) * 0.5;
+                let [x, y] = vertical::point(block.paragraph, line.baseline, along, 0.0);
+                *slot = Some((f64::from(x), f64::from(y)));
+            }
+        }
+    }
+    out
+}
+
+#[must_use]
+pub fn push(x: &GlyphXform, down: bool) -> [f64; 2] {
+    let [along, across] = x.position.map(f64::from);
+    if down {
+        [-across, along]
+    } else {
+        [along, across]
+    }
+}
+
+#[must_use]
+pub fn size(x: &GlyphXform, down: bool) -> [f64; 2] {
+    let [along, across] = x.scale.map(f64::from);
+    if down {
+        [across, along]
+    } else {
+        [along, across]
     }
 }
 

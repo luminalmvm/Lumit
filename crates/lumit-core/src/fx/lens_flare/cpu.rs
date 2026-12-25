@@ -42,12 +42,8 @@ impl Default for Iris {
 /// Render the ghost train alone into an RGB flare buffer (`w × h × 3`),
 /// mirroring the GPU chain: a REGULAR grid of rays over the pupil
 /// square is traced through each ranked pair per wavelength (the same
-/// optics), and each live grid cell draws as two triangles whose density is
-/// the energy-conservation ratio `launch cell area ÷ landed area` — smooth
-/// noise-free ghosts, with sub-pixel fold quads inflated so caustic flux
-/// survives. The iris mask (blades, roundness, softness) weights each
-/// corner, which is what shapes the ghosts. Used by tests and small enough
-/// to read as the spec of the GPU path.
+/// optics). The iris mask (blades, roundness, softness) weights each
+/// corner, which is what shapes the ghosts.
 pub fn cpu_flare(
     p: &LensFlareParams,
     baked: &FlareBaked,
@@ -188,14 +184,7 @@ pub fn cpu_flare(
             let cells = window.cells.map(|n| n as usize);
             let rays = window.rays();
             let cap_area_px = cell_area_px * window.cap_share();
-            // The iris mask per pupil corner, computed ONCE for the pair. It
-            // does not depend on the wavelength — it is the shape of the hole
-            // the light comes through — but it used to be recomputed inside
-            // the wavelength loop, so every corner paid for an `atan2` and a
-            // `cos` three to thirty-two times over depending on the Quality
-            // tier. Same numbers, computed once.
-            //
-            // The shape is not quite the analytic polygon either: the ghost's
+            // The iris's shape is not quite the analytic polygon: the ghost's
             // own edge diffraction rings the rim. Its Fresnel number is worked
             // out here rather than baked because it moves with the working
             // stop — a stopped-down iris makes both a smaller ghost and a
@@ -325,14 +314,9 @@ pub fn cpu_flare(
                 corners.resize(side * side, None);
                 inside.clear();
                 inside.resize(side * side, 0.0);
-                // The corner traces in parallel — this is where the bake's
-                // time actually went (the auto-exposure thumbnail traces
-                // tens of thousands of rays through the whole prescription,
-                // one core at a time). Each corner is independent and the
-                // results land at their own indices, so the splat below
-                // reads exactly the numbers the serial loop produced, in
-                // exactly the order it read them — the output is
-                // bit-identical, only sooner (docs/14 determinism).
+                // Each corner is independent and the results land at their
+                // own indices, so the output is bit-identical (docs/14
+                // determinism).
                 use rayon::prelude::*;
                 corners.par_iter_mut().zip(inside).enumerate().for_each(
                     |(idx, (corner, inside))| {
@@ -363,10 +347,8 @@ pub fn cpu_flare(
                 // pupil cell's flux over its own local footprint — the image
                 // of the launch cell under this ghost's map, read off the
                 // neighbouring rays as a 2×2 Jacobian. Rays are never
-                // connected across a fold the way the old quads were, so a
-                // caustic is just splats piling up (the correct integral) and
-                // the whole sliver/inflate/pull-in rescue machinery has
-                // nothing left to rescue.
+                // connected across a fold, so a caustic is just splats piling
+                // up (the correct integral).
                 for j in 0..side {
                     for i in 0..side {
                         let Some((pos, wgt, rgb)) = corners[j * side + i] else {
@@ -559,10 +541,8 @@ pub fn cpu_combine(
     );
     let sample_flare = |x: f32, y: f32| -> [f32; 3] {
         // Resolution-relative bilinear tap of the flare buffer. OUTSIDE it
-        // there is no flare: a squeeze or scale below 1 asks for
-        // coordinates past the buffer, and clamp-addressing repeated the
-        // edge row outward — the owner's "dreadful" anamorphic smear. Half
-        // a texel of grace keeps the true border texels filtered.
+        // there is no flare. Half a texel of grace keeps the true border
+        // texels filtered.
         let u = (x / w as f32) * fw as f32 - 0.5 + (rw - fw) as f32 / 2.0;
         let v = (y / h as f32) * fh as f32 - 0.5 + (rh - fh) as f32 / 2.0;
         if u < -0.5 || v < -0.5 || u > rw as f32 - 0.5 || v > rh as f32 - 0.5 {
@@ -613,9 +593,7 @@ pub fn cpu_combine(
             // The flare element: the light this frame drew, with the
             // coverage that light implies as its alpha — a premultiplied
             // black-backed overlay. Blend it with the layer, then saturate
-            // alpha at 1. Add reduces to `o + add` with alpha `min(o.a +
-            // luma, 1)`, which is exactly what the effect did before the
-            // menu existed. Only reached while live: the Intensity-0/Mix-0
+            // alpha at 1. Only reached while live: the Intensity-0/Mix-0
             // early return above keeps the passthroughs bit-exact.
             let e = [add[0], add[1], add[2], luma];
             let mut flared = flare_blend(p.blend, o, e);
