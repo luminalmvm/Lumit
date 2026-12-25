@@ -381,8 +381,8 @@ Future<void> askToRamp(BuildContext context, List<BridgeLayerEntry> targets,
     position: position,
     fps: ui.model.fps,
     settings: ui.workspace.interface,
-    saved: ui.workspace.settingsChanged,
     onRamp: (percent, frames, curve) {
+      ui.workspace.settingsChanged();
       if (!context.mounted) return;
       if (clips.isNotEmpty) {
         rampClips(context, clips, percent, frames, curve);
@@ -521,14 +521,11 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final interp in BridgeRetimeInterp.values)
-                    MenuRow(
-                      onPressed: () {
-                        dismiss();
-                        setInterpolation(context, targets, interp);
-                      },
-                      child:
-                          MenuLabel(interpLabel(interp), ticked: interp == now),
-                    ),
+                    commandRow(
+                        interpLabel(interp),
+                        () => setInterpolation(context, targets, interp),
+                        dismiss,
+                        ticked: interp == now),
                 ],
               ),
             );

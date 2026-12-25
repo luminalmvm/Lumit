@@ -336,7 +336,7 @@ pub(crate) fn add(
     }
     let (start, _) = clock_at(&held, item, t).ok_or(BridgeError::InvalidTime)?;
     let typed = Rational::new(TYPED_SECONDS, 1).unwrap_or(Rational::ONE);
-    let (_, high) = neighbours_of_new(&held.captions, item, start);
+    let high = neighbours_of_new(&held.captions, item, start);
     let end = start.checked_add(typed).unwrap_or(start).min(high);
     if end <= start {
         return Err(BridgeError::InvalidTime);
@@ -366,24 +366,21 @@ pub(crate) fn add(
     Ok(u32::try_from(index).unwrap_or(u32::MAX))
 }
 
-fn neighbours_of_new(
-    captions: &Captions,
-    item: Option<Uuid>,
-    start: Rational,
-) -> (Rational, Rational) {
-    let mut low = Rational::ZERO;
+fn neighbours_of_new(captions: &Captions, item: Option<Uuid>, start: Rational) -> Rational {
     let mut high = Rational::new(i64::MAX / 2, 1).unwrap_or(Rational::ONE);
-    for other in captions.cues.iter().filter(|c| c.item == item) {
-        if other.end <= start {
-            low = low.max(other.end);
-        } else if other.start >= start {
+    for other in captions
+        .cues
+        .iter()
+        .filter(|c| c.item == item && c.end > start)
+    {
+        if other.start >= start {
             high = high.min(other.start);
         } else {
             // Inside another cue: no room at all.
             high = start;
         }
     }
-    (low, high)
+    high
 }
 
 /// The cues at `indices` below `len` as runs of neighbours, each its first

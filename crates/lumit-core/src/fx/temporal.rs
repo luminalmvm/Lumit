@@ -28,7 +28,7 @@ pub fn posterize_held_time(t: f64, rate: f64, phase: f64) -> f64 {
     if rate <= 0.0 {
         return t;
     }
-    ((t - phase) * rate + 1e-6).floor() / rate + phase
+    crate::time::on_grid(((t - phase) * rate + 1e-6).floor() / rate + phase)
 }
 
 /// The layer time a Posterize Time holds this layer's own effect stack at
@@ -80,7 +80,7 @@ pub fn stack_posterize(
         .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
         .find(|e| e.effect.match_name == "posterize_time")
         .map(|e| {
-            let rate = e.float_at("rate", lt).unwrap_or(12.0);
+            let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
             let phase = e.float_at("phase", lt).unwrap_or(0.0);
             PosterizeParams { rate, phase }
         })

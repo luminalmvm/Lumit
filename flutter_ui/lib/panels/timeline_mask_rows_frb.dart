@@ -75,12 +75,8 @@ String maskModeLabel(BridgeMaskMode mode) => switch (mode) {
 
 /// The inline rename shared by the mask row and the shape-item row.
 ///
-/// In plain terms: a shape drawn with the ellipse tool arrives called
-/// "Ellipse", which is the right name until it isn't — this is how it becomes
-/// "left eye". The name is a label; a double-click (or the row menu's
-/// **Rename**) turns it into a field; `Enter` or a click elsewhere keeps what
-/// was typed; `Escape` throws it away. An empty name is refused, because a row
-/// with no name is worse than a row named after its tool.
+/// An empty name is refused, because a row with no name is worse than a row
+/// named after its tool.
 ///
 /// **Why not a single click.** A single tap on these names *selects* the row,
 /// and selection is what `Delete` acts on, so the rename needs a
@@ -514,10 +510,6 @@ bool pasteMasksOnto(
 ///
 /// The drag is staged and previewed exactly as it always was, so the whole
 /// gesture is one op and one undo step.
-///
-/// The row has no label tap: the mask itself is what Delete acts on, and a
-/// selectable value row under it would give Delete a path it cannot resolve to
-/// a mask.
 class MaskValueRow extends StatefulWidget {
   final LayerReference layer;
   final CompositionReference comp;
@@ -528,7 +520,6 @@ class MaskValueRow extends StatefulWidget {
   /// `-1` on every other row.
   final int vertex;
   final ValueColumn valueColumn;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -540,7 +531,6 @@ class MaskValueRow extends StatefulWidget {
     required this.mask,
     required this.value,
     required this.valueColumn,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -762,7 +752,6 @@ class _MaskValueRowState extends State<MaskValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
-          frame: widget.playheadFrame,
           decimals: _decimals,
           onWrite: _write);
     }
@@ -802,11 +791,8 @@ class _MaskValueRowState extends State<MaskValueRow> {
 }
 
 /// One named, deletable item with an opacity of its own — a piece of a shape
-/// layer's art or a paint stroke. The two rows were twins:
-/// an icon, the name, the staged-and-previewed opacity drag, and the
-/// right-click menu that deletes it. What differs — how a preview is asked
-/// for, how an edit is written, whether the name renames — comes in as
-/// callbacks from the two thin rows below.
+/// layer's art or a paint stroke. How a preview is asked for, how an edit is
+/// written and whether the name renames come in as callbacks.
 ///
 /// The drag is staged and previewed like every other dragged value here: the
 /// tick shows live and the release commits once, so a gesture is one op and
@@ -815,8 +801,7 @@ class ItemOpacityRow extends StatefulWidget {
   final LumitIcon icon;
   final String name;
 
-  /// The widget keys' stem: `<keyPrefix>-name-<id>` and so on, kept exactly
-  /// as the two original rows spelt them.
+  /// The widget keys' stem: `<keyPrefix>-name-<id>` and so on.
   final String keyPrefix;
   final String id;
 
@@ -885,9 +870,7 @@ class ItemOpacityRow extends StatefulWidget {
 
 class _ItemOpacityRowState extends State<ItemOpacityRow>
     with _InlineRename<ItemOpacityRow> {
-  /// The opacity a drag is part way through, or null when nothing is
-  /// dragging. Without it the field committed on every tick, so one drag was
-  /// a stack of ops and `Ctrl+Z` backed out a hair.
+  /// The opacity a drag is part way through, or null when nothing is dragging.
   double? _staged;
 
   @override

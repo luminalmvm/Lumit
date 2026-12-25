@@ -1,14 +1,6 @@
 // The Viewer's views: what each picture on screen is showing, and how it is
 // being looked at (docs/impl/multi-viewer.md §1).
 //
-// In plain terms: the Viewer used to be one picture of one composition, so
-// "which composition" had one answer for the whole application. It has several
-// now. A **view** is one picture surface. It is bound to one item, it can be
-// locked so that opening something else does not steal it, and it carries its
-// own magnification, channel, exposure and the rest. A **Viewer panel** holds
-// one, two or four of them in a layout; the panel is what the dock knows about,
-// and the views live inside it.
-//
 // Two files describe a view and this is the join between them. The workspace
 // says which views exist and how they are laid out, because that is the panel
 // arrangement and it is the user's. The project says what each view is showing
@@ -35,9 +27,6 @@ enum ViewMode {
 
   /// A project footage item with its interpretation applied.
   footage,
-
-  /// One layer's source before transform.
-  layer,
 }
 
 enum ViewLayout {
@@ -52,8 +41,6 @@ enum ViewLayout {
         ViewLayout.twoDown => 2,
         ViewLayout.four => 4,
       };
-
-  bool get horizontal => this != ViewLayout.twoDown;
 }
 
 enum CompareMode {

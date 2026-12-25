@@ -57,13 +57,11 @@ impl Track {
         let mut kept = vec![0];
         for i in 1..values.len().saturating_sub(1) {
             let a = kept[kept.len() - 1];
-            let share = (time_of(i) - time_of(a)) / (time_of(i + 1) - time_of(a));
-            let line = values[a] + (values[i + 1] - values[a]) * share;
             let span_holds = (a + 1..=i).all(|j| {
                 let share = (time_of(j) - time_of(a)) / (time_of(i + 1) - time_of(a));
                 (values[a] + (values[i + 1] - values[a]) * share - values[j]).abs() < 1e-3
             });
-            if (line - values[i]).abs() >= 1e-3 || !span_holds {
+            if !span_holds {
                 kept.push(i);
             }
         }

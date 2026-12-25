@@ -160,21 +160,15 @@ List<SnapTarget> timelineSnapTargets({
         // other lane's — the run is short (a header's stack, open or not).
         for (final layer in rows)
           for (final row in layer.groupFoldRows)
-            (
-              rowId: foldRowPath(layer.id, row),
-              frames: laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
-            ),
+            laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
         for (final layer in rows)
           for (final row in layer.foldRows)
-            (
-              rowId: foldRowPath(layer.id, row),
-              // Read as the gatherer walks them: a twirled-open baked camera
-              // has thousands of keys on each of seven lanes, and a list of
-              // them per lane is a rebuild's worth of allocation handed to a
-              // set that keeps one target a frame anyway.
-              frames: laneKeyFrames(
-                  laneKeysOf(row), fps, onClock(comp, layer.entry.layer)),
-            ),
+            // Read as the gatherer walks them: a twirled-open baked camera
+            // has thousands of keys on each of seven lanes, and a list of
+            // them per lane is a rebuild's worth of allocation handed to a
+            // set that keeps one target a frame anyway.
+            laneKeyFrames(
+                laneKeysOf(row), fps, onClock(comp, layer.entry.layer)),
       ],
       playheadFrame: playhead.value,
       playhead: playhead,
@@ -357,7 +351,7 @@ class LayerArea extends StatelessWidget {
 
   final List<Object?>? memo;
 
-  final HeldSnapTargets? snapInto;
+  final HeldSnapTargets snapInto;
 
   const LayerArea({
     super.key,
@@ -413,7 +407,7 @@ class LayerArea extends StatelessWidget {
     required this.onPan,
     required this.selectionMove,
     this.memo,
-    this.snapInto,
+    required this.snapInto,
   });
 
   /// Every keyframe the box caught, walking the same rows the lanes draw —
@@ -482,10 +476,6 @@ class LayerArea extends StatelessWidget {
   }
 
   /// One key picked: alone, or toggled in and out when [additive].
-  ///
-  /// One implementation, because a click has more than one way in now: the
-  /// diamond's own gesture, and a click on the block handle standing over it
-  /// (§2.1's carve-out, closed here).
   void _selectKey(String id, bool additive) {
     // A copy, never the live set: `onKeysSelected` clears it before it reads
     // what it was handed.
@@ -626,7 +616,7 @@ class LayerArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Gathered once for the whole area, not once per lane (docs/07 §4.5).
-    final snap = (snapInto ?? HeldSnapTargets())..gather = _snapTargets;
+    final snap = snapInto..gather = _snapTargets;
     // Where a razor cut lands, as a frame — the *one* answer the blade's line
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
@@ -664,22 +654,15 @@ class LayerArea extends StatelessWidget {
               children: [
                 // The toolbar and column header stay inside the outline
                 // (docs/07 §4.1), so the lane side gives their whole height to
-                // the ruler — which is exactly what `density.ruler` is: the
-                // token carries that derivation now, rather than this file
-                // adding two constants up (docs/15 §12A.6). The cache
-                // bar is drawn *inside* it, on the ruler's floor over the
-                // work-area band, rather than taking three pixels of its own
-                // beneath it. That is what makes the ruler **double height**
-                // (docs/15 §12A.1): the upper half is the clock, carrying the
-                // labels, the ticks and the playhead's head, and the lower
-                // half carries the markers, the work-area band and the cache.
-                // A taller bar is an easier playhead grab as well, but the two
-                // rows are the point.
+                // the ruler — which is exactly what `density.ruler` is (docs/15
+                // §12A.6). The cache bar is drawn *inside* it, on the ruler's
+                // floor over the work-area band, rather than taking three
+                // pixels of its own beneath it. That is what makes the ruler
+                // **double height** (docs/15 §12A.1).
                 TimelineRuler(
                   comp: comp,
                   axis: axis,
                   fps: fps,
-                  height: t.density.ruler,
                   work: work,
                   onSeek: onSeek,
                   onWorkArea: (span) {
@@ -758,13 +741,9 @@ class LayerArea extends StatelessWidget {
                           onZoom: onSwipeZoom,
                           child: Stack(
                           children: [
-                            // The ground, in two shades: the work area keeps
-                            // the panel's own surface, and everything outside it is
-                            // washed a step darker. Without it the lane area was one
-                            // long strip at a single value, which left a selected
-                            // row almost nothing to stand out against — and left the
-                            // span you are actually delivering invisible below the
-                            // ruler.
+                            // The ground, in two shades: the work area keeps the
+                            // panel's own surface, and everything outside it is
+                            // washed a step darker.
                             WorkAreaGround(
                               key: const ValueKey<String>('tl-lane-ground'),
                               preview: workPreview,
@@ -786,13 +765,10 @@ class LayerArea extends StatelessWidget {
                               child: MarqueeSelect(
                                 key: const ValueKey('tl-lane-marquee'),
                                 box: marquee,
-                                // **Additive with `Shift` or `Ctrl`** held when
-                                // the drag began: the box adds to what was
-                                // already in hand rather than replacing it,
-                                // which is how a selection is built up out of
-                                // rows that are not next to each other. The
-                                // graph's box has always done this; the lanes
-                                // were replace-only.
+                                // **Additive with `Shift` or `Ctrl`** held when the drag
+                                // began: the box adds to what was already in hand rather
+                                // than replacing it, which is how a selection is built up
+                                // out of rows that are not next to each other.
                                 onSelect: (rect, additive) => onKeysSelected(
                                     additive
                                         ? {
@@ -1088,11 +1064,6 @@ class LayerArea extends StatelessWidget {
                                       // from the same list it builds: keyframe rows
                                       // draw their diamonds, the waveform row its
                                       // peaks, the rest leave their room.
-                                      // **The key selection is listened
-                                      // to here, one layer at a time** —
-                                      // the seam that keeps a click on a
-                                      // property's name off the layers it
-                                      // did not touch.
                                       if (rows[i].open)
                                         _LayerKeys(
                                           keys: selectedKeys,
@@ -1153,13 +1124,10 @@ class LayerArea extends StatelessWidget {
                             // which would eat the marquee underneath.
                             //
                             // Anchored on the **panel's** pixel grid, not the
-                            // content's: this painter rides the scrolled
-                            // content, so it hands `rowSeamOffsets` the scroll
-                            // offset as its rounding origin and listens to the
-                            // scroll for the fractional part — a fractional
-                            // offset used to slide these lines up to half a
-                            // pixel off the outline overlay's, which rounds
-                            // where it is pinned (owner, 2026-08-31).
+                            // content's: this painter rides the scrolled content, so
+                            // it hands `rowSeamOffsets` the scroll offset as its
+                            // rounding origin and listens to the scroll for the
+                            // fractional part.
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: AnimatedBuilder(
@@ -1300,9 +1268,7 @@ class LayerArea extends StatelessWidget {
         valueListenable: dragPreview,
         builder: (context, preview, _) {
           // Whether the drag in flight carries **this** layer — its own bar,
-          // or a selection-mate's move it rides along with. The three
-          // deltas are the mover's, which for the only plural grab (a move)
-          // are one number for the whole set, or this layer's share of a fan.
+          // or a selection-mate's drag it rides along with.
           final p = preview != null && preview.layers.contains(id) ? preview : null;
           final fanned = p?.fan?[id];
           final span = entry.info.span;
@@ -1311,15 +1277,17 @@ class LayerArea extends StatelessWidget {
           // carries its transients with it in realtime.
           final ownShift = ownKeyShift(preview, entry, fps);
           final clocked = clockOf(entry.layer) != null;
-          final (num inFrame, num outFrame) = !clocked
-              ? (
-                  entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
-                  entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
-                )
-              : (id == p?.layerId ? p?.own : null) ??
-                  switch (ownSpan(entry, fps)) {
-                    (final from, final to) => (from + ownShift, to + ownShift),
-                  };
+          final (num inFrame, num outFrame) = p?.trims[id] ??
+              (!clocked
+                  ? (
+                      entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
+                      entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
+                    )
+                  : (id == p?.layerId ? p?.own : null) ??
+                      switch (ownSpan(entry, fps)) {
+                        (final from, final to) =>
+                          (from + ownShift, to + ownShift),
+                      });
           final startOffset = rationalSeconds(span.startOffset) +
               (clocked ? ownShift : fanned ?? p?.offsetShift ?? 0) / fps;
           final mode = laneModes.of(id);
@@ -1489,15 +1457,11 @@ class LayerArea extends StatelessWidget {
       valueListenable: dragPreview,
       builder: (context, preview, _) => KeyLane(
         key: ValueKey<String>('tl-keys-$rowId'),
-        entry: entry,
-        row: row,
         rowId: rowId,
         on: comp,
         keys: rowKeys,
         axis: axis,
         fps: fps,
-        fpsNum: fpsNum,
-        fpsDen: fpsDen,
         magnet: magnet,
         barShift: comp is ClockedComp ? 0 : keyShiftOf(preview, id),
         ownShift: ownKeyShift(preview, entry, fps),
@@ -1515,7 +1479,6 @@ class LayerArea extends StatelessWidget {
         onStageKeys: _writeHeldKeys,
         project: project,
         staggerUnits: _staggerUnits,
-        onChanged: onChanged,
       ),
     );
   }

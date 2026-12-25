@@ -21,7 +21,7 @@ pub const TRACK_EDGE: usize = 1280;
 
 const QUEUE: usize = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Opened {
     /// The clip's frames, its raster as decoded, and its rate.
     pub clip: usize,
@@ -50,15 +50,16 @@ pub struct Plane {
 /// `first..=last` in order, stopping early at the first that will not decode.
 pub struct Feed {
     pub opened: Opened,
+    pub ranges: Vec<(usize, usize)>,
     pub frames: Receiver<Plane>,
 }
 
 pub fn start(
     open: Box<dyn FnOnce() -> Option<Box<dyn LumaFrames>> + Send>,
-    range: impl FnOnce(usize, f64) -> (usize, usize) + Send + 'static,
+    ranges: impl FnOnce(&Opened) -> Vec<(usize, usize)> + Send + 'static,
     cancel: Arc<AtomicBool>,
 ) -> Option<Feed> {
-    let (head_tx, head_rx) = sync_channel::<Option<(Opened, usize, usize)>>(1);
+    let (head_tx, head_rx) = sync_channel::<Option<(Opened, Vec<(usize, usize)>)>>(1);
     let (tx, rx) = sync_channel::<Plane>(QUEUE);
     let spawned = std::thread::Builder::new()
         .name("lumit-stabilise-decode".into())
@@ -76,7 +77,6 @@ pub fn start(
             let div = w.max(h).div_ceil(TRACK_EDGE).max(1);
             let scale = frames.analysis_scale();
             let to_layer = if scale > 0.0 { 1.0 / scale } else { 1.0 };
-            let (first, last) = range(clip, fps);
             let opened = Opened {
                 clip,
                 width: w,
@@ -85,10 +85,11 @@ pub fn start(
                 to_layer,
                 div,
             };
-            if head_tx.send(Some((opened, first, last))).is_err() {
+            let ranges = ranges(&opened);
+            if head_tx.send(Some((opened, ranges.clone()))).is_err() {
                 return;
             }
-            for n in first..=last {
+            for n in ranges.into_iter().flat_map(|(first, last)| first..=last) {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
@@ -104,8 +105,12 @@ pub fn start(
     if spawned.is_err() {
         return None;
     }
-    let (opened, _, _) = head_rx.recv().ok().flatten()?;
-    Some(Feed { opened, frames: rx })
+    let (opened, ranges) = head_rx.recv().ok().flatten()?;
+    Some(Feed {
+        opened,
+        ranges,
+        frames: rx,
+    })
 }
 
 /// `luma` (`w` by `h`) averaged down `div` times along each side. The box the

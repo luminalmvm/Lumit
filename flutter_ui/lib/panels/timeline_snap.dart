@@ -228,15 +228,6 @@ SnapResult snapFrame({
 /// gesture rather than for a session.
 bool snapSuspended({required bool controlPressed}) => controlPressed;
 
-/// One lane's keys, as the gatherer wants them: the row's id (so the lane
-/// being dragged can leave its own keys out) and the frames its diamonds sit
-/// on.
-///
-/// An `Iterable`, so a lane's frames can be read straight off its keys as the
-/// gatherer walks them: a baked camera would otherwise cost a list of
-/// thousands per property to build a list of thousands.
-typedef SnapKeyRow = ({String rowId, Iterable<double> frames});
-
 /// Everything on the Timeline a drag could land on, gathered from the read
 /// model — so building the list costs no bridge calls.
 ///
@@ -244,9 +235,6 @@ typedef SnapKeyRow = ({String rowId, Iterable<double> frames});
 /// layer), **layer in/out points**, **keyframes**, **markers** (composition and
 /// layer, beat markers among them), **the playhead**, and the **work area
 /// edges**.
-///
-/// [exceptRow] drops one lane's keys, so a key being dragged does not snap to
-/// itself — which would pin it where it started and look like a broken drag.
 ///
 /// Everything is in comp frames, which is what the lanes are drawn in.
 ///
@@ -258,11 +246,10 @@ typedef SnapKeyRow = ({String rowId, Iterable<double> frames});
 List<SnapTarget> snapTargetsOf({
   required List<BridgeLayerEntry> layers,
   required List<BridgeMarker> compMarkers,
-  required List<SnapKeyRow> keyRows,
+  required List<Iterable<double>> keyRows,
   required int playheadFrame,
   required ({int start, int end, bool whole}) work,
   required double fps,
-  String? exceptRow,
   ValueListenable<int>? playhead,
   BridgeBeatGrid? grid,
   int frames = 0,
@@ -315,8 +302,7 @@ List<SnapTarget> snapTargetsOf({
   // second target on a frame already in the list could never have won.
   final seen = <double>{};
   for (final row in keyRows) {
-    if (row.rowId == exceptRow) continue;
-    for (final frame in row.frames) {
+    for (final frame in row) {
       if (seen.add(frame)) out.add(SnapTarget(frame, SnapKind.keyframe));
     }
   }

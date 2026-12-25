@@ -5,7 +5,6 @@ impl Hub {
     /// piece at a time with any frame that turns up let past between pieces.
     pub(super) fn send_loop(self: &Arc<Self>, peer: u32, mut sender: Sender, outbox: &Queue<Out>) {
         let mut files: VecDeque<(u64, Wanted, PathBuf, Resume)> = VecDeque::new();
-        let mut said = Instant::now();
         'link: loop {
             let next = if files.is_empty() {
                 match outbox.recv_timeout(PING) {
@@ -21,7 +20,6 @@ impl Hub {
                     if sender.send(&bytes).is_err() {
                         break;
                     }
-                    said = Instant::now();
                     continue;
                 }
                 Some(Out::File {
@@ -34,10 +32,9 @@ impl Hub {
                     continue;
                 }
                 None if files.is_empty() => {
-                    if said.elapsed() >= PING && sender.send(&[STILL_HERE]).is_err() {
+                    if sender.send(&[STILL_HERE]).is_err() {
                         break;
                     }
-                    said = Instant::now();
                     self.ask_more(peer);
                     continue;
                 }
@@ -127,7 +124,6 @@ impl Hub {
             {
                 break;
             }
-            said = Instant::now();
             self.footage.told(News::Moving {
                 wanted,
                 done,

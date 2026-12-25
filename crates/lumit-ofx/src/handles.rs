@@ -150,16 +150,6 @@ impl<T> HandleRegistry<T> {
         }
     }
 
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.slots.iter().filter(|slot| slot.is_some()).count()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Take ownership of `value` and mint the handle that names it.
     ///
     /// # Errors

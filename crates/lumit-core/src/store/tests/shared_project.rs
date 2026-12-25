@@ -382,3 +382,58 @@ fn a_projects_own_settings_changed_apart_are_merged_too() {
     assert_ne!(after.use_proxies, doc.use_proxies);
     assert_eq!(after.comp(comp).unwrap().loudness_target, target);
 }
+
+#[test]
+fn an_edit_made_apart_is_a_step_of_its_own_before_the_open_group() {
+    let (doc, x, y) = two_solids();
+    let store = DocumentStore::new(doc);
+    let names = || [x, y].map(|id| name_of(&store, id).unwrap());
+    let was = names();
+    let commit = |id, name: &str| store.commit(rename(id, name)).unwrap();
+
+    store.begin_undo_group();
+    commit(x, "one");
+    store.commit_apart(rename(y, "apart")).unwrap();
+    commit(x, "two");
+    store.abandon_undo_group().unwrap();
+    assert_eq!(names(), [was[0].as_str(), "apart"]);
+    store.undo().unwrap();
+    assert_eq!(names(), was);
+    assert!(!store.can_undo());
+
+    store.begin_undo_group();
+    commit(x, "one");
+    store.commit_apart(rename(y, "apart")).unwrap();
+    assert!(!store.can_redo());
+    store.end_undo_group();
+    store.undo().unwrap();
+    assert_eq!(names(), [was[0].as_str(), "apart"]);
+    store.undo().unwrap();
+    assert_eq!(names(), was);
+}
+
+#[test]
+fn a_step_left_open_while_the_host_was_away_is_not_undone_over_theirs() {
+    for cancelled in [false, true] {
+        let (doc, x, y) = two_solids();
+        let was = name_of(&DocumentStore::new(doc.clone()), y);
+        let guest = end(&doc, true);
+        guest.store.cast_adrift();
+        guest.store.begin_undo_group();
+        guest.store.commit(rename(x, "mine")).unwrap();
+        guest.store.commit(rename(y, "mine too")).unwrap();
+
+        let mut theirs = doc.clone();
+        apply(&mut theirs, &rename(x, "theirs")).unwrap();
+        let (conflicts, _, _) = guest.store.rejoin(theirs, 0);
+        assert_eq!(conflicts.len(), 1, "the edit is held back");
+        if cancelled {
+            guest.store.abandon_undo_group().unwrap();
+            assert_eq!(name_of(&guest.store, y), was);
+        } else {
+            guest.store.end_undo_group();
+            guest.store.undo().unwrap();
+        }
+        assert_eq!(name_of(&guest.store, x).as_deref(), Some("theirs"));
+    }
+}

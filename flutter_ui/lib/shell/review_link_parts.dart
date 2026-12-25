@@ -1,10 +1,4 @@
-// The pieces the Previews window is put together from: a link's still, a
-// comment's row, a like's line, and the page of a link's own settings,
-// viewers and versions.
-//
-// They draw what they are handed and say what was pressed. What is asked of
-// the server stays with the window and [ReviewsState], but for who has
-// opened a link, which the page that shows it asks for as it opens.
+// The pieces the Previews window is put together from.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -156,15 +150,8 @@ void reviewRowMenu(BuildContext row, Offset at, List<ReviewMenuItem?> items,
     rows: (close) => [
       for (final item in kept)
         if (item case (final id, final words, final run)?)
-          MenuRow(
-            key: ValueKey<String>('review-menu-$id'),
-            enabled: run != null,
-            onPressed: () {
-              close(null);
-              run?.call();
-            },
-            child: MenuLabel(words, enabled: run != null, ticked: ticks[id]),
-          )
+          commandRow(words, run, () => close(null),
+              id: 'review-menu-$id', ticked: ticks[id])
         else
           const MenuDivider(),
     ],
@@ -322,8 +309,7 @@ class _ReviewScrollState extends State<ReviewScroll> {
   }
 }
 
-/// Who has approved a version, in a line: one name, two, or one and how
-/// many more. Never asked about an empty list.
+/// Never asked about an empty list.
 String reviewApprovedBy(List<ReviewApproval> all) => switch (all.length) {
       1 => l10n.reviewApprovedBy(all.first.name),
       2 => l10n.reviewApprovedByTwo(all.first.name, all.last.name),
@@ -716,9 +702,6 @@ class _ReviewAddressState extends State<ReviewAddress> {
   }
 }
 
-/// One comment: who, where on the composition and on which layer, and what
-/// they said. Its actions stand where the time was while the pointer is on
-/// it, and every one of them is in its menu too.
 class ReviewCommentRow extends StatefulWidget {
   /// The link it is on, which is where its picture is asked for.
   final Review review;
@@ -1009,8 +992,7 @@ class _ReviewCommentRowState extends State<ReviewCommentRow> {
   }
 }
 
-/// The likes that landed in one second of the video, as one quiet line: who,
-/// and where. A like is not a note, so it has nothing to resolve or answer.
+/// A like is not a note, so it has nothing to resolve or answer.
 class ReviewLikeRow extends StatefulWidget {
   /// Oldest first, and never empty.
   final List<ReviewComment> likes;
@@ -1106,9 +1088,6 @@ class _ReviewLikeRowState extends State<ReviewLikeRow> {
   }
 }
 
-/// Who has approved the version being looked at, as one quiet line above
-/// its comments. The way to take one off again stands where the time was
-/// while the pointer is on it, and in its menu.
 class ReviewApprovedRow extends StatefulWidget {
   /// Oldest first, and never empty.
   final List<ReviewApproval> approvals;
