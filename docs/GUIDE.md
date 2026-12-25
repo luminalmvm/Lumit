@@ -165,13 +165,15 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 |---|---|---|
 | Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
 | | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
+| | `linux-render` | the GPU and render tests in the crates' `all` programs |
 | | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
 | | `dart` | analyze, and the Flutter tests that need no engine |
-| | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
+| | `frb` | the Flutter tests that load the engine |
+| | `app-linux` | the Flutter tests that open a project, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
 | Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
-| Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
-| | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| Pushes to `main` and `nightly` | `windows` | clippy, and the same tests as `linux` |
+| | `windows-render` | the same tests as `linux-render` |
 | | `macos` | the engine's tests, and the app with an extension's page |
 | | `web` | the browser build, which `main` deploys |
 | Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
@@ -181,8 +183,8 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
 | | `deps` | licences, advisories, sources |
 
-A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
-`cfg(windows)` for `windows`, runs it early.
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a change in or
+beside `cfg(windows)` code for `windows`, runs it early.
 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
 pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub

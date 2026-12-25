@@ -14,7 +14,7 @@ on a push to main or nightly, `full` adds the measurements once a day, on
 release pull requests and by hand, and repeats the `pr` jobs even if they have
 passed. `early` brings a later job into a pull request that touches the paths it
 names, and `code` into one that touches a file there with that kind of code in
-CODE.
+CODE. A test job is slow, so only a change to the Windows code itself brings it.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
@@ -113,6 +113,7 @@ CODE = {
 
 JOBS = {
     "linux": {"tier": "pr", "reads": ENGINE},
+    "linux-render": {"tier": "pr", "reads": ENGINE},
     "windows-lint": {
         "tier": "merge",
         "reads": ENGINE,
@@ -123,13 +124,13 @@ JOBS = {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("vendor"),
-        "code": ("windows", Area(["crates"], ["crates/lumit-gpu", "crates/lumit-render"])),
+        "code": ("changed on windows", only("crates")),
     },
     "windows-render": {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("vendor"),
-        "code": ("windows", only("crates/lumit-gpu", "crates/lumit-render")),
+        "code": ("changed on windows", only("crates/lumit-gpu", "crates/lumit-render")),
     },
     "macos-lint": {
         "tier": "merge",
@@ -151,6 +152,7 @@ JOBS = {
         ),
     },
     "dart": {"tier": "pr", "reads": APP + LABELS},
+    "frb": {"tier": "pr", "reads": ENGINE + APP},
     "app-linux": {"tier": "pr", "reads": ENGINE + APP},
     "deps": {
         "tier": "full",
@@ -188,14 +190,47 @@ def tree(ref):
     )
 
 
-def platform_code(ref):
-    """The files at `ref` that hold each kind of code in CODE."""
+def platform_code(base, ref):
+    """The files that hold each kind of code in CODE. For `changed on windows` they
+    are the files whose change from `base` to `ref` is in or beside it."""
+    def git(*args):
+        done = subprocess.run(["git", *args, "--", "crates"], stdout=subprocess.PIPE)
+        if done.returncode > 1:  # grep's 1 is only "nothing found"
+            raise SystemExit(f"git {args[0]} failed")
+        return done.stdout.decode("utf-8", "surrogateescape")
+
     found = {}
     for kind, pattern in CODE.items():
-        out = subprocess.run(
-            ["git", "grep", "-lzE", pattern, ref, "--", "crates"], capture_output=True,
-        ).stdout.decode("utf-8", "surrogateescape")
+        out = git("grep", "-lzE", pattern, ref)
         found[kind] = {line.split(":", 1)[1] for line in out.split("\0") if line}
+    # `--function-context` widens a change to the whole item around it. A module
+    # or file that is only there on Windows says so elsewhere.
+    pattern = CODE["windows"]
+    diff = git("diff", "--no-ext-diff", "--no-renames", "--function-context", "--no-prefix", base, ref)
+    changes = {
+        change.split("\n", 1)[0].rsplit(" ", 1)[-1]: change
+        for change in re.split(r"^diff --git ", diff, flags=re.M)[1:]
+    }
+    whole = []
+    for near in git("grep", "-A3", "-E", r"^\s*#!?\[cfg", ref).split("\n--\n"):
+        lines = [re.split(r"(?<=\.rs)[:-]", line, maxsplit=1) for line in near.splitlines()]
+        for i, (name, text) in enumerate(line for line in lines if len(line) == 2):
+            path = name.split(":", 1)[1]
+            if not re.search(pattern, text):
+                continue
+            if "#![cfg(" in text:
+                whole.append(path)
+            below = [t for _, t in lines[i + 1:] if not t.lstrip().startswith("#")][:1]
+            if module := re.match(r"\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", "".join(below)):
+                folder, file = os.path.split(path)
+                if file not in ("lib.rs", "main.rs", "mod.rs"):
+                    folder = path.removesuffix(".rs")
+                whole.append(f"{folder}/{module[1]}")
+    found["changed on windows"] = {
+        path for path, change in changes.items()
+        if re.search(pattern, change)
+        or any(path in (at, at + ".rs") or path.startswith(at + "/") for at in whole)
+    }
     return found
 
 
@@ -295,8 +330,13 @@ def check_reads():
 
 
 def check_test_programs(files):
-    """Fail on a GPU or render test outside the one program each crate builds."""
+    """Fail on a GPU or render test outside the one program each crate builds, and on
+    a program whose name CI's two patterns for the rest would miss."""
     missed = []
+    for path, _ in files:
+        program = re.match(r"crates/[^/]+/tests/(\w+)", path)
+        if program and re.fullmatch("al?|al(?!l$).+", program[1]):
+            missed.append(f"{path} needs a name that ci.yml's --test patterns match")
     for tests in ("crates/lumit-gpu/tests/", "crates/lumit-render/tests/"):
         with open(f"{tests}all/main.rs", encoding="utf-8") as f:
             listed = set(re.findall(r"^mod (\w+);", f.read(), re.M))
@@ -328,7 +368,8 @@ def main():
     if sys.argv[1:2] == ["--explain"]:
         ref = sys.argv[2]
         print(report(plan(
-            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False, code=platform_code(ref),
+            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False,
+            code=platform_code(ref + "^1", ref),
         )))
         return
     missed = check_reads()
@@ -346,7 +387,7 @@ def main():
         always.append("web")
     if tier == "full":
         always += ["deps", *(job for job, spec in JOBS.items() if spec["tier"] == "pr")]
-    verdict = plan(tier, files, base, always, code=platform_code("HEAD"))
+    verdict = plan(tier, files, base, always, code=platform_code("HEAD^1", "HEAD") if base else None)
     text = f"### What this run needs ({tier})\n\n{report(verdict)}"
     print(text)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

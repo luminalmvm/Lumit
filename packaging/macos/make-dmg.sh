@@ -79,6 +79,12 @@ done
 FLUTTER_XCODE_ARCHS="$arch"
 export FLUTTER_XCODE_ARCHS
 
+# The engine and the programs that go beside it, in one build: built apart, Cargo
+# compiles the engine twice. 12.0 is the oldest macOS the app itself opens on.
+(cd "$root" && MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --release \
+    -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli)
+export LUMIT_PREBUILT_BRIDGE="$root/target/release/liblumit_bridge.a"
+
 (cd "$root/flutter_ui" && flutter build macos --release --dart-define=LUMIT_TELEMETRY="${LUMIT_TELEMETRY:-}")
 
 app="$root/flutter_ui/build/macos/Build/Products/Release/Lumit.app"
@@ -95,10 +101,8 @@ cp "$root/crates/lumit-colour/vendored/"*.artefact "$app/Contents/Resources/colo
 # The plugin brokers: the second processes third-party plugins live in
 # (docs/12 §2.3) — one per OFX bundle, one per CLAP module — which each
 # host spawns from beside its own executable, so Contents/MacOS, where
-# executables do belong. Built here rather than by the podspec, which knows how
-# to build one static library and nothing else. Before the signing loop below, so
-# they are signed like everything else in the app.
-(cd "$root" && cargo build --release -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli)
+# executables do belong. Before the signing loop below, so they are signed like
+# everything else in the app.
 cp "$root/target/release/lumit-ofx-broker" "$app/Contents/MacOS/"
 cp "$root/target/release/lumit-aplug-broker" "$app/Contents/MacOS/"
 # The process an Illustrator file is read in goes with them.
