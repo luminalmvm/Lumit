@@ -106,6 +106,7 @@ section below, and when the release note is written the lines move into it.
 - Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
 - Scribble's lines waver evenly to both sides, where they leaned to one.
 - Water drop starts with its first drop, where rings from an earlier one could show.
+- Water drop with **Repeat** on draws every ring still on its way out, where rings vanished once two newer drops had fallen.
 - Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
 - Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
 - Scene pass set to **Normals** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
