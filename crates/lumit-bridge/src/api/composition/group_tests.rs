@@ -169,6 +169,15 @@ fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
         assert_eq!(held[0].get_value(row.id).expect("a value"), row.value);
     }
 
+    member.add_effect("cloud".into()).expect("a cloud");
+    let cloud = &member.get_effects().expect("handles")[0];
+    let sun = (member.seeded_defaults(cloud.id()).expect("where it starts"))
+        .into_iter()
+        .find(|row| row.id == "sun_colour")
+        .expect("a colour is put back too");
+    assert_eq!(cloud.get_value(sun.id).expect("a value"), sun.value);
+    member.remove_effect(cloud).expect("removed");
+
     member.copy_effects(vec![id]).expect("copied");
     let text = member.save_preset("Move".into(), Some(id)).expect("saved");
     member

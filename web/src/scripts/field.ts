@@ -11,8 +11,8 @@
 // Each [data-field] canvas is drawn small and scaled up by the browser, which
 // is what keeps it smooth and cheap. It moves while it is on screen, at most
 // 30 times a second, and stands still for a visitor who asked for less motion.
-// data-ramp names the colours, data-deep="above" turns the fold over, and
-// data-loop is how many seconds one turn takes.
+// data-ramp names the colours, and data-loop is how many seconds one turn
+// takes.
 
 import { eachPage, until } from "./page";
 import { draw, RAMPS } from "./field-core";
@@ -27,7 +27,6 @@ function field(canvas: HTMLCanvasElement, signal: AbortSignal) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const ramp = RAMPS[canvas.dataset.ramp ?? "pro"] ?? RAMPS.pro!;
-  const deepBelow = canvas.dataset.deep !== "above";
   const loop = Number(canvas.dataset.loop) || 26;
   const offset = Number(canvas.dataset.phase) || 0;
   // A quarter of the size it is shown at, never under 120 across.
@@ -44,7 +43,7 @@ function field(canvas: HTMLCanvasElement, signal: AbortSignal) {
   };
   const paint = (seconds: number) => {
     size();
-    draw(img!, (offset + seconds / loop) % 1, ramp, deepBelow);
+    draw(img!, (offset + seconds / loop) % 1, ramp);
     ctx.putImageData(img!, 0, 0);
   };
   if (calm) {

@@ -333,7 +333,6 @@ impl MeshFx {
         })
     }
 
-    /// Draws depth alone into a view of a map, made the first time.
     /// What draws a depth: `front` for the faces a model is drawn with, or
     /// both, so an open model casts too.
     fn shadow_pipeline(&self, device: &wgpu::Device, front: bool) -> &wgpu::RenderPipeline {

@@ -1,13 +1,6 @@
 //! A 4x oversampler: one fixed linear-phase half-band FIR, twice up and
 //! twice down.
 //!
-//! # In plain terms
-//!
-//! A waveshaper makes harmonics, and the ones above Nyquist fold back down as
-//! aliasing: grit that moves the wrong way when the pitch moves. Running the
-//! shaper at four times the rate puts those harmonics where a filter can
-//! throw them away instead.
-//!
 //! One half-band filter does all four jobs. It is symmetric, so its delay is
 //! exactly its centre tap and every frequency is delayed by the same amount:
 //! [`Oversample4x::LATENCY_FRAMES`] frames, which the effect reports so the

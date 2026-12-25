@@ -1,17 +1,8 @@
 //! The effects catalogue as machine-readable JSON — the manual's source of
 //! truth for every effect's parameter table.
 //!
-//! # In plain terms
-//!
-//! The manual at docs.lumitlab.com wants a page per effect, and each page wants
-//! a table listing every parameter: its name, what kind of control it is, its
-//! range, its default, what unit the number is in. All of that is already
-//! written down once, in Rust, on the effect's own declaration — so nothing
-//! should retype it into a documentation page, where it would quietly go stale
-//! the first time a slider's range changed.
-//!
-//! So the engine writes it out. [`reference_json`] walks the same `BUILTINS`
-//! list the Add-effect menu reads and renders it as JSON; a fixture file in this
+//! [`reference_json`] walks the same `BUILTINS` list the Add-effect menu
+//! reads and renders it as JSON; a fixture file in this
 //! crate carries the result; one Rust test keeps the fixture honest, exactly as
 //! `fx-labels.txt` does for the translation gate; and a small script in
 //! `web-docs/scripts/` turns the fixture into the tables on the effect pages.

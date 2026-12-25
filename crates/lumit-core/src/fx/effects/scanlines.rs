@@ -1,15 +1,5 @@
 //! Scanlines (docs/08 §3.12): the pointwise periodic darken of a CRT line
 //! pattern, rolling if asked.
-//!
-//! **In plain terms.** Two of the three numbers the kernel wants are not
-//! controls. The roll offset is *where the pattern has scrolled to by now*, a
-//! product of the roll speed, the clock and the line period — and the darkening
-//! strength has a migration folded into it, because a project saved before
-//! FX-13 carries a separate Darkness dial that no longer exists as a row.
-//! Both are worked out at resolve time through the one hook that sees the clock
-//! and the stored instance ([`EffectDef::resolve_derived`]) and handed to
-//! the kernel as plain numbers, exactly as the hand-written resolve arm handed
-//! them over before.
 
 use crate::anim::Animation;
 use crate::fx::{
@@ -46,14 +36,7 @@ pub struct Scanlines {
     #[slider(min = 0.0, max = 1.0, default = 0.35, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub intensity: f32,
 
-    /// px@comp: the deliberately pixel-scale scanline pitch. Declared `Px`, so
-    /// the resolve step scales it by the §2.3 preview factor and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size —
-    /// which the old `rescale_px` did *not* do for this effect, so a scanlined
-    /// adjustment layer under a reduced-resolution preview kept comp-sized lines
-    /// while every other spatial value shrank. The unit states it once and the
-    /// generic pass cannot forget it.
+    /// px@comp: the deliberately pixel-scale scanline pitch.
     #[slider(
         label = "Line period",
         min = 1.0,
@@ -97,12 +80,7 @@ impl Scanlines {
     /// (§2.4). Never a panel row.
     ///
     /// This is in **raster pixels**, and a derived id carries no declared
-    /// unit, so [`ScanlinesDef::derived_spatial`] names it and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::rescale_spatial)
-    /// moves it with `scanline_period` — a stack resolved against one raster
-    /// and reused at another (a precomp realised at a second size) rolls to
-    /// the same phase it would have resolved to there. Before that the period
-    /// moved and the roll stayed, and the phase shifted with the size.
+    /// unit, so [`ScanlinesDef::derived_spatial`] names it.
     pub const DERIVED_ROLL_PX: ParamId = ParamId::new("derived.roll_px");
 
     const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
@@ -174,9 +152,6 @@ impl EffectDef for ScanlinesDef {
         &<Scanlines as EffectMetadata>::SCHEMA
     }
 
-    /// The folded intensity and the rolled offset — the whole of what the old
-    /// resolve arm did beyond reading its rows, moved unchanged.
-    ///
     /// The fold: an old project also carried a separate Darkness parameter
     /// (0..100), which is **not** a schema row and so cannot come out of the
     /// bag; read from the instance here, the loaded look is the old Intensity ×
@@ -184,10 +159,9 @@ impl EffectDef for ScanlinesDef {
     /// raw Intensity stands.
     ///
     /// The roll: `roll_speed × lt × period_px`, every step in `f64` and the
-    /// period floored to a pixel *before* the product, exactly as the arm
-    /// ordered it — f32 time would round differently near a tick boundary than
-    /// f64 does, which is why the offset is precomputed rather than left to the
-    /// kernel (§2.4).
+    /// period floored to a pixel *before* the product — f32 time would round
+    /// differently near a tick boundary than f64 does, which is why the offset
+    /// is precomputed rather than left to the kernel (§2.4).
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         let (e, lt) = (cx.inst, cx.lt);
         let fl = |id: &str| e.float_at_with_context(id, lt, cx.context.clone());

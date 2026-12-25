@@ -128,7 +128,6 @@ class AudioPanelFrb extends StatefulWidget {
 class _AudioPanelFrbState extends State<AudioPanelFrb> {
   late final AudioMeterFeed _feed = widget.feed ?? AudioMeterFeed();
 
-  // --- The Beats section's own settings, panel state until Generate runs.
   /// Empty string is the comp's own mix, else a layer id — the same two
   /// shapes the engine's Source takes.
   String _source = '';
@@ -365,13 +364,8 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
           width: 200,
           rows: (close) => [
             for (final option in options)
-              MenuRow.option(
-                onPressed: () {
-                  close(null);
-                  onPick(option);
-                },
-                child: MenuLabel(label(option), ticked: option == current),
-              ),
+              commandRow(label(option), () => onPick(option), () => close(null),
+                  ticked: option == current),
           ],
         ),
         child: child,
@@ -382,36 +376,27 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
         position: at,
         width: 170,
         rows: (close) => [
-          MenuRow(
-            key: const ValueKey('beats-sensitivity-reset'),
-            enabled: _sensitivity != 50,
-            onPressed: () {
-              close(null);
-              setState(() => _sensitivity = 50);
-            },
-            child: MenuLabel(l10n.reset, enabled: _sensitivity != 50),
-          ),
+          commandRow(
+              l10n.reset,
+              _sensitivity != 50
+                  ? () => setState(() => _sensitivity = 50)
+                  : null,
+              () => close(null),
+              id: 'beats-sensitivity-reset'),
           const MenuDivider(),
-          MenuRow(
-            onPressed: () {
-              close(null);
-              Clipboard.setData(
-                  ClipboardData(text: _sensitivity.round().toString()));
-            },
-            child: MenuLabel(l10n.paramMenuCopyValue),
-          ),
-          MenuRow(
-            onPressed: () async {
-              close(null);
-              final data = await Clipboard.getData(Clipboard.kTextPlain);
-              final parsed =
-                  data?.text == null ? null : parseNumberField(data!.text!);
-              if (parsed != null && mounted) {
-                setState(() => _sensitivity = parsed.toDouble().clamp(0, 100));
-              }
-            },
-            child: MenuLabel(l10n.paramMenuPasteValue),
-          ),
+          commandRow(
+              l10n.paramMenuCopyValue,
+              () => Clipboard.setData(
+                  ClipboardData(text: _sensitivity.round().toString())),
+              () => close(null)),
+          commandRow(l10n.paramMenuPasteValue, () async {
+            final data = await Clipboard.getData(Clipboard.kTextPlain);
+            final parsed =
+                data?.text == null ? null : parseNumberField(data!.text!);
+            if (parsed != null && mounted) {
+              setState(() => _sensitivity = parsed.toDouble().clamp(0, 100));
+            }
+          }, () => close(null)),
         ],
       );
 
@@ -913,10 +898,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   }
 }
 
-/// The output's two bars and their scale, painted as one inside one
-/// RepaintBoundary, the limiter's lamp, which shows only while lit and is its
-/// own tiny widget under the clip listenable, and the loudness under them
-/// with its last half minute drawn.
 class _LevelsBlock extends StatelessWidget {
   final AudioMeterFeed feed;
   final LumitUiState ui;
@@ -1004,8 +985,7 @@ class _LevelsBlock extends StatelessWidget {
   }
 }
 
-/// The two horizontal bars with their dB numbers and the scale under them,
-/// painted as one so a tick repaints one boundary and rebuilds nothing.
+/// Painted as one so a tick repaints one boundary and rebuilds nothing.
 class LevelBarsPainter extends CustomPainter {
   static const double height = 36;
   static const double _barHeight = 6;
@@ -1137,8 +1117,7 @@ class _SelectedLayerBlock extends StatefulWidget {
 class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
   static const double _newFadeSeconds = 0.5;
 
-  /// The pot's live reading while it is being turned, or null at rest — the
-  /// Mixer strip's own shape: the drag shows here and commits once on release.
+  /// Null at rest: the drag shows here and commits once on release.
   double? _dragPan;
 
   double? _dragVolume;
@@ -1226,7 +1205,6 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       ? contentExpressionField(volume,
                           layer: layer,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: 1, onWrite: (next) {
                           layer.setVolumeDb(value: next);
                           widget.onChanged();
@@ -1270,7 +1248,6 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                       ? contentExpressionField(pan,
                           layer: layer,
                           comp: widget.comp,
-                          frame: frame,
                           decimals: 0, onWrite: (next) {
                           layer.setPan(value: next);
                           widget.onChanged();
@@ -1535,7 +1512,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
       empty: l10n.audioDriveNoTargets,
       rows: [
         for (final (label, target) in targets)
-          (label, () => _stageChain(target: target, inverted: false)),
+          (label, () => _stageChain(target: target)),
       ],
     );
   }
@@ -1605,16 +1582,10 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
   /// Stage the template through the shared chain: three drivers, three wires,
   /// one `setGraph`, so the whole gesture is one undo step and the Graph panel
   /// shows exactly what was built.
-  void _stageChain({
-    required BridgeInputRef target,
-    required bool inverted,
-    UuidValue? listenTo,
-  }) {
+  void _stageChain({required BridgeInputRef target}) {
     final ok = stageAudioChain(
       layer: widget.entry.layer,
       target: target,
-      inverted: inverted,
-      listenTo: listenTo,
     );
     if (!ok) {
       _sayChainRefused();

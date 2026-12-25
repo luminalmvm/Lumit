@@ -1,11 +1,6 @@
 // The two shapes every settings form is built from: a named section, and a row
 // inside it.
 //
-// They live here rather than in the Settings window because the Settings window
-// is no longer the only form that uses them — Project settings asks its
-// questions in the same voice, and two windows that look alike should be alike
-// because they share the drawing, not because someone kept them in step.
-//
 // A row is its name at one edge and its control at the other, so a page's
 // controls stand in one column down the far edge and the row uses the width it
 // has. A section is a kicker over a rounded card that holds its rows.
@@ -65,7 +60,6 @@ class SettingControl extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-///
 Widget settingsSection(
   LumitTheme t,
   String title,
@@ -138,37 +132,18 @@ Widget _rightClick(
 
 Widget resetPageRow(VoidCallback reset, VoidCallback close,
         {bool enabled = true}) =>
-    MenuRow(
-      key: const ValueKey('settings-menu-reset-page'),
-      enabled: enabled,
-      onPressed: () {
-        close();
-        reset();
-      },
-      child: MenuLabel(l10n.settingsResetPage, enabled: enabled),
-    );
+    commandRow(l10n.settingsResetPage, enabled ? reset : null, close,
+        id: 'settings-menu-reset-page');
 
 List<Widget> _settingMenu(SettingState setting, VoidCallback close) => [
       if (setting.reset case final reset?)
-        MenuRow(
-          key: const ValueKey('settings-menu-reset'),
-          enabled: setting.changed,
-          onPressed: () {
-            close();
-            reset();
-          },
-          child: MenuLabel(l10n.reset, enabled: setting.changed),
-        ),
+        commandRow(l10n.reset, setting.changed ? reset : null, close,
+            id: 'settings-menu-reset'),
       if (setting.reset != null && setting.copy != null) const MenuDivider(),
       if (setting.copy case final copy?)
-        MenuRow(
-          key: const ValueKey('settings-menu-copy'),
-          onPressed: () {
-            close();
-            Clipboard.setData(ClipboardData(text: copy));
-          },
-          child: MenuLabel(l10n.paramMenuCopyValue),
-        ),
+        commandRow(l10n.paramMenuCopyValue,
+            () => Clipboard.setData(ClipboardData(text: copy)), close,
+            id: 'settings-menu-copy'),
     ];
 
 /// One row: what it is on the left, its control beside it.
@@ -264,7 +239,6 @@ Widget withSetting(LumitTheme t, Widget control, Widget row) {
   );
 }
 
-/// A size in bytes, in megabytes or, from one up, gigabytes.
 String byteSize(int bytes) {
   final b = bytes.toDouble();
   if (b >= 1 << 30) {
@@ -311,7 +285,6 @@ Widget storageKept(LumitTheme t) => StatefulBuilder(
       ),
     );
 
-/// A size in bytes as a whole number of megabytes, without the unit.
 String mibText(int bytes) => (bytes / (1 << 20)).toStringAsFixed(0);
 
 /// The settings the browser build leaves out, by name. Each needs an account,

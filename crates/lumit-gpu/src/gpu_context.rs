@@ -203,6 +203,13 @@ impl GpuContext {
         self.lost.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    pub fn readable(&self) -> Result<(), GpuError> {
+        if self.device_lost() {
+            return Err(GpuError::Readback("the graphics device was lost".into()));
+        }
+        Ok(())
+    }
+
     /// Lose this device on purpose — the only way to test the recovery path
     /// without a driver crash to hand.
     ///

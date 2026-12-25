@@ -48,7 +48,7 @@ It works on footage layers and Precomp layers. See [Stabilising](/use/stabilisin
 | **Trim bottom** | Slider | 0 to 200; higher | 0 | Pixels at composition size |
 | **Feature density** | Dropdown | Low · Normal · High | Normal | - |
 | **Use masks** | Checkbox | On or off | On | - |
-| **Frames** | Dropdown | All frames · Layer in to out · Work area | All frames | - |
+| **Frames** | Dropdown | All frames · Layer in to out · Work area | Layer in to out | - |
 | **Show points** | Checkbox | On or off | Off | - |
 | **Point size** | Slider | 25 to 400; down to 10 and up to 1000 | 100 | Per cent |
 | **Amount** | Slider | 0 to 100 | 100 | Per cent |
@@ -115,8 +115,10 @@ In the Effect Controls panel:
   better with hard footage.
 - **Use masks**: on, what is inside the layer's masks is left out of the analysis.
 - **Frames**: which frames Analyse reads. **All frames** is the whole footage however the
-  layer is trimmed, **Layer in to out** is the frames between the layer's in and out
-  points, and **Work area** is the frames inside the composition's work area.
+  layer is trimmed, **Layer in to out** is the frames the layer shows between its in and
+  out points, and **Work area** is the frames inside the composition's work area. The last
+  two also read as far either side as **Smoothness** or **Fill from** reaches. A Stabilise
+  saved by an earlier version of Lumit reads only the frames themselves.
 - **Show points**: draws the followed points over the picture.
 - **Point size**: how big the points are drawn.
 - **Amount**: how much of the correction is used. Keyed to 0 on a frame, it leaves that

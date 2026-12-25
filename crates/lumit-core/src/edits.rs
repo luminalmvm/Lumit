@@ -1,12 +1,5 @@
-//! The layer and asset defaults both frontends build from.
-//!
-//! # In plain terms
-//!
-//! When you add a solid, or place footage, something has to decide how big it
-//! is, where its anchor sits and how long it lasts. These are those decisions,
-//! in one place — because the egui frontend and the Flutter one must produce
-//! *identical* layers, and two copies of "a new solid is comp-sized and white"
-//! would drift the first time one was changed.
+//! The layer and asset defaults: how big a new layer is, where its anchor sits
+//! and how long it lasts.
 //!
 //! Everything here is pure: it takes a document or a few numbers and returns
 //! ops or values. Nothing commits, and nothing reaches for global state.
@@ -150,9 +143,8 @@ pub fn solo_on_arrival<'a>(layer: &mut Layer, mut existing: impl Iterator<Item =
     layer.switches.solo |= existing.any(|l| l.switches.solo && l.audio_only == audio_only);
 }
 
-/// The ops that guarantee `kind`'s auto-filing folder exists, plus its id —
-/// `lumit-ui`'s `ensure_auto_folder_ops`, tracked by id so renaming or nesting
-/// the folder keeps the habit.
+/// The ops that guarantee `kind`'s auto-filing folder exists, plus its id,
+/// tracked by id so renaming or nesting the folder keeps the habit.
 pub fn ensure_auto_folder_ops(
     doc: &lumit_core::model::Document,
     kind: AutoFolderKind,
@@ -347,10 +339,6 @@ pub fn graph_inputs_for(
 
 /// A stable machine key for a [`FxCategory`] (the variant in snake_case) — the
 /// grouping key the Dart Effects browser sorts and headers by.
-///
-/// Shared with the frb surface (`api::effect::list_effects`) rather than
-/// restated there, so the two frontends cannot disagree about a category key.
-/// **It therefore has to move rather than die when v0 is deleted.**
 pub fn fx_category_key(cat: lumit_core::fx::schema::FxCategory) -> &'static str {
     use lumit_core::fx::schema::FxCategory;
     match cat {

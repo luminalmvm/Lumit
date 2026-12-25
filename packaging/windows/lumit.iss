@@ -46,7 +46,7 @@ ChangesEnvironment=yes
 ; Held for as long as this runs. Lumit won't start while it's there, so it
 ; can't hold files halfway through an update (runner/main.cpp).
 SetupMutex=LumitSetup
-Compression=lzma2
+Compression=lzma2/ultra64
 ; Each file compressed on its own, so a file that didn't change between two
 ; releases is the same bytes in both installers and an update only fetches
 ; the rest (flutter_ui/lib/state/blockmap.dart). Costs about 0.5% in size.
@@ -64,6 +64,10 @@ SolidCompression=no
 ; lumit.lib and lumit.exp beside the exe. Neither is any use to a user.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
   Excludes: "lumit.lib,lumit.exp"; Flags: recursesubdirs ignoreversion
+; The C++ runtime again, for lumit-cli, which looks for it in its own folder.
+; Files with the same source are only packed once.
+Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*140*.dll"; \
+  DestDir: "{app}\lib"; Flags: ignoreversion
 Source: "..\..\assets\brand\lumit-project.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-preset.ico"; DestDir: "{app}\icons"
 Source: "..\..\assets\brand\lumit-theme.ico"; DestDir: "{app}\icons"

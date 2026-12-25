@@ -485,8 +485,6 @@ pub(crate) fn value_op(
     }
 }
 
-/// `old` holding `value` at `t`: the key there moved, or a new one, when it
-/// is keyed; the value itself when it is still.
 fn held(now: f64, value: f64) -> bool {
     (now - value).abs() < 1e-6
 }

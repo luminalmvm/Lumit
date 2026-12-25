@@ -28,4 +28,5 @@ pub mod resolve;
 pub mod rows;
 pub mod shown;
 pub mod shutter;
+pub mod span;
 pub mod warp;

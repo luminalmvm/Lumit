@@ -1,18 +1,8 @@
 //! Roto brush (docs/08 §3.88): the handle for a propagated matte.
 //!
-//! **In plain terms.** Scribble through the subject on one clear frame and
-//! through the background beside it, and this effect cuts the subject out of
-//! that frame. Press **Propagate** and a background job carries the cut-out
-//! outward through the shot, watching how the picture moved and re-deciding the
-//! edge on every frame from that frame's own colours. Where it drifts wrong,
-//! scribble on that frame and propagate again: the correction carries forward,
-//! and the frames before it are kept rather than solved a second time.
-//!
 //! **Why an effect and not a mode.** The matte belongs to the layer, in the
 //! stack, at a position the user chooses — everything below it in the stack is
-//! cut, everything above sees the cut picture. That is what an effect is. And
-//! the strokes belong with the controls that decide what they mean, not in a
-//! window that owns the application while it thinks.
+//! cut, everything above sees the cut picture.
 //!
 //! **What is not here.** The strokes. They are not parameters: a parameter is a
 //! number the timeline animates and the frame key hashes whole, and a stroke
@@ -82,14 +72,11 @@ pub const MODE_ID: crate::fx::params::ParamId = crate::fx::params::ParamId::new(
     cost = Trivial,
     roi = Exact,
     // §2.2: the effect changes COVERAGE and must leave colour alone, so it runs
-    // on straight values — Set matte's reasoning exactly, for the same
-    // arithmetic (a premultiplied colour multiplied by a new alpha would be
-    // scaled twice).
+    // on straight values (a premultiplied colour multiplied by a new alpha
+    // would be scaled twice).
     premultiplied = false,
-    // The effect that IS a matte carries no Matte row (the owner's rule
-    // for mattes, as Set matte and Matte key already read it). What gates this
-    // effect is the propagated matte, and a second picture saying "how much of
-    // me happens here" would be a coverage laid over a coverage.
+    // The effect that IS a matte carries no Matte row: a second picture saying
+    // "how much of me happens here" would be a coverage laid over a coverage.
     matte = false,
 )]
 pub struct RotoBrush {
@@ -153,14 +140,8 @@ pub struct RotoBrush {
     pub frames: u32,
 }
 
-/// The Roto brush's behaviour: it multiplies the layer's alpha by the matte the
-/// propagation filed for this source frame, where it stands in the stack.
-///
-/// An **image operation**, unlike the two tracking handles beside it in Utility:
-/// those hold a job whose answer another layer reads, and this one holds a job
-/// whose answer is a picture applied right here. Outside the propagated span it
-/// is a passthrough with an honest span reading — never a held neighbouring
-/// matte, which would be a wrong answer wearing a right one's face.
+/// Outside the propagated span it is a passthrough with an honest span reading —
+/// never a held neighbouring matte.
 pub struct RotoBrushDef;
 
 impl EffectDef for RotoBrushDef {

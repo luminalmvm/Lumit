@@ -79,9 +79,6 @@ void ViewerTextureBridge::HandleMethodCall(
   if (call.method_name() == "frameReady") {
     const int64_t id = static_cast<int64_t>(GetU64(args, "textureId"));
     MarkFrameAvailable(id);
-    // Answer with how many times Flutter has actually drawn this texture, so
-    // the caller can tell "registered and working" from "registered and
-    // silently never drawn" — the two look identical otherwise.
     result->Success(
         flutter::EncodableValue(static_cast<int64_t>(Presented(id))));
     return;
@@ -168,18 +165,7 @@ void ViewerTextureBridge::Unregister(int64_t texture_id) {
 
 // Unregistering is ASYNCHRONOUS, and that is the whole reason the completion
 // callback exists in Flutter's API: the raster thread can still be inside the
-// descriptor callback above, which hands back a pointer *into* the Entry. This
-// used to delete the Entry the moment `UnregisterTexture` returned, so a
-// compositor part-way through a frame read freed memory.
-//
-// Which is why it reads as "it crashes when I drag a value while the timeline
-// is playing". A texture is re-registered whenever the picture's SIZE changes
-// (`ViewerTextureController.ensureRegistered`), and a live drag renders at the
-// drag's own reduced scale while playback renders at its adaptive tier
-// — so a drag during playback alternates between two sizes and swaps the
-// texture on every frame, taking a fresh run at the race sixty times a second.
-// The same swap happens once at each end of any drag, which is the occasional
-// crash on a plain scale drag with nothing playing.
+// descriptor callback above, which hands back a pointer *into* the Entry.
 //
 // The Entry is released *to* the callback rather than kept in `entries_`: it is
 // no longer ours to hand out, and the callback may well arrive after this

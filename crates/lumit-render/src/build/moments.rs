@@ -74,6 +74,7 @@ pub(super) fn picture_of(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        moment: false,
     }
 }
 
@@ -214,6 +215,7 @@ pub(super) fn plain_input(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        moment: false,
     }
 }
 

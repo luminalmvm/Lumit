@@ -1,12 +1,7 @@
 // The Settings window, on the flutter_rust_bridge API.
 //
-// **The shape.** A window 880×600: a 200px sidebar down the left, with the
-// search well at its top and the pages under it, and the page itself on the
-// right under a header carrying its name, Reset page and a close mark. A page
-// is a stack of *sections*, each a heading over a rounded card of rows, and a
-// row is a name with its control at the far edge. Every setting takes effect as it
-// is changed, so there is no footer and nothing to confirm. The sidebar, the
-// header and the card are drawn differently under each style.
+// Every setting takes effect as it is changed, so there is no footer and
+// nothing to confirm.
 //
 // **What lives where.** Appearance is Dart's own: the theme is the frontend's
 // and the engine has no opinion about it. Timeline and Viewer are working
@@ -18,9 +13,7 @@
 // **Shortcuts** is the one page that is not a settings form: it is a table of
 // every shortcut, grouped by where it is live, with the action on the left and
 // its chord on the right — click a chord and press the keys you want.
-// It edits the engine's keymap, not a copy, so what the table shows is what the
-// page the field finds rows by name across all the pages and lists them under
-// their page names, and on this one it asks the engine the same question.
+// It edits the engine's keymap, not a copy.
 
 import 'dart:async';
 import 'dart:io' hide Platform;
@@ -107,9 +100,8 @@ import 'window_frame.dart';
 /// frame or two and costs more in bookkeeping than it saves.
 const double _minBudgetMib = 64;
 
-/// The ceiling when the machine will not say how much it has: every platform
-/// but Windows, so far. Generous rather than clever — the engine clamps to
-/// what it can actually allocate either way.
+/// The ceiling when the machine will not say how much it has. Generous rather
+/// than clever — the engine clamps to what it can actually allocate either way.
 const double _unknownMemoryMib = 16384;
 
 
@@ -745,7 +737,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
     // No width or height of its own: the window frame around it is what has the
     // size, so the corner grip can change it.
-    //
     return dialogSurface(
       context,
       t,
@@ -1774,11 +1765,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         l10n.settingsPageInterface,
         [
           _row(t, l10n.settingsScale, _scaleRow(t, ui)),
-          // On or off, and nothing in between: a tooltip is a name, never a
-          // lesson (docs/07 §13.2), so there is no longer form to choose
-          // between. The switch is the whole setting, and off means no
-          // tooltip anywhere — `LumitTooltip` reads it from the theme scope
-          // and hands back the bare control.
+          // A tooltip is a name, never a lesson (docs/07 §13.2), so there is no
+          // longer form to choose between.
           _flag(t, 'settings-tooltips', l10n.settingsTooltips,
               value: settings.showTooltips, set: (on) {
             settings.showTooltips = on;
@@ -1837,9 +1825,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           _flag(t, 'settings-themed-scopes', l10n.settingsScopesUseThemeColour,
               value: ui.workspace.themedScopes,
               set: ui.workspace.setThemedScopes),
-          // The same question for an effect's own graph (owner, desk test).
           // Off, so a Levels histogram's red channel is red and a Curves Red
-          // tab draws red; on, the whole graph takes the theme.
+          // tab draws red.
           _flag(t, 'settings-themed-effect-graphs',
               l10n.settingsEffectGraphsUseThemeColour,
               value: ui.workspace.themedEffectGraphs,
@@ -2288,11 +2275,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     }
   }
 
-  /// The Timeline page: how an edit behaves, and what the animation panels
-  /// show. The two the first-run screen sets, plus the transport's one. They
-  /// sit here as ordinary rows, and independently of each other: the screen
-  /// offers its pair together, but somebody who wants Vegas ramps and After
-  /// Effects imports is exactly the split docs/07 §13.1 expects to be common.
   List<Widget> _timeline(LumitTheme t, LumitUiState ui) {
     final settings = ui.workspace.interface;
     void changed() => ui.workspace.settingsChanged();
@@ -2498,9 +2480,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     ]);
   }
 
-  /// The Viewer page: how the picture is shown. What the Viewer *looks* like —
-  /// its surround, its scopes' colours — is Appearance's, one section down
-  /// from the theme it follows; these two are about the image itself.
   List<Widget> _viewer(LumitTheme t, LumitUiState ui) {
     final settings = ui.workspace.interface;
     return _sections(t, [
@@ -2571,10 +2550,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     ]);
   }
 
-  /// Which output Lumit is heard through. The Audio page was drawn in the
-  /// Settings drawing and left unbuilt until the engine could name the
-  /// machine's devices.
-  ///
   /// **System default is its own entry**, above the devices themselves and
   /// distinct from picking the same box by name: it means *follow the machine*,
   /// so plugging in a headset and switching to it in Windows switches Lumit
@@ -2837,7 +2812,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// How often Lumit writes a spare copy of the work, and how many it keeps.
   ///
-  /// Two numbers and nothing else, because there are only two answers to give.
   /// The copies rotate beside the project in an `autosaves/` folder, newest
   /// first, and they are what the recovery dialogue offers after a session that
   /// ended badly. **Zero minutes is off** and is a setting a user is entitled
@@ -2929,11 +2903,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// dialog starts from, how a suggested file name is built, and where finished
   /// files are written. They live in the application's own data area beside the
   /// export-preset library, so they follow the person rather than the `.lum`.
-  ///
-  /// The dialog's preset strip carries a *Set as default* action for the first
-  /// of the three, because that is where a person is when they decide a preset
-  /// is the one they always want. This page is where the other two are set, and
-  /// where all three can be read in one place.
   List<Widget> _exportPage(LumitTheme t, LumitUiState ui) {
     final defaults = _exportDefaults ?? _noExportDefaults;
     // A default naming a preset that has since been deleted reads as none,
@@ -3099,12 +3068,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _setExportDefaults(destination: exportDestinationFolder, folder: folder);
   }
 
-  // ---- Addons --------------------------------------------------------------
-  //
-  // Three sections: the model runtime every pack needs, what is installed, and
-  // what the catalogue offers (docs/impl/addons.md §5). Everything drawn here
-  // is a value the service already holds, so the page crosses the bridge only
-  // in `_showPage` and in the buttons themselves.
+  // Everything drawn here is a value the service already holds, so the page
+  // crosses the bridge only in `_showPage` and in the buttons themselves.
 
   /// The service the page draws, reached the way the keymap is because
   /// `_showPage` has no `ui` to hand.
@@ -4127,10 +4092,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               }),
             ),
           ),
-          // Under the two playback rows because it is the same trade in the
-          // same place — how much resolution a moving picture gives up to keep
-          // up — and the drawing gives Performance no group of its own for a
-          // drag.
           _flag(t, 'settings-full-res-drags',
               l10n.settingsFullResolutionWhileDragging,
               value: ui.workspace.performance.fullResDragPreviews, set: (on) {
@@ -4315,17 +4276,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ],
       ),
       _diskCache(t, ui),
-      // What the governor says about all of it. Above the memory report
-      // because it is the answer rather than the evidence: the report weighs
-      // each store, and this is the one account they are all registered
-      // against (docs/13 §3) — the place that can say whether the machine is
-      // short and whether the renderer has begun stepping down for it.
-      //
-      // **Not debug-only**, unlike the report below. Every active rung of the
-      // ladder is owed to the user in the status readout (docs/13 §4: "silent
-      // degradation is a bug"), and a preview that quietly stopped caching
-      // because the card filled is exactly the case that reads as "Lumit went
-      // slow for no reason" when nothing says so.
       (
         l10n.settingsGroupResourceGovernor,
         [
@@ -4346,12 +4296,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       // Where the memory has gone. Last on the page, under the tiers
       // it weighs: each section above reports one store, and this one reports
       // the whole process and what none of them accounts for.
-      //
-      // **Debug builds only** (owner, 2026-08-06). It is an instrument for
-      // hunting a fault, not a setting: a shipped editor asking its user to
-      // interpret live texture counts has handed them the engineering rather
-      // than the tool. `kDebugMode` is false in both profile and release
-      // builds, so what ships is the page without it.
       (
         l10n.settingsGroupMemory,
         memory == null
@@ -4630,10 +4574,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// A cache budget: type a number of megabytes, or drag it, up to what the
   /// machine actually has.
-  ///
-  /// A typed box rather than a pick from a fixed list — the old dropdown could
-  /// not say "3 GB on a 32 GB machine", and its options were a guess at what
-  /// hardware would show up.
   Widget? _budgetRow(
     LumitTheme t, {
     required String key,
@@ -4672,9 +4612,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       );
 
   /// What the machine has, in MiB, falling back to a documented ceiling when
-  /// it will not say. Installed RAM is answered on all three desktops, and
-  /// video memory is Windows-only so far, so that is the one that still falls
-  /// back off Windows. Read once per run — the machine's memory does not
+  /// it will not say. Read once per run — the machine's memory does not
   /// change under a process, and as getters these were a bridge call per
   /// rebuild.
   static final double _systemMib = _mibOf(systemMemoryBytes());
@@ -4685,8 +4623,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return mib <= 0 ? _unknownMemoryMib : mib;
   }
 
-  /// Bytes as a person reads them — MB up to a gigabyte, GB above, one
-  /// decimal so 85.4 GB does not print as 85.
   /// One tier of the governor's ledger: what it holds against its ceiling, the
   /// state that puts it in, the most it ever held at once, and — only when
   /// there has been one — how many reservations it has refused.

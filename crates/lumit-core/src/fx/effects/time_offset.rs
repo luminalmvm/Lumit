@@ -1,13 +1,6 @@
 //! Time offset (docs/impl/node-graph-comp.md §5.2): the node that shows its
 //! input at another time.
 //!
-//! **In plain terms.** A wire in a node graph means "the picture this box
-//! makes", so a box can be asked for that picture at another moment. This is
-//! the box that asks: everything wired into it is evaluated a second early, or
-//! a second late, and what comes out is that picture. A Read a frame later, an
-//! effect chain half a second behind the rest of the graph, one branch of a
-//! fork trailing the other - all of them are this box and a number.
-//!
 //! **A node graph's own**, beside the Merge and the Switch: the Compositing
 //! category is not offered on a layer stack, where the same idea is a layer's
 //! own start offset. The graph walk realises it by lowering the box's input at

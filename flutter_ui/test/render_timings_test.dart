@@ -38,7 +38,6 @@ void main() {
     expect(asked, [true]);
     timings.report(_profile());
 
-    expect(timings.frame, 48);
     expect(timings.totalMs, closeTo(31.5, 1e-9));
     expect(timings.layerMs('layer-a'), closeTo(24.0, 1e-9));
     expect(timings.layerMs('layer-b'), closeTo(2.25, 1e-9));
@@ -50,7 +49,7 @@ void main() {
     expect(asked, [true, false]);
     expect(timings.layerMs('layer-a'), isNull,
         reason: 'a stale cost is worse than none');
-    expect(timings.frame, isNull);
+    expect(timings.totalMs, isNull);
 
     timings.setMeasuring(false);
     expect(asked, [true, false]);

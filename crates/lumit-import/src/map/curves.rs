@@ -28,26 +28,12 @@
 //!
 //! # Why this is a decode and not a guess
 //!
-//! The layout above was read off the project the importer is measured against,
-//! and then **checked against After Effects' own arithmetic**: for every one of
-//! the 95 channels in that project's nineteen Curves instances, every control
-//! point `(x, y)` sits exactly on the lookup table After Effects baked from it
-//! — `table[x] == y`, to the byte, with no exceptions. A misread offset, a
-//! wrong endianness or a shifted record would break that agreement immediately,
-//! because the two halves of the blob are written by different code inside
-//! After Effects and can only agree if both have been read correctly.
+//! Every control point `(x, y)` sits exactly on the lookup table After Effects
+//! baked from it — `table[x] == y`, to the byte. [`decode`] checks that on
+//! **every blob it is given**, and a blob that fails it is refused.
 //!
-//! So the check is not a test that ran once: [`decode`] performs it on **every
-//! blob it is given**, and a blob that fails it is refused. A future After
-//! Effects that changes the layout therefore gets the placeholder it used to
-//! get, with the report row saying the property could not be read — never a
-//! curve that is silently the wrong shape.
-//!
-//! (The same project also proved *how* After Effects draws the line between the
-//! points — a natural cubic spline, reproducing all 95 tables byte for byte —
-//! but that is the effect's business rather than the importer's, and Lumit's
-//! Curves draws a clamped one. The difference is a report row, not an
-//! arithmetic here.)
+//! After Effects draws the line between the points as a natural cubic spline,
+//! and Lumit's Curves draws a clamped one.
 
 /// How long the blob is. Every part below is at a fixed offset inside it, so a
 /// blob of any other length is not this format and is refused outright.
@@ -79,9 +65,7 @@ const MAX_COORD: u16 = 255;
 ///
 /// `None` when the bytes are not a Curves blob this build understands — a
 /// wrong length, an unknown version, a record that contradicts After Effects'
-/// own lookup table. The caller's answer to `None` is the placeholder the
-/// effect had before this module existed, which is why being strict here costs
-/// nothing and being lenient would cost a wrong picture.
+/// own lookup table.
 #[must_use]
 pub(crate) fn decode(bytes: &[u8]) -> Option<[Vec<[f32; 2]>; CHANNELS]> {
     if bytes.len() != BLOB_LEN || u16_at(bytes, 0)? != VERSION {
@@ -99,9 +83,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<[Vec<[f32; 2]>; CHANNELS]> {
         for i in 0..count {
             let x = u16_at(bytes, record + i * 4)?;
             let y = u16_at(bytes, record + i * 4 + 2)?;
-            // Ordered, inside the 8-bit square, and — the check that makes this
-            // a decode — sitting on After Effects' own baked answer for that
-            // input. A record read at the wrong offset fails this at once.
             if x > MAX_COORD || y > MAX_COORD || last.is_some_and(|l| x <= l) {
                 return None;
             }

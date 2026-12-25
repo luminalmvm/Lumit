@@ -43,22 +43,16 @@ pub fn column_or(stream: &PointsStream, name: &str, row: f32) -> Vec<f32> {
 /// repeat the last value. Each point is a resolve of the layer's drivers.
 pub const COPY_DRIVE_MAX: usize = 4096;
 
-/// **Values per copy**, for Clone to points' Scale, Rotation and Opacity and
-/// Label points' driven rows (`rows`: a row id and the named column to write).
+/// **Values per copy**, for Clone to points' and Label points' driven rows
+/// (`rows`: a row id and the named column to write).
 ///
-/// A Stagger, Random, Oscillator, Value noise or Clone index
-/// wired into Clone to points' own Scale, Rotation or Opacity gives every
-/// stamp its own value, as a Cavalry behaviour wired into a Duplicator does.
 /// The layer's drivers are resolved once per point, as copy `i` of `n`
 /// standing at the point's place (which Oscillator and Value noise can vary
-/// by), and the values are written into `stream` as the [`COPY_SCALE`], [`COPY_ROTATION`] and
-/// [`COPY_OPACITY`] columns, which `stamps` reads in
-/// place of the row. The stamp is turned and sized as a whole, so nothing is
-/// cropped the way a Transform on the cloned layer crops.
+/// by). The stamp is turned and sized as a whole, so nothing is cropped the way
+/// a Transform on the cloned layer crops.
 ///
-/// Does nothing unless one of the three rows is wired and the layer's graph
-/// holds a driver that reads the copy ([`clone_index::present`]); every other
-/// layer keeps its one value per row, as before.
+/// Does nothing unless one of the rows is wired and the layer's graph holds a
+/// driver that reads the copy ([`clone_index::present`]).
 #[allow(clippy::too_many_arguments)]
 pub fn drive_rows(
     graph: &crate::graph::LayerGraph,

@@ -37,8 +37,6 @@ use lumit_fx_macros::Effect;
     // doubled, exactly as Turbulent displace's is.
     roi = PaddedPx(1000.0),
     premultiplied = true,
-    // The matte is not a strength here, it is the map — the whole input
-    // the effect exists to read. The generic strength dissolve does not also run.
     matte = (
         "matte",
         "is the displacement map: the chosen channels of the matte layer say \
@@ -105,10 +103,7 @@ pub struct DisplacementMap {
 }
 
 impl DisplacementMap {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    /// `invert` is not here: it is the injected Matte row's own switch, read out
-    /// of the bag beside the layer binding by whoever has the texture, exactly
-    /// as Set matte's is.
+    /// `invert` is not here: it is the injected Matte row's own switch.
     #[must_use]
     pub fn packed(self) -> cpu::DisplacementMapParams {
         let last = CHANNEL_OPTIONS.len() as u32 - 1;
@@ -124,9 +119,6 @@ impl DisplacementMap {
     }
 }
 
-/// Displacement map's behaviour: no CPU reference through the single-image
-/// dispatcher (the map is a second picture), so `apply_cpu` keeps its identity
-/// default — which is also what an unbound Matte row renders.
 pub struct DisplacementMapDef;
 
 impl EffectDef for DisplacementMapDef {

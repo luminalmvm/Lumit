@@ -93,15 +93,10 @@ pub fn jitter(base: f32, amount: f32, u: f32) -> f32 {
 /// `(1 − e^(−k·age))/k` was and `age²·s(x)` where the gravity term was, and
 /// both are finite everywhere.
 ///
-/// **The guard sits at `x = 0.1`, not at particulate.md's `1e−4`.** The note
-/// put it where `1 − e^(−x)` starts to cancel at all; in `f32` it has lost
-/// three of its seven digits by then, so a threshold that low leaves the two
-/// branches disagreeing by parts in a thousand — a visible seam in a
-/// trajectory, and far past the ≤ 2 ULP the GPU twin owes this (particulate.md
-/// §5). One more term of the series moves the crossing to where the two are
-/// each accurate to about a part in a million, which is where they genuinely
-/// meet. The formulas are the note's; only the number changed, and
-/// `the_closed_forms_match_the_analytic_solutions` pins it.
+/// **The guard sits at `x = 0.1`, not at particulate.md's `1e−4`**: in `f32`
+/// `1 − e^(−x)` has lost three of its seven digits by then, so a threshold that
+/// low leaves the two branches disagreeing by parts in a thousand, a visible
+/// seam in a trajectory.
 fn drag_terms(x: f32) -> (f32, f32) {
     if x < 0.1 {
         let r = 1.0 - x * 0.5 + x * x / 6.0 - x * x * x / 24.0;
@@ -462,9 +457,7 @@ pub fn evaluate_dense(
         out.colour.push(colour);
         out.id.push(b);
         // **The cap rule**: over budget, the newest `cap` by birth
-        // index survive. Walking newest first makes that a stop rather than a
-        // sort, and old particles vanishing early under overload is visible,
-        // deterministic and the same from any scrub direction.
+        // index survive.
         if out.len() >= cap {
             break;
         }

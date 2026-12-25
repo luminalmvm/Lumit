@@ -6,16 +6,10 @@
 //! does not. It is how a title is cut out of a cloud, how a fill is shaped by a
 //! ramp, and how one picture wears another's silhouette.
 //!
-//! **It carries no Matte row** (the owner's rule for mattes). It used to claim
-//! the universal one because its source and a matte looked like the same
-//! picture; they are not the same *idea*. Every other effect's Matte row
-//! answers "how much of me happens here", and Set matte has no answer to give:
-//! what it takes from another layer is the coverage itself, which is the whole
-//! effect rather than an amount of one. So the row it shows is its **own**
-//! source picker — an ordinary auxiliary layer on the usual carriage, beside
-//! Light wrap's Background and Texturize's Texture — and the universal row is
-//! gone, with the Channel that duplicated the one below it. The stored ids are
-//! unchanged, so a project saved before this reads back exactly as it did.
+//! **It carries no Matte row** (the owner's rule for mattes). Every other
+//! effect's Matte row answers "how much of me happens here", and Set matte has
+//! no answer to give: what it takes from another layer is the coverage itself,
+//! which is the whole effect rather than an amount of one.
 //!
 //! There is no CPU reference through the single-buffer dispatcher, which carries
 //! no second picture, so `apply_cpu` keeps its identity default — the labelled
@@ -73,16 +67,12 @@ pub struct SetMatte {
 
     /// The layer this one wears the silhouette of. **This effect's own source
     /// row**, not the universal Matte: the id and the label are the ones
-    /// the injected row had, so a saved project reads back unchanged,
-    /// but nothing about it is generic any more — no dissolve stands beside the
-    /// kernel, and the Channel above is the only channel pick there is.
+    /// the injected row had, so a saved project reads back unchanged.
     ///
-    /// **Always `false` here, by design**, as every Layer row is: a layer
-    /// binding is decided by the caller, so `resolve_into_arena` carries no
-    /// `Value::Layer` and the picture arrives at the GPU pass as its aux slot
-    /// instead. The row exists because the panel needs it. Unset is the
-    /// labelled no-op — a coverage nobody has supplied cannot have a tasteful
-    /// default (§1.2).
+    /// Unset is the labelled no-op — a coverage nobody has supplied cannot have
+    /// a tasteful default (§1.2).
+    /// Decided by the render, so always `false` here: the picture arrives at the
+    /// GPU pass as its aux slot.
     #[layer(label = "Matte", self_default = false)]
     pub matte: bool,
 
@@ -106,8 +96,6 @@ impl SetMatte {
     }
 }
 
-/// Set matte's behaviour: no CPU reference through the single-image dispatcher
-/// (the matte is a second picture), so `apply_cpu` keeps its identity default.
 pub struct SetMatteDef;
 
 impl EffectDef for SetMatteDef {

@@ -1,7 +1,7 @@
 //! The GPU effect kernels (docs/05 crate table: "WGSL effect kernels" live
 //! here; docs/08-EFFECTS.md §1.1 part 2 — the production path). Each kernel
 //! mirrors its CPU reference in `lumit_core::fx::cpu` op-for-op; the §1.6
-//! oracle tests at the bottom hold the two to agreement.
+//! oracle tests hold the two to agreement.
 //!
 //! In plain terms: this is where effects actually run during preview and
 //! export — small GPU programs working on the same linear fp16 textures the
@@ -200,32 +200,14 @@ pub struct FxEngine {
     hue_shift: engine::Pipeline,
     contrast: engine::Pipeline,
     gamma: engine::Pipeline,
-    /// Curves (docs/08 §3.30): the per-channel monotone-cubic tone
-    /// curve. Shares the ordinary pointwise layout — the knots and their
-    /// tangents arrive in the uniform, already fitted host-side.
     curves: engine::Pipeline,
-    /// Levels (docs/08 §3.31): per-channel input/output black and white with
-    /// gamma, both reciprocals precomputed host-side.
     levels: engine::Pipeline,
-    /// Brightness (docs/08 §3.32): AE's Brightness & Contrast pair as
-    /// one affine grade about the mid-grey pivot Contrast uses.
     brightness: engine::Pipeline,
-    /// Hue and saturation (docs/08 §3.33): the master adjustment and six
-    /// weighted colour ranges, through an HSV round trip.
     hue_saturation: engine::Pipeline,
-    /// Posterize (docs/08 §3.58): the tone ladder cut into steps, the
-    /// rungs spaced in a square root of the light so they land where a person
-    /// sees them.
     posterize: engine::Pipeline,
-    /// Threshold (docs/08 §3.59): every pixel to black or to white, across a
-    /// crossing that is never a bare step.
     threshold: engine::Pipeline,
     tritone: engine::Pipeline,
-    /// Photo filter (docs/08 §3.61): a coloured glass in front of the lens,
-    /// with the exposure optionally put back afterwards.
     photo_filter: engine::Pipeline,
-    /// Black and white (docs/08 §3.62): the exact grey/secondary/primary
-    /// decomposition under six weights.
     black_and_white: engine::Pipeline,
     /// Shadow highlight (docs/08 §3.63), the second pass: the local lift and
     /// pull, steered by the luma of the blurred picture. The blur itself is
@@ -235,23 +217,12 @@ pub struct FxEngine {
     fill: engine::Pipeline,
     gradient: engine::Pipeline,
     noise: engine::Pipeline,
-    /// Fractal noise (docs/08 §3.37): the seeded multi-octave generator, and
-    /// the WGSL twin of the shared `lumit_core::fx::noise` core the
-    /// displacement family will reuse.
     fractal_noise: engine::Pipeline,
     fractal_tiles: engine::Pipeline,
     beam: engine::Pipeline,
-    /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the
-    /// catalogue whose *geometry* arrives in the uniform, already built — the
-    /// randomness does not vary per pixel, so it does not belong in the kernel.
     lightning: engine::Pipeline,
-    /// Radio waves (docs/08 §3.75): shapes emitted from a point and expanding.
-    /// §3.71's sector solve, done once for a unit shape and scaled per wave.
     radio_waves: engine::Pipeline,
     grid_lines: engine::Pipeline,
-    /// Vegas (docs/08 §3.76): marching lights along the picture's contours. The
-    /// contour is a level set rather than an edge detector's output, which is
-    /// what makes Width a width in pixels.
     vegas: engine::Pipeline,
     /// The shared path drawing (docs/08 §3.78 Scribble, §3.79 Stroke and §3.76
     /// Vegas' Mask/Path source): a maximum over capsules that arrive already
@@ -262,40 +233,24 @@ pub struct FxEngine {
     /// where the line goes and that is decided on the CPU.
     path_draw: engine::Pipeline,
     add_grain: engine::Pipeline,
-    /// Turbulent displace (docs/08 §3.38): the fractal-driven warp, and the
-    /// second reader of the shared `fx_noise_core.wgsl`. One of the kernels that
-    /// claim the matte inside their own maths — it scales the
-    /// displacement.
     turbulent_displace: engine::Pipeline,
     tile: engine::Pipeline,
     offset: engine::Pipeline,
     mirror: engine::Pipeline,
     kaleidoscope: engine::Pipeline,
     lens_distort: engine::Pipeline,
-    /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through
-    /// the inverse of the homography they define.
     corner_pin: engine::Pipeline,
     /// Stabilise: each frame drawn through the map its analysis made, with
     /// a bicubic tap.
     stabilise: engine::Pipeline,
     stabilise_fill: engine::Pipeline,
-    /// Displacement map (docs/08 §3.49): another layer's channels push this one.
-    /// The seventh kernel to claim the matte inside its own maths, and the
-    /// second (after Set matte) for which the matte is the effect's subject.
     displacement_map: engine::Pipeline,
-    /// Polar coordinates (docs/08 §3.50): the frame bent into a circle, and the
-    /// exact inverse map back.
     polar_coordinates: engine::Pipeline,
     twirl: engine::Pipeline,
     spherize: engine::Pipeline,
     ripple: engine::Pipeline,
     wave_warp: engine::Pipeline,
-    /// Bezier warp (docs/08 §3.55): the frame's four edges bent, inverted per
-    /// pixel by Newton's method — the first kernel in the catalogue to *solve*
-    /// for its sample position rather than compute one.
     bezier_warp: engine::Pipeline,
-    /// Mesh warp: the picture bent by a grid of points, inverted per pixel
-    /// by Newton's method as Bezier warp is.
     mesh_warp: engine::Pipeline,
     warp: engine::Pipeline,
     /// Roughen edges (docs/08 §3.57), the second pass: the blurred alpha re-cut
@@ -304,30 +259,14 @@ pub struct FxEngine {
     /// blurred alpha *is* the distance field. The fourth reader of
     /// `fx_noise_core.wgsl`.
     roughen_edges: engine::Pipeline,
-    /// Median (docs/08 §3.64): the true middle value of a neighbourhood,
-    /// selected by a compare-exchange network so that nothing branches on a
-    /// value and the four channels come out of one sweep. The catalogue's only
-    /// `heavy` single-pass kernel.
     median: engine::Pipeline,
     median_net: std::sync::OnceLock<median_net::MedianNet>,
-    /// Mosaic (docs/08 §3.65): the frame in flat blocks, every boundary an
-    /// integer division.
     mosaic: engine::Pipeline,
     mosaic_lay: engine::Pipeline,
-    /// Find edges (docs/08 §3.66): a Sobel gradient per channel, taken on the
-    /// perceptual value so the lines land where a person would draw them.
     find_edges: engine::Pipeline,
     emboss: engine::Pipeline,
-    /// Texturize (docs/08 §3.68): §3.67's relief taken from another layer and
-    /// multiplied into this one. The second kernel after Light wrap to read a
-    /// layer of its own beside the universal Matte row.
     texturize: engine::Pipeline,
-    /// Mood lighting (docs/08 §3.98): pools of coloured light multiplied
-    /// over the picture, then §3.14's contrast. Another reader of the
-    /// shared `fx_noise_core.wgsl`.
     mood_lighting: engine::Pipeline,
-    /// Broadcast safe (docs/08 §3.69): the composite signal's amplitude measured
-    /// and clamped, or the pixels that fail keyed out.
     broadcast_safe: engine::Pipeline,
     /// Channel blur (docs/08 §3.45): the separable gaussian with a radius per
     /// channel. Its own kernel rather than a fourth mode of [`Self::blur`] —
@@ -339,26 +278,14 @@ pub struct FxEngine {
     /// itself is [`Self::blur`], reused exactly as the Glow and Light wrap
     /// reuse it.
     drop_shadow: engine::Pipeline,
-    /// Set matte (docs/08 §3.44): another layer's channel becomes this layer's
-    /// alpha. The sixth kernel to claim the matte inside its own maths,
-    /// and the only one for which the matte *is* the output rather than a
-    /// modifier of it.
     set_matte: engine::Pipeline,
     set_channels: engine::Pipeline,
     linear_wipe: engine::Pipeline,
     crop: engine::Pipeline,
     cinematic_bars: engine::Pipeline,
     radial_wipe: engine::Pipeline,
-    /// Venetian blinds (docs/08 §3.70): §3.46's straight edge, folded into one
-    /// slat so that one edge becomes a rank of them.
     venetian_blinds: engine::Pipeline,
-    /// Iris wipe (docs/08 §3.71): a polygon or a star opened out of the middle.
-    /// The shape is never rasterised — the pixel's angle is folded into one
-    /// sector, which reduces the whole boundary to a straight edge.
     iris_wipe: engine::Pipeline,
-    /// Card wipe (docs/08 §3.72): the frame as a grid of cards, turning away.
-    /// The first kernel to put a camera in front of a pixel, and it *inverts*
-    /// the projection rather than drawing it — Lumit's effects gather.
     card_wipe: engine::Pipeline,
     luma_fade: engine::Pipeline,
     srgb_curve: engine::Pipeline,
@@ -370,7 +297,6 @@ pub struct FxEngine {
     shake_mb: engine::Pipeline,
     jolt: engine::Pipeline,
     light_leak: engine::Pipeline,
-    /// Flicker: this frame's gains on the picture in one pass.
     flicker: engine::Pipeline,
     premultiply: engine::Pipeline,
     slices: engine::Pipeline,
@@ -424,9 +350,6 @@ pub struct FxEngine {
     /// Depth-of-field lens blur (foundation for the planned DoF effects).
     dof: [engine::Pipeline; dof::VERSIONS],
     dof_taps: engine::Pipeline,
-    /// Lens flare (docs/08 §3.27): the one effect that owns a render
-    /// pass — its pipelines, layouts and bake cache live in their own
-    /// sub-struct rather than six more fields here.
     lens_flare: lens_flare::LazyFlare,
     /// What a pass keeps on this device between frames and makes the first
     /// time: Timewarp's motion measurement. Taken out while in use, so no
@@ -448,11 +371,6 @@ pub struct FxEngine {
     film: film::LazyFilm,
     grade: grade_fx::LazyGrade,
     correction: correction::LazyCorrection,
-    /// Particulate (docs/08 §3.86): the second effect to own a render
-    /// pass, and the first to own a compute pipeline that writes a buffer
-    /// rather than a picture. Its four passes and two layouts are built with
-    /// the rest — there is nothing lazy about it, because a particle system
-    /// that stalls on first use stalls in the middle of a scrub.
     particles: engine::Deferred<particulate_pipes::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
@@ -529,14 +447,9 @@ impl FxEngine {
             || self.warms().iter().any(|w| w.pending())
     }
 
-    /// A number that moves whenever a flare bake is queued or lands.
-    ///
-    /// What a caller compares either side of a render to answer the only
-    /// question deferring the bake raises: *did this frame draw the lens its
-    /// parameters name?* If the number moved, it may not have, and the frame
-    /// must not be filed under a name that says it did — the frame caches are
-    /// keyed by what is *in* a frame, and an entry that lies about
-    /// that outlives every edit and undo that might have fixed it.
+    /// A number that moves whenever a flare bake is queued or lands, for
+    /// noticing that a bake has landed and the picture is worth making again.
+    /// Whether a frame may be filed is for [`Self::flare_substitutions`].
     #[must_use]
     pub fn flare_bake_generation(&self) -> u64 {
         // Zero until the flare engine exists, and honestly so: a bake cannot
@@ -565,11 +478,9 @@ impl FxEngine {
     /// the name describes the pixels; if it moved, it does not, and the frame
     /// is made but not kept (the tiers are keyed by what is *in* a frame).
     ///
-    /// It replaces [`Self::flare_bake_generation`] for that job. The
-    /// generation moves whenever any bake is *queued* — a keyframed aperture
-    /// keeps one queued permanently, which made every frame of every comp
-    /// unbankable, flare or no flare. It stays for the other job it does:
-    /// noticing that a bake has landed and the picture is worth making again.
+    /// [`Self::flare_bake_generation`] cannot do that job: it moves whenever
+    /// any bake is *queued*, and a keyframed aperture keeps one queued
+    /// permanently.
     #[must_use]
     pub fn flare_substitutions(&self) -> u64 {
         self.lens_flare
@@ -722,15 +633,6 @@ impl FxEngine {
 
 /// Fit a working texture into an `nw × nh` raster, centred: a larger target is
 /// padded with transparent, a smaller one takes the middle out.
-///
-/// **In plain terms.** One effect — Tile (docs/08 §3.39) — can hand back
-/// a bigger picture than it was given. Everything downstream of it works texel
-/// by texel against pictures that must agree on their size, and a few places
-/// cannot take a bigger picture at all (an adjustment layer blends against the
-/// composite beneath it, which is comp-sized by definition). This is the one
-/// function both cases go through: it grows a picture into its new margin, or
-/// crops it back to the frame, and it costs *nothing at all* when the size
-/// already matches — which is every effect but that one.
 ///
 /// A plain `copy_texture_to_texture` of the overlap, after a clearing render
 /// pass, so no pipeline and no sampling is involved: a pixel that survives is

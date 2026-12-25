@@ -92,6 +92,7 @@ impl GraphLower<'_> {
                         paint_time: read.t,
                         flow: None,
                         scale: 1.0,
+                        held: false,
                     },
                     (nested.width as f32, nested.height as f32),
                 )

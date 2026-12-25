@@ -6,14 +6,10 @@
 // until something pastes it.
 //
 // **The tray, and the system clipboard beside it.**
-// The payload is a Lumit document, so this tray holds it whole; but a copy that
-// leaves *no* trace on the system clipboard is a copy the machine cannot see —
-// paste into a text editor and nothing arrives, which reads exactly like Copy
-// having done nothing at all. So every copy is **mirrored to the system
-// clipboard as text**, and a paste that finds this tray empty reads the system
-// clipboard and takes a Lumit document back off it. That is also what makes
-// copying between two running Lumit windows work, which is what this file's
-// note used to say was owed.
+// Every copy is **mirrored to the system clipboard as text**, and a paste that
+// finds this tray empty reads the system clipboard and takes a Lumit document
+// back off it. That is also what makes copying between two running Lumit
+// windows work.
 //
 // The tray still comes first, because it is the exact text this session copied:
 // no round trip, and nothing else on the machine can have overwritten it.

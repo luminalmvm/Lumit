@@ -129,10 +129,6 @@ pub const VST3_MATCH_PREFIX: &str = "vst3:";
 
 /// The plugin identifier inside an audio plugin's match name — a CLAP plugin id
 /// or a VST3 class id — or `None` for a name that is not an audio plugin's.
-///
-/// The pair of prefixes is spelled here and nowhere else, which is what this
-/// file already promises for each of them separately: every reader asks this
-/// rather than testing two prefixes of its own.
 #[must_use]
 pub fn audio_plugin_id(match_name: &str) -> Option<&str> {
     match_name
@@ -189,7 +185,6 @@ const FRAME_POINTS: &[(&str, &[&str])] = &[
     ("clone_to_points", &["dist_position"]),
 ];
 
-/// A new instance of a built-in, carrying the declared defaults.
 /// [`instantiate`], then centre any raster-anchored defaults on the target
 /// raster (owner T23): the Transform effect's Anchor and Position default to
 /// the raster's centre so a fresh instance rotates and scales about the
@@ -267,17 +262,14 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             ("corner_pin", "lower_left_x") => 0.0,
             ("corner_pin", "lower_left_y" | "lower_right_y") => h * 0.95,
             ("corner_pin", "lower_right_x") => w,
-            // Planar track's quad (docs/08 §3.87) is the same default
-            // for the same reason, and a rectangle in the middle third rather
-            // than the corner pin's near-full-frame keystone: a fresh quad is
-            // a thing to drag onto a surface, and one starting at the frame's
-            // own edges is harder to grab than one starting inside it.
+            // A fresh quad is a thing to drag onto a surface, and one starting
+            // at the frame's own edges is harder to grab than one starting
+            // inside it.
             ("planar_track", "upper_left_x" | "lower_left_x") => w * 0.34,
             ("planar_track", "upper_right_x" | "lower_right_x") => w * 0.66,
             ("planar_track", "upper_left_y" | "upper_right_y") => h * 0.34,
             ("planar_track", "lower_left_y" | "lower_right_y") => h * 0.66,
-            // The two search points are px@comp for the same reason,
-            // and start apart in the middle third so a fresh two-point track has
+            // The two search points start apart so a fresh two-point track has
             // a line between them to measure a turn along.
             ("planar_track", "point1_x") => w * 0.44,
             ("planar_track", "point1_y") => h * 0.44,
@@ -353,10 +345,8 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
                 Some("h") => h * 0.4,
                 _ => continue,
             },
-            // Wave 2's Distort II batch (docs/08 §3.55): a Bezier warp's twelve
-            // points are the frame's own corners with the handles at the
-            // thirds — the patch that is exactly the identity — and every one
-            // of them is px@comp, so all twelve need the actual raster.
+            // A Bezier warp's twelve points are the frame's own corners with
+            // the handles at the thirds: the patch that is exactly the identity.
             ("bezier_warp", "upper_left_x" | "lower_left_x") => 0.0,
             ("bezier_warp", "upper_left_y" | "upper_right_y") => 0.0,
             ("bezier_warp", "upper_right_x" | "lower_right_x") => w,
@@ -545,6 +535,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
                 value = EffectValue::Bool(true);
             } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
                 value = EffectValue::Float(Property::fixed(0.0));
+            } else if p.id == "frames" && e.effect.match_name == "stabilise" {
+                value = EffectValue::Choice(0);
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }
@@ -873,21 +865,6 @@ pub fn spread_on_art(inst: &mut EffectInstance, kind: &crate::model::LayerKind) 
     }
 }
 
-/// Whether the parameter `id` is editable given what `inst` currently holds —
-/// the greyed-row rule of [`EnabledWhen`], evaluated.
-///
-/// **In plain terms.** Ticking "Use focus point" hands focus over to the point,
-/// so the focus *distance* number stops being what decides anything; this
-/// answers `false` for it while that tick is on, and the panel draws the row
-/// greyed. A parameter with no rule against it is always editable, which is
-/// nearly all of them.
-///
-/// This is the single authority on the question. The panel greys from it, and a
-/// write to a disabled parameter is still accepted — greying is an affordance
-/// telling you which control is in charge, not a lock. The resolve step
-/// implements the real branch independently and never calls this, so the two
-/// cannot drift into disagreeing about pixels: at worst a missing rule leaves a
-/// live control that does nothing, which is a panel bug, not a render bug.
 /// Whether a parameter's row is **on screen at all** for this instance — the
 /// visibility half of [`param_enabled`]'s question.
 ///

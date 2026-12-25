@@ -68,7 +68,6 @@ const ONS: [i64; BANDS] = [0, 1, 1, 1, 0];
     // Cost and ROI describe an image operation, and this one has none.
     cost = Trivial,
     roi = Exact,
-    // Sound in, sound out: there is no picture for a matte to hold back.
     matte = false,
 )]
 pub struct AudioEq {

@@ -3,8 +3,7 @@
 // Every surface that offers detection (the Audio panel's Generate, the
 // Timeline's more menu, Composition ▸ Detect beats and a sound layer's own
 // menu) comes through here, so a run started from a menu shows the same card,
-// the same bar and the same words as a run started from the panel. It used to
-// be one function for the sentence alone, and the menu path had no card at all.
+// the same bar and the same words as a run started from the panel.
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:lumit_flutter/shell/splash.dart';
@@ -53,10 +52,9 @@ Future<void> runBeatDetection({
     pending.then<void>(
       (found) {
         onFound?.call(found);
-        // A run that placed nothing is a legitimate answer (docs/09 §5) and
-        // used to be an indistinguishable one: no markers, no grid, no word. A
-        // run that placed markers says so too, because the markers land
-        // off-screen as easily as on.
+        // A run that placed nothing is a legitimate answer (docs/09 §5). A run
+        // that placed markers says so too, because the markers land off-screen
+        // as easily as on.
         app.postNotice(
             found.placed == 0 ? l10n.beatsNoneFound : beatsFoundNotice(found));
       },

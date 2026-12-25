@@ -324,8 +324,7 @@ struct LightingParams {
     /// own caster or -1.
     base: [f32; 4],
     /// x = caster count, y = the side of their squares, z = 1 for a layer
-    /// that takes no light, only shadows, w = how much of an environment it
-    /// reflects.
+    /// that takes no light, only shadows.
     casters_head: [f32; 4],
     grazing: [f32; 4],
     lights: [GpuLight; MAX_LIT_LIGHTS],

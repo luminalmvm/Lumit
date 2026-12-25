@@ -45,8 +45,7 @@
 //!   crossing a process boundary and the degradation ordering should give it up
 //!   first; `roi = FullFrame`, because the host advertises no tile support and
 //!   a schema that claimed a padding would be claiming it on the plugin's
-//!   behalf. `temporal` follows the plugin's own declared frame access, and P5
-//!   replaces it per instance from `getFramesNeeded`.
+//!   behalf. `temporal` follows the plugin's own declared frame access.
 //! * **No matte row.** The injected Matte, its Invert and its Channel are
 //!   for **built-ins**, where the row means something the dispatch seam can
 //!   carry out. A plugin's rows are its own: injecting a Matte would put a
@@ -57,9 +56,7 @@
 //! declaration because a built-in's is a compile-time constant; a plugin's is
 //! discovered at start-up and then lives as long as the session, so leaking it
 //! is the honest spelling of that lifetime rather than a leak in the sense that
-//! matters. Recorded ceiling: a rescan re-leaks, so the rescan path P6 builds
-//! reuses the schema it already has for an identifier and version it has
-//! already seen.
+//! matters.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -79,9 +76,7 @@ use crate::props::{PropValue, PropertySet};
 /// # Errors
 ///
 /// [`Rejection::DuplicateParamId`] if two rows would land on the same
-/// [`ParamId`] — the silent collision docs/impl/effect-registry.md §5 warns
-/// about, made loud here because a plugin's parameter names are not ours to
-/// choose.
+/// [`ParamId`] (docs/impl/effect-registry.md §5).
 pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
     let groups = group_owners(&plugin.params);
     let pages = page_owners(&plugin.params);
@@ -150,7 +145,7 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
             roi: Roi::FullFrame,
             temporal: if plugin.temporal {
                 // The plugin says it reads other frames but not yet *which* —
-                // `getFramesNeeded` answers that per instance, and P5 asks it.
+                // `getFramesNeeded` answers that per instance.
                 // Widening is the safe direction meanwhile: an offset we
                 // include and the plugin never asks for costs one hash input,
                 // one we leave out costs a wrong frame served from the cache.
@@ -236,8 +231,7 @@ pub(crate) fn default_of(props: &PropertySet) -> Option<PropValue> {
 /// Every schema row's route home, in schema order.
 ///
 /// Parameters with no row — groups, pages, vendor blobs, text, parametric
-/// curves — appear nowhere here, for the same reason they appear in no bag:
-/// there is no value of theirs for Lumit to carry.
+/// curves — appear nowhere here.
 #[must_use]
 pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
     let mut routes = Vec::new();

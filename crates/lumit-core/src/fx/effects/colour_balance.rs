@@ -3,8 +3,6 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// Colour balance's controls.
-///
 /// Defaults are neutral — a grade's "tasteful default" is a preset choice,
 /// which is what the §3.10 preset browser is for.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -17,8 +15,6 @@ use lumit_fx_macros::Effect;
     roi = Exact,
     // §2.2: grading premult shifts matte edges.
     premultiplied = false,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "pulls Lift toward 0 and Gamma and Gain toward 1 per pixel: white \
@@ -53,8 +49,7 @@ impl ColourBalance {
     /// The three RGB triples the kernel grades with, and the mix
     /// (docs/impl/effect-registry.md §2.4). Alpha is ignored: a grade never
     /// touches the matte. Gamma floors at 0.01 so the reciprocal exponent
-    /// stays finite. Both render paths read this one method, so the CPU
-    /// reference and the WGSL kernel cannot drift apart.
+    /// stays finite.
     pub fn packed(self) -> ([f32; 3], [f32; 3], [f32; 3], f32) {
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
         (
