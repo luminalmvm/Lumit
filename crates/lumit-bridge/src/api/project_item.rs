@@ -359,6 +359,13 @@ impl ItemReference {
     }
 }
 
+pub(super) fn leave_the_library(comp: &mut lumit_core::model::Composition) {
+    if let Some(mut template) = comp.template().map(|t| (*t).clone()) {
+        (template.library, template.version, template.saved) = (None, 0, None);
+        comp.set_template(Some(&template));
+    }
+}
+
 /// Builds the copies [`ItemReference::duplicate`] adds, children before the
 /// folder that holds them.
 struct Copier<'a> {
@@ -385,6 +392,7 @@ impl Copier<'_> {
             ProjectItem::Composition(c) => {
                 let c = Arc::make_mut(c);
                 c.id = copy;
+                leave_the_library(c);
                 lumit_render::passes::fresh_ids_keeping_parts(self.doc, std::slice::from_mut(c))?;
             }
             ProjectItem::Folder(f) => {

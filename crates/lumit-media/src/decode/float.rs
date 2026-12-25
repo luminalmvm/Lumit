@@ -103,7 +103,7 @@ pub(super) fn rgba(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFra
                         let mut sum = -0.0f32;
                         for y in y0..y1 {
                             for x in x0..x1 {
-                                sum += ch.at(x, y);
+                                sum += super::depth::finite(ch.at(x, y));
                             }
                         }
                         sum / n

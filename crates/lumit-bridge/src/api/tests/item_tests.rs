@@ -569,3 +569,33 @@ fn a_run_picked_with_its_neighbours_is_one_item() {
         ["shot_[0003-0008].png", "shot_0020.png", "poster.png"]
     );
 }
+
+#[test]
+fn a_template_copied_with_its_folder_leaves_the_library() {
+    let (project, folder, _, _) = project_with_folder();
+    let comp = project.new_composition("Title".into(), None).expect("comp");
+    let state = project.state().expect("state");
+    let template = lumit_core::template::Template {
+        library: Some(Uuid::now_v7()),
+        version: 3,
+        ..Default::default()
+    };
+    let op = Op::SetCompTemplate {
+        comp: comp.id,
+        template: Some(Box::new(template)),
+    };
+    let committed = state.write().expect("write").store.commit(op);
+    committed.expect("a template");
+    ItemReference::Composition(comp)
+        .move_to_folder(folder.item_id())
+        .expect("filed");
+
+    let ItemReference::Folder(copy) = folder.duplicate().expect("copied") else {
+        panic!("a folder")
+    };
+    let doc = state.read().expect("read").store.snapshot();
+    let children = copy.get_children().expect("children");
+    let copied = children.iter().find_map(|c| doc.comp(c.item_id()));
+    let template = copied.and_then(|c| c.template()).expect("a template");
+    assert_eq!((template.library, template.version), (None, 0));
+}

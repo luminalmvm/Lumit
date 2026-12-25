@@ -27,3 +27,21 @@ impl PathDrawParams {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_waver_goes_as_far_one_way_as_the_other() {
+        let mut p = super::PathDrawParams::blank();
+        (p.wiggle_amp, p.wiggle_freq, p.seed) = (10.0, 0.05, 7);
+        let (mut mean, mut most) = ([0.0f32; 2], 0.0f32);
+        for i in 0..4096 {
+            let (x, y) = ((i % 64) as f32 * 9.0, (i / 64) as f32 * 9.0);
+            let (wx, wy) = super::path_draw_warp(x, y, &p);
+            mean = [mean[0] + (wx - x) / 4096.0, mean[1] + (wy - y) / 4096.0];
+            most = most.max((wx - x).abs()).max((wy - y).abs());
+        }
+        assert!(mean[0].abs() < 1.0 && mean[1].abs() < 1.0, "{mean:?}");
+        assert!((5.0..=10.01).contains(&most), "{most}");
+    }
+}

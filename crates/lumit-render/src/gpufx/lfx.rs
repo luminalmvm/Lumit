@@ -542,17 +542,20 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
                 p.value = EffectValue::Float(Property::fixed(0.0));
             }
         }
-        let invert = lumit_core::fx::builtins::instantiate("invert").expect("a built-in");
+        let worn = |name: &str| lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+        let own = vec![worn("invert"), worn("stroke")];
         let scene = |effects: Vec<EffectInstance>| {
             let (mut doc, id) = project(effects);
+            let mut round = lumit_core::mask::Mask::rectangle(3.0, 3.0, 6.0, 6.0);
+            round.mode = lumit_core::mask::MaskMode::None;
             let ground = Uuid::now_v7();
             for item in &mut doc.items {
                 match item {
                     ProjectItem::Solid(solid) => (solid.width, solid.height) = (12, 12),
                     ProjectItem::Composition(comp) => {
-                        Arc::make_mut(comp)
-                            .layers
-                            .push(layer(LayerKind::Solid { def: ground }));
+                        let layers = &mut Arc::make_mut(comp).layers;
+                        layers[0].masks = vec![round.clone()];
+                        layers.push(layer(LayerKind::Solid { def: ground }));
                     }
                     _ => {}
                 }
@@ -571,9 +574,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             lumit_gpu::no_adapter();
             return;
         };
-        let (doc, comp) = scene(vec![invert.clone(), glass]);
+        let (doc, comp) = scene([own.clone(), vec![glass]].concat());
         let (with, ..) = r.render_rgba(&doc, comp, 0, 1.0).expect("it renders");
-        let (doc, comp) = scene(vec![invert]);
+        let (doc, comp) = scene(own);
         let (without, ..) = r
             .render_rgba(&doc, comp, 0, 1.0)
             .expect("the control renders");
