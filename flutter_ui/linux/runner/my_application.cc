@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
+
+#include <cstdlib>
 #include <glib/gstdio.h>
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -1115,6 +1118,56 @@ static void composited_cb(MyApplication* self) {
   }
 }
 
+// Say something the window can't, and wait for it to be read.
+static void say(GtkMessageType kind, const gchar* text) {
+  GtkWidget* dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, kind,
+                                             GTK_BUTTONS_OK, "%s", text);
+  gtk_window_set_title(GTK_WINDOW(dialog), "Lumit");
+  gtk_dialog_run(GTK_DIALOG(dialog));
+  gtk_widget_destroy(dialog);
+}
+
+// Start Lumit again with |project|, or with none, and end this one. Not an
+// ordinary exit: that waits for a card that no longer answers.
+[[noreturn]] static void reopen(const gchar* project) {
+  g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+  const gchar* line[] = {self, project, nullptr};
+  if (self != nullptr) {
+    g_spawn_async(nullptr, const_cast<gchar**>(line), nullptr,
+                  G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
+  }
+  _exit(EXIT_FAILURE);
+}
+
+static gboolean reopen_anyway_cb(gpointer) { reopen(nullptr); }
+
+static void reopen_cb(GObject* channel, GAsyncResult* result, gpointer) {
+  g_autoptr(FlMethodResponse) answer = fl_method_channel_invoke_method_finish(
+      FL_METHOD_CHANNEL(channel), result, nullptr);
+  FlValue* project = answer == nullptr
+                         ? nullptr
+                         : fl_method_response_get_result(answer, nullptr);
+  reopen(project != nullptr &&
+                 fl_value_get_type(project) == FL_VALUE_TYPE_STRING
+             ? fl_value_get_string(project)
+             : nullptr);
+}
+
+// What the Vulkan shell has to say about the card
+// (native/vulkan/gtk_compositor.h).
+static void graphics_cb(GSimpleAction*, GVariant* notice, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (g_variant_get_int32(notice) != 1) {
+    backdrop_solid_only();
+    composited_cb(self);
+    return;
+  }
+  say(GTK_MESSAGE_WARNING, "The graphics driver was reset. Lumit will reopen.");
+  g_timeout_add(3000, reopen_anyway_cb, nullptr);
+  fl_method_channel_invoke_method(self->window_channel, "reopen", nullptr,
+                                  nullptr, reopen_cb, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -1231,6 +1284,14 @@ static void my_application_activate(GApplication* application) {
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
+
+  // Flutter and the Viewer both draw with Vulkan, and there is nothing to
+  // draw with instead.
+  if (!viewer_texture_bridge_ready(fl_view_get_engine(view))) {
+    say(GTK_MESSAGE_ERROR,
+        "Lumit could not start Vulkan. Make sure Vulkan is installed.");
+    _exit(EXIT_FAILURE);
+  }
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
@@ -1400,6 +1461,10 @@ static void my_application_init(MyApplication* self) {
   g_autoptr(GSimpleAction) shown = g_simple_action_new("reveal", nullptr);
   g_signal_connect_swapped(shown, "activate", G_CALLBACK(reveal), self);
   g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(shown));
+  g_autoptr(GSimpleAction) graphics =
+      g_simple_action_new("graphics", G_VARIANT_TYPE_INT32);
+  g_signal_connect(graphics, "activate", G_CALLBACK(graphics_cb), self);
+  g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(graphics));
 }
 
 MyApplication* my_application_new() {

@@ -133,20 +133,45 @@ void GtkCompositor::Detach(FlutterViewId id) {
   std::lock_guard<std::mutex> guard(lock_);
   views_.erase(id);
 }
+void GtkCompositor::Tell(Notice notice) {
+  g_idle_add(
+      [](gpointer data) -> gboolean {
+        if (auto* app = g_application_get_default())
+          g_action_group_activate_action(
+              G_ACTION_GROUP(app), "graphics",
+              g_variant_new_int32(GPOINTER_TO_INT(data)));
+        return G_SOURCE_REMOVE;
+      },
+      GINT_TO_POINTER(static_cast<gint32>(notice)));
+}
+void GtkCompositor::Missed(View& view, VkResult status) {
+  if (status == VK_ERROR_DEVICE_LOST) {
+    // Flutter's own images were on the device, so nothing can be drawn again
+    // in this process. The runner reopens Lumit.
+    if (!lost_) Tell(Notice::kLost);
+    lost_ = true;
+    return;
+  }
+  retry_ = ++view.missed <= VulkanSwapchain::kRetries;
+}
 bool GtkCompositor::Create(const FlutterBackingStoreConfig& config,
                            FlutterBackingStore* out) {
   auto view = Find(config.view_id);
-  if (!view) return false;
+  if (!view || lost_) return false;
+  view->swap->SeeThrough(see_through_);
   VkExtent2D size{static_cast<uint32_t>(config.size.width),
                   static_cast<uint32_t>(config.size.height)};
   VkImage image{};
   VkFormat format{};
   const auto acquiring = lumit::FrameClock::now();
-  if (view->swap->Acquire(size, &image, &format) != VK_SUCCESS) return false;
-  if (view->swap->extent().width != size.width ||
-      view->swap->extent().height != size.height) {
-    view->swap->Discard();
+  const auto status = view->swap->Acquire(size, &image, &format);
+  if (status != VK_SUCCESS) {
+    Missed(*view, status);
     return false;
+  }
+  if (view->swap->solid() && !solid_) {
+    solid_ = true;
+    Tell(Notice::kSolid);
   }
   auto* store =
       new Store{std::move(view),
@@ -187,6 +212,10 @@ bool GtkCompositor::Present(const FlutterPresentViewInfo& info) {
     TraceFirst("viewerPresent");
     first_viewer_ = false;
   }
+  if (store->presented)
+    store->view->missed = 0;
+  else
+    Missed(*store->view, status);
   return store->presented;
 }
 }  // namespace lumit

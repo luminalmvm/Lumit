@@ -18,6 +18,12 @@ the GPU cache. Flutter releases it after drawing. A scope or cache backup
 that reads the same image during that lease samples a private snapshot so
 the displayed image can remain in its shader-readable Vulkan layout.
 
+A device that is lost, as a driver reset loses it, takes Flutter's drawing with
+it. The runner says so and starts Lumit again on the open project, and the edits
+in its journal are offered back. Without a working Vulkan device the runner says
+that Vulkan is needed and closes. A window is blended with what is behind it only
+while a see-through style is on, and stays solid on a card that can't blend one.
+
 The shell keeps the device alive while the editor is open. FFmpeg retains
 each decoded image and its semaphore through the last GPU read. When the
 adapter has only one queue the renderer and shell serialise submissions
@@ -54,13 +60,16 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
 1. Install the Vulkan SDK, Ninja, Git and the native build toolchain. On Linux
    install the Flutter engine's GTK 3, X11, Xext and Wayland development dependencies.
 2. Run `python flutter_ui/native/vulkan/desktop_shell.py build --mode release`.
-   It syncs the pinned Flutter checkout, applies Lumit's changes and caches the
-   shell for the selected build mode. Use `--checkout PATH` for an already synced
-   engine. Debug and profile builds need their own matching shell.
+   It downloads the shell when one is published for these sources
+   (`scripts/desktop-prebuilt.json`). Otherwise it syncs the pinned Flutter
+   checkout, applies Lumit's changes and builds one, which takes over an hour.
+   Either is cached for the selected build mode. Use `--checkout PATH` for an
+   already synced engine. Debug and profile builds need their own matching shell.
 3. Follow the [desktop media setup](../../../README.md#building-from-source).
-   `scripts/desktop-media.py` applies the video format patch to the matching
-   FFmpeg sources and builds libavutil in the pinned FFmpeg-Builds toolchain.
-   Use Linux or WSL with Docker, or extract CI's `desktop-video-windows` or `desktop-video-linux` artifact into
+   `scripts/desktop-media.py` downloads published libraries in the same way, or
+   applies the video format patch to the matching FFmpeg sources and builds
+   libavutil and libavcodec in the pinned FFmpeg-Builds toolchain, against the
+   NVIDIA headers older drivers still answer to. To build, use Linux or WSL with Docker, or extract CI's `desktop-video-windows` or `desktop-video-linux` artifact into
    `.lumit-deps/video` for the same revision. Run `install` on the target system.
    It verifies the SDK archive, library version, patch and hardware contexts.
    `--offline` uses previously downloaded archives and a local build image.

@@ -75,7 +75,7 @@ void ViewerTextureBridge::HandleMethodCall(
       return;
     }
     const int64_t id = Register(handle, width, height);
-    if (id == 0) {
+    if (id < 0) {
       result->Error("register_failed", "could not register the shared texture");
       return;
     }

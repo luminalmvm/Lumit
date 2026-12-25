@@ -23,4 +23,8 @@ gboolean backdrop_set(GtkWindow* window,
                       FlView* view,
                       const gchar* kind);
 
+// The card has no way to show what is behind a window, so no window is
+// see-through from here on.
+void backdrop_solid_only();
+
 #endif  // RUNNER_BACKDROP_H_

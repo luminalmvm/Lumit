@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <flutter/method_channel.h>
+#include <flutter/method_result_functions.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <shlobj.h>
@@ -85,6 +86,11 @@ std::wstring Utf16FromUtf8(const std::string& text) {
 // own safety net.
 constexpr UINT_PTR kShowAnywayTimer = 1;
 constexpr UINT kShowAnywayAfterMs = 10000;
+
+// How long Dart is given to name the open project before Lumit reopens
+// without one (GraphicsLost).
+constexpr UINT_PTR kReopenTimer = 2;
+constexpr UINT kReopenAfterMs = 3000;
 
 // Displays come and go in bursts (a monitor waking, a dock plugged in), so
 // Dart is told once they have settled.
@@ -604,7 +610,8 @@ bool FlutterWindow::OnCreate() {
           }
           backdrop_ = kind;
           backdrop_dark_ = dark;
-          const bool showing = SetBackdrop(hwnd, kind, dark);
+          const bool showing =
+              SetBackdrop(hwnd, solid_only_ ? "" : kind, dark);
           // The window's own surface is cleared under Flutter (WM_ERASEBKGND).
           ::InvalidateRect(hwnd, nullptr, TRUE);
           result->Success(flutter::EncodableValue(showing));
@@ -706,6 +713,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_TIMER:
+      if (wparam == kReopenTimer) {
+        Reopen(L"");
+        return 0;
+      }
       if (wparam == kDisplaysTimer) {
         ::KillTimer(hwnd, kDisplaysTimer);
         Tell("lumit/window", "displaysChanged");
@@ -792,7 +803,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       if (backdrop_ == "tint" || backdrop_ == "blur") {
         Win32Window::MessageHandler(hwnd, message, wparam, lparam);
-        SetBackdrop(hwnd, backdrop_, backdrop_dark_);
+        SetBackdrop(hwnd, solid_only_ ? "" : backdrop_, backdrop_dark_);
         Tell("lumit/window", "backdrop");
         return 0;
       }
@@ -839,6 +850,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       return TRUE;
     }
+  }
+
+  // What the Vulkan shell has to say about the card
+  // (native/vulkan/windows_compositor.h).
+  static const UINT graphics = ::RegisterWindowMessageW(L"LumitGraphics");
+  if (message == graphics) {
+    if (wparam == 1) {
+      GraphicsLost();
+    } else {
+      solid_only_ = true;
+      Tell("lumit/window", "backdrop");
+    }
+    return 0;
   }
 
   // Explorer started again and the tray with it, empty.
@@ -1001,6 +1025,45 @@ void FlutterWindow::TrayMenu() {
   } else if (chosen == 2) {
     Tell("lumit/window", "quit");
   }
+}
+
+void FlutterWindow::GraphicsLost() {
+  // The next start must not take this Lumit for one that opens things.
+  ::RemovePropW(GetHandle(), kKeepRunningProp);
+  ::RemovePropW(GetHandle(), kOpenProp);
+  ::MessageBoxW(nullptr, L"The graphics driver was reset. Lumit will reopen.",
+                L"Lumit", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+  ::SetTimer(GetHandle(), kReopenTimer, kReopenAfterMs, nullptr);
+  flutter::MethodChannel<>(flutter_controller_->engine()->messenger(),
+                           "lumit/window",
+                           &flutter::StandardMethodCodec::GetInstance())
+      .InvokeMethod(
+          "reopen", nullptr,
+          std::make_unique<flutter::MethodResultFunctions<>>(
+              [this](const flutter::EncodableValue* project) {
+                const auto* path =
+                    project ? std::get_if<std::string>(project) : nullptr;
+                Reopen(path ? Utf16FromUtf8(*path) : L"");
+              },
+              [this](const std::string&, const std::string&,
+                     const flutter::EncodableValue*) { Reopen(L""); },
+              [this] { Reopen(L""); }));
+}
+
+void FlutterWindow::Reopen(const std::wstring& project) {
+  std::wstring line = L"\"" + ExePath() + L"\"";
+  if (!project.empty()) {
+    line += L" \"" + project + L"\"";
+  }
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION started{};
+  if (::CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0,
+                       nullptr, nullptr, &startup, &started)) {
+    ::CloseHandle(started.hThread);
+    ::CloseHandle(started.hProcess);
+  }
+  // Not an ordinary exit: that waits for a card that no longer answers.
+  ::TerminateProcess(::GetCurrentProcess(), EXIT_FAILURE);
 }
 
 void FlutterWindow::Tell(const char* channel, const char* method) {

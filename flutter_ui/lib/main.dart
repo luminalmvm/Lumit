@@ -194,6 +194,12 @@ Future<void> _start(List<String> args) async {
   listenToRunner(hidden: () {
     clearCache();
     clearVramCache();
+  }, reopen: () {
+    final project = state.project;
+    // Asking this writes out the edits still on their way to the journal,
+    // which the next start offers back.
+    project?.endedBadly();
+    return project?.path();
   });
   unawaited(applyBackground(ui.workspace));
   WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());
