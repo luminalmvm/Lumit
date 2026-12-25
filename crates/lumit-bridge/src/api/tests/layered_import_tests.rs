@@ -466,6 +466,12 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     let frame = lumit_media::psd::read_layer(&path, (layer.place, layer.id, layer.matted), None)
         .expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
+    let layer = crate::api::layer::LayerReference::new(project.id, comp.id, text.id);
+    let mut matte = layer.get_info().expect("info").matte.expect("a matte");
+    matte.inverted = true;
+    layer.set_matte(Some(matte)).expect("inverted");
+    let now = layer.item().expect("the layer").matte.expect("a matte");
+    assert_eq!(now.source, text.matte.expect("a matte").source);
 }
 
 // An Illustrator document comes in the same way: a comp the artboard's size

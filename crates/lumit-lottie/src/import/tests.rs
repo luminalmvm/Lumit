@@ -161,7 +161,7 @@ fn a_small_lottie_lands_where_it_should() {
         {"id": "pre", "nm": "Inner", "layers": [inner]}
     ]);
     let file = json!({
-        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100, "nm": "Main",
+        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60.0003, "w": 200, "h": 100, "nm": "Main",
         "assets": assets, "layers": [matte, pre, picture]
     });
     let source = Path::new("C:/somewhere/logo.json");
@@ -169,6 +169,7 @@ fn a_small_lottie_lands_where_it_should() {
     let comp = main_comp(&imported.items);
     assert_eq!(imported.main, comp.id);
     assert_eq!(imported.layers, 4);
+    assert_eq!(comp.duration.0.to_f64(), 2.0);
     let [matte, pre, picture] = &comp.layers[..] else {
         panic!("three layers, got {}", comp.layers.len());
     };
@@ -479,4 +480,49 @@ fn a_resized_picture_a_cut_rectangle_and_effects_land_as_a_player_draws_them() {
     };
     let items = lumit_core::shape::modifier::items(contents);
     assert_eq!(items[0].path.vertices[0].pos, (10.0, -5.0));
+}
+
+#[test]
+fn merged_paths_backwards_trims_and_difference_masks_still_draw() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let rect = |size: f64| {
+        json!({"ty": "rc", "p": still(json!([0, 0])), "s": still(json!([size, size])),
+            "r": still(json!(0))})
+    };
+    let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let trim = json!({"ty": "tm", "s": still(json!(100)), "e": still(json!(0)), "o": still(json!(0)),
+        "m": 1});
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [
+        {"ty": 4, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
+         "hasMask": true, "masksProperties": [{"mode": "f"}, {"mode": "f"}], "shapes": [
+            rect(100.0), rect(20.0), {"ty": "mm", "mm": 3}, {"ty": "mm", "mm": 4}, fill, trim]},
+        {"ty": 1, "ind": 2, "tt": 1, "sw": 9, "sh": 9, "sc": "#fff", "ip": 0, "op": 60, "ks": {}},
+        {"ty": 0, "ind": 3, "refId": "big", "w": 20000, "h": 20000, "ip": 0, "op": 60, "ks": {}}],
+        "assets": [{"id": "big", "layers": []}]});
+    let imported = import(file.to_string().as_bytes(), Path::new("mm.json")).unwrap();
+    let layers = &main_comp(&imported.items).layers;
+    assert!(layers[2].switches.collapse, "too large to draw whole");
+    let layer = &layers[0];
+    use lumit_core::mask::MaskMode::{Add, Difference};
+    let masks: Vec<_> = layer.masks.iter().map(|m| m.mode).collect();
+    assert_eq!(masks, [Add, Difference]);
+    assert!(!layer.switches.visible, "a matte is not drawn");
+    let LayerKind::Shape { contents } = &layer.kind else {
+        panic!("a shape layer");
+    };
+    let modes: Vec<_> = lumit_core::shape::modifier::items(contents)
+        .iter()
+        .map(|i| i.combine)
+        .collect();
+    assert_eq!(modes, [0, 2]);
+    let ends = contents.iter().find_map(|entry| match entry {
+        ShapeEntry::Modifier(m) => match &m.kind {
+            lumit_core::shape::modifier::ModifierKind::Trim(t) => {
+                Some((t.start.value_at(0.0), t.end.value_at(0.0)))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(ends, Some((0.0, 100.0)));
 }

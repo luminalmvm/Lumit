@@ -224,3 +224,45 @@ fn an_effect_leaves_an_empty_picture_empty() {
         .collect();
     assert_eq!(filled, ["curves", "matte_key"]);
 }
+
+#[test]
+fn an_effect_that_keeps_a_picture_solid_leaves_no_hole_in_it() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut solid = cut(&art());
+    solid.chunks_exact_mut(4).for_each(|px| px[3] = 1.0);
+    let mut holed = Vec::new();
+    let mut tried = std::collections::HashSet::new();
+    for name in lumit_core::fx::crop_reach::KEEP_SOLID {
+        assert!(dressed(name, 0).is_some(), "{name}");
+        for seed in 0..lumit_core::model::BlendMode::ALL.len() as u32 {
+            let mut inst = dressed(name, seed).expect("a built-in");
+            for p in &mut inst.params {
+                match p.id.as_str() {
+                    "blend" => p.value = EffectValue::Choice(seed),
+                    "mix" if seed % 2 == 1 => {
+                        p.value = EffectValue::Float(Property::fixed(f64::from(seed) * 3.7));
+                    }
+                    _ => {}
+                }
+            }
+            let ops = resolved(inst);
+            if !(ops.iter()).all(|op| lumit_core::fx::crop_reach::keeps_solid(&op)) {
+                continue;
+            }
+            tried.insert(name);
+            let (px, w, h) = drawn(ctx.fx(), &ctx, &solid, CUT, &ops);
+            let (left, top) = ((w - CUT) / 2, (h - CUT) / 2);
+            let least = (0..CUT * CUT)
+                .map(|i| px[(((i / CUT + top) * w + i % CUT + left) * 4 + 3) as usize])
+                .fold(f32::INFINITY, f32::min);
+            if least < 1.0 - 1.0 / 1024.0 {
+                holed.push((name, seed, least));
+            }
+        }
+    }
+    assert!(holed.is_empty(), "{holed:?}");
+    assert_eq!(tried.len(), lumit_core::fx::crop_reach::KEEP_SOLID.len());
+}
