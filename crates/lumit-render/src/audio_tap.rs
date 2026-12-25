@@ -53,9 +53,17 @@ mod stretch;
 /// asks the decoder for on every machine that offers it.
 pub const TAP_RATE: u32 = 48_000;
 
-/// How much decoded sound the process keeps. Stereo f32 at 48 kHz is about
+/// The least decoded sound the process keeps. Stereo f32 at 48 kHz is about
 /// 23 MB a minute, so this is roughly ten minutes of track.
-const CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+const LEAST_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const MOST_CACHE_BYTES: usize = 2 * 1024 * 1024 * 1024;
+
+fn cache_budget() -> usize {
+    let (_, memory) = lumit_budget::machine();
+    usize::try_from(memory / 8)
+        .unwrap_or(usize::MAX)
+        .clamp(LEAST_CACHE_BYTES, MOST_CACHE_BYTES)
+}
 
 /// One cache entry: when it was last read, and what was decoded (`None` for a
 /// file that would not decode).
@@ -96,6 +104,7 @@ fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
         .map(|(sound, (touched, _))| (*touched, sound.clone()))
         .collect();
     oldest_first.sort_unstable_by_key(|(touched, _)| *touched);
+    oldest_first.pop();
     for (_, sound) in oldest_first {
         if total <= budget {
             return;
@@ -141,7 +150,7 @@ fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
     if let Ok(mut cache) = DECODED.lock() {
         let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
         cache.insert(sound.clone(), (touched, decoded.clone()));
-        evict_to_budget(&mut cache, CACHE_BUDGET_BYTES);
+        evict_to_budget(&mut cache, cache_budget());
     }
     decoded
 }
@@ -712,6 +721,9 @@ mod tests {
 
         evict_to_budget(&mut cache, budget);
         assert_eq!(cache.len(), 1, "a cache that fits is left alone");
+
+        evict_to_budget(&mut cache, one_track / 2);
+        assert_eq!(cache.len(), 1, "one long track is kept while it is read");
     }
 
     #[test]

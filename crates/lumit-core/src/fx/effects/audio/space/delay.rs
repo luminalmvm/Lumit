@@ -9,6 +9,7 @@ use crate::fx::{
     audio_chain::AudioProcessor, params::ParamId, registry::EffectDef, registry::EffectMetadata,
     schema::EffectSchema,
 };
+use crate::markers::BeatGrid;
 use lumit_fx_macros::Effect;
 
 /// The longest repeat the Time row offers, in milliseconds. The line is taken
@@ -115,25 +116,35 @@ struct DelayState {
     wet: Smoother,
     damping_hz: f64,
     primed: bool,
+    beat_ms: Option<f64>,
 }
 
 pub struct AudioDelayProcessor {
     rate: f64,
-    tail: u32,
+    opened: Vec<(ParamId, f64)>,
     state: Mutex<DelayState>,
+}
+
+fn repeat_ms(values: &[(ParamId, f64)], beat_ms: Option<f64>) -> f64 {
+    let time = value_of(values, AudioDelay::TIME, 250.0);
+    let synced = beat_ms.filter(|_| value_of(values, AudioDelay::SYNC, 0.0) >= 0.5);
+    let time = synced.map_or(time, |beat| {
+        let note = held(value_of(values, AudioDelay::NOTE, 2.0), 0.0, 6.0).round();
+        beat * 4.0 / note.exp2()
+    });
+    held(time, 1.0, MAX_TIME_MS)
 }
 
 impl AudioDelayProcessor {
     fn new(values: &[(ParamId, f64)], rate: f64) -> Self {
-        let time = held(value_of(values, AudioDelay::TIME, 250.0), 1.0, MAX_TIME_MS);
         let feedback = held(value_of(values, AudioDelay::FEEDBACK, 35.0), 0.0, 95.0) / 100.0;
-        let delay = frames_of_ms(time, rate);
+        let delay = frames_of_ms(repeat_ms(values, None), rate);
         // The whole of the Time row's travel, because a driver may sweep the
         // row past what it opened at and the line cannot grow later.
         let longest = frames_of_ms(MAX_TIME_MS, rate).ceil() as usize + 4;
         Self {
             rate,
-            tail: tail_frames(delay, feedback, rate),
+            opened: values.to_vec(),
             state: Mutex::new(DelayState {
                 line: [DelayLine::new(longest), DelayLine::new(longest)],
                 damping: [Biquad::default(), Biquad::default()],
@@ -143,6 +154,7 @@ impl AudioDelayProcessor {
                 wet: Smoother::new(GAIN_GLIDE_MS, rate, 0.0),
                 damping_hz: 0.0,
                 primed: false,
+                beat_ms: None,
             }),
         }
     }
@@ -180,7 +192,7 @@ impl AudioProcessor for AudioDelayProcessor {
         };
         let state = &mut *guard;
 
-        let time = held(value_of(values, AudioDelay::TIME, 250.0), 1.0, MAX_TIME_MS);
+        let time = repeat_ms(values, state.beat_ms);
         let feedback = held(value_of(values, AudioDelay::FEEDBACK, 35.0), 0.0, 95.0) / 100.0;
         let damping = held(
             value_of(values, AudioDelay::DAMPING, 6_000.0),
@@ -245,6 +257,12 @@ impl AudioProcessor for AudioDelayProcessor {
         true
     }
 
+    fn place(&self, _origin: i64, grid: Option<BeatGrid>) {
+        if let Ok(mut state) = self.state.lock() {
+            state.beat_ms = grid.filter(BeatGrid::holds).map(|g| 60_000.0 / g.bpm);
+        }
+    }
+
     /// Nought: the repeat comes out later than the sound, which is the effect
     /// rather than a delay to compensate for.
     fn latency(&self) -> u32 {
@@ -252,13 +270,14 @@ impl AudioProcessor for AudioDelayProcessor {
     }
 
     fn tail(&self) -> u32 {
-        self.tail
+        self.tail_at(&self.opened)
     }
 
     fn tail_at(&self, values: &[(ParamId, f64)]) -> u32 {
-        let time = held(value_of(values, AudioDelay::TIME, 250.0), 1.0, MAX_TIME_MS);
+        let beat_ms = self.state.lock().ok().and_then(|state| state.beat_ms);
         let feedback = held(value_of(values, AudioDelay::FEEDBACK, 35.0), 0.0, 95.0) / 100.0;
-        tail_frames(frames_of_ms(time, self.rate), feedback, self.rate)
+        let delay = frames_of_ms(repeat_ms(values, beat_ms), self.rate);
+        tail_frames(delay, feedback, self.rate)
     }
 }
 
@@ -302,6 +321,21 @@ mod tests {
         assert_eq!(whole, split);
     }
 
+    fn first_repeat(delay: &dyn AudioProcessor, values: &[(ParamId, f64)]) -> (usize, f32) {
+        let mut input = vec![0.0f32; AUDIO_BLOCK_SAMPLES * 40];
+        if let Some(frame) = input.get_mut(0..2) {
+            frame.fill(1.0);
+        }
+        let mut top = (0, 0.0);
+        for (n, frame) in play_all(delay, &input, values).chunks_exact(2).enumerate() {
+            let level = frame.first().copied().unwrap_or(0.0).abs();
+            if level > top.1 {
+                top = (n, level);
+            }
+        }
+        top
+    }
+
     #[test]
     fn feedback_keyed_up_is_given_its_longer_tail() {
         use crate::fx::audio_chain::{run_chain, ChainLink};
@@ -317,23 +351,44 @@ mod tests {
     #[test]
     fn the_first_repeat_lands_at_the_time_asked() {
         let values = rows(100.0, 0.0, 0.0, 100.0);
-        let mut input = vec![0.0f32; AUDIO_BLOCK_SAMPLES * 12];
-        if let Some(frame) = input.get_mut(0..2) {
-            frame.fill(1.0);
+        let (at, level) = first_repeat(open(&values).as_ref(), &values);
+        assert_eq!(at, 4_800, "the repeat landed at frame {at}");
+        assert!((level - 1.0).abs() < 1e-6, "and at full size, not {level}");
+    }
+
+    #[test]
+    fn a_synced_repeat_lands_on_the_beat_grid() {
+        let mut values = rows(100.0, 0.0, 0.0, 100.0);
+        for row in &mut values {
+            if row.0 == AudioDelay::SYNC {
+                row.1 = 1.0;
+            }
         }
-        let out = play_all(open(&values).as_ref(), &input, &values);
-        let at =
-            out.chunks_exact(2)
-                .enumerate()
-                .fold((0usize, 0.0f32), |(top_at, top), (n, frame)| {
-                    let level = frame.first().copied().unwrap_or(0.0).abs();
-                    if level > top {
-                        (n, level)
-                    } else {
-                        (top_at, top)
-                    }
-                });
-        assert_eq!(at.0, 4_800, "the repeat landed at frame {}", at.0);
-        assert!((at.1 - 1.0).abs() < 1e-6, "and at full size, not {}", at.1);
+        let delay = open(&values);
+        delay.place(
+            0,
+            Some(BeatGrid {
+                bpm: 150.0,
+                phase: crate::time::Rational::ZERO,
+                beats_per_bar: 4,
+                by_hand: true,
+            }),
+        );
+        assert_eq!(first_repeat(delay.as_ref(), &values).0, 19_200);
+        assert_eq!(delay.tail(), 19_200, "and the tail is as long");
+        let mut whole_note = values.clone();
+        for row in &mut whole_note {
+            if row.0 == AudioDelay::NOTE {
+                row.1 = 0.0;
+            }
+        }
+        assert_eq!(
+            delay.tail_at(&whole_note),
+            76_800,
+            "and follows a keyed Note"
+        );
+        let no_grid = open(&values);
+        no_grid.place(0, None);
+        assert_eq!(first_repeat(no_grid.as_ref(), &values).0, 4_800);
     }
 }
