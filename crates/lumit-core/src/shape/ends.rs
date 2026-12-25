@@ -375,7 +375,6 @@ impl Pen {
     }
 
     fn corner(&self, p: Point, d0: Point, d1: Point, r: f64, out: &mut Vec<Vec<Point>>) {
-        use std::f64::consts::{PI, TAU};
         let cross = d0.0 * d1.1 - d0.1 * d1.0;
         let dot = d0.0 * d1.0 + d0.1 * d1.1;
         if cross.abs() <= 1e-12 && dot > 0.0 {
@@ -400,13 +399,7 @@ impl Pen {
             BEVEL => out.push(wound(vec![p, a, b])),
             _ => {
                 let from = n0.1.atan2(n0.0);
-                let mut sweep = n1.1.atan2(n1.0) - from;
-                if sweep > PI {
-                    sweep -= TAU;
-                } else if sweep < -PI {
-                    sweep += TAU;
-                }
-                let to = from + sweep;
+                let to = from - side * cross.abs().atan2(dot);
                 out.push(arc(p, r, from.min(to), from.max(to)));
             }
         }
