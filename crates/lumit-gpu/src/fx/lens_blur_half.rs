@@ -227,7 +227,6 @@ pub(super) fn gather(
                 (44, T(v_aperture)),
                 (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 (47, T(v_both)),
-                (49, T(v_both)),
             ],
         );
         let mut enc = ctx.encoder("fx-lens-blur-half-gather");

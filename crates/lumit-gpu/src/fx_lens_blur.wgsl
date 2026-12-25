@@ -78,8 +78,6 @@ struct P {
 @group(0) @binding(45) var kernel_smp: sampler;
 @group(0) @binding(46) var both_out: texture_storage_2d<rgba32uint, write>;
 @group(0) @binding(47) var both: texture_2d<u32>;
-@group(0) @binding(48) var blocks_out: texture_storage_2d<rgba32uint, write>;
-@group(0) @binding(49) var blocks: texture_2d<u32>;
 
 const TILE: i32 = 16;
 // The least blur, px, that is drawn as a layer over what is behind it.
@@ -90,7 +88,7 @@ const SPRITE_SPAN: f32 = 1.5;
 const SPRITE_LEVELS: u32 = 8u;
 const TAU: f32 = 6.2831853;
 const HALF_TAPS: u32 = 128u;
-const FULL_TAPS: f32 = 192.0;
+const FULL_TAPS: f32 = 384.0;
 const ARMS: u32 = 34u;
 const ARM_STEP: u32 = 21u;
 const ATLAS_COLS: u32 = 32u;
@@ -364,72 +362,21 @@ fn lb_dilate(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(tiles_out, me, vec4<f32>(m));
 }
 
-const NO_BLOCK: f32 = -1.0;
-
-fn block_corner(lvl: u32) -> vec2<i32> {
-    let x = select(0, (i32(p.w) + 3) / 4, lvl == 3u);
-    return vec2<i32>(x, select(0, (i32(p.h) + 1) / 2, lvl >= 2u));
-}
-
-fn packed(g: vec4<f32>, o: vec4<f32>) -> vec4<u32> {
-    return vec4<u32>(
+@compute @workgroup_size(8, 8)
+fn lb_pack(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= p.w || gid.y >= p.h) {
+        return;
+    }
+    let xy = vec2<i32>(gid.xy);
+    let o = textureLoad(info, xy, 0);
+    let c = clamp(textureLoad(src, xy, 0), vec4<f32>(-65504.0), vec4<f32>(65504.0));
+    let g = gathered(c, o.x);
+    textureStore(both_out, xy, vec4<u32>(
         pack2x16float(g.rg),
         pack2x16float(g.ba),
         pack2x16float(o.xy),
         pack2x16float(o.zw),
-    );
-}
-
-var<workgroup> block_light: array<vec4<f32>, 64>;
-var<workgroup> block_info: array<vec4<f32>, 64>;
-
-@compute @workgroup_size(8, 8)
-fn lb_pack(
-    @builtin(global_invocation_id) gid: vec3<u32>,
-    @builtin(local_invocation_id) lid: vec3<u32>,
-    @builtin(local_invocation_index) li: u32,
-) {
-    var o = vec4<f32>(NO_BLOCK, 0.0, 0.0, 1.0);
-    var g = vec4<f32>(0.0);
-    if (gid.x < p.w && gid.y < p.h) {
-        let xy = vec2<i32>(gid.xy);
-        o = textureLoad(info, xy, 0);
-        let c = clamp(textureLoad(src, xy, 0), vec4<f32>(-65504.0), vec4<f32>(65504.0));
-        g = gathered(c, o.x);
-        textureStore(both_out, xy, packed(g, o));
-    }
-    block_light[li] = g;
-    block_info[li] = o;
-    workgroupBarrier();
-    for (var lvl = 1u; lvl <= 3u; lvl++) {
-        let across = 8u >> lvl;
-        if (li >= across * across) {
-            return;
-        }
-        let side = 1u << lvl;
-        let at = vec2<u32>(li % across, li / across);
-        let corner = at * side;
-        var light = vec4<f32>(0.0);
-        var sum = vec2<f32>(0.0);
-        var least = vec2<f32>(3.4e38);
-        var most = vec2<f32>(-3.4e38);
-        for (var i = 0u; i < side * side; i++) {
-            let k = (corner.y + i / side) * 8u + corner.x + i % side;
-            let q = block_info[k].xy;
-            light += block_light[k];
-            sum += q;
-            least = min(least, q);
-            most = max(most, q);
-        }
-        let share = 1.0 / f32(side * side);
-        let alike = least.x >= 0.0
-            && most.x - least.x <= 0.2 * most.x + 0.25
-            && most.y - least.y <= 0.05 * least.y;
-        let one = block_info[corner.y * 8u + corner.x];
-        let block = vec4<f32>(select(NO_BLOCK, sum.x * share, alike), sum.y * share, one.zw);
-        let to = vec2<i32>((gid.xy - lid.xy) / side + at) + block_corner(lvl);
-        textureStore(blocks_out, to, packed(light * share, block));
-    }
+    ));
 }
 
 struct Tap {
@@ -440,13 +387,6 @@ struct Tap {
 fn tap_at(j: vec2<i32>, lvl: u32) -> Tap {
     if (HALVED) {
         return Tap(load_at(info, j, lvl), vec2<u32>(0u));
-    }
-    for (var l = lvl; l > 0u; l--) {
-        let t = textureLoad(blocks, (j >> vec2<u32>(l)) + block_corner(l), 0);
-        let o = vec4<f32>(unpack2x16float(t.z), unpack2x16float(t.w));
-        if (o.x != NO_BLOCK) {
-            return Tap(o, t.xy);
-        }
     }
     let t = textureLoad(both, j, 0);
     return Tap(vec4<f32>(unpack2x16float(t.z), unpack2x16float(t.w)), t.xy);
@@ -468,7 +408,7 @@ fn gathered_at(c: vec4<f32>, span: f32) -> vec4<f32> {
 
 fn tap_level(area: f32) -> u32 {
     if (!HALVED) {
-        return min(firstLeadingBit(max(u32(area * 0.5), 1u)) / 2u, 3u);
+        return 0u;
     }
     return min(u32(max(floor(0.5 * log2(area) - 0.5), 0.0)), textureNumLevels(src) - 1u);
 }
