@@ -96,6 +96,9 @@ pub(super) fn frames(
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
+    for out in outs.iter_mut() {
+        out.pack.drawn_by(renderer);
+    }
     let Some(first) = outs.first() else {
         return Ok(());
     };
