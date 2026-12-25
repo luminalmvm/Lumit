@@ -7,14 +7,16 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-**Export** writes a composition out as a file. The Export page keeps the settings,
+**Export** writes a composition out as a file. The Export workspace keeps the settings,
 Viewer, queue and timeline together. A composition written as shapes and keys rather than pixels is
 [Lottie and SVG](/use/lottie-and-svg/).
 
 ## Export workspace
 
-Switch to **Export** or use an Export command from any workspace. Both open the
-same page. Choosing **Export region** brings the selected range with you.
+Switch to **Export**, or use an Export command in Cut or Audio. In any other
+workspace an Export command opens **Export settings** as a tab beside the Timeline.
+Adding to the queue opens **Export queue** there too. Choosing **Export region** brings
+the selected range with you.
 
 Drag a range with the right mouse button on the NLE timeline. Drag either end to
 adjust it. **Mark selected clips** covers the earliest selected start to the latest
@@ -364,7 +366,7 @@ missing footage too, does not run.
 <Shot file="export-queue.png" caption="The export queue, with one composition waiting."/>
 
 The Export workspace shows the queue beside the Viewer. **Window ▸
-Export queue…** (`Ctrl+Alt+0`) opens the Export page and brings the queue to the front.
+Export queue…** (`Ctrl+Alt+0`) brings the queue to the front.
 
 One export runs at a time and the rest wait. Each row says which composition it came
 from, its filename, format and progress. Point at the filename to see the full

@@ -1629,7 +1629,8 @@ class LumitState extends ChangeNotifier {
   /// panel's button, and footage dropped on that button — comes through here, so
   /// there is one answer to what "New composition" does. `footage` is what was
   /// dropped. The dialog uses the media's size, rate and length. Start in Cut
-  /// places the footage as clips on the new composition's tracks.
+  /// places the footage as clips on the new composition's tracks, and is as the
+  /// last composition left it.
   ///
   /// Null when the project is closed or the dialog was cancelled.
   Future<CompositionReference?> newComposition(
@@ -1640,23 +1641,28 @@ class LumitState extends ChangeNotifier {
     final project = this.project;
     if (project == null) return null;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    var startInCut = false;
+    final workspace = ui.workspace;
+    var startInCut = workspace.startInCut;
     final comp = await showNewCompositionFrb(
       context: context,
       project: project,
       footage: footage,
       endToEnd: endToEnd,
-      startInCut: ui.workspace.activePreset == WorkspacePreset.cut,
+      startInCut: startInCut,
       onStartInCut: (value) => startInCut = value,
       arrival: ui.streamsArrival,
-      remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
+      remembered: compSettingsFromJson(workspace.lastCompSettings),
     );
     if (comp == null) return null;
     _compsCache = null;
     refreshCompositionKinds();
-    _rememberCompSettings(ui, comp);
-    final preset = startInCut ? WorkspacePreset.cut : WorkspacePreset.edit;
-    if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
+    workspace.rememberStartInCut(startInCut);
+    // Footage sets its own size and rate, which aren't the next comp's.
+    if (footage.isEmpty) _rememberCompSettings(ui, comp);
+    if (startInCut != (workspace.activePreset == WorkspacePreset.cut)) {
+      workspace.applyWorkspacePreset(
+          startInCut ? WorkspacePreset.cut : WorkspacePreset.edit);
+    }
     ui.setSelectedComp(comp);
     notifyDocumentChanged();
     return comp;

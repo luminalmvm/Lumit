@@ -144,7 +144,7 @@ enum Panel {
         Panel.captions => l10n.panelCaptions,
         Panel.graphicsTemplate => l10n.panelGraphicsTemplate,
         Panel.debug => l10n.panelDebug,
-        Panel.exportSettings => l10n.exportQueueSettings,
+        Panel.exportSettings => l10n.panelExportSettings,
         Panel.exportQueue => l10n.exportQueueTitle,
         Panel.extension => l10n.panelExtension,
       };
