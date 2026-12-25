@@ -1771,8 +1771,8 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
         painter: _CacheBarPainter(
           runs: _runs,
           axis: widget.axis,
-          held: t.m.inkAt(0.24),
-          onDisk: t.cacheDisk.withValues(alpha: 0.6),
+          held: t.success,
+          onDisk: t.cacheDisk,
         ),
       ),
     );
@@ -2696,6 +2696,16 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     ),
                   ),
                 ),
+            if (widget.cache != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: t.density.cacheBar,
+                child: IgnorePointer(child: _ExportRuler(
+                  comp: widget.comp,axis:axis,cache:widget.cache!,
+                )),
+              ),
             // A spanning marker's bar (docs/15 §12A.1): a marker can
             // carry a duration, and the ruler draws it as a bar running from
             // the marker's own frame for that long. Drawn **before** the flags
@@ -2882,16 +2892,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 bottom: 0,
                 width: 1,
                 child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
-              ),
-            if (widget.cache != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: t.density.cacheBar,
-                child: IgnorePointer(child: _ExportRuler(
-                  comp: widget.comp,axis:axis,cache:widget.cache!,
-                )),
               ),
           ],
         ),
@@ -4792,10 +4792,9 @@ class _CacheBarPainter extends CustomPainter {
       // does. A composition longer than the panel is wide in pixels reaches
       // exactly that case at its last frame.
       final right = axis.xOf(end).clamp(left, size.width);
-      final bottom = size.height - 1;
       canvas.drawRect(
-          Rect.fromLTRB(left, bottom - 2,
-              max(right, min(left + 1, size.width)), bottom),
+          Rect.fromLTRB(left, -1, max(right, min(left + 1, size.width)),
+              size.height - 1),
           paint);
     }
   }

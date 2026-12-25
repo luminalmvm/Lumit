@@ -12897,6 +12897,10 @@
   "@settingsPlayheadStaysWherePlaybackStopped": {
     "description": "Settings window: the name of one setting."
   },
+  "settingsScrollWheelZoomsAboutPlayhead": "Scroll wheel zooms about the playhead",
+  "@settingsScrollWheelZoomsAboutPlayhead": {
+    "description": "Settings window: the name of one setting. On, zooming the Timeline, Cut timeline or Audio timeline with the scroll wheel keeps the playhead still instead of the point under the pointer."
+  },
   "settingsQualityTier": "Quality tier",
   "@settingsQualityTier": {
     "description": "Settings window: the name of one setting."

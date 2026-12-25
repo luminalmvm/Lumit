@@ -1952,7 +1952,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final x = TimelineAxis.pad + playhead * perFrame - offset;
     final visible = perFrame > 0 && x >= 0 && x <= viewport;
     _holdZoomAt(playhead, visible ? x : viewport / 2,
-        toX: _settings.cutZoomOnPlayhead ? viewport / 2 : null);
+        toX: _settings.wheelZoomAtPlayhead ? viewport / 2 : null);
   }
 
   void _setZoom(double z, {bool fly = true}) {
@@ -2069,7 +2069,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return;
     }
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (_settings.cutZoomOnPlayhead) {
+      if (_settings.wheelZoomAtPlayhead) {
         _anchorOnPlayhead();
       } else {
         _holdZoomAt(axis.frameAtExact(contentX),
@@ -2781,12 +2781,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   Object? _boundsKey;
-  late ({double earliest, Set<int> rows}) _bounds;
+  late ({double earliest, Set<int> rows, int left, int right}) _bounds;
 
-  void _readDragBounds(Object key, Set<String> ids) {
+  void _readDragBounds(Object key, Set<String> ids, CutTool tool) {
     if (_boundsKey == key) return;
     final rows = <int>{};
     var earliest = double.infinity;
+    var left = -1 << 30, right = 1 << 30;
     for (final id in ids) {
       final row = _trackOfClip[id];
       if (row == null) continue;
@@ -2795,8 +2796,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       rows.add(row);
       // startExact already includes the sequence layer's compositing offset.
       earliest = min(earliest, clip.startExact);
+      if (tool == CutTool.slide) {
+        if (_clipBefore(track, clip) case final before?) {
+          left = max(left, (before.startFrame - before.endFrame).toInt() + 1);
+        }
+        if (cutClipAfter(track, clip) case final after?) {
+          right = min(right, (after.endFrame - after.startFrame).toInt() - 1);
+        }
+      }
     }
-    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows);
+    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows, left:left, right:right);
     _boundsKey = key;
   }
 
@@ -2832,7 +2841,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (next != null && linked) ...cutMatesOf(next.id.toString()),
       };
     } else if (move && tool != CutTool.slide && _selected.contains(id)) {
-      clips = _selected;
+      clips = {for (final each in _selected) ..._withMates(each)};
     } else {
       clips = {id, if (linked) ...cutMatesOf(id)};
     }
@@ -2899,7 +2908,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       drag: _clipDragSnap,
     );
     // A stretch isn't held to the media, only to a frame of length.
-    final shift = !held.stretch
+    var shift = !held.stretch
         ? cutClampShift(
             clip: clip,
             grab: held.grab,
@@ -2909,8 +2918,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         : held.grab == BarGrab.trimIn
             ? min(snapped.delta, to - from - 1)
             : max(snapped.delta, -(to - from - 1));
-    // A target the clamp pulled the drag off is no longer where it landed.
-    _caught.value = shift == snapped.delta ? snapped.caught : null;
+    if (held.track != null && tool != CutTool.slip) {
+      _readDragBounds((_tracks, _selected, id, tool, held.grab, linked), clips, tool);
+      if (held.grab == BarGrab.trimIn && (held.stretch || tool == CutTool.select)) {
+        final part = clip.startExact - clip.startFrame.toInt();
+        final least = (part - _bounds.earliest - 1e-6).ceil();
+        shift = max(shift, min(least, 0));
+      }
+      shift = min(max(shift, _bounds.left), _bounds.right);
+    }
     // A move of sound alone, with Select. Frames off, it goes where the
     // pointer is, to the part of a frame, unless it has caught on something.
     // Frames on, a clip that sat between two frames lands on one.
@@ -2926,17 +2942,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         sub = -(clip.startExact - clip.startFrame.toInt());
       }
     }
-    if (held.track != null && tool != CutTool.slip) {
-      _readDragBounds((_tracks, _selected, id, tool, held.grab, linked),
-          clips);
-      if (move || (held.grab == BarGrab.trimIn && tool == CutTool.select)) {
-        (whole, sub) = cutBoundMove(whole, sub, _bounds.earliest,
-            _ui!.model.heldFps, fractional: freeAudio);
-        if (whole != snapped.delta || (sub != 0 && snapped.caught != null)) {
-          _caught.value = null;
-        }
-      }
+    if (held.track != null && move) {
+      (whole, sub) = cutBoundMove(whole, sub, _bounds.earliest,
+          _ui!.model.heldFps, fractional: freeAudio);
     }
+    _caught.value = whole == snapped.delta && sub == 0 ? snapped.caught : null;
     int? moveRipple;
     if (plainMove && _autoRipple && !_duplicating) {
       for (final id in clips) {
@@ -4355,9 +4365,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           mark: LumitIcons.anchor,
           label: l10n.cutZoomOnPlayhead,
           action: '',
-          on: _settings.cutZoomOnPlayhead,
+          on: _settings.wheelZoomAtPlayhead,
           press: () =>
-              _toggle((s) => s.cutZoomOnPlayhead = !s.cutZoomOnPlayhead),
+              _toggle((s) => s.wheelZoomAtPlayhead = !s.wheelZoomAtPlayhead),
         ),
         (
           key: 'ctl-ripple',

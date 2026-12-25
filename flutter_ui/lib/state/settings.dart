@@ -361,7 +361,6 @@ class InterfaceSettings {
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
-  bool cutZoomOnPlayhead;
 
   /// The Cut timeline's Crossfade switch: a clip dragged across the end of
   /// another keeps the overlap, which is a dissolve or a crossfade.
@@ -459,6 +458,8 @@ class InterfaceSettings {
   /// what Lumit did before this existed — hence the phrasing as a deviation
   /// from the default rather than a choice between two equals.
   bool playheadStaysOnStop;
+
+  bool wheelZoomAtPlayhead;
 
   NewKeyframes newKeyframes;
 
@@ -640,7 +641,6 @@ class InterfaceSettings {
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
     this.cutAutoRipple = false,
-    this.cutZoomOnPlayhead = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
     this.cutDefaultTransition,
@@ -675,6 +675,7 @@ class InterfaceSettings {
     this.streamsArrival = StreamsArrival.mixed,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
+    this.wheelZoomAtPlayhead = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
     this.multiwaveWaveforms = false,
@@ -721,7 +722,6 @@ class InterfaceSettings {
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
         'cut_auto_ripple': cutAutoRipple,
-        'cut_zoom_on_playhead': cutZoomOnPlayhead,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
         'cut_default_transition': cutDefaultTransition,
@@ -762,6 +762,7 @@ class InterfaceSettings {
         'audio_streams_arrival': streamsArrival.name,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
+        'wheel_zoom_at_playhead': wheelZoomAtPlayhead,
         'new_keyframes': newKeyframes.name,
         'paste_layers_at_original_time': pasteLayersAtOriginalTime,
         'multiwave_waveforms': multiwaveWaveforms,
@@ -829,7 +830,6 @@ class InterfaceSettings {
         // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
-        cutZoomOnPlayhead: j['cut_zoom_on_playhead'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,
         cutDefaultTransition: j['cut_default_transition'] as String?,
@@ -882,6 +882,7 @@ class InterfaceSettings {
         // before this field existed adopts it rather than being pinned to the
         // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
+        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? j['cut_zoom_on_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),

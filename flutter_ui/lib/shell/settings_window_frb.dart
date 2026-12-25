@@ -2376,6 +2376,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.playheadStaysOnStop = on;
             changed();
           }),
+          _flag(t, 'settings-wheel-zoom-playhead',
+              l10n.settingsScrollWheelZoomsAboutPlayhead,
+              value: settings.wheelZoomAtPlayhead, set: (on) {
+            settings.wheelZoomAtPlayhead = on;
+            changed();
+          }),
           _row(
             t,
             l10n.settingsNewKeyframes,

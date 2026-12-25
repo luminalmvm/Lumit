@@ -115,12 +115,12 @@ const lineMarksKept = [
   LineMark.power,
   LineMark.live,
   LineMark.share,
+  LineMark.cache,
   LineMark.extension,
   LineMark.peak,
   LineMark.nightly,
   LineMark.reviews,
   LineMark.profile,
-  LineMark.cache,
 ];
 
 List<Widget> lineMarks(BuildContext context,

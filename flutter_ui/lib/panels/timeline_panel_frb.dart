@@ -4030,18 +4030,24 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   }
 
   /// A modified wheel over the lanes (docs/07 §4.6). Ctrl zooms time about the
-  /// pointer — the frame under the cursor stays under it — and Shift scrolls
+  /// pointer, or the playhead if Settings says so, and Shift scrolls
   /// sideways. A plain wheel is not touched here, so it still reaches the
   /// scrollable and moves the rows. Both modifiers are the user's to change.
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
-    final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      // What to hold still, in the numbers that are true *now*: which frame is
-      // under the pointer, and where on screen the pointer is. The flight
-      // re-applies these every tick, so the frame under the cursor stays under
-      // it for the whole zoom rather than only at its ends.
-      _zoomAnchorViewportX = contentX - (_hLane.hasClients ? _hLane.offset : 0);
-      _zoomAnchorFrame = axis.frameAtExact(contentX);
+      if (ui.workspace.interface.wheelZoomAtPlayhead) {
+        _anchorOnPlayhead();
+      } else {
+        // What to hold still, in the numbers that are true *now*: which frame
+        // is under the pointer, and where on screen the pointer is. The flight
+        // re-applies these every tick, so the frame under the cursor stays
+        // under it for the whole zoom rather than only at its ends.
+        _zoomAnchorViewportX =
+            contentX - (_hLane.hasClients ? _hLane.offset : 0);
+        _zoomAnchorFrame = axis.frameAtExact(contentX);
+      }
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,

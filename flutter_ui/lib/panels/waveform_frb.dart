@@ -8,16 +8,16 @@
 //
 // Two rules make three overlaid waves readable rather than a pile.
 //
-// **Lightest at the back.** The bands are drawn treble first and bass last, so
-// the pale end of the ramp sits behind and each darker band lands in front of
-// it. A dark shape on a pale one reads as two shapes; the other way round the
-// pale one swallows what is under it.
+// **Centred, they share one centre.** Every band is drawn about the same line
+// of silence, bass at the back and treble in front, so the band that usually
+// swings widest sits behind and the narrower ones land on top of it rather
+// than under it.
 //
-// **Each one a little higher.** Every band after the first is lifted a couple
-// of pixels above the one behind it. Perfectly concentric waves hide each
-// other wherever they happen to agree — which, for three bands of one sound,
-// is most of the time; the offset keeps a sliver of each visible whatever the
-// others are doing, the way a fanned hand of cards shows every card.
+// **From the bottom, each one a little higher.** Every band after the first is
+// lifted a couple of pixels above the one behind it, treble at the back. Waves
+// standing on one floor hide each other wherever they happen to agree; the
+// offset keeps a sliver of each visible whatever the others are doing, the way
+// a fanned hand of cards shows every card.
 //
 // Overlaid rather than stacked on purpose: the whole point is to see *inside*
 // the wave you are already reading, not to read three small waves and add them
@@ -402,13 +402,18 @@ class WaveformPainter extends CustomPainter {
   /// The bands to draw, back to front: which slice of the answer each one is,
   /// and what colour it takes.
   ///
-  /// Treble first and bass last — the band order reversed, so the palest end
-  /// of the ramp sits behind and each darker band lands in front of it. A dark
-  /// shape on a pale one reads as two shapes; the other way round the pale one
-  /// swallows what is under it. Fixed by band rather than worked out from the
-  /// colours, so the picture is the same whatever a theme makes of them.
+  /// Centred, bass first and treble last, so the widest swing sits behind.
+  /// From the bottom, treble first, so the palest end of the ramp sits behind
+  /// and each darker band lands in front of it, lifted a little. Fixed by band
+  /// rather than worked out from the colours, so the picture is the same
+  /// whatever a theme makes of them.
   List<({int band, Color colour})> get _bandOrder =>
       switch (peaks?.bands ?? 0) {
+        3 when !style.fromBottom => [
+            (band: 0, colour: colours.low),
+            (band: 1, colour: colours.mid),
+            (band: 2, colour: colours.high),
+          ],
         3 => [
             (band: 2, colour: colours.high),
             (band: 1, colour: colours.mid),
@@ -497,11 +502,12 @@ class WaveformPainter extends CustomPainter {
     // floor spends the whole height on one rectified half, so `reach` is twice
     // what a centred wave's is.
     final baseline = style.fromBottom ? top + tall - inset : top + tall / 2;
-    // How far each band sits above the one behind it, and how much room that
-    // costs the wave itself. Proportional to the band so a tall clip fans wider
-    // than a 22 px lane, and capped at both ends: below a pixel the offset is
-    // invisible, above a few it eats more amplitude than it earns.
-    final step = stacked ? (tall * 0.08).clamp(1.0, 4.0) : 0.0;
+    // How far each band from the floor sits above the one behind it, and how
+    // much room that costs the wave. Proportional to the band so a tall clip
+    // fans wider than a 22 px lane, and capped at both ends: below a pixel the
+    // offset is invisible, above a few it eats more amplitude than it earns.
+    final step =
+        stacked && style.fromBottom ? (tall * 0.08).clamp(1.0, 4.0) : 0.0;
     final fan = step * (bands.length - 1);
     final reach = math.max(
       0.5,

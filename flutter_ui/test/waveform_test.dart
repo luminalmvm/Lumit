@@ -203,6 +203,7 @@ void main() {
       );
       final lines = strokes(painter, const Size(24, 30));
       expect(lines, isNotEmpty);
+      final centres = <double>[];
       for (final c in [colours.low, colours.mid, colours.high]) {
         final band = lines.where((l) => sameHue(l.colour, c));
         expect(band, isNotEmpty);
@@ -211,7 +212,10 @@ void main() {
             band.map((l) => math.max(l.a.dy, l.b.dy)).reduce(math.max);
         expect(bottom - top, greaterThan(30 * 0.5),
             reason: 'a band uses the lane, not a third of it');
+        centres.add((top + bottom) / 2);
       }
+      expect(centres.every((c) => (c - centres.first).abs() < 0.01), isTrue,
+          reason: 'centred bands share one centre line');
     });
 
     test('a wave stops where its bar does', () {

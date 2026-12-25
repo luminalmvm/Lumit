@@ -9,7 +9,7 @@ import Shot from "../../../components/Shot.astro";
 
 **Preview** is playback inside Lumit.
 
-<Shot file="cache-bar.png" caption="The cache bar filling above the Timeline." eager/>
+<Shot file="cache-bar.png" caption="The cache bar under the work area. Frames on the disk are blue and frames in memory are green." eager/>
 
 ## Play
 
@@ -112,8 +112,8 @@ The cache meter shows the current allowance. It can grow again when space is
 available. Your saved setting and the resolution of the pictures stay the same.
 
 Lumit stores rendered frames to help speed up playback. Frames that are cached are shown by 
-the **cache bar** under the time ruler: VRAM and RAM display as a faint line in the text
-colour, and frames stored on the disk are blue.
+the **cache bar** under the time ruler: VRAM and RAM display as a green line, and
+frames stored on the disk are blue.
 
 Either colour drawn dimmed is a frame cached at a lower resolution than the Viewer is
 showing. Nothing drawn is a frame that is not cached.

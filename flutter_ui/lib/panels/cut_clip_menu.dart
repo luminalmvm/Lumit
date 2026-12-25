@@ -66,7 +66,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   BridgeCutMove _how({double sub = 0, bool copy = false}) => BridgeCutMove(
         overlap: _autoCrossfade,
         ripple: _autoRipple && !copy,
-        nudgeTicks: (sub / max(1e-9, cutUi?.model.heldFps ?? 0) * 48000).round(),
+        nudgeTicks:
+            (sub / max(1e-9, cutUi?.model.heldFps ?? 0) * 48000 - 1e-6).ceil(),
         transition: _settings.cutDefaultTransition,
       );
 

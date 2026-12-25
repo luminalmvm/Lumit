@@ -1029,14 +1029,14 @@ class LumitMenuBarFrb extends StatelessWidget {
               ...lineMarks(context,
                   account: c.maxWidth >= (mac != null ? 600 : 700),
                   cache: mac != null
-                      ? far >= 420
+                      ? far >= 300
                           ? 2
                           : onRail && far < 260
                               ? 0
                               : 1
-                      : room >= 1500
+                      : room >= (onRail ? 800 : 1220)
                           ? 2
-                          : onRail && room < 700
+                          : onRail && room < 400
                               ? 0
                               : 1),
             ],

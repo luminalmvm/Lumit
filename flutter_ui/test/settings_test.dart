@@ -41,6 +41,13 @@ void main() {
   /// whose preference stopped surviving a restart.
   test('every interface setting survives the file', () {
     final all = InterfaceSettings(
+      chromeLabels: ChromeLabels.words,
+      transitionSeconds: .5,
+      modelDevice: 'cpu',
+      speechModel: 'nano',
+      cutSilence: (threshold: -36, minimum: .3, before: .1, after: .2),
+      commandBox: false,
+      iconSet: IconSet.engraved,
       language: 'de',
       uiScale: 1.25,
       showTooltips: false,
@@ -50,6 +57,7 @@ void main() {
       streamsArrival: StreamsArrival.split,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
+      wheelZoomAtPlayhead: true,
       pasteLayersAtOriginalTime: true,
       multiwaveWaveforms: false,
       reduceTransparency: true,
@@ -119,6 +127,7 @@ void main() {
     expect(back.streamsArrival, StreamsArrival.split);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
+    expect(back.wheelZoomAtPlayhead, isTrue);
     expect(back.pasteLayersAtOriginalTime, isTrue);
     expect(back.multiwaveWaveforms, isFalse);
     expect(back.reduceTransparency, isTrue);
@@ -177,9 +186,16 @@ void main() {
     expect(back.transcriptShortenToMs, 400);
     expect(back.transcriptLift, isTrue);
     expect(back.newKeyframes, NewKeyframes.hold);
+    expect(back.chromeLabels, ChromeLabels.words);
+    expect(back.transitionSeconds, .5);
+    expect(back.modelDevice, 'cpu');
+    expect(back.speechModel, 'nano');
+    expect(back.cutSilence, all.cutSilence);
+    expect(back.commandBox, isFalse);
+    expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 70);
+    expect(all.toJson().keys.length, 75);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
