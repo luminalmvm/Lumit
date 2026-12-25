@@ -1154,6 +1154,7 @@ impl ProjectReference {
         // A host keeps its edits since the last save, and that is now.
         let mark = hosted.map(|(_, _, mark)| mark);
         crate::api::share::saved(self.id, document.id, &target, mark);
+        let named = crate::saving::NamedJournal::of(document.id, &target);
         let mut state = project.write().map_err(|_| BridgeError::WriteFailed)?;
         if let Some(mut packed) = packed {
             // An item deleted since it was packed keeps its entry in the open
@@ -1180,8 +1181,7 @@ impl ProjectReference {
             // under a new name, or for the first time, the edits still in it
             // go with the document to that file's own journal, and the name
             // it had is left with none.
-            let document = state.store.snapshot().id;
-            if let Some(named) = crate::api::state::journal_file(document, Some(&target)) {
+            if let Some(named) = named.for_document(state.store.snapshot().id, &target) {
                 if let Some(was) = journal.as_ref().filter(|was| !was.same_as(&named)) {
                     was.hand_to(&named);
                 }
