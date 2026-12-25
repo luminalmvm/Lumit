@@ -194,7 +194,13 @@ class _TimeReadoutState extends State<TimeReadout>
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (!_focus.hasFocus) _leave();
+      if (_focus.hasFocus || !_editing || !mounted) return;
+      if (widget.commitOnLeave) {
+        _leave();
+      } else if (WidgetsBinding.instance.lifecycleState
+          case null || AppLifecycleState.resumed) {
+        _cancel();
+      }
     });
     _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
     _held?.add(_leave);

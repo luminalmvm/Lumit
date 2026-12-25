@@ -247,3 +247,60 @@ fn particle_handles_stand_where_a_slowed_group_shows_them() {
         .expect("slowed");
     assert_eq!(wires(60), early);
 }
+
+#[test]
+fn learn_and_a_window_track_read_a_slowed_groups_own_time() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let shot = comp.add_precomp_layer(&inner, None).expect("nested");
+    let group = comp
+        .group_layers(vec![shot.layer_id], "Slow".into())
+        .expect("grouped");
+    shot.commit(Op::SetGroupRetime {
+        comp: comp.id,
+        group,
+        retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (100, 50.0)])),
+    })
+    .expect("slowed");
+
+    let mut item = shot.item().expect("layer").clone();
+    item.out_point = lumit_core::time::CompTime(second_at(100));
+    let mut scene = comp.composition().expect("comp").clone();
+    let rate = scene.frame_rate;
+    let frame = rate.frame_at(lumit_core::time::CompTime(second_at(80)));
+    let playhead = u64::try_from(frame).expect("a frame");
+    let learn = |scene: &lumit_core::model::Composition| {
+        crate::api::denoise::learn_stretch(scene, &item, playhead).expect("a stretch")
+    };
+    scene.work_area = None;
+    assert_eq!(learn(&scene), (25.0, 55.0, false), "around second 40");
+    let ends = [20, 40].map(|s| lumit_core::time::CompTime(second_at(s)));
+    scene.work_area = Some((ends[0], ends[1]));
+    assert_eq!(learn(&scene), (10.0, 20.0, true), "the work area");
+
+    let listed = &comp.shots().expect("shots")[0];
+    let length = rate.frame_at(shot.item().expect("layer").out_point);
+    assert_eq!(
+        (listed.start_frame, listed.end_frame),
+        (0, length),
+        "cut by the comp's end"
+    );
+    shot.set_span(crate::api::layer::BridgeSpan {
+        in_point: comp.time_of_frame(10).expect("a time"),
+        out_point: comp.time_of_frame(40).expect("a time"),
+        start_offset: comp.time_of_frame(0).expect("a time"),
+    })
+    .expect("trimmed");
+    let listed = &comp.shots().expect("shots")[0];
+    assert_eq!((listed.start_frame, listed.end_frame), (20, 80));
+
+    let doc = shot.document().expect("a document");
+    let own = crate::api::grade_track::own_pixels(&doc, comp.id, shot.layer_id, (64.0, 64.0));
+    let still = own.comp(comp.id).expect("comp");
+    assert_eq!(
+        lumit_core::group::retime::shown_frame(still, shot.layer_id, 30),
+        30,
+        "a window track draws the frame it is on"
+    );
+}

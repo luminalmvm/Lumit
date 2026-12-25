@@ -221,6 +221,19 @@ void main() {
       expect(now().gradientStartX, item.gradientStartX);
       near(tester.getCenter(mark(ShapeValue.gradientStartX)),
           stage + map.toScreen(50, 120));
+
+      shape.setShapeContents(
+          contents: shape.getShapeContents().withItem(
+              item.id,
+              (was) => shapeItemWith(was,
+                  gradientStartX: const BridgeScalar.expression(
+                      'thisComp.width - thisComp.width + 430',
+                      BridgeExpressionLanguage.javaScript))),
+          at: null);
+      p.uiState.model.refresh();
+      await tester.pump();
+      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
+          stage + map.toScreen(30, 120));
     });
 
     testWidgets('a widening outline keeps the box round the picture',

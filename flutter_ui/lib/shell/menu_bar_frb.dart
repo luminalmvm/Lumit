@@ -105,6 +105,7 @@ import '../panels/retime_commands.dart'
         askToRamp,
         canFreezeAt,
         holdHere,
+        frameUnder,
         retimeClips,
         retimeTargets,
         reverseRow;
@@ -2660,11 +2661,10 @@ VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
 /// greyed where its button is: with nothing picked under the playhead. With
 /// no button to hang from, it opens a third of the way down the window.
 VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
-  final frame = ui.playheadFrame.value;
   final clips = retimeClips(ui);
   final targets = retimeTargets(ui);
   final can = clips.isNotEmpty
-      ? clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame)
+      ? clips.any((c) => frameUnder(ui, c) != null)
       : targets.any((e) => ui.covers(e));
   if (!can) return null;
   return () {

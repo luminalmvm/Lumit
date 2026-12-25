@@ -15,6 +15,7 @@ import '../state/keymap.dart' show chordLabel, wheelDelta;
 import '../state/portfolio.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
+import 'portfolio_in_place.dart' show portfolioFit;
 import 'portfolio_popups.dart' show portfolioLabel, portfolioWell;
 
 Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
@@ -156,14 +157,7 @@ Future<void> askPortfolioAppeal(BuildContext context, PortfolioRemoval removal,
     {required Future<String?> Function(PortfolioAppeal) send}) async {
   TextEditingController capped(int most, {bool newlines = false}) {
     final c = TextEditingController();
-    c.addListener(() {
-      final fixed = portfolioText(c.text, most, newlines: newlines);
-      if (fixed != c.text) {
-        c.value = TextEditingValue(
-            text: fixed,
-            selection: TextSelection.collapsed(offset: fixed.length));
-      }
-    });
+    c.addListener(() => portfolioFit(c, most, newlines: newlines));
     return c;
   }
 
