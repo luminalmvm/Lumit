@@ -47,6 +47,8 @@ pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
+mod sound;
+#[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -844,21 +846,6 @@ impl Encoder {
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
         Self::open_with_sound(path, video, audio, 0, metadata)
-    }
-
-    /// As [`Self::open`], with `more_sound` further audio streams after the
-    /// first, each opened as `audio` says. For a file that has to carry what
-    /// a recording with several audio streams carries: a comp's export is one
-    /// mix and never asks. Each stream is written by its place
-    /// ([`Self::write_audio_stream`]), and none is added without a first.
-    pub fn open_with_sound(
-        path: &Path,
-        video: Option<&VideoSettings>,
-        audio: Option<&AudioSettings>,
-        more_sound: usize,
-        metadata: &Metadata,
-    ) -> Result<Self, MediaError> {
-        subtitles::open(path, video, None, audio, more_sound, &[], metadata)
     }
 
     /// The FFmpeg name of the video encoder actually in use (e.g.
