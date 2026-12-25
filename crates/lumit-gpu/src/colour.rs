@@ -183,7 +183,7 @@ impl ColourEngine {
         };
         // All eight are started here, so they compile side by side.
         let linearise = make(WORKING_FORMAT, "linearise", "fs_copy");
-        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio");
+        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio_in");
         let linearise_decode = make(WORKING_FORMAT, "linearise-decode", "fs_decode");
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
@@ -302,7 +302,7 @@ impl ColourEngine {
         LinearisePair {
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
             decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
-            ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio"),
+            ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio_in"),
         }
     }
 }

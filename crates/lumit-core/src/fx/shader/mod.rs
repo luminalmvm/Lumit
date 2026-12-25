@@ -37,6 +37,7 @@ use super::params::{ParamId, Params, Unit};
 use super::schema::{ParamKind, ParamSchema};
 
 pub mod compile;
+mod ending;
 pub mod graph;
 
 #[cfg(test)]
@@ -632,8 +633,7 @@ fn build_with(source: &str, passes: &[&str]) -> Result<ShaderProgram, ShaderRefu
     let passes: Vec<(u64, String)> = passes
         .iter()
         .map(|name| {
-            let call = format!("var c = {name}(uv);");
-            let text = format!("{assembled}{}", epilogue.replace(SHADE_CALL, &call));
+            let text = format!("{assembled}{}", ending::of(&epilogue, name, passes));
             (hash64(text.as_bytes()), text)
         })
         .collect();

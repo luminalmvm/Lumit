@@ -69,7 +69,9 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// starting, not about a plugin thinking.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How long a describe may take: the handshake's ceiling, or a quirks-table
+pub(crate) const OPEN_PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long a describe may take: the scan's own patience, or a quirks-table
 /// control deadline set longer than it.
 ///
 /// Describe is filed with the control actions, but the first one is not a
@@ -78,11 +80,10 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// hello. Under the two-second control deadline that is a cold cdylib load
 /// plus a virus scan plus whatever else the machine is doing, and on the
 /// Windows CI runner it was missed once in seven runs with the test module
-/// alone. Nothing on the audio path waits on describe, and a describe that
-/// genuinely hangs costs ten seconds instead of two, so it takes the ceiling
-/// sized for a program starting.
+/// alone. Nothing on the audio path waits on describe, and a plugin the scan
+/// waited for has to be waited for again when it opens.
 pub(crate) fn describe_deadline(quirks: &crate::quirks::Quirks) -> Duration {
-    HANDSHAKE_TIMEOUT.max(quirks.control_timeout)
+    OPEN_PATIENCE.max(quirks.control_timeout)
 }
 
 pub const BROKER_EXE_ENV: &str = "LUMIT_APLUG_BROKER";
@@ -230,6 +231,7 @@ pub struct BrokerConfig {
     /// to reach a plugin that is not in the test's own process.
     pub env: Vec<(String, String)>,
     pub disabled: DisableList,
+    pub patience: Duration,
 }
 
 impl BrokerConfig {
@@ -241,6 +243,7 @@ impl BrokerConfig {
             exe: None,
             env: Vec::new(),
             disabled: nothing_disabled(),
+            patience: lumit_tether::start::PATIENCE,
         }
     }
 }
@@ -361,8 +364,9 @@ impl Broker {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || read_loop(listener, &tx));
 
-        let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
-            Ok(Incoming::Connected(sender)) => sender,
+        let patience = self.config.patience;
+        let sender = match lumit_tether::start::first_word(&mut child, &rx, patience) {
+            Some(Incoming::Connected(sender)) => sender,
             _ => {
                 drop(job);
                 let _ = child.kill();
@@ -860,13 +864,13 @@ fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
 
 #[cfg(test)]
 mod describe_deadline_tests {
-    use super::{describe_deadline, HANDSHAKE_TIMEOUT};
+    use super::{describe_deadline, OPEN_PATIENCE};
     use crate::quirks::Quirks;
 
     #[test]
     fn describe_takes_the_handshake_ceiling_by_default() {
         let quirks = Quirks::default();
-        assert!(quirks.control_timeout < HANDSHAKE_TIMEOUT);
-        assert_eq!(describe_deadline(&quirks), HANDSHAKE_TIMEOUT);
+        assert!(quirks.control_timeout < OPEN_PATIENCE);
+        assert_eq!(describe_deadline(&quirks), OPEN_PATIENCE);
     }
 }

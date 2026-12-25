@@ -642,6 +642,10 @@ impl AudioProcessor for HostedAudio {
         self.host.latency()
     }
 
+    fn may_ring_on(&self) -> bool {
+        true
+    }
+
     fn wants_reopen(&self) -> bool {
         self.host.wants_restart()
     }

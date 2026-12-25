@@ -124,15 +124,33 @@ fn a_precomp_held_over_a_shutter_is_planned_as_the_frame_it_holds() {
 fn a_shutter_reads_each_step_of_a_nested_posterize() {
     let mut doc = Document::new();
     let (footage, probes) = clip(&mut doc);
-    let scene = comp_with(10, vec![posterize_adjustment(1.0), footage]);
-    let mut placed = text_layer(0.0);
-    placed.kind = LayerKind::Precomp { comp: scene.id };
-    doc.items.push(ProjectItem::Composition(scene.into()));
-    let outer = comp_with(10, vec![shutter(), placed]);
-    let jobs = plan_comp_frame(&doc, &outer, 2.0, Quality::default(), &probes);
-    assert_eq!(jobs[0].source_frame, 20);
-    let step = jobs[0].shutter.iter().find(|s| s.offset == -10.0);
-    assert_eq!(step.map(|s| s.source_frame), Some(10));
+    let mut warped = footage.clone();
+    warped.effects = vec![instantiate("timewarp").unwrap()];
+    for (layer, then, frame) in [(footage, -10.0, 10), (warped, -15.0, 5)] {
+        let scene = comp_with(10, vec![posterize_adjustment(1.0), layer]);
+        let mut placed = text_layer(0.0);
+        placed.kind = LayerKind::Precomp { comp: scene.id };
+        doc.items.push(ProjectItem::Composition(scene.into()));
+        let outer = comp_with(10, vec![shutter(), placed]);
+        let jobs = plan_comp_frame(&doc, &outer, 2.0, Quality::default(), &probes);
+        assert_eq!(jobs[0].source_frame, 20);
+        let step = jobs[0].shutter.iter().find(|s| s.offset == then);
+        assert_eq!(step.map(|s| s.source_frame), Some(frame));
+    }
+}
+
+#[test]
+fn a_held_layer_keeps_its_own_shutter_under_an_echo() {
+    let mut doc = Document::new();
+    let (mut footage, probes) = clip(&mut doc);
+    footage.effects = shutter().effects;
+    let mut echo = shutter();
+    echo.effects = vec![instantiate("echo").unwrap()];
+    let comp = comp_with(10, vec![posterize_adjustment(1.0), echo, footage]);
+    let jobs = plan_comp_frame(&doc, &comp, 1.6, Quality::default(), &probes);
+    assert_eq!(jobs[0].source_frame, 10);
+    let again = |s: &crate::decode::ShutterSample| (s.offset + 6.0).abs() < 1e-6;
+    assert!(!jobs[0].shutter.iter().any(again));
 }
 
 #[test]
