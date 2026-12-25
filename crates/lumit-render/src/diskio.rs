@@ -502,6 +502,44 @@ mod tests {
         assert!(used > 0 && entries == 1);
 
         assert!(!io.request(7, false));
+
+        let wait = |done: &mut dyn FnMut() -> bool| {
+            while !done() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(20));
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        let mut dirs = vec![dir.path().to_path_buf()];
+        let mut kfr = None;
+        while let Some(d) = dirs.pop() {
+            for p in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "kfr") {
+                    kfr = Some(p);
+                }
+            }
+        }
+        std::fs::write(kfr.expect("the parked file"), b"not a frame").unwrap();
+        assert!(io.request(42, false));
+        let mut read = None;
+        wait(&mut || {
+            read = io.poll();
+            read.is_some()
+        });
+        assert!(matches!(read, Some((42, None))));
+        wait(&mut || !io.contains(42));
+        wait(&mut || io.park(42, 8, 4, true, Arc::new(bytes.clone()), 8, 1000));
+        wait(&mut || io.contains(42));
+        assert!(io.request(42, true));
+        wait(&mut || {
+            read = io.poll();
+            read.is_some()
+        });
+        let again = read.and_then(|(_, frame)| frame);
+        let again = again.expect("a corrupt file is discarded and parked afresh");
+        assert_eq!(again.bytes, bytes);
+
         assert!(io.request(42, false));
         assert!(io.clear());
         while !io.active() {
