@@ -107,11 +107,12 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// click or a drag.
   final _escape = DragEscape();
   void _abandon() => setState(() {
-    _drag=null;
-    _moving=false;
-    _frozen=null;
+    _preview.cancel();
+    _drag = null;
+    _moving = false;
+    _frozen = null;
     _marquee.cancel();
-    _secondary=false;
+    _secondary = false;
   });
   bool _secondary = false;
 
@@ -426,7 +427,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                           final start = held.clip.startFrame.toDouble();
                           final base = start + rationalSeconds(points[index].time) * widget.fps;
                           final caught = _timeSnap.update(
-                            frame: base + dx / widget.axis.perFrame,
+                            frame: base + widget.axis.travel(
+                                _xOfKey(held.clip, points[index]), dx),
                             perFrame: widget.axis.perFrame,
                             targets: widget.snapTargets,
                             enabled: widget.magnet,
@@ -479,14 +481,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _moving = false;
                       _downAt = null;
                     },
-                    onPointerCancel: (_) => setState(() {
-                      _preview.cancel();
-                      _drag = null;
-                      _moving = false;
-                      _frozen = null;
-                      _marquee.cancel();
-                      _secondary = false;
-                    }),
+                    onPointerCancel: (_) {
+                      _escape.end();
+                      _abandon();
+                    },
                   ),
                 ),
               ),
@@ -539,7 +537,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     if (index <= 0 || index >= keys.length - 1) return keys;
     final perFrame = widget.axis.perFrame;
     if (perFrame <= 0) return keys;
-    final frames = dx / perFrame;
+    final frames = widget.axis.travel(_xOfKey(clip, keys[index]), dx);
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
     final base = rationalSeconds(keys[index].time);
     final wanted = _snappedTime ?? base + (widget.magnet ? frames.round() : frames) / fps;
