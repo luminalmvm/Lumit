@@ -3144,6 +3144,34 @@ fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
     }
 }
 
+#[test]
+fn a_starburst_keeps_its_shape_where_the_lens_stops_covering_the_frame() {
+    use crate::fx::lens_flare::{bake::*, params::*};
+    let texels = (APERTURE_RES * APERTURE_RES) as usize;
+    for (lens, holds) in [(16, true), (8, false)] {
+        let baked = bake_glass(
+            &LensFlareParams {
+                lens,
+                ..default_flare_params()
+            },
+            None,
+        );
+        let slices: Vec<&[f32]> = baked.vignette.chunks(texels).collect();
+        let open: Vec<f32> = slices.iter().map(|s| s.iter().sum()).collect();
+        assert_eq!(open.len(), STARBURST_FIELDS);
+        assert!(
+            open.iter().all(|&o| o >= 0.35 * open[0]),
+            "lens {lens} narrows to a sliver: {open:?}"
+        );
+        assert!(
+            open.windows(2).all(|w| w[1] <= w[0] * 1.001),
+            "lens {lens} opens again towards the corner: {open:?}"
+        );
+        let last = STARBURST_FIELDS - 1;
+        assert_eq!(slices[last] == slices[last - 1], holds, "lens {lens}");
+    }
+}
+
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
 /// the probe is shot at the prescription's native stop, so two working
 /// f-stops on one lens close the loop to bit-identically the same gain — and
