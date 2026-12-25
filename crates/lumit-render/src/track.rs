@@ -1236,10 +1236,25 @@ pub(crate) fn finish(media: Uuid, outcome: Option<Progress>) {
     }
 }
 
+fn finish_reading(media: Uuid, outcome: Option<Progress>) {
+    if !running(media) {
+        finish(media, outcome);
+    }
+}
+
+fn running(media: Uuid) -> bool {
+    let held = jobs().lock();
+    held.is_ok_and(|held| held.running.as_ref().is_some_and(|(m, _)| *m == media))
+}
+
 /// The whole of one job, on the analysis thread: read the sidecar, and only if
 /// there is nothing there, track and solve.
 pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     let media = job.media;
+    if !job.analyse && running(media) {
+        return;
+    }
+    let finish = if job.analyse { finish } else { finish_reading };
     let key = job.key;
     let kind = job.kind;
     let dir = cache_dir();
@@ -2060,7 +2075,7 @@ const ANALYSIS_MAX_EDGE: u32 = 960;
 /// [`ANALYSIS_MAX_EDGE`].
 fn analysis_scale(comp: &Composition) -> f64 {
     let long = comp.width.max(comp.height).max(1);
-    f64::from(ANALYSIS_MAX_EDGE) / f64::from(long)
+    (f64::from(ANALYSIS_MAX_EDGE) / f64::from(long)).min(1.0)
 }
 
 /// [`LumaFrames`] over a **nested composition**, rendered frame by frame through
@@ -2089,7 +2104,7 @@ impl CompLuma {
     pub fn open(doc: Arc<Document>, comp_id: Uuid) -> Option<Self> {
         let scale = analysis_scale(doc.comp(comp_id)?);
         #[allow(clippy::cast_possible_truncation)]
-        let scale = scale.min(1.0) as f32;
+        let scale = scale as f32;
         Self::open_at(doc, comp_id, scale)
     }
 

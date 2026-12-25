@@ -456,7 +456,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
               enabled: enabled && !_locked,
               onPressed: () => close(answer),
               child:
-                  MenuLabel(label, enabled: enabled && !_locked, ticked: false),
+                  MenuLabel(label, enabled: enabled && !_locked),
             );
         return [
           row('split', l10n.captionsSplit, enabled: canSplit),

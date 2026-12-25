@@ -83,8 +83,7 @@ pub(super) fn lay(
     ctx: &GpuContext,
     pipes: &DrawPipelines,
     sum: &LightSum,
-    camera: &DrawCamera,
-    light: &DrawLight,
+    (camera, light, occluder): (&DrawCamera, &DrawLight, Option<&wgpu::Texture>),
     s: &Settings,
     shutter: [f64; 2],
     frame: [f64; 2],
@@ -147,8 +146,9 @@ pub(super) fn lay(
         return Some(None);
     };
     let buffer = pipes.jobs(ctx, &jobs);
-    pipes.lay(ctx, sum, camera, light, &buffer, jobs.len() as u32);
-    Some(Some((buffer, jobs.len() as u32)))
+    let count = jobs.len() as u32;
+    pipes.lay_in_scene(ctx, sum, camera, light, &buffer, count, occluder);
+    Some(Some((buffer, count)))
 }
 
 pub(crate) fn sparks(
