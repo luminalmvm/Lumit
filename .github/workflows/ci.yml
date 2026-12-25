@@ -131,13 +131,16 @@ jobs:
         with:
           cache: linux
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
-      # Every test program but `all`, which the job below runs. plan.py
-      # fails on one these names would miss.
-      - run: cargo test --workspace --no-fail-fast --lib --bins --test '[!a]*' --test 'a[!l]*'
+      # `all` is the render tests' program, which the job below runs. It is built
+      # and skipped here, because the doc tests run apart from the rest would
+      # compile the engine again.
+      - run: |
+          printf '#!/bin/sh\ncase "$1" in */all-*) exit ;; esac\nexec "$@"\n' > "$RUNNER_TEMP/but-all"
+          chmod +x "$RUNNER_TEMP/but-all"
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$RUNNER_TEMP/but-all"
+          cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
-      - run: cargo test --workspace --doc
-        if: ${{ !cancelled() }}
       - uses: ./.github/actions/proven
         with:
           job: linux
@@ -234,6 +237,8 @@ jobs:
         with:
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every test program but `all`, which the job below runs. plan.py fails on
+      # one these names would miss.
       - run: cargo test --workspace --no-fail-fast --lib --bins --test '[!a]*' --test 'a[!l]*'
         if: ${{ !cancelled() }}
         shell: bash
