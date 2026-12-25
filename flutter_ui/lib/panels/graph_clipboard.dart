@@ -387,31 +387,24 @@ LumitClipGroup _transformClipGroup(
         l10n.unitPercent
       ),
   };
-  // The union of the axes' key frames: an axis with no key on some frame
-  // contributes the value its curve reads there, so every row is complete.
-  final frames = <double>{};
-  for (final axis in axes) {
+  // The key each axis has exactly on a frame, if any — the one whose easing
+  // the row carries. A filled-in value has no key, and so no easing.
+  final shown = [for (final _ in axes) <double, BridgeKeyframe>{}];
+  for (final (i, axis) in axes.indexed) {
     for (final k in axis.keys) {
-      frames.add(axis.frameOf(k, fps));
+      final (frame, key) = axis.shown(k, fps);
+      shown[i].putIfAbsent(frame, () => key);
     }
   }
-  final sorted = frames.toList()..sort();
+  // The union of the axes' key frames: an axis with no key on some frame
+  // contributes the value its curve reads there, so every row is complete.
+  final sorted = {for (final keys in shown) ...keys.keys}.toList()..sort();
   final columns = axes.length == 1
       ? [unit]
       : [
           for (var i = 0; i < axes.length; i++)
             '${axisLetter(i).toUpperCase()} $unit'
         ];
-
-  /// The key an axis has exactly on `frame`, if any — the one whose easing
-  /// the row carries. A filled-in value has no key, and so no easing.
-  BridgeKeyframe? keyAt(GraphClipChannel axis, double frame) {
-    for (final k in axis.keys) {
-      final (at, key) = axis.shown(k, fps);
-      if ((at - frame).abs() < 1e-9) return key;
-    }
-    return null;
-  }
 
   return LumitClipGroup(
     property: [l10n.transformSection, name],
@@ -421,13 +414,13 @@ LumitClipGroup _transformClipGroup(
         LumitClipRow(
           frame: f,
           values: [
-            for (final axis in axes)
-              keyAt(axis, f)?.value ??
+            for (final (i, axis) in axes.indexed)
+              shown[i][f]?.value ??
                   evaluateKeys(axis.keys, axis.source.secondsAt(f, fps)),
           ],
           eases: [
-            for (final axis in axes)
-              switch (keyAt(axis, f)) {
+            for (final keys in shown)
+              switch (keys[f]) {
                 final BridgeKeyframe k => (k.interpIn, k.interpOut),
                 _ => (
                     const BridgeSideInterp.linear(),

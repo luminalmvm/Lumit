@@ -694,9 +694,9 @@ class _AnimatorSection extends StatelessWidget {
     List<double>? defaults,
   ]) {
     final t = ThemeScope.of(context).theme;
-    // An animated channel shows what its curve reads at the playhead, sampled
-    // engine-side — the same answer the render will use, rather than a second
-    // interpolation living in the view.
+    // An animated channel shows what its curve reads at the playhead — the same
+    // answer the render will use, from the one reader every row shares rather
+    // than an interpolation of this row's own.
     double shown(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
           BridgeScalar_Keyframed() ||

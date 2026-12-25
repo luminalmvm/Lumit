@@ -306,7 +306,7 @@ class ProjectRowFrb extends StatefulWidget {
 
   /// Called after an edit this row made, so the panel re-reads at once rather
   /// than waiting for the engine's change stream to come back around.
-  final VoidCallback onLocalEdit;
+  final void Function([Iterable<String>? touched]) onLocalEdit;
 
   final ValueChanged<int> onSetLabel;
 
@@ -411,7 +411,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     final text = _rename?.text.trim() ?? '';
     if (text.isNotEmpty && text != widget.name) {
       item.rename(name: text);
-      widget.onLocalEdit();
+      widget.onLocalEdit([projectItemId(item)]);
     }
     _rename?.dispose();
     _rename = null;
