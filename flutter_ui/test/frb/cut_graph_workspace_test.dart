@@ -1478,7 +1478,7 @@ void main() {
       final loaded = Completer<void>();
       final samples = GraphSamples(loaded.complete);
       samples.visible([expression], ui.model.heldRevision, 12 / graph.fps,
-          40 / graph.fps, 112);
+          40 / graph.fps, 112, graph.fps);
       await loaded.future.timeout(const Duration(seconds: 10));
       final read = samples.curve(expression, expression.keys, GraphLens.value)!;
       expect(read(16 / graph.fps), closeTo(108, 1e-5));
