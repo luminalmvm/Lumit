@@ -51,7 +51,7 @@ fn opening_a_project_keeps_every_saved_frame_there_is_room_for() {
     let other = cache_claiming(folder.path(), "other", 60);
     let small = cache_claiming(folder.path(), "small", 10);
     let big = cache_claiming(folder.path(), "big", 100);
-    let mut disk = lumit_render::diskio::spawn();
+    let mut disk = lumit_render::diskio::spawn(lumit_budget::Ledger::new(), 0);
     let mut sent = DiskSent::new();
 
     for (epoch, root, frames) in [(0, small, 10), (1, big, 100)] {
@@ -76,7 +76,7 @@ fn a_new_folder_and_a_smaller_limit_at_once_leave_the_old_folder_alone() {
     let elsewhere = tempfile::tempdir().expect("another folder");
     let other = cache_claiming(folder.path(), "other", 60);
     let own = cache_claiming(folder.path(), "own", 100);
-    let mut disk = lumit_render::diskio::spawn();
+    let mut disk = lumit_render::diskio::spawn(lumit_budget::Ledger::new(), 0);
     let mut sent = DiskSent::new();
 
     open(&mut disk, &mut sent, 200 * GIB, 0, own.clone());

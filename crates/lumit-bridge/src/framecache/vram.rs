@@ -99,7 +99,10 @@ impl CardCache {
             request
         };
         let frames = budget - budget / 4;
-        let intermediates = if playback == Some(BridgePlaybackMode::EveryFrame) {
+        // Effects and nested comps keep their share while playing, unless the
+        // card is short.
+        let every_frame = playback == Some(BridgePlaybackMode::EveryFrame);
+        let intermediates = if every_frame && self.short_of_card() {
             0
         } else {
             budget / 4
@@ -111,7 +114,7 @@ impl CardCache {
         if self.applied == Some((frames, intermediates)) && renderer.ram_preview() == ram {
             return false;
         }
-        renderer.set_preview_slots(ram.then_some(crate::playback::PREFETCH_AHEAD as usize + 1));
+        renderer.set_preview_slots(ram.then_some(usize::MAX));
         renderer.set_effect_cache_budget(intermediates);
         renderer.set_frame_texture_budget(frames);
         self.applied = Some((frames, intermediates));
@@ -124,6 +127,13 @@ impl CardCache {
             renderer.frame_texture_stats().0 as u64,
         );
         true
+    }
+
+    fn short_of_card(&self) -> bool {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        return self.pressure.cap.is_some();
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        false
     }
 
     pub(crate) fn pause_fill(&self) -> bool {

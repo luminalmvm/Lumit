@@ -114,9 +114,32 @@ pub(super) fn trace_scope(
             }
         },
     };
+    publish(&req.kinds, traced, stream);
+    Ok(())
+}
+
+/// Trace the picture just shown without waiting for the card: the traces are
+/// published as they come back.
+#[frb(ignore)]
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn trace_shown(
+    req: RenderScopeRequest,
+    renderer: &lumit_render::headless::HeadlessRenderer,
+    shown: &lumit_render::headless::PreparedFrame,
+    stream: &WorkerResponseStream,
+) {
+    let (kinds, mut stream) = (req.kinds.clone(), stream.clone());
+    renderer.start_prepared_trace(shown, &req.kinds, req.colours, move |traced| {
+        publish(&kinds, traced, &mut stream);
+    });
+}
+
+#[frb(ignore)]
+#[cfg(not(target_arch = "wasm32"))]
+fn publish(kinds: &[u32], traced: Result<Vec<Vec<u8>>, String>, stream: &mut WorkerResponseStream) {
     match traced {
         Ok(traces) => {
-            for (&kind, rgba) in req.kinds.iter().zip(traces) {
+            for (&kind, rgba) in kinds.iter().zip(traces) {
                 _ = stream.add(WorkerResponse::Scope(crate::api::state::BridgeScopeTrace {
                     kind,
                     rgba,
@@ -125,7 +148,6 @@ pub(super) fn trace_scope(
         }
         Err(err) => note!("Scope trace failed: {err}"),
     }
-    Ok(())
 }
 
 #[frb(ignore)]

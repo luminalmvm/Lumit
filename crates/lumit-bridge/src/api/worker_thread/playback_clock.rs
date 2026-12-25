@@ -1,5 +1,16 @@
 use super::*;
 
+/// What playback does about frames the card had no memory for: the coarsest
+/// size after the second, a longer wait after each.
+#[derive(Default)]
+#[frb(ignore)]
+pub(super) struct Pressure {
+    pub(super) reduced: bool,
+    once: bool,
+    pub(super) yields: u32,
+    pub(super) retry: Option<web_time::Instant>,
+}
+
 impl Playback {
     pub(super) fn ready_frames(&self) -> impl Iterator<Item = u64> + '_ {
         self.ring
@@ -237,6 +248,38 @@ impl Playback {
     pub(super) fn retry_frame(&mut self, frame: u64) {
         self.next = frame;
         self.ended = false;
+    }
+
+    pub(super) fn yield_frame(&mut self, frame: u64) {
+        self.retry_frame(frame);
+        self.pressure.reduced = std::mem::replace(&mut self.pressure.once, true);
+        self.prefetched_to = None;
+        self.cut_ahead_to = None;
+        let backoff = self.pressure.yields;
+        self.pressure.yields = backoff.saturating_add(1);
+        self.pressure.retry = (backoff > 0).then(|| {
+            web_time::Instant::now() + std::time::Duration::from_millis(250 << (backoff - 1).min(3))
+        });
+    }
+
+    /// Whether the pictures go out on a thread of their own, so nothing this
+    /// one does holds them up.
+    pub(super) fn presents_itself(&self) -> bool {
+        cfg!(all(
+            any(windows, target_os = "linux"),
+            feature = "desktop-vulkan"
+        )) && matches!(self.mode, BridgePlaybackMode::EveryFrame)
+    }
+
+    pub(super) fn hold_for_present(&self) -> Option<std::time::Duration> {
+        if !self.serving_cache || self.ring.is_empty() || self.presents_itself() {
+            return None;
+        }
+        let left = self
+            .next_present_due?
+            .saturating_duration_since(web_time::Instant::now());
+        let half = std::time::Duration::from_secs_f64(0.5 / self.fps.max(1.0));
+        (left < self.ahead_cost.max(half)).then_some(left)
     }
 
     /// Whether the leg has frames left to render.

@@ -89,7 +89,7 @@ pub(super) fn render_item(
             // A scratch composition is not the document, so its frames are not
             // banked against one: cacheable would file a picture under a
             // composition nothing else can ever ask for.
-            None,
+            false,
         );
     });
     Ok(())
@@ -240,7 +240,7 @@ pub(super) fn follow(
         &grid,
         stream,
         BridgePlaybackMode::Adaptive,
-        None,
+        false,
     );
     state.set_view_id(playing);
     look_at(state, playing);

@@ -2,21 +2,24 @@ use super::*;
 use lumit_render::headless::PreparedFrame;
 
 pub(super) struct PlaybackPicture {
-    prepared: PreparedFrame,
+    pub(super) prepared: PreparedFrame,
+    pub(super) tier: u32,
     #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
-    staged: Option<lumit_render::vulkan_viewer::StagedFrame>,
+    pub(super) staged: Option<lumit_render::vulkan_viewer::StagedFrame>,
 }
 
 impl PlaybackPicture {
     pub(super) fn new(
         _renderer: &mut HeadlessRenderer,
         prepared: PreparedFrame,
+        tier: u32,
         _view: u32,
     ) -> Self {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         let staged = _renderer.stage_vulkan(&prepared, _view).ok();
         Self {
             prepared,
+            tier,
             #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
             staged,
         }
@@ -35,8 +38,8 @@ impl PlaybackPicture {
         frame: u64,
         stream: &mut WorkerResponseStream,
         view: u32,
-    ) {
-        let prepared = &self.prepared;
+    ) -> PreparedFrame {
+        let (prepared, tier) = (&self.prepared, self.tier);
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         let staged = self.staged.map(|staged| {
             let handle = renderer.show_vulkan(staged, view)?;
@@ -62,7 +65,7 @@ impl PlaybackPicture {
             Ok(shared) => notify(
                 stream,
                 prepared,
-                view,
+                (view, tier),
                 frame,
                 shared.handle,
                 renderer.effects_preparing(),
@@ -92,7 +95,7 @@ impl PlaybackPicture {
                     primary_node: shared
                         .primary_node
                         .map(|(major, minor)| BridgeDrmNode { major, minor }),
-                    tier: crate::realtime::tier(),
+                    tier,
                     view,
                     reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                     reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
@@ -111,9 +114,10 @@ impl PlaybackPicture {
             target_arch = "wasm32"
         )))]
         {
-            let _ = (renderer, frame, prepared, stream, view);
+            let _ = (renderer, frame, prepared, stream, view, tier);
             note!("No zero-copy transport in this build; dropping the frame");
         }
+        self.prepared
     }
 }
 
@@ -122,9 +126,23 @@ pub(super) struct Shown {
     pub(super) at: web_time::Instant,
     pub(super) audio: Option<f64>,
     pub(super) cost: f64,
+    /// When the presenter shows the next one, and whether it is making up
+    /// for time lost.
+    pub(super) paced: Option<(Option<crate::playback::CatchUp>, web_time::Instant)>,
 }
 
 impl Playback {
+    /// Another view's picture has just held this run up: the pictures after
+    /// it make up the time, and the sound stays on.
+    pub(super) fn catch_up(&mut self) {
+        self.catching_up = Some(crate::playback::CatchUp::START);
+        self.held_up = true;
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        if let Some(presenter) = &self.presenter {
+            presenter.catch_up();
+        }
+    }
+
     pub(super) fn pending_pictures(&self) -> usize {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         return self.presenter.as_ref().map_or(0, paced::Presenter::pending);
@@ -141,10 +159,9 @@ impl Playback {
             .max(1);
         #[cfg(not(all(any(windows, target_os = "linux"), feature = "desktop-vulkan")))]
         let keep = 1;
-        if let Some((frame, _)) = self.ring.get(keep) {
-            self.next = *frame;
+        if let Some(frame) = self.ring.get(keep).map(|(frame, _)| *frame) {
             self.ring.truncate(keep);
-            self.ended = false;
+            self.retry_frame(frame);
         }
     }
 
@@ -152,12 +169,12 @@ impl Playback {
         &mut self,
         renderer: &mut HeadlessRenderer,
         stream: &mut WorkerResponseStream,
-    ) -> Option<Shown> {
+    ) -> Option<(Shown, PreparedFrame)> {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         if matches!(self.mode, BridgePlaybackMode::EveryFrame) && self.pre_rolled {
             if let Some(shown) = self.presenter.as_mut().and_then(paced::Presenter::receipt) {
-                self.ring.pop_front();
-                return Some(shown);
+                let (_, picture) = self.ring.pop_front()?;
+                return Some((shown, picture.prepared));
             }
             let pending = self.pending_pictures();
             if let Some(due) = self.next_present_due {
@@ -177,13 +194,7 @@ impl Playback {
                     let Some(timer) = &mut self.presenter else {
                         break;
                     };
-                    if !timer.arm(
-                        due,
-                        *frame,
-                        &picture.prepared,
-                        &mut picture.staged,
-                        renderer.effects_preparing(),
-                    ) {
+                    if !timer.arm(due, *frame, picture, renderer.effects_preparing()) {
                         break;
                     }
                 }
@@ -202,13 +213,15 @@ impl Playback {
             None
         };
         let frame = self.source_frame(frame);
-        picture.present(renderer, frame, stream, self.view);
-        Some(Shown {
+        let prepared = picture.present(renderer, frame, stream, self.view);
+        let shown = Shown {
             frame,
             at,
             audio,
             cost: at.elapsed().as_secs_f64(),
-        })
+            paced: None,
+        };
+        Some((shown, prepared))
     }
 }
 
@@ -220,7 +233,7 @@ impl Playback {
 pub(super) fn notify(
     stream: &WorkerResponseStream,
     prepared: &PreparedFrame,
-    view: u32,
+    (view, tier): (u32, u32),
     frame: u64,
     handle: u64,
     preparing: bool,
@@ -232,7 +245,7 @@ pub(super) fn notify(
             frame,
             width,
             height,
-            tier: crate::realtime::tier(),
+            tier,
             view,
             reach: prepared.reach().map(|r| r.rect.map(f64::from)),
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),

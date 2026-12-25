@@ -7,8 +7,12 @@ impl WorkerEpochs {
         view: u32,
         active: u32,
         dragging: bool,
+        playing: bool,
     ) -> crate::lanes::Turn {
         let (mut watch, mut at_once) = (Vec::new(), Vec::new());
+        if playing {
+            at_once.push(self.transport.token());
+        }
         {
             let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
             let lane = lanes.entry(view).or_default();
@@ -79,13 +83,16 @@ pub(super) fn handle_requests(
                 }
                 WorkerRequest::RenderComp(req) => {
                     let epochs = state.epochs.clone();
-                    let turn =
-                        epochs.begin_picture(req.view, state.active_view(), sharpen::dragged());
+                    let turn = epochs.begin_picture(
+                        req.view,
+                        state.active_view(),
+                        sharpen::dragged(),
+                        state.playback.is_some(),
+                    );
                     let out = render_comp(req, state, stream);
                     crate::lanes::Lanes::end(&epochs.stops, turn);
                     if let Some(playback) = &mut state.playback {
-                        playback.catching_up = Some(crate::playback::CatchUp::START);
-                        playback.held_up = true;
+                        playback.catch_up();
                     }
                     out
                 }
@@ -369,6 +376,7 @@ pub(super) fn render_comp(
     // not pull either over to itself.
     let prefix = if req.active {
         state.last_shown = Some((req.view, req.comp.clone(), req.frame, req.scale));
+        state.fill_at = None;
         state.fill_exhausted = false;
         set_prefix(state, req.prefix.clone());
         state.prefix.clone()
@@ -378,6 +386,17 @@ pub(super) fn render_comp(
         state.beside_shown.push(shown);
         None
     };
+    // A run about to start shows this frame itself.
+    let playing = req.active
+        && state.playback.as_ref().is_some_and(|p| {
+            p.last_presented.is_none()
+                && p.ring.is_empty()
+                && p.comp.id == req.comp.id
+                && p.view == req.view
+                && p.next == req.frame
+                && p.scale == req.scale
+                && p.revision == revision
+        });
     let view = state.camera_view();
     let document = viewed_through(prefix, view, document);
     // A committed document: cacheable, and a held frame serves the scrub.
@@ -390,20 +409,23 @@ pub(super) fn render_comp(
     if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
         state.sharpen = None;
     }
-    let (divisor, measure) =
-        sharpen::still_size(state, &req, &document, cacheable, draft, revision);
+    let size = sharpen::still_size(state, &req, &document, cacheable, draft, revision);
+    let divisor = size.divisor;
+    if playing && (!size.edited || divisor == 1) {
+        return Ok(());
+    }
     let shown_doc = if divisor > 1 {
         sharpen::drafted(&document)
     } else {
         document.clone()
     };
-    if draft || scrub::ready(state, stream, &req, &shown_doc, divisor, cacheable) {
+    if draft || size.edited || scrub::ready(state, stream, &req, &shown_doc, divisor, cacheable) {
         let _draft = (divisor > 1).then(|| {
             lumit_render::plan::drag_preview(
                 super::still_quality(req.scale / divisor as f32).display_scale,
             )
         });
-        watched(state, stream, req.frame, measure, |state, stream| {
+        watched(state, stream, req.frame, size.measure, |state, stream| {
             publish_frame(
                 state,
                 req.comp.id,
@@ -412,13 +434,35 @@ pub(super) fn render_comp(
                 &shown_doc,
                 stream,
                 req.mode,
-                (cacheable && divisor == 1).then_some(revision),
+                cacheable && divisor == 1,
             );
         });
     }
     scrub::finished();
+    if playing {
+        return Ok(());
+    }
+    if cacheable && req.active && divisor == 1 && !size.edited && !size.scrubbing {
+        let quality = still_quality(req.scale);
+        let last = document.comp(req.comp.id).map_or(0, |c| {
+            c.frame_rate
+                .frame_at(lumit_core::time::CompTime(c.duration.0))
+                .max(1) as u64
+                - 1
+        });
+        crate::name_ahead::name_ahead(
+            &mut state.names,
+            &state.renderer,
+            &document,
+            (revision, req.view, req.comp.id, crate::names::tag(quality)),
+            quality,
+            req.frame,
+            last,
+            1,
+        );
+    }
     let full = document.clone();
-    sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
+    sharpen::after_still(state, &req, size, (shown_doc, document), cacheable);
     if state.renderer.frames_yielded() != yields || over_budget::smaller(state, before).is_some() {
         sharpen::after_yield(state, &req, full, cacheable, before);
     }
@@ -502,18 +546,9 @@ pub(super) fn sample_pixels(
             // any of it is put right, so this copies 129 pixels a side and not
             // the frame.
             let bgra = zero_copy_wants_bgra();
-            let on_card = name
-                .and_then(|key| state.renderer.read_back_frame_texture(key, bgra))
-                .and_then(|(w, h, bytes)| {
-                    cut_patch(&bytes, w, h, u, v, req.window).map(|mut p| {
-                        if bgra {
-                            for px in p.rgba.chunks_exact_mut(4) {
-                                px.swap(0, 2);
-                            }
-                        }
-                        (p, w, h)
-                    })
-                });
+            let on_card = name.and_then(|key| {
+                dropper::cut_from_card(&state.renderer, key, bgra, (u, v), req.window)
+            });
 
             // Then the RAM bank, in place under the cache lock: a bounded copy
             // of the window's own pixels, not of the frame around them. A frame

@@ -29,6 +29,9 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         presenter: None,
         revision: 0,
         heard: 0,
+        pressure: Default::default(),
+        serving_cache: false,
+        ahead_cost: std::time::Duration::ZERO,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,
@@ -96,7 +99,7 @@ fn a_reverse_run_counts_down_and_ends_after_frame_zero() {
     }
     assert_eq!(p.advance(), None, "after frame zero, the leg is over");
     assert!(!p.has_more(), "and it stays over");
-    p.retry_frame(0);
+    p.yield_frame(0);
     assert_eq!(p.advance(), Some(0));
     assert_eq!(p.advance(), None);
 
@@ -110,7 +113,7 @@ fn a_reverse_run_counts_down_and_ends_after_frame_zero() {
     p.rate = crate::playback::Rate::new(4, 1);
     let forward: Vec<_> = std::iter::from_fn(|| p.advance()).collect();
     assert_eq!(forward, [0, 4, 8, 10]);
-    p.retry_frame(10);
+    p.yield_frame(10);
     assert_eq!(p.advance(), Some(10));
     assert_eq!(p.advance(), None);
     for reverse in [false, true] {
@@ -250,6 +253,17 @@ fn a_scrub_supersedes_whatever_the_transport_mode() {
         super::classify_request(&super::WorkerRequest::StopPlayback),
         DrainClass::PictureKeepAll
     ));
+
+    let (tx, _rx) = channel();
+    let worker = super::WorkerSender::new(tx);
+    let playing = worker.epochs.transport.token();
+    assert!(worker
+        .send(scrub(5, BridgePlaybackMode::EveryFrame))
+        .is_ok());
+    assert!(!playing.cancelled());
+    assert!(worker.send(super::WorkerRequest::StopPlayback).is_ok());
+    assert!(playing.cancelled());
+    assert!(!worker.epochs.transport.token().cancelled());
 }
 
 /// **The multi-viewer regression** (docs/impl/multi-viewer.md §2.4 rule 2).

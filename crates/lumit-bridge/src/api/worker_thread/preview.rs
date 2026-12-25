@@ -301,6 +301,7 @@ pub(super) fn publish_preview(
     state.serve_active();
     let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     let settled = settled.map(|d| viewed_through(state.prefix.clone(), state.camera_view(), d));
+    let _memo = lumit_eval::key_memo::KeyMemo::enter();
     let view = state.view_id();
     let limit = crate::realtime::drag_limit();
     let started = web_time::Instant::now();
@@ -310,10 +311,22 @@ pub(super) fn publish_preview(
         let pixels = crate::preview_size::pixels(&document, comp.id, asked);
         crate::preview_size::drag_divisor(comp.id, view, asked, pixels, limit, started)
     };
+    let divisor = if divisor > 1
+        && settled.is_none()
+        && state
+            .renderer
+            .recomposites(&document, comp.id, frame, still_quality(asked))
+    {
+        1
+    } else {
+        divisor
+    };
     let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);
     let yields = state.renderer.frames_yielded();
     watched(state, stream, frame, false, |state, stream| {
+        let _draft = (divisor > 1)
+            .then(|| lumit_render::plan::drag_preview(still_quality(scale).display_scale));
         publish_frame(
             state,
             comp.id,
@@ -322,10 +335,12 @@ pub(super) fn publish_preview(
             &document,
             stream,
             BridgePlaybackMode::EveryFrame,
-            None,
+            false,
         );
     });
     lumit_render::build::set_outlines_only(false);
+    // Asking for the frame again would show the committed one over the drag.
+    state.black = None;
 
     if state.renderer.frames_yielded() != yields {
         crate::preview_size::yielded(comp.id, view, asked, divisor);
