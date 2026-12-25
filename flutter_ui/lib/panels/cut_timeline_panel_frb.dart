@@ -1428,16 +1428,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _heightsHere?.removeWhere((id, _) => !rows.contains(id));
     // A clip's link and its group, and the links of the clips in its group,
     // so a grouped picture clip brings its sound along.
-    final direct = <String, Set<String>>{};
-    for (final set in byLink.values) {
-      for (final id in set) {
-        (direct[id] ??= {}).addAll(set);
-      }
-    }
-    _mates = {
-      for (final MapEntry(key: id, value: near) in direct.entries)
-        id: {for (final m in near) ...?direct[m]},
-    };
+    _mates = cutMatesOf(byLink.values);
     final kept = {
       for (final id in _selected)
         if (of.containsKey(id)) id

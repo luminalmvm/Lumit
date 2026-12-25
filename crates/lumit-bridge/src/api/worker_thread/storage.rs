@@ -118,47 +118,22 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
 #[frb(ignore)]
 fn sync_disk(state: &mut WorkerState) {
     let (epoch, location) = crate::framecache::disk::location();
-    let root = disk_root(state, &location);
-    if (epoch, root.clone()) != state.seen_disk_location {
-        state.seen_disk_location = (epoch, root.clone());
-        crate::framecache::disk::publish_root(
-            root.as_ref().map(|r| r.to_string_lossy().into_owned()),
-        );
-        _ = state
-            .disk
-            .tx
-            .send(lumit_render::diskio::Cmd::SetRoot(root.clone()));
+    let kept = &mut state.disk_sent.root;
+    let root = disk_root(&state.project, kept, epoch, &location);
+    let moved = state.disk_sent.follow(
+        &mut state.disk,
+        crate::framecache::disk::budget(),
+        (epoch, root),
+        crate::framecache::disk::room,
+    );
+    if moved {
+        let root = state.disk_sent.location.1.as_deref();
+        crate::framecache::disk::publish_root(root.map(|r| r.to_string_lossy().into_owned()));
         // A different folder holds different frames, so there may be something
         // to promote again — and everything held is unparked as far as the new
         // folder is concerned, thus there is a backup to make.
         state.fill_exhausted = false;
         state.backup_exhausted = false;
-    }
-    let budget = crate::framecache::disk::budget();
-    if budget != state.applied_disk_budget {
-        state.applied_disk_budget = budget;
-        _ = state
-            .disk
-            .tx
-            .send(lumit_render::diskio::Cmd::SetCap(budget));
-    }
-    // The drive is asked now and then rather than every turn, and the answer
-    // only sent on when it has moved by more than a frame or two.
-    if state.disk_room_asked.elapsed() >= DISK_ROOM_EVERY {
-        state.disk_room_asked = web_time::Instant::now();
-        let room = root.as_deref().map_or(u64::MAX, |r| {
-            crate::framecache::disk::room(
-                r,
-                state
-                    .disk
-                    .used_bytes
-                    .load(std::sync::atomic::Ordering::Relaxed),
-            )
-        });
-        if room.abs_diff(state.applied_disk_room) > 256 << 20 {
-            state.applied_disk_room = room;
-            _ = state.disk.tx.send(lumit_render::diskio::Cmd::SetRoom(room));
-        }
     }
     let clears = crate::framecache::disk::clears();
     if clears != state.seen_disk_clears {
@@ -170,6 +145,65 @@ fn sync_disk(state: &mut WorkerState) {
     crate::framecache::disk::publish(disk_used, disk_entries);
 }
 
+#[frb(ignore)]
+pub(super) struct DiskSent {
+    pub(super) budget: u64,
+    pub(super) room: Option<u64>,
+    pub(super) location: (u64, Option<std::path::PathBuf>),
+    room_asked: web_time::Instant,
+    root: crate::project_cache::KeptRoot,
+}
+
+impl DiskSent {
+    pub(super) fn new() -> Self {
+        Self {
+            budget: 0,
+            room: None,
+            location: (u64::MAX, None),
+            room_asked: crate::turns::long_ago(DISK_ROOM_EVERY),
+            root: crate::project_cache::KeptRoot::default(),
+        }
+    }
+
+    pub(super) fn follow(
+        &mut self,
+        disk: &mut lumit_render::diskio::DiskIo,
+        budget: u64,
+        location: (u64, Option<std::path::PathBuf>),
+        room: impl Fn(&std::path::Path, u64) -> u64,
+    ) -> bool {
+        let moved = location != self.location;
+        if budget != self.budget {
+            if moved {
+                disk.set_root(None);
+            }
+            self.budget = budget;
+            _ = disk.tx.send(lumit_render::diskio::Cmd::SetCap(budget));
+        }
+        if moved {
+            disk.set_root(location.1.clone());
+            self.location = location;
+            self.room = None;
+            self.room_asked = crate::turns::long_ago(DISK_ROOM_EVERY);
+        }
+        // The drive is asked now and then rather than every turn, and the answer
+        // only sent on when it has moved by more than a frame or two.
+        if self.room_asked.elapsed() >= DISK_ROOM_EVERY {
+            if let Some(used) = disk.used_once_open() {
+                self.room_asked = web_time::Instant::now();
+                let root = self.location.1.as_deref();
+                let room = root.map_or(u64::MAX, |r| room(r, used));
+                let changed = |sent| room.abs_diff(sent) > 256 << 20;
+                if self.room.is_none_or(changed) {
+                    self.room = Some(room);
+                    _ = disk.tx.send(lumit_render::diskio::Cmd::SetRoom(room));
+                }
+            }
+        }
+        moved
+    }
+}
+
 /// Where this project's parked frames belong, for the location the user chose.
 ///
 /// `None` means the tier stays off — only possible on a platform with no home
@@ -179,12 +213,14 @@ fn sync_disk(state: &mut WorkerState) {
 /// save, so its frames are still there tomorrow).
 #[frb(ignore)]
 fn disk_root(
-    state: &WorkerState,
+    project: &ProjectReference,
+    kept: &mut crate::project_cache::KeptRoot,
+    epoch: u64,
     location: &crate::framecache::disk::Location,
 ) -> Option<std::path::PathBuf> {
-    let project = state.project.state().ok()?;
+    let project = project.state().ok()?;
     let project = project.read().ok()?;
-    crate::project_cache::root(&project, location)
+    kept.root(&project, epoch, location)
 }
 
 /// Collect the frames the graphics card has finished handing back, and put them
@@ -263,7 +299,7 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             }
             state.unparked.push_back(waiting);
         }
-        let on_disk = filed && state.seen_disk_location.1.is_some();
+        let on_disk = filed && state.disk_sent.location.1.is_some();
         if !(demoted.still_on_card && on_disk) {
             crate::framecache::put_demoted(demoted.key, &demoted, bytes);
         }
@@ -382,3 +418,7 @@ const DISK_PROMOTION_COST_MS: u32 = 16;
 /// room over for the IO thread to be mid-queue; each ask is one message, so
 /// over-asking costs a few reads at worst, never a stall.
 pub(super) const DISK_PRE_ASK: u64 = 32;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

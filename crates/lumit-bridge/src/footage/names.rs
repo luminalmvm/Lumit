@@ -11,6 +11,10 @@ pub(crate) fn allowed(name: &str) -> String {
     name.replace(barred, "_")
 }
 
+pub(super) fn quickest_first(footage: &mut [&FootageItem]) {
+    footage.sort_by_cached_key(|footage| !sent_whole(&file_name(footage)));
+}
+
 pub(super) fn sent_whole(name: &str) -> bool {
     let ext = name
         .rsplit('.')
