@@ -31,12 +31,11 @@ fn a_read_the_device_is_lost_under_fails() {
         return;
     };
     let engine = ColourEngine::new(&ctx);
-    let Some(tex) = engine.upload_display8(&ctx, &[0; 4], 1, 1, false) else {
-        panic!("no picture")
-    };
-    let mut read = engine.start_readback8(&ctx, &tex);
+    let read = engine
+        .upload_display8(&ctx, &[0; 4], 1, 1, false)
+        .map(|tex| engine.start_readback8(&ctx, &tex));
     ctx.simulate_device_loss();
-    assert!(read.wait(&ctx).is_err());
+    assert!(read.is_some_and(|mut read| read.wait(&ctx).is_err()));
 }
 
 #[cfg(target_os = "macos")]
