@@ -262,6 +262,7 @@ pub struct NeighbourTextures {
     let_go: bool,
     pressed: bool,
     drawn: Option<(uuid::Uuid, u64)>,
+    turned_away: Vec<u128>,
 }
 
 impl super::CompositeFlow {
@@ -307,6 +308,7 @@ impl super::CompositeFlow {
 impl NeighbourTextures {
     fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
         self.pressed = std::mem::take(&mut self.let_go);
+        self.turned_away.clear();
         if self.drawn.replace(at) == Some(at) {
             return;
         }
@@ -386,7 +388,7 @@ impl NeighbourTextures {
         let picture = upload();
         // A frame nobody holds any more will never be asked for again.
         self.kept.retain(Kept::held);
-        // Nothing new is kept under pressure, as the effect cache files nothing.
+        // Under pressure nothing new is kept until one frame asks for it twice.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
         let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
@@ -397,10 +399,15 @@ impl NeighbourTextures {
                 kept = kept.saturating_sub(k.charge.bytes());
             }
         }
-        let held = match ctx.vram_pressure().should_trim() || kept + bytes > most {
+        let again = raster.is_some_and(|n| self.turned_away.contains(&n));
+        let short = ctx.vram_pressure().should_trim() || kept + bytes > most;
+        let held = match short && !again {
             true => None,
             false => ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes),
         };
+        if held.is_none() && !again {
+            self.turned_away.extend(raster);
+        }
         if let Some(held) = held {
             self.kept.push(Kept {
                 pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
