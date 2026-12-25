@@ -3081,6 +3081,8 @@ class _ExportDialogState extends State<_ExportDialog> {
   Future<void> _send() async {
     final path = _stays ? _stayingName : await _where();
     if (path == null || !mounted) return;
+    final app = context.read<LumitState>();
+    if (app.relinking && !await app.settleRelinks() || !mounted) return;
     try {
       widget.comp.remoteSend(
           computer: _on == '*' ? '' : _on,

@@ -114,7 +114,7 @@ class LumitState extends ChangeNotifier {
 
   int _historyHolds = 0;
 
-  bool get historyHeld => _historyHolds > 0;
+  bool get historyHeld => _historyHolds > 0 || relinking;
 
   VoidCallback holdHistory() {
     _historyHolds++;
@@ -125,36 +125,54 @@ class LumitState extends ChangeNotifier {
     };
   }
 
-  final _relinks = <Future<void>>{};
+  /// The relinks still finding files, each with the project it is for. One
+  /// left by a project that has been closed holds nothing in the next.
+  final _relinks = <(ProjectReference?, Future<void>)>{};
 
-  bool get relinking => _relinks.isNotEmpty;
+  bool get relinking => _relinks.any((r) => r.$1 == project);
 
   Future<void> relink(FootageReference footage, String path) async {
-    final release = holdHistory();
-    final done = footage.relink(path: path);
-    _relinks.add(done);
+    final going = (project, footage.relink(path: path));
+    _relinks.add(going);
     try {
-      await done;
+      await going.$2;
     } finally {
-      _relinks.remove(done);
-      release();
+      _relinks.remove(going);
     }
   }
 
-  Future<void> settleRelinks() async {
-    for (final done in _relinks.toList()) {
+  /// Wait for the relinks under way in the open project. False when it has
+  /// been closed or replaced meanwhile.
+  Future<bool> settleRelinks() async {
+    final of = project;
+    while (relinking) {
       try {
-        await done;
+        await _relinks.firstWhere((r) => r.$1 == of).$2;
       } catch (_) {}
+      if (project != of) return false;
     }
+    return true;
   }
 
   void undo() => _step((project) => project.undo());
 
   void redo() => _step((project) => project.redo());
 
+  ProjectReference? _stepWaits;
+
   void _step(void Function(ProjectReference) take) {
-    if (historyHeld) return;
+    if (_historyHolds > 0) return;
+    // The step to take back is the relink itself, once it has landed.
+    if (relinking) {
+      final of = project;
+      if (_stepWaits == of) return;
+      _stepWaits = of;
+      unawaited(settleRelinks().then((here) {
+        if (_stepWaits == of) _stepWaits = null;
+        if (here) _step(take);
+      }));
+      return;
+    }
     settleHistory();
     if (project case final open?) take(open);
     notifyDocumentChanged();
@@ -348,6 +366,12 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
+    return holdsUnsaved;
+  }
+
+  /// Whether closing the open project now would lose something: an edit
+  /// since the last save, or a relink that has yet to land.
+  bool get holdsUnsaved {
     if (relinking) return true;
     try {
       return project?.isDirty() ?? false;

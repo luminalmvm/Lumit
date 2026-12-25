@@ -794,6 +794,15 @@ pub(crate) fn queue_again(id: u32) -> Option<u32> {
     driving::queue_again(id)
 }
 
+/// `relink` has ended. The exports queued while it ran are let go, with the
+/// edits `ops` answers made to each of their documents.
+pub(crate) fn relinked(
+    relink: uuid::Uuid,
+    ops: Option<&dyn Fn(&lumit_core::model::Document) -> Vec<lumit_core::ops::Op>>,
+) {
+    driving::relinked(relink, ops);
+}
+
 pub(crate) fn today() -> String {
     names::today()
 }
@@ -900,6 +909,13 @@ pub(crate) fn queue_job_ready(id: u32) {
 
 pub(crate) fn queue_job_landed(job: uuid::Uuid) -> bool {
     driving::job_landed(job)
+}
+
+#[cfg(all(test, feature = "media"))]
+pub(crate) fn queue_document_for_test(
+    id: u32,
+) -> Option<std::sync::Arc<lumit_core::model::Document>> {
+    driving::queue_document_for_test(id)
 }
 
 #[cfg(all(test, feature = "media"))]

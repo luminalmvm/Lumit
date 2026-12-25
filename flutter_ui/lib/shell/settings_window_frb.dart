@@ -1369,11 +1369,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                               updates: ui.updates,
                               notice: context.read<LumitState>().postNotice,
                               projectIsDirty: () =>
-                                  context
-                                      .read<LumitState>()
-                                      .project
-                                      ?.isDirty() ??
-                                  false,
+                                  context.read<LumitState>().holdsUnsaved,
                               saveProject: () => saveProjectFrb(
                                   context.read<LumitState>(), ui,
                                   leaving: true),

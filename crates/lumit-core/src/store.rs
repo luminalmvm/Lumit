@@ -570,17 +570,24 @@ impl DocumentStore {
     }
 
     pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None)
+        self.commit_as(op, None, false)
+    }
+
+    /// [`Self::commit`] as a step of its own even while a group is open. It
+    /// goes onto the history before the group does, so neither closing the
+    /// group nor taking it back touches it.
+    pub fn commit_apart(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        self.commit_as(op, None, true)
     }
 
     /// [`Self::commit`] for an edit made against an older document, such as
     /// one a merge held back. Only what its author changed from `was` is
     /// written ([`land`]).
     pub fn commit_over(&self, op: Op, was: &Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, Some(was))
+        self.commit_as(op, Some(was), false)
     }
 
-    fn commit_as(&self, op: Op, was: Option<&Op>) -> Result<Arc<Document>, OpError> {
+    fn commit_as(&self, op: Op, was: Option<&Op>, apart: bool) -> Result<Arc<Document>, OpError> {
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
@@ -614,10 +621,12 @@ impl DocumentStore {
                 at,
             };
             match journal.group {
-                Some(ref mut held) => held.push(entry),
-                None => journal.push_step(entry),
+                Some(ref mut held) if !apart => held.push(entry),
+                _ => journal.push_step(entry),
             }
-            if journal.group.is_some() && journal.group_redo.is_none() {
+            if apart {
+                journal.group_redo = None;
+            } else if journal.group.is_some() && journal.group_redo.is_none() {
                 journal.group_redo = Some(std::mem::take(&mut journal.redo));
             }
             journal.redo.clear();
@@ -1029,6 +1038,7 @@ impl DocumentStore {
     pub fn rejoin(&self, theirs: Document, heard: u64) -> (Vec<Conflict>, Vec<Op>, Arc<Document>) {
         let mut journal = self.journal.lock();
         let before = self.snapshot();
+        let open = journal.group.is_some();
         let Some(shared) = journal.shared.as_mut() else {
             return (Vec::new(), Vec::new(), before);
         };
@@ -1045,6 +1055,7 @@ impl DocumentStore {
         for (op, _) in since.iter().take(taken) {
             let _ = apply(&mut own, op);
         }
+        let changed = open.then(|| footprint(&own, &theirs));
         let merge = plan_merge(&own, theirs, since.get(taken..).unwrap_or_default());
         let mut pending = VecDeque::with_capacity(merge.clean.len());
         for (op, was) in merge.clean {
@@ -1063,7 +1074,11 @@ impl DocumentStore {
             });
         }
         shared.link = Link::Guest { pending };
-        shared.touched.clear();
+        // A group still open holds edits from before, and taking those back
+        // must not write over what the host's side changed.
+        let at = self.revision() + 1;
+        let changed = changed.into_iter().flatten().map(|key| (key, at));
+        shared.touched = changed.collect();
         journal.undo.clear();
         journal.redo.clear();
         journal.group_redo = None;
