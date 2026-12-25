@@ -99,6 +99,7 @@ pub struct GpuContext {
     /// one to finish.
     frame_depth: std::cell::Cell<u32>,
     unsent: std::cell::Cell<u64>,
+    passes_held: std::cell::Cell<u32>,
     pool: std::cell::RefCell<Vec<wgpu::Texture>>,
     scratch: std::sync::Arc<scratch::ScratchTextures>,
     work_made: std::cell::Cell<u64>,
@@ -578,8 +579,20 @@ impl Drop for EncoderGuard<'_> {
         if let Some(enc) = self.owned.take() {
             self.ctx.submit([enc.finish()]);
         }
+        if self.batched.take().is_some()
+            && PASSES_HELD_SO_METAL_REUSES_TEXTURES
+                .is_some_and(|most| self.ctx.passes_held.get() >= most)
+        {
+            self.ctx.flush();
+        }
     }
 }
+
+const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
+    Some(20)
+} else {
+    None
+};
 
 /// The environment variable that turns "no GPU adapter" from a skip into a
 /// failure. Set it on any machine that is *supposed* to have one.
@@ -719,6 +732,7 @@ impl GpuContext {
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             unsent: Default::default(),
+            passes_held: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),
@@ -858,6 +872,7 @@ impl GpuContext {
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             unsent: Default::default(),
+            passes_held: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: std::sync::Arc::clone(&self.scratch),
             work_made: std::cell::Cell::new(0),
@@ -1001,10 +1016,32 @@ impl GpuContext {
 
     /// An empty queue on a live device means everything noted finished.
     fn forget_finished(&self, done: wgpu::MaintainResult) {
+        #[cfg(target_os = "macos")]
+        self.notice_refused_work();
         if done.is_queue_empty() && !self.device_lost() {
             if let Ok(mut noted) = self.in_flight.lock() {
                 noted.clear();
             }
+        }
+    }
+
+    /// Lose the device once Metal has given up on some of its work: wgpu calls
+    /// work finished whether or not it succeeded, and nothing after it runs.
+    #[cfg(target_os = "macos")]
+    #[allow(unsafe_code)]
+    fn notice_refused_work(&self) {
+        if self.device_lost() {
+            return;
+        }
+        // SAFETY: the HAL reference stays inside the callback.
+        let why = unsafe {
+            self.device.as_hal::<wgpu::hal::api::Metal, _, _>(|device| {
+                device.and_then(|device| device.refused().get().cloned())
+            })
+        };
+        if let Some(why) = why {
+            crate::diagnose(&format!("lumit-gpu: Metal gave up on some work: {why}"));
+            self.queue.submit([]);
         }
     }
 
@@ -1277,7 +1314,9 @@ impl GpuContext {
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
             *slot = Some(self.new_encoder("frame"));
+            self.passes_held.set(0);
         }
+        self.passes_held.set(self.passes_held.get() + 1);
         EncoderGuard {
             ctx: self,
             owned: None,
@@ -1517,6 +1556,7 @@ impl GpuContext {
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             unsent: Default::default(),
+            passes_held: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),
@@ -2903,4 +2943,7 @@ pub mod shared_linux;
 pub mod shared_metal;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
+#[cfg(target_os = "macos")]
+mod unwritten;
+pub mod yuv;
 pub mod yuv_pack;

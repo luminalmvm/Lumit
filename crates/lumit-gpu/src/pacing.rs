@@ -4,6 +4,8 @@
 use crate::gpu_trace;
 use crate::{BATCHES_IN_FLIGHT, FRAMES_IN_FLIGHT};
 
+const SENT_AFTER_AN_EFFECT: u64 = 128 << 20;
+
 /// Submissions handed to one device and not yet waited for, oldest first.
 /// Shared by every handle on the device, because it is the one card that
 /// falls behind.
@@ -166,6 +168,20 @@ impl crate::GpuContext {
                 "frame waits",
             );
         }
+    }
+
+    #[must_use]
+    pub fn hand_over(&self) -> Option<wgpu::SubmissionIndex> {
+        cfg!(target_os = "macos").then(|| {
+            self.flush();
+            self.queue.submit([])
+        })
+    }
+
+    #[must_use]
+    pub fn flush_is_due(&self) -> bool {
+        let enough = self.unsent.get() >= SENT_AFTER_AN_EFFECT;
+        self.unified_memory && (enough || cfg!(not(target_os = "macos")))
     }
 
     #[must_use]
