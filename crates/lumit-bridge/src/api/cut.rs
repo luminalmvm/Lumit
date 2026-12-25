@@ -1220,10 +1220,12 @@ impl<'a> Edit<'a> {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
             let old = &row.clips[c];
-            let (start, end) = (
-                old.place_start.checked_add(by_start)?,
-                old.place_end().checked_add(by_end)?,
-            );
+            let end = old.place_end().checked_add(by_end)?;
+            let (start, end) = if ripple {
+                (old.place_start, end.checked_sub(by_start)?)
+            } else {
+                (old.place_start.checked_add(by_start)?, end)
+            };
             let next = old.stretched(start, end).ok_or(BridgeCutResult::Limit)?;
             // A picture row shows one clip at a time, so a stretch is not
             // pulled over a neighbour unless a ripple moves it out of the way.

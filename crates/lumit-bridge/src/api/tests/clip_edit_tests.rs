@@ -627,3 +627,13 @@ fn replacing_a_clip_keeps_the_dissolves_either_side() {
     assert_eq!(row_frames(&top), joined);
     assert_ne!(row_clips(&top)[1].id, clips[1].id);
 }
+
+#[test]
+fn a_ripple_stretch_from_the_head_keeps_the_start() {
+    let (_project, comp, top, length) = cut_row(3);
+    let middle = row_clips(&top)[1].id;
+    let done = comp.cut_stretch(middle, length - 6, 2 * length, true, false);
+    assert_eq!(done.expect("stretched"), BridgeCutResult::Done);
+    let (a, b) = (2 * length + 6, 3 * length + 6);
+    assert_eq!(row_frames(&top), [(0, length), (length, a), (a, b)]);
+}
