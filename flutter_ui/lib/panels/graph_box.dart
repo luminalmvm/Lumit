@@ -385,8 +385,12 @@ extension _GraphBox on GraphEditorFrbState {
   Widget _boxCorner(LumitTheme t, _KeyBox box, String name, int x, int y,
       double height, double paneWidth) {
     final r = box.rect;
-    double within(double v, double size) => v.clamp(
-        _cornerGrab / 2, math.max(_cornerGrab / 2, size - _cornerGrab / 2));
+    double within(double v, double from, double size) => v.clamp(
+        from + _cornerGrab / 2,
+        math.max(from + _cornerGrab / 2, from + size - _cornerGrab / 2));
+    final edge = x < 0 ? r.left : r.right;
+    final left = _viewportLeft, width = _viewportWidth(paneWidth);
+    final inView = edge >= left && edge <= left + width;
     return _boxGrip(
       box,
       name,
@@ -394,8 +398,9 @@ extension _GraphBox on GraphEditorFrbState {
       y,
       area: Rect.fromCenter(
         center: Offset(
-          within((x < 0 ? r.left : r.right) + x * _cornerGap, paneWidth),
-          within((y < 0 ? r.top : r.bottom) + y * _cornerGap, height),
+          within(edge + x * _cornerGap, inView ? left : 0,
+              inView ? width : paneWidth),
+          within((y < 0 ? r.top : r.bottom) + y * _cornerGap, 0, height),
         ),
         width: _cornerGrab,
         height: _cornerGrab,
