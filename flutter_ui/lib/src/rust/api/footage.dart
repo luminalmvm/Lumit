@@ -416,8 +416,7 @@ class FootageReference {
       );
 
   /// When the file was last changed, in seconds since 1970, for the Project
-  /// panel's Date column. `None` for a file that is not there, and for a
-  /// numbered run of stills, which is no one file.
+  /// panel's Date column. `None` for a file that is not there.
   Future<int?> modified() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceModified(
         that: this,
