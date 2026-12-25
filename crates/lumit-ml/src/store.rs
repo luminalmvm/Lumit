@@ -113,6 +113,10 @@ pub fn scan() -> Vec<Installed> {
 /// which the Addons page calls, is where a leftover goes (§9).
 #[must_use]
 pub fn snapshot() -> Arc<Vec<Installed>> {
+    snapshot_from(walk)
+}
+
+fn snapshot_from(walk: impl FnOnce() -> Vec<Installed>) -> Arc<Vec<Installed>> {
     if let Ok(held) = SNAPSHOT.read() {
         if let Some(listed) = held.as_ref() {
             return Arc::clone(listed);
@@ -734,6 +738,23 @@ mod tests {
         let listed = scan();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.task(), Some(Task::Depth), "the old one");
+        with_dir(None);
+    }
+
+    #[test]
+    fn a_list_read_before_the_folder_changed_is_not_kept() {
+        let _serial = serially();
+        let root = tempfile::tempdir().unwrap();
+        let downloads = tempfile::tempdir().unwrap();
+        with_dir(Some(root.path().to_path_buf()));
+
+        let file = a_file(downloads.path(), "m.onnx", 12);
+        snapshot_from(|| {
+            let before = walk();
+            install(&one_file("depth-pack", 12), &[file]).unwrap();
+            before
+        });
+        assert_eq!(snapshot().len(), 1, "the pack just installed is listed");
         with_dir(None);
     }
 
