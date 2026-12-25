@@ -161,19 +161,16 @@ pub(crate) fn stand_in_size(
     (cw > 0 && ch > 0 && within(w, cw) && within(h, ch) && alike).then_some((w, h))
 }
 
-/// How many quarter turns clockwise the picture is shown at: the rotation a
-/// phone writes beside its frames rather than into them. 0 for a file with
-/// none.
-///
-/// ponytail: a mirrored picture, as some front cameras write, is read for its
-/// turn alone. Read the flip as well if mirrored footage ever turns up.
+/// How the picture is turned to be shown: quarter turns clockwise, and
+/// [`MIRRORED`] when it is mirrored left to right first. A phone writes this
+/// beside its frames rather than into them. 0 for a file with none.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unsafe_code)]
 pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
     // SAFETY: the side data array and its count are the stream's own, read
     // while the stream is open. A display matrix is nine 32-bit values, and
     // its size is checked before it is read as one.
-    let degrees = unsafe {
+    let (degrees, mirrored) = unsafe {
         let side = ffi::av_packet_side_data_get(
             par.coded_side_data,
             par.nb_coded_side_data,
@@ -182,15 +179,26 @@ pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
         if side.is_null() || (*side).size < 9 * std::mem::size_of::<i32>() {
             return 0;
         }
-        ffi::av_display_rotation_get((*side).data.cast())
+        let matrix = (*side).data.cast::<i32>();
+        let at = |i: usize| i64::from(matrix.add(i).read_unaligned());
+        let mirrored =
+            i128::from(at(0)) * i128::from(at(4)) < i128::from(at(1)) * i128::from(at(3));
+        (ffi::av_display_rotation_get(matrix), mirrored)
     };
     if !degrees.is_finite() {
         return 0;
     }
     // FFmpeg answers anticlockwise, which is the turn the picture needs
     // taken back off.
-    ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8
+    let turns = ((-degrees / 90.0).round() as i64).rem_euclid(4) as u8;
+    if mirrored {
+        (turns + 2) % 4 + MIRRORED
+    } else {
+        turns
+    }
 }
+
+pub(crate) const MIRRORED: u8 = 4;
 
 pub fn facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
     // Lumit's own readers hand back a picture with alpha and no more to say.

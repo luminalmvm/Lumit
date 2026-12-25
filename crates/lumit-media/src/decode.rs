@@ -818,17 +818,20 @@ pub(crate) fn fit(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn turn(frame: DecodedFrame, turns: u8) -> DecodedFrame {
-    let turns = turns % 4;
     if turns == 0 {
         return frame;
     }
+    let mirrored = turns >= crate::probe::MIRRORED;
+    let turns = turns % 4;
     let (w, h) = (frame.width as usize, frame.height as usize);
     let px = frame.format.bytes_per_px();
     let (out_w, out_h) = if turns % 2 == 1 { (h, w) } else { (w, h) };
     let mut out = vec![0u8; frame.rgba.len()];
     for (i, from) in frame.rgba.chunks_exact(px).take(w * h).enumerate() {
         let (x, y) = (i % w.max(1), i / w.max(1));
+        let x = if mirrored { w - 1 - x } else { x };
         let (to_x, to_y) = match turns {
+            0 => (x, y),
             1 => (h - 1 - y, x),
             2 => (w - 1 - x, h - 1 - y),
             _ => (y, w - 1 - x),
