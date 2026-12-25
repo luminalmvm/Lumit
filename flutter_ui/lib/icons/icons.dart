@@ -58,11 +58,6 @@ enum LumitIcon {
   /// which is a *file* mark, not the layer switch [audio] draws.
   audioFile,
 
-  /// The Project panel's bottom-bar controls: bring a file in, and make a
-  /// composition. Both carry the plus the mockup gives a "new this" button.
-  import,
-  newComposition,
-
   /// A Solid: a swatch — a frame with one flat block in it. Deliberately not
   /// `Still`, which is a photograph in a frame and would say "an image file"
   /// over a layer that is one flat colour.
@@ -90,11 +85,6 @@ enum LumitIcon {
   /// twin of an outlined idea as a *second meaning*; this is one meaning in a
   /// second state, and the Timeline draws the pair side by side.
   keyframeFilled,
-  stopwatch,
-
-  /// The render-time measuring switch: an hourglass. [stopwatch] is the mark
-  /// that starts a property animating, and the two stand a few rows apart.
-  renderTime,
   twirlClosed,
   twirlOpen,
 
@@ -102,12 +92,9 @@ enum LumitIcon {
   /// one line. The set's `Collapse` is the twirl triangle [twirlOpen] draws,
   /// which is a different switch entirely, so this has a glyph of its own.
   collapse,
-  flow,
   cube3d,
 
   magnet,
-  eyedropper,
-  reset,
   motionBlur,
 
   /// The effects mark: the layer switch, the Effect controls' empty states and
@@ -115,11 +102,6 @@ enum LumitIcon {
   /// `Effects switch`. The set's `Add effect` is a bare plus and belongs on a
   /// button that adds one, which is a different call and not this member.
   fx,
-
-  label,
-
-  /// Shy: hide-from-the-layer-list, and the master filter that honours it.
-  shy,
 
   shyHidden,
 
@@ -225,11 +207,6 @@ enum LumitIcon {
 
   aperture,
 
-  /// The Viewer bar's tone-map switch: the transfer curve against the
-  /// dashed line of doing nothing. The gap between them is the whole of what
-  /// the switch is for — the values above 1 an ordinary display cannot show.
-  toneMap,
-
   checkerboard,
 
   /// The Viewer bar's grid-and-guides menu: a wire lattice. It is
@@ -238,12 +215,6 @@ enum LumitIcon {
   /// alternation. The two sit beside each other on the bar and must not read as
   /// the same switch twice.
   grid,
-
-  channels,
-
-  /// A matte: a shape cut out of a square. The channel picker's alpha face —
-  /// alpha is not a colour, so it gets a mark rather than a tint.
-  matte,
 
   toStart,
   previousFrame,
@@ -334,7 +305,6 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.anchorPoint => LumitIcons.anchor,
       LumitIcon.camera => LumitIcons.camera,
       LumitIcon.brush => LumitIcons.paint,
-      LumitIcon.eyedropper => LumitIcons.eyedropper,
       LumitIcon.eye => LumitIcons.visible,
       LumitIcon.eyeClosed => LumitIcons.hidden,
       LumitIcon.audio => LumitIcons.audio,
@@ -342,12 +312,9 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.circleFilled => LumitIcons.solo,
       LumitIcon.lock => LumitIcons.lock,
       LumitIcon.unlock => LumitIcons.unlocked,
-      LumitIcon.shy => LumitIcons.shy,
       LumitIcon.shyHidden => LumitIcons.shyOn,
       LumitIcon.motionBlur => LumitIcons.motionBlur,
-      LumitIcon.flow => LumitIcons.flow,
       LumitIcon.cube3d => LumitIcons.threeD,
-      LumitIcon.matte => LumitIcons.matte,
       // The twirl: shut points the way it will open, open points down.
       LumitIcon.twirlClosed => LumitIcons.expand,
       LumitIcon.twirlOpen => LumitIcons.collapse,
@@ -362,26 +329,20 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.playOnce => LumitIcons.playOnce,
       LumitIcon.timelineBars => LumitIcons.layers,
       LumitIcon.graphCurve => LumitIcons.scopes,
-      LumitIcon.stopwatch => LumitIcons.stopwatch,
-      LumitIcon.renderTime => LumitIcons.renderTime,
       LumitIcon.fx => LumitIcons.effectsSwitch,
       LumitIcon.prevKeyframe => LumitIcons.previousKey,
       LumitIcon.nextKeyframe => LumitIcons.nextKey,
       LumitIcon.keyframeAdd => LumitIcons.addKey,
       LumitIcon.keyframe => LumitIcons.animated,
-      LumitIcon.reset => LumitIcons.reset,
       LumitIcon.link => LumitIcons.link,
       LumitIcon.unlink => LumitIcons.unlink,
       LumitIcon.checkerboard => LumitIcons.transparency,
       LumitIcon.grid => LumitIcons.grid,
-      LumitIcon.channels => LumitIcons.channels,
       LumitIcon.aperture => LumitIcons.exposure,
       LumitIcon.snapshot => LumitIcons.snapshot,
       LumitIcon.folder => LumitIcons.folder,
       LumitIcon.comp => LumitIcons.composition,
       LumitIcon.audioFile => LumitIcons.audioFile,
-      LumitIcon.import => LumitIcons.import,
-      LumitIcon.newComposition => LumitIcons.newComposition,
       LumitIcon.footage || LumitIcon.film => LumitIcons.footage,
       LumitIcon.sequence => LumitIcons.sequence,
       LumitIcon.adjustment => LumitIcons.adjustment,
@@ -422,10 +383,8 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.worldAxes => LumitIcons.worldAxes,
       LumitIcon.viewAxes => LumitIcons.viewAxes,
       LumitIcon.collapse => LumitIcons.collapseTransformations,
-      LumitIcon.label => LumitIcons.label,
       LumitIcon.magnet => LumitIcons.snap,
       LumitIcon.keyframeFilled => LumitIcons.selectedKey,
-      LumitIcon.toneMap => LumitIcons.toneMap,
       LumitIcon.nullLayer => LumitIcons.nullLayer,
       LumitIcon.particles => LumitIcons.particles,
       LumitIcon.smoke => LumitIcons.smoke,

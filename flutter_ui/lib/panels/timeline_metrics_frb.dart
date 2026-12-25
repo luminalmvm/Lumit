@@ -20,24 +20,11 @@ export 'timeline_layer_drag.dart';
 /// comp of a hundred layers or more still writes each number on one line.
 const double numberCellWidth = 19;
 
-/// How thick a scrollbar thumb is — 7 (docs/15 §12A.6, where it is
-/// named for the graph side's horizontal bar; the lanes' bar carries the same
-/// one, so the two modes do not swap bar shapes on the switch).
-///
-/// **The vertical thumbs in the gutters are the same 7** (§6.15). They were
-/// whatever [scrollGutterWidth] left after a 3px margin each side, which came
-/// out 6 — one pixel thinner than the bar along the bottom of the very same
-/// view, for no reason beyond the two being written in different units. The
-/// gutter keeps its width; the thumb is centred in it. That is the Studio
-/// literal the tests measure against; the gutter itself reads
-/// `density.scrollbar`.
-const double scrollbarThickness = 7;
-
 /// Where something [size] across starts when it is centred in [extent] **on
 /// whole pixels**: an odd remainder is floored rather than split.
 ///
 /// Half a pixel off centre cannot be seen; half a pixel across the grid can.
-/// A filled block draws its edge grey ([scrollbarThickness] in a 12px gutter,
+/// A filled block draws its edge grey (a 7px thumb in a 12px gutter,
 /// §6.15) and a glyph's strokes smear — and where the glyph carries the icon
 /// set's own half-pixel nudge onto the grid, a fractional base moves
 /// it back off again, which is the switch column's drift (§6.20).
