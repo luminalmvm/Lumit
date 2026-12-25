@@ -106,11 +106,22 @@ Future<bool> _linuxWrite(String name, String secret) async {
   } on ProcessException {
     // No secret-tool on this machine.
   }
-  final file = _linuxFile(name);
+  return writePrivateFile(_linuxFile(name), secret);
+}
+
+/// Write [secret] to [file] once only its owner can open it, or not at all.
+Future<bool> writePrivateFile(File file, String secret,
+    {String chmod = 'chmod'}) async {
+  Future<bool> keepTo(String mode, String path) async =>
+      (await Process.run(chmod, [mode, path])).exitCode == 0;
   file.parent.createSync(recursive: true);
+  if (!await keepTo('700', file.parent.path)) return false;
+  file.createSync();
+  if (!await keepTo('600', file.path)) {
+    file.deleteSync();
+    return false;
+  }
   file.writeAsStringSync(secret, flush: true);
-  // Only its owner reads it. Nothing else here stands in for a keyring.
-  await Process.run('chmod', ['600', file.path]);
   return true;
 }
 
