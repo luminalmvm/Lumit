@@ -58,6 +58,10 @@ pub(super) fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Op
     if let Some(i) = control.or_else(direct) {
         return Some((i, None));
     }
+    let half = |way: &str| custom_controls::id_of(inst, &format!("{name} {way}")).and_then(at);
+    if let (Some(x), Some(y)) = (half("x"), half("y")) {
+        return Some((x, Some(y)));
+    }
     if let Some(def) = crate::fx::registry::installed::Definition::get(&inst.effect.match_name) {
         let row = def
             .rows(inst)

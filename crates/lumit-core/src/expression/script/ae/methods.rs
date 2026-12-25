@@ -100,7 +100,8 @@ impl Interp<'_> {
                 let Some((i, at)) = i.and_then(|i| keys.get(i).map(|at| (i, *at))) else {
                     return fail("there is no such keyframe");
                 };
-                let value = self.prop_value_at(prop, at)?;
+                let numbers = self.ae.read_on_clock(prop, at)?;
+                let value = self.value_of(&numbers, false)?;
                 Ok(self.object(vec![
                     (Rc::from("time"), Value::Num(at)),
                     (Rc::from("value"), value),
