@@ -396,9 +396,7 @@ pub(crate) mod native {
                 Some(i) => self.readers.remove(i)?,
                 None => Reader::open(src, epoch)?,
             };
-            if reader.accelerated() {
-                std::thread::sleep(self.next_decode.saturating_duration_since(Instant::now()));
-            }
+            std::thread::sleep(self.next_decode.saturating_duration_since(Instant::now()));
             if !epoch.valid() {
                 return None;
             }
@@ -407,10 +405,13 @@ pub(crate) mod native {
             if reader.source.stamp != reader.source.refresh_stamp() {
                 return None;
             }
-            if reader.accelerated() {
-                self.next_decode =
-                    Instant::now() + (start.elapsed() / 5).min(Duration::from_millis(12));
-            }
+            let took = start.elapsed();
+            self.next_decode = Instant::now()
+                + if reader.accelerated() {
+                    (took / 5).min(Duration::from_millis(12))
+                } else {
+                    (took / 2).min(Duration::from_millis(100))
+                };
             self.readers.push_back(reader);
             if self.readers.len() > 2 {
                 self.readers.pop_front();
