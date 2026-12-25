@@ -57,9 +57,6 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
     final s = p.stats;
     final live = ThemeScope.of(context).motion.carries;
     final swap = ThemeScope.of(context).motion.swap;
-    for (final (place, _) in s.where) {
-      _country(place);
-    }
     Widget figure(String id, String label, String value, num n, String under) =>
         Container(
           key: ValueKey<String>('portfolio-stat-$id'),

@@ -114,7 +114,6 @@ bool stageDrive({
         remap.setValue(id: 'out_low', value: number(outLow ?? current));
         remap.setValue(id: 'out_high', value: number(outHigh ?? high));
         var last = remap;
-        var fromPort = 'value';
         edges.add(BridgeGraphEdge(
             from: out(ears, kind == DriveKind.audioLevel ? 'amplitude' : 'envelope'),
             to: into(remap, 'value')));
@@ -122,9 +121,8 @@ bool stageDrive({
           final smooth = mint('smooth');
           edges.add(BridgeGraphEdge(from: out(remap, 'value'), to: into(smooth, 'value')));
           last = smooth;
-          fromPort = 'value';
         }
-        edges.add(BridgeGraphEdge(from: out(last, fromPort), to: target));
+        edges.add(BridgeGraphEdge(from: out(last, 'value'), to: target));
       case DriveKind.colourCycle:
         final cycle = mint('colour_cycle');
         edges.add(BridgeGraphEdge(from: out(cycle, 'colour'), to: target));
