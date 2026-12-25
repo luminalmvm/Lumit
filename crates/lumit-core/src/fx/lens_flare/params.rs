@@ -323,8 +323,7 @@ pub const STARBURST_FIELDS: usize = 8;
 ///
 /// An earlier version briefly split this into a separate `MAX_LIGHTS` of 64,
 /// because an area source was then rendered by REPLICATING itself into up to
-/// 5×5 point lights. The trace integrates the source inside the ray loop
-/// instead, so the replication is gone, and with it the four-times-larger
+/// 5×5 point lights. A light carries its own shape now, so the replication is gone, and with it the four-times-larger
 /// slot table that existed only to hold the copies.
 pub const MAX_SOURCES: usize = 16;
 
@@ -380,124 +379,9 @@ pub struct FlareLight {
     /// Source colour times gate weight; all-zero entries are dead slots.
     pub rgb: [f32; 3],
     /// Half-extent of the emitting area, as a fraction of the raster.
-    /// Zero is a point source and behaves exactly as it always did; anything
-    /// larger is an AREA source, whose emitting rectangle each ray integrates
-    /// a different point of — see [`source_jitter`].
+    /// Zero is a point source; anything larger is an area source, flared cell
+    /// by cell ([`super::shape`]).
     pub extent: [f32; 2],
-}
-
-/// Irrational rotations for the two source-integration axes, driven by the
-/// ray's own pupil-grid indices.
-///
-/// **Two different irrationals, one per axis.** A single constant would put
-/// every ray's offset on one diagonal of the source rectangle, sampling a
-/// line rather than an area; an irrational RATIO between the two makes the
-/// (u, v) pairs cover the rectangle evenly and stay uncorrelated however many
-/// rays the grid has.
-///
-/// **Each must also be a good rotation ALONE**, because each drives its own
-/// axis by its own index. An earlier version took the plastic constant's 2D
-/// pair (1/ρ, 1/ρ²), whose second number is what a low-discrepancy POINT SET
-/// wants — but 1/ρ² = 0.5698 is within 0.002 of 4/7, so as a 1D rotation it
-/// lays its samples into seven combs that drift too slowly to wash out
-/// across a pupil grid, and every area source wore them as stripes. The
-/// replacement is the supergolden ratio's reciprocal (1/ψ, ψ³ = ψ² + 1) —
-/// the same family of cubic Pisot units as the plastic constant, rationally
-/// independent of it, and measured cleanest of a scanned battery on the
-/// stripe metric the regression test now pins.
-///
-/// Written at the digits an `f32` can actually hold, rounded by hand rather
-/// than by the compiler, because the shader's copy of each literal is
-/// compared against this one bit for bit by test.
-pub const PHI_U: f32 = 0.754_877_7;
-pub const PHI_V: f32 = 0.682_327_8;
-
-/// Phase step between wavelength bands in the source rectangle: band
-/// `b` samples the source shifted by `b` golden-ratio turns. Bands trace and
-/// splat independently and their pictures sum, so giving each its own phase
-/// multiplies the effective source sampling by the band count for free and
-/// averages each band's residual reconstruction ripple toward the mean —
-/// which is what buried the stripes that remained. A point source
-/// shifts a zero extent by any phase and stays exactly zero.
-pub const PHI_BAND: f32 = 0.618_034;
-
-/// A triangle wave of `x`, uniform on [−1, 1] — `2·|2·(fract(x) − ½)| − 1`.
-///
-/// **Why a triangle wave rather than plain `fract`.** `fract` is the usual
-/// low-discrepancy trick, but it JUMPS the whole range each time it wraps,
-/// and two rays adjacent in the pupil grid can land either side of a wrap.
-/// The splat footprints are central differences over exactly those
-/// neighbours, so a jump there inflates one splat by the entire width of the
-/// source and stamps a bright bar across the ghost. A triangle wave is
-/// continuous at every wrap, still uniform, and just as deterministic.
-fn tri(x: f32) -> f32 {
-    2.0 * (2.0 * (x - x.floor() - 0.5)).abs() - 1.0
-}
-
-/// Where in its source's emitting rectangle the ray at pupil-grid `(i, j)`,
-/// tracing band `band`, takes its light from, as an offset from the source
-/// centre in the same raster fractions [`FlareLight::pos`] uses.
-///
-/// This is what replaced the old replication. An area source used to be split
-/// into up to 5×5 point lights and the whole ray pipeline run once per
-/// sample: 25× the rays, and — wherever a ghost was smaller than the sample
-/// spacing — N visibly separate copies of the aperture instead of one smeared
-/// shape. Now the source integral is absorbed into the pupil quadrature the
-/// trace already performs: same ray count as a point source, and the
-/// per-ray footprints inflate by the local source-to-sensor stretch, which is
-/// precisely what fills the gaps between neighbouring samples. Replicas
-/// cannot form, because no two rays share a source position.
-///
-/// The offsets hop by more than the whole source between neighbouring rays —
-/// that is what equidistributes them — so the reconstruction leans on two
-/// properties: [`ray_axes`] covers the WIDER of each ray's two gaps, and each
-/// band re-samples the source at its own [`PHI_BAND`] phase so the bands'
-/// summed ripple averages out.
-///
-/// A zero extent gives a zero offset for every `(i, j)` at every band, so a
-/// point source is bit-identical to what it rendered before this existed.
-pub(crate) fn source_jitter(i: usize, j: usize, band: usize, extent: [f32; 2]) -> [f32; 2] {
-    let p = band as f32 * PHI_BAND;
-    [
-        tri((i as f32 + 0.5) * PHI_U + p) * extent[0],
-        tri((j as f32 + 0.5) * PHI_V + p) * extent[1],
-    ]
-}
-
-/// The fraction of the raster below which a source's starburst is a single
-/// stamp — that is, below which the source is a point of light.
-pub const SB_MIN_EXTENT: f32 = 0.004;
-pub const SB_STAMPS: u32 = 3;
-
-/// How many starburst stamps a source spends on each axis.
-///
-/// The ghosts integrate the source per ray, but the **starburst** cannot: it
-/// is a baked sprite, not a traced path. It is also *shift-invariant* — the
-/// diffraction pattern of a hole does not change shape as the source moves,
-/// only where it is centred — so the starburst of an extended source is
-/// exactly the point starburst convolved with the source. This is that
-/// convolution in quadrature form: a fixed 3×3 grid spanning ±extent, each
-/// stamp carrying `1/(nx·ny)` of the light, which is what the old per-sample
-/// stamping did as a side effect and what the per-ray integration would
-/// otherwise have thrown away. A softbox's spike smears across the softbox;
-/// a point's does not move, and stamps once at full strength — bit-identical
-/// to a single stamp, which a test pins.
-///
-/// Three per axis, not more: the sprite is a broad soft star tens of pixels
-/// across, so three taps already overlap heavily over any source a frame can
-/// hold, and the shader pays this per pixel.
-pub(crate) fn starburst_stamp_grid(extent: [f32; 2]) -> (u32, u32) {
-    let n = |e: f32| if e >= SB_MIN_EXTENT { SB_STAMPS } else { 1 };
-    (n(extent[0]), n(extent[1]))
-}
-
-/// Where stamp `i` of `n` sits across a source axis, in units of its
-/// half-extent: −1 … +1, and 0 when there is only one.
-pub(crate) fn starburst_stamp_offset(i: u32, n: u32) -> f32 {
-    if n <= 1 {
-        return 0.0;
-    }
-    i as f32 / (n - 1) as f32 * 2.0 - 1.0
 }
 
 pub const DEAD_LIGHT: FlareLight = FlareLight {

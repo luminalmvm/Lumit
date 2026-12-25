@@ -475,7 +475,9 @@ pub fn bake_glass(p: &LensFlareParams, lens_text: Option<&str>) -> FlareBaked {
     } else {
         (lens.focal_mm / (2.0 * front_semi_ap.max(0.1))).max(0.7)
     };
-    let pupil_mm = (lens.focal_mm / (2.0 * native_fstop) * 1.5).clamp(1.0, front_semi_ap);
+    let pupil_mm = (lens.focal_mm / (2.0 * native_fstop) * 1.5)
+        .max(1.0)
+        .min(front_semi_ap);
     let mut baked = FlareBaked {
         pupil_mm,
         start_z_mm: lens.surfaces[0].z_mm - START_Z_BACKOFF_MM,

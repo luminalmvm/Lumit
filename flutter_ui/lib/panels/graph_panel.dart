@@ -1361,6 +1361,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted ||
         ui == null ||
         ui.activePanel != Panel.graph ||
+        ui.inShaderGraph ||
         _showsCompGraph) {
       return _priorDeleteClaim?.call() ?? false;
     }
@@ -3912,8 +3913,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         // Ctrl+Space works with focus anywhere, through [_consoleClaim]. Tab
         // and Shift+A only while the canvas has focus.
-        if (event.logicalKey == LogicalKeyboardKey.delete ||
-            event.logicalKey == LogicalKeyboardKey.backspace) {
+        if (node.hasPrimaryFocus &&
+            (event.logicalKey == LogicalKeyboardKey.delete ||
+                event.logicalKey == LogicalKeyboardKey.backspace)) {
           _deleteSelected();
           return KeyEventResult.handled;
         }

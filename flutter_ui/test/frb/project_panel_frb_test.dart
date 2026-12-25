@@ -503,6 +503,31 @@ void main() {
           reason: 'the picked path reached the engine, not just the panel');
     });
 
+    testWidgets('a file pointed at another is measured again', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final footage =
+          project.importFootage(path: _probeableImageFile('small.bmp'));
+      comp.addFootageLayer(footage: footage, asSequence: false);
+      p.uiState.setSelectedComp(comp);
+      p.uiState.openFootageView(footage);
+      (double, int?) measured() => (
+            p.uiState.layerBounds
+                .boundsOf(comp.getModel().layers.first,
+                    compSize: comp.getSize(),
+                    revision: p.uiState.model.heldRevision)
+                .width,
+            p.uiState.itemFacts(footage)?.width,
+          );
+      await settleFrb(tester, until: () => measured() == (2.0, 2));
+      expect(measured(), (2.0, 2));
+
+      footage.relink(path: _probeableImageFile('large.bmp', side: 4));
+      await settleFrb(tester, until: () => measured() == (4.0, 4));
+      expect(measured(), (4.0, 4));
+    });
+
     /// The decoded picture lives in the info header now, not on the row: the
     /// tree stays a tight list of names, and selecting an item is what asks
     /// for its readout (docs/07 §3.1).
@@ -1063,31 +1088,30 @@ Uint8List _silentWav() {
 /// test must not depend on. libavformat opens it as a one-frame video stream,
 /// which is all `thumbnail` asks for. The WAV that [_probeableMediaFile] writes
 /// will not do: it resolves, but has no picture to decode.
-String _probeableImageFile(String name) {
+String _probeableImageFile(String name, {int side = 2}) {
   final dir = Directory.systemTemp.createTempSync('lumit-thumb');
   final file = File('${dir.path}/$name');
-  file.writeAsBytesSync(_tinyBmp());
+  file.writeAsBytesSync(_tinyBmp(side));
   return file.path;
 }
 
-/// A 2×2 24-bit BMP, bottom-up, rows padded to a 4-byte boundary.
-Uint8List _tinyBmp() {
+/// A square 24-bit BMP, bottom-up, rows padded to a 4-byte boundary.
+Uint8List _tinyBmp(int side) {
   final out = BytesBuilder();
   void ascii(String s) => out.add(s.codeUnits);
   void u16(int v) => out.add([v & 0xff, (v >> 8) & 0xff]);
   void u32(int v) =>
       out.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
 
-  // Two pixels per row is 6 bytes, padded to 8; two rows.
-  const pixelBytes = 16;
+  final pixelBytes = (side * 3 + 3) ~/ 4 * 4 * side;
   ascii('BM');
   u32(14 + 40 + pixelBytes);
   u32(0);
   u32(14 + 40);
 
   u32(40); // BITMAPINFOHEADER
-  u32(2);
-  u32(2);
+  u32(side);
+  u32(side);
   u16(1);
   u16(24);
   u32(0); // BI_RGB, uncompressed
@@ -1097,10 +1121,12 @@ Uint8List _tinyBmp() {
   u32(0);
   u32(0);
 
-  // BGR triples: two rows of orange/blue, each padded to four bytes.
-  for (var row = 0; row < 2; row++) {
-    out.add([20, 120, 220, 220, 120, 20]);
-    out.add([0, 0]);
+  // BGR triples: rows of orange/blue, each padded to four bytes.
+  for (var row = 0; row < side; row++) {
+    for (var pair = 0; pair < side ~/ 2; pair++) {
+      out.add([20, 120, 220, 220, 120, 20]);
+    }
+    out.add(List.filled(pixelBytes ~/ side - side * 3, 0));
   }
   return out.takeBytes();
 }

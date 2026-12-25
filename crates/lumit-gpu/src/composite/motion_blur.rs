@@ -511,3 +511,69 @@ fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
         format => format,
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bright_moving_layer_keeps_its_light_and_coverage_at_every_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let bright: Vec<u8> = [4.0f32, 4.0, 4.0, 1.0]
+            .repeat(16)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let bright = ctx.colour().upload_float_frame(&ctx, &bright, 4, 4);
+        let smear = |step: f32| {
+            let samples: Vec<MbSample> = (0..8u8)
+                .map(|k| MbSample {
+                    position: (f32::from(k) * step, 0.0),
+                    anchor: (0.0, 0.0),
+                    scale: (100.0, 100.0),
+                    rotation_deg: 0.0,
+                    z: 0.0,
+                    rotation_x_deg: 0.0,
+                    rotation_y_deg: 0.0,
+                    pre: None,
+                })
+                .collect();
+            let blurred = ctx.compositor().motion_blur_average(
+                &ctx,
+                32,
+                4,
+                &bright,
+                false,
+                (4.0, 4.0),
+                &samples,
+                false,
+                None,
+                None,
+                1.0,
+                1,
+                None,
+            );
+            let px = ctx.colour().readback_linear_f32(&ctx, &blurred).unwrap();
+            let at = (32 + 1) * 4;
+            (px[at].min(1.0), px[at + 3])
+        };
+        let near = |(light, alpha): (f32, f32), (l, a): (f32, f32)| {
+            (light - l).abs() < 0.01 && (alpha - a).abs() < 0.01
+        };
+        let mut wrong = Vec::new();
+        for bits in [16, 8, 32] {
+            ctx.set_working_bits(bits);
+            for (step, expected) in [(4.0, (0.5, 0.125)), (0.0, (1.0, 1.0))] {
+                let got = smear(step);
+                if !near(got, expected) {
+                    wrong.push((bits, step, got, expected));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "bits, step, got, expected: {wrong:?}");
+    }
+}

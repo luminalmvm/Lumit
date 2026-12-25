@@ -1,6 +1,7 @@
 const MAX_VOLUMES: u32 = 4u;
 const VOLUME_STEPS: u32 = 512u;
 const ROOM_STEPS: u32 = 256u;
+const ROOM_TURNS: u32 = 64u;
 const LIGHT_STEPS: u32 = 14u;
 const FILL_STEPS: u32 = 4u;
 const SURFACE_STEPS: u32 = 24u;
@@ -549,7 +550,7 @@ fn volume_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
             before = -1.0;
             continue;
         }
-        loop {
+        for (var turn: u32 = 0u; turn < ROOM_TURNS; turn = turn + 1u) {
             let gas = gas_at(0u, from_eye + way * t, aside, least, step_px, before, jit);
             before = gas.hot;
             let thick = gas.thick * step_px;

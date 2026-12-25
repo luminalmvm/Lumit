@@ -288,3 +288,30 @@ fn paths_times_paints_stop_at_the_budget() {
         "{result:?}"
     );
 }
+
+#[test]
+fn a_rounded_star_and_polygon_keep_their_roundness() {
+    let still = |k: f64| json!({"a": 0, "k": k});
+    let star = |kind: u32| {
+        json!({"ty": 4, "ind": kind, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
+            {"ty": "sr", "sy": kind, "p": {"a": 0, "k": [0, 0]}, "r": still(0.0), "pt": still(5.0),
+             "or": still(100.0), "os": still(100.0), "ir": still(50.0), "is": still(0.0)},
+            {"ty": "fl", "c": {"a": 0, "k": [1, 0, 0]}, "o": still(100.0)}
+        ]})
+    };
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
+        "layers": [star(1), star(2)]});
+    let imported = import(file.to_string().as_bytes(), Path::new("star.json")).unwrap();
+    for layer in &main_comp(&imported.items).layers {
+        let LayerKind::Shape { contents } = &layer.kind else {
+            panic!("a shape layer");
+        };
+        let item = lumit_core::shape::modifier::items(contents)[0];
+        let path = item.primitive.as_ref().unwrap().path_at(0.0);
+        let reach = path.vertices[0].tan_out.0.abs();
+        assert!(
+            (reach - std::f64::consts::TAU * 5.0).abs() < 1e-9,
+            "{reach}"
+        );
+    }
+}

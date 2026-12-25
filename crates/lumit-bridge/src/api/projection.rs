@@ -142,6 +142,26 @@ impl CompositionReference {
     }
 }
 
+fn solved_at(
+    tracked: &LayerReference,
+    doc: &lumit_core::model::Document,
+    t: f64,
+) -> Result<(Uuid, i64), BridgeError> {
+    crate::api::track::tracked_media(tracked).ok_or(BridgeError::NotFootage)?;
+    let store = lumit_render::track::Store;
+    doc.comp(tracked.comp_id)
+        .and_then(|c| lumit_core::track::tracked_solved_frame(doc, c, tracked.layer_id, t, &store))
+        .map(|(media, frame, _)| (media, frame))
+        .ok_or(BridgeError::NoSolve)
+}
+
+pub(crate) fn solve_shown(layer: &LayerReference) -> Option<Arc<lumit_render::track::Solved>> {
+    let start = layer.item().ok()?.in_point.0.to_f64();
+    let doc = layer.document().ok()?;
+    let (media, frame) = solved_at(layer, &doc, start).ok()?;
+    lumit_render::track::solved(media, frame)
+}
+
 /// Where a layer made at solved points `tracks` of `tracked` goes at comp frame
 /// `frame`, turned to face the camera, and the document it was worked out on.
 pub(crate) fn placed_at_points(
@@ -150,9 +170,6 @@ pub(crate) fn placed_at_points(
     frame: i64,
 ) -> Result<(TransformGroup, Arc<Document>), BridgeError> {
     let comp = tracked.composition()?;
-    let media = crate::api::track::tracked_media(tracked).ok_or(BridgeError::NotFootage)?;
-    let at = lumit_render::track::point_centroid(media, tracks).ok_or(BridgeError::NoSolve)?;
-
     // The camera the layer is turned to face: the active one at this frame,
     // with its link followed, so a null made under a derived camera faces the
     // motion that is actually being drawn.
@@ -165,6 +182,9 @@ pub(crate) fn placed_at_points(
         .frame_rate
         .time_of_frame(frame)
         .map_err(|_| BridgeError::InvalidTime)?;
+    let (media, shown) = solved_at(tracked, &doc, t.0.to_f64())?;
+    let at =
+        lumit_render::track::point_centroid(media, shown, tracks).ok_or(BridgeError::NoSolve)?;
     let facing = doc.comp(tracked.comp_id).map_or((0.0, 0.0, 0.0), |c| {
         lumit_render::track::camera_pose(&doc, c, t.0.to_f64()).rotation_deg
     });
@@ -228,9 +248,11 @@ pub fn add_card_at_points(
             id
         }
     };
-    let media = crate::api::track::tracked_media(&tracked).ok_or(BridgeError::NotFootage)?;
-    let solved = lumit_render::track::solved(media).ok_or(BridgeError::NoSolve)?;
-    let pose = solved.pose(frame).ok_or(BridgeError::NoSolve)?;
+    let t = comp.frame_rate.time_of_frame(frame);
+    let t = t.map_err(|_| BridgeError::InvalidTime)?;
+    let (media, shown) = solved_at(&tracked, &doc, t.0.to_f64())?;
+    let solved = lumit_render::track::solved(media, shown).ok_or(BridgeError::NoSolve)?;
+    let pose = solved.pose(shown).ok_or(BridgeError::NoSolve)?;
     let wide = frame_width_at(&comp, pose, &transform);
     let mut layer = lumit_core::model_layer::card_layer(&comp, wide, transform);
     let id = lumit_core::model_material::material_id(layer.id, 0);
@@ -267,4 +289,52 @@ fn frame_width_at(
     let turn = lumit_core::camera::rotation(pose.rotation_deg);
     let depth: f64 = (0..3).map(|k| away[k] * turn[k][2]).sum();
     f64::from(comp.width) * depth.max(1.0) / pose.zoom.max(1.0)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    #[test]
+    fn a_card_reads_the_solve_at_the_frame_the_shot_shows() {
+        use lumit_core::time::{CompTime, Rational};
+        use lumit_track::solve::{CameraSolve, PoseSource, ScenePoint, SolvedPose};
+
+        let (_project, _comp, layer, media) = crate::api::tests::a_tracked_layer();
+        let pose = |frame: i64| SolvedPose {
+            frame,
+            rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            position: [0.0; 3],
+            segment: 0,
+            focal_px: 100.0,
+            mean_reprojection_px: 0.5,
+            source: PoseSource::Keyframe,
+        };
+        let point = ScenePoint {
+            track: 5,
+            position: [0.0, 0.0, 50.0],
+            frames: [100, 149],
+        };
+        let solve = CameraSolve {
+            poses: (100..150).map(pose).collect(),
+            segments: Vec::new(),
+            points: vec![point],
+            keyframes: vec![100, 149],
+            mean_reprojection_px: 0.5,
+            notes: Vec::new(),
+        };
+        lumit_render::track::publish(media, 25.0, 50, solve);
+        let shot = layer.item().expect("the shot");
+        layer
+            .commit(lumit_core::ops::Op::SetLayerSpan {
+                comp: layer.comp_id,
+                layer: layer.layer_id,
+                in_point: shot.in_point,
+                out_point: shot.out_point,
+                start_offset: CompTime(Rational::new(-4, 1).expect("a time")),
+            })
+            .expect("the shot starts four seconds in");
+
+        assert!((crate::api::track::track_status(layer.clone()).mean_error - 0.5).abs() < 1e-9);
+        super::add_card_at_points(layer, vec![5], 0).expect("a card at the point");
+    }
 }

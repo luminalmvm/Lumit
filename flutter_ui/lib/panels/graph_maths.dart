@@ -1628,6 +1628,22 @@ BridgeSideInterp turnedSide(BridgeSideInterp side) => switch (side) {
       _ => side,
     };
 
+(BridgeSideInterp, BridgeSideInterp) turnedSides(
+        BridgeKeyframe key, BridgeKeyframe? before, BridgeKeyframe? after) =>
+    (
+      switch (key.interpOut) {
+        BridgeSideInterp_Dynamic() => after == null
+            ? const BridgeSideInterp.linear()
+            : turnedSide(after.interpIn),
+        final side => turnedSide(side),
+      },
+      switch (before?.interpOut) {
+        BridgeSideInterp_Dynamic(:final field0) =>
+          BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
+        _ => turnedSide(key.interpIn),
+      },
+    );
+
 /// [keys] played backwards across the stretch they cover: the same times from
 /// end to end, each key's value and eases coming the other way round. [timeOf]
 /// puts a moment in seconds on the composition's grid.
@@ -1638,21 +1654,15 @@ List<BridgeKeyframe> reversedKeys(
       rationalSeconds(keys.first.time) + rationalSeconds(keys.last.time);
   return [
     for (var i = keys.length - 1; i >= 0; i--)
-      BridgeKeyframe(
-        time: timeOf(sum - rationalSeconds(keys[i].time)),
-        value: keys[i].value,
-        interpIn: switch (keys[i].interpOut) {
-          BridgeSideInterp_Dynamic() when i + 1 < keys.length =>
-            turnedSide(keys[i + 1].interpIn),
-          BridgeSideInterp_Dynamic() => const BridgeSideInterp.linear(),
-          final side => turnedSide(side),
-        },
-        interpOut: switch (i > 0 ? keys[i - 1].interpOut : null) {
-          BridgeSideInterp_Dynamic(:final field0) =>
-            BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
-          _ => turnedSide(keys[i].interpIn),
-        },
-      ),
+      if (turnedSides(keys[i], i > 0 ? keys[i - 1] : null,
+              i + 1 < keys.length ? keys[i + 1] : null)
+          case (final into, final out))
+        BridgeKeyframe(
+          time: timeOf(sum - rationalSeconds(keys[i].time)),
+          value: keys[i].value,
+          interpIn: into,
+          interpOut: out,
+        ),
   ];
 }
 
@@ -2010,10 +2020,12 @@ int? axisKeyIndex(
   List<BridgeKeyframe> keys,
 ) {
   if (index < 0 || index >= rowKeys.length) return null;
-  // The row holds every time this axis does, so the same count means the same
-  // times. A baked camera is thousands of keys, so this must not search.
-  if (keys.length == rowKeys.length) return index;
   final at = rationalSeconds(rowKeys[index].time);
+  // Nearly always the same slot. A baked camera is thousands of keys, so the
+  // search is only for axes keyed apart.
+  if (index < keys.length && rationalSeconds(keys[index].time) == at) {
+    return index;
+  }
   final own = keys.indexWhere((k) => rationalSeconds(k.time) == at);
   return own < 0 ? null : own;
 }

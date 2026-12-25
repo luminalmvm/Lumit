@@ -210,6 +210,13 @@ pub const CRASH_ON_BLOCK_ENV: &str = "LUMIT_APLUG_CRASH_ON_BLOCK";
 
 pub const HANG_ENV: &str = "LUMIT_APLUG_HANG";
 
+pub const SLOW_ENV: &str = "LUMIT_APLUG_SLOW_MS";
+
+fn dawdle() {
+    let wait = std::env::var(SLOW_ENV).ok().and_then(|ms| ms.parse().ok());
+    std::thread::sleep(std::time::Duration::from_millis(wait.unwrap_or(0)));
+}
+
 pub const STATE_ECHO_DEFAULT: &[u8] = b"lumit-aplug-testplug/state";
 
 static LOG: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
@@ -295,8 +302,11 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     get_factory: Some(entry_get_factory),
 };
 
-unsafe extern "C" fn entry_init(_path: *const c_char) -> bool {
-    true
+unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
+    // SAFETY: CLAP guarantees a nul-terminated path here.
+    unsafe { CStr::from_ptr(path) }
+        .to_bytes()
+        .ends_with(b".clap")
 }
 
 unsafe extern "C" fn entry_deinit() {}
@@ -456,6 +466,9 @@ unsafe extern "C" fn plugin_init(plugin: *const clap_plugin) -> bool {
         return false;
     };
     note(this.kind, "init");
+    if this.kind == Kind::Crash {
+        dawdle();
+    }
     for decl in this.kind.params() {
         if decl.id == PARAM_GAIN {
             this.gain = decl.default;
@@ -557,6 +570,9 @@ unsafe extern "C" fn plugin_process(
             },
             _ => {}
         }
+    }
+    if this.kind == Kind::Hang && block == 1 {
+        dawdle();
     }
     if this.kind == Kind::Crash {
         let at = std::env::var(CRASH_ON_BLOCK_ENV)

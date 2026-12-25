@@ -681,6 +681,19 @@ void main() {
         .firstWhere((n) => graphNodeKey(n.node) == key)
         .customName;
 
+    testWidgets('Backspace in a box name leaves the box alone',
+        (tester) async {
+      final p = withBlur();
+      await mount(tester, p);
+      final key = effectKey(p.layer);
+      await doubleTapName(tester, key);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(p.layer.getEffects(), hasLength(1));
+      expect(find.byKey(ValueKey<String>('graph-node-rename-$key')),
+          findsOneWidget);
+    });
+
     testWidgets('renaming an effect box round-trips in one undo',
         (tester) async {
       final p = withBlur();

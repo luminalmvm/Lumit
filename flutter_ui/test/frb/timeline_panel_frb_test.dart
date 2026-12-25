@@ -1537,10 +1537,11 @@ void main() {
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
+      final other = p.comp.addSolidLayer();
       final before = layer.getSpan();
       final length = before.outPoint.num / before.outPoint.den -
           before.inPoint.num / before.inPoint.den;
-      p.uiState.setSelection([layer]);
+      p.uiState.setSelection([layer, other]);
       p.uiState.playheadFrame.value = 20;
       p.uiState.model.refresh();
       await mount(tester, p);
@@ -1570,6 +1571,10 @@ void main() {
           reason: 'the playhead frame is the last one shown');
       expect(trimmed.inPoint, moved.inPoint,
           reason: 'a trim moves one end, not both');
+
+      p.state.project!.undo();
+      expect([layer.getSpan(), other.getSpan()], [moved, moved],
+          reason: 'one press is one undo step');
     });
 
     /// **Ctrl+click toggled the layer in and straight back out.** Selection ran

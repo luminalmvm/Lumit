@@ -290,6 +290,10 @@ that placement when moved and supplies no picture outside its span.
 
 <Shot file="node-graphs-effect.webp" caption="The Node graph effect on a layer, headed by its graph's name." />
 
+[Audio spectrum](/effects/generate/audio-spectrum/) in the graph hears the composition the
+layer is in, and can follow the layer's first mask. Set its Source to **This comp**: a graph
+has no layer or clip for it to name.
+
 A **Node graph** box does the same inside another graph. A **Read** box of a node graph
 brings its finished picture in instead, with nothing handed to it.
 
@@ -340,6 +344,9 @@ A Read of footage contributes sound like a footage layer, and a Read of a compos
 a Precomp layer. Only the Reads the Output reaches are heard, and the composition's own
 master volume applies. Placed as a Precomp layer, a graph's sound carries with the layer's
 Volume and Pan.
+
+Audio spectrum in a graph opened on its own, or placed as a layer, hears the graph's own
+Reads. It has no masks to follow there, so it draws along its line.
 
 ## Expressions
 

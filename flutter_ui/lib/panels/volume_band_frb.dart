@@ -309,6 +309,30 @@ class EnvelopesShown {
   }
 }
 
+/// [keys] without the keys the curve does not need: each one whose going
+/// moves the line by no more than a hair anywhere, first to last. The ends
+/// stay.
+List<BridgeKeyframe> thinnedKeys(List<BridgeKeyframe> keys, double hair) {
+  final times = [for (final k in keys) rationalSeconds(k.time)];
+  var kept = [...keys];
+  for (var i = 1; i + 1 < kept.length;) {
+    final without = [...kept]..removeAt(i);
+    final t0 = rationalSeconds(kept[i - 1].time);
+    final t1 = rationalSeconds(kept[i + 1].time);
+    final near = [
+      for (var s = 0; s <= 32; s++) t0 + (t1 - t0) * s / 32,
+      ...times.where((t) => t > t0 && t < t1),
+    ].every((t) =>
+        (evaluateKeys(keys, t) - evaluateKeys(without, t)).abs() <= hair);
+    if (near) {
+      kept = without;
+    } else {
+      i++;
+    }
+  }
+  return kept;
+}
+
 class VolumeBand extends StatefulWidget {
   final BridgeLayerEntry? entry;
 
@@ -792,30 +816,6 @@ class VolumeBandState extends State<VolumeBand> {
     _write(BridgeScalar.keyframed(grown));
   }
 
-  /// [keys] without the keys the curve does not need: each one whose going
-  /// moves the line by no more than a hair anywhere, first to last. The ends
-  /// stay.
-  List<BridgeKeyframe> _thinned(List<BridgeKeyframe> keys) {
-    final hair = _target.scale.hair;
-    var kept = [...keys];
-    for (var i = 1; i + 1 < kept.length;) {
-      final without = [...kept]..removeAt(i);
-      final t0 = rationalSeconds(kept[i - 1].time);
-      final t1 = rationalSeconds(kept[i + 1].time);
-      var near = true;
-      for (var s = 0; s <= 32 && near; s++) {
-        final t = t0 + (t1 - t0) * s / 32;
-        near = (evaluateKeys(kept, t) - evaluateKeys(without, t)).abs() <= hair;
-      }
-      if (near) {
-        kept = without;
-      } else {
-        i++;
-      }
-    }
-    return kept;
-  }
-
   /// A value typed for key [index] in a field by the pointer at [global]. The
   /// key follows the field while it is scrubbed, and the value is written
   /// once, on Enter.
@@ -979,7 +979,7 @@ class VolumeBandState extends State<VolumeBand> {
       case 'set':
         await _setValue(keys, key!, global);
       case 'thin':
-        final thin = _thinned(keys);
+        final thin = thinnedKeys(keys, _target.scale.hair);
         if (thin.length < keys.length) _write(BridgeScalar.keyframed(thin));
       case 'reset':
         if (keys[key!].value != 0) _write(_withKey(keys, key, 0));

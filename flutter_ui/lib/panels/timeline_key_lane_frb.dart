@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -348,7 +349,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
         row: widget.rowId,
         whole: widget.magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
       );
     }
     return base;

@@ -472,7 +472,7 @@ impl Vst3Instance {
                 min,
                 max,
                 default,
-                flags: clap_flags_of(&info),
+                flags: clap_flags_of(&info, max - min),
             });
         }
         params
@@ -582,7 +582,7 @@ impl IHostApplicationTrait for HostContext {
 /// the answer is translated once, here, and
 /// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
 /// stays one rule for both.
-fn clap_flags_of(info: &ParameterInfo) -> u32 {
+fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
     use clap_sys::ext::params::{
         CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
         CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
@@ -600,7 +600,7 @@ fn clap_flags_of(info: &ParameterInfo) -> u32 {
     if info.flags & ParameterFlags_::kIsBypass != 0 {
         flags |= CLAP_PARAM_IS_BYPASS;
     }
-    if info.stepCount > 0 {
+    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
         flags |= CLAP_PARAM_IS_STEPPED;
     }
     flags

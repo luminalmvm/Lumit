@@ -95,8 +95,10 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   /// Take the document to the point where `applied` steps have been applied,
   /// then re-read: the jump is several undos, and the list has to say so.
   void _jump(int applied) {
-    if (applied == _applied) return;
-    widget.app.jumpHistory(applied);
+    if (applied == _applied || widget.app.historyHeld) return;
+    widget.app.settleHistory();
+    widget.app.project?.jumpHistory(applied: applied);
+    widget.app.notifyDocumentChanged();
     setState(_read);
   }
 

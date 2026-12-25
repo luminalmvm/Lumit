@@ -367,6 +367,7 @@ impl Realiser<'_> {
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let mut prepared = None;
+        let stood_in = self.stood_in();
         let tex = match &l.source {
             DrawSource::Transition(pair) => self.transition_pair(pair),
             DrawSource::Resident {
@@ -453,7 +454,10 @@ impl Realiser<'_> {
                     nested =
                         self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                     }
-                    self.paint_over(
+                    if let Some(ab) = &l.accumulation_below {
+                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
+                }
+                self.paint_over(
                         nested,
                         f64::from(*width),
                         f64::from(*height),
@@ -461,7 +465,7 @@ impl Realiser<'_> {
                         *paint_time,
                     )
                 }
-            }
+                }
             // **A node graph composition** (docs/impl/node-graph-comp.md
             // §2.3). Its frame is allocated at the render scale like every
             // comp's, and the walk places its Read boxes in the graph's
@@ -712,6 +716,7 @@ impl Realiser<'_> {
                     // The per-effect cache, for a source the builder
                     // could name; one it could not runs as before.
                     l.fx_input_key
+                        .filter(|_| self.stood_in()==stood_in)
                         .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
                 )
             })

@@ -32,7 +32,6 @@ pub mod edit;
 mod editing;
 pub mod effect_stack;
 pub mod geometry;
-mod freeze_auto;
 pub mod list;
 pub mod nested;
 pub mod ownership;

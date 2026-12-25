@@ -431,8 +431,8 @@ fn estimate_bpm(env: &[f32], env_fps: f64) -> f64 {
 /// onsets modulo the beat period, so the grid aligns to the actual beats and
 /// the small analysis latency in the raw onsets is removed. Returns the onsets
 /// unchanged if `bpm <= 0` or there are fewer than two.
-pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64) -> Vec<f64> {
-    if bpm <= 0.0 || onsets.len() < 2 {
+pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64, phase: Option<f64>) -> Vec<f64> {
+    if bpm <= 0.0 || (phase.is_none() && onsets.len() < 2) {
         return onsets.to_vec();
     }
     let period = 60.0 / bpm;
@@ -444,7 +444,9 @@ pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64) -> Vec<f64> {
         sx += angle.cos();
         sy += angle.sin();
     }
-    let phi = sy.atan2(sx).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * period;
+    let phi = phase.unwrap_or_else(|| {
+        sy.atan2(sx).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * period
+    });
     onsets
         .iter()
         .map(|&t| {
@@ -562,7 +564,7 @@ mod tests {
             );
             assert_eq!(a.bpm, 0.0, "silence claimed {} BPM", a.bpm);
             let times: Vec<f64> = a.onsets.iter().map(|o| o.time).collect();
-            assert!(snap_to_grid(&times, 120.0, 0.045).is_empty());
+            assert!(snap_to_grid(&times, 120.0, 0.045, None).is_empty());
         }
         assert!(analyse_stereo(
             &vec![0f32; rate as usize * 4],
@@ -592,7 +594,7 @@ mod tests {
     #[test]
     fn grid_snap_aligns_jittered_onsets() {
         let onsets = [0.008, 0.494, 1.006, 1.997, 2.489];
-        let snapped = snap_to_grid(&onsets, 120.0, 0.045);
+        let snapped = snap_to_grid(&onsets, 120.0, 0.045, None);
         for w in snapped.windows(2) {
             let gap = w[1] - w[0];
             let beats = (gap / 0.5).round();
@@ -604,9 +606,9 @@ mod tests {
         for (o, s) in onsets.iter().zip(&snapped) {
             assert!((o - s).abs() <= 0.045 + 1e-9);
         }
-        let out = snap_to_grid(&[0.0, 0.5, 0.73], 120.0, 0.045);
+        let out = snap_to_grid(&[0.0, 0.5, 0.73], 120.0, 0.045, None);
         assert!((out[2] - 0.73).abs() < 1e-9);
-        assert_eq!(snap_to_grid(&[1.0], 120.0, 0.045), vec![1.0]);
-        assert_eq!(snap_to_grid(&[1.0, 2.0], 0.0, 0.045), vec![1.0, 2.0]);
+        assert_eq!(snap_to_grid(&[1.0], 120.0, 0.045, None), vec![1.0]);
+        assert_eq!(snap_to_grid(&[1.0, 2.0], 0.0, 0.045, None), vec![1.0, 2.0]);
     }
 }

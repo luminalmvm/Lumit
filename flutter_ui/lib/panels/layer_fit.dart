@@ -21,11 +21,12 @@ import '../shell/menu_layer_frb.dart' show onSelection;
 import '../state/comp_time.dart';
 import '../state/layer_bounds.dart' show captionGeometry;
 import '../state/scene_layers.dart';
+import '../state/view_projection.dart' show flatView;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'picture_crop.dart';
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
-import 'viewer_stage.dart' show parentMatrix;
+import 'viewer_stage.dart' show layerMapOf, parentMatrix;
 
 enum LayerFit { inside, fill, width, height }
 
@@ -41,6 +42,35 @@ bool canFit(BridgeLayerEntry entry) {
       }.contains(entry.info.kind) &&
       ![tf.scaleX, tf.scaleY, tf.positionX, tf.positionY]
           .any((s) => s is BridgeScalar_Expression);
+}
+
+ViewerLayerMap mapInComp(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final frame = ui.playheadFrame.value;
+  final at = timeOfFrame(comp, frame);
+  final revision = ui.model.heldRevision;
+  return layerMapOf(
+    entry,
+    {for (final e in ui.model.heldLayers) e.layer.internallayerId: e},
+    (e) => e.info.transform,
+    (s, layer, prop) => switch (s) {
+      BridgeScalar_Static(:final field0) => field0,
+      BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
+          row: BridgeExpressionRow.transform(prop)),
+      _ => sampledScalar(s, at),
+    },
+    origin: Offset.zero,
+    viewScale: 1,
+    view: () => flatView,
+    time: () => at,
+    orientTurn: (e) => ui.orientTurns.of(e,
+        frame: frame, revision: revision, generation: ui.solveLanded.value),
+    cameraPose: (camera) => ui.cameraPoses.ownOf(camera.layer,
+        id: camera.layer.internallayerId,
+        frame: frame,
+        revision: revision,
+        generation: ui.solveLanded.value),
+  );
 }
 
 void _fit(

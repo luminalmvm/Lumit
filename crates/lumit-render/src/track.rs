@@ -65,7 +65,7 @@ use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectValue, Fingerprint, Layer, LayerKind,
 };
 use lumit_core::track::{
-    CameraSolveStore, LinkedPose, PlanarTrackStore, Quad, SolvedRange, CAMERA_TRACK, PLANAR_TRACK,
+    LinkedPose, PlanarTrackStore, Quad, SolvedRange, CAMERA_TRACK, PLANAR_TRACK,
 };
 use lumit_track::{
     blobs::BlobSettings, blobs::BlobTracker, exclude::ExclusionMask, geom::Mat3,
@@ -82,6 +82,7 @@ use crate::sidecar;
 
 mod analysis_settings;
 mod rescale;
+mod solves;
 use rescale::{rescale, rescale_planar};
 
 /// The settings that change what an analysis finds, read off the Camera track
@@ -773,27 +774,6 @@ fn test_cache_dir() -> Option<PathBuf> {
     TEST_CACHE_DIR.lock().ok().and_then(|dir| dir.clone())
 }
 
-/// Every solve this session knows about, by footage item.
-///
-/// An `RwLock` rather than a channel because the readers are the render path —
-/// one lookup per frame, from whichever thread is building it — and the writer
-/// is one analysis finishing. The guard is dropped inside the accessor in every
-/// case: nothing here is ever held across a decode, a GPU submit or an FFI call
-/// (docs/14 §1.3).
-///
-/// **Eviction:** one entry per analysed media, replaced when that media is
-/// re-analysed and dropped wholesale by [`clear`] when a project closes. A solve
-/// is a few hundred kilobytes and a project has tens of tracked shots, so there
-/// is nothing here to evict piecemeal.
-fn solves() -> &'static RwLock<HashMap<Uuid, Arc<Solved>>> {
-    static SOLVES: OnceLock<RwLock<HashMap<Uuid, Arc<Solved>>>> = OnceLock::new();
-    SOLVES.get_or_init(|| {
-        // From the first solve on, the model poses a linked camera with these.
-        lumit_core::track::use_solve_store(&Store);
-        RwLock::new(HashMap::new())
-    })
-}
-
 /// One planar track, as the store keeps it: the answer, the media's rate, and
 /// the clip's own length so a partial track can say it is one.
 #[derive(Debug, Clone, PartialEq)]
@@ -850,23 +830,6 @@ fn jobs() -> &'static Mutex<Jobs> {
 /// would otherwise each pay for it.
 pub struct Store;
 
-impl CameraSolveStore for Store {
-    fn solved_range(&self, media: Uuid) -> Option<SolvedRange> {
-        let held = solves().read().ok()?;
-        let solved = held.get(&media)?;
-        Some(SolvedRange {
-            fps: solved.fps,
-            first_frame: solved.first_frame,
-            last_frame: solved.last_frame,
-        })
-    }
-
-    fn solved_pose(&self, media: Uuid, frame: i64) -> Option<CameraPose> {
-        let held = solves().read().ok()?;
-        held.get(&media)?.pose(frame)
-    }
-}
-
 impl PlanarTrackStore for Store {
     fn planar_range(&self, track: Uuid) -> Option<SolvedRange> {
         let held = planars().read().ok()?;
@@ -906,11 +869,11 @@ pub fn publish_planar(track: Uuid, fps: f64, clip_frames: usize, answer: PlanarT
     }
 }
 
-/// What has been solved for `media`, for the overlay and the exports that read
+/// What has been solved for `media` at or nearest its `frame`, for the overlay and the exports that read
 /// the point cloud. Cloned out of the table so no lock is held while it is used.
 #[must_use]
-pub fn solved(media: Uuid) -> Option<Arc<Solved>> {
-    solves().read().ok()?.get(&media).cloned()
+pub fn solved(media: Uuid, frame: i64) -> Option<Arc<Solved>> {
+    solves::nearest(media, frame)
 }
 
 /// How far `media`'s analysis has got, or `None` if none was ever asked for.
@@ -944,7 +907,7 @@ pub struct ProjectedPoint {
 /// the camera has no place on the picture and is simply not returned.
 #[must_use]
 pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
-    let Some(solved) = solved(media) else {
+    let Some(solved) = solved(media, frame) else {
         return Vec::new();
     };
     let Some(pose) = solved
@@ -1011,8 +974,8 @@ pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
 /// a camera centre straight over as a `position`, so a scene point needs no
 /// conversion either. `None` when none of the ids names a solved point.
 #[must_use]
-pub fn point_centroid(media: Uuid, tracks: &[u32]) -> Option<[f64; 3]> {
-    let solved = solved(media)?;
+pub fn point_centroid(media: Uuid, frame: i64, tracks: &[u32]) -> Option<[f64; 3]> {
+    let solved = solved(media, frame)?;
     let mut sum = [0.0f64; 3];
     let mut n = 0u32;
     for point in &solved.solve.points {
@@ -1054,9 +1017,7 @@ pub fn linked_pose(doc: &Arc<Document>, comp: &Composition, t: f64) -> Option<Li
 /// Forget every solve and every progress reading — what closing a project does.
 /// The sidecar is untouched, so reopening reads them straight back.
 pub fn clear() {
-    if let Ok(mut held) = solves().write() {
-        held.clear();
-    }
+    solves::retain(|_| false);
     if let Ok(mut held) = planars().write() {
         held.clear();
     }
@@ -1073,9 +1034,7 @@ pub fn clear() {
 /// process and another one's solves are not this one's to drop. The sidecar is
 /// untouched, so reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
-    if let Ok(mut held) = solves().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
+    solves::retain(|id| !ids.contains(id));
     if let Ok(mut held) = planars().write() {
         held.retain(|id, _| !ids.contains(id));
     }
@@ -1166,16 +1125,15 @@ pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static
 /// here and none is opened by the jobs, which carry `analyse: false` and
 /// therefore never get past the sidecar probe.
 ///
-/// One job per **media**, not per layer: two layers cutting the same shot at the
-/// same settings are one analysis, and at different settings they are two
-/// answers only one of which the store can hold. First in document order wins,
-/// which is stable.
+/// One job for each stretch of a **media**, not per layer: of two layers showing
+/// the same frames the store can hold one answer, and the first in document
+/// order wins. Two shots of one file are two answers.
 ///
 /// A footage item with no fingerprint or no resolved path is skipped: it is
 /// offline, and there is nothing to name a solve with.
 #[must_use]
 pub fn warm_jobs(doc: &Document) -> Vec<Job> {
-    let mut seen: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+    let mut seen: Vec<(Uuid, f64, f64)> = Vec::new();
     let mut out = Vec::new();
     for item in &doc.items {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
@@ -1222,8 +1180,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
                 fingerprint,
             );
             let fingerprint = &fingerprint;
-            // One camera job per **media** — two layers cutting the same shot
-            // are one analysis. One planar job per **effect instance**, because
+            // One planar job per **effect instance**, because
             // two quads on one shot are two answers, so there is
             // nothing to deduplicate.
             // Each limited by its own Frames row, so it asks for the name
@@ -1231,9 +1188,12 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
             let span = |fx: Option<&EffectInstance>| {
                 fx.and_then(|fx| lumit_core::planes::source_span(fx, Some(layer), comp))
             };
-            if seen.insert(media) {
-                if let Some(job) = job_for(layer, path.clone(), fingerprint, false) {
-                    out.push(job.within(span(camera_track_effect(layer))));
+            if let Some(job) = job_for(layer, path.clone(), fingerprint, false) {
+                let job = job.within(span(camera_track_effect(layer)));
+                let (a, b) = job.range.unwrap_or((f64::MIN, f64::MAX));
+                if seen.iter().all(|s| s.0 != media || s.2 < a || s.1 > b) {
+                    seen.push((media, a, b));
+                    out.push(job);
                 }
             }
             // One per Track points instance, for the Planar track's reason.
@@ -1337,7 +1297,7 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     if !job.analyse {
         // A warm pass found nothing. That is not a failure and must not look
         // like one: nobody asked for this clip to be tracked.
-        finish(media, None);
+        finish(media, solved(media, 0).map(|_| Progress::Done));
         return;
     }
 
@@ -1404,11 +1364,8 @@ fn file(id: Uuid, kind: JobKind, fps: f64, clip_frames: usize, answer: Answer) -
 /// analysis finishing, a sidecar being read back — and the bridge's own tests,
 /// which need a solve in the store without an encoder to make one out of.
 pub fn publish(media: Uuid, fps: f64, clip_frames: usize, solve: CameraSolve) {
-    let Some(solved) = Solved::new(fps, clip_frames, solve) else {
-        return;
-    };
-    if let Ok(mut held) = solves().write() {
-        held.insert(media, Arc::new(solved));
+    if let Some(solved) = Solved::new(fps, clip_frames, solve) {
+        solves::put(media, solved);
     }
 }
 
@@ -3042,7 +2999,10 @@ mod tests {
         );
 
         assert!(read_sidecar(dir.path(), key).is_none());
-        assert!(solved(media).is_none(), "a cancelled run published a solve");
+        assert!(
+            solved(media, 0).is_none(),
+            "a cancelled run published a solve"
+        );
 
         let clean = AtomicBool::new(false);
         let mut again = job(media, "cancel", MaskTrack::default());
@@ -3259,12 +3219,12 @@ mod tests {
                 lumit_core::track::LinkState::Derived,
                 "frame {n} did not resolve without Analyse being pressed"
             );
-            assert_eq!(Some(got.pose), solved(media).and_then(|s| s.pose(n)));
+            assert_eq!(Some(got.pose), solved(media, n).and_then(|s| s.pose(n)));
         }
 
         clear();
         assert!(
-            solved(media).is_none(),
+            solved(media, 0).is_none(),
             "closing kept the solve in the store"
         );
         assert!(
@@ -3662,4 +3622,5 @@ mod tests {
     }
 
     mod baked_scatter;
+    mod two_shots;
 }

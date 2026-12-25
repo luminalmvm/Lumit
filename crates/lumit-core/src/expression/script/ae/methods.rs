@@ -207,8 +207,8 @@ impl Interp<'_> {
             return self.prop_value(prop);
         }
         let over = if out { t - b } else { a - t };
-        let laps = (over / span).floor();
-        let phase = over - laps * span;
+        let laps = (over / span + 1e-9).floor();
+        let phase = (over - laps * span).max(0.0);
         let (forwards, mirrored) = if out {
             (a + phase, b - phase)
         } else {
@@ -516,20 +516,30 @@ impl Interp<'_> {
                     c.get(3).copied().unwrap_or(1.0),
                 ])?
             }
-            "parseFloat" | "parseInt" => {
+            "parseInt" => {
+                let radix = self.number(&second)?;
+                Value::Num(parse_int(self.text(&first).trim_start(), radix))
+            }
+            "parseFloat" => {
                 let text = self.text(&first);
                 let text = text.trim_start();
-
-                let whole = name == "parseInt";
+                // As much of the front of the text as reads as a number.
                 let mut end = 0;
                 for (i, c) in text.char_indices() {
                     let sign = i == 0 && (c == '-' || c == '+');
-                    let point =
-                        !whole && c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
+                    let point = c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
                     if c.is_ascii_digit() || sign || point {
                         end = i + c.len_utf8();
                     } else {
                         break;
+                    }
+                }
+                let after = text.get(end..).unwrap_or_default();
+                if let Some(power) = after.strip_prefix(['e', 'E']).filter(|_| end > 0) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    let count = digits.chars().take_while(char::is_ascii_digit).count();
+                    if count > 0 {
+                        end += 1 + power.len() - digits.len() + count;
                     }
                 }
                 Value::Num(

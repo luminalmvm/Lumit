@@ -328,6 +328,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             }
         }
     }
+    if let Some(def) = super::catalogue::BUILTIN_DEFS.get(match_name) {
+        def.fit_to_frame(&mut inst, w, h);
+    }
     Some(inst)
 }
 
@@ -398,6 +401,7 @@ pub fn default_param_value(kind: &ParamKind) -> Option<EffectValue> {
 pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
     for e in effects.iter_mut() {
         if e.effect.namespace != EffectNamespace::Builtin {
+            migration::switches_as_numbers(e);
             continue;
         }
         let Some(s) = schema(&e.effect.match_name) else {

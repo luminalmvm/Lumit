@@ -619,6 +619,39 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         "a clip on a Sequence layer is fetched at every shutter moment too"
     );
 
+    let mut nested = comp.clone();
+    nested.id = Uuid::now_v7();
+    nested.layers = vec![layer(LayerKind::Footage { item: below_item })];
+    let mut pre = layer(LayerKind::Precomp { comp: nested.id });
+    pre.effects = comp.layers[1].effects.clone();
+    let mut outer = comp.clone();
+    outer.id = Uuid::now_v7();
+    outer.layers = vec![pre];
+    let mut within = doc.clone();
+    within.items.push(ProjectItem::Composition(nested.into()));
+    let jobs = plan_comp_frame(&within, &outer, 1.0, Quality::default(), &probes);
+    let mut mixes: Vec<_> = jobs[0]
+        .shutter
+        .iter()
+        .map(|s| {
+            (
+                s.source_frame,
+                s.blend.map(|(b, w)| (b, (w * 100.0).round())),
+            )
+        })
+        .collect();
+    mixes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        mixes,
+        vec![
+            (59, Some((60, 25.0))),
+            (59, Some((60, 75.0))),
+            (60, Some((61, 25.0))),
+            (60, Some((61, 75.0))),
+        ],
+        "footage in a Precomp layer that has the effect mixes its frames too"
+    );
+
     comp.layers[1].effects.clear();
     let quarter = Rational::new(1, 4).unwrap();
     let mut slow = Clip::new(

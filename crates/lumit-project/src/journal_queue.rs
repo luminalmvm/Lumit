@@ -1,6 +1,8 @@
+use std::path::Path;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::OnceLock;
 
+use lumit_core::model::{MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 
 use crate::JournalFile;
@@ -38,7 +40,7 @@ fn run(rx: &Receiver<Job>) {
                     }) {
                         write(pending.take(), &mut lines);
                     }
-                    if let Ok(line) = serde_json::to_string(&op) {
+                    if let Ok(line) = line(*op) {
                         lines.extend_from_slice(line.as_bytes());
                         lines.push(b'\n');
                         pending = Some(file);
@@ -59,6 +61,47 @@ fn write(pending: Option<JournalFile>, lines: &mut Vec<u8>) {
         let _ = file.write_lines(lines);
     }
     lines.clear();
+}
+
+pub(crate) fn line(mut op: Op) -> Result<String, serde_json::Error> {
+    each_media(&mut op, &mut |media| {
+        if !media.absolute_path.is_empty() {
+            let whole = media.absolute_path.clone().into();
+            media.extra.insert("absolute_path".into(), whole);
+        }
+    });
+    serde_json::to_string(&op).map(|line| line + "\n")
+}
+
+pub(crate) fn find_media(op: &mut Op) {
+    let cache = crate::cache_dir();
+    each_media(op, &mut |media| {
+        let path = Path::new(&media.absolute_path);
+        if lumit_ingress::files::is_file(path)
+            && !cache.as_ref().is_some_and(|c| path.starts_with(c))
+        {
+            media.relative_path.clone_from(&media.absolute_path);
+        }
+    });
+}
+
+fn each_media(op: &mut Op, act: &mut impl FnMut(&mut MediaRef)) {
+    match op {
+        Op::Batch { ops } => ops.iter_mut().for_each(|op| each_media(op, act)),
+        Op::AddItem { item, .. } => {
+            if let ProjectItem::Footage(footage) = &mut **item {
+                act(&mut footage.media);
+            }
+        }
+        Op::SetMediaRef { media, .. } => act(media),
+        Op::SetItemProxy {
+            proxy: Some(proxy), ..
+        } => act(&mut proxy.media),
+        Op::SetColourConfig {
+            config: Some(config),
+        } => act(config),
+        _ => {}
+    }
 }
 
 pub(crate) fn flush() {

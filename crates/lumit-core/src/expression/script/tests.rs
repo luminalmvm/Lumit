@@ -104,6 +104,34 @@ fn the_language_an_expression_is_written_in_runs() {
 }
 
 #[test]
+fn numbers_read_and_write_in_other_bases() {
+    assert_eq!(
+        num("parseInt('ff', 16) + parseInt('0x10') + parseInt('12px')"),
+        283.0
+    );
+    assert_eq!(num("parseInt('-101', 2) + Number('0x1F')"), 26.0);
+    assert!(num("parseInt('zz', 16)").is_nan());
+    assert_eq!(
+        text("(255).toString(16) + (-5).toString(2) + (0.5).toString(2)"),
+        "ff-1010.1"
+    );
+    assert_eq!(
+        text("(2.5).toFixed(0) + ' ' + (1.005).toFixed(2) + ' ' + (3).toFixed(1)"),
+        "3 1.00 3.0"
+    );
+    assert_eq!(
+        text("Math.ceil(-0.5) + ' ' + Math.round(-0.2).toFixed(1) + ' ' + 1e-7 + ' ' + 1e21"),
+        "0 0.0 1e-7 1e+21"
+    );
+    assert_eq!(num("parseFloat('1.5e2px') + (4294967297 | 0)"), 151.0);
+    assert!(num("Number('inf')").is_nan());
+    assert_eq!(
+        text("'shake'.substring(3, 1) + 'shake'.substring(0, 'shake'.indexOf('x'))"),
+        "ha"
+    );
+}
+
+#[test]
 fn lists_add_and_scale_the_way_after_effects_has_them() {
     assert_eq!(list("[10, 20] + [1, 2]"), [11.0, 22.0]);
     assert_eq!(list("[10, 20] - [1, 2] * 2"), [8.0, 16.0]);

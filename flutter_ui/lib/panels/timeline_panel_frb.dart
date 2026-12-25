@@ -28,6 +28,7 @@
 // the bar and the bottom bar. This file re-exports the lot, so every name that
 // was reachable through it before the split still is.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import '../state/clip_key_times.dart';
 import 'dart:collection';
@@ -69,6 +70,7 @@ import 'media_placement.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
+import '../state/source_asks.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -319,6 +321,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   double _laneViewport = 0;
 
   final Map<String, int?> _footageFrames = {};
+  final SourceAsks _lengthAsks = SourceAsks();
 
   Map<String, BarBounds> _barBounds = {};
 
@@ -433,7 +436,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       // retimed layer pays for that: an ordinary one keys on the window alone
       // and an edit anywhere else in the document asks for nothing.
       final retimed =
-          entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
+          '|${waveSource(context, entry)}'
+          '${entry.info.retime == null ? '' : '|${ui.model.heldRevision}'}';
       // The lane's mode decides which picture is fetched: the
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
@@ -526,7 +530,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
-          _footageFrames.containsKey(id)) {
+          !_lengthAsks.due(context, entry)) {
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
@@ -2175,7 +2179,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       ins.add(inFrame);
       if (minIn == null || inFrame < minIn) minIn = inFrame;
     }
-    return SelectionMove(ids, ins, minIn ?? 0,
+    return SelectionMove(ids, ins, max(minIn ?? 0, 0),
         staggerOrder: inStaggerOrder(ids, ui.workspace.staggerOrder,
             clicked: ui.selectionInClickOrder, layerOf: (id) => id));
   }
@@ -2840,7 +2844,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
         }
-        final row = partners ? channel.rowKeys : null;
+        final row = partners ? channel.rowKeys ?? channel.halfKeys : null;
         if (row == null) continue;
         for (final half in linkedHalvesOf(channel)) {
           if (axisKeyIndex(row, index, half.keys) case final own?) {
@@ -3040,7 +3044,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// Delete every picked shape entry — a modifier, a piece of art or a group
   /// under Contents — rather than its layer, returning whether there was one.
   /// Their paths are `<layer>/contents/<entry>`; a value row under one is
-  /// deeper and is left alone. One write per layer, so one undo step each.
+  /// deeper and is left alone.
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -4753,7 +4757,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             drag: _landingSnap,
             magnet: _magnet &&
                 !snapSuspended(
-                    controlPressed: HardwareKeyboard.instance.isControlPressed),
+                    controlPressed: ctrlHeld()),
           )
         : (delta: ui.playheadFrame.value, caught: null);
     return (
@@ -5161,6 +5165,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           playhead: ui.playheadFrame,
           work: work,
           fps: ui.model.fps,
+          frames: ui.model.durationFrames,
         );
 
     return Column(
@@ -5929,6 +5934,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       playhead: ui.playheadFrame,
       work: !_editorial ? work : null,
       fps: ui.model.fps,
+      frames: frames,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

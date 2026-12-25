@@ -169,6 +169,15 @@ impl Source {
         })
     }
 
+    fn try_again(&self) {
+        let Kind::Paged(file, _) = &self.kind else {
+            return;
+        };
+        if file.failed.swap(false, Ordering::Relaxed) && file.total() == Some(0) {
+            file.total.store(u64::MAX, Ordering::Relaxed);
+        }
+    }
+
     #[must_use]
     pub fn rate(&self) -> u32 {
         self.rate
@@ -569,6 +578,9 @@ impl Pool {
     pub fn source(self: &Arc<Self>, sound: &SoundSource, rate: u32) -> Arc<Source> {
         let mut state = self.state.lock();
         if let Some(source) = state.sources.get(&(sound.clone(), rate)) {
+            if sound.is_there() {
+                source.try_again();
+            }
             return Arc::clone(source);
         }
         if state.sources.len() >= KEPT_SOURCES {

@@ -230,17 +230,19 @@ pub struct DocumentStore {
 
 impl DocumentStore {
     pub fn new(doc: Document) -> Self {
+        static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
             current: ArcSwap::from_pointee(doc),
             journal: Mutex::new(Journal::default()),
             on_change: ArcSwapOption::empty(),
-            revision: std::sync::atomic::AtomicU64::new(0),
+            revision: std::sync::atomic::AtomicU64::new(opened << 32),
             staging: stage::Staging::default(),
         }
     }
 
-    /// The number of snapshots published so far. Equal numbers mean the
-    /// document has not changed; unequal mean it has. Never decreases.
+    /// A number that moves with every snapshot published. Equal numbers mean
+    /// the same document, unchanged. No two stores share one. Never decreases.
     pub fn revision(&self) -> u64 {
         self.revision.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -2143,9 +2145,9 @@ mod tests {
             store
                 .commit(Op::SetLayerRoutes {
                     comp: comp_id,
-                    layer: layer_id,
+                    layer: bus_id,
                     routes: crate::routes::AudioRoutes {
-                        output: Some(Uuid::now_v7()),
+                        output: Some(layer_id),
                         sends: Vec::new(),
                         ..Default::default()
                     },
@@ -2446,6 +2448,8 @@ mod tests {
     fn every_published_snapshot_has_a_new_revision() {
         let store = DocumentStore::new(Document::new());
         let r0 = store.revision();
+        let other = DocumentStore::new(Document::new());
+        assert_ne!(r0, other.revision(), "another project has its own");
 
         let comp = test_comp();
         let id = comp.id;
@@ -2874,6 +2878,14 @@ mod tests {
             Uuid::now_v7(),
             Rational::new(4, 1).unwrap(),
         )];
+        let key = |at: i64, value: f64| crate::anim::Keyframe {
+            time: Rational::new(at, 1).unwrap(),
+            value,
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        comp.master_keys = Some(crate::anim::Animation::Keyframed(vec![key(4, -6.0)]));
+        comp.beat_grid = Some(crate::markers::BeatGrid::new(120.0, t(5, 2).0));
         comp.work_area = Some((t(2, 1), t(12, 1)));
         store
             .commit(Op::AddItem {
@@ -2907,11 +2919,17 @@ mod tests {
             t(2, 1),
             "markers travel with the picture"
         );
+        assert_eq!(c.beat_grid.unwrap().phase, t(1, 2).0);
         assert_eq!(
             c.start_timecode(),
             t(2, 1),
             "the clock still reads what it read: the first frame is 2 s"
         );
+
+        let Some(crate::anim::Animation::Keyframed(keys)) = &c.master_keys else {
+            panic!("the master keys stay");
+        };
+        assert_eq!(keys[0], key(2, -6.0));
 
         store.undo().unwrap();
         assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");

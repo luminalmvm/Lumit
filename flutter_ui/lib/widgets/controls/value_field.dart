@@ -1,4 +1,5 @@
 
+import '../../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -45,7 +46,7 @@ double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
     : HardwareKeyboard.instance.isAltPressed
         ? 0.01
-        : HardwareKeyboard.instance.isControlPressed
+        : ctrlHeld()
             ? 0.1
             : 1;
 

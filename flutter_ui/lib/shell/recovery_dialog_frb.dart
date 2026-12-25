@@ -122,10 +122,16 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
       ui.restoreRecoveredSession();
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
-      // Before the autosave opens: the edits are the saved file's, and the
-      // project in hand stops being that file the moment another opens.
-      if (crashed) state.project?.discardJournal();
+      final before = state.project;
       await state.openProject(autosaves.first.path, recover: false);
+      if (crashed && identical(state.project, before)) {
+        if (!context.mounted) return null;
+        return showRecoveryDialogFrb(
+            context: context,
+            state: state,
+            projectPath: projectPath,
+            crashed: crashed);
+      }
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.discard:
       if (crashed) state.project?.discardJournal();

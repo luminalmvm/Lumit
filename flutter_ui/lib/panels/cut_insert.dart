@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'insert_footage.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
@@ -137,8 +138,23 @@ List<Widget> cutInsertRows(
   required VoidCallback close,
   required int frame,
   required int? row,
+  LayerReference? track,
+  bool soundTrack=false,
 }) =>
     [
+      MenuRow(
+        key: const ValueKey('insert-footage'),
+        onPressed: () {
+          close();
+          insertFootage(context, ui, comp,
+              frame: frame,
+              cut: true,
+              row: row,
+              track: track,
+              soundTrack: soundTrack);
+        },
+        child: MenuLabel(l10n.insertFootage),
+      ),
       MenuRow(
         key: const ValueKey('insert-title'),
         onPressed: () {

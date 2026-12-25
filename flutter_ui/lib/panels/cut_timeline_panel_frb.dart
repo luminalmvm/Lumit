@@ -499,7 +499,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   List<SnapTarget> _snapTargets = const [];
   List<SnapTarget> _baseSnapTargets = const [];
-  (List<CutTrack>, List<BridgeMarker>, double, ValueNotifier<int>)? _snapInputs;
+  Record? _snapInputs;
 
   Listenable? _cacheRevision;
   LumitUiState? _ui;
@@ -3655,6 +3655,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (!widget.audio) ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: frame,
+            track: track.entry.layer,
+            soundTrack: track.sound,
             row: ui.model.layers.indexWhere((l) =>
                 l.layer.internallayerId == track.entry.layer.internallayerId)),
         const MenuDivider(),
@@ -4122,13 +4124,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             ? null : (_reorderFrom!, _reorderTo.value!));
 
     final markers = markersOf(comp);
-    final inputs = (_tracks, markers, fps, ui.playheadFrame);
+    final grid = beatGridOf(comp);
+    final inputs = (_tracks, markers, fps, ui.playheadFrame, grid, ui.model.durationFrames);
     if (_snapInputs != inputs) {
       _snapInputs = inputs;
       _baseSnapTargets = snapTargetsOf(
         captions: ui.captionTracks,
         wordRows: _wordRows,
         cutTargets: true,
+        grid: grid,
+        frames: ui.model.durationFrames,
         layers: [for (final track in _tracks) track.entry],
         compMarkers: markers,
         keyRows: const [],

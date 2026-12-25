@@ -275,7 +275,9 @@ impl CompositionReference {
                 path = PathBuf::from(&folder).join(format!("{file}_{n}.png"));
                 n += 1;
             }
-            if crate::render::save_frame(&Arc::new(still), made.comp, frame, 1.0, &path).is_ok() {
+            let at =
+                version::frame_showing(&still, made.comp, self.id, host, frame).unwrap_or(frame);
+            if crate::render::save_frame(&Arc::new(still), made.comp, at, 1.0, &path).is_ok() {
                 written += 1;
             }
         }

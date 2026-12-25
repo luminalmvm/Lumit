@@ -278,6 +278,17 @@ pub(super) fn feed_effect_stack(
                         );
                         visited.pop();
                         h.update(&r?.0.to_le_bytes());
+                        if let Some(graph) = &named.graph {
+                            crate::graph_host_key::feed(
+                                h,
+                                doc,
+                                comp,
+                                marker_layer,
+                                graph,
+                                t,
+                                stamper,
+                            );
+                        }
                     }
                     None => {
                         h.update(b"nocomp");
@@ -664,6 +675,9 @@ pub(super) fn feed_effect_stack(
                     // file says nothing about it. The mix's fingerprint does. Asked
                     // for this row alone, and Beat trigger's. Depth points' Camera
                     // row owes the name where its camera is.
+                    if p.id == "audio" && crate::graph_host_key::is_spectrum(e) {
+                        crate::graph_host_key::feed_clock(h, comp, t);
+                    }
                     let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
                         && matches!(
                             e.effect.match_name.as_str(),
@@ -692,7 +706,7 @@ pub(super) fn feed_effect_stack(
                             let slt = clocks.local_time(src, t);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
-                                let _ = serde_json::to_writer(&mut *h, &src.paint);
+                                crate::paint_key::feed(h, &src.paint, slt);
                             }
                             let comp_time = clocks.comp_time(src.id, t);
                             feed_placement(h, doc, comp, src, slt, comp_time);

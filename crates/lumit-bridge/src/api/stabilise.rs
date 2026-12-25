@@ -476,16 +476,13 @@ pub fn make_stabilised_precomp(
 
     // The copy: a guide, every other effect a fresh identity, the Stabilise
     // its own, showing its edges so nothing of the plate is cropped away.
-    let mut copy = item.clone();
-    copy.id = Uuid::now_v7();
+    let mut copy = lumit_core::edits::layer_copy_keeping(&item, Some(effect))
+        .ok_or(BridgeError::InvalidLayer)?;
+    lumit_render::passes::follow_copy(&doc, &item, &mut copy);
     copy.switches.guide = true;
-    for e in &mut copy.effects {
-        if e.id == effect {
-            set(e, "edges", EffectValue::Choice(0));
-            set(e, "mode", EffectValue::Choice(0));
-        } else {
-            e.id = Uuid::now_v7();
-        }
+    for e in copy.effects.iter_mut().filter(|e| e.id == effect) {
+        set(e, "edges", EffectValue::Choice(0));
+        set(e, "mode", EffectValue::Choice(0));
     }
     let mut with_copy = comp.clone();
     with_copy.layers.insert(index, copy.clone());
@@ -500,6 +497,7 @@ pub fn make_stabilised_precomp(
             group: None,
             keep_group: true,
             source_length: &|_| None,
+            source_size: &|_| None,
         },
     )
     .map_err(BridgeError::OpError)?;

@@ -688,7 +688,7 @@ class _Paste {
         for (final k in channel.keys) keyFrame(k, fps): k,
     };
     for (final (frame, key) in sources[i]) {
-      final at = frame + shift;
+      final at = onKeyGrid(frame + shift);
       merged[at] = BridgeKeyframe(
         time: timeOfSubframe(at, fpsNum, fpsDen),
         value: key.value,

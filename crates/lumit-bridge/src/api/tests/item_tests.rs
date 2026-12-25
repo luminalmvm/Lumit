@@ -201,6 +201,29 @@ fn relinking_one_clip_rewrites_the_prefix_for_every_other_lost_clip() {
     );
 }
 
+#[test]
+fn relinking_to_another_file_drops_the_proxy() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let (first, moved, second) = (
+        file("shot_v1.mov", b"one"),
+        file("moved.mov", b"one"),
+        file("shot_v2.mov", b"two"),
+    );
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(first).expect("imported");
+    item.set_proxy(file("shot_v1_proxy.mov", b"small"))
+        .expect("a proxy");
+    item.relink(moved).expect("relinked");
+    assert!(item.get_proxy().expect("read").is_some(), "the same file");
+    item.relink(second).expect("relinked");
+    assert!(item.get_proxy().expect("read").is_none(), "another file");
+}
+
 /// **A packed project keeps its footage when the original goes.**
 ///
 /// Packed, the original deleted, saved again the ordinary way: the next open

@@ -879,7 +879,7 @@ class Workspace extends ChangeNotifier {
       if (file == null) {
         _themeFiles[theme.name] = writeThemeFileInto(themesFolder(), theme);
       } else {
-        file.writeAsStringSync(encodeThemeFile(theme));
+        writeWhole(file, encodeThemeFile(theme));
       }
     } on FileSystemException {
       // Kept until Lumit closes, as a save that fails is.
@@ -2405,10 +2405,12 @@ class Workspace extends ChangeNotifier {
   /// else the same with a number after it. The name is the identity here — the
   /// strip shows it and the store files by it — so every route that adds one
   /// comes through here rather than overwriting somebody's arrangement.
-  String availableWorkspaceName(String wanted) {
+  String availableWorkspaceName(String wanted, {String? besides}) {
     final base = wanted.trim();
     var tried = base;
-    for (var n = 2; userWorkspaces.any((w) => w.name == tried); n++) {
+    bool taken(UserWorkspace w) =>
+        w.name != besides && w.name.toLowerCase() == tried.toLowerCase();
+    for (var n = 2; userWorkspaces.any(taken); n++) {
       tried = '$base $n';
     }
     return tried;

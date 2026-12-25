@@ -54,6 +54,19 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
   return out;
 }
 
+Map<GraphChannel, BridgeScalar> linkedHalvesFollowing(GraphChannel channel,
+    List<BridgeKeyframe> was, List<BridgeKeyframe> placed,
+    {BridgeScalar Function(BridgeScalar)? turned}) {
+  BridgeScalar as(BridgeScalar scalar) => turned?.call(scalar) ?? scalar;
+  final out = <GraphChannel, BridgeScalar>{};
+  for (final half in linkedHalvesOf(channel)) {
+    final follows = linkedPartnerScalar(as(BridgeScalar.keyframed(was)),
+        as(_halfOnRow(channel, half)), BridgeScalar.keyframed(placed));
+    if (!_neverMoves(half, follows)) out[half] = follows;
+  }
+  return out;
+}
+
 List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
   final partner = linkedPartnerOf(channel);
   final depth = switch (channel.linkedDepth) {
@@ -1158,15 +1171,19 @@ bool moveSelectedKeys({
       }
       touched = true;
       moved.add(rationalSeconds(keys[i].time));
+      final (into, out) = swapSides
+          ? turnedSides(keys[i], moving.contains(i - 1) ? keys[i - 1] : null,
+              moving.contains(i + 1) ? keys[i + 1] : null)
+          : (keys[i].interpIn, keys[i].interpOut);
       next.add(BridgeKeyframe(
         time: timeOfSubframe(now, fpsNum, fpsDen),
         value: keys[i].value,
-        interpIn: swapSides ? turnedSide(keys[i].interpOut) : keys[i].interpIn,
-        interpOut: swapSides ? turnedSide(keys[i].interpIn) : keys[i].interpOut,
+        interpIn: into,
+        interpOut: out,
       ));
     }
     if (!touched) continue;
-    final placed = BridgeScalar.keyframed([...next]);
+    final placed = [...next];
     if (!preserveOrder) {
       next.sort((a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
     }
@@ -1186,29 +1203,30 @@ bool moveSelectedKeys({
       continue;
     }
     edits[channel] = BridgeScalar.keyframed(next);
+    BridgeKeyframe? movedKey(List<BridgeKeyframe> all, int i) =>
+        i >= 0 && i < all.length && moved.contains(rationalSeconds(all[i].time))
+            ? all[i]
+            : null;
     BridgeScalar turned(BridgeScalar scalar) => !swapSides
         ? scalar
         : switch (scalar) {
             BridgeScalar_Keyframed(field0: final all) =>
               BridgeScalar.keyframed([
-                for (final k in all)
-                  if (moved.contains(rationalSeconds(k.time)))
+                for (final (i, k) in all.indexed)
+                  if (movedKey(all, i) == null)
+                    k
+                  else if (turnedSides(
+                          k, movedKey(all, i - 1), movedKey(all, i + 1))
+                      case (final into, final out))
                     BridgeKeyframe(
-                      time: k.time,
-                      value: k.value,
-                      interpIn: turnedSide(k.interpOut),
-                      interpOut: turnedSide(k.interpIn),
-                    )
-                  else
-                    k,
+                        time: k.time,
+                        value: k.value,
+                        interpIn: into,
+                        interpOut: out),
               ]),
             _ => scalar,
           };
-    for (final half in linkedHalvesOf(channel)) {
-      final follows = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
-          turned(_halfOnRow(channel, half)), placed);
-      if (!_neverMoves(half, follows)) edits[half] = follows;
-    }
+    edits.addAll(linkedHalvesFollowing(channel, keys, placed, turned: turned));
   }
   edits.removeWhere((channel, _) => refused.contains(channel.path));
   return edits.isNotEmpty && commitChannelEdits(edits,changes:changes);

@@ -804,6 +804,55 @@ fn text_on_a_path_runs_along_the_mask_it_names() {
 }
 
 #[test]
+fn keyed_words_keep_the_look_their_first_key_has() {
+    let key = |t: f64, text: &str| {
+        serde_json::json!({
+            "t": t,
+            "v": { "text": text, "fontSize": 40.0, "fillColor": [1.0, 0.0, 0.0], "justification": 7415 },
+            "in_interp": "HOLD",
+            "out_interp": "HOLD"
+        })
+    };
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Words" }],
+        "comps": [{
+            "id": 1,
+            "width": 1920,
+            "height": 1080,
+            "fps": 25.0,
+            "duration": 4.0,
+            "layers": [{
+                "index": 1,
+                "name": "Title",
+                "kind": "text",
+                "in_point": 0.0,
+                "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Text Properties",
+                    "group": [{
+                        "match_name": "ADBE Text Document",
+                        "value_type": "text_document",
+                        "keyframes": [key(0.0, "Ready"), key(1.0, "Go")]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .unwrap();
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Text { document } = &layer(comp(&doc, "Words"), "Title").kind else {
+        panic!("a text layer");
+    };
+    assert_eq!(document.keys.as_ref().unwrap().word_at(2.0), "Go");
+    assert_eq!(document.size, 40.0);
+    assert_eq!(document.fill.0, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(
+        document.paragraph.align,
+        lumit_core::text::TextAlign::Centre
+    );
+}
+
+#[test]
 fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
     let key = |t: f64, v: serde_json::Value| serde_json::json!({ "t": t, "v": v, "in_interp": "LINEAR", "out_interp": "LINEAR" });
     let rect = serde_json::json!({
@@ -880,4 +929,170 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
         (rect.position_x.value_at(0.0), rect.position_y.value_at(0.0)),
         (120.0, 50.0)
     );
+}
+
+#[test]
+fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0,
+            "layers": [{
+                "index": 1, "name": "Slide", "kind": "null", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Transform Group", "group": [{
+                        "match_name": "ADBE Position", "dimensions": 3,
+                        "keyframes": [
+                            { "t": 0.0, "v": [900.0, 500.0, 0.0],
+                              "in_interp": "LINEAR", "out_interp": "BEZIER",
+                              "out_ease": [{ "speed": 1200.0, "influence": 30.0 }] },
+                            { "t": 1.0, "v": [300.0, 500.0, 0.0],
+                              "in_interp": "BEZIER", "out_interp": "LINEAR",
+                              "in_ease": [{ "speed": 0.0, "influence": 70.0 }] }
+                        ]
+                    }]
+                }, {
+                    "match_name": "ADBE Mask Parade", "group": [{
+                        "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [{
+                            "match_name": "ADBE Mask Feather", "value": [10.0, 30.0],
+                            "keyframes": [
+                                { "t": 0.0, "v": [10.0, 30.0] },
+                                { "t": 1.0, "v": [50.0, 50.0] }
+                            ]
+                        }]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let feather = &layer(comp(&doc, "Main"), "Slide").masks[0].feather;
+    assert_eq!(
+        [0.0, 0.5, 1.0].map(|t| feather.value_at(t)),
+        [20.0, 35.0, 50.0]
+    );
+    let slide = &layer(comp(&doc, "Main"), "Slide").transform;
+    let x: Vec<f64> = (0..=20)
+        .map(|n| slide.position_x.value_at(f64::from(n) / 20.0))
+        .collect();
+    assert!(x.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{x:?}");
+    for n in 0..=20 {
+        assert!((slide.position_y.value_at(f64::from(n) / 20.0) - 500.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
+    let keyed = |name: &str, first: serde_json::Value| serde_json::json!({ "match_name": name, "keyframes": [{ "t": 0.0, "v": first }] });
+    let ellipse = |size: f64, direction: f64| {
+        group(
+            "ADBE Vector Shape - Ellipse",
+            serde_json::json!([
+                node("ADBE Vector Shape Direction", direction.into()),
+                node("ADBE Vector Ellipse Size", serde_json::json!([size, size]))
+            ]),
+        )
+    };
+    let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let roots = [
+        serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Star",
+                serde_json::json!([node("ADBE Vector Star Outer Roundess", 100.0.into())])
+            ),
+            group(
+                "ADBE Vector Graphic - Stroke",
+                serde_json::json!([group(
+                    "ADBE Vector Stroke Dashes",
+                    serde_json::json!([node("ADBE Vector Stroke Dash 1", 20.0.into())])
+                )])
+            )
+        ]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Ellipse",
+                serde_json::json!([{ "match_name": "ADBE Vector Ellipse Size", "keyframes": [
+                    { "t": 0.0, "v": [0.0, 0.0], "in_interp": "LINEAR", "out_interp": "LINEAR" },
+                    { "t": 0.1, "v": [100.0, 100.0], "in_interp": "LINEAR", "out_interp": "LINEAR" }
+                ] }])
+            ),
+            fill
+        ]),
+        serde_json::json!([
+            ellipse(100.0, 1.0),
+            group(
+                "ADBE Vector Graphic - G-Fill",
+                serde_json::json!([
+                    keyed("ADBE Vector Grad Type", 2.0.into()),
+                    keyed("ADBE Vector Grad Start Pt", serde_json::json!([10.0, 20.0])),
+                    keyed("ADBE Vector Grad End Pt", serde_json::json!([30.0, 40.0])),
+                    keyed(
+                        "ADBE Vector Grad Colors",
+                        serde_json::json!({ "colours": [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]] })
+                    )
+                ])
+            )
+        ]),
+    ];
+    let layers: Vec<serde_json::Value> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, root)| {
+            serde_json::json!({
+                "index": i + 1, "name": i.to_string(), "kind": "shape", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": root }]
+            })
+        })
+        .collect();
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{ "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0, "layers": layers }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let art = |name: &str| {
+        let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), name).kind else {
+            panic!("a shape layer");
+        };
+        lumit_core::shape::modifier::items(contents)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let ring = art("0");
+    assert_eq!(
+        ring.iter().map(|i| i.combine).collect::<Vec<_>>(),
+        [0, 2],
+        "the small one is cut from the large one"
+    );
+    let star = &art("1")[0];
+    assert_eq!(star.dashes.len(), 2);
+    assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));
+    let reach = star.path.vertices[0].tan_out.0;
+    assert!(
+        (reach - std::f64::consts::TAU * 100.0 / 20.0).abs() < 1e-9,
+        "{reach}"
+    );
+    let grown = &art("2")[0];
+    let last = &grown.path_keys.last().expect("sampled").path;
+    let top = last.vertices.iter().map(|v| v.pos.1).fold(0.0, f64::min);
+    assert!((top + 50.0).abs() < 1e-9, "{top}");
+    let shaded = &art("3")[0];
+    let points = [
+        &shaded.gradient_start_x,
+        &shaded.gradient_start_y,
+        &shaded.gradient_end_x,
+        &shaded.gradient_end_y,
+    ];
+    assert_eq!(points.map(|p| p.value_at(0.0)), [10.0, 20.0, 30.0, 40.0]);
+    let first = shaded.fill.as_ref().expect("a gradient");
+    assert_eq!(
+        first.each_ref().map(|c| c.value_at(0.0)),
+        [1.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(shaded.gradient, 2);
 }

@@ -54,3 +54,52 @@ pub(super) fn follow(playback: &mut Playback) {
         crate::audio::scrub::shuttle(playback.comp.id, doc, at.max(0.0), percent, mode);
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use crate::api::composition::{BridgePlaybackMode, CompositionReference};
+
+    #[test]
+    fn a_drag_leaves_the_frames_of_a_playing_comp_alone() {
+        let (project, comp) = super::super::tests::project_with_solid_of(60);
+        let Some(mut state) = super::super::tests::worker_state(project) else {
+            return;
+        };
+        let comp = CompositionReference::new(state.project.id, comp);
+        let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
+        let mut drag = |state: &mut super::super::WorkerState| {
+            let document = {
+                let held = state.project.state().expect("state");
+                let held = held.read().expect("read");
+                held.store.snapshot()
+            };
+            super::super::publish_preview(state, &mut stream, &comp, 0, 1.0, document)
+                .expect("a preview");
+            state.presented.is_some()
+        };
+        if !drag(&mut state) {
+            eprintln!("no picture to present here; skipping");
+            return;
+        }
+        super::super::start_playback(
+            super::super::PlayRequest {
+                comp: comp.clone(),
+                from: 0,
+                view: 0,
+                mode: BridgePlaybackMode::EveryFrame,
+                scale: 1.0,
+                reverse: false,
+                speed: 1,
+                shuttle_audio: Default::default(),
+                slow: 1,
+                until: None,
+                loop_from: None,
+                audio: None,
+            },
+            &mut state,
+        )
+        .expect("plays");
+        assert!(!drag(&mut state), "a drag drew over the playing frames");
+    }
+}

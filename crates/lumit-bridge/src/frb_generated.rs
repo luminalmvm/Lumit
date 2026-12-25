@@ -48295,10 +48295,12 @@ impl SseDecode for crate::api::beats::BridgeBeatGrid {
         let mut var_bpm = <f64>::sse_decode(deserializer);
         let mut var_phaseSeconds = <f64>::sse_decode(deserializer);
         let mut var_beatsPerBar = <u32>::sse_decode(deserializer);
+        let mut var_byHand = <bool>::sse_decode(deserializer);
         return crate::api::beats::BridgeBeatGrid {
             bpm: var_bpm,
             phase_seconds: var_phaseSeconds,
             beats_per_bar: var_beatsPerBar,
+            by_hand: var_byHand,
         };
     }
 }
@@ -68563,6 +68565,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::beats::BridgeBeatGrid {
             self.bpm.into_into_dart().into_dart(),
             self.phase_seconds.into_into_dart().into_dart(),
             self.beats_per_bar.into_into_dart().into_dart(),
+            self.by_hand.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -83974,6 +83977,7 @@ impl SseEncode for crate::api::beats::BridgeBeatGrid {
         <f64>::sse_encode(self.bpm, serializer);
         <f64>::sse_encode(self.phase_seconds, serializer);
         <u32>::sse_encode(self.beats_per_bar, serializer);
+        <bool>::sse_encode(self.by_hand, serializer);
     }
 }
 

@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/volume_band_frb.dart' show thinnedKeys;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
@@ -531,6 +532,10 @@ void envelopeTests() {
       expect(thin.last.value, closeTo(out.last.value, 1e-9));
       final gentle = envelopeToKeys(keys, [100, 100.0135, 100.009, 100]);
       expect(thinEnvelope(gentle), hasLength(3));
+      final ride = [for (var i = 0; i <= 200; i++) key(i, 30, 0.0005 * i * i)];
+      final thinned = thinnedKeys(ride, 0.05);
+      expect(thinned.length, lessThan(30));
+      expect(evaluateKeys(thinned, 50 / 30), closeTo(1.25, 0.05));
     });
   });
 }

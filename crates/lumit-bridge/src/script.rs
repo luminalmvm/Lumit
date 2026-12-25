@@ -837,6 +837,10 @@ impl Host for AppHost<'_> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_length(layer)
     }
 
+    fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
+        crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_size(layer)
+    }
+
     // Probed outside the project's lock, as placing footage is.
     #[cfg(feature = "media")]
     fn footage_info(&self, item: Uuid) -> Option<lumit_script::FootageInfo> {

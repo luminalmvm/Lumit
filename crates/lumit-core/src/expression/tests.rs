@@ -125,6 +125,27 @@ fn a_wire_follows_another_layer_and_a_bad_expression_keeps_the_path() {
     assert_eq!(read(&entries, 2.0), (saved, None));
 }
 
+#[test]
+fn a_layer_is_active_only_inside_its_span() {
+    let mut card = driven_layer("Card", "0.0");
+    card.in_point = crate::time::CompTime(crate::time::Rational::ONE);
+    let (document, comp) = doc_with(vec![card]);
+    let says = |source: &str, t| {
+        let context = Arc::new(ExpressionContext {
+            document: document.clone(),
+            comp: Some(comp),
+            layer: None,
+            comp_time: t,
+            current_depth: 0,
+            inputs: None,
+        });
+        evaluate_in(Language::JavaScript, source, Some(context))
+    };
+    let active = "thisComp.layer('Card').active ? 1 : 0";
+    assert_eq!((says(active, 0.5), says(active, 1.0)), (0.0, 1.0));
+    assert_eq!(says("thisComp.layer('Card').enabled ? 1 : 0", 0.5), 1.0);
+}
+
 fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     use crate::model::{Composition, ProjectItem};
     use crate::time::{Duration, FrameRate, Rational};

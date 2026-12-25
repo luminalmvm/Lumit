@@ -106,8 +106,9 @@ fn core_feeds(feeds: BridgeFeeds, control: Option<String>) -> Result<Feeds, Brid
 /// other ending as CSV.
 #[frb(ignore)]
 pub(crate) fn read_table(path: &Path) -> Result<Table, BridgeError> {
-    let text = lumit_ingress::read_to_string_capped(path, DATA_FILE_MAX_BYTES)
+    let text = lumit_ingress::read_capped(path, DATA_FILE_MAX_BYTES)
         .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
+    let text = lumit_core::text_file::text_of(&text);
     let format = path
         .file_name()
         .and_then(|n| Format::of_name(&n.to_string_lossy()))
@@ -394,5 +395,22 @@ impl LayerReference {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    #[test]
+    fn a_csv_saved_by_excel_on_windows_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Names.csv");
+        std::fs::write(
+            &path,
+            b"Name;Role\r\nZo\xeb M\xfcller;Caf\xe9 \x96 owner\r\n",
+        )
+        .unwrap();
+        let table = super::read_table(&path).unwrap();
+        assert_eq!(table.rows[0], ["Zoë Müller", "Café – owner"]);
     }
 }

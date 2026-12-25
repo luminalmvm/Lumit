@@ -313,6 +313,7 @@ pub struct LateClones {
     pub visited: Vec<uuid::Uuid>,
     /// Which copy of how many the walk itself was rendered as.
     pub clone: (u32, u32),
+    pub sampled: bool,
 }
 
 /// A layer-input's nested comp render — the [`DrawSource::Nested`]
@@ -433,6 +434,7 @@ pub enum GraphStep {
         /// A points box's birth schedule or wired streams, as a layer's points
         /// effects are handed theirs. Empty for every other box.
         points: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
+        mask_paths: Vec<lumit_core::mask::MaskPolyline>,
     },
     Merge {
         a: Option<usize>,

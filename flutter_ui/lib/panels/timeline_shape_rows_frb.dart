@@ -24,6 +24,7 @@ import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'clip_artwork_binding.dart';
 import 'gradient_stops_popover.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'layer_fold_frb.dart';
@@ -821,6 +822,13 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
   Widget _field() {
     final key = ValueKey<String>(_rowKey);
     final scalar = _scalar;
+    if (scalar is BridgeScalar_Expression) {
+      return contentExpressionField(scalar,
+          layer: widget.layer,
+          comp: widget.comp,
+          frame: widget.playheadFrame,
+          onWrite: _write);
+    }
     if (scalar is! BridgeScalar_Keyframed) {
       final stored =
           _staged ?? (scalar is BridgeScalar_Static ? scalar.field0 : 0.0);
@@ -1029,6 +1037,13 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
   Widget _field() {
     final key = ValueKey<String>(_rowKey);
     final scalar = _scalar;
+    if (scalar is BridgeScalar_Expression) {
+      return contentExpressionField(scalar,
+          layer: widget.layer,
+          comp: widget.comp,
+          frame: widget.playheadFrame,
+          onWrite: _write);
+    }
     if (scalar is! BridgeScalar_Keyframed) {
       final stored = _staged ??
           (scalar is BridgeScalar_Static ? scalar.field0 * _scale : 0.0);
@@ -1038,7 +1053,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         min: -100000,
         max: 100000,
         resetTo: textAnimatorDefault(widget.value) * _scale,
-        decimals: 1,
+        decimals: textAnimatorValueDecimals(widget.value),
         onChanged: _commitStatic,
         onChangeLive: (v) {
           setState(() => _staged = v.toDouble());
@@ -1058,7 +1073,9 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       playheadOverride: widget.artwork?.playhead,
       min: -100000,
       max: 100000,
-      resetTo: textAnimatorDefault(widget.value),
+      resetTo: textAnimatorDefault(widget.value) * _scale,
+      decimals: textAnimatorValueDecimals(widget.value),
+      scale: _scale,
       onWrite: _write,
       onLive: _live,
       onEnd: () => liveSelector.value = null,
@@ -1455,6 +1472,13 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   Widget _field() {
     final key = ValueKey<String>(_rowKey);
     final scalar = _scalar;
+    if (scalar is BridgeScalar_Expression) {
+      return contentExpressionField(scalar,
+          layer: widget.layer,
+          comp: widget.comp,
+          frame: widget.playheadFrame,
+          onWrite: _write);
+    }
     if (scalar is! BridgeScalar_Keyframed) {
       final stored =
           _staged ?? (scalar is BridgeScalar_Static ? scalar.field0 : 0.0);

@@ -187,3 +187,36 @@ fn the_styles_come_out_in_the_pinned_painting_order() {
     let stroke = styles.last().expect("the stroke");
     assert!(value_of(stroke, "position").abs() < 1e-9);
 }
+
+#[test]
+fn a_style_left_at_its_defaults_comes_in_at_after_effects_own() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/ae-bridge/fixtures/fixture.lum-bundle/capture.json"
+    );
+    let capture: crate::capture::Capture =
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    let mut said = capture
+        .comps
+        .iter()
+        .flat_map(|comp| &comp.layers)
+        .map(|layer| group(&layer.properties, "ADBE Layer Styles"))
+        .find(|styles| !styles.is_empty())
+        .unwrap()
+        .to_vec();
+    let mut bare = said.clone();
+    for (said, bare) in said.iter_mut().zip(&mut bare) {
+        said.enabled = Some(true);
+        bare.enabled = Some(true);
+        bare.group = Some(Vec::new());
+    }
+    let (said, bare) = (mapped(said, &square()).0, mapped(bare, &square()).0);
+    assert_eq!(said.len(), 9);
+    for (said, bare) in said.iter().zip(&bare) {
+        for param in &said.params {
+            let mine = format!("{:?}", bare.param(&param.id).unwrap());
+            let theirs = format!("{:?}", param.value);
+            assert_eq!(mine, theirs, "{} {}", said.effect.match_name, param.id);
+        }
+    }
+}

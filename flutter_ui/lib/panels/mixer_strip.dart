@@ -3,6 +3,7 @@
 // switches and where its sound goes. Every part answers a right-click, and
 // every strip's sections stand the same height, so the faders stay level.
 
+import '../state/os_keys.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -196,7 +197,7 @@ class _MixerStripState extends State<MixerStrip> {
     final keys = HardwareKeyboard.instance;
     final info = _entry.info;
     try {
-      if (keys.isControlPressed) {
+      if (ctrlHeld()) {
         _entry.layer.setSoloSafe(enabled: !info.soloSafe);
       } else if (keys.isAltPressed) {
         soloAlone(widget.scope.app, _comp, widget.desk, [_entry]);
@@ -447,7 +448,7 @@ class _MixerStripState extends State<MixerStrip> {
     return Listener(
       onPointerDown: (e) {
         final isIn = ui.selectedLayerIds.contains(layer.internallayerId);
-        if (HardwareKeyboard.instance.isControlPressed ||
+        if (ctrlHeld() ||
             HardwareKeyboard.instance.isShiftPressed) {
           ui.setSelection([
             for (final l in ui.selectedLayers.value)

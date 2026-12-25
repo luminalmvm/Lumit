@@ -505,6 +505,27 @@ fn a_propagate_resumes_from_its_own_partial_run() {
     );
 }
 
+#[test]
+fn two_layers_of_one_clip_keep_each_others_mattes() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let fingerprint = lumit_core::model::Fingerprint {
+        size: 1024,
+        head_tail_hash: "roto-halves".into(),
+        mtime_secs: 0,
+    };
+    let block = block_at(2);
+    let key = RotoKey::new(&fingerprint, &block, RotoSettings::default());
+    for range in [(0, 3), (3, 5)] {
+        let mut half = job(block.clone(), 9);
+        (half.key, half.range) = (Some(key), Some(range));
+        run(half, &never());
+    }
+    let kept = read_sidecar(dir.path(), key).expect("the file both halves share");
+    assert_eq!((kept.first_frame, kept.last_frame), (0, 5));
+}
+
 /// The store's own contract: a published run answers by frame, the warm cache
 /// hands back the same plane, and the per-frame read stays inside the 1 ms bound
 /// the render path is budgeted at (§7, docs/13).

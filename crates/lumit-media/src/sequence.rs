@@ -187,6 +187,10 @@ pub fn is_still(path: &Path) -> bool {
 /// "the user asked for a sequence" and "the files agree" separate questions.
 #[must_use]
 pub fn detect(file: &Path) -> Option<Run> {
+    numbered(file, true)
+}
+
+fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
     let parts = split(name)?;
@@ -200,38 +204,49 @@ pub fn detect(file: &Path) -> Option<Run> {
         return None;
     }
 
-    let width = parts.digits.len();
+    let mut width = parts.digits.len();
     let picked: u32 = parts.digits.parse().ok()?;
 
-    // Every neighbour that shares the prefix, the suffix and the field width.
-    // A differently-padded name is a different run: `%06d` does not name
-    // `frame7.png`, so treating it as part of the run would build a pattern
-    // that skips it.
-    let mut numbers: HashSet<u32> = HashSet::new();
+    // Every neighbour that shares the prefix and the suffix, with its digits.
+    // `%06d` does not name `frame7.png`, so a differently-padded name is a
+    // different run, but `%01d` names `frame7.png` and `frame12.png` both.
+    let mut numbers: HashSet<(u32, usize)> = HashSet::new();
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let Some(other) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
         let Some(p) = split(&other) else { continue };
-        if p.prefix != parts.prefix || p.suffix != parts.suffix || p.digits.len() != width {
+        if p.prefix != parts.prefix || p.suffix != parts.suffix {
             continue;
         }
         if let Ok(n) = p.digits.parse::<u32>() {
-            numbers.insert(n);
+            numbers.insert((n, p.digits.len()));
         }
     }
-    if !numbers.contains(&picked) {
+    if !numbers.contains(&(picked, width)) {
         // The picked file is gone between the pick and the scan, or is a
         // directory. Either way there is no run to speak for.
         return None;
     }
 
     let mut start = picked;
-    while start > 0 && numbers.contains(&(start - 1)) {
-        start -= 1;
+    let digits = |n: u32| n.checked_ilog10().map_or(1, |tens| tens as usize + 1);
+    while start > 0 {
+        let below = start - 1;
+        if !numbers.contains(&(below, width)) {
+            let shorter = digits(below);
+            if !fewer_digits || shorter + 1 != width || !numbers.contains(&(below, shorter)) {
+                break;
+            }
+            width = shorter;
+        }
+        start = below;
     }
     let mut end = picked;
-    while end < u32::MAX && numbers.contains(&(end + 1)) && end - start < MAX_FRAMES - 1 {
+    while end < u32::MAX
+        && numbers.contains(&(end + 1, width.max(digits(end + 1))))
+        && end - start < MAX_FRAMES - 1
+    {
         end += 1;
     }
 
@@ -338,7 +353,7 @@ impl MediaSource {
     #[must_use]
     pub fn run(&self) -> Option<(Run, (u32, u32))> {
         let fps = self.sequence_fps?;
-        Some((detect(&self.path)?, fps))
+        Some((numbered(&self.path, false)?, fps))
     }
 
     /// The length and modification time of the numbered file `frame` of a run
@@ -496,7 +511,7 @@ pub fn unreadable_frames() -> Vec<(PathBuf, PathBuf)> {
 fn run_of(path: &Path) -> Option<Run> {
     type Held = Mutex<HashMap<PathBuf, (Instant, Option<Run>)>>;
     static HELD: LazyLock<Held> = LazyLock::new(Held::default);
-    briefly_held(&HELD, path, || detect(path))
+    briefly_held(&HELD, path, || numbered(path, false))
 }
 
 impl From<&Path> for MediaSource {
@@ -600,6 +615,42 @@ mod tests {
             assert_eq!(run.first, dir.path().join("name0001.ppm"));
             assert_eq!(run.pattern, dir.path().join("name%04d.ppm"));
         }
+    }
+
+    #[test]
+    fn a_run_numbered_without_noughts_is_one_run() {
+        let dir = tempfile::tempdir().unwrap();
+        write_run(
+            dir.path(),
+            "name",
+            1,
+            ".ppm",
+            &(1..=120).collect::<Vec<_>>(),
+        );
+        let first = dir.path().join("name1.ppm");
+        for pick in [1, 10, 57, 120] {
+            let run = detect(&dir.path().join(format!("name{pick}.ppm"))).unwrap();
+            assert_eq!((run.start, run.count, &run.first), (1, 120, &first));
+            assert_eq!(run.display_name(), "name[1-120].ppm");
+        }
+        let src = MediaSource {
+            path: first,
+            sequence_fps: Some((30, 1)),
+            ..Default::default()
+        };
+        let index = crate::index::build_frame_index(&src).unwrap();
+        let mut decoder = crate::decode::VideoDecoder::open(&src, index).unwrap();
+        for frame in [8, 9, 99, 119] {
+            assert_eq!(
+                decoder.frame_rgba(frame, None).unwrap().rgba[0],
+                frame as u8 + 1
+            );
+        }
+
+        write_run(dir.path(), "pad", 2, ".ppm", &[8, 9, 10, 11]);
+        write_run(dir.path(), "pad", 1, ".ppm", &[9]);
+        let run = detect(&dir.path().join("pad11.ppm")).unwrap();
+        assert_eq!((run.start, run.count), (8, 4));
     }
 
     #[test]

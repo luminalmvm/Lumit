@@ -9997,6 +9997,10 @@
   "@keyShuttlePause": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyStopAndKeepThePlayheadThere": "Stop and keep the playhead there",
+  "@keyStopAndKeepThePlayheadThere": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Stops playback and leaves the playhead where it stopped, rather than returning it to where playback started."
+  },
   "keySplitTheLayerAtThePlayhead": "Split the layer at the playhead",
   "@keySplitTheLayerAtThePlayhead": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -16275,6 +16279,10 @@
   "@insertTitle": {
     "description": "Cut timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
   },
+  "insertFootage": "Insert footage…",
+  "@insertFootage": {
+    "description": "Layer ▸ New, the Timeline's New layer menu, and the Cut timeline's right-click menus: picks video, image or sound files, imports them and puts them in the composition at the playhead, or at the frame under the pointer on the Cut timeline's lanes."
+  },
   "insertSolid": "Insert solid",
   "@insertSolid": {
     "description": "Cut timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
@@ -20625,6 +20633,10 @@
   "beatsTap": "Tap",
   "@beatsTap": {
     "description": "Audio panel, Beats section: the tap-tempo button - press it in time with the music and the BPM well takes the tapped tempo."
+  },
+  "beatsStartAtPlayhead": "Beat 1 at playhead",
+  "@beatsStartAtPlayhead": {
+    "description": "Audio panel, Beats section: the button that moves the beat grid so its first beat falls on the playhead's frame."
   },
   "beatsBpmAuto": "Auto",
   "@beatsBpmAuto": {
@@ -29190,7 +29202,7 @@
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
   },
-  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days. Your portfolio goes offline but is kept.",
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days.",
   "@proExpired": {
     "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
     "placeholders": {

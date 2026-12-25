@@ -18,9 +18,7 @@
 //   in screen pixels, so it is as precise as the magnification allows and no
 //   more (docs/07 §4.5's rule for every snap in the application).
 //
-// The maths is `panBehindPosition` in viewer_layer_map.dart, which the egui
-// frontend's anchor overlay used and which is already unit-tested; the snapping
-// and the axis lock are pure functions here.
+// The snapping and the axis lock are pure functions here.
 
 import '../state/preview_throttle.dart';
 import 'dart:math' as math;
@@ -38,7 +36,6 @@ import '../l10n/strings.dart';
 import 'viewer_animation.dart';
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
-import 'viewer_layer_map.dart';
 import 'viewer_tool_cursor.dart';
 
 /// How close, in screen pixels, a snapped anchor has to be to a key point.
@@ -106,28 +103,14 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 
 /// The Position that keeps the picture still while [box]'s anchor moves to
 /// [anchor] — the pan-behind sum bound to a box's own numbers, shared by every
-/// gesture that slides a pivot. The maths itself is `panBehindPosition` in
-/// viewer_layer_map.dart, ported and unit-tested.
+/// gesture that slides a pivot.
 ///
 /// A 3D layer can be turned in depth, so its new Position is wherever the new
 /// anchor already sits in the parent's space, z and all. [z] is null where
 /// Position z stays as it is: a 2D layer, or a 3D one with no X or Y turn.
 ({Offset position, double? z}) panBehindFor(LayerBox box, Offset anchor) {
-  if (box.map.projected) {
-    final (x, y, z) = box.map.inParent(anchor.dx, anchor.dy);
-    return (position: Offset(x, y), z: box.map.tilted ? z : null);
-  }
-  return (
-    position: panBehindPosition(
-      oldAnchor: Offset(box.map.ax, box.map.ay),
-      newAnchor: anchor,
-      position: Offset(box.map.px, box.map.py),
-      scaleXPercent: box.map.sx * 100,
-      scaleYPercent: box.map.sy * 100,
-      rotationDegrees: box.rotationDegrees,
-    ),
-    z: null,
-  );
+  final (x, y, z) = box.map.inParent(anchor.dx, anchor.dy);
+  return (position: Offset(x, y), z: box.map.tilted ? z : null);
 }
 
 /// Whether a pan-behind on [box] would write over keys or an expression: on

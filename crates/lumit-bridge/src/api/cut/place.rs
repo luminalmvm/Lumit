@@ -566,6 +566,13 @@ impl Edit<'_> {
         Ok(rows)
     }
 
+    pub(super) fn inside(&self, comp: Uuid) -> Result<bool, BridgeError> {
+        let doc = self.of.document()?;
+        Ok(doc.would_nest_itself(self.comp.id, comp))
+    }
+
+    /// Put the whole of a composition down at `at_frame` as one clip, its
+    /// sound inside it, on `target` or a new picture Sequence layer at the top.
     pub(super) fn place_comp(
         mut self,
         target: Option<LayerReference>,
@@ -574,6 +581,9 @@ impl Edit<'_> {
     ) -> Cut {
         let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;
         let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
+        if doc.would_nest_itself(self.comp.id, comp) {
+            return Err(BridgeCutResult::NestingLoop.into());
+        }
         let length = inner.duration.0;
         let multicam = inner.is_multicam();
         // A multicam comp goes down as its picture and its sound, linked.
@@ -679,7 +689,7 @@ impl Edit<'_> {
         at_frame: i64,
         copies: Vec<(Option<lumit_core::model::EffectInstance>, Option<f64>)>,
     ) -> Cut {
-        if copies.is_empty() {
+        if self.inside(comp)? || copies.is_empty() {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let doc = self.base.as_ref().ok_or(BridgeError::InvalidComp)?;

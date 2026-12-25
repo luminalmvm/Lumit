@@ -483,6 +483,55 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
     );
 }
 
+#[test]
+fn linked_captions_are_heard_through_a_clip_of_a_composition() {
+    let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+    let angle = |name: &str, item: Uuid| {
+        let clip = Clip::new(
+            ClipSource::Footage(item),
+            s(1000),
+            s(20_000),
+            s(0),
+            s(19_000),
+        );
+        layer(name, LayerKind::Sequence { clips: vec![clip].into() })
+    };
+    let (a, b) = (angle("One", one), angle("Two", two));
+    for picked in [Some(b.id), None] {
+        let mut inner = comp("Inner", vec![b.clone(), a.clone()]);
+        inner.layers[1].switches.audible = false;
+        let mut clip = Clip::new(
+            ClipSource::Comp(inner.id),
+            s(2000),
+            s(8000),
+            s(10_000),
+            s(6000),
+        );
+        clip.angle = picked;
+        let row = layer("Row", LayerKind::Sequence { clips: vec![clip].into() });
+        let said = |item| {
+            cue(
+                Some(item),
+                vec![word("good", 4000, 5000), word("day", 5000, 6000)],
+            )
+        };
+        let text = caption_layer(captions(Some(row.id), vec![said(two), said(one)]));
+        let text_id = text.id;
+        let outer = comp("Outer", vec![text, row]);
+        let outer_id = outer.id;
+        let doc = holding(vec![inner, outer]);
+        let (captioned, held, seen) = look(&doc, outer_id, text_id, 11.5);
+        assert_eq!((seen.text.as_str(), seen.cue), ("good day", Some(0)));
+        assert!(near(seen.words[1].start, 12.0), "{:?}", seen.words);
+        let placed = first_shown(&doc, &held, doc.comp(outer_id).unwrap(), &captioned);
+        assert!(
+            placed[0].is_some_and(|(a, b)| near(a, 11.0) && near(b, 13.0)),
+            "{placed:?}"
+        );
+        assert_eq!(placed[1], None);
+    }
+}
+
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }

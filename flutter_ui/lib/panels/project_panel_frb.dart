@@ -1917,6 +1917,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _rebuildBooked = false;
       if (mounted) setState(() {});
     });
+    SchedulerBinding.instance.ensureVisualUpdate();
   }
 
   String _nameOf(ItemReference item) {
@@ -2203,8 +2204,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         if (!_missing.containsKey(id)) {
           // Claim the slot first, so a rebuild mid-probe does not probe twice.
           _missing[id] = false;
+          final epoch = _epoch;
           item.field0.getStatus().then((status) {
-            if (!mounted) return;
+            if (!mounted || epoch != _epoch) return;
             final isMissing = status == LumitMediaStatus.missing;
             final undecodable = status == LumitMediaStatus.undecodable;
             if (_missing[id] != isMissing ||

@@ -37,6 +37,8 @@ use super::{cues::Cue, Captions};
 /// the stretch the caption itself shows over.
 const WINDOW: f64 = 12.0;
 
+const EDGE: f64 = 1e-6;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Shown {
     /// The caption's text, its lines on lines of their own. Empty between
@@ -196,6 +198,7 @@ fn own(captions: &Captions, lt: f64) -> Shown {
 
 fn active_link<'a>(doc: &Document, captions: &'a Captions, layer: &Layer, t: f64) -> Option<(usize, &'a Cue, Heard)> {
     let covering = |item: Uuid, s: f64| {
+        let s = s + EDGE;
         captions
             .cues
             .iter()
@@ -286,7 +289,7 @@ fn heard_in(
     if depth > DEPTH || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
         return None;
     }
-    let lt = t - layer.start_offset.0.to_f64();
+    let lt = crate::time::layer_time(t, layer.start_offset.0);
     let heard = |item: Uuid, source: f64, speed: f64| {
         wanted(item, source).then_some(Heard {
             item,
@@ -422,6 +425,15 @@ fn place(
                 };
                 let place_start = clip.place_start.to_f64();
                 let length = clip.place_duration.to_f64();
+                let (s, inside) = match clip.source {
+                    ClipSource::Footage(own) if own == item => (s, 1.0),
+                    ClipSource::Comp(_) => {
+                        let local = (t - offset).max(place_start).min(place_start + length);
+                        let layers = crate::multicam::heard_layers(doc, clip);
+                        nearest(doc, layers, item, s, clip.source_time(local), depth, search)?
+                    }
+                    _ => return None,
+                };
                 let local = match &clip.retime {
                     None => {
                         let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
@@ -429,7 +441,7 @@ fn place(
                     }
                     Some(map) => inverse(map, 0.0, length, s, t - offset - place_start)?,
                 };
-                let speed = crate::retime::property_speed_at(clip.retime.as_ref(), local);
+                let speed = inside * crate::retime::property_speed_at(clip.retime.as_ref(), local);
                 let at = offset + place_start + local;
                 (near(at) && local >= 0. && local <= length).then_some((at, speed * inner_speed))
             };
@@ -475,6 +487,34 @@ fn place(
         }
         _ => None,
     }
+}
+
+fn nearest<'a>(
+    doc: &Document,
+    layers: impl Iterator<Item = &'a Layer>,
+    item: Uuid,
+    s: f64,
+    t: f64,
+    depth: u32,
+    search: Search,
+) -> Option<(f64, f64)> {
+    layers
+        .filter_map(|l| place(doc, l, item, s, t, depth + 1, search))
+        .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
+}
+
+/// Where a cue's start and end fall by `place`, in order. An end the edit
+/// leaves out is put where the other's speed would carry it.
+fn stretch(cue: &Interval, place: impl Fn(f64) -> Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
+    let on = |(at, speed): (f64, f64), by: f64| (speed.abs() > 1e-6).then_some(at + by / speed);
+    let (a, b) = match (place(start), place(end)) {
+        (Some(a), Some(b)) => (a.0, b.0),
+        (Some(a), None) => (a.0, on(a, end - start)?),
+        (None, Some(b)) => (on(b, start - end)?, b.0),
+        (None, None) => return None,
+    };
+    Some((a.min(b), a.max(b)))
 }
 
 /// The input of `map` between `lo` and `hi` nearest `near` at which it gives
@@ -890,9 +930,7 @@ fn first_intervals(
                             let Some(item) = cue.item else { continue };
                             let map =
                                 |s: f64| place(doc, source, item, s, near, 0, Search::Nearest);
-                            if let (Some((a, _)), Some((b, _))) =
-                                (map(cue.start.to_f64()), map(cue.end.to_f64()))
-                            {
+                            if let Some((a,b)) = stretch(cue,map) {
                                 keep(index, a.min(b), a.max(b));
                             }
                         }
@@ -934,9 +972,7 @@ fn first_intervals(
                     continue;
                 };
                 let place = |s: f64| place(doc, source, item, s, from, 0, Search::Nearest);
-                if let (Some((start, _)), Some((end, _))) =
-                    (place(cue.start.to_f64()), place(cue.end.to_f64()))
-                {
+                if let Some((start,end)) = stretch(cue,place) {
                     keep(index, start.min(end), start.max(end));
                 }
             }

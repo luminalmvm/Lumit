@@ -32,9 +32,9 @@
 //!
 //! 1. **Property display names**, where the file has none — After Effects' own
 //!    localised resources rather than data in the project. A property nobody
-//!    renamed carries the sentinel `-_0_/-` in its `tdsn`, so 1,106 of the
+//!    renamed carries the sentinel `-_0_/-` in its `tdsn`, so 1,030 of the
 //!    golden's names have no source in the file at all and the mapper falls
-//!    back to the match name. The 83 that *are* in the file — effect
+//!    back to the match name. The 159 that *are* in the file — effect
 //!    parameters (from `pard`), masks and effect instances (from `tdsn` and
 //!    `fnam`) — are not exempt: each is asserted equal to After Effects' own
 //!    below, because a drifted offset would otherwise hand every parameter its
@@ -581,22 +581,20 @@ fn every_stored_property_value_matches_after_effects() {
         invented, 0,
         "the parser never reports a property After Effects did not"
     );
-    // The pins. A regression that stops reading a subtree drops the first; one
-    // that starts guessing at a default lifts it. The 38 above the 646 the file
-    // actually stores are the two placing properties After Effects does not
-    // default to zero — Position at the centre of the comp, Anchor Point at the
-    // centre of the source — written in by the parser and asserted here against
-    // After Effects' own numbers, which is what makes them a recovery rather
-    // than a guess.
+    // The pins. A regression that stops reading a subtree drops the first. The
+    // 38 placing properties After Effects does not default to zero and the 91
+    // effect parameters left at their defaults are written in by the parser,
+    // above the 646 the file actually stores, and asserted here against After
+    // Effects' own numbers.
     assert_eq!(
-        agreed, 684,
+        agreed, 775,
         "static property values recovered exactly from the .aep"
     );
     assert_eq!(exempt, 6, "the exempt leaves, enumerated in the module doc");
     assert_eq!(
-        named, 83,
+        named, 159,
         "display names recovered from the file, every one of them After \
-         Effects' own (exemption 1 covers the 1,106 that have no source at all)"
+         Effects' own (exemption 1 covers the 1,030 that have no source at all)"
     );
 }
 
@@ -1117,4 +1115,57 @@ fn the_damage_sweep_never_panics_on_the_fallback() {
         "sixty-four fallback parses took {:?} — the carve is trusting a length somewhere",
         started.elapsed()
     );
+}
+
+#[test]
+fn effects_come_out_as_they_do_from_the_capture() {
+    use lumit_core::model::{EffectValue, ProjectItem};
+
+    let numbers = |value: &EffectValue| -> Vec<f64> {
+        match value {
+            EffectValue::Float(p) => vec![p.value_at(0.0), p.value_at(1.0)],
+            EffectValue::Point(x, y) => vec![x.value_at(0.0), y.value_at(0.0)],
+            EffectValue::Colour(c) => c.iter().map(|p| p.value_at(0.0)).collect(),
+            EffectValue::Bool(on) => vec![f64::from(u8::from(*on))],
+            EffectValue::Choice(n) | EffectValue::Seed(n) => vec![f64::from(*n)],
+            _ => Vec::new(),
+        }
+    };
+    let effects = |capture: &Capture| -> Vec<_> {
+        let (doc, _) = lumit_import::map::map_capture(capture);
+        doc.items
+            .iter()
+            .filter_map(|item| match item {
+                ProjectItem::Composition(comp) => Some(comp),
+                _ => None,
+            })
+            .flat_map(|comp| &comp.layers)
+            .flat_map(|layer| layer.effects.clone())
+            .collect()
+    };
+    let (mine, theirs) = (effects(&parsed().capture), effects(&golden()));
+    assert_eq!(mine.len(), theirs.len());
+    let mut agreed = 0;
+    for (got, want) in mine.iter().zip(&theirs) {
+        if got.effect.match_name == "curves" {
+            continue;
+        }
+        assert_eq!(got.effect.match_name, want.effect.match_name);
+        for param in &want.params {
+            let value = got.param(&param.id).map(numbers).unwrap_or_default();
+            let expected = numbers(&param.value);
+            assert!(
+                value.len() == expected.len()
+                    && value
+                        .iter()
+                        .zip(&expected)
+                        .all(|(a, b)| (a - b).abs() < 1e-3),
+                "{} {}: {value:?}, After Effects said {expected:?}",
+                want.effect.match_name,
+                param.id
+            );
+            agreed += value.len();
+        }
+    }
+    assert!(agreed > 100, "{agreed}");
 }

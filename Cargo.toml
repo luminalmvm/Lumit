@@ -7,7 +7,7 @@ exclude = ["vendor"]
 wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
 
 [workspace.package]
-version = "0.11.4"
+version = "0.12.1"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -59,6 +59,33 @@ opt-level = 3
 # Every video frame turns from YUV into RGB in lumit-media's own loop.
 [profile.dev.package.lumit-media]
 opt-level = 3
+
+[profile.quick]
+inherits = "dev"
+opt-level = 0
+debug = 0
+incremental = false
+
+[profile.quick.package."*"]
+opt-level = 0
+
+[profile.quick.package.lumit-core]
+opt-level = 0
+
+[profile.quick.package.lumit-eval]
+opt-level = 0
+
+[profile.quick.package.lumit-gpu]
+opt-level = 0
+
+[profile.quick.package.lumit-render]
+opt-level = 0
+
+[profile.quick.package.lumit-flow]
+opt-level = 0
+
+[profile.quick.package.lumit-media]
+opt-level = 0
 
 # The browser build (scripts/build-web.ps1). One codegen unit and full LTO make
 # the engine's wasm much smaller, and the page downloads every byte of it.

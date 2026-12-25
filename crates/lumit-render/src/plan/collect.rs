@@ -338,16 +338,22 @@ pub(super) fn walk(
                 let shown_at = |lt| lumit_core::sequence::shown_at(clips, lt);
                 let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
                 let whole = Some(&Interpolation::Nearest);
+                let mixed = Some(&Interpolation::Blend);
                 let lt_of = |tau: f64| clocks.local_time(layer, tau);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let shutter = shutter_offsets[idx].iter().map(|&off| {
                     let at = lt_of(sample_times[idx] + off * comp_dt);
-                    (off, at, Some(&Interpolation::Blend))
+                    (off, at, mixed)
                 });
                 let filed = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
-                    (moment_filed(m, t, comp_dt), at, whole)
+                    let pick = if moments::mixes(ctx.between, m) {
+                        mixed
+                    } else {
+                        whole
+                    };
+                    (moment_filed(m, t, comp_dt), at, pick)
                 };
                 let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
                 let mut moments: Vec<_> = shutter.chain(rebuilt.map(filed)).collect();
@@ -540,34 +546,13 @@ pub(super) fn walk(
                     // own stack's neighbours. Each goes through the Retime
                     // map the way `st` did. A Posterize-held layer keeps its
                     // held footage.
-                    let mut nested_moments = Vec::new();
-                    if live {
-                        let nested_at_moment = |at: &Moment| {
-                            lumit_core::model::nested_source_time(
-                                layer,
-                                nested,
-                                clocks.local_time_at(layer, at),
-                            )
-                        };
-                        let nested_at = |tau: f64| nested_at_moment(&Moment::plain(tau));
-                        nested_moments.extend(layer_moments[idx].iter().map(nested_at_moment));
-                        let shutter = shutter_offsets[idx].iter();
-                        nested_moments.extend(shutter.map(|off| nested_at(t + off * comp_dt)));
-                        if !collapsed && !layer.is_adjustment() {
-                            let crosses = |o| {
-                                lumit_core::fx::temporal::cut_between(
-                                    &nested.layers,
-                                    st,
-                                    nested_at(t + f64::from(o) * comp_dt),
-                                )
-                            };
-                            nested_moments.extend(
-                                rebuild_offsets(layer, lt, comp_dt, crosses)
-                                    .into_iter()
-                                    .map(|(o, _)| nested_at(t + f64::from(o) * comp_dt)),
-                            );
-                        }
-                    }
+                    let (mut nested_moments, between) = if live {
+                        let others = (&layer_moments[idx][..], &shutter_offsets[idx][..]);
+                        let (within, now) = ((comp, layer, nested), (t, lt, st));
+                        moments::of_nested(ctx, within, &clocks, now, others, collapsed)
+                    } else {
+                        Default::default()
+                    };
                     nested_moments.extend(pair.map(|(_, b, _)| b));
                     let mut inner = PlanContext { ..*ctx };
                     let mut relative = None;
@@ -596,6 +581,7 @@ pub(super) fn walk(
                     let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
                     let inner = PlanContext {
                         chain: &chain,
+                        between: &between,
                         ..inner
                     };
                     let start = jobs.len();
@@ -791,7 +777,11 @@ pub(super) fn walk(
                     .then_some(&layer_moments[idx])
                     .into_iter()
                     .flatten()
-                    .map(|m| (moment_filed(m, t, comp_dt), clocks.local_time_at(layer, m)));
+                    .map(|m| {
+                        let at = clocks.local_time_at(layer, m);
+                        let mixed = moments::mixes(ctx.between, m);
+                        (moment_filed(m, t, comp_dt), at, mixed)
+                    });
                 puppet_reference::push_layer_moments(
                     &mut shutter,
                     layer,
@@ -799,7 +789,7 @@ pub(super) fn walk(
                     blend.is_none().then_some(source_frame),
                     t,
                     comp_dt,
-                    fps,
+                    (fps, sample_fps),
                     src_frames,
                 );
                 let shutter_flow = match &layer.interpolation {

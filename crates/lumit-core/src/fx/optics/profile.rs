@@ -32,6 +32,8 @@ pub struct Look {
     pub bokeh_squeeze: f32,
     pub stretch: f32,
     pub bloom_squeeze: f32,
+    pub cat_eye: f32,
+    pub swirl: f32,
     pub iris: Option<Iris>,
 }
 
@@ -70,6 +72,8 @@ impl Look {
             field_curvature: m(self.field_curvature, b.field_curvature),
             bokeh_squeeze: m(self.bokeh_squeeze, b.bokeh_squeeze),
             stretch: m(self.stretch, b.stretch),
+            cat_eye: m(self.cat_eye, b.cat_eye),
+            swirl: m(self.swirl, b.swirl),
             ..*self
         }
     }
@@ -165,6 +169,8 @@ impl Preset {
                     bokeh_squeeze: g("defocus", "aspect", 1.0),
                     stretch: g("aberration", "anamorphic", 1.0),
                     bloom_squeeze,
+                    cat_eye: g("defocus", "cateye", 0.0),
+                    swirl: g("aberration", "swirl", 0.0),
                     iris,
                 };
                 Some((key.parse::<f32>().ok()?, look))
@@ -330,6 +336,8 @@ pub fn from_prescription(text: &str) -> Option<LensProfile> {
         bokeh_squeeze: 1.0,
         stretch: 1.0,
         bloom_squeeze: 1.0,
+        cat_eye: 0.0,
+        swirl: 0.0,
         iris: None,
     };
     let finite = [

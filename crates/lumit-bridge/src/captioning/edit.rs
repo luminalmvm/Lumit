@@ -372,6 +372,7 @@ pub(crate) fn replace(
         fresh.dashes = dashes;
         *cue = fresh;
     }
+    next.cues.retain(|c| !c.words.is_empty());
     if count > 0 {
         commit_all(layer, next)?;
     }

@@ -20,6 +20,7 @@
 // Those belong to the person rather than to the project, so they live beside
 // the settings file (`state/custom_easings.dart`).
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -1161,7 +1162,7 @@ class _EasingEditorState extends State<EasingEditor>
             curve,
             keys.isShiftPressed
                 ? EaseSides.into
-                : keys.isControlPressed
+                : ctrlHeld()
                     ? EaseSides.outOf
                     : EaseSides.both);
       },

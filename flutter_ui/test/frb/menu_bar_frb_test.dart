@@ -27,9 +27,11 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/profile_chip.dart' show ProBadge;
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/external_links.dart';
-import 'package:lumit_flutter/widgets/controls.dart' show FloatSurface;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show DragValueField, FloatSurface, markModalMounted, markModalUnmounted;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
@@ -115,6 +117,28 @@ void main() {
       await tester.tap(find.text(item));
       await tester.pump();
     }
+
+    testWidgets('the Mac menu bar does nothing under an open window',
+        (tester) async {
+      await mount(tester);
+      var ran = 0;
+      final menus = platformMenusFor(
+          tester.element(find.byType(LumitMenuBarFrb)), [
+        (title: 'Edit', items: () => [MenuEntry('Undo', () => ran++)]),
+      ]);
+      final undo = menus
+          .whereType<PlatformMenu>()
+          .singleWhere((m) => m.label == 'Edit')
+          .menus
+          .expand((group) => group.members)
+          .single;
+      markModalMounted();
+      undo.onSelected!();
+      markModalUnmounted();
+      expect(ran, 0);
+      undo.onSelected!();
+      expect(ran, 1);
+    });
 
     Future<void> makeComp(WidgetTester tester) async {
       await choose(tester, 'Composition', 'New composition…');
@@ -531,8 +555,15 @@ void main() {
         await tester.pump();
         if (item == 'Solid…') {
           await tester.pumpAndSettle();
+          tester
+              .widget<DragValueField>(
+                  find.byKey(const ValueKey('layer-settings-width')))
+              .onChanged(200);
           await tester.tap(find.byKey(const ValueKey('layer-settings-confirm')));
           await tester.pumpAndSettle();
+          expect(comp.getLayers().first.getTransform().anchorX,
+              const BridgeScalar.static_(100),
+              reason: 'a narrow solid sits in the middle');
         }
         expect(comp.getLayers(), hasLength(before + 1),
             reason: '$item added one');

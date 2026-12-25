@@ -90,6 +90,11 @@ void main() {
       expect(second, 'Mine 2');
       expect(w.userWorkspaces.length, 2);
       expect(_reopened().userWorkspaces.map((s) => s.name), ['Mine', 'Mine 2']);
+
+      expect(w.saveWorkspaceAs('mine'), 'mine 3');
+      expect(w.renameUserWorkspace('Mine', 'MINE'), 'MINE');
+      expect(_reopened().userWorkspaces.map((s) => s.name),
+          ['MINE', 'Mine 2', 'mine 3']);
     });
 
     test('dragging the panels writes back to the workspace in force', () {

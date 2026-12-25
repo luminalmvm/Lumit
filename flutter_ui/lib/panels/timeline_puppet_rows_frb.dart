@@ -25,6 +25,7 @@ import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import 'clip_artwork_binding.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'layer_fold_frb.dart';
@@ -267,6 +268,13 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
     final key = ValueKey<String>(_rowKey);
     final (min, max, suffix) = _range;
     final scalar = _scalar;
+    if (scalar is BridgeScalar_Expression) {
+      return contentExpressionField(scalar,
+          layer: widget.layer,
+          comp: widget.comp,
+          frame: widget.playheadFrame,
+          onWrite: _write);
+    }
     if (scalar is! BridgeScalar_Keyframed) {
       final stored =
           _staged ?? (scalar is BridgeScalar_Static ? scalar.field0 : 0.0);

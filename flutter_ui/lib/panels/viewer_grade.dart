@@ -860,9 +860,10 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
     } else {
       _writer.clear();
       project?.endUndoGroup();
-      if (_pickAdded) {
+      final app = context.read<LumitState>();
+      if (_pickAdded && !app.historyHeld) {
         project?.undo();
-        context.read<LumitState>().notifyDocumentChanged();
+        app.notifyDocumentChanged();
         _ui.model.refresh();
       }
       _ui.requestFrame();

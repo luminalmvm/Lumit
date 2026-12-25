@@ -71,7 +71,7 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
     }
     final picked = _keyedTile;
     final ui = _keysUi;
-    if (picked == null || ui == null) return false;
+    if (picked == null || ui == null || ui.keymap.stops(event)) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {

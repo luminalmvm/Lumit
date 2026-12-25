@@ -24,6 +24,8 @@ use crate::{
 
 use cues::{Cue, Limits};
 
+pub use files::words_of;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Captions {
     /// The layer they were made from, in the same composition. While it is
@@ -229,7 +231,7 @@ pub fn read_file(name: &str, text: &str) -> Result<Vec<Cue>, CaptionsError> {
 ///
 /// What [`read_file`] answers.
 pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Cue>, CaptionsError> {
-    read_file(name, &files::text_of(bytes))
+    read_file(name, &crate::text_file::text_of(bytes))
 }
 
 #[cfg(test)]

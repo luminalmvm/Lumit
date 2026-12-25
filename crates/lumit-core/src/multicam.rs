@@ -274,9 +274,15 @@ pub fn opens_on(doc: &Document, clip: &Clip) -> Option<Shown> {
     })
 }
 
-#[must_use]
-pub fn heard_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
-    footage_at(doc, clip, lt)
+pub fn heard_layers<'a>(doc: &'a Document, clip: &Clip) -> impl Iterator<Item = &'a Layer> {
+    let comp = match clip.source {
+        ClipSource::Comp(id) => doc.comp(id),
+        _ => None,
+    };
+    let angle = clip.angle;
+    comp.into_iter()
+        .flat_map(|c| &c.layers)
+        .filter(move |l| angle.map_or(l.switches.audible, |a| l.id == a))
 }
 
 #[derive(Debug, Clone, PartialEq)]

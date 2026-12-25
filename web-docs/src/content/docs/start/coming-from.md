@@ -48,6 +48,7 @@ imported from **Settings ▸ General ▸ After Effects presets**. See
 | Velocity envelope | The **speed line** across a clip. See [Speed ramps, coming from Vegas](/tutorials/speed-ramps-from-vegas/) |
 | Playback rate | **Speed ▸ Speed…** on a clip's right-click menu |
 | Cursor | **Playhead** |
+| Stop and leave the cursor there | `Enter` with the Vegas shortcuts, or **Stop and keep the playhead there** on a key of your own |
 | Split | `S` with the Vegas shortcuts, **Edit ▸ Split layer**, or the **razor** tool |
 | Event FX | A clip's **fx** button and its own [effects](/use/cutting/#effects-and-blend-mode-on-a-clip) |
 | Pan/Crop | A clip's **Pan/Crop** button: a [Crop](/effects/utility/crop/) and a Transform on the clip |

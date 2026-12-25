@@ -28,6 +28,8 @@
 // under it like every band in the panel, and a window edged with the same drawn
 // tabs the work-area handles use — a step stronger under the pointer.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -105,6 +107,7 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
   double overhang = 0,
 }) {
   final total = frames.toDouble();
+  final least = math.min(minSpan, end - start);
   switch (grab) {
     case NavigatorGrab.body:
       final span = end - start < minSpan ? minSpan : end - start;
@@ -112,10 +115,10 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
       final hi = total - span + overhang;
       return (start: (frame - hold).clamp(lo, hi < lo ? lo : hi), span: span);
     case NavigatorGrab.start:
-      final s = frame.clamp(0.0, end - minSpan);
+      final s = frame.clamp(0.0, end - least);
       return (start: s, span: end - s);
     case NavigatorGrab.end:
-      final e = frame.clamp(start + minSpan, total);
+      final e = frame.clamp(start + least, total);
       return (start: start, span: e - start);
   }
 }

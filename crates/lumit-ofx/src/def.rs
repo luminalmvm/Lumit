@@ -130,6 +130,7 @@ thread_local! {
     };
 }
 
+mod fit;
 pub mod settling;
 
 #[derive(Clone)]
@@ -267,8 +268,6 @@ impl OfxEffectDef {
     ) -> Option<Pressed> {
         let settled = self.host.settle(after.id, made_with, handed).ok()?;
         let mut kept = self.kept_from(handed, &settled);
-        // An edit has no playhead, so a row with keys is left to them rather
-        // than given a key at nought.
         kept.rows.retain(|(row, _)| {
             !self
                 .routes

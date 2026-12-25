@@ -88,12 +88,12 @@ impl LightHaze {
 
     #[must_use]
     pub fn shows(&self) -> bool {
-        self.amount.is_animated() || self.amount.value_at(0.0) > 0.0
+        self.amount.moves() || self.amount.value_at(0.0) > 0.0
     }
 
     #[must_use]
     pub fn noisy(&self) -> bool {
-        self.noise.is_animated() || self.noise.value_at(0.0) > 0.0
+        self.noise.moves() || self.noise.value_at(0.0) > 0.0
     }
 
     #[must_use]
@@ -132,9 +132,9 @@ impl LightHaze {
     }
 
     #[must_use]
-    pub fn at(&self, lt: f64, mixing: u32) -> HazeLook {
-        let v = |p: &Property| p.value_at(lt) as f32;
-        let mut colour = self.colour.each_ref().map(|c| c.value_at(lt));
+    pub fn at(&self, lt: f64, mixing: u32, read: &dyn Fn(&Property) -> f64) -> HazeLook {
+        let v = |p: &Property| read(p) as f32;
+        let mut colour = self.colour.each_ref().map(read);
         crate::oklab::mix_keys(&self.colour, &mut colour, lt, mixing);
         HazeLook {
             amount: v(&self.amount).max(0.0),
@@ -144,7 +144,7 @@ impl LightHaze {
             scatter: v(&self.scatter).clamp(-100.0, 100.0),
             noise: v(&self.noise).max(0.0),
             noise_size: v(&self.noise_size).max(0.0),
-            drift: (self.noise_speed.value_at(lt) * lt) as f32,
+            drift: (read(&self.noise_speed) * lt) as f32,
         }
     }
 }

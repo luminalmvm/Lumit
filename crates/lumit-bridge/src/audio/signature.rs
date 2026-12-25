@@ -52,6 +52,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
             if let Some(bus) = &c.retime {
                 format!("{:?}", bus.retime.map).hash(&mut h);
                 bus.zero_s.to_bits().hash(&mut h);
+                bus.retime.comp_start_s.to_bits().hash(&mut h);
                 format!("{:?}", bus.span).hash(&mut h);
                 bus.retime.pitch_follows_speed.hash(&mut h);
             }
@@ -72,6 +73,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
         if let Some(r) = &j.retime {
             format!("{:?}", r.map).hash(&mut h);
             r.origin_s.to_bits().hash(&mut h);
+            r.comp_start_s.to_bits().hash(&mut h);
             format!("{:?}", r.held).hash(&mut h);
             r.pitch_follows_speed.hash(&mut h);
         }
@@ -107,7 +109,8 @@ pub(crate) fn desk_signature(comp: &lumit_core::model::Composition, jobs: &[Audi
         hash_animation(&mut h, &l.volume_db.animation);
         hash_animation(&mut h, &l.pan.animation);
         if l.is_bus() && !l.effects.is_empty() {
-            format!("{:?}{:?}", l.effects, comp.beat_grid).hash(&mut h);
+            hash_effects(&mut h, &l.effects);
+            format!("{:?}", comp.beat_grid).hash(&mut h);
             super::rack_stamp().hash(&mut h);
         }
     }
@@ -129,7 +132,8 @@ fn hash_chain(
     chain: &lumit_render::mix::jobs::AudioChain,
 ) {
     use std::hash::Hash;
-    format!("{:?}{:?}", chain.effects, chain.beat_grid()).hash(h);
+    hash_effects(h, &chain.effects);
+    format!("{:?}", chain.beat_grid()).hash(h);
     format!("{:?}", chain.graph).hash(h);
     // Whether each of THIS chain's plugins is switched off folds in too (AP5):
     // flicking the switch changes what the chain opens without touching the
@@ -171,11 +175,27 @@ fn hash_animation(
         }
         lumit_core::anim::Animation::Expression(expr) => {
             expr.hash(h);
-            UNSEEN
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                .hash(h);
+            hash_unseen(h);
         }
     }
+}
+
+fn hash_effects(
+    h: &mut std::collections::hash_map::DefaultHasher,
+    effects: &[lumit_core::model::EffectInstance],
+) {
+    use std::hash::Hash;
+    format!("{effects:?}").hash(h);
+    if lumit_render::mix::jobs::expressed(effects) {
+        hash_unseen(h);
+    }
+}
+
+fn hash_unseen(h: &mut std::collections::hash_map::DefaultHasher) {
+    use std::hash::Hash;
+    UNSEEN
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        .hash(h);
 }
 
 static UNSEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

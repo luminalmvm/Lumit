@@ -1,3 +1,4 @@
+
 use super::*;
 
 /// The words a layer plays, per footage item, in source time: each item's
@@ -295,12 +296,16 @@ pub(crate) fn create(
     let names = |id: Uuid| speakers.iter().find(|s| s.id == id).map(|s| s.name.clone());
     let mut cues_out = Vec::new();
     for (item, words) in &heard {
+        let language = doc
+            .transcripts
+            .get(item)
+            .map_or("", |t| t.language.as_str());
         let words: Vec<CueWord> = if options.fillers {
             words.clone()
         } else {
             words
                 .iter()
-                .filter(|w| !lumit_core::captions::generate::is_filler(&w.text))
+                .filter(|w| !lumit_core::sequence::spoken::fillers::is_hesitation(language,&w.text))
                 .cloned()
                 .collect()
         };

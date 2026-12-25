@@ -11,6 +11,8 @@ use crate::{
     time::Rational,
 };
 
+mod feather;
+
 /// One path vertex with cubic tangent handles (layer-pixel coordinates;
 /// tangents relative to the vertex).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -587,46 +589,43 @@ pub fn rasterise_paths(
 
 /// One mask's own 0..255 coverage: rasterised, then expanded and feathered.
 ///
-/// Feather and expansion are two readings of one signed distance field rather
-/// than a blur and a separate grow/shrink pass: build the distance from the
-/// path once, and expansion moves where the edge sits while feather sets how
-/// wide the ramp across it is. Both are layer pixels, so they are multiplied
+/// Expansion reads a signed distance field to move where the edge sits, and
+/// feather then averages the shape over a disc as wide as the feather, so a
+/// straight edge ramps over that width and a shape smaller than its own
+/// feather fades out. Both are layer pixels, so they are multiplied
 /// by the preview scale — a feather keeps its real width when the Viewer
 /// drops to half resolution. `sx` and `sy` are averaged: a mask softens the
 /// same amount in both directions, and the two differ only when a decode is
 /// non-square.
 fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u8> {
     let path = mask.path_at(t);
-    let cov = rasterise(&path, w, h, sx, sy);
     let scale = (sx + sy) * 0.5;
     let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
     let (uniform, varying) = mask.feather_widths_at(path.vertices.len(), t);
     let feather = (uniform * scale) as f32;
     let expansion = (finite(mask.expansion.value_at(t)) * scale) as f32;
-    // Fast path: the overwhelmingly common mask is hard-edged and unexpanded,
-    // and must come back byte for byte as the rasteriser drew it.
-    if feather == 0.0 && expansion == 0.0 && varying.is_none() {
-        return cov;
-    }
-
-    let dist = signed_distance(&cov, w as usize, h as usize);
-    // A zero feather still gets a one-pixel ramp: that is exactly the
-    // antialiased edge the rasteriser would have drawn (coverage 0.5 at the
-    // edge, falling linearly over the pixel it crosses), so expanding alone
-    // slides a smooth edge rather than stamping a jagged one.
-    let ramp = feather.max(1.0);
-    let widths = varying.map(|at| feather_map(&path, &at, w, h, sx, sy, scale));
-    let mut out = cov;
-    for (i, (o, d)) in out.iter_mut().zip(dist).enumerate() {
+    let to = feather::Raster { w, h, sx, sy };
+    if let Some(at) = varying {
+        let mut widths = feather_map(&path, &at, w, h, sx, sy, scale);
         // A pixel the boundary walk never reached - a path entirely off the
         // raster - has no nearest width, and takes the uniform one.
-        let ramp = match widths.as_ref().and_then(|m| m.get(i)) {
-            Some(v) if v.is_finite() => v.max(1.0),
-            _ => ramp,
-        };
-        *o = (((0.5 + (d + expansion) / ramp).clamp(0.0, 1.0)) * 255.0).round() as u8;
+        for width in widths.iter_mut().filter(|v| !v.is_finite()) {
+            *width = feather;
+        }
+        return feather::varied(&path, to, expansion, &widths);
     }
-    out
+    if feather > 0.0 {
+        return feather::even(&path, to, expansion, feather);
+    }
+    // Fast path: the overwhelmingly common mask is hard-edged and unexpanded,
+    // and must come back byte for byte as the rasteriser drew it. Expanding
+    // alone keeps a one-pixel ramp: that is exactly the antialiased edge the
+    // rasteriser would have drawn (coverage 0.5 at the edge, falling linearly
+    // over the pixel it crosses), so it slides a smooth edge rather than
+    // stamping a jagged one.
+    let mut cov = rasterise(&path, w, h, sx, sy);
+    feather::expand(&mut cov, w as usize, h as usize, expansion);
+    cov
 }
 
 /// The feather width, in **raster** pixels, at every pixel of a mask whose
@@ -975,7 +974,7 @@ pub fn combined_coverage(
     let sx = f64::from(w) / natural_w.max(1.0);
     let sy = f64::from(h) / natural_h.max(1.0);
     // Rasterising a stack costs a polygon fill and — for a feathered mask — a
-    // distance transform over every pixel, tens of milliseconds at comp size,
+    // blur over every pixel, tens of milliseconds at comp size,
     // and it was being paid on **every frame build** whether or not anything
     // about the masks had moved (a still feathered ellipse on a Precomp cost
     // ~55 ms a frame on the project that found this). The memo below is keyed
@@ -1638,7 +1637,7 @@ mod tests {
 
     #[test]
     fn feather_ramps_monotonically_across_the_edge() {
-        let mut m = Mask::rectangle(0.0, 0.0, 50.0, 100.0);
+        let mut m = Mask::rectangle(-50.0, -50.0, 100.0, 200.0);
         m.feather = Property::fixed(12.0);
         let cov = mask_coverage(&m, 100, 100, 1.0, 1.0, 0.0);
         let row: Vec<u8> = (0..100).map(|x| cov[50 * 100 + x]).collect();
@@ -1652,6 +1651,7 @@ mod tests {
             soft >= 8,
             "a 12px feather should span several pixels: {soft}"
         );
+        assert!((120..=135).contains(&row[49].midpoint(row[50])), "{row:?}");
     }
 
     #[test]

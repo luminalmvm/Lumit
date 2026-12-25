@@ -10,7 +10,7 @@ pub mod jobs;
 pub mod live;
 pub mod mixdown;
 mod nested;
-mod order;
+pub(crate) mod order;
 pub mod peaks;
 pub mod rack_preview;
 pub mod rack_stream;

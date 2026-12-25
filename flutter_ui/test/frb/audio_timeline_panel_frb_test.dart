@@ -23,6 +23,8 @@ import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane, WorkspacePreset;
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
+import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
+import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -845,6 +847,34 @@ void main() {
     expect(comp.getLayers().map((row) => row.internallayerId), original);
     project.redo();
     expect(comp.getLayers(), hasLength(4));
+  });
+
+  testWidgets('a slipped clip draws its new sound', (tester) async {
+    final p = await mountClips(tester);
+    BridgeClip clip() => p.top.getClips().single;
+    p.top.trimClip(
+        clip: clip().id, startFrame: 5, endFrame: clip().endFrame - 5);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 8);
+    BridgeAudioPeaks? drawn() => tester
+        .widgetList<CustomPaint>(find.descendant(
+          of: find.byKey(ValueKey<String>('atl-clip-${clip().id}')),
+          matching: find.byType(CustomPaint),
+        ))
+        .map((paint) => paint.painter)
+        .whereType<WaveformPainter>()
+        .firstOrNull
+        ?.peaks;
+    final before = drawn();
+    expect(before, isNotNull);
+    final at = clip().sourceIn;
+
+    final result = p.ui.selectedComp!
+        .cutSlip(clip: clip().id, byFrames: 3, linked: false);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 8);
+    expect(clip().sourceIn, isNot(at), reason: '$result');
+    expect(identical(drawn(), before), isFalse);
   });
 
   testWidgets('an edge drag trims the clip', (tester) async {

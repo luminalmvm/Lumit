@@ -9,7 +9,7 @@ use lumit_gpu::device::Fault;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
-use super::{captions, frame, held, ExportEvent, ExportSpec};
+use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
 use crate::mix::mixdown::audio_samples_through;
 use crate::profile::viewer::Transfer;
 
@@ -73,6 +73,7 @@ pub(super) fn renderer(
     // of one transform in the delivery path, which is the exact structure the
     // preview-equals-export promise forbids.
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
+    renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
     renderer.ledger().mark_export();
     Ok(renderer)
 }
@@ -219,8 +220,9 @@ pub(super) fn frames(
         // The two arms differ only in how wide a channel is: a sixteen-bit
         // export reads the composite back at sixteen bits and stays there, so
         // the extra width is the pipeline's own rather than a stretched byte.
-        let render = |renderer: &mut crate::headless::HeadlessRenderer,
-                      src: usize|
+        let draw = |renderer: &mut crate::headless::HeadlessRenderer,
+                    src: usize,
+                    packs: &[&frame::Pack]|
          -> Result<Rendered, String> {
             Ok(match depth {
                 // Only started here: the bytes are collected by `finish`
@@ -282,9 +284,9 @@ pub(super) fn frames(
                 }),
             })
         };
-        let finish = |renderer: &mut crate::headless::HeadlessRenderer,
+        let collect = |renderer: &mut crate::headless::HeadlessRenderer,
                       frame: Rendered,
-                      src: usize|
+                      src: usize, packs:&[&frame::Pack]|
          -> Result<Vec<Picture>, String> {
             let (pending, reason) =
                 match frame {
@@ -306,7 +308,31 @@ pub(super) fn frames(
             let transfer = Transfer::start();
             let pixels = renderer.finish_preview(pending)?;
             transfer.record(reason, pixels.len() as u64, src as u64);
-            Ok(pack_all(&packs, pixels, |p, px| p.frame8(px)))
+            Ok(pack_all(packs, pixels, |p, px| p.frame8(px)))
+        };
+        let (clear, solid): (Vec<_>, Vec<_>) = packs
+            .iter()
+            .copied()
+            .partition(|p: &&frame::Pack| p.carries_alpha());
+        let render = |renderer: &mut crate::headless::HeadlessRenderer,
+                      src: usize|
+         -> Result<Rendered, String> {
+            if clear.is_empty() || solid.is_empty() {
+                return draw(renderer, src, &packs);
+            }
+            let mut looks = Vec::with_capacity(2);
+            for (transparent, packs) in [(false, &solid), (true, &clear)] {
+                renderer.set_transparent_background(transparent);
+                let drawn = draw(renderer, src, packs)?;
+                looks.push(collect(renderer, drawn, src, packs)?.into_iter());
+            }
+            let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
+            Ok(Rendered::Bytes(
+                packs.iter().filter_map(&mut look).collect(),
+            ))
+        };
+        let finish = |renderer: &mut crate::headless::HeadlessRenderer, frame: Rendered, src: usize| {
+            collect(renderer, frame, src, &packs)
         };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
@@ -318,6 +344,7 @@ pub(super) fn frames(
          -> Result<Result<Rendered, String>, String> {
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
+            let _ = crate::gpufx::ofx::take_missed();
             let frame = render(renderer, src);
             // A frame bigger than the whole budget is still drawn, but if the
             // card then had no room, that is the reason given.
@@ -331,7 +358,9 @@ pub(super) fn frames(
                     (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
                         Ok(Err(over.to_string()))
                     }
-                    (frame, _) => frame.map(Ok),
+                    (frame, _) => {
+                        frame.map(|f| crate::gpufx::ofx::take_missed().map_or(Ok(f), Err))
+                    }
                 },
             }
         };

@@ -232,6 +232,47 @@ void main() {
       expect(frames[0], isNot(frames[1]), reason: 'they still differ in time');
     });
 
+    testWidgets('a linked key dragged past another keeps its own Y value',
+        (tester) async {
+      final p = withLayer();
+      BridgeScalar scale(List<double> values) => BridgeScalar.keyframed([
+            for (final (i, v) in values.indexed)
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: 10 * (i + 1)),
+                value: v,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      p.layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        scale([100, 150, 200]),
+        scale([50, 180, 90]),
+      ]);
+      await mountGraph(tester, p, selectOpacity: false);
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-twirl-${p.layer.internallayerId}')));
+      await tester.pump();
+      await tester.tap(find.text('Transform'));
+      await tester.pump();
+      await pickProperty(tester, 'Scale');
+
+      final second = find.byWidgetPredicate((w) => switch (w.key) {
+            ValueKey<String>(:final value) =>
+              value.startsWith('graph-key-') && value.endsWith('#1'),
+            _ => false,
+          });
+      await _drag(tester, second.first, const Offset(2000, 0));
+
+      List<double> values(BridgeScalar s) =>
+          [for (final k in (s as BridgeScalar_Keyframed).field0) k.value];
+      final after = p.layer.getTransform();
+      expect(values(after.scaleX), [100, 200, 150]);
+      expect(values(after.scaleY), [50, 90, 180]);
+    });
+
     testWidgets('the bottom bar buttons and F9 set the selected keys\' easing',
         (tester) async {
       final p = withLayer();

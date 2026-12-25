@@ -762,7 +762,17 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     _focus.requestFocus();
     if (text.isEmpty) return;
     _reply.clear();
-    unawaited(_do(() => _reviews.reply(review, to, text)));
+    unawaited(_do(() async {
+      try {
+        await _reviews.reply(review, to, text);
+      } catch (_) {
+        if (mounted && _replyTo == null && _chosen == review.id) {
+          _reply.text = text;
+          _replyTo = to.id;
+        }
+        rethrow;
+      }
+    }));
   }
 
   @override

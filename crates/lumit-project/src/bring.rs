@@ -87,6 +87,17 @@ pub fn bring(
         defined(&value, &mut ids);
         added.push((item, value));
     }
+    let mut groups = doc.grade_groups.clone();
+    for group in &from.grade_groups {
+        let Some(mut value) = wanted.remove(&group.id.to_string()) else {
+            continue;
+        };
+        if !doc.grade_groups.contains(group) {
+            defined(&value, &mut ids);
+            renamed(&mut value, &ids);
+            groups.push(serde_json::from_value(value)?);
+        }
+    }
 
     let mut taken: BTreeSet<String> = doc.project_compositions().map(|c| c.name.clone()).collect();
     let mut ops = Vec::new();
@@ -114,6 +125,9 @@ pub fn bring(
             ops.push(Op::SetItemLabel { id, label });
         }
     }
+    if groups.len() > doc.grade_groups.len() {
+        ops.push(Op::SetGradeGroups { groups });
+    }
     let comps = comps
         .iter()
         .map(|id| Uuid::parse_str(ids.get(&id.to_string())?).ok())
@@ -136,17 +150,26 @@ pub(crate) fn needed(
         .filter(|item| !matches!(item, ProjectItem::Folder(_)))
         .map(|item| (item.id().to_string(), item))
         .collect();
+    let groups: BTreeMap<String, _> = from
+        .grade_groups
+        .iter()
+        .map(|group| (group.id.to_string(), group))
+        .collect();
 
     // Each is looked at once, so a loop ends.
     let mut wanted: BTreeMap<String, Value> = BTreeMap::new();
     let mut queue: Vec<String> = comps.iter().map(Uuid::to_string).collect();
     while let Some(id) = queue.pop() {
-        let Some(item) = theirs.get(&id).filter(|_| !wanted.contains_key(&id)) else {
+        if wanted.contains_key(&id) {
             continue;
+        }
+        let value = match (theirs.get(&id), groups.get(&id)) {
+            (Some(item), _) => serde_json::to_value(item)?,
+            (None, Some(group)) => serde_json::to_value(group)?,
+            (None, None) => continue,
         };
-        let value = serde_json::to_value(item)?;
         strings(&value, &mut |text| {
-            if theirs.contains_key(text) {
+            if theirs.contains_key(text) || groups.contains_key(text) {
                 queue.push(text.to_owned());
             }
         });
@@ -189,6 +212,7 @@ fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
     file && a.sequence == b.sequence
         && lumit_core::file_layer::FileLayer::same(a.source_layer, b.source_layer)
         && a.colour_space == b.colour_space
+        && a.interpretation == b.interpretation
 }
 
 fn strings(value: &Value, f: &mut impl FnMut(&str)) {
@@ -488,6 +512,45 @@ mod tests {
             shared,
             BTreeSet::from([plate.to_string(), sky_item.to_string()])
         );
+    }
+
+    #[test]
+    fn a_shared_grade_and_another_reading_of_the_footage_come_along() {
+        use lumit_core::fx::effects::grade_group;
+        let mut from = other();
+        let titles = ids_of(&from, true)[0];
+        let mut doc = mine(&from);
+        let ProjectItem::Footage(plate) = &mut doc.items[0] else {
+            panic!("the plate is footage");
+        };
+        plate.interpretation.alpha = lumit_core::interpretation::AlphaMode::Ignore;
+        let plate = plate.id;
+        let blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
+        let node = lumit_core::grade::groups::GradeGroup {
+            id: Uuid::now_v7(),
+            name: "Shared".into(),
+            pre: vec![blur],
+            post: Vec::new(),
+            shared: true,
+        };
+        let mut unused = node.clone();
+        unused.id = Uuid::now_v7();
+        let comp = from.comp_mut(titles).unwrap();
+        comp.layers[4].effects = vec![grade_group::shared_reference(node.id).unwrap()];
+        from.grade_groups = vec![unused, node.clone()];
+
+        let brought = bring(&doc, &from, &[titles], "").unwrap();
+        let after = DocumentStore::new(doc)
+            .commit(Op::Batch { ops: brought.ops })
+            .unwrap();
+        let layer = &after.comp(brought.comps[0]).unwrap().layers[4];
+        assert_ne!(layer.kind, LayerKind::Footage { item: plate });
+        let [group] = after.grade_groups.as_slice() else {
+            panic!("one group is worn");
+        };
+        assert_eq!(grade_group::group_of(&layer.effects[0]), Some(group.id));
+        assert_ne!(group.id, node.id);
+        assert_eq!(group.pre[0].effect, node.pre[0].effect);
     }
 
     #[test]

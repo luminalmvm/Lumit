@@ -829,8 +829,8 @@ fn exercise_fill(slots: Option<usize>) {
     let dir = tempfile::tempdir().expect("a folder for the disk tier");
     assert!(state.disk.set_root(Some(dir.path().to_path_buf())));
     for &key in &below {
-        let (w, h, bytes) = crate::framecache::get(key).expect("its bytes");
-        let bytes = std::sync::Arc::new(bytes);
+        let held = crate::framecache::held(key).expect("its bytes");
+        let (w, h, bytes) = (held.width, held.height, held.bytes);
         // A refused park is "the queue is busy, offer it again", not a
         // failure: `park` declines while its own lock is contended and while
         // the write-behind queue is full.

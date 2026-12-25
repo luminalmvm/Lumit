@@ -41,7 +41,7 @@ pub enum OpError {
     BadIndex,
     #[error("invalid span: out point must be after in point")]
     InvalidSpan,
-    #[error("invalid parent: would form a cycle, self-parent, or unknown layer")]
+    #[error("invalid parent: would form a cycle or self-parent")]
     InvalidParent,
     #[error("a composition cannot contain itself")]
     NestingLoop,
@@ -574,8 +574,8 @@ pub enum Op {
         matte: Option<MatteRef>,
     },
     /// Point a layer at another layer as its transform parent (or clear it,
-    /// with `None`). A self-parent or a parent that would form a cycle, or a
-    /// parent not in the comp, is rejected (`OpError::InvalidParent`).
+    /// with `None`). A self-parent or a parent that would form a cycle is
+    /// rejected (`OpError::InvalidParent`). One not in the comp reads as none.
     SetLayerParent {
         comp: Uuid,
         layer: Uuid,
@@ -1174,6 +1174,16 @@ pub enum AutoFolderKind {
     Templates,
 }
 
+fn work_area_within(
+    work_area: Option<(CompTime, CompTime)>,
+    duration: Duration,
+) -> Option<(CompTime, CompTime)> {
+    let within = |t: CompTime| t.clamp(CompTime::ZERO, CompTime(duration.0));
+    work_area
+        .map(|(a, b)| (within(a), within(b)))
+        .filter(|(a, b)| b > a)
+}
+
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     let inverse = apply_member(doc, op)?;
     comp_presentation::resolve(doc, op);
@@ -1346,9 +1356,19 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::InvalidSpan);
             }
             groups::add_layer(c, *index, &systems::settled(layer))?;
-            Ok(Op::RemoveLayer {
-                comp: *comp,
-                layer: layer.id,
+            let (comp, id) = (*comp, layer.id);
+            let remove = Op::RemoveLayer { comp, layer: id };
+            Ok(if layer.switches.locked {
+                let unlock = Op::SetLayerLocked {
+                    comp,
+                    layer: id,
+                    locked: false,
+                };
+                Op::Batch {
+                    ops: vec![unlock, remove],
+                }
+            } else {
+                remove
             })
         }
         Op::RemoveLayer { comp, layer } => {
@@ -1902,22 +1922,14 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // simply stop at the edge, since the panel draws what the document
             // says. A span that survives the clamp with nothing left is refused
             // rather than stored empty.
-            let end = crate::time::CompTime(c.duration.0);
-            let work_area = match work_area {
-                None => None,
-                Some((a, b)) => {
-                    let a = (*a).clamp(crate::time::CompTime::ZERO, end);
-                    let b = (*b).clamp(crate::time::CompTime::ZERO, end);
-                    if b <= a {
-                        return Err(OpError::InvalidSpan);
-                    }
-                    Some((a, b))
-                }
-            };
-            let previous = std::mem::replace(&mut c.work_area, work_area);
+            let kept = work_area_within(*work_area, c.duration);
+            if work_area.is_some() && kept.is_none() {
+                return Err(OpError::InvalidSpan);
+            }
+            let previous = std::mem::replace(&mut c.work_area, kept);
             Ok(Op::SetWorkArea {
                 comp: *comp,
-                work_area: previous,
+                work_area: work_area_within(previous, c.duration),
             })
         }
         Op::SetCompMarkers { comp, markers } => {
@@ -1984,9 +1996,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             }
             if let Some(p) = parent {
-                if !c.layers.iter().any(|l| l.id == *p)
-                    || crate::model::parenting_would_cycle(c, *layer, *p)
-                {
+                if crate::model::parenting_would_cycle(c, *layer, *p) {
                     return Err(OpError::InvalidParent);
                 }
             }

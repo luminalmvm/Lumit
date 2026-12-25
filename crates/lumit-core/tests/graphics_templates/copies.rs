@@ -646,3 +646,73 @@ fn a_font_a_copy_sets_for_itself_is_one_its_template_uses() {
     assert!(used.contains(&("Brand".into(), "Bold".into())));
     assert!(used.contains(&("Inter".into(), "Regular".into())));
 }
+
+#[test]
+fn a_picture_only_a_copy_shows_is_in_use_until_it_is_deleted() {
+    use lumit_core::edits::{nested_comps, reached_footage};
+    use lumit_core::model::{comp_footage_items, FootageItem, ProjectItem};
+
+    let (mut kit, template) = kit::kit_with_template();
+    let footage = |doc: &mut lumit_core::model::Document, name: &str| {
+        let id = Uuid::now_v7();
+        let item = serde_json::json!({
+            "id": id, "name": name, "media": { "relative_path": name }
+        });
+        let item: FootageItem = serde_json::from_value(item).unwrap();
+        doc.items.push(ProjectItem::Footage(item));
+        id
+    };
+    let photo = footage(&mut kit.doc, "photo.png");
+    let song = footage(&mut kit.doc, "song.wav");
+    let ship = footage(&mut kit.doc, "ship.glb");
+    footage(&mut kit.doc, "idle.mp4");
+    let shows = |item| {
+        let mut inst = values::instance_for(kit.tpl, &template);
+        let picture = Value::Picture(Picture {
+            item,
+            size: (200, 200),
+            fit: Fit::Fit,
+        });
+        assert!(values::set_value(
+            &mut inst,
+            control(&template, "logo"),
+            &picture
+        ));
+        inst
+    };
+    let (still, moving) = (shows(photo), shows(kit.badge));
+    let show = kit::show(&mut kit, Some(still), Some(moving));
+    let layers = &mut kit.doc.comp_mut(show).unwrap().layers;
+    let mut heard = layers[2].clone();
+    (heard.id, heard.audio_only) = (Uuid::now_v7(), true);
+    heard.kind = LayerKind::Footage { item: song };
+    let mut model = layers[2].clone();
+    model.id = Uuid::now_v7();
+    model.kind = LayerKind::Model {
+        item: ship,
+        settings: Default::default(),
+    };
+    layers.extend([heard, model]);
+
+    let doc = &kit.doc;
+    let owner = doc.comp(show).unwrap();
+    assert!(doc.item_is_used(photo) && doc.item_is_used(kit.badge));
+    assert!(nested_comps(doc, owner).contains(&kit.badge));
+    assert_eq!(comp_footage_items(doc, owner), [photo]);
+    assert_eq!(reached_footage(doc, show), [photo, song, ship]);
+
+    for item in [photo, kit.badge] {
+        for op in ops::delete_item_ops(&kit.doc, item).unwrap() {
+            ops::apply(&mut kit.doc, &op).unwrap();
+        }
+        assert!(!kit.doc.item_is_used(item));
+    }
+    let owner = kit.doc.comp(show).unwrap();
+    let copy = kit::layer_named(owner, "Copy").graph_inputs.as_ref();
+    let LayerKind::Sequence { clips } = &kit::layer_named(owner, "Cut").kind else {
+        panic!("the clip stays");
+    };
+    for inst in [copy, clips[0].inputs.as_ref()] {
+        assert_eq!(row(inst.unwrap(), "logo"), None);
+    }
+}

@@ -356,8 +356,7 @@ class BackupState extends ChangeNotifier {
   void _keep() {
     try {
       _file.parent.createSync(recursive: true);
-      _file.writeAsStringSync(
-          const JsonEncoder.withIndent('  ').convert(_facts));
+      writeWhole(_file, const JsonEncoder.withIndent('  ').convert(_facts));
     } catch (_) {
       // A disk that will not take it costs a request or two next time.
     }
@@ -742,6 +741,8 @@ class BackupState extends ChangeNotifier {
       return;
     }
     _waiting[to] = _save(to, path, project, sure: sure);
+    _fact(to)['owed'] = true;
+    _keep();
     _say(to, BackupStatus.sending);
     unawaited(_pump());
   }

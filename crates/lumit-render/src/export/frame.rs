@@ -228,6 +228,10 @@ impl Pack {
         }
     }
 
+    pub(super) fn carries_alpha(&self) -> bool {
+        self.channels == Channels::RgbAlpha
+    }
+
     fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
         let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         if self.size == self.cropped {

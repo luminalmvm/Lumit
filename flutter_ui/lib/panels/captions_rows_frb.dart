@@ -33,7 +33,9 @@ class CaptionRow {
   /// Its words as typed: lines on lines of their own, no speaker label.
   final String text;
 
-  CaptionRow._(this.cue, this.start, this.end, this.lines, this.text);
+
+  CaptionRow._(
+      this.cue, this.start, this.end, this.lines, this.text);
 
   factory CaptionRow.of(BridgeCue cue, (int, int) fps) {
     final lines = <List<(int, BridgeCueWord)>>[];
@@ -49,11 +51,21 @@ class CaptionRow {
       }
       lines.removeWhere((line) => line.isEmpty);
     }
-    final text = [
-      for (final line in lines) line.map((w) => w.$2.text).join(' '),
-    ].join('\n');
+    final typed = StringBuffer();
+    final label = cue.label ?? '';
+    var at = label.isEmpty ? 0 : label.length + 1;
+    for (final (l, line) in lines.indexed) {
+      if (l > 0) typed.write('\n');
+      for (final (w, (_, word)) in line.indexed) {
+        final from = cue.text.indexOf(word.text, at);
+        final gap = w > 0 && (from < 0 || from > at);
+        if (from >= 0) at = from + word.text.length;
+        if (gap) typed.write(' ');
+        typed.write(word.text);
+      }
+    }
     return CaptionRow._(cue, captionFrame(cue.start!, fps),
-        captionFrame(cue.end!, fps), lines, text);
+        captionFrame(cue.end!, fps), lines, typed.toString());
   }
 
   int get index => cue.index;

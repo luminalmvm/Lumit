@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use super::*;
-use crate::api::layer::LayerReference;
+use crate::api::layer::{BridgeSpan, LayerReference};
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
 
@@ -448,4 +448,34 @@ fn a_stagger_places_layers_in_order_and_a_fan_stops_each_at_the_wall() {
     let fanned = comp.get_model().expect("model");
     assert_eq!(span(&fanned, 0).0, 0, "already on the wall, it stays");
     assert_eq!(span(&fanned, 1).0, span(&lined, 1).0 + 4);
+}
+
+#[test]
+fn a_layer_that_starts_before_the_composition_moves_only_as_far_as_asked() {
+    let (_project, comp, layers) = comp_with_four();
+    let all = ids(&layers);
+    let at = |frame: i64| comp.time_of_frame(frame).expect("a time");
+    let length = span(&comp.get_model().expect("model"), 0).1;
+    layers[0]
+        .set_span(BridgeSpan {
+            in_point: at(-10),
+            out_point: at(length - 10),
+            start_offset: at(-10),
+        })
+        .expect("starts early");
+    let ins = || {
+        let model = comp.get_model().expect("model");
+        (span(&model, 0).0, span(&model, 1).0)
+    };
+    assert_eq!(ins(), (-10, 0));
+
+    comp.slide_layers(vec![all[0], all[1]], 3, 0)
+        .expect("right");
+    assert_eq!(ins(), (-7, 3));
+    comp.slide_layers(vec![all[0], all[1]], -2, 0)
+        .expect("held");
+    assert_eq!(ins(), (-7, 3));
+    comp.fan_layers(vec![all[0], all[1]], vec![0, 2])
+        .expect("fanned");
+    assert_eq!(ins(), (-7, 5));
 }

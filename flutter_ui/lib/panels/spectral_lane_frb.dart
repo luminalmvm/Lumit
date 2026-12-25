@@ -145,9 +145,9 @@ class _SpectralLaneState extends State<SpectralLane> {
         // Low band at the bottom of the picture.
         final y = bins - 1 - b;
         final at = (y * cols + c) * 4;
-        rgba[at] = band[b * 3];
-        rgba[at + 1] = band[b * 3 + 1];
-        rgba[at + 2] = band[b * 3 + 2];
+        rgba[at] = band[b * 3] * v ~/ 255;
+        rgba[at + 1] = band[b * 3 + 1] * v ~/ 255;
+        rgba[at + 2] = band[b * 3 + 2] * v ~/ 255;
         rgba[at + 3] = v;
       }
     }

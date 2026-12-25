@@ -1151,143 +1151,157 @@ class Outline extends StatelessWidget {
       viewport: viewport,
       raised: layerDrag.raised,
       memo: memo,
-      builder: (context, i) => LayerDragSlide(
-        drag: layerDrag,
-        heights: blockHeights,
-        index: i,
-        // The left end of the one card a layer in hand is drawn as, or the
-        // whole of it where the card stops at this half's edge.
-        side: liftWhole ? LiftSide.whole : LiftSide.leading,
-        // **The selection is listened to here, one layer at a time.** A
-        // click that lights a row must not redraw the layers it did not
-        // touch, and this is the seam that decides that.
-        child: LayerBlock(
-          selection: selection,
-          layerId: rows[i].id,
-          ownsPath: rows[i].ownsPath,
-          graphLayer: rows[i].layerEntry?.layer,
-          audioOnly: rows[i].layerEntry?.info.kind == BridgeLayerKind.audio ||
-              rows[i].layerEntry?.info.kind == BridgeLayerKind.bus,
-          onEffectDropped: !rows[i].bodyDrawn ? null : (data) =>
-              data.landOn(rows[i].entry.layer,
-                  atFrame: Provider.of<LumitUiState>(context, listen: false)
-                      .playheadFrame
-                      .value).then((_) => onChanged()),
-          builder: (context, mine) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (rows[i].groupHeader != null)
-                TimelineEntryDrop(
-                  comp: comp, id: rows[i].groupHeader!.group.id, group: true,
-                  child: NoRowMarquee(child: GroupOutlineRow(
-                  key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
-                  header: rows[i].groupHeader!,
-                  groupOrder: groupOrder,
-                  widths: widths,
-                  actions: groupActions,
-                  renameRequest: renameRequest,
-                ))),
-              // The header's own effect lanes, under the header and
-              // above the carrier's body — the same FoldRow the layer fold
-              // draws, with the carrier's layer as the write road (the engine
-              // routes a group instance by its shared lookup).
-              for (final row in rows[i].drawnGroupRows)
-                Listener(
-                  onPointerDown: (_) => onHighlight(rows[i].id),
-                  child: NoRowMarquee(child: FoldRow(
-                    key: ValueKey<String>(
-                        'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                    comp: comp,
-                    layer: rows[i].entry.layer,
-                    row: row,
-                    valueColumn: valueColumn,
-                    timingsColumn: timingsColumn,
-                    baseIndent: baseIndent +
-                        (rows[i].depth.clamp(0, 5) + 1) * groupIndent -
-                        8,
-                    eyeX: eyeX,
-                    path: foldRowPath(rows[i].id, row),
-                    others: mine.otherProperties[
-                            foldRowPath(rows[i].id, row)] ??
-                        const [],
-                    selectedProperties: mine.properties,
-                    graphColours: mine.colours,
-                    onSelectProperty: onSelectProperty,
-                    onEditProperty: onEditProperty,
-                    keysPickedOn: keysPickedOn,
-                    playheadFrame: playheadFrame,
-                    onSeek: onSeek,
-                    onToggle: onToggle,
-                    onFoldPaths: onFoldPaths,
-                    onChanged: onChanged,
-                    locked: false,
-                  )),
-                ),
-              // A shut fold draws the header and nothing else: the carrier's
-              // own row is one of the rows the fold hid.
-              if (rows[i].bodyDrawn)
-                _dropLayer(comp, rows[i], grouped, OutlineRow(
-                  key: ValueKey<String>('tl-row-${rows[i].id}'),
-                  comp: comp,
-                  entry: rows[i].entry,
-                  onOpenSequence: hasTimelineClips(rows[i].entry) ||
-                          rows[i].captions
-                      ? () => onOpenSequence?.call(rows[i].entry)
-                      : null,
-                  clipsOpen: rows[i].sequenceExtra != null,
-                  layers: layers,
-                  stack: stack,
-                  number: numbers[rows[i].id] ?? i + 1,
-                  groupOrder: groupOrder,
-                  widths: widths,
-                  matteToggles: matteToggles,
-                  index: i,
-                  count: rows.length,
-                  groupDrag: grouped,
-                  depth: rows[i].depth,
-                  selected: mine.selected,
-                  highlighted: mine.highlighted,
-                  others: mine.others,
-                  open: rows[i].layerPropertiesOpen,
-                  hasAudio: rows[i].hasAudio,
-                  hasPicture: rows[i].hasPicture,
-                  onToggleOpen: () => onToggle(rows[i].id),
-                  onSelect: () => onSelect(rows[i].entry.layer),
-                  onChanged: onChanged,
-                  layerDrag: layerDrag,
-                  renameRequest: renameRequest,
-                  blockHeights: blockHeights,
-                )),
-              // The room the lanes draw an open sequence view in. The
-              // outline has nothing to put here — the clips and their envelope are
-              // the lane's to draw — but it must leave exactly the same gap, or
-              // every row below this one sits at a different height on the two
-              // sides of the Timeline and the halves stop lining up. Both sides
-              // ask the same [LayerRow], so the gap and the view cannot be
-              // opened by one half and not the other.
-              if (rows[i].bodyDrawn && (rows[i].sequenceExtra ?? 0) > 0)
-                SizedBox(
-                  key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
-                  height: rows[i].sequenceExtra,
-                ),
-              if (rows[i].bodyDrawn)
-                for (final row in rows[i].drawnRows)
-                  timelinePropertyRow(
-                    owner: rows[i], row: row, comp: comp,
+      builder: (context, i) {
+        final idle = <LayerFoldRow, Widget>{};
+        Widget property(LayerFoldRow row, LayerSelection mine) {
+          final path = rows[i].pathOf(row);
+          Widget controls() => timelinePropertyRow(
+            owner: rows[i], row: row, comp: comp,
+            onPointerDown: (_) => onHighlight(rows[i].id),
+            valueColumn: valueColumn, timingsColumn: timingsColumn,
+            baseIndent: baseIndent, eyeX: eyeX,
+            others: mine.otherProperties[path] ?? const [],
+            selected: mine.properties, colours: mine.colours,
+            onSelectProperty: onSelectProperty, onEditProperty: onEditProperty,
+            keysPickedOn: keysPickedOn, playheadFrame: playheadFrame,
+            onSeek: onSeek, onToggle: onToggle, onFoldPaths: onFoldPaths,
+            onChanged: onChanged,
+          );
+          if (rows[i].shared.containsKey(row) ||
+              mine.otherProperties.containsKey(path) ||
+              mine.properties.any((p) => p == path || isUnderPath(path, p))) {
+            return controls();
+          }
+          return idle.putIfAbsent(row, controls);
+        }
+
+        return LayerDragSlide(
+          drag: layerDrag,
+          heights: blockHeights,
+          index: i,
+          // The left end of the one card a layer in hand is drawn as, or the
+          // whole of it where the card stops at this half's edge.
+          side: liftWhole ? LiftSide.whole : LiftSide.leading,
+          // **The selection is listened to here, one layer at a time.** A
+          // click that lights a row must not redraw the layers it did not
+          // touch, and this is the seam that decides that.
+          child: LayerBlock(
+            selection: selection,
+            layerId: rows[i].id,
+            ownsPath: rows[i].ownsPath,
+            graphLayer: rows[i].layerEntry?.layer,
+            audioOnly: rows[i].layerEntry?.info.kind == BridgeLayerKind.audio ||
+                rows[i].layerEntry?.info.kind == BridgeLayerKind.bus,
+            onEffectDropped: !rows[i].bodyDrawn ? null : (data) =>
+                data.landOn(rows[i].entry.layer,
+                    atFrame: Provider.of<LumitUiState>(context, listen: false)
+                        .playheadFrame
+                        .value).then((_) => onChanged()),
+            builder: (context, mine) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (rows[i].groupHeader != null)
+                  TimelineEntryDrop(
+                    comp: comp, id: rows[i].groupHeader!.group.id, group: true,
+                    child: NoRowMarquee(child: GroupOutlineRow(
+                    key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
+                    header: rows[i].groupHeader!,
+                    groupOrder: groupOrder,
+                    widths: widths,
+                    actions: groupActions,
+                    renameRequest: renameRequest,
+                  ))),
+                // The header's own effect lanes, under the header and
+                // above the carrier's body — the same FoldRow the layer fold
+                // draws, with the carrier's layer as the write road (the engine
+                // routes a group instance by its shared lookup).
+                for (final row in rows[i].drawnGroupRows)
+                  Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
-                    valueColumn: valueColumn, timingsColumn: timingsColumn,
-                    baseIndent: baseIndent, eyeX: eyeX,
-                    others: mine.otherProperties[rows[i].pathOf(row)] ?? const [],
-                    selected: mine.properties, colours: mine.colours,
-                    onSelectProperty: onSelectProperty, onEditProperty: onEditProperty,
-                    keysPickedOn: keysPickedOn, playheadFrame: playheadFrame,
-                    onSeek: onSeek, onToggle: onToggle, onFoldPaths: onFoldPaths,
-                    onChanged: onChanged,
+                    child: NoRowMarquee(child: FoldRow(
+                      key: ValueKey<String>(
+                          'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
+                      comp: comp,
+                      layer: rows[i].entry.layer,
+                      row: row,
+                      valueColumn: valueColumn,
+                      timingsColumn: timingsColumn,
+                      baseIndent: baseIndent +
+                          (rows[i].depth.clamp(0, 5) + 1) * groupIndent -
+                          8,
+                      eyeX: eyeX,
+                      path: foldRowPath(rows[i].id, row),
+                      others: mine.otherProperties[
+                              foldRowPath(rows[i].id, row)] ??
+                          const [],
+                      selectedProperties: mine.properties,
+                      graphColours: mine.colours,
+                      onSelectProperty: onSelectProperty,
+                      onEditProperty: onEditProperty,
+                      keysPickedOn: keysPickedOn,
+                      playheadFrame: playheadFrame,
+                      onSeek: onSeek,
+                      onToggle: onToggle,
+                      onFoldPaths: onFoldPaths,
+                      onChanged: onChanged,
+                      locked: false,
+                    )),
                   ),
-            ],
+                // A shut fold draws the header and nothing else: the carrier's
+                // own row is one of the rows the fold hid.
+                if (rows[i].bodyDrawn)
+                  _dropLayer(comp, rows[i], grouped, OutlineRow(
+                    key: ValueKey<String>('tl-row-${rows[i].id}'),
+                    comp: comp,
+                    entry: rows[i].entry,
+                    onOpenSequence: hasTimelineClips(rows[i].entry) ||
+                            rows[i].captions
+                        ? () => onOpenSequence?.call(rows[i].entry)
+                        : null,
+                    clipsOpen: rows[i].sequenceExtra != null,
+                    layers: layers,
+                    stack: stack,
+                    number: numbers[rows[i].id] ?? i + 1,
+                    groupOrder: groupOrder,
+                    widths: widths,
+                    matteToggles: matteToggles,
+                    index: i,
+                    count: rows.length,
+                    groupDrag: grouped,
+                    depth: rows[i].depth,
+                    selected: mine.selected,
+                    highlighted: mine.highlighted,
+                    others: mine.others,
+                    open: rows[i].layerPropertiesOpen,
+                    hasAudio: rows[i].hasAudio,
+                    hasPicture: rows[i].hasPicture,
+                    onToggleOpen: () => onToggle(rows[i].id),
+                    onSelect: () => onSelect(rows[i].entry.layer),
+                    onChanged: onChanged,
+                    layerDrag: layerDrag,
+                    renameRequest: renameRequest,
+                    blockHeights: blockHeights,
+                  )),
+                // The room the lanes draw an open sequence view in. The
+                // outline has nothing to put here — the clips and their envelope are
+                // the lane's to draw — but it must leave exactly the same gap, or
+                // every row below this one sits at a different height on the two
+                // sides of the Timeline and the halves stop lining up. Both sides
+                // ask the same [LayerRow], so the gap and the view cannot be
+                // opened by one half and not the other.
+                if (rows[i].bodyDrawn && (rows[i].sequenceExtra ?? 0) > 0)
+                  SizedBox(
+                    key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
+                    height: rows[i].sequenceExtra,
+                  ),
+                if (rows[i].bodyDrawn)
+                  for (final row in rows[i].drawnRows)
+                    property(row, mine),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

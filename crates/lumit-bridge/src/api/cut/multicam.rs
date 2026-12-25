@@ -471,6 +471,9 @@ impl Edit<'_> {
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Cut {
+        if self.inside(comp)? {
+            return Err(BridgeCutResult::WrongLayer.into());
+        }
         let length = source_out.checked_sub(source_in)?;
         if source_in.is_negative() || length <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());

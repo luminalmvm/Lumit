@@ -4820,6 +4820,22 @@ class ExpressionTextEditingController extends TextEditingController {
       spanOf(context, text, language, style: style);
 }
 
+Widget contentExpressionField(BridgeScalar_Expression scalar,
+        {required LayerReference layer,
+        required CompositionReference comp,
+        required int frame,
+        required ValueChanged<BridgeScalar> onWrite,
+        int decimals = 1}) =>
+    EffectParamRowExpression(
+      value: scalar,
+      layer: layer,
+      comp: comp,
+      frame: frame,
+      decimals: decimals,
+      set: (v) => onWrite((v as BridgeEffectValue_Float).field0),
+      setLive: (_) {},
+    );
+
 class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
   late ValueNotifier<int> playhead;
 

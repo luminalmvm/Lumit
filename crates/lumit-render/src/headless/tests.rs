@@ -895,6 +895,8 @@ mod cache;
 mod edges;
 mod fixtures;
 use fixtures::*;
+use audio_driven::audio_driven_doc;
+mod graph_host;
 mod matrix;
 mod motion;
 mod particles;

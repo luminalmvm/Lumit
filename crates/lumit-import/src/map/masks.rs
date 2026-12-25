@@ -1,4 +1,4 @@
-use lumit_core::anim::{Animation, Keyframe, Property as LumProperty};
+use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::mask::{BezierPath, Mask, MaskMode, PathKeyframe, Vertex};
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
             );
             widths
         }
-        None => (LumProperty::fixed(uniform), Vec::new()),
+        None => (feather(conv, &here, props, uniform), Vec::new()),
     };
     let path_keys: Vec<PathKeyframe> = keyed.into_iter().map(|(frame, _)| frame).collect();
 
@@ -114,6 +114,34 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
             ("colour", serde_json::json!(facts.colour)),
         ]),
     })
+}
+
+fn feather(conv: &mut Conv<'_>, here: &ItemPath, props: &[Property], uniform: f64) -> LumProperty {
+    let mut across = scalar(conv, here, props, "ADBE Mask Feather", 0, uniform);
+    match &mut across.animation {
+        Animation::Static(value) => *value = uniform,
+        Animation::Keyframed(across) => {
+            let down = scalar(conv, here, props, "ADBE Mask Feather", 1, uniform);
+            let Animation::Keyframed(down) = down.animation else {
+                return LumProperty::fixed(uniform);
+            };
+            for (x, y) in across.iter_mut().zip(down) {
+                x.value = (x.value + y.value) / 2.0;
+                for (x, y) in [
+                    (&mut x.interp_in, y.interp_in),
+                    (&mut x.interp_out, y.interp_out),
+                ] {
+                    if let (SideInterp::Bezier { speed, .. }, SideInterp::Bezier { speed: y, .. }) =
+                        (x, y)
+                    {
+                        *speed = (*speed + y) / 2.0;
+                    }
+                }
+            }
+        }
+        Animation::Layered(_) | Animation::Expression(_) => {}
+    }
+    across
 }
 
 fn feather_widths(

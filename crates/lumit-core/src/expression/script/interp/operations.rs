@@ -124,9 +124,15 @@ impl Interp<'_> {
                         Some(digits) => self.number(digits)?.clamp(0.0, 20.0) as usize,
                         None => 0,
                     };
-                    self.string(format!("{n:.digits$}"))
+                    self.string(fixed_text(n, digits))
                 }
-                "toString" => self.string(number_text(n)),
+                "toString" => {
+                    let radix = to_int(self.arg(&args, 0)?);
+                    self.string(match radix {
+                        2..=9 | 11..=36 if n.is_finite() => radix_text(n, radix as u32),
+                        _ => number_text(n),
+                    })
+                }
                 _ => fail(format!("a number has no '{name}'")),
             },
             _ => fail(format!("'{name}' is not a function")),
@@ -362,6 +368,7 @@ impl Interp<'_> {
                 None | Some(Value::Undefined) => missing,
                 Some(value) => self.number(value)?,
             };
+            let n = n.trunc();
             let n = if n < 0.0 { n + len as f64 } else { n };
             Ok(n.clamp(0.0, len as f64) as usize)
         };
@@ -398,24 +405,34 @@ impl Interp<'_> {
             "endsWith" => Value::Bool(text.ends_with(&needle)),
             "charAt" => {
                 let i = self.arg(&args, 0)?;
-                let c = if i >= 0.0 {
-                    chars.get(i as usize)
-                } else {
+                let c = if i <= -1.0 {
                     None
+                } else {
+                    chars.get(i as usize)
                 };
                 self.string(c.map(char::to_string).unwrap_or_default())?
             }
             "charCodeAt" => {
                 let i = self.arg(&args, 0)?;
-                let c = if i >= 0.0 {
-                    chars.get(i as usize)
-                } else {
+                let c = if i <= -1.0 {
                     None
+                } else {
+                    chars.get(i as usize)
                 };
                 Value::Num(c.map_or(f64::NAN, |c| f64::from(u32::from(*c))))
             }
-            "slice" | "substring" => {
+            "slice" => {
                 let (from, to) = self.range(&args, chars.len())?;
+                self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
+            }
+            "substring" => {
+                let end = chars.len() as f64;
+                let a = self.arg(&args, 0)?.clamp(0.0, end) as usize;
+                let b = match args.get(1) {
+                    None | Some(Value::Undefined) => chars.len(),
+                    Some(b) => self.number(b)?.clamp(0.0, end) as usize,
+                };
+                let (from, to) = (a.min(b), a.max(b));
                 self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
             }
             "substr" => {
@@ -479,4 +496,65 @@ impl Interp<'_> {
             _ => return fail(format!("text has no '{name}'")),
         })
     }
+}
+
+pub(in super::super) fn parse_int(text: &str, radix: f64) -> f64 {
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
+    let (radix, text) = match (to_int(radix), hex) {
+        (0 | 16, Some(hex)) => (16, hex),
+        (0, None) => (10, text),
+        (radix @ 2..=36, _) => (radix as u32, text),
+        _ => return f64::NAN,
+    };
+    text.chars()
+        .map_while(|c| c.to_digit(radix))
+        .fold(None, |n: Option<f64>, digit| {
+            Some(n.unwrap_or(0.0) * f64::from(radix) + f64::from(digit))
+        })
+        .map_or(f64::NAN, |n| sign * n)
+}
+
+fn radix_text(n: f64, radix: u32) -> String {
+    let digit = |d: f64| char::from_digit(d as u32, radix).unwrap_or('0');
+    let base = f64::from(radix);
+    let (mut whole, mut part) = (n.abs().trunc(), n.abs().fract());
+    let mut out = Vec::new();
+    while whole >= 1.0 || out.is_empty() {
+        out.push(digit(whole % base));
+        whole = (whole / base).trunc();
+    }
+    if n < 0.0 {
+        out.push('-');
+    }
+    out.reverse();
+    if part > 0.0 {
+        out.push('.');
+    }
+    for _ in 0..52 {
+        if part <= 0.0 {
+            break;
+        }
+        part *= base;
+        out.push(digit(part.trunc()));
+        part = part.fract();
+    }
+    out.into_iter().collect()
+}
+
+fn fixed_text(n: f64, digits: usize) -> String {
+    if !n.is_finite() || n.abs() >= 1e21 {
+        return number_text(n);
+    }
+    let n = if n == 0.0 { 0.0 } else { n };
+    let by = 10f64.powi(digits as i32);
+    let scaled = n * by;
+    if scaled.fract().abs() == 0.5 && n.mul_add(by, -scaled) == 0.0 {
+        let away = (scaled.trunc() + scaled.signum()) / by;
+        return format!("{away:.digits$}");
+    }
+    format!("{n:.digits$}")
 }

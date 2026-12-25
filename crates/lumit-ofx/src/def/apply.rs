@@ -115,9 +115,10 @@ impl EffectDef for OfxEffectDef {
         self.schema
     }
 
-    /// A stack built by hand — an oracle, a test — names no instance and no
-    /// time. Both are legitimate: the host owns every value, so the bag alone is
-    /// enough to render from, and the nil id is one instance like any other.
+    fn fit_to_frame(&self, fresh: &mut EffectInstance, width: f64, height: f64) {
+        fit::to_frame(&self.routes, fresh, width, height);
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         self.apply_cpu_at(Uuid::nil(), 0.0, rgba, w, h, p);
     }

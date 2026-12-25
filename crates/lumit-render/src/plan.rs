@@ -274,6 +274,7 @@ pub struct PlanContext<'a> {
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
     media: &'a media_requirements::MediaRequirements<'a>,
+    pub(crate) between: &'a [f64],
 }
 
 fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
@@ -355,6 +356,7 @@ fn plan_frame(
         magnified: 1.0,
         chain: &[],
         media: &media,
+        between: &[],
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

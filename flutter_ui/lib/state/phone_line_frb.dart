@@ -163,7 +163,7 @@ class PhoneLine extends ChangeNotifier {
     if (_gone || look != _look) return;
     _beat?.cancel();
     _live = null;
-    _retry = Timer(Duration(seconds: math.min(30, 2 << tries)),
+    _retry = Timer(Duration(seconds: math.min(30, 2 << math.min(tries, 4))),
         () => _listen(joined ? 1 : tries + 1, look));
   }
 

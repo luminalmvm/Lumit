@@ -138,6 +138,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
   /// The project a stretch of typing holds an undo group open on, closed
   /// when the box loses the cursor.
   ProjectReference? _typing;
+  LumitState? _typingIn;
 
   /// The boxes to bring up to the document even while the cursor is in
   /// them: a Reset or a Set as default changed their words under it.
@@ -517,11 +518,15 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
     if (_typing != null) return;
     final project = _app.project;
     if (project == null) return;
+    final app = _app..settleHistory();
     project.beginUndoGroup();
     _typing = project;
+    _typingIn = app..closeTyping = _endTyping;
   }
 
   void _endTyping() {
+    if (_typingIn?.closeTyping == _endTyping) _typingIn?.closeTyping = null;
+    _typingIn = null;
     _typing?.endUndoGroup();
     _typing = null;
   }

@@ -961,6 +961,40 @@ void main() {
       );
     });
 
+    testWidgets('a name being typed goes to its own Input when another is picked',
+        (tester) async {
+      final p = withGraph();
+      final first = seedInput(p.graph, const Offset(60, 40));
+      final second = seedInput(p.graph, const Offset(60, 300));
+      p.uiState.model.refresh();
+      await mount(
+        tester,
+        p,
+        child: const Row(children: [
+          SizedBox(width: 600, child: GraphPanelFrb()),
+          Expanded(child: NodePanelFrb()),
+        ]),
+      );
+      String label(UuidValue id) => p.graph
+          .getNodeGraph()
+          .wiring
+          .inputs
+          .firstWhere((i) => i.id == id)
+          .input
+          .label;
+
+      await tester.tapAt(tester.getCenter(card(first)));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const ValueKey('node-input-label')), 'Wobble');
+      await tester.tapAt(tester.getCenter(card(second)));
+      await tester.pump();
+      await tester.pump();
+      expect(p.uiState.compGraphNode.value?.id, second);
+      expect(label(first), 'Wobble');
+      expect(label(second), 'Amount');
+    });
+
     /// A nested graph's Inputs are rows on the box that applies it (§1.5), so
     /// the panel draws the derived half of the list as well as the declared.
     testWidgets('a nested Node graph box draws the graph\'s Input row',

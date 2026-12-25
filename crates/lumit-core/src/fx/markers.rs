@@ -244,7 +244,17 @@ impl MarkerContext {
             .filter(|m| m.is_beat())
             .map(|m| crate::time::layer_time(m.time.0.to_f64(), off))
             .collect();
-        beats.sort_by(f64::total_cmp);
+        let detected = !beats.is_empty();
+        if let Some(grid) = comp.beat_grid.filter(|g| g.by_hand) {
+            beats.extend_from_slice(&grid.local_beats(comp.frame_rate, comp.duration, off));
+        }
+        if detected {
+            beats.sort_by(f64::total_cmp);
+            if comp.beat_grid.is_some_and(|g| g.by_hand) {
+                let near = 0.75 / comp.frame_rate.fps();
+                beats.dedup_by(|b, a| *b - *a < near);
+            }
+        }
         let mut cues: Vec<f64> = comp
             .markers
             .iter()

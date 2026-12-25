@@ -659,7 +659,7 @@ fn invert_complements_its_blend_and_reports_a_channel_it_cannot_keep() {
         "ADBE Invert",
         "Invert",
         vec![
-            leaf("ADBE Invert-0001", serde_json::json!(0)),
+            leaf("ADBE Invert-0001", serde_json::json!(1)),
             keyed("ADBE Invert-0002", &[(0.0, 0.0, 4.0), (2.0, 75.0, 4.0)]),
         ],
     ));
@@ -681,7 +681,7 @@ fn invert_complements_its_blend_and_reports_a_channel_it_cannot_keep() {
         "ADBE Invert",
         "Invert",
         vec![
-            leaf("ADBE Invert-0001", serde_json::json!(1)),
+            leaf("ADBE Invert-0001", serde_json::json!(2)),
             leaf("ADBE Invert-0002", serde_json::json!(0)),
         ],
     ));

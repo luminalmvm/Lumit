@@ -207,8 +207,20 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   List<Offset>? _drawing;
   int _drawingSlot = 0;
 
+  KeyEventResult Function(KeyEvent)? _keys;
+
+  bool _takesKey(KeyEvent event) =>
+      _focus.hasFocus && _keys?.call(event) == KeyEventResult.handled;
+
+  @override
+  void initState() {
+    super.initState();
+    _ui.penKeys.add(_takesKey);
+  }
+
   @override
   void dispose() {
+    _ui.penKeys.remove(_takesKey);
     _writer.clear();
     _focus.dispose();
     super.dispose();
@@ -560,6 +572,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
               node == null ||
               node.name != correctionName ||
               (slot == 0 && _g.page.value != GradePage.windows)) {
+            _keys = null;
             return const SizedBox.shrink();
           }
           _map = widget.mapOf(shot.layer.internallayerId) ?? _straight();
@@ -577,9 +590,9 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
             _drawing = null;
           }
           final t = ThemeScope.of(context).theme;
+          _keys = (e) => _key(e, shot, node, picked);
           return Focus(
             focusNode: _focus,
-            onKeyEvent: (_, e) => _key(e, shot, node, picked),
             child: Stack(children: [
               Positioned.fill(
                 child: IgnorePointer(

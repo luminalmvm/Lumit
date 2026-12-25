@@ -152,6 +152,7 @@ impl GraphLower<'_> {
                 plane: None,
                 baked_from: None,
                 points: Vec::new(),
+                mask_paths: Vec::new(),
             })
         };
         const RED: u32 = 0;
@@ -479,6 +480,14 @@ impl GraphLower<'_> {
                                         &projection,
                                         inst,
                                         &context,
+                                    ),
+                                    mask_paths: audio_spectrum_levels::in_graph(
+                                        inst,
+                                        self.host,
+                                        self.t,
+                                        self.fps.unwrap_or_else(|| graph_comp.frame_rate.fps()),
+                                        &context,
+                                        self.audio,
                                     ),
                                 });
                                 Some(plan.steps.len() - 1)

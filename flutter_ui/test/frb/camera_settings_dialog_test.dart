@@ -15,6 +15,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/camera_settings_dialog.dart';
+import 'package:lumit_flutter/shell/light_settings_dialog.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -79,6 +81,12 @@ void main() {
       final zoom = camera.layer.getTransform().camera!.zoom;
       expect(stillValue(zoom), closeTo(wanted, 0.001),
           reason: 'the lens maths is the engine\'s, not a second copy of it');
+
+      p.state.project!.undo();
+      expect(stillValue(camera.layer.getTransform().camera!.zoom),
+          isNot(closeTo(wanted, 0.001)));
+      p.state.project!.undo();
+      expect(() => camera.layer.getTransform(), throwsA(anything));
     });
 
     testWidgets('an animated channel says so and is left alone', (tester) async {
@@ -113,6 +121,42 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(camera.layer.getTransform().camera!.zoom, keyed);
+    });
+
+    testWidgets('a new environment takes the picture picked for it',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = freshProject();
+      late CompositionReference comp;
+      await tester.pumpWidget(hostPanel(
+          child: Builder(
+              builder: (context) => GestureDetector(
+                  key: const ValueKey('open'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => newLightFrb(context: context, comp: comp),
+                  child: const SizedBox(width: 200, height: 40))),
+          state: p.state,
+          uiState: p.uiState));
+      for (final name in ['One', 'Two']) {
+        comp = p.state.project!.newComposition(name: name);
+        final sky = comp.addPrecompLayer(
+            comp: p.state.project!.newComposition(name: '$name sky'));
+        p.uiState.setSelectedComp(comp);
+        p.uiState.setSelection([sky]);
+        await tester.tap(find.byKey(const ValueKey('open')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('light-apply')));
+        await tester.pumpAndSettle();
+        final light = comp
+            .getModel()
+            .layers
+            .firstWhere((e) => e.info.light != null)
+            .info
+            .light!;
+        expect(light.source, sky.internallayerId, reason: name);
+      }
     });
   }, skip: !engineAvailable);
 }

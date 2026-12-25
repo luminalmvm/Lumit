@@ -2092,9 +2092,11 @@ class LibraryState extends ChangeNotifier {
         // change of case only, which names the same file, loses nothing.
         final text = File(from).readAsStringSync();
         final line = RegExp(r'^name:.*$', multiLine: true);
-        File(from).writeAsStringSync(line.hasMatch(text)
-            ? text.replaceFirst(line, 'name: ${name.trim()}')
-            : 'name: ${name.trim()}\n$text');
+        writeWhole(
+            File(from),
+            line.hasMatch(text)
+                ? text.replaceFirst(line, 'name: ${name.trim()}')
+                : 'name: ${name.trim()}\n$text');
         _move(from, _abs(k, to));
         landed = to;
       default:

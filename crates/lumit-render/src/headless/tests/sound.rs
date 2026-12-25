@@ -406,3 +406,37 @@ fn a_node_graphs_read_of_footage_reaches_the_mix() {
     // non-empty answer is what makes both of them work on a graph.
     assert!(!builder.audio_jobs(&Arc::new(doc.clone()), &g).is_empty());
 }
+
+#[test]
+fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
+    let mut doc = Document::new();
+    let song = push_footage_item(&mut doc, "song.wav");
+    let inner = push_comp(&mut doc, "A", 32, 32);
+    push_layer(&mut doc, inner, LayerKind::Footage { item: song });
+    if let Some(c) = doc.comp_mut(inner) {
+        c.layers[0].start_offset = CompTime(Rational::new(1, 1).unwrap());
+        c.layers[0].retime = Some(lumit_core::anim::Property {
+            animation: lumit_core::anim::Animation::Expression("time * 0.5".into()),
+            extra: Default::default(),
+        });
+    }
+    let outer = push_comp(&mut doc, "B", 32, 32);
+    push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+    if let Some(c) = doc.comp_mut(outer) {
+        c.layers[0].start_offset = CompTime(Rational::new(2, 1).unwrap());
+    }
+
+    let mut builder = AudioJobsBuilder::new();
+    seed_has_audio(&doc, song);
+    let comp = doc.comp(outer).unwrap().clone();
+    let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
+    let retimed = jobs[0].retime.as_deref().expect("the layer is retimed");
+    let layer = &doc.comp(inner).unwrap().layers[0];
+    for t in [3.0, 4.0, 4.5] {
+        let shown = layer.source_time_at(t - 3.0);
+        assert!((shown - (t - 2.0) * 0.5).abs() < 1e-9);
+        let (lo, hi) = crate::mix::jobs::retimed_reach(retimed, (t, t)).unwrap();
+        let heard = (lo + hi) / 2.0;
+        assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
+    }
+}

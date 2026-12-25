@@ -252,6 +252,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
     return _signs.putIfAbsent(shot.key, () {
       final stack = shotStackOf(uiState, shot) ?? const [];
       return Object.hashAll([
+        shotSource(context, uiState, shot),
         for (final e in stack) ...[
           e.name,
           e.enabled,

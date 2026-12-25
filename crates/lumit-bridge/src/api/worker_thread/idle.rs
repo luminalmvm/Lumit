@@ -413,7 +413,12 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
             return;
         }
-        let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
+        let stood_in = || {
+            lumit_gpu::device::read_stand_ins()
+                + lumit_media::stand_ins()
+                + lumit_render::gpufx::ofx::missed()
+        };
+        let before = stood_in();
         let started = web_time::Instant::now();
         let outcome = prepare_frame(
             state,
@@ -436,9 +441,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // A comp that will not render must not be retried in a loop.
             Err(_) => state.fill_exhausted = true,
         }
-        // In the browser build a frame drawn from an earlier frame's read-back, or
-        // in place of footage still on its way, is never kept: wait for a landing.
-        if lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins() != stood_in {
+        // A frame a plugin missed is never kept, nor in the browser build is one drawn
+        // from an earlier read-back or in place of footage still on its way.
+        if stood_in() != before {
             state.fill_exhausted = true;
         }
         return;

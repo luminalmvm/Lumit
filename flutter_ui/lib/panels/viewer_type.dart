@@ -424,7 +424,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// field and not here: a handler here cannot keep a key from the field, and
   /// the field would move its own caret after the engine's had been placed.
   bool _onKey(KeyEvent event) {
-    if (!_editingNow || event is KeyUpEvent) return false;
+    if (!_editingNow || composingInField) return false;
     if (event is! KeyDownEvent) return false;
     final keys = HardwareKeyboard.instance;
     final enter = event.logicalKey == LogicalKeyboardKey.enter ||

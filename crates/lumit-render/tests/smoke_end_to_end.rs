@@ -239,4 +239,14 @@ fn a_grid_too_big_for_the_card_is_refused() {
         &fx, &ctx, &doc, id, layer, effect
     ));
     assert!(progress(effect).is_none(), "the words go once it fits");
+
+    let Ok(mut export) = HeadlessRenderer::new() else {
+        return;
+    };
+    let mut draw = |room| {
+        export.set_memory_budgets(room, 8 << 30);
+        export.render_preview_linear(&doc, id, 6, lumit_render::plan::Quality::default())
+    };
+    assert!(draw(1024).is_err(), "never written without its smoke");
+    assert!(draw(8 << 30).is_ok());
 }

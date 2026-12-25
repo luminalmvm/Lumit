@@ -1722,6 +1722,7 @@ class _SourceBarState extends State<SourceBar>
   LumitUiState? _ui;
 
   int _from = 0;
+  int _shown = 0;
 
   /// Whether this run is following the file's sound, and whether that sound
   /// has started: a long file takes a moment to decode, and the picture waits
@@ -1764,7 +1765,10 @@ class _SourceBarState extends State<SourceBar>
   @override
   void dispose() {
     _letGo();
-    if (_ticker.isActive && _sound) audioStop();
+    if (_ticker.isActive) {
+      if (_sound) audioStop();
+      _ui?.sourcePlaying.value = false;
+    }
     _ticker.dispose();
     super.dispose();
   }
@@ -1787,7 +1791,7 @@ class _SourceBarState extends State<SourceBar>
     if (ui.playing.value) ui.stopPlayback();
     final frames = LumitUiState.framesOf(facts);
     if (view.sourceFrame >= frames - 1) ui.seekFootageView(view, 0);
-    _from = view.sourceFrame;
+    _from = _shown = view.sourceFrame;
     _heard = false;
     _sound = false;
     // An angle viewer has no footage of its own to hear: counted on silent.
@@ -1799,7 +1803,9 @@ class _SourceBarState extends State<SourceBar>
       }
     }
     _ticker.start();
-    ui.sourcePlaying.value = true;
+    ui
+      ..sourceStop = _stop
+      ..sourcePlaying.value = true;
     setState(() {});
   }
 
@@ -1814,6 +1820,7 @@ class _SourceBarState extends State<SourceBar>
   void _tick(Duration elapsed) {
     final ui = _ui;
     if (ui == null) return;
+    if (view.sourceFrame != _shown) return _stop();
     var seconds = _from / _rate + elapsed.inMicroseconds / 1e6;
     if (_sound) {
       final clock = audioClock();
@@ -1830,7 +1837,7 @@ class _SourceBarState extends State<SourceBar>
     }
     final last = LumitUiState.framesOf(facts) - 1;
     final frame = (seconds * _rate).floor();
-    ui.seekFootageView(view, frame.clamp(0, last));
+    ui.seekFootageView(view, _shown = frame.clamp(0, last));
     if (frame >= last) _stop();
   }
 

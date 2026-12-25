@@ -252,6 +252,10 @@ pub(crate) fn is_scene_op(op: &lumit_core::fx::params::ResolvedFx<'_>) -> bool {
             && Particulate::read(op.params).in_scene
 }
 
+pub(crate) fn placed_in_scene(op: &lumit_core::fx::params::ResolvedFx<'_>) -> bool {
+    is_scene_op(op) && FRAMES.with(|f| !f.borrow().is_empty())
+}
+
 fn plate(l: &CompLayerDraw) -> bool {
     l.fx.iter().any(|op| {
         op.def.schema().match_name == lumit_core::fx::effects::depth_in_scene::DEPTH_IN_SCENE

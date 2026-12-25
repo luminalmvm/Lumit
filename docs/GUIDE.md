@@ -75,7 +75,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1                         # CI's Rust checks, in CI's order
-.\scripts\check.ps1 -Crate lumit-core       # the same, one crate
+.\scripts\check.ps1 -Crate lumit-core       # workspace lint, one crate's tests
 ```
 
 `scripts/check.ps1` and `flutter test` keep test playback out of your speakers.
@@ -93,8 +93,33 @@ flutter analyze
 - The crate folder is `crates/lumit-bridge`, the package is `lumit_bridge`. Cargo wants the
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
-- The dev profile optimises (`opt-level` 1, deps 2, the four hot crates 3), so a
+- The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
   debugger steps unevenly. Use the tests.
+
+### Short test runs and disk space
+
+Reuse a warm build in the same checkout. For a cold build, the `quick` profile
+keeps debug assertions and skips optimisation, debug symbols and incremental data.
+Use it for focused correctness tests. Use the normal profiles for final checks,
+timing, playback, GPU budgets and the Flutter bridge.
+
+```powershell
+.\scripts\quick-test.ps1 -Crate lumit-keymap
+.\scripts\quick-test.ps1 -Crate lumit-keymap -Filter after_effects -Reuse
+.\scripts\quick-test.ps1 -Crate lumit-gpu -Test wgsl_validates
+.\scripts\with-temp-target.ps1 { .\scripts\check.ps1 }
+```
+
+By default the Windows helper runs library tests and removes its temporary Cargo
+output and test profile even on failure. `-Test` selects an integration test.
+`-Reuse` keeps `target/quick` for repeated edits. On any platform use
+`cargo test --profile quick -p lumit-keymap --lib` for the same reusable build.
+When finished, if you own that build and it is idle, run
+`cargo clean --profile quick --target-dir target` from this checkout.
+
+The last example runs the full checks with disposable output. Allow space for the
+whole build. Keep anything you need outside the temporary directory. Never share
+a target directory between checkouts or run a blanket clean on a shared machine.
 
 ## 2. Making a change
 

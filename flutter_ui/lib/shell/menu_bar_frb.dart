@@ -80,6 +80,7 @@ import '../panels/preset_save.dart'
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
+import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
@@ -91,7 +92,7 @@ import '../panels/viewer_camera.dart' show cameraFromView, cameraToView;
 import '../panels/viewer_panel_frb.dart'
     show captureViewerPicturePng, viewerHasSnapshot;
 import '../state/beats_notice.dart';
-import '../state/comp_time.dart' show frameAtTime, markersOf;
+import '../state/comp_time.dart' show beatGridOf, frameAtTime, markersOf;
 import '../state/clipboard.dart';
 import '../state/viewer_views.dart';
 import '../state/dock.dart';
@@ -3224,6 +3225,7 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3270,6 +3272,7 @@ bool _somethingSelected(LumitUiState ui) =>
 /// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
   if (ui.activePanel!=Panel.project && copyTransition(ui)) return true;
+  if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
   if (ui.selectedEffectTarget case final target?
@@ -3294,6 +3297,7 @@ bool copySelectionFrb(LumitUiState ui) {
 /// Cut is Copy plus the removal, so the two can never disagree about what the
 /// selection was, effects included.
 bool cutSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   // A panel holding a finer selection takes the whole of Cut, so its copy is
   // not followed by the layer under it going too.
   if (ui.cutClaim?.call() ?? false) return true;
@@ -3444,8 +3448,20 @@ bool stepToMarkerFrb(LumitUiState ui, CompositionReference comp,
     {required bool back}) {
   final at = ui.playheadFrame.value;
   int? to;
-  for (final marker in markersOf(comp)) {
-    final frame = frameAtTime(comp, marker.time);
+  final typed = BeatGridLines.of(beatGridOf(comp),
+      fps: ui.model.fps, frames: ui.model.durationFrames);
+  final marked = {
+    for (final marker in markersOf(comp)) frameAtTime(comp, marker.time),
+  };
+  final beats = {
+    for (final marker in markersOf(comp))
+      if (marker.isBeat) frameAtTime(comp, marker.time),
+  };
+  for (final frame in [
+    ...marked,
+    for (final beat in typed.beatFrames.map((b) => b.round()))
+      if (!beats.contains(beat - 1) && !beats.contains(beat + 1)) beat,
+  ]) {
     if (back ? frame >= at : frame <= at) continue;
     if (to == null || (back ? frame > to : frame < to)) to = frame;
   }
@@ -3545,8 +3561,11 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-/// Save the project, asking for a location only when there is not one already
-/// — or always, for Save as.
+final RegExp _autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
+/// Save the project, asking for a location only when there is not one already,
+/// or it is an autosave, or always, for Save as.
 ///
 /// The engine refuses an empty path on a project that has never been saved, so
 /// whether to prompt is decided here from `path()` rather than by trying and
@@ -3571,10 +3590,18 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  app.sendHeldTyping();
 
   var target = '';
-  if (forcePicker || project.path() == null) {
-    final picked = await (picker ?? pickProjectSaveLocation)();
+  final at = project.path();
+  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  if (forcePicker || at == null || autosave != null) {
+    final picked = await (picker ??
+        () => autosave == null
+            ? pickProjectSaveLocation()
+            : pickProjectSaveLocation(
+                suggestedName: '${autosave[2]}.lum',
+                initialDirectory: autosave[1]))();
     if (picked == null) return;
     target = picked;
   }
@@ -3690,13 +3717,15 @@ MenuEntry updateMenuEntry(
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;
-  // The system's bar stays clickable under the busy card, so a row does
-  // nothing while the card is up, as a key does.
+  // The system's bar stays clickable under the busy card and under a window,
+  // so a row does nothing while either is up, as a key does.
   final app = context.read<LumitState>();
   VoidCallback? guarded(VoidCallback? run, [String? action]) => run == null
       ? null
       : () {
-          if (app.opening.value || app.busy.value != null) return;
+          if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
           if (action != null) UsageData.note('command', action);
           run();
         };

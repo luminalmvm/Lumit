@@ -36,6 +36,7 @@ use yaml_rust2::parser::{Event, Parser, Tag};
 
 use crate::context::Context;
 use crate::error::{ColourError, Result};
+use crate::node::{Node, Tagged};
 use crate::op::Direction;
 
 /// The most a `config.ocio` may weigh on disk.
@@ -45,150 +46,6 @@ use crate::op::Direction;
 /// a payload. Reading it is what the [`Budget`] below bounds; this bounds
 /// getting it into memory in the first place.
 const CONFIG_FILE_BYTES: u64 = 64 << 20;
-
-#[derive(Debug, Clone, Default)]
-enum Node {
-    #[default]
-    Empty,
-    Scalar(String),
-    Seq(Vec<Tagged>),
-    /// Mapping entries in declaration order; a config's own order is what
-    /// resolution follows (docs/impl/ocio.md §4.2).
-    Map(Vec<(String, Tagged)>),
-}
-
-#[derive(Debug, Clone, Default)]
-struct Tagged {
-    tag: Option<String>,
-    node: Node,
-}
-
-impl Tagged {
-    fn scalar(&self) -> Option<&str> {
-        match &self.node {
-            Node::Scalar(s) => Some(s.as_str()),
-            _ => None,
-        }
-    }
-
-    fn seq(&self) -> &[Tagged] {
-        match &self.node {
-            Node::Seq(items) => items,
-            _ => &[],
-        }
-    }
-
-    fn entries(&self) -> &[(String, Tagged)] {
-        match &self.node {
-            Node::Map(entries) => entries,
-            _ => &[],
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<&Tagged> {
-        self.entries()
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
-    }
-
-    fn string(&self, key: &str) -> Option<String> {
-        self.get(key).and_then(Tagged::scalar).map(str::to_string)
-    }
-
-    fn number(&self, key: &str) -> Option<f32> {
-        self.get(key)
-            .and_then(Tagged::scalar)
-            .and_then(|s| s.trim().parse::<f32>().ok())
-    }
-
-    fn bool(&self, key: &str) -> bool {
-        matches!(
-            self.get(key).and_then(Tagged::scalar),
-            Some("true" | "yes" | "on")
-        )
-    }
-
-    fn triple(&self, key: &str, default: f32) -> [f32; 3] {
-        let Some(value) = self.get(key) else {
-            return [default; 3];
-        };
-        if let Some(one) = value.scalar().and_then(|s| s.trim().parse::<f32>().ok()) {
-            return [one; 3];
-        }
-        let items: Vec<f32> = value
-            .seq()
-            .iter()
-            .filter_map(|t| t.scalar())
-            .filter_map(|s| s.trim().parse::<f32>().ok())
-            .collect();
-        match items.as_slice() {
-            [r, g, b] | [r, g, b, _] => [*r, *g, *b],
-            [one] => [*one; 3],
-            _ => [default; 3],
-        }
-    }
-
-    /// A number kept in double. The grading transforms work their per channel
-    /// numbers out in double before rounding once for the pixel loop, exactly as
-    /// the reference library does, so their values are read at that precision.
-    fn number64(&self, key: &str) -> Option<f64> {
-        self.get(key)
-            .and_then(Tagged::scalar)
-            .and_then(|s| s.trim().parse::<f64>().ok())
-    }
-
-    fn floats64(&self, key: &str) -> Vec<f64> {
-        self.get(key)
-            .map(|v| {
-                v.seq()
-                    .iter()
-                    .filter_map(|t| t.scalar())
-                    .filter_map(|s| s.trim().parse::<f64>().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    fn floats(&self, key: &str) -> Vec<f32> {
-        self.get(key)
-            .map(|v| {
-                v.seq()
-                    .iter()
-                    .filter_map(|t| t.scalar())
-                    .filter_map(|s| s.trim().parse::<f32>().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    fn string_list(&self, key: &str, separators: &[char]) -> Vec<String> {
-        let Some(value) = self.get(key) else {
-            return Vec::new();
-        };
-        if let Some(text) = value.scalar() {
-            return text
-                .split(|c| separators.contains(&c))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect();
-        }
-        value
-            .seq()
-            .iter()
-            .filter_map(|t| t.scalar())
-            .map(str::to_string)
-            .collect()
-    }
-
-    fn direction(&self) -> Direction {
-        match self.string("direction").as_deref() {
-            Some("inverse") => Direction::Inverse,
-            _ => Direction::Forward,
-        }
-    }
-}
 
 fn tag_name(tag: &Option<Tag>) -> Option<String> {
     tag.as_ref().map(|t| {
@@ -469,6 +326,7 @@ pub enum TransformSpec {
     Range(crate::op::RangeParams, Direction),
     File {
         src: String,
+        asc: bool,
         dir: Direction,
     },
     ColourSpace {
@@ -850,11 +708,11 @@ fn parse_transform_kind(what: &str, value: &Tagged) -> Result<TransformSpec> {
                     slope: value.triple("slope", 1.0),
                     offset: value.triple("offset", 0.0),
                     power: value.triple("power", 1.0),
-                    saturation: value.number("sat").unwrap_or(1.0),
-                    clamp: !matches!(
-                        value.string("style").as_deref(),
-                        Some("no_clamp" | "noClamp")
-                    ),
+                    saturation: value
+                        .number("sat")
+                        .or_else(|| value.number("saturation"))
+                        .unwrap_or(1.0),
+                    clamp: value.says("style", "asc"),
                 },
                 dir,
             }
@@ -912,14 +770,11 @@ fn parse_transform_kind(what: &str, value: &Tagged) -> Result<TransformSpec> {
         }
         "RangeTransform" => TransformSpec::Range(
             crate::op::RangeParams {
-                min_in: value.number("minInValue"),
-                max_in: value.number("maxInValue"),
-                min_out: value.number("minOutValue"),
-                max_out: value.number("maxOutValue"),
-                no_clamp: matches!(
-                    value.string("style").as_deref(),
-                    Some("noClamp" | "no_clamp")
-                ),
+                min_in: value.number("min_in_value"),
+                max_in: value.number("max_in_value"),
+                min_out: value.number("min_out_value"),
+                max_out: value.number("max_out_value"),
+                no_clamp: value.says("style", "noclamp"),
             },
             dir,
         ),
@@ -930,7 +785,8 @@ fn parse_transform_kind(what: &str, value: &Tagged) -> Result<TransformSpec> {
                     name: "a FileTransform that selects a grade by cccid".to_string(),
                 });
             }
-            TransformSpec::File { src, dir }
+            let asc = value.says("cdl_style", "asc");
+            TransformSpec::File { src, asc, dir }
         }
         "ColorSpaceTransform" => TransformSpec::ColourSpace {
             src: value.string("src").unwrap_or_default(),
@@ -1249,7 +1105,7 @@ impl Config {
             .display(display)?
             .views
             .iter()
-            .find(|v| v.name == view)?;
+            .rfind(|v| v.name == view)?;
         if found.colour_space.is_some() || found.display_colour_space.is_some() {
             return Some(found);
         }

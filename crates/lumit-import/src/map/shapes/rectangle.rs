@@ -8,7 +8,7 @@ pub(super) fn rectangle(drawn: &Drawn) -> Option<ShapePrimitive> {
     let Make::Rect { size, at, round } = &drawn.make else {
         return None;
     };
-    if drawn.trim.is_some() || !drawn.bakes.is_empty() {
+    if drawn.reversed || drawn.trim.is_some() || !drawn.bakes.is_empty() {
         return None;
     }
     let fixed = |p: &LumProperty| match p.animation {

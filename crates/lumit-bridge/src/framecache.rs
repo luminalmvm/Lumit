@@ -100,6 +100,8 @@ struct Entry {
     last_used: u64,
 }
 
+
+
 pub(crate) struct Cache {
     budget: usize,
     used: usize,
@@ -126,14 +128,14 @@ impl Cache {
     /// Fetch a cached frame, stamping it most-recently-used. Counts one hit or
     /// one miss. The returned bytes are cloned (the caller owns them; the cache
     /// keeps its copy).
-    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Arc<Vec<u8>>)> {
+    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Arc<Vec<u8>>,bool)> {
         self.clock += 1;
         let clock = self.clock;
         match self.map.get_mut(key) {
             Some(entry) => {
                 entry.last_used = clock;
                 self.hits += 1;
-                Some((entry.width, entry.height, entry.bytes.clone()))
+                Some((entry.width, entry.height, entry.bytes.clone(),entry.bgra))
             }
             None => {
                 self.misses += 1;
@@ -267,12 +269,18 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// names the content, so a superseded render for the same key simply overwrites
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-    let (w, h, bytes) = with_cache(|c| c.get(&key))?;
-    Some((
-        w,
-        h,
-        lumit_cache::preview::Picture::from_bytes(&bytes, w, h)?.unpack()?,
-    ))
+    let (w,h,bytes,bgra)=with_cache(|c| c.get(&key))?;
+    unpack_rgba(w,h,&bytes,bgra)
+}
+
+fn unpack_rgba(w:u32,h:u32,bytes:&[u8],bgra:bool)->Option<(u32,u32,Vec<u8>)> {
+    let mut pixels = lumit_cache::preview::Picture::from_bytes(bytes, w, h)?.unpack()?;
+    if bgra {
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+    }
+    Some((w, h, pixels))
 }
 
 pub(crate) fn put_rendered(
@@ -426,13 +434,7 @@ pub(crate) fn best_frame(
     let (bytes, w, h, bgra) = with_best_frame(comp, frame, still_current, |bytes, w, h, bgra| {
         (bytes.clone(), w, h, bgra)
     })?;
-    let mut pixels = lumit_cache::preview::Picture::from_bytes(&bytes, w, h)?.unpack()?;
-    if bgra {
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
-        }
-    }
-    Some((w, h, pixels))
+    unpack_rgba(w,h,&bytes,bgra)
 }
 
 /// Read from the finest held picture of `comp` at `frame` **without copying
@@ -920,6 +922,7 @@ mod tests {
 
         let (_, _, bytes) = best_frame(comp, 0, anything).unwrap();
         assert_eq!(bytes, vec![3, 2, 1, 4], "given to the Scopes as RGBA");
+        assert_eq!(get(A).unwrap().2,bytes);
         let up = held(A).expect("still held for promotion");
         assert_eq!(*up.bytes, vec![1, 2, 3, 4], "and kept as it came down");
         assert!(up.bgra);

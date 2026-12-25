@@ -298,8 +298,8 @@ fn splice(
 
     // The old keys split at both edges, so the curve outside keeps its shape.
     let mut split = was.clone();
-    split.insert_key_preserving_shape(r0);
-    split.insert_key_preserving_shape(r1);
+    split.cut_preserving_shape(r0);
+    split.cut_preserving_shape(r1);
     let old_keys = match split.animation {
         Animation::Keyframed(keys) => keys,
         _ => Vec::new(),

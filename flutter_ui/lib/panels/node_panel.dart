@@ -187,7 +187,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// The Input label being edited, so typing is not fought by a reload. Its
   /// text is set when the picked box changes, and again when the document's
   /// label moves under a field nobody is typing in (an undo, say).
-  final TextEditingController _label = TextEditingController();
+  TextEditingController _label = TextEditingController();
   final FocusNode _labelFocus = FocusNode(debugLabel: 'input label');
   UuidValue? _labelFor;
 
@@ -364,8 +364,14 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (input != null &&
         (_labelFor != picked?.id ||
             (!_labelFocus.hasFocus && _label.text != input.label))) {
-      _label.text = input.label;
-      _labelFor = picked?.id;
+      if (_labelFor == picked?.id) {
+        _label.text = input.label;
+      } else {
+        final was = _label;
+        WidgetsBinding.instance.addPostFrameCallback((_) => was.dispose());
+        _label = TextEditingController(text: input.label);
+        _labelFor = picked?.id;
+      }
     }
     if (input == null) _labelFor = null;
     _lastCompNode = box == null ? null : picked;
@@ -1557,6 +1563,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         _formRow(
           l10n.graphInputName,
           SizedBox(
+            key: ValueKey(box.id),
             width: 140,
             child: HouseTextField(
               key: const ValueKey('node-input-label'),

@@ -105,6 +105,7 @@ pub struct BridgeBeatGrid {
     /// Where beat zero falls, in comp seconds.
     pub phase_seconds: f64,
     pub beats_per_bar: u32,
+    pub by_hand: bool,
 }
 
 #[frb(ignore)]
@@ -113,6 +114,7 @@ pub(crate) fn read_grid(grid: lumit_core::markers::BeatGrid) -> BridgeBeatGrid {
         bpm: grid.bpm,
         phase_seconds: grid.phase.to_f64(),
         beats_per_bar: grid.beats_per_bar,
+        by_hand: grid.by_hand,
     }
 }
 
@@ -177,13 +179,28 @@ impl CompositionReference {
         // The markers are minted here, not by the worker: an id is not part of
         // what the analysis found, and keeping it out of the answer is what
         // lets "the same audio finds the same beats" be a checkable claim.
+        let rate = composition.frame_rate;
+        let held = composition.beat_grid.filter(|g| g.by_hand);
+        let typed = held
+            .map(|g| g.beat_frames(rate, composition.duration))
+            .unwrap_or_default();
+        let on_grid = |seconds: f64| {
+            let frame = seconds * rate.fps();
+            let next = typed.partition_point(|f| (*f as f64) < frame - 0.75);
+            typed
+                .get(next)
+                .filter(|f| **f as f64 <= frame + 0.75)
+                .and_then(|f| rate.time_of_frame(*f).ok())
+                .map(|t| t.0)
+        };
         let beats: Vec<lumit_core::markers::Marker> = found
             .beats
             .iter()
             .filter_map(|beat| {
-                let time =
+                let time = on_grid(beat.time_seconds).or_else(|| {
                     lumit_core::time::Rational::from_f64_on_grid(beat.time_seconds.max(0.0), 1000)
-                        .ok()?;
+                        .ok()
+                })?;
                 Some(lumit_core::markers::Marker::beat(
                     uuid::Uuid::now_v7(),
                     time,
@@ -200,7 +217,7 @@ impl CompositionReference {
         // beat band can number bars. A run that found no tempo clears it: a
         // band numbering bars off a grid the audio no longer answers to would
         // be the panel making the tempo up.
-        let grid = (found.bpm > 0.0 && placed > 0)
+        let grid = (held.is_none() && found.bpm > 0.0 && placed > 0)
             .then(|| {
                 lumit_core::time::Rational::from_f64_on_grid(phase_ms / 1000.0, 1000)
                     .ok()
@@ -212,7 +229,8 @@ impl CompositionReference {
                         }
                     })
             })
-            .flatten();
+            .flatten()
+            .or(held);
         self.commit_markers_and_grid(markers, grid)?;
         // Full, then done: the markers are in, which is the whole of what a
         // detection is, and a bar that stopped at eighty-five per cent would
@@ -237,6 +255,7 @@ impl CompositionReference {
                 phase: lumit_core::time::Rational::from_f64_on_grid(g.phase_seconds, 1000)
                     .map_err(|_| BridgeError::InvalidTime)?,
                 beats_per_bar: g.beats_per_bar,
+                by_hand: g.by_hand,
             }),
         };
         let state = self.project()?;

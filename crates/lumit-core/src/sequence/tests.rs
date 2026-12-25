@@ -28,6 +28,39 @@ fn with_ramp_sets_a_speed_ramp() {
 }
 
 #[test]
+fn an_eased_clip_is_not_at_one_speed() {
+    let mut eased = clip(Uuid::now_v7(), 0, 4);
+    let mut map = eased.effective_retime();
+    if let Animation::Keyframed(keys) = &mut map.animation {
+        for key in keys {
+            (key.interp_in, key.interp_out) = (crate::anim::EASY_EASE, crate::anim::EASY_EASE);
+        }
+    }
+    eased.retime = Some(map);
+    assert_eq!(eased.constant_speed(), None);
+}
+
+#[test]
+fn a_hold_in_a_clips_retime_ends_on_its_own_frame() {
+    let key = |frame: i64, value: f64| Keyframe {
+        time: rat(frame, 30),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
+    for start in 1..60 {
+        let mut c = clip(Uuid::now_v7(), 0, 4);
+        c.place_start = rat(start, 30);
+        c.retime = Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 1.0), key(7, 2.0), key(120, 3.0)]),
+            extra: Default::default(),
+        });
+        let read = |frame: i64| c.held_source_time(rat(start + frame, 30).to_f64());
+        assert_eq!((read(6), read(7)), (1.0, 2.0), "start {start}");
+    }
+}
+
+#[test]
 fn resolution_picks_the_clip_under_the_playhead() {
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
     let clips = vec![clip(a, 0, 2), clip(b, 3, 2)].into();
@@ -166,6 +199,8 @@ fn dropping_a_clip_overwrites_what_is_under_it() {
 
     let mut inside = clip(src, 5, 2);
     inside.id = Uuid::now_v7();
+    let mut b = b.clone();
+    b.inputs = crate::fx::builtins::instantiate("glow");
     let out = overwrite_with(&[b.clone(), inside.clone()], inside.id);
     assert_eq!(out.len(), 3, "the clip under it became two");
     let pieces: Vec<_> = out.iter().filter(|k| k.id != inside.id).collect();
@@ -174,6 +209,8 @@ fn dropping_a_clip_overwrites_what_is_under_it() {
     assert_eq!(pieces[1].place_start, rat(7, 1));
     assert_eq!(pieces[1].place_end(), rat(8, 1));
     assert_ne!(pieces[0].id, pieces[1].id, "the halves are distinct clips");
+    let settings = |k: &Clip| k.inputs.as_ref().map(|i| i.id);
+    assert_ne!(settings(pieces[0]), settings(pieces[1]));
 
     let mut clear = clip(src, 20, 2);
     clear.id = Uuid::now_v7();
@@ -336,6 +373,15 @@ fn a_dissolve_is_centred_held_to_the_media_and_comes_off_clean() {
     assert!(dissolve(&clips, a.id, b.id, 10, frame, none).is_none());
     let fast = clip(src, 0, 4).with_ramp(rat(2, 1), rat(2, 1));
     assert_eq!(fast.spare(false, Some(rat(10, 1))), Some(rat(1, 1)));
+}
+
+#[test]
+fn a_clip_that_turns_round_plays_past_where_it_ends() {
+    let turned = clip(Uuid::now_v7(), 0, 4).with_ramp(rat(2, 1), rat(-1, 1));
+    assert_eq!(turned.source_out, rat(2, 1));
+    assert!((turned.held_source_time(2.0) - 2.5).abs() < 1e-6);
+    let shown = turned.source_at(rat(2, 1)).unwrap().to_f64();
+    assert!((shown - 2.5).abs() < 1e-6, "{shown}");
 }
 
 /// The exact source moment a clip shows: from its trim, through its map,

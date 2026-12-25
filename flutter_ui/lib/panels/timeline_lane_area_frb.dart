@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -181,6 +182,7 @@ List<SnapTarget> timelineSnapTargets({
   required ValueListenable<int> playhead,
   required ({int start, int end, bool whole})? work,
   required double fps,
+  required int frames,
 }) =>
     snapTargetsOf(
       captions: captions,
@@ -215,6 +217,8 @@ List<SnapTarget> timelineSnapTargets({
       playhead: playhead,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
 class LayerArea extends StatelessWidget {
@@ -587,7 +591,7 @@ class LayerArea extends StatelessWidget {
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: fpsNum,
         fpsDen: fpsDen,
         scope: scope,
@@ -1245,6 +1249,7 @@ class LayerArea extends StatelessWidget {
         playhead: playhead,
         work: work,
         fps: fps,
+        frames: axis.frames,
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,

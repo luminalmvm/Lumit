@@ -33,6 +33,8 @@ void main() {
       expect(parseNumberField('*3'), isNull);
       expect(parseNumberField('1.2.3'), isNull);
       expect(parseNumberField('half'), isNull);
+      expect(parseNumberField('NaN'), isNull);
+      expect(parseNumberField('1e999'), isNull);
     });
   });
 }

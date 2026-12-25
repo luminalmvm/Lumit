@@ -259,4 +259,19 @@ mod tests {
         assert_eq!((w, h), (64, 48), "the thumbnail is the size it always was");
         assert_eq!(rgba.len(), 64 * 48 * 4);
     }
+
+    #[test]
+    fn a_see_through_thumbnail_is_premultiplied() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("glow.png");
+        image::RgbaImage::from_fn(16, 16, |x, _| {
+            image::Rgba([255, 200, 100, if x < 8 { 0 } else { 128 }])
+        })
+        .save(&file)
+        .expect("a picture");
+        let src = lumit_media::sequence::MediaSource::file(file);
+        let (_, _, rgba) = thumb_decode(&src, 16, 0).expect("a thumbnail");
+        assert_eq!(&rgba[..4], &[0, 0, 0, 0]);
+        assert_eq!(&rgba[60..64], &[128, 100, 50, 128]);
+    }
 }

@@ -8,7 +8,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `register_fonts`, `save_to_library`
+// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `register_fonts`, `save_to_library`, `update_ops`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Every template in the library, by name. A file that will not read is left

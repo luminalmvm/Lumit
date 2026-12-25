@@ -92,6 +92,7 @@ const ACCEPTED: &[(&str, &[&str])] = &[
             "eu.cimg.CImgMatrix5x5",
             "eu.cimg.Distance",
             "eu.cimg.EdgeDetect",
+            "eu.cimg.EdgeDetectWrapper",
             "eu.cimg.EdgeExtend",
             "eu.cimg.ErodeBlur",
             "eu.cimg.Inpaint",

@@ -27,6 +27,7 @@ import '../state/clipboard.dart';
 import '../state/effect_target.dart';
 import '../state/external_links.dart';
 import '../state/layer_bounds.dart' show geometryOptionsNames;
+import '../state/workspace.dart' show writeWhole;
 import '../widgets/controls.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'effect_param_row_frb.dart';
@@ -297,7 +298,7 @@ class EffectCommands {
     if (path == null) return;
     final name = path.split(RegExp(r'[/\\]')).last.replaceAll('.$kind', '');
     try {
-      File(path).writeAsStringSync(material
+      writeWhole(File(path), material
           ? materialPreset(
               material: instances().firstWhere((e) => e.id() == info.id),
               name: name)

@@ -47,7 +47,6 @@ import '../panels/timeline_mask_rows_frb.dart'
 import '../panels/transform_rows_frb.dart'
     show TransformSection, hasThreeDSwitch, read, transformGroups,
         writeTransforms;
-import '../panels/viewer_layer_map.dart' show panBehindPosition;
 import 'camera_settings_dialog.dart';
 import 'model_settings_dialog.dart';
 import 'layer_settings_frb.dart';
@@ -518,6 +517,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
           ? null
           : onSelection(app, ui, (entry) {
               final settings = comp.getSettings();
+              final middle = mapInComp(entry, ui, comp)
+                  .parentOf(Offset(settings.width / 2, settings.height / 2));
               writeTransforms(entry.layer, entry.info.transform,
                 props: const [
                   BridgeTransformProp.positionX,
@@ -525,9 +526,9 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 ],
                 values: [
                   scalarWithValueAt(entry.info.transform.positionX,
-                      settings.width / 2, comp, frame),
+                      middle.dx, comp, frame),
                   scalarWithValueAt(entry.info.transform.positionY,
-                      settings.height / 2, comp, frame),
+                      middle.dy, comp, frame),
                 ],
               );
             }, when: _placeable),
@@ -544,8 +545,6 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 // The pivot moves to the middle of the content and Position
                 // makes up the difference, so the picture stays put.
                 final tf = entry.info.transform;
-                double still(BridgeScalar s) =>
-                    (s as BridgeScalar_Static).field0;
                 final anchor = ui.layerBounds
                     .boundsOf(entry,
                         compSize: comp.getSize(),
@@ -553,26 +552,22 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                         t: frame / ui.model.heldFps,
                         frame: frame)
                     .center(Offset.zero);
-                final position = panBehindPosition(
-                  oldAnchor: Offset(still(tf.anchorX), still(tf.anchorY)),
-                  newAnchor: anchor,
-                  position: Offset(still(tf.positionX), still(tf.positionY)),
-                  scaleXPercent: still(tf.scaleX),
-                  scaleYPercent: still(tf.scaleY),
-                  rotationDegrees: still(tf.rotation),
-                );
+                final map = mapInComp(entry, ui, comp);
+                final (x, y, z) = map.inParent(anchor.dx, anchor.dy);
                 writeTransforms(entry.layer, tf,
-                  props: const [
+                  props: [
                     BridgeTransformProp.anchorX,
                     BridgeTransformProp.anchorY,
                     BridgeTransformProp.positionX,
                     BridgeTransformProp.positionY,
+                    if (map.tilted) BridgeTransformProp.positionZ,
                   ],
                   values: [
                     BridgeScalar.static_(anchor.dx),
                     BridgeScalar.static_(anchor.dy),
-                    BridgeScalar.static_(position.dx),
-                    BridgeScalar.static_(position.dy),
+                    BridgeScalar.static_(x),
+                    BridgeScalar.static_(y),
+                    if (map.tilted) BridgeScalar.static_(z),
                   ],
                 );
               },
@@ -590,6 +585,19 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                     entry.info.transform.scaleX,
                     entry.info.transform.scaleY,
                     entry.info.transform.rotation,
+                    if (entry.info.switches.threeD) ...[
+                      entry.info.transform.positionZ,
+                      entry.info.transform.rotationX,
+                      entry.info.transform.rotationY,
+                    ],
+                    if (entry.info.transform.depth case final d?
+                        when entry.info.switches.threeD) ...[
+                      d.anchorZ,
+                      d.scaleZ,
+                      d.orientationX,
+                      d.orientationY,
+                      d.orientationZ,
+                    ],
                   ].every((s) => s is BridgeScalar_Static),
             ),
       action: 'layer.centre.anchor',
@@ -655,17 +663,22 @@ MenuEntry _curvedPathRow(LumitState app, LumitUiState ui) {
 /// row's own menu and not here: this row is the one question the Animation
 /// menu asks.
 List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
-  BridgeAxisMode modeOf(BridgeLayerEntry entry, BridgeTransformPair pair) =>
+  BridgeAxisMode modeOf(BridgeAxisModes modes, BridgeTransformPair pair) =>
       switch (pair) {
-        BridgeTransformPair.anchor => entry.info.axisModes.anchor,
-        BridgeTransformPair.position => entry.info.axisModes.position,
-        BridgeTransformPair.scale => entry.info.axisModes.scale,
+        BridgeTransformPair.anchor => modes.anchor,
+        BridgeTransformPair.position => modes.position,
+        BridgeTransformPair.scale => modes.scale,
       };
 
   // What the row reads as follows the *first* selected layer: a mixed
   // selection has no single answer, and the leader is the one whose rows are
   // on screen.
-  final lead = selectedEntries(ui).firstOrNull;
+  final lead = selectedEntries(ui).firstOrNull?.info.axisModes ??
+      const BridgeAxisModes(
+        anchor: BridgeAxisMode.combined,
+        position: BridgeAxisMode.combined,
+        scale: BridgeAxisMode.linked,
+      );
 
   return [
     for (final (pair, separate, combine) in [
@@ -686,11 +699,9 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
       ),
     ])
       MenuEntry(
-        lead != null && modeOf(lead, pair) == BridgeAxisMode.separated
-            ? combine
-            : separate,
+        modeOf(lead, pair) == BridgeAxisMode.separated ? combine : separate,
         onSelection(app, ui, (entry) {
-          final now = modeOf(entry, pair);
+          final now = modeOf(lead, pair);
           // Scale goes back to linked, as it does from the row's own menu.
           entry.layer.setAxisMode(
             pair: pair,
@@ -713,15 +724,17 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
 /// open is for the panel switches, which are used several at a time.
 MenuEntry flowRow(LumitState app, LumitUiState ui) {
   bool flows(BridgeLayerEntry e) => hasFlow(e.info.kind);
+  final on =
+      selectedEntries(ui).where(flows).firstOrNull?.info.flow != null;
   return MenuEntry(
     l10n.menuFlow,
     onSelection(
       app,
       ui,
-      (entry) => entry.layer.setFlowEnabled(on_: entry.info.flow == null),
+      (entry) => entry.layer.setFlowEnabled(on_: !on),
       when: flows,
     ),
-    checked: selectedEntries(ui).where(flows).firstOrNull?.info.flow != null,
+    checked: on,
   );
 }
 
@@ -733,6 +746,9 @@ MenuEntry flowRow(LumitState app, LumitUiState ui) {
 /// there is no switch on them to flip ([hasThreeDSwitch]).
 MenuEntry threeDRow(LumitState app, LumitUiState ui) {
   bool spatial(BridgeLayerEntry entry) => hasThreeDSwitch(entry.info.kind);
+  final on =
+      selectedEntries(ui).where(spatial).firstOrNull?.info.switches.threeD ??
+          false;
   return MenuEntry(
     l10n.menu3dLayer,
     onSelection(
@@ -740,17 +756,11 @@ MenuEntry threeDRow(LumitState app, LumitUiState ui) {
       ui,
       (entry) => entry.layer.setSwitch(
         switch_: BridgeLayerSwitch.threeD,
-        on_: !entry.info.switches.threeD,
+        on_: !on,
       ),
       when: spatial,
     ),
-    checked: selectedEntries(ui)
-            .where(spatial)
-            .firstOrNull
-            ?.info
-            .switches
-            .threeD ??
-        false,
+    checked: on,
   );
 }
 

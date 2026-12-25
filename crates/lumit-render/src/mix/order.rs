@@ -4,7 +4,7 @@
 //! Pure arithmetic on indices, run on the thread building the plan.
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Edges {
+pub(crate) struct Edges {
     /// The node its output goes to, None for the master.
     pub out: Option<usize>,
     pub sends: Vec<usize>,
@@ -26,7 +26,7 @@ pub(super) struct Edges {
 /// earlier node to a later one, ties going by rank. The ops refuse a cycle,
 /// so one should never be here; if one is, the edge into the node that
 /// would come next is dropped (an output to it goes to the master instead).
-pub(super) fn order(nodes: &mut [Edges]) -> Vec<usize> {
+pub(crate) fn order(nodes: &mut [Edges]) -> Vec<usize> {
     let n = nodes.len();
     let mut done = vec![false; n];
     let mut order = Vec::with_capacity(n);
@@ -73,7 +73,7 @@ pub(super) fn order(nodes: &mut [Edges]) -> Vec<usize> {
 /// `u -> v` is on when `u` is up or `v` is down, and an output to the master
 /// when `u` is up. Last, every edge of a node with no path left to the master
 /// goes off.
-pub(super) fn edges_on(nodes: &[Edges]) -> Vec<(bool, Vec<bool>)> {
+pub(crate) fn edges_on(nodes: &[Edges]) -> Vec<(bool, Vec<bool>)> {
     let n = nodes.len();
     let any_solo = nodes.iter().any(|e| e.solo);
     let sends_to = |e: &Edges, w: usize| e.sends.contains(&w) && !e.quiet.contains(&w);

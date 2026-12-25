@@ -47,12 +47,26 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart'
+    show BridgeLayerEntry;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/clip_peaks.dart';
+import 'package:provider/provider.dart';
 
 import '../state/settings.dart' show InterfaceSettings, WaveformScale;
+import '../state/app_state.dart' show LumitState;
 import '../theme/theme.dart';
 import 'waveform_reveal.dart';
+
+String waveSource(BuildContext context, BridgeLayerEntry entry,
+    [BridgeClip? clip]) {
+  final items =
+      Provider.of<LumitState?>(context, listen: false)?.itemsRevision;
+  final shown = clip == null
+      ? entry.info.source
+      : (clip.source, clip.sourceIn, clip.angle?.id, clip.retime);
+  return '$items|${shown.hashCode}';
+}
 
 /// The most buckets one request may ask for. Mirrors `MAX_PEAK_BUCKETS` on the
 /// engine side — the engine clamps too, and asking for what it will not give

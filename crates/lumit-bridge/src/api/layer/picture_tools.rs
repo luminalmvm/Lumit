@@ -116,7 +116,10 @@ impl LayerReference {
         // Compared by value: a key planted here and one loaded from a file are
         // the same key, and `Rational` reduces, so equality is exact.
         if let Some(i) = mask.path_keys.iter().position(|k| k.time == time) {
-            mask.path_keys.remove(i);
+            let gone = mask.path_keys.remove(i);
+            if mask.path_keys.is_empty() {
+                mask.path = gone.path;
+            }
         } else {
             let path = mask.path_at(time.to_f64()).into_owned();
             let key = lumit_core::mask::PathKeyframe {

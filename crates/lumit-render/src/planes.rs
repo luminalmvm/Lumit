@@ -1179,7 +1179,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     match analyse(job, resume, &mut model, cancel, &|step| {
         report(instance, step);
     }) {
-        Ok((run, cancelled)) => {
+        Ok((run, ended)) => {
             // Written before the store is filled, so a run the interface can
             // see is a run the next time the project is opened will find. A
             // **cancelled** run is cached like any other: its frames are
@@ -1191,10 +1191,10 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
             publish(instance, run);
             finish(
                 instance,
-                Some(if cancelled {
-                    Progress::Cancelled
-                } else {
-                    Progress::Done
+                Some(match ended {
+                    None => Progress::Done,
+                    Some(PlaneFailure::Cancelled) => Progress::Cancelled,
+                    Some(why) => Progress::Failed(why),
                 }),
                 owns_slot,
             );
@@ -1240,7 +1240,7 @@ pub fn analyse(
     model: &mut dyn PlaneModel,
     cancel: &AtomicBool,
     report: &dyn Fn(Progress),
-) -> Result<(PlaneRun, bool), PlaneFailure> {
+) -> Result<(PlaneRun, Option<PlaneFailure>), PlaneFailure> {
     let mut frames = (job.open)().ok_or(PlaneFailure::Unreadable)?;
     let (count, width, height, fps) = frames.info();
     if count == 0 || width == 0 || height == 0 {
@@ -1253,18 +1253,15 @@ pub fn analyse(
     });
 
     let made_with = model.made_with();
-    let mut records: Vec<FrameRecord> = resume
-        // A model that carries its state from frame to frame cannot be handed
-        // the middle of a shot: the record does not keep that state, so a
-        // resume there is a fresh run that copies nothing (§13).
-        .filter(|_| resumes(job.settings))
-        // And a prefix something else made is not this run's to carry on from:
-        // the provenance names one run, and half a run made by a runtime that
-        // has been updated since would be filed under the new one's name (§7).
-        .filter(|run| run.made_with == made_with)
-        .map_or_else(Vec::new, |run| run.records);
-    // Every frame of the span the kept records do not already answer. Kept
-    // records are sorted, so each check is a binary search.
+    // Frames another runtime made are not this run's to keep (§7).
+    let kept = resume.filter(|run| run.made_with == made_with);
+    let mut kept = kept.map_or_else(Vec::new, |run| run.records);
+    // A model that carries its state from frame to frame starts afresh (§13).
+    let mut records = match resumes(job.settings) {
+        true => std::mem::take(&mut kept),
+        false => Vec::new(),
+    };
+    // Every frame of the span the kept records do not already answer.
     let todo: Vec<i64> = (first..=last)
         .filter(|f| records.binary_search_by_key(f, |r| r.frame).is_err())
         .collect();
@@ -1273,10 +1270,10 @@ pub fn analyse(
     let folder = job.folder.as_deref();
     let reads_folder = folder.filter(|_| resumes(job.settings));
     records.reserve(todo.len());
-    let mut cancelled = false;
+    let mut ended = None;
     for (n, &at) in todo.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            cancelled = true;
+            ended = Some(PlaneFailure::Cancelled);
             break;
         }
         let out = match reads_folder.and_then(|dir| read_png(dir, job.settings.task, at)) {
@@ -1287,7 +1284,10 @@ pub fn analyse(
                     // as it went, exactly as a partial track is.
                     break;
                 };
-                let out = model.run(&rgba, width, height)?;
+                let out = model.run(&rgba, width, height);
+                let Ok(out) = out.inspect_err(|why| ended = Some(*why)) else {
+                    break;
+                };
                 if let Some(dir) = folder {
                     write_png(dir, &out, at);
                 }
@@ -1314,12 +1314,12 @@ pub fn analyse(
         }
     }
     if records.is_empty() {
-        return Err(if cancelled {
-            PlaneFailure::Cancelled
-        } else {
-            PlaneFailure::NoFrames
-        });
+        return Err(ended.unwrap_or(PlaneFailure::NoFrames));
     }
+    // The file is shared by every layer of this clip, so it keeps their frames.
+    kept.retain(|r| records.binary_search_by_key(&r.frame, |n| n.frame).is_err());
+    records.append(&mut kept);
+    records.sort_by_key(|r| r.frame);
 
     let first_frame = records.first().map_or(0, |r| r.frame);
     let last_frame = records.last().map_or(0, |r| r.frame);
@@ -1334,7 +1334,7 @@ pub fn analyse(
             records,
             warm: Mutex::new(Vec::new()),
         },
-        cancelled,
+        ended,
     ))
 }
 

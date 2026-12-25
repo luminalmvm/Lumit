@@ -1,11 +1,11 @@
 //! Pointing a layer at a different source, keeping everything else on it.
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::Animation;
 use lumit_core::edits::layers::Selection;
 use lumit_core::model::{Composition, Document, LayerKind, ProjectItem, TransformProp};
 use lumit_core::ops::{Op, OpError};
 use std::path::Path;
+use lumit_core::anim::remapped;
 use uuid::Uuid;
 
 use crate::api::{
@@ -165,9 +165,7 @@ pub(super) fn replacement(
                 if (k - 1.0).abs() < 1e-9 || !k.is_finite() {
                     continue;
                 }
-                if !matches!(property.animation, Animation::Expression(_)) {
-                    let mut animation = property.animation.clone();
-                    animation.scale_values(k);
+                if let Some(animation) = remapped(&property.animation, k, 0.0) {
                     ops.push(Op::SetTransformProperty {
                         comp: comp.id,
                         layer: layer.id,

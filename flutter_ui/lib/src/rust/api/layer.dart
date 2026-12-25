@@ -3620,7 +3620,7 @@ class LayerReference {
           .crateApiLayerLayerReferenceCopyEffects(that: this, effects: effects);
 
   /// This layer as text, for [`crate::api::composition::CompositionReference::
-  /// paste_layer`] — the clipboard's payload.
+  /// paste_layers`] — the clipboard's payload.
   ///
   /// The whole layer: its kind and source, its transform with every keyframe,
   /// its masks, paint, effects, switches, markers and retime. It is the
@@ -5466,7 +5466,7 @@ class LayerReference {
   /// picture is its art's bounding box, and the layer's origin is that box's
   /// top-left corner — so growing the box leftwards, which is what dragging
   /// the left-most point left does, would slide every *other* point right by
-  /// the same amount. Position follows the corner to cancel that, in the same
+  /// the same amount. The anchor follows the corner to cancel that, in the same
   /// op, so one drag is still one undo step.
   ///
   /// **`at` is where the playhead is**, and it matters only for an item whose

@@ -215,7 +215,7 @@ pub fn track_status(layer: LayerReference) -> BridgeTrackStatus {
         // there.
         None => {}
     }
-    if let Some(solved) = lumit_render::track::solved(media) {
+    if let Some(solved) = crate::api::projection::solve_shown(&layer) {
         if status.stage == BridgeTrackStage::Idle {
             status.stage = BridgeTrackStage::Done;
         }

@@ -574,7 +574,7 @@ fn gpu_texture_entry_matches_the_gray_entry() {
     };
     let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
     assert_eq!((small.w, small.h), (w / 2, h / 2));
-    let (u, v, c) = field_to_size(&small, &confidence(&small, &back), w, h);
+    let (u, v, c) = onto::field_onto(&small, &confidence(&small, &back), &solver::downsample(&a), &a);
     let tex = FlowEngine::with_context(&ctx)
         .field_texture(&ctx, &ta, &tb, &half, true)
         .expect("resident field");

@@ -212,7 +212,8 @@ impl ItemReference {
             .filter_map(|op| match op {
                 Op::RemoveLayer { comp, layer }
                 | Op::SetSequenceClips { comp, layer, .. }
-                | Op::SpliceSequence { comp, layer, .. } => {
+                | Op::SetLayerGraphInputs { comp, layer, .. }
+            | Op::SpliceSequence { comp, layer, .. } => {
                     Some(crate::api::layer::LayerReference::new(project, comp, layer))
                 }
                 _ => None,

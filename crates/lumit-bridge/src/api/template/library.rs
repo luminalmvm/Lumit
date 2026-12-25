@@ -722,51 +722,7 @@ impl ProjectReference {
         let footage = {
             let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
             let doc = state.store.snapshot();
-            let index = doc
-                .items
-                .iter()
-                .position(|i| i.id() == comp)
-                .ok_or(BridgeError::InvalidComp)?;
-            let (new, mut ops, footage) = brought(&doc, &from, &info, &folder)?;
-            // The arrival takes the old one's id and its place in the panel,
-            // and the old one goes.
-            let mut arrival: Option<lumit_core::model::Composition> = None;
-            ops.retain(|op| match op {
-                Op::AddItem { item, .. } => match &**item {
-                    ProjectItem::Composition(c) if c.id == new => {
-                        arrival = Some((**c).clone());
-                        false
-                    }
-                    _ => true,
-                },
-                _ => true,
-            });
-            let mut arrival = arrival.ok_or(BridgeError::InvalidComp)?;
-            arrival.id = comp;
-            if let Some(old) = doc.comp(comp) {
-                arrival.name.clone_from(&old.name);
-                // Data linked in this project stays linked.
-                arrival.set_template_data(old.template_data().as_ref());
-            }
-            // Whatever named the arrival by its own id names the old id now.
-            for op in &mut ops {
-                if let Op::SetFolderChildren { children, .. } = op {
-                    children.retain(|c| *c != new);
-                }
-                if let Op::SetCompTemplate { comp: named, .. } = op {
-                    if *named == new {
-                        *named = comp;
-                    }
-                }
-            }
-            ops.insert(0, Op::RemoveItem { id: comp });
-            ops.insert(
-                1,
-                Op::AddItem {
-                    index,
-                    item: Box::new(ProjectItem::Composition(arrival.into())),
-                },
-            );
+            let (ops, footage) = update_ops(&doc, &from, &info, &folder, comp)?;
             state
                 .store
                 .commit(Op::Batch { ops })
@@ -778,6 +734,69 @@ impl ProjectReference {
         }
         Ok(())
     }
+}
+
+#[frb(ignore)]
+fn update_ops(
+    doc: &Document,
+    from: &Document,
+    info: &TemplateInfo,
+    folder: &str,
+    comp: Uuid,
+) -> Result<(Vec<Op>, Vec<PathBuf>), BridgeError> {
+    let index = doc
+        .items
+        .iter()
+        .position(|i| i.id() == comp)
+        .ok_or(BridgeError::InvalidComp)?;
+    let (new, mut ops, footage) = brought(doc, from, info, folder)?;
+    // The arrival takes the old one's id and its place in the panel,
+    // and the old one goes.
+    let mut arrival: Option<lumit_core::model::Composition> = None;
+    ops.retain(|op| match op {
+        Op::AddItem { item, .. } => match &**item {
+            ProjectItem::Composition(c) if c.id == new => {
+                arrival = Some((**c).clone());
+                false
+            }
+            _ => true,
+        },
+        _ => true,
+    });
+    let mut arrival = arrival.ok_or(BridgeError::InvalidComp)?;
+    arrival.id = comp;
+    if let Some(old) = doc.comp(comp) {
+        arrival.name.clone_from(&old.name);
+        // Data linked in this project stays linked.
+        arrival.set_template_data(old.template_data().as_ref());
+    }
+    // Whatever named the arrival by its own id names the old id now.
+    for op in &mut ops {
+        if let Op::SetFolderChildren { children, .. } = op {
+            children.retain(|c| *c != new);
+        }
+        if let Op::SetCompTemplate { comp: named, .. } = op {
+            if *named == new {
+                *named = comp;
+            }
+        }
+    }
+    let mut end = doc.items.len();
+    for op in &mut ops {
+        if let Op::AddItem { index, .. } = op {
+            *index = end;
+            end += 1;
+        }
+    }
+    ops.insert(0, Op::RemoveItem { id: comp });
+    ops.insert(
+        1,
+        Op::AddItem {
+            index,
+            item: Box::new(ProjectItem::Composition(arrival.into())),
+        },
+    );
+    Ok((ops, footage))
 }
 
 /// The ops that bring the template in `from` into `doc`, filed in the folder
@@ -824,7 +843,7 @@ pub(crate) fn brought(
                 (
                     id,
                     vec![Op::AddItem {
-                        index: doc.items.len() + ops.len(),
+                        index: doc.items.len(),
                         item: Box::new(ProjectItem::Folder(lumit_core::model::Folder {
                             id,
                             name: folder.to_owned(),
@@ -887,4 +906,59 @@ pub(crate) fn brought(
         });
     }
     Ok((comp, ops, footage))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_core::fx::effects::grade_group;
+    use lumit_core::grade::groups::GradeGroup;
+    use lumit_core::model::LayerKind;
+    use lumit_core::ops::apply;
+    use lumit_core::template::Template;
+
+    #[test]
+    fn a_template_updates_with_a_nested_composition_and_a_shared_grade_after_it() {
+        let mut made = Document::new();
+        let mut comps = Vec::new();
+        for _ in 0..2 {
+            let (id, ops) = lumit_core::edits::new_comp_ops(&made, Default::default(), None);
+            apply(&mut made, &Op::Batch { ops }).unwrap();
+            comps.push(id);
+        }
+        let node = GradeGroup {
+            id: Uuid::now_v7(),
+            name: "Shared".into(),
+            pre: Vec::new(),
+            post: Vec::new(),
+            shared: true,
+        };
+        let titles = made.comp_mut(comps[0]).unwrap();
+        let mut layer = lumit_core::edits::base_layer(
+            "Inside".into(),
+            LayerKind::Precomp { comp: comps[1] },
+            titles.duration.0,
+            Default::default(),
+        );
+        layer.effects = vec![grade_group::shared_reference(node.id).unwrap()];
+        titles.layers = vec![layer];
+        titles.set_template(Some(&Template::default()));
+        made.grade_groups = vec![node];
+        let from = template_file::document_of(&made, comps[0]).unwrap();
+        let info =
+            template_file::info_of(&from, comps[0], "Titles", Uuid::now_v7(), 2, "").unwrap();
+
+        let mut doc = Document::new();
+        let (comp, ops, _) = brought(&doc, &from, &info, "Templates").unwrap();
+        apply(&mut doc, &Op::Batch { ops }).unwrap();
+        for _ in 0..2 {
+            let (ops, _) = update_ops(&doc, &from, &info, "Templates", comp).unwrap();
+            apply(&mut doc, &Op::Batch { ops }).unwrap();
+        }
+        let layer = &doc.comp(comp).unwrap().layers[0];
+        assert!(matches!(layer.kind, LayerKind::Precomp { comp } if doc.comp(comp).is_some()));
+        let group = grade_group::group_of(&layer.effects[0]).unwrap();
+        assert!(doc.grade_groups.iter().any(|g| g.id == group));
+    }
 }

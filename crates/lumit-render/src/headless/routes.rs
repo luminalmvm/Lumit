@@ -3,141 +3,251 @@
 //! is asked to fold them in.
 //!
 //! A Bus layer makes no sound of its own. What is routed to it arrives as
-//! jobs carrying one more [`Carrier`]: the bus's Volume and Pan, and its rack.
-//! The bus stage that already sums a Precomp layer's sound for its rack
-//! ([`crate::mix::stage::bus_runs`]) then sums the bus too, so playback and export
-//! hear it the same way. A send is a copy of the layer's jobs with its level as
-//! one more carrier inside the bus's.
+//! jobs carrying one more [`Carrier`] for each bus on the way to the master:
+//! its Volume and Pan, and its rack. The bus stage that already sums a
+//! Precomp layer's sound for its rack ([`crate::mix::stage::bus_runs`]) then
+//! sums the bus too, so playback and export hear it the same way. A send is a
+//! copy of the layer's jobs with its level as one more carrier inside the
+//! bus's. Mute, solo and the order are the desk's own ([`crate::mix::order`]).
 
-use crate::mix::jobs::{AudioChain, AudioJob, Carrier, ExpressionScope};
+use crate::mix::bake::moves;
+use crate::mix::jobs::{AudioChain, AudioJob, BusRetime, Carrier, ExpressionScope};
+use crate::mix::order::{edges_on, order, Edges};
+use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, Layer};
+use lumit_core::routes::AudioSend;
+use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub(super) struct Bus {
-    id: Uuid,
-    carrier: Carrier,
-    heard: bool,
-    solo: bool,
+const MOST_WAYS: usize = 256;
+
+#[derive(Clone, Default)]
+struct Way {
+    carriers: Vec<Carrier>,
+    row: Option<Uuid>,
+    before_fader: bool,
 }
 
 /// The comp's buses. A bus passes sound for the whole comp, whatever its in
 /// and out points. A bus with its audible switch off still routes, and
 /// silences what goes into it.
-pub(super) fn buses(doc: &Arc<Document>, comp: &Composition, base_s: f64) -> Vec<Bus> {
-    comp.layers
-        .iter()
-        .filter(|l| l.is_bus())
-        .map(|l| {
-            let offset_s = l.start_offset.0.to_f64() + base_s;
-            Bus {
-                id: l.id,
-                carrier: Carrier {
-                    volume: l.volume_db.clone(),
-                    pan: l.pan.clone(),
-                    offset_s,
-                    fade: None,
-                    chain: super::sound::bus_chain_of(doc, comp, l, offset_s, base_s),
-                    retime: None,
-                    scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, l.id, base_s),
-                },
-                heard: l.switches.audible,
-                solo: l.switches.solo,
+pub(super) struct Routes {
+    ways: HashMap<Uuid, Vec<Way>>,
+}
+
+impl Routes {
+    pub(super) fn new(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        base_s: f64,
+        named: Option<Uuid>,
+        sounds: &mut dyn FnMut(&Layer) -> bool,
+    ) -> Self {
+        let layers = &comp.layers;
+        let bus = |id: Uuid, me: usize| {
+            layers
+                .iter()
+                .position(|l| l.id == id && l.is_bus())
+                .filter(|&b| b != me)
+        };
+        let mut edges: Vec<Edges> = Vec::with_capacity(layers.len());
+        for (me, l) in layers.iter().enumerate() {
+            let routes = &l.audio_routes;
+            let named = named == Some(l.id);
+            let solo = l.switches.solo && (l.audio_only || sounds(l));
+            edges.push(Edges {
+                out: routes.output.and_then(|id| bus(id, me)),
+                sends: routes.sends.iter().filter_map(|s| bus(s.bus, me)).collect(),
+                quiet: routes
+                    .sends
+                    .iter()
+                    .filter(|s| s.muted)
+                    .filter_map(|s| bus(s.bus, me))
+                    .collect(),
+                sidechains: routes.sidechains.iter().filter_map(|s| layers.iter().position(|l| l.id == s.source).filter(|&i| i!=me)).collect(),
+                key: None,
+                marked: solo || l.switches.solo_safe || named,
+                solo,
+                muted: !l.switches.audible && !named,
+                rank: (l.is_bus(), me),
+            });
+        }
+        let order = order(&mut edges);
+        let mut at = vec![0usize; layers.len()];
+        for (i, &l) in order.iter().enumerate() {
+            at[l] = i;
+        }
+        let ordered: Vec<Edges> = order
+            .iter()
+            .map(|&l| {
+                let e = &edges[l];
+                Edges {
+                    out: e.out.map(|o| at[o]),
+                    sends: e.sends.iter().map(|&w| at[w]).collect(),
+                    quiet: e.quiet.iter().map(|&w| at[w]).collect(),
+                    sidechains: e.sidechains.iter().map(|&w|at[w]).collect(),
+                    ..e.clone()
+                }
+            })
+            .collect();
+        let on = edges_on(&ordered);
+
+        let mut ways: HashMap<Uuid, Vec<Way>> = HashMap::new();
+        for (i, &l) in order.iter().enumerate().rev() {
+            let layer = &layers[l];
+            let beyond = |to: usize| {
+                ways.get(&layers[to].id)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            };
+            let mut out: Vec<Way> = Vec::new();
+            if on[i].0 {
+                match edges[l].out {
+                    Some(to) => out.extend_from_slice(beyond(to)),
+                    None => out.push(Way::default()),
+                }
             }
-        })
-        .collect()
-}
-
-/// Whether `layer` feeds a soloed bus. Soloing a bus solos what goes into it.
-pub(super) fn feeds_solo(buses: &[Bus], layer: &Layer) -> bool {
-    let routes = &layer.audio_routes;
-    buses.iter().filter(|b| b.solo).any(|b| {
-        routes.output == Some(b.id) || routes.sends.iter().any(|s| s.bus == b.id && !s.muted)
-    })
-}
-
-/// Route the jobs `layer` has just added (`jobs[from..]`) to its buses.
-///
-/// `depth` is how many carriers the comp's own jobs arrive with: everything a
-/// layer adds goes in there, ahead of the layer's own Precomp carrier. `top`
-/// is the comp being mixed, where a send meters on the bus's own row.
-/// `base_s` is where the comp's time 0 sits on the mixed timeline.
-pub(super) fn route(
-    buses: &[Bus],
-    layer: &Layer,
-    base_s: f64,
-    depth: usize,
-    top: bool,
-    from: usize,
-    jobs: &mut Vec<AudioJob>,
-) {
-    let routes = &layer.audio_routes;
-    if routes.is_master() || layer.is_bus() || from >= jobs.len() {
-        return;
+            for (k, &to) in edges[l].sends.iter().enumerate() {
+                let send = layer
+                    .audio_routes
+                    .sends
+                    .iter()
+                    .find(|s| s.bus == layers[to].id);
+                let Some(send) = send.filter(|_| on[i].1.get(k).copied().unwrap_or(false)) else {
+                    continue;
+                };
+                for way in beyond(to) {
+                    let mut way = way.clone();
+                    way.carriers.push(level_of(doc, comp, layer, send, base_s));
+                    way.before_fader = send.pre;
+                    way.row = way.row.or(Some(layers[to].id));
+                    out.push(way);
+                }
+            }
+            out.truncate(MOST_WAYS);
+            if layer.is_bus() {
+                through(doc, comp, layer, base_s, &mut out);
+            }
+            ways.insert(layer.id, out);
+        }
+        Self { ways }
     }
-    let bus = |id: Uuid| buses.iter().find(|b| b.id == id);
-    let offset_s = layer.start_offset.0.to_f64() + base_s;
-    let own: Vec<AudioJob> = jobs.drain(from..).collect();
-    match routes.output.and_then(bus) {
-        Some(bus) if bus.heard => {
-            for job in &own {
-                let mut job = job.clone();
-                job.carriers.insert(depth, bus.carrier.clone());
-                // A rack sums what it is given into one run, and that run
-                // meters on the bus's own row.
-                if top && bus.carrier.chain.is_some() {
-                    job.layer = bus.id;
+
+    pub(super) fn silences(&self, layer: &Layer) -> bool {
+        self.ways.get(&layer.id).is_none_or(Vec::is_empty)
+    }
+
+    /// Route the jobs `layer` has just added (`jobs[from..]`) to its buses.
+    ///
+    /// `depth` is how many carriers the comp's own jobs arrive with:
+    /// everything a layer adds goes in there, ahead of the layer's own Precomp
+    /// carrier, which is the one at `own`. `top` is the comp being mixed, where a send meters on the
+    /// bus's own row, and so does a bus's rack, which sums what it is given
+    /// into one run.
+    pub(super) fn route(
+        &self,
+        layer: &Layer,
+        depth: usize,
+        own: usize,
+        top: bool,
+        from: usize,
+        jobs: &mut Vec<AudioJob>,
+    ) {
+        if layer.is_bus() || from >= jobs.len() {
+            return;
+        }
+        let dry: Vec<AudioJob> = jobs.drain(from..).collect();
+        let ways = self.ways.get(&layer.id).into_iter().flatten();
+        for (nth, way) in ways.enumerate() {
+            let mut renewed = Renewed::default();
+            for job in &dry {
+                let mut job = if nth == 0 {
+                    job.clone()
+                } else {
+                    renewed.job(job, depth)
+                };
+                if way.before_fader {
+                    before_fader(&mut job, own);
+                }
+                job.carriers
+                    .splice(depth..depth, way.carriers.iter().cloned());
+                if let Some(row) = way.row.filter(|_| top) {
+                    job.layer = row;
                 }
                 jobs.push(job);
             }
         }
-        Some(_) => {}
-        None => jobs.extend(own.iter().cloned()),
-    }
-    for send in routes.sends.iter().filter(|s| !s.muted) {
-        let Some(bus) = bus(send.bus).filter(|b| b.heard) else {
-            continue;
-        };
-        for job in &own {
-            let mut job = fresh(job, depth);
-            if send.pre {
-                before_fader(&mut job, depth);
-            }
-            let level = Carrier {
-                volume: send.level_db.clone(),
-                pan: lumit_core::anim::Property::zero(),
-                // Keyed in layer time, as the layer's own Volume is.
-                offset_s,
-                fade: None,
-                chain: None,
-                retime: None,
-                // The send's level is the sending layer's row, so an
-                // expression on it reads that layer.
-                scope: bus.carrier.scope.as_ref().map(|s| {
-                    Arc::new(ExpressionScope {
-                        layer: layer.id,
-                        ..(**s).clone()
-                    })
-                }),
-            };
-            job.carriers
-                .splice(depth..depth, [bus.carrier.clone(), level]);
-            if top {
-                job.layer = bus.id;
-            }
-            jobs.push(job);
-        }
     }
 }
 
-/// A copy of `job` whose racks and retimes below `depth` are its own. The bus
-/// stage takes carriers holding the same rack for one bus, so a send that
-/// shared them with the layer's own sound would be summed in with it.
-fn fresh(job: &AudioJob, depth: usize) -> AudioJob {
-    let mut job = job.clone();
-    for c in job.carriers.iter_mut().skip(depth) {
-        if let Some(chain) = &c.chain {
-            c.chain = Some(Arc::new(AudioChain {
+fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, ways: &mut [Way]) {
+    let offset_s = bus.start_offset.0.to_f64() + base_s;
+    let carrier = Carrier {
+        volume: bus.volume_db.clone(),
+        pan: bus.pan.clone(),
+        offset_s,
+        fade: None,
+        chain: super::sound::bus_chain_of(doc, comp, bus, offset_s, base_s),
+        retime: None,
+        scope: ExpressionScope::of(doc, comp.id, bus.id, base_s),
+    };
+    for (nth, way) in ways.iter_mut().enumerate() {
+        let mut carrier = carrier.clone();
+        if nth > 0 {
+            Renewed::default().carrier(&mut carrier);
+        }
+        if std::mem::take(&mut way.before_fader) {
+            carrier.volume = Property::zero();
+            carrier.pan = Property::zero();
+        }
+        way.row = way.row.or(carrier.chain.is_some().then_some(bus.id));
+        way.carriers.push(carrier);
+    }
+}
+
+fn level_of(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &Layer,
+    send: &AudioSend,
+    base_s: f64,
+) -> Carrier {
+    Carrier {
+        volume: send.level_db.clone(),
+        pan: Property::zero(),
+        // Keyed in layer time, as the layer's own Volume is.
+        offset_s: layer.start_offset.0.to_f64() + base_s,
+        fade: None,
+        chain: None,
+        retime: None,
+        // The send's level is the sending layer's row, so an expression on it
+        // reads that layer.
+        scope: ExpressionScope::of(doc, comp.id, layer.id, base_s),
+    }
+}
+
+/// Copies of racks and retimes, one for each it is shown. The bus stage takes
+/// carriers holding the same rack for one bus, so a send that shared them with
+/// the layer's own sound would be summed in with it.
+#[derive(Default)]
+struct Renewed {
+    chains: Vec<(Arc<AudioChain>, Arc<AudioChain>)>,
+    retimes: Vec<(Arc<BusRetime>, Arc<BusRetime>)>,
+}
+
+impl Renewed {
+    fn job(&mut self, job: &AudioJob, depth: usize) -> AudioJob {
+        let mut job = job.clone();
+        for c in job.carriers.iter_mut().skip(depth) {
+            self.carrier(c);
+        }
+        job
+    }
+
+    fn carrier(&mut self, c: &mut Carrier) {
+        if let Some(chain) = &mut c.chain {
+            *chain = copy_of(&mut self.chains, chain, |chain| AudioChain {
                 doc: Arc::clone(&chain.doc),
                 comp: chain.comp,
                 layer: chain.layer,
@@ -145,27 +255,90 @@ fn fresh(job: &AudioJob, depth: usize) -> AudioJob {
                 graph: chain.graph.clone(),
                 offset_s: chain.offset_s,
                 base_s: chain.base_s,
-            }));
+            });
         }
-        if let Some(retime) = &c.retime {
-            c.retime = Some(Arc::new((**retime).clone()));
+        if let Some(retime) = &mut c.retime {
+            *retime = copy_of(&mut self.retimes, retime, BusRetime::clone);
         }
     }
-    job
+}
+
+fn copy_of<T>(made: &mut Vec<(Arc<T>, Arc<T>)>, of: &Arc<T>, copy: impl Fn(&T) -> T) -> Arc<T> {
+    if let Some((_, held)) = made.iter().find(|(was, _)| Arc::ptr_eq(was, of)) {
+        return Arc::clone(held);
+    }
+    let new = Arc::new(copy(of));
+    made.push((Arc::clone(of), Arc::clone(&new)));
+    new
+}
+
+/// Give the jobs `layer` has just added inside a nested comp the strip the
+/// desk builds for a layer of the comp being mixed: its Gain first, then its
+/// rack over the whole row, then its Volume and Pan on the layer's own clock.
+/// A driven Volume stays on the job, with its rack.
+pub(super) fn strip(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &Layer,
+    base_s: f64,
+    own: usize,
+    jobs: &mut [AudioJob],
+) {
+    let gain = layer.audio_gain_db;
+    let offset_s = layer.start_offset.0.to_f64() + base_s;
+    let carrier = |volume: Property, pan: Property, chain| Carrier {
+        volume,
+        pan,
+        offset_s,
+        fade: None,
+        chain,
+        retime: None,
+        scope: ExpressionScope::of(doc, comp.id, layer.id, base_s),
+    };
+    let mut rack: Option<Option<Arc<AudioChain>>> = None;
+    for job in jobs {
+        if job.carriers.len() > own {
+            if gain != 0.0 {
+                let level = carrier(Property::fixed(gain), Property::zero(), None);
+                job.carriers.insert(own + 1, level);
+            }
+            continue;
+        }
+        let keyed = job.chain.is_some() || moves(&job.volume) || moves(&job.pan);
+        if job.driven.is_some() || !(gain != 0.0 || job.clip.is_some() && keyed) {
+            if gain != 0.0 {
+                let level = carrier(Property::fixed(gain), Property::zero(), None);
+                job.carriers.push(level);
+            }
+            continue;
+        }
+        let rack = rack.get_or_insert_with(|| {
+            job.chain
+                .as_ref()
+                .and_then(|_| super::sound::bus_chain_of(doc, comp, layer, offset_s, base_s))
+        });
+        job.carriers.push(carrier(
+            std::mem::replace(&mut job.volume, Property::fixed(gain)),
+            std::mem::replace(&mut job.pan, Property::zero()),
+            rack.clone(),
+        ));
+        job.chain = None;
+    }
 }
 
 /// Take the layer's Volume, Pan and duck out of a send. They sit on the job
 /// itself, or on the layer's own carrier where the sound comes through a
 /// nested comp. A clip's fades and level stay: they are the clip's.
-fn before_fader(job: &mut AudioJob, depth: usize) {
-    match job.carriers.get_mut(depth) {
+fn before_fader(job: &mut AudioJob, own: usize) {
+    let driven = job.driven.is_some();
+    match job.carriers.get_mut(own).filter(|_| !driven) {
         Some(own) => {
-            own.volume = lumit_core::anim::Property::zero();
-            own.pan = lumit_core::anim::Property::zero();
+            own.volume = Property::zero();
+            own.pan = Property::zero();
         }
         None => {
-            job.volume = lumit_core::anim::Property::zero();
-            job.pan = lumit_core::anim::Property::zero();
+            job.volume = Property::zero();
+            job.pan = Property::zero();
             job.driven = None;
         }
     }
@@ -178,9 +351,10 @@ mod tests {
     use super::super::AudioJobsBuilder;
     use crate::mix::graph::build_graph;
     use crate::mix::live::RackBakes;
-    use lumit_core::anim::Property;
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     use lumit_core::model::{Document, LayerKind};
     use lumit_core::routes::{AudioRoutes, AudioSend};
+    use lumit_core::time::Rational;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
     use uuid::Uuid;
@@ -233,6 +407,19 @@ mod tests {
 
     fn db(db: f64) -> f32 {
         lumit_audio::mix::db_to_gain(db)
+    }
+
+    fn keyed(keys: &[(i64, f64)]) -> Property {
+        let key = |&(quarters, value): &(i64, f64)| Keyframe {
+            time: Rational::new(quarters, 4).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        Property {
+            animation: Animation::Keyframed(keys.iter().map(key).collect()),
+            ..Property::zero()
+        }
     }
 
     fn near(a: f32, b: f32) -> bool {
@@ -356,92 +543,68 @@ mod tests {
             "nothing sent into the safe bus: {got} for {want}"
         );
     }
+
     #[test]
-    fn nested_copies_keep_the_bus_sidechain_and_a_muted_key_is_silence(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        use lumit_core::time::{CompTime, Rational};
-        let (mut doc, child, ids) = desk(2, 2);
-        let parent = push_comp(&mut doc, "Programme", 32, 32);
-        push_layer(&mut doc, parent, LayerKind::Precomp { comp: child });
-        push_layer(&mut doc, parent, LayerKind::Precomp { comp: child });
-        let split = Rational::new(5, 2)?;
-        let layers = &mut doc.comp_mut(parent).ok_or("missing parent")?.layers;
-        layers[0].out_point = CompTime(split);
-        layers[1].in_point = CompTime(split);
-        layers[1].start_offset = CompTime(split);
-        let nested = doc.comp_mut(child).ok_or("missing child")?;
-        nested.duration.0 = split;
-        let layers = &mut nested.layers;
-        layers[1].audio_routes.output = Some(ids[2]);
-        layers[2].audio_routes.output = Some(ids[3]);
-        let effect =
-            lumit_core::fx::builtins::instantiate("audio_compressor").ok_or("compressor")?;
-        layers[2]
-            .audio_routes
-            .set_sidechain(effect.id, Some(ids[0]));
-        layers[2].effects.push(effect);
-        let source = |stereo: [f32; 2]| {
-            lumit_audio::stream::Source::whole(Arc::new(lumit_media::audio::AudioBuffer {
-                rate: 48000,
-                samples: stereo.repeat(120000),
-            }))
+    fn a_nested_comp_sounds_as_it_does_on_its_own() {
+        let (mut doc, comp, ids) = desk(3, 3);
+        let (x, z, y) = (ids[3], ids[4], ids[5]);
+        let outer = push_comp(&mut doc, "outer", 32, 32);
+        push_layer(&mut doc, outer, LayerKind::Precomp { comp });
+        let send = |bus, db| AudioSend {
+            bus,
+            level_db: Property::fixed(db),
+            pre: false,
+            muted: false,
         };
-        let key = source([0.72, 0.0]);
-        let music = source([0.0, 0.26]);
-        let render = |doc: &Document, comp: Uuid| -> Result<Vec<f32>, Box<dyn std::error::Error>> {
-            let doc = Arc::new(doc.clone());
-            let c = doc.comp(comp).ok_or("missing composition")?;
-            let jobs = AudioJobsBuilder::new().audio_jobs(&doc, c);
-            let (plan, _) = build_graph(
-                &doc,
-                c,
-                jobs,
-                &|job| Some(Arc::clone(if job.layer == ids[0] { &key } else { &music })),
-                48000,
-                if comp == child { 2.5 } else { 5.0 },
-                &mut RackBakes::default(),
-                None,
-                true,
-                &AtomicBool::new(false),
-                None,
-            )?;
-            if comp == parent {
-                assert_eq!(plan.clips.len(), 2);
-                assert!(Arc::ptr_eq(&plan.clips[0].source, &plan.clips[1].source));
-            }
-            Ok(crate::mix::render::render(
-                Arc::new(plan),
-                48000,
-                true,
-                &mut |_| {},
-            ))
+        let mut same = |what: &str, change: &dyn Fn(&mut [lumit_core::model::Layer])| {
+            change(&mut doc.comp_mut(comp).unwrap().layers);
+            let (alone, nested) = (heard(&doc, comp), heard(&doc, outer));
+            assert!(
+                near(alone, nested),
+                "{what}: {alone} alone, {nested} nested"
+            );
         };
-        for muted in [false, true] {
-            doc.comp_mut(child).ok_or("child")?.layers[0]
-                .switches
-                .audible = !muted;
-            let direct = render(&doc, child)?;
-            let programme = render(&doc, parent)?;
-            assert_eq!(programme.len(), direct.len() * 2);
-            for repeat in programme.chunks_exact(direct.len()) {
-                let max = repeat
-                    .iter()
-                    .zip(&direct)
-                    .map(|(a, b)| (a - b).abs())
-                    .fold(0.0f32, f32::max);
-                assert!(max < 0.00001, "nested output changed by {max}");
-            }
-            if muted {
-                assert!(near(direct[96001], 0.26));
-            } else {
-                assert!(direct[96001] > 0.01 && direct[96001] < 0.125);
-            }
-        }
-        doc.comp_mut(child).ok_or("child")?.layers[2]
-            .audio_routes
-            .sidechains
-            .clear();
-        assert!(render(&doc, parent)?[96001] < 0.21);
-        Ok(())
+        same("a layer's Gain", &|l| l[0].audio_gain_db = -6.0);
+        same("a bus into a bus", &|l| {
+            l[0].audio_routes.output = Some(x);
+            l[3].audio_routes.output = Some(z);
+            l[4].volume_db = Property::fixed(-9.0);
+        });
+        same("a bus sent to a bus", &|l| {
+            l[1].audio_routes.output = Some(x);
+            l[3].audio_routes.sends = vec![send(y, -12.0)];
+            l[5].volume_db = Property::fixed(-3.0);
+        });
+        same("solo safe", &|l| {
+            l[0].switches.solo = true;
+            l[2].switches.solo_safe = true;
+        });
+        same("a soloed bus and what goes round it", &|l| {
+            l[0].switches.solo = false;
+            l[2].switches.solo_safe = false;
+            l[2].audio_routes.sends = vec![send(z, -6.0)];
+            l[4].switches.solo = true;
+        });
+        same("a Sequence layer's keyed Volume", &|l| {
+            l[4].switches.solo = false;
+            let LayerKind::Footage { item } = l[0].kind else {
+                unreachable!()
+            };
+            let at = |n: i64| Rational::new(n, 4).unwrap();
+            l[0].kind = LayerKind::Sequence {
+                clips: vec![lumit_core::sequence::Clip::new(
+                    lumit_core::sequence::ClipSource::Footage(item),
+                    at(0),
+                    at(3),
+                    at(1),
+                    at(3),
+                )].into(),
+            };
+            l[0].volume_db = keyed(&[(0, -40.0), (4, 0.0)]);
+        });
+        same("a muted bus at the end", &|l| {
+            l[4].switches.solo = false;
+            l[4].switches.audible = false;
+        });
     }
 }

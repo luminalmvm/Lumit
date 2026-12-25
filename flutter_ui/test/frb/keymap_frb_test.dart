@@ -18,7 +18,9 @@ import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
@@ -302,6 +304,21 @@ void main() {
   /// of their own, which only works if the ids match the engine's. A
   /// typo here would show as a menu row with no shortcut beside it and a chord
   /// that runs nothing — two silent failures rather than one loud one.
+  test('a restart shows the shortcuts it is using', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;
+    for (final b in map['bindings'] as List<dynamic>) {
+      if (b['action'] == 'file.save') b['chord'] = 'Mod+Alt+F9';
+    }
+    for (var n = 0; n < 20; n++) {
+      await keymapLoadPreset(preset: BridgeKeymapPreset.lumit);
+      final keymap =
+          KeymapState(workspace: Workspace()..keymapJson = jsonEncode(map));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(keymap.rawChordFor('file.save'), 'Mod+Alt+F9');
+    }
+  }, skip: !engineAvailable);
+
   test('the Viewer view commands name actions the keymap has', () {
     final actions = {
       for (final group in keymapGroups())

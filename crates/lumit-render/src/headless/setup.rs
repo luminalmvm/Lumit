@@ -292,9 +292,8 @@ impl HeadlessRenderer {
 
     /// Leave the fronted comp's background colour out of the composite, so
     /// pixels nothing covers stay transparent and the Viewer's transparency
-    /// grid shows through them. A way of looking, like the display
-    /// view above — the export renderer never has this called on it, so an
-    /// export always draws the backdrop.
+    /// grid shows through them. An export asks for it where its file
+    /// carries alpha, and draws the backdrop where it does not.
     ///
     /// The flag is folded into the frame's name (see [`Self::named_under_view`]):
     /// the two backdrops are two different pictures, and a frame banked under
@@ -462,6 +461,7 @@ impl HeadlessRenderer {
         }) + crate::model::left_out()
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
+            + crate::gpufx::ofx::missed()
     }
 
     #[must_use]

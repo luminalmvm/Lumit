@@ -710,9 +710,9 @@ impl LoadedConfig {
                     Direction::Inverse => Chain::new(vec![op.inverted(what)?]),
                 }
             }
-            TransformSpec::File { src, dir } => {
+            TransformSpec::File { src, asc, dir } => {
                 let path = self.config.resolve_lut_path(src)?;
-                let chain = self.file_chain(&path)?;
+                let chain = file::graded(self.file_chain(&path)?, *asc);
                 match dir {
                     Direction::Forward => chain,
                     Direction::Inverse => chain.inverted(what)?,
@@ -958,7 +958,7 @@ colorspaces:
 view_transforms:
   - !<ViewTransform>
     name: tonemap
-    from_scene_reference: !<RangeTransform> {minInValue: 0, maxInValue: 4, minOutValue: 0, maxOutValue: 1}
+    from_scene_reference: !<RangeTransform> {min_in_value: 0, max_in_value: 4, min_out_value: 0, max_out_value: 1}
   - !<ViewTransform>
     name: passthrough
     from_display_reference: !<MatrixTransform> {}
@@ -999,7 +999,7 @@ looks:
   - !<Look>
     name: warm
     process_space: lin
-    transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9], style: no_clamp}
+    transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9]}
 colorspaces:
   - !<ColorSpace>
     name: lin
@@ -1095,7 +1095,7 @@ looks:
   - !<Look>
     name: warm
     process_space: lin
-    transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9], style: no_clamp}
+    transform: !<CDLTransform> {slope: [1.1, 1.0, 0.9]}
 colorspaces:
   - !<ColorSpace>
     name: lin

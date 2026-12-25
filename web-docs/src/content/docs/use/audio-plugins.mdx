@@ -12,7 +12,7 @@ found on start-up and offered beside the built-in [audio effects](/effects/#audi
 
 ## Where Lumit looks
 
-The standard folders of each format, read at start-up:
+The standard folders of each format and the folders inside them, read at start-up:
 
 | Platform | Directories |
 | --- | --- |
@@ -61,10 +61,11 @@ A plugin that delays its output is lined up with the unprocessed sound.
 
 ## Tempo
 
-A plugin that follows tempo reads the tempo the composition's
+A plugin that follows tempo reads the tempo of the composition's
+[beat grid](/use/markers/#beat-grid), or the one its
 [beat detection](/use/audio/#beat-markers) found, the **Beats per bar** set in the
 [Beats](/panels/audio/#beats) section, and its position in the composition. A composition
-with no tempo found plays to plugins at 120 BPM in 4/4.
+with neither plays to plugins at 120 BPM in 4/4.
 ## Open the plugin editor
 
 Right-click an effect in **Effect controls** and choose **Open plugin editor**.
@@ -126,6 +127,8 @@ deadline, Lumit plays that block unprocessed and gives the plug-in time to catch
 A crash or sustained hang starts the process again from its last saved state.
 After three consecutive failures every plugin in that file is left off until
 Lumit is restarted.
+
+An export waits up to ten seconds for a plugin before it does the same.
 
 The effect's card in Effect controls says why a plugin is not working:
 

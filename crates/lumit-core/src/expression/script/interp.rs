@@ -1,4 +1,4 @@
-mod operations;
+pub(super) mod operations;
 
 use crate::expression::budget;
 use std::cell::RefCell;
@@ -887,7 +887,13 @@ fn number_at(value: &Value, depth: u32) -> f64 {
             let s = s.trim();
             if s.is_empty() {
                 0.0
+            } else if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                u64::from_str_radix(hex, 16).map_or(f64::NAN, |n| n as f64)
             } else {
+                let plain = s.trim_start_matches(['+', '-']);
+                if plain != "Infinity" && plain.starts_with(char::is_alphabetic) {
+                    return f64::NAN;
+                }
                 s.parse().unwrap_or(f64::NAN)
             }
         }
@@ -938,7 +944,7 @@ fn write_text(value: &Value, depth: u32, out: &mut String) {
 fn to_int(n: f64) -> i32 {
     if n.is_finite() {
         // Wrapping, as JavaScript does, rather than Rust's saturating cast.
-        (n.trunc() as i64) as i32
+        n.trunc().rem_euclid(4_294_967_296.0) as u32 as i32
     } else {
         0
     }
@@ -950,10 +956,17 @@ pub(crate) fn number_text(n: f64) -> String {
         "NaN".into()
     } else if n.is_infinite() {
         if n > 0.0 { "Infinity" } else { "-Infinity" }.into()
-    } else if n == n.trunc() && n.abs() < 1e21 {
-        format!("{n:.0}")
-    } else {
+    } else if n == 0.0 {
+        "0".into()
+    } else if (1e-6..1e21).contains(&n.abs()) {
         format!("{n}")
+    } else {
+        let text = format!("{n:e}");
+        if text.contains("e-") {
+            text
+        } else {
+            text.replace('e', "e+")
+        }
     }
 }
 

@@ -39,6 +39,7 @@ pub(super) fn of_layer(
         Some(Retimed {
             map: time::copy_map(timing?, ends, start, length)?,
             origin_s: offset_s,
+            comp_start_s: offset_s - layer.start_offset.0.to_f64(),
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         })
@@ -88,6 +89,7 @@ pub(super) fn of_clip(
         Some(Retimed {
             map: time::copy_map(timing?, ends, 0.0, length)?,
             origin_s: start_s,
+            comp_start_s: start_s - first - layer.start_offset.0.to_f64(),
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         })

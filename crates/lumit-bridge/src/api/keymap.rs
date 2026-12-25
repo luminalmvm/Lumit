@@ -32,6 +32,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::api::BridgeError;
 
+const HIDDEN: &str = "portfolio.open";
+
 /// Where a binding is live. Mirrors `lumit_keymap::KeyContext` across the seam.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,7 +228,7 @@ pub fn keymap_groups() -> Vec<BridgeKeymapGroup> {
                     .map(|b| (b.context, &b.action))
                     .chain(km.unbound.iter().map(|(c, a)| (*c, a)));
                 for (c, action) in known {
-                    if c == *context && !actions.contains(action) {
+                    if c == *context && action.0 != HIDDEN && !actions.contains(action) {
                         actions.push(action.clone());
                     }
                 }
@@ -253,6 +255,7 @@ pub fn keymap_search(query: String) -> Vec<BridgeKeyBinding> {
     with_keymap(|km| {
         km.search(&query)
             .into_iter()
+            .filter(|b| b.action.0 != HIDDEN)
             .map(|b| BridgeKeyBinding {
                 context: b.context.into(),
                 action: b.action.0.clone(),

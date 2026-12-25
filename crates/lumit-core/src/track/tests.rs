@@ -35,7 +35,7 @@ impl Synthetic {
 }
 
 impl CameraSolveStore for Synthetic {
-    fn solved_range(&self, media: Uuid) -> Option<SolvedRange> {
+    fn solved_range(&self, media: Uuid, _: f64) -> Option<SolvedRange> {
         (media == self.media).then_some(SolvedRange {
             fps: Self::FPS,
             first_frame: Self::FIRST,
@@ -52,7 +52,7 @@ impl CameraSolveStore for Synthetic {
 struct Empty;
 
 impl CameraSolveStore for Empty {
-    fn solved_range(&self, _: Uuid) -> Option<SolvedRange> {
+    fn solved_range(&self, _: Uuid, _: f64) -> Option<SolvedRange> {
         None
     }
     fn solved_pose(&self, _: Uuid, _: i64) -> Option<CameraPose> {

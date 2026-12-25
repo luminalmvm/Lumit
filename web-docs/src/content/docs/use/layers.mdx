@@ -38,6 +38,7 @@ of the composition and arrives selected.
 | **Insert video track** | `Ctrl+Alt+Shift+S` | An empty [Sequence layer](/use/sequence-layers/). |
 | **Insert audio track** | `Ctrl+Alt+Shift+A` | An empty [Audio layer](/use/audio/). With nothing selected it goes to the bottom of the stack. |
 | **Bus** | `Ctrl+Alt+Shift+B` | A [Bus layer](/use/mixing/#buses), with the selected layers that make a sound routed into it. With nothing selected it goes to the bottom of the stack. |
+| **Insert footage…** | | Files picked, imported and placed at the playhead. See [Importing](/use/importing/#insert-footage). |
 
 In a layer composition, **Insert title** and **Insert rectangle** place an editable graphic
 at the playhead or across the marked region. **Insert solid** opens the solid settings.
@@ -45,7 +46,7 @@ These commands are available in every workspace. See [Cutting](/use/cutting/).
 
 **New layer** on the Timeline's [right-click menu](/panels/timeline/#right-click-menus)
 holds **Solid…**, **Text**, **Camera**, **Light…**, **Particles**, **Smoke and fire**,
-**Cloud**, **Adjustment**, **Null**, **Insert video track** and **Bus**.
+**Cloud**, **Adjustment**, **Null**, **Insert video track**, **Insert footage…** and **Bus**.
 
 While a layer is soloed, a new layer that draws arrives soloed. A new Audio layer arrives
 soloed while another Audio layer is.
@@ -222,10 +223,12 @@ Sequence layer gains an edit point there, and any other layer becomes two. Only 
 layer the playhead falls inside, past its first frame, is split. The later halves are left
 selected.
 
-By default a pasted layer starts at the playhead. To paste at the time it was copied from
-instead, turn on *Paste layers at their original time* in [Settings ▸
-Timeline](/use/settings/). A parent or matte reference is retained only if the target
-composition still contains that layer.
+By default a pasted layer starts at the playhead. Of several, the first to start does, and
+the rest keep their distance from it. To paste at the time they were copied from instead,
+turn on *Paste layers at their original time* in [Settings ▸ Timeline](/use/settings/).
+
+Layers copied together keep each other as parents and mattes. Any other parent or matte is
+retained only if the target composition still contains that layer.
 
 ## The row menu
 

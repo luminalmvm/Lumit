@@ -64,6 +64,7 @@ pub(super) fn adjustment_flow_below(
                 visited,
                 clone,
                 keys,
+                false,
             );
             (offset, draws, camera, measure)
         })

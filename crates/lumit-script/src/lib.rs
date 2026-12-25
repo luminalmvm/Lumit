@@ -312,6 +312,11 @@ pub trait Host {
         None
     }
 
+    fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
+        let _ = (comp, layer);
+        None
+    }
+
     fn footage_info(&self, item: Uuid) -> Option<FootageInfo> {
         let _ = item;
         None

@@ -17,7 +17,7 @@
 /// moment, so a sum with a slip in it is not taken for one that worked.
 num? parseNumberField(String text) {
   final plain = num.tryParse(text.trim());
-  if (plain != null) return plain;
+  if (plain != null) return plain.isFinite ? plain : null;
   return _Arithmetic(text.replaceAll(' ', '')).parse();
 }
 

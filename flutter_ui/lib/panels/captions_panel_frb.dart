@@ -384,18 +384,17 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   bool _step(int by) {
     if (_rows.isEmpty) return false;
     final picked = _picks;
-    var at = -1;
-    for (var i = 0; i < _rows.length; i++) {
-      if (picked.contains(_rows[i].index)) {
-        at = i;
-        if (by < 0) break;
-      }
-    }
+    final anchor = HardwareKeyboard.instance.isShiftPressed
+        ? _anchor?.clamp(0, _rows.length - 1)
+        : null;
+    final first = _rows.indexWhere((r) => picked.contains(r.index));
+    final last = _rows.lastIndexWhere((r) => picked.contains(r.index));
+    final at = (anchor == null ? by > 0 : first == anchor) ? last : first;
     final next = at < 0
         ? (_current >= 0 ? _current : 0)
         : (at + by).clamp(0, _rows.length - 1);
-    if (HardwareKeyboard.instance.isShiftPressed && _anchor != null) {
-      final (a, b) = _anchor! <= next ? (_anchor!, next) : (next, _anchor!);
+    if (anchor != null) {
+      final (a, b) = anchor <= next ? (anchor, next) : (next, anchor);
       _choose({for (var i = a; i <= b; i++) _rows[i].index});
     } else {
       _choose({_rows[next].index});
@@ -671,6 +670,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       case LogicalKeyboardKey.arrowDown:
         return _step(1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        if (_ui.keymap.stops(event)) return false;
         if (event is KeyRepeatEvent) return true;
         final picks = _picks.toList()..sort();
         final cue =

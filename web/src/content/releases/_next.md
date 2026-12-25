@@ -9,8 +9,6 @@ section below, and when the release note is written the lines move into it.
 - Area lights now reflect as rectangles on glossy 3D models. Highlights can change shape and brightness in existing projects.
 - With Collapse and motion blur on, layers inside a Precomp layer now blur as the Precomp layer or camera moves. If you added Accumulation motion blur for this, turn one of the two off to avoid blurring the movement twice.
 - A moving 3D layer with its motion blur switch on keeps its own depth for Depth of field pro and other effects that read the scene's depth, where it read as far away and was blurred out of focus.
-- A line of text mixing right-to-left words, such as Arabic or Hebrew, with left-to-right ones keeps each word in its own order, numbers in right-to-left text read left to right, and a right-to-left paragraph in a box wraps, where it ran past the box.
-- Audio plugins now get the comp's tempo and position, from its beat grid, or 120 BPM in 4/4 without one, so a plugin that follows tempo can sound different.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
@@ -30,13 +28,12 @@ section below, and when the release note is written the lines move into it.
 - Particulate's Physical particles that give off light now glow and turn white where they are brightest, and the composition's lights no longer dim or tint them, so fire and sparks can look brighter. Set **Glow** and **White-hot cores** to 0 for the look they had.
 - With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
 - Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
+- Lens flare draws a large bright area as one smooth flare in that area's own shape, where a grid could show through it, and draws faster with only a few lights. A flare from a **Matte**, and Sprite flare's, also keeps its brightness as its light moves and in smaller previews, so existing flares can look brighter or dimmer.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
-- **Highlight boost** in Depth of field pro starts at 1, which adds nothing. Below 1 it darkened the highlights, so a project that set it lower has brighter highlights now.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
-- A Glow you add now blooms each light in its own colour, with a bright edge and a longer tail, where an orange light bloomed red. Glows already in a project keep their look. Set **Threshold on** to **Brightest channel** and raise **Core** to give one the new look.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.

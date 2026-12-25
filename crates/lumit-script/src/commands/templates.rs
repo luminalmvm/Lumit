@@ -440,8 +440,9 @@ fn read_table(file: &Path) -> Result<Table, ScriptError> {
             file.display()
         ))
     };
-    let text = lumit_ingress::read_to_string_capped(file, DATA_FILE_MAX_BYTES)
+    let text = lumit_ingress::read_capped(file, DATA_FILE_MAX_BYTES)
         .map_err(|e| could_not(e.to_string()))?;
+    let text = lumit_core::text_file::text_of(&text);
     let format = file
         .file_name()
         .and_then(|n| data::Format::of_name(&n.to_string_lossy()))

@@ -876,6 +876,7 @@ impl GpuEffect for SpriteFlare {
                     use_colour: s.use_colour,
                     colour: s.colour,
                     gain: s.gain,
+                    px_scale: p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
                 }),
                 hide: picture("hide_behind").map(|picture| sf::HideOp {
                     picture,

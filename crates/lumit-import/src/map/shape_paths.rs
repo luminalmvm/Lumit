@@ -381,7 +381,7 @@ pub(super) fn star(s: &super::shapes::Star, t: f64) -> BezierPath {
             (s.inner.value_at(t), s.inner_round.value_at(t) / 100.0)
         };
         let (sin, cos) = angle.sin_cos();
-        let reach = std::f64::consts::TAU * radius / (corners * 4.0) * round;
+        let reach = std::f64::consts::TAU * radius / (points * 4.0) * round;
         let (ox, oy) = (-sin, cos);
         vertices.push(Vertex {
             pos: (cx + radius * cos, cy + radius * sin),

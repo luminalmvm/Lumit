@@ -11,6 +11,7 @@ import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/panels/hierarchy_panel_frb.dart';
 import 'package:lumit_flutter/panels/scopes_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show TwirlTurn;
 
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -277,6 +278,38 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedLayer.value?.internallayerId,
           camera.internallayerId);
+    });
+
+    testWidgets('a composition used twice opens under each of its layers',
+        (tester) async {
+      final p = freshProject();
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      inner.addCameraLayer();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final ids = [
+        for (var i = 0; i < 2; i++)
+          comp.addPrecompLayer(comp: inner).internallayerId,
+      ];
+      p.uiState.setSelectedComp(comp);
+
+      await tester.pumpWidget(hostPanel(
+        child: const HierarchyPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      for (final id in ids) {
+        await tester.tap(find.descendant(
+            of: find.byKey(ValueKey<String>('hierarchy-row-$id')),
+            matching: find.byType(TwirlTurn)));
+        await tester.pump();
+      }
+      expect(find.text('Camera'), findsNWidgets(2));
+      comp.addTextLayer();
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.text('Camera'), findsNWidgets(2));
+      expect(find.text('Text'), findsOneWidget);
     });
 
   }, skip: !engineAvailable);

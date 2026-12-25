@@ -147,6 +147,11 @@ BridgeBeatGrid? beatGridOf(CompositionReference comp) {
   return grid;
 }
 
+void writeBeatGrid(CompositionReference comp, BridgeBeatGrid? grid) {
+  comp.setBeatGrid(grid: grid);
+  _beatGrids.remove(comp);
+}
+
 /// The engine's answers to "what does this curve read at this time",
 /// remembered per (scalar, time): the engine still computes each answer, once,
 /// rather than once per rebuild of every animated row. A freezed

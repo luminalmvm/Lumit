@@ -64,6 +64,7 @@ pub mod stabilise;
 pub mod store;
 pub mod template;
 pub mod text;
+pub mod text_file;
 pub mod time;
 pub mod track;
 pub mod transcript;

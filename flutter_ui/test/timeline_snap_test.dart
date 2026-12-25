@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/timeline_snap.dart';
+import 'package:lumit_flutter/src/rust/api/beats.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -170,6 +171,31 @@ void main() {
           }
         }
       }
+    });
+
+    test('take in a typed grid, finer the closer the view', () {
+      final targets = snapTargetsOf(
+        layers: const [],
+        compMarkers: const [],
+        keyRows: const [],
+        playheadFrame: 0,
+        work: (start: 0, end: 3000, whole: true),
+        fps: 60,
+        grid: const BridgeBeatGrid(
+            bpm: 128, phaseSeconds: 0, beatsPerBar: 4, byHand: true),
+        frames: 3000,
+      );
+      double? caught(double frame, double perFrame) =>
+          (PlayheadSnap()..begin(frame - 1)).update(
+            frame: frame, targets: targets, perFrame: perFrame, enabled: true,
+          )?.frame;
+      expect(caught(1470, 10), 1470, reason: 'a quarter');
+      expect(caught(1466.5, 10), isNull);
+      expect(caught(1448, 1.5), 1448, reason: 'a half');
+      expect(caught(1448, 1), isNull);
+      expect(caught(1434, 1), 1434, reason: 'a beat');
+      expect(caught(1463, 0.1), 1463, reason: 'a bar');
+      expect(caught(1463, 0.05), isNull);
     });
 
     test('are the frames the clips are drawn at, offset and all', () {

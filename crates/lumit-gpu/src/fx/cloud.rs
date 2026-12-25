@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 mod cache;
+#[cfg(test)]
+mod cache_tests;
 pub mod map;
 pub mod shutter;
 

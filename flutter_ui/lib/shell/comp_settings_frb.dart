@@ -475,20 +475,42 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       // The list beside the field names whatever the field says, so it has to
       // follow every keystroke — not wait for the field to be submitted, which
       // would leave it naming the rate before last.
-      ..addListener(() => setState(() {}));
-    _duration = TextEditingController(
-        text: timecodeOfDuration(s.duration, s.fpsNum, s.fpsDen));
-    _start = TextEditingController(
-        text: timecodeOfDuration(
-            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
-            s.fpsNum,
-            s.fpsDen));
+      ..addListener(_rateEdited);
+    _shown = _timesAt((s.fpsNum, s.fpsDen));
+    _duration = TextEditingController(text: _shown.duration);
+    _start = TextEditingController(text: _shown.start);
     _width = s.width;
     _height = s.height;
     _background = List<double>.from(s.background);
     _shutterAngle = s.shutterAngle;
     _samples = s.motionBlurSamples;
     _limit = s.motionBlurLimit;
+  }
+
+  late ({String duration, String start}) _shown;
+
+  ({String duration, String start}) _timesAt((int, int) rate) => (
+        duration:
+            timecodeOfDuration(widget.initial.duration, rate.$1, rate.$2),
+        start: timecodeOfDuration(
+            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
+            rate.$1,
+            rate.$2),
+      );
+
+  (int, int) get _rate {
+    final was = (widget.initial.fpsNum, widget.initial.fpsDen);
+    return _fps.text == formatRate(was.$1, was.$2)
+        ? was
+        : parseRate(_fps.text) ?? was;
+  }
+
+  void _rateEdited() {
+    final now = _timesAt(_rate);
+    if (_duration.text == _shown.duration) _duration.text = now.duration;
+    if (_start.text == _shown.start) _start.text = now.start;
+    _shown = now;
+    setState(() {});
   }
 
   final StagedEdit _staged = StagedEdit();
@@ -535,9 +557,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     }
     return null;
   }
-
-  (int, int) get _rate =>
-      parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
 
   BridgeRational? _readDuration((int, int) rate) {
     // Timecode first, at the rate typed above; the old `HH:MM:SS.mmm` and

@@ -77,6 +77,10 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
   // why settings kept resetting between builds.
   Workspace.storeOverride =
       '${Directory.systemTemp.createTempSync('lumit-ws').path}/workspace.json';
+  if (Platform.isMacOS) {
+    Directory(Workspace.stylesFolder()).createSync(recursive: true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
   _initialised = true;
 }
 
@@ -406,3 +410,27 @@ List<String> _keysUnder(WidgetTester tester, String key) => [
           .evaluate())
         (element.widget.key! as ValueKey<String>).value,
     ];
+
+String silentWavFile() {
+  final file = File(
+      '${Directory.systemTemp.createTempSync('lumit-relink').path}/back.wav');
+  final out = BytesBuilder();
+  void u16(int v) => out.add([v & 0xff, v >> 8]);
+  void u32(int v) =>
+      out.add([v & 0xff, v >> 8 & 0xff, v >> 16 & 0xff, v >> 24]);
+  out.add('RIFF'.codeUnits);
+  u32(36 + 800);
+  out.add('WAVEfmt '.codeUnits);
+  u32(16);
+  u16(1);
+  u16(1);
+  u32(8000);
+  u32(8000);
+  u16(1);
+  u16(8);
+  out.add('data'.codeUnits);
+  u32(800);
+  out.add(List.filled(800, 128));
+  file.writeAsBytesSync(out.takeBytes());
+  return file.path;
+}

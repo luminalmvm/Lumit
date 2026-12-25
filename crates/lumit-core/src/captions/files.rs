@@ -63,52 +63,6 @@ pub(super) fn parse_stamp(text: &str) -> Option<Rational> {
     Rational::new(seconds.checked_mul(scale)?.checked_add(part)?, scale).ok()
 }
 
-/// What Windows-1252 puts at 0x80 to 0x9F, where Latin-1 has control codes.
-/// The five it leaves empty stay as they are.
-const WINDOWS_1252: [u32; 32] = [
-    0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039,
-    0x152, 0x8D, 0x17D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC,
-    0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178,
-];
-
-/// A file's bytes as text: UTF-8 or UTF-16 by the mark at its start, UTF-8
-/// without one, and Windows-1252 when it is not UTF-8, which is what older
-/// subtitle tools wrote.
-pub(super) fn text_of(bytes: &[u8]) -> String {
-    let utf16 = |bytes: &[u8], big: bool| {
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|p| {
-                let pair = [p[0], p[1]];
-                if big {
-                    u16::from_be_bytes(pair)
-                } else {
-                    u16::from_le_bytes(pair)
-                }
-            })
-            .collect();
-        String::from_utf16_lossy(&units)
-    };
-    match bytes {
-        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
-        [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
-        _ => match std::str::from_utf8(bytes) {
-            Ok(text) => text.to_owned(),
-            Err(_) => bytes
-                .iter()
-                .map(|&b| match b {
-                    0x80..=0x9F => WINDOWS_1252
-                        .get(usize::from(b - 0x80))
-                        .and_then(|&c| char::from_u32(c))
-                        .unwrap_or(char::from(b)),
-                    _ => char::from(b),
-                })
-                .collect(),
-        },
-    }
-}
-
 pub(super) fn decode_entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_owned();
@@ -161,22 +115,30 @@ pub(super) fn decode_entities(text: &str) -> String {
 
 pub(super) fn clean(line: &str) -> String {
     let mut plain = String::with_capacity(line.len());
-    let mut depth_angle = false;
-    let mut depth_brace = false;
-    for ch in line.chars() {
-        match ch {
-            '<' if !depth_brace => depth_angle = true,
-            '>' if depth_angle => depth_angle = false,
-            '{' if !depth_angle => depth_brace = true,
-            '}' if depth_brace => depth_brace = false,
-            _ if depth_angle || depth_brace => {}
-            _ => plain.push(ch),
-        }
+    let mut rest = line;
+    while let Some(at) = rest.find(['<', '{']) {
+        plain.push_str(&rest[..at]);
+        let (open, after) = rest[at..].split_at(1);
+        let close = if open == "{" {
+            after.find('}')
+        } else if after.starts_with(|c: char| c.is_alphabetic() || c == '/') {
+            after.find('>')
+        } else {
+            None
+        };
+        rest = if let Some(close) = close {
+            &after[close + 1..]
+        } else {
+            plain.push_str(open);
+            after
+        };
     }
-    decode_entities(&plain)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    plain.push_str(rest);
+    spaced_once(&decode_entities(&plain))
+}
+
+pub(super) fn spaced_once(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn leans(c: char) -> bool {
@@ -186,7 +148,7 @@ fn leans(c: char) -> bool {
 /// A line's words: split at spaces, and every character of a script written
 /// without spaces made a word of its own, so a caption in Japanese can still be
 /// coloured as it is said. Punctuation stays with the word before it.
-fn words_of(line: &str) -> Vec<String> {
+pub fn words_of(line: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in line.chars() {
@@ -363,5 +325,30 @@ mod tests {
             read[0].words[1].start,
             crate::time::Rational::new(25, 2).unwrap()
         );
+    }
+
+    #[test]
+    fn a_web_caption_keeps_a_less_than_sign() {
+        let web = "WEBVTT\n\n00:01.000 --> 00:02.000\n5 &lt; 6 &amp;lt; <i>7</i>\n";
+        let read = super::super::read_file("Sum.vtt", web).unwrap();
+        assert_eq!(read[0].text(), "5 < 6 &lt; 7");
+        let back = vtt::read(&vtt::write(&read, "")).unwrap();
+        assert_eq!(back[0].text(), "5 < 6 &lt; 7");
+    }
+
+    #[test]
+    fn a_loose_bracket_is_not_a_tag() {
+        let loose = "1\n00:00:01,000 --> 00:00:02,000\nI <3 <b>you</b> {\\an8}{so\n";
+        let read = super::super::read_file("Loose.srt", loose).unwrap();
+        assert_eq!(read[0].text(), "I <3 you {so");
+    }
+
+    #[test]
+    fn timed_text_with_prefixed_tags_and_ticks_is_read() {
+        let ebu = "<tt:tt ttp:tickRate=\"100\"><tt:p begin=\"1s\" end=\"2s\"/>\
+                   <tt:p begin=\"250t\" end=\"3s\"><tt:span>Hi</tt:span></tt:p></tt:tt>";
+        let read = super::super::read_file("Ebu.xml", ebu).unwrap();
+        assert_eq!(read[0].text(), "Hi");
+        assert_eq!(read[0].start, crate::time::Rational::new(5, 2).unwrap());
     }
 }

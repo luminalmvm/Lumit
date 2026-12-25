@@ -208,7 +208,7 @@ class CustomEasings {
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);
-      f.writeAsStringSync(_encode());
+      writeWhole(f, _encode());
     } catch (_) {
       // Persistence is best-effort; the session keeps working without it.
     }

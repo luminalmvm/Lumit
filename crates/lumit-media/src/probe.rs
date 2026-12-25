@@ -229,7 +229,8 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
             continue;
         }
         seen = true;
-        out.has_alpha = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_ALPHA);
+        out.has_alpha = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_ALPHA)
+            || crate::alpha::beside_the_picture(stream);
         out.float = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_FLOAT);
         out.fields = match par.field_order {
             ffi::AV_FIELD_TT | ffi::AV_FIELD_TB => crate::interpret::Fields::Upper,
@@ -343,7 +344,11 @@ fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaErr
         .map_err(|_| MediaError::BadPath)?;
     match png_size(src.on_disk()).filter(|_| sized) {
         Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
-        None => Ok(AVFormatContextInput::open(&cpath)?),
+        None => {
+            let mut input = AVFormatContextInput::open(&cpath)?;
+            crate::undated::fill_in(&mut input);
+            Ok(input)
+        }
     }
 }
 
@@ -512,14 +517,14 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
                 if stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0 {
                     continue;
                 }
-                let rate = stream.avg_frame_rate;
+                let rate = crate::undated::rate(&input, stream);
                 let coded = (
                     u32::try_from(par.width).unwrap_or(0),
                     u32::try_from(par.height).unwrap_or(0),
                 );
                 // A phone held upright is a picture on its side with a turn
                 // beside it, and the decoder hands it back turned.
-                let coded = if quarter_turns(&par) % 2 == 1 {
+                let coded = if crate::exif::quarter_turns(src, &par) % 2 == 1 {
                     (coded.1, coded.0)
                 } else {
                     coded

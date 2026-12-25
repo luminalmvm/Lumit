@@ -13,6 +13,7 @@ use crate::GpuContext;
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
 use super::lens_blur::{bind_layout, scratch, Slot};
+use super::lens_flare::detect::{DetectParams, DETECT_TILE, TILE_BYTES};
 use super::{work_texture, FxEngine};
 
 /// Floats in one instance, as `lumit_core::fx::flare::instances` packs it.
@@ -23,9 +24,6 @@ pub const INSTANCE_FLOATS: usize = 36;
 /// many at most.
 pub const SPOT_SLOTS: usize = 16;
 
-/// Lens flare's detection tile side, as its WGSL has it.
-const DETECT_TILE: u32 = 16;
-
 #[derive(Debug, Clone, Copy)]
 pub struct SpotsOp {
     pub threshold: f32,
@@ -34,6 +32,8 @@ pub struct SpotsOp {
     pub colour: [f32; 3],
     /// The most a spot's light is worth.
     pub gain: f32,
+    /// Raster pixels per composition pixel.
+    pub px_scale: f32,
 }
 
 /// Hiding: each light is dimmed by how much of a disc round it this picture
@@ -119,11 +119,7 @@ pub(super) struct SpriteFlareFx {
     over: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     soft: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     lights: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    detect: (
-        wgpu::BindGroupLayout,
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-    ),
+    detect: (wgpu::BindGroupLayout, [wgpu::ComputePipeline; 3]),
     textures: OnceLock<wgpu::Buffer>,
 }
 
@@ -273,7 +269,7 @@ impl SpriteFlareFx {
         let lights_pipe = || compute(&lights_bgl, &module, "sf_lights");
         let detect_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-detect"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_detect.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(super::lens_flare::DETECT_WGSL.into()),
         });
         let detect_bgl = bind_layout(
             device,
@@ -287,18 +283,25 @@ impl SpriteFlareFx {
             c,
         );
         let tiles = || compute(&detect_bgl, &detect_module, "detect_tiles");
+        let count = || compute(&detect_bgl, &detect_module, "detect_count");
         let pick = || compute(&detect_bgl, &detect_module, "detect_pick");
-        let ((draw, (add_pipe, over_pipe)), ((soft_pipe, lights_pipe), (tiles, pick))) = join(
-            || join(draw, || join(add_pipe, over_pipe)),
-            || join(|| join(soft_pipe, lights_pipe), || join(tiles, pick)),
-        );
+        let ((draw, (add_pipe, over_pipe)), ((soft_pipe, lights_pipe), (tiles, (count, pick)))) =
+            join(
+                || join(draw, || join(add_pipe, over_pipe)),
+                || {
+                    join(
+                        || join(soft_pipe, lights_pipe),
+                        || join(tiles, || join(count, pick)),
+                    )
+                },
+            );
         Self {
             draw: (draw_bgl, draw),
             add: (add_bgl, add_pipe),
             over: (over_bgl, over_pipe),
             soft: (soft_bgl, soft_pipe),
             lights: (lights_bgl, lights_pipe),
-            detect: (detect_bgl, tiles, pick),
+            detect: (detect_bgl, [tiles, count, pick]),
             textures: OnceLock::new(),
         }
     }
@@ -408,6 +411,7 @@ impl FxEngine {
             use_colour: false,
             colour: [1.0; 3],
             gain: 0.0,
+            px_scale: 1.0,
         });
         let light_pass = buffer(
             "fx-sprite-flare-light-pass",
@@ -467,33 +471,28 @@ impl FxEngine {
             p.dispatch_workgroups(n[0], n[1], 1);
         };
         if let Some(s) = op.spots {
-            // Lens flare's DetectParams: size, tiles, the gate, whether to
-            // keep the colour, no Invert, and a white tint.
             let (tx, ty) = (w.div_ceil(DETECT_TILE), h.div_ceil(DETECT_TILE));
-            let one = 1.0f32.to_bits();
-            let detect = [
-                w,
-                h,
-                tx,
-                ty,
-                s.threshold.to_bits(),
-                s.softness.to_bits(),
-                u32::from(s.use_colour),
-                0,
-                one,
-                one,
-                one,
-                0,
-            ];
             let detect = buffer(
                 "fx-sprite-flare-detect",
-                bytemuck::cast_slice(&detect),
+                bytemuck::bytes_of(&DetectParams {
+                    w,
+                    h,
+                    tiles_x: tx,
+                    tiles_y: ty,
+                    threshold: s.threshold,
+                    softness: s.softness,
+                    use_source_colour: u32::from(s.use_colour),
+                    invert: 0,
+                    tint: [1.0; 3],
+                    max_lights: 0,
+                    scale: s.px_scale,
+                    pad: [0; 3],
+                }),
                 B::UNIFORM,
             );
             let tiles = ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fx-sprite-flare-tiles"),
-                // Twenty words a tile, as Lens flare's `Tile`.
-                size: u64::from(tx * ty) * 80,
+                size: u64::from(tx * ty) * TILE_BYTES,
                 usage: B::STORAGE,
                 mapped_at_creation: false,
             });
@@ -506,8 +505,10 @@ impl FxEngine {
                     entry(3, detect.as_entire_binding()),
                 ],
             );
-            pass(&mut enc, &fx.detect.1, &bind, [tx, ty]);
-            pass(&mut enc, &fx.detect.2, &bind, [1, 1]);
+            let [tiles, count, pick] = &fx.detect.1;
+            pass(&mut enc, tiles, &bind, [tx, ty]);
+            pass(&mut enc, count, &bind, [tx.div_ceil(8), ty.div_ceil(8)]);
+            pass(&mut enc, pick, &bind, [1, 1]);
         }
         let bind = group(
             &fx.lights.0,

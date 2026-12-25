@@ -339,7 +339,7 @@ impl CompositionReference {
         else {
             return Ok(());
         };
-        let delta = delta.max(-earliest);
+        let delta = delta.max(-earliest.max(0));
         if delta == 0 && nudge_ticks == 0 {
             return Ok(());
         }
@@ -357,12 +357,14 @@ impl CompositionReference {
             .and_then(|part| travel.checked_add(part))
             .map_err(|_| BridgeError::InvalidFrameRate)?;
         // Never before comp zero, part of a frame or not.
-        if moving.iter().any(|l| {
-            l.in_point
-                .0
-                .checked_add(travel)
-                .map_or(true, |t| t.is_negative())
-        }) {
+        if travel.is_negative()
+            && moving.iter().any(|l| {
+                l.in_point
+                    .0
+                    .checked_add(travel)
+                    .map_or(true, |t| t.is_negative())
+            })
+        {
             return Ok(());
         }
         self.commit_travels(moving.iter().map(|l| (*l, travel)).collect())
@@ -415,7 +417,7 @@ impl CompositionReference {
             let Some(l) = by_id.get(id).copied() else {
                 continue;
             };
-            let delta = delta.max(-comp.frame_rate.frame_at(l.in_point));
+            let delta = delta.max(-comp.frame_rate.frame_at(l.in_point).max(0));
             let travel = comp
                 .frame_rate
                 .time_of_frame(delta)

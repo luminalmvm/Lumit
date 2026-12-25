@@ -90,6 +90,7 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_sim_flock.wgsl"
             || name == "fx_sim_hits.wgsl"
             || name == "fx_phys_behaviours.wgsl"
+            || name == "fx_lens_flare_light.wgsl"
             || name == "cloud_core.wgsl"
             || name == "cloud_bindings.wgsl"
         {
@@ -270,10 +271,32 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
+        let source = if name == "fx_lens_flare_combine.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_lens_flare_glow.wgsl"))
+        } else {
+            source
+        };
         let source = if name == "fx_lens_flare_barrel.wgsl" {
             format!(
                 "{}{source}",
                 include_str!("../src/fx_lens_flare_trace.wgsl")
+            )
+        } else {
+            source
+        };
+        let source = if [
+            "fx_lens_flare_detect.wgsl",
+            "fx_lens_flare_trace.wgsl",
+            "fx_lens_flare_barrel.wgsl",
+            "fx_lens_flare_deposit.wgsl",
+            "fx_lens_flare_glow.wgsl",
+            "fx_lens_flare_combine.wgsl",
+        ]
+        .contains(&name.as_str())
+        {
+            format!(
+                "{}{source}",
+                include_str!("../src/fx_lens_flare_light.wgsl")
             )
         } else {
             source

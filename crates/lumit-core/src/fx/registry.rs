@@ -197,6 +197,10 @@ pub trait AudioTap: Sync {
     /// a layer with no audio, or a reference that names nothing.
     fn samples(&self, layer: uuid::Uuid, from: f64, to: f64, out: &mut Vec<f32>) -> Option<f64>;
 
+    fn fps(&self) -> Option<f64> {
+        None
+    }
+
     /// Mono samples of the comp's mix restricted to `layer` and, within it, to
     /// `clip`, each `None` meaning everything, over `half` seconds either side
     /// of the frame being drawn. Post-fader, **pre-rack**: the layers' audio
@@ -497,16 +501,16 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Let the effect react to an edit of its values, and hand back what it
     /// wrote in answer.
     ///
-    /// `None` for every built-in, which has nothing to say. A **plugin** is
-    /// told through `kOfxActionInstanceChanged` and may set other controls,
-    /// hide them, grey them or relist a choice. `before` is the instance as
-    /// the document held it, or `None` for one just added, and `after` is the
-    /// edit. What comes back goes into the document in the same step.
+    /// `None` for every built-in. A **plugin** may set, hide, grey or relist
+    /// other controls. `before` is `None` for an instance just added. What
+    /// comes back goes into the document in the same step.
     ///
     /// Waits for a render in flight, so never from a rebuild path.
     fn settle(&self, _before: Option<&EffectInstance>, _after: &EffectInstance) -> Option<Pressed> {
         None
     }
+
+    fn fit_to_frame(&self, _fresh: &mut EffectInstance, _width: f64, _height: f64) {}
 
     /// Whether this instance's picture changes from frame to frame with every
     /// row held still, so the layer time has to join its frame key. `false`

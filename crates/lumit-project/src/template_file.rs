@@ -162,12 +162,19 @@ pub fn document_of(doc: &Document, comp: Uuid) -> Result<Document, ProjectError>
     let mut held = Document::new();
     held.anti_aliasing = doc.anti_aliasing;
     held.colour_depth = doc.colour_depth;
+    held.colour_mixing = doc.colour_mixing;
     held.graph_room = doc.graph_room;
     held.colour = doc.colour.clone();
     held.items = doc
         .items
         .iter()
         .filter(|item| needed.contains_key(&item.id().to_string()))
+        .cloned()
+        .collect();
+    held.grade_groups = doc
+        .grade_groups
+        .iter()
+        .filter(|group| needed.contains_key(&group.id.to_string()))
         .cloned()
         .collect();
     for item in &mut held.items {

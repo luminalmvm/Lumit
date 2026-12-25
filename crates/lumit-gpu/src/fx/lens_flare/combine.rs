@@ -1,13 +1,14 @@
-use super::deposit::{deposit_pyramid_of, DepositDims};
-use super::detect::{depth_pass, DetectParams, DETECT_TILE};
+use super::deposit::{deposit_pyramid_of, DepositDims, Scratch};
+use super::detect::{depth_pass, DetectParams, DETECT_TILE, SUM_BYTES, TILE_BYTES};
 use super::tables::{
-    band_subs_of, FlareBake, FlareProbeBake, GpuCombo, GpuLight, LensFlareOp, ProbeAnswer, BARREL,
-    BLEND_COUNT, MAX_SOURCES, NO_BOUNCE,
+    band_subs_of, placed_lights, FlareBake, FlareProbeBake, GpuCombo, LensFlareOp, ProbeAnswer,
+    BARREL, BLEND_COUNT, LIGHT_BYTES, MAX_SOURCES, NO_BOUNCE, SHAPE_CELLS,
 };
 use super::trace::{
     barrel_grid_of, combo_deposit_cost, flare_pad_dims_of, frame_optics, frame_params,
-    ghost_fresnel_of, ghost_grid_of, plan_batches, plan_flushes, plan_probes, Batch, TraceParams,
-    PROBE_SIDE, STEPS_PER_SUBMIT, WINDOW_BYTES,
+    ghost_fresnel_of, ghost_grid_of, plan_batches, plan_flushes, plan_probes, seen_windows,
+    GpuWindow, Seen, TraceParams, LOOK_SIDE, PROBE_SIDE, SOFT_SPREAD, SOFT_STEPS, STEPS_PER_SUBMIT,
+    WINDOW_BYTES,
 };
 use crate::fx::{work_texture, FxEngine};
 use crate::GpuContext;
@@ -19,6 +20,14 @@ struct BlurParams {
     h: u32,
     radius: u32,
     dir: u32,
+}
+
+/// Scales the soft lights' glow is drawn at, each half the one before, and
+/// the pixels between the samples of the finest (`glow_step`).
+const GLOW_LEVELS: u32 = 6;
+
+fn glow_step(w: u32, h: u32) -> u32 {
+    ((w.min(h) + 135) / 270).max(2)
 }
 
 #[repr(C)]
@@ -117,55 +126,29 @@ impl FxEngine {
         // zero weight and cost no fill); Manual and the prepared Lights mode
         // run one.
         let matte_mode = op.source == 1;
-        // The frame's light list. Manual fills its slots from the CPU — one
-        // per light, size and all; Matte mode overwrites the buffer
-        // with the detection kernels below and may fill any of them, so it
-        // always dispatches the lot.
-        let mut light_rows = vec![GpuLight { row: [0.0; 8] }; MAX_SOURCES as usize];
-        // Matte mode leaves every slot zero here on purpose: the detection
-        // kernels below fill them, and if no matte is bound they never run —
-        // which is what makes an unset matte the labelled no-op rather than a
-        // manual light nobody asked for.
-        let mut manual_count = 1;
-        if !matte_mode {
-            if op.manual_lights.is_empty() {
-                light_rows[0] = GpuLight {
-                    row: [
-                        op.light_frac[0],
-                        op.light_frac[1],
-                        op.light_tint[0],
-                        op.light_tint[1],
-                        op.light_tint[2],
-                        0.0,
-                        0.0,
-                        0.0,
-                    ],
-                };
-            } else {
-                let n = op.manual_lights.len().min(MAX_SOURCES as usize);
-                for (slot, light) in op.manual_lights.iter().take(n).enumerate() {
-                    light_rows[slot] = GpuLight {
-                        row: [
-                            light[0], light[1], light[2], light[3], light[4], light[5], light[6],
-                            0.0,
-                        ],
-                    };
-                }
-                manual_count = n as u32;
-            }
-        }
-        let light_count = if matte_mode {
-            MAX_SOURCES
-        } else {
-            manual_count
-        };
-        let lights_buf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // The frame's lights: placed ones are written here, and the kernels
+        // below fill Matte mode's, any of which may be soft. With no matte
+        // bound they never run, and an unset matte is the labelled no-op.
+        let (lights_buf, light_count, soft) = if matte_mode {
+            let rows = 2 * u64::from(MAX_SOURCES) + u64::from(MAX_SOURCES) * SHAPE_CELLS as u64;
+            let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fx-lens-flare-lights"),
-                contents: bytemuck::cast_slice(&light_rows),
+                size: rows * LIGHT_BYTES,
                 usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
             });
+            (buffer, MAX_SOURCES, true)
+        } else {
+            let (rows, count, soft) = placed_lights(op);
+            let buffer = ctx
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("fx-lens-flare-lights"),
+                    contents: bytemuck::cast_slice(&rows),
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+            (buffer, count, soft)
+        };
 
         let div = op.flare_div.max(1);
         let (fw, fh) = ((w / div).max(1), (h / div).max(1));
@@ -180,8 +163,9 @@ impl FxEngine {
 
         let mut encoder = ctx.encoder("fx-lens-flare-enc");
 
-        // Matte-mode source detection (impl note §6): tile maxima, then the
-        // serial top-K pick — both before any trace pass reads the lights.
+        // Matte-mode source detection (impl note §6), before any trace pass
+        // reads the lights: what each tile holds, how much light it stands
+        // for, the serial top-K pick, then the shape of each light found.
         if live && matte_mode {
             if let Some(matte) = matte {
                 let (mw, mh) = (matte.width(), matte.height());
@@ -189,12 +173,13 @@ impl FxEngine {
                 let tiles_y = mh.div_ceil(DETECT_TILE);
                 let tiles_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("fx-lens-flare-tiles"),
-                    // Twenty words per tile: the brightest pixel's
-                    // luma and index, the gated coverage, colour and flux
-                    // moments that describe the whole lit area of it, the
-                    // patch it joins and that patch's sums, and which of
-                    // its edge pixels are lit.
-                    size: u64::from(tiles_x * tiles_y) * 80,
+                    size: u64::from(tiles_x * tiles_y) * TILE_BYTES,
+                    usage: wgpu::BufferUsages::STORAGE,
+                    mapped_at_creation: false,
+                });
+                let sums_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("fx-lens-flare-shape-sums"),
+                    size: SUM_BYTES,
                     usage: wgpu::BufferUsages::STORAGE,
                     mapped_at_creation: false,
                 });
@@ -213,6 +198,8 @@ impl FxEngine {
                             invert: u32::from(op.matte_invert),
                             tint: op.light_tint,
                             max_lights: op.max_lights.clamp(1, MAX_SOURCES),
+                            scale: op.px_scale,
+                            pad: [0; 3],
                         }),
                         usage: wgpu::BufferUsages::UNIFORM,
                     });
@@ -238,25 +225,26 @@ impl FxEngine {
                             binding: 3,
                             resource: dp.as_entire_binding(),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: sums_buf.as_entire_binding(),
+                        },
                     ],
                 });
-                {
+                for (pipeline, x, y) in [
+                    (&lf.detect_tiles, tiles_x, tiles_y),
+                    (&lf.detect_count, tiles_x.div_ceil(8), tiles_y.div_ceil(8)),
+                    (&lf.detect_pick, 1, 1),
+                    (&lf.detect_gather, tiles_x, tiles_y),
+                    (&lf.detect_shape, MAX_SOURCES, 1),
+                ] {
                     let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("fx-lens-flare-detect-tiles-pass"),
+                        label: Some("fx-lens-flare-detect-pass"),
                         timestamp_writes: None,
                     });
-                    cpass.set_pipeline(&lf.detect_tiles);
+                    cpass.set_pipeline(pipeline);
                     cpass.set_bind_group(0, &bind, &[]);
-                    cpass.dispatch_workgroups(tiles_x, tiles_y, 1);
-                }
-                {
-                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("fx-lens-flare-detect-pick-pass"),
-                        timestamp_writes: None,
-                    });
-                    cpass.set_pipeline(&lf.detect_pick);
-                    cpass.set_bind_group(0, &bind, &[]);
-                    cpass.dispatch_workgroups(1, 1, 1);
+                    cpass.dispatch_workgroups(x, y, 1);
                 }
             }
             // No matte bound: the zero-filled lights render nothing — the
@@ -387,71 +375,41 @@ impl FxEngine {
             // The flare buffer's diagonal scales each pair's bake spread
             // into the deposit-cost estimate the flush pacing reads.
             let diag_px = ((fpw * fpw + fph * fph) as f32).sqrt();
-            let mut tagged: Vec<(u32, u64, GpuCombo)> =
-                Vec::with_capacity(ghost_count * op.bands.len());
-            for (gi, ghost) in baked.ghosts.iter().take(ghost_count).enumerate() {
-                let spread = baked.spreads.get(gi).copied().unwrap_or(1.0);
-                for (bi, band) in op.bands.iter().enumerate() {
-                    tagged.push((
-                        ghost_grid,
-                        combo_deposit_cost(spread * stop_scale, diag_px, ghost_grid),
-                        GpuCombo {
-                            bounce1: ghost[0],
-                            bounce2: ghost[1],
-                            lambda_nm: band.traced_nm,
-                            barrel: 0.0,
-                            band: bi as u32,
-                            bounce3: ghost[2],
-                            bounce4: ghost[3],
-                            ring_fresnel: ghost_fresnel_of(
-                                spread * stop_scale,
-                                op.fstop,
-                                op.sensor_w_mm,
-                            ),
-                        },
-                    ));
-                }
-            }
-            let ghost_combos = tagged.len() as u32;
-            let bg = barrel_grid_of(op.grid);
-            for &k in &walls {
-                for (bi, band) in op.bands.iter().enumerate() {
-                    tagged.push((
-                        bg,
-                        combo_deposit_cost(2.0, diag_px, bg),
-                        GpuCombo {
-                            bounce1: k,
-                            bounce2: BARREL,
-                            lambda_nm: band.traced_nm,
-                            barrel: op.barrel_traced,
-                            band: bi as u32,
-                            bounce3: NO_BOUNCE,
-                            bounce4: NO_BOUNCE,
-                            ring_fresnel: 0.0,
-                        },
-                    ));
-                }
-            }
-            let combo_grids: Vec<u32> = tagged.iter().map(|&(g, _, _)| g).collect();
-            let combo_costs: Vec<u64> = tagged.iter().map(|&(_, c, _)| c).collect();
-            let combos: Vec<GpuCombo> = tagged.into_iter().map(|(_, _, c)| c).collect();
+            let ghost_paths = baked.ghosts.iter().take(ghost_count).enumerate();
+            let paths: Vec<([u32; 4], f32, f32)> = ghost_paths
+                .map(|(gi, ghost)| {
+                    let spread = baked.spreads.get(gi).copied().unwrap_or(1.0);
+                    (*ghost, 0.0, spread)
+                })
+                .chain(
+                    walls
+                        .iter()
+                        .map(|&k| ([k, BARREL, NO_BOUNCE, NO_BOUNCE], op.barrel_traced, 2.0)),
+                )
+                .collect();
+            let combos: Vec<GpuCombo> = paths
+                .iter()
+                .flat_map(|&(path, barrel, spread)| {
+                    let ring_fresnel = if path[1] == BARREL {
+                        0.0
+                    } else {
+                        ghost_fresnel_of(spread * stop_scale, op.fstop, op.sensor_w_mm)
+                    };
+                    let bands = op.bands.iter().enumerate();
+                    bands.map(move |(bi, band)| GpuCombo {
+                        bounce1: path[0],
+                        bounce2: path[1],
+                        lambda_nm: band.traced_nm,
+                        barrel,
+                        band: bi as u32,
+                        bounce3: path[2],
+                        bounce4: path[3],
+                        ring_fresnel,
+                    })
+                })
+                .collect();
             if !combos.is_empty() {
-                // The frame's dispatch plan: the ghosts at one grid, then the
-                // walls at theirs, each cut into batches of combos and chunks
-                // of lights that fit the scratch budget.
-                let split = ghost_combos as usize;
                 let bands = op.bands.len().max(1) as u32;
-                let batches =
-                    |grids: &[u32], costs: &[u64]| plan_batches(grids, light_count, costs, bands);
-                let mut plan = batches(&combo_grids[..split], &combo_costs[..split]);
-                plan.extend(
-                    batches(&combo_grids[split..], &combo_costs[split..])
-                        .into_iter()
-                        .map(|b| Batch {
-                            combo_offset: b.combo_offset + ghost_combos,
-                            ..b
-                        }),
-                );
                 let combos_buf = ctx
                     .device
                     .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -470,10 +428,7 @@ impl FxEngine {
                         contents: bytemuck::cast_slice(&band_subs),
                         usage: wgpu::BufferUsages::STORAGE,
                     });
-                // One scratch for the whole frame, big enough for its widest
-                // batch and pooled between frames (see [`Scratch`]).
-                let need_rays = plan.iter().fold(16u64, |r, b| r.max(b.ray_bytes));
-                let windows = (combos.len() as u32).div_ceil(bands);
+                let windows = paths.len() as u32;
                 let need_windows = u64::from(windows * light_count) * WINDOW_BYTES;
                 let frame = TraceParams {
                     windows,
@@ -484,12 +439,12 @@ impl FxEngine {
                 // the deposit pyramid.
                 let (level_count, accum_px) = deposit_pyramid_of(fpw, fph);
                 let accum_bytes = accum_px * 3 * 4;
-                let scratch = lf.take_scratch(ctx, need_rays, need_windows, accum_bytes);
+                let mut scratch = lf.take_scratch(ctx, need_windows, accum_bytes);
                 // Start from nothing: the accumulator is pooled, so last
                 // frame's sums are still in it.
                 encoder.clear_buffer(&scratch.accum, 0, Some(accum_bytes));
                 encoder.clear_buffer(&scratch.found, 0, Some(need_windows));
-                let trace_bind = |params: TraceParams| {
+                let trace_bind = |scratch: &Scratch, params: TraceParams| {
                     let uniform =
                         ctx.device
                             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -523,80 +478,156 @@ impl FxEngine {
                     })
                 };
                 let mut pending = 0u64;
-                for part in plan_probes(ghost_combos / bands, light_count, baked.surface_count) {
-                    let bind = trace_bind(TraceParams {
-                        combo_count: part.windows * bands,
-                        combo_offset: part.window_offset * bands,
-                        light_count: part.lights,
-                        light_offset: part.light_offset,
+                let whole = trace_bind(
+                    &scratch,
+                    TraceParams {
+                        combo_count: combos.len() as u32,
+                        light_count,
                         ..frame
-                    });
-                    {
-                        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                            label: Some("fx-lens-flare-probe-pass"),
-                            timestamp_writes: None,
-                        });
-                        cpass.set_pipeline(&lf.probe);
-                        cpass.set_bind_group(0, &bind, &[]);
-                        cpass.dispatch_workgroups(
-                            (PROBE_SIDE * PROBE_SIDE).div_ceil(64),
-                            part.windows,
-                            part.lights,
-                        );
-                    }
-                    pending += part.steps(baked.surface_count);
-                    if pending >= STEPS_PER_SUBMIT {
-                        drop(encoder);
-                        ctx.flush();
-                        encoder = ctx.encoder("fx-lens-flare-enc");
-                        pending = 0;
-                    }
-                }
-                let bind = trace_bind(TraceParams {
-                    combo_count: combos.len() as u32,
-                    light_count,
-                    ..frame
-                });
-                {
+                    },
+                );
+                let each_window = |encoder: &mut wgpu::CommandEncoder, pipeline, label| {
                     let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("fx-lens-flare-aim-pass"),
+                        label: Some(label),
                         timestamp_writes: None,
                     });
-                    cpass.set_pipeline(&lf.aim);
-                    cpass.set_bind_group(0, &bind, &[]);
+                    cpass.set_pipeline(pipeline);
+                    cpass.set_bind_group(0, &whole, &[]);
                     cpass.dispatch_workgroups((windows * light_count).div_ceil(64), 1, 1);
+                };
+                // A point's window is found in one look. A soft light takes a
+                // second, along the way the first says its rays slide.
+                let looks = [(&lf.probe, PROBE_SIDE), (&lf.look, LOOK_SIDE)];
+                for (n, &(pipeline, side)) in looks[..1 + usize::from(soft)].iter().enumerate() {
+                    if n == 1 {
+                        each_window(&mut encoder, &lf.slide, "fx-lens-flare-slide-pass");
+                    }
+                    let surfaces = baked.surface_count;
+                    for part in plan_probes(ghost_count as u32, light_count, surfaces) {
+                        let bind = trace_bind(
+                            &scratch,
+                            TraceParams {
+                                combo_count: part.windows * bands,
+                                combo_offset: part.window_offset * bands,
+                                light_count: part.lights,
+                                light_offset: part.light_offset,
+                                ..frame
+                            },
+                        );
+                        {
+                            let mut cpass =
+                                encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                                    label: Some("fx-lens-flare-probe-pass"),
+                                    timestamp_writes: None,
+                                });
+                            cpass.set_pipeline(pipeline);
+                            cpass.set_bind_group(0, &bind, &[]);
+                            cpass.dispatch_workgroups(
+                                (side * side).div_ceil(64),
+                                part.windows,
+                                part.lights,
+                            );
+                        }
+                        pending += part.steps(surfaces);
+                        if pending >= STEPS_PER_SUBMIT {
+                            drop(encoder);
+                            ctx.flush();
+                            encoder = ctx.encoder("fx-lens-flare-enc");
+                            pending = 0;
+                        }
+                    }
+                }
+                each_window(&mut encoder, &lf.aim, "fx-lens-flare-aim-pass");
+
+                // Read the windows back, so that only the ghosts the frame
+                // holds are traced, each at its own size.
+                let seen_bytes = u64::from(windows * light_count) * size_of::<GpuWindow>() as u64;
+                let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("fx-lens-flare-windows-read"),
+                    size: seen_bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_buffer_to_buffer(&scratch.windows, 0, &staging, 0, seen_bytes);
+                drop(encoder);
+                ctx.flush();
+                let sides = seen_windows(ctx, &staging, (windows * light_count) as usize);
+                let mut seen: Vec<Seen> = (0..windows * light_count)
+                    .filter_map(|window| {
+                        let ghost = (window % windows) as usize;
+                        let barrel = ghost >= ghost_count;
+                        let side = match &sides {
+                            Some(sides) => *sides.get(window as usize)?,
+                            None if barrel => barrel_grid_of(op.grid),
+                            None => ghost_grid,
+                        };
+                        let spread = match paths.get(ghost)?.2 {
+                            spread if soft && !barrel => spread.max(SOFT_SPREAD),
+                            spread => spread,
+                        };
+                        let wide = if barrel { 1.0 } else { stop_scale };
+                        let px = combo_deposit_cost(spread * wide, diag_px, side);
+                        (side > 0).then_some(Seen {
+                            window,
+                            side,
+                            barrel,
+                            px,
+                        })
+                    })
+                    .collect();
+                seen.sort_by_key(|s| (s.barrel, std::cmp::Reverse(s.side)));
+                let plan = plan_batches(&seen, bands, soft);
+                scratch.fit_rays(ctx, plan.iter().fold(16, |r, b| r.max(b.ray_bytes)));
+                encoder = ctx.encoder("fx-lens-flare-enc");
+                if !seen.is_empty() {
+                    let order: Vec<u32> = seen.iter().map(|s| s.window).collect();
+                    let listed = ctx
+                        .device
+                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                            label: Some("fx-lens-flare-order"),
+                            contents: bytemuck::cast_slice(&order),
+                            usage: wgpu::BufferUsages::COPY_SRC,
+                        });
+                    encoder.copy_buffer_to_buffer(&listed, 0, &scratch.found, 0, listed.size());
                 }
 
                 // The resolve writes it once, at the end.
                 let flare_view = flare_tex.create_view(&Default::default());
-                let flushes = plan_flushes(&plan, baked.surface_count, &combo_costs, pending);
+                let leaning = if soft {
+                    SOFT_STEPS * baked.surface_count
+                } else {
+                    0
+                };
+                let surfaces = baked.surface_count + leaning.div_ceil(bands);
+                let flushes = plan_flushes(&plan, surfaces, 0);
                 for (bi, job) in plan.iter().enumerate() {
-                    let Batch {
-                        grid,
-                        combo_offset: offset,
-                        combos: batch,
-                        light_offset: light_from,
-                        lights: light_chunk,
-                        ..
-                    } = *job;
-                    let batch_rays = grid * grid;
-                    let bind = trace_bind(TraceParams {
-                        combo_count: batch,
-                        grid,
-                        combo_offset: offset,
-                        light_count: light_chunk,
-                        ray_stride: batch_rays,
-                        light_offset: light_from,
-                        ..frame
-                    });
+                    let batch_rays = job.side * job.side;
+                    let rims = if soft {
+                        batch_rays * job.bands * job.windows
+                    } else {
+                        0
+                    };
+                    let bind = trace_bind(
+                        &scratch,
+                        TraceParams {
+                            combo_count: job.bands,
+                            grid: job.side,
+                            combo_offset: job.band,
+                            light_count: job.windows,
+                            ray_stride: batch_rays,
+                            rims,
+                            first: job.first,
+                            ..frame
+                        },
+                    );
                     let deposit_dims =
                         ctx.device
                             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                                 label: Some("fx-lens-flare-deposit-dims"),
                                 contents: bytemuck::bytes_of(&DepositDims {
                                     head: [fpw, fph, light_count, level_count],
-                                    batch: [batch, offset, light_from, batch_rays],
-                                    table: [bands, windows, light_chunk, 0],
+                                    batch: [job.bands, job.band, job.first, batch_rays],
+                                    table: [bands, windows, job.windows, rims],
                                 }),
                                 usage: wgpu::BufferUsages::UNIFORM,
                             });
@@ -624,27 +655,38 @@ impl FxEngine {
                                 binding: 6,
                                 resource: lights_buf.as_entire_binding(),
                             },
+                            wgpu::BindGroupEntry {
+                                binding: 7,
+                                resource: scratch.found.as_entire_binding(),
+                            },
                         ],
                     });
                     // Each stage in its own pass: a patch reads the landings
                     // its neighbours traced, and the pass boundary is what
                     // makes those visible.
-                    let tracer = if offset >= ghost_combos {
+                    let [leaner, tracer] = if job.barrel {
                         lf.barrel_trace(&ctx.device)
                     } else {
                         &lf.trace
                     };
-                    for (pipeline, bind, label) in [
-                        (tracer, &bind, "fx-lens-flare-trace-pass"),
-                        (&lf.deposit, &deposit_bind, "fx-lens-flare-deposit-pass"),
-                    ] {
+                    let stages = [
+                        (leaner, &bind, 1, "fx-lens-flare-lean-pass"),
+                        (tracer, &bind, job.bands, "fx-lens-flare-trace-pass"),
+                        (
+                            &lf.deposit,
+                            &deposit_bind,
+                            job.bands,
+                            "fx-lens-flare-deposit-pass",
+                        ),
+                    ];
+                    for &(pipeline, bind, bands, label) in &stages[usize::from(!soft)..] {
                         let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                             label: Some(label),
                             timestamp_writes: None,
                         });
                         cpass.set_pipeline(pipeline);
                         cpass.set_bind_group(0, bind, &[]);
-                        cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), batch, light_chunk);
+                        cpass.dispatch_workgroups(job.side.div_ceil(8).pow(2), bands, job.windows);
                     }
                     // Hand over what is encoded before it grows into a
                     // submission the operating system would kill (see
@@ -783,15 +825,10 @@ impl FxEngine {
         }
 
         // Combine. The starburst texture must exist even when the bake was
-        // skipped (identity path): bind a 1×1 black stand-in then.
-        let black;
-        let sb_tex = match &baked {
-            Some(b) => &b.starburst,
-            None => {
-                black = work_texture(ctx, 1, 1, "fx-lens-flare-black");
-                &black
-            }
-        };
+        // skipped (identity path), and so must the glow with no soft light to
+        // draw: a 1×1 black stands in.
+        let black = work_texture(ctx, 1, 1, "fx-lens-flare-black");
+        let sb_tex = baked.as_ref().map_or(&black, |b| &b.starburst);
         let fscale = op.scale.clamp(0.05, 20.0);
         let focal_px = baked
             .as_ref()
@@ -803,7 +840,7 @@ impl FxEngine {
             fw: fw as f32,
             fh: fh as f32,
             intensity: op.intensity,
-            sb_intensity: op.starburst_intensity,
+            sb_intensity: if live { op.starburst_intensity } else { 0.0 },
             sb_half: 0.6 * fscale * w.min(h) as f32,
             squeeze: op.anamorphic.clamp(0.25, 4.0),
             fscale,
@@ -835,6 +872,60 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&cp),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
+        let mut glow = black.create_view(&Default::default());
+        let glowing = cp.sb_intensity > 0.0
+            || [cp.glare, cp.rings, cp.bloom]
+                .iter()
+                .chain(&cp.barrel)
+                .any(|&v| v > 0.0);
+        if live && soft && glowing {
+            let sb_view = sb_tex.create_view(&Default::default());
+            for level in (0..GLOW_LEVELS).rev() {
+                let apart = glow_step(w, h) << level;
+                let [gw, gh] = [w, h].map(|n| n.div_ceil(apart) + 2);
+                let to = crate::fx::lens_blur::scratch(
+                    ctx,
+                    gw,
+                    gh,
+                    wgpu::TextureFormat::Rgba32Float,
+                    wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                    "fx-lens-flare-glow",
+                )
+                .create_view(&Default::default());
+                let scale = ctx
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("fx-lens-flare-glow-scale"),
+                        contents: bytemuck::cast_slice(&[level, 0, 0, 0]),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                let texture = wgpu::BindingResource::TextureView;
+                let entries = [
+                    (2, texture(&sb_view)),
+                    (4, cp_buf.as_entire_binding()),
+                    (5, lights_buf.as_entire_binding()),
+                    (6, texture(&glow)),
+                    (7, texture(&to)),
+                    (8, scale.as_entire_binding()),
+                ]
+                .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource });
+                let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("fx-lens-flare-glow-bind"),
+                    layout: &lf.glow_layout,
+                    entries: &entries,
+                });
+                {
+                    let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("fx-lens-flare-glow-pass"),
+                        timestamp_writes: None,
+                    });
+                    cpass.set_pipeline(&lf.glow);
+                    cpass.set_bind_group(0, &bind, &[]);
+                    cpass.dispatch_workgroups(gw.div_ceil(8), gh.div_ceil(8), 1);
+                }
+                glow = to;
+            }
+        }
         let combine_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-lens-flare-combine-bind"),
             layout: &lf.combine_layout,
@@ -870,6 +961,10 @@ impl FxEngine {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: lights_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&glow),
                 },
             ],
         });

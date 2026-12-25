@@ -140,7 +140,7 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
     document['name'] = to;
     final text = const JsonEncoder.withIndent('  ').convert(document);
     if (sameFile) {
-      await File(path).writeAsString(text);
+      writeWhole(File(path), text);
       await File(path).rename(target);
     } else {
       await File(target).writeAsString(text);

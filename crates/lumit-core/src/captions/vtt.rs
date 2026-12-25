@@ -16,7 +16,7 @@ use crate::time::Rational;
 
 use super::{
     cues::{Cue, CueWord},
-    files::{clean, cue_of_lines, decode_entities, stamp, Stamp},
+    files::{cue_of_lines, decode_entities, spaced_once, stamp, Stamp},
     srt::timings,
     CaptionsError,
 };
@@ -188,7 +188,7 @@ fn untag(line: &str) -> (String, Vec<Option<Rational>>, Option<String>) {
         }
         rest = &rest[next..];
     }
-    (clean(&text), moments, voice)
+    (spaced_once(&text), moments, voice)
 }
 
 /// Words given the moments written in front of them: each starts at its own

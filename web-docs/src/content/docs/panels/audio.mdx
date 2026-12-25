@@ -96,16 +96,21 @@ uses. Right-click the heading for **Generate beat markers** and **Clear generate
 - **Range**: **Whole comp**, or **Work area** for only the beats inside the work area.
 - **Min spacing**: a beat closer than this to a louder one is dropped, from 0 to 1000 ms.
   120 by default; 0 keeps every beat.
-- **BPM**: the tempo the beats are snapped to, up to 300. At 0 the detection estimates it and
-  the well reads **Auto**. After a run the well shows the tempo used.
+- **BPM**: type a tempo, up to 300, for a [beat grid](/use/markers/#beat-grid) with a mark on
+  every beat, whether or not the composition has sound. Detection keeps a typed tempo and
+  pulls the beats it finds onto the grid. At 0 there is no typed tempo: detection estimates
+  one, and the well reads **Auto** until a run finds it.
 - **Tap**: each press is a beat. The tempo is the median gap of the last nine presses, held
-  between 30 and 300 BPM. A pause of two seconds starts the count again.
-- **‹** and **›**: with a tempo set, move the markers the next run places 10 ms earlier or
-  later. The total shows beside them.
+  between 30 and 300 BPM. A pause of two seconds sets the grid to it and starts the count
+  again.
+- **Beat 1 at playhead**: moves the grid so beat 1 is at the playhead. With a tempo that
+  detection found, it makes a grid at that tempo. Shown once there is a tempo.
+- **‹** and **›**: move the grid 10 ms earlier or later. With no typed tempo, they move the
+  markers the next run places. The total from the composition's start shows beside them.
 - **Beats per bar**: how many beats the ruler counts to a bar, from 1 to 32, 4 by default.
   It changes the composition's bars at once, and detection keeps it.
-- **Clear generated**: removes the beat markers and keeps the ones placed by hand. Shown
-  while there are any.
+- **Clear generated**: removes the beat markers and the beat grid, and keeps the markers
+  placed by hand. Shown while there are any.
 
 <Shot file="panels-audio-beats.webp" caption="Beats open after a run, with the tempo used in the BPM well." />
 
@@ -114,7 +119,8 @@ found*. A run that finds none removes the beat markers that were there. A run wi
 sounding in the source is **refused**, and a notice says so.
 
 **Composition ▸ Detect beats** runs the same detection on the whole mix, at sensitivity 50,
-over the whole composition, with no minimum spacing and the estimated tempo. See
+over the whole composition, with no minimum spacing and the typed tempo, or the estimated one
+if none is typed. See
 [beat markers](/use/audio/#beat-markers).
 
 ## Mixer

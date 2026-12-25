@@ -1,11 +1,11 @@
 use super::{Op, OpError};
 use crate::anim::Animation;
 use crate::edits::comp_settings::through_lock;
+use crate::comp_graph::GraphNode;
 use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
 };
-
-use crate::time::{CompTime, Duration};
+use crate::time::{CompTime, Duration, Rational};
 use uuid::Uuid;
 
 /// The batch [`Op::TrimCompToWorkArea`] applies.
@@ -84,7 +84,92 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
         }
         ops.push(Op::SetCompMarkers { comp, markers });
     }
+    ops.extend(comp_clock_moved_back(c, start.0, duration.0)?);
     Ok(Op::Batch { ops })
+}
+
+fn comp_clock_moved_back(
+    c: &Composition,
+    back: Rational,
+    length: Rational,
+) -> Result<Vec<Op>, OpError> {
+    let comp = c.id;
+    let shift = |t: Rational| t.checked_sub(back).map_err(|_| OpError::InvalidSpan);
+    let keys_back = |animation: &Animation| -> Result<Animation, OpError> {
+        let mut animation = animation.clone();
+        if let Animation::Keyframed(keys) = &mut animation {
+            for key in keys {
+                key.time = shift(key.time)?;
+            }
+        }
+        Ok(animation)
+    };
+    let stack_back = |effects: &[EffectInstance]| -> Result<_, OpError> {
+        let mut moved = effects.to_vec();
+        crate::preset::shift_keys(&mut moved, shift(Rational::ZERO)?);
+        Ok((moved != effects).then_some(moved))
+    };
+    let mut ops = Vec::new();
+    if let Some(keys) = &c.master_keys {
+        ops.push(Op::SetMasterAutomation {
+            comp,
+            keys: Some(keys_back(keys)?),
+        });
+    }
+    if let Some(grid) = c.beat_grid {
+        ops.push(Op::SetBeatGrid {
+            comp,
+            grid: Some(grid.moved_back(back).map_err(|_| OpError::InvalidSpan)?),
+        });
+    }
+    for group in &c.groups {
+        if let Some(effects) = stack_back(&group.effects)? {
+            ops.push(Op::SetGroupEffects {
+                comp,
+                group: group.id,
+                effects,
+            });
+        }
+    }
+    if let Some(mut graph) = c.graph.clone() {
+        let mut moved = false;
+        for node in &mut graph.nodes {
+            if let GraphNode::Fx(effect) = node {
+                if let Some(effects) = stack_back(std::slice::from_ref(effect))? {
+                    moved = true;
+                    if let Some(shifted) = effects.into_iter().next() {
+                        *effect = shifted;
+                    }
+                }
+            }
+        }
+        if moved {
+            ops.push(Op::SetCompGraph {
+                comp,
+                graph: Box::new(graph),
+            });
+        }
+    }
+    if let Some(mut template) = c.template().map(|t| (*t).clone()) {
+        let was = (template.poster, template.intro, template.outro);
+        for t in [
+            &mut template.poster,
+            &mut template.intro,
+            &mut template.outro,
+        ] {
+            *t = t
+                .map(shift)
+                .transpose()?
+                .filter(|t| (Rational::ZERO..=length).contains(t));
+        }
+        if was != (template.poster, template.intro, template.outro) {
+            ops.push(Op::SetCompTemplate {
+                comp,
+                template: Some(Box::new(template)),
+            });
+        }
+    }
+    Ok(ops)
 }
 
 /// The batch [`Op::CropCompToRegion`] applies.

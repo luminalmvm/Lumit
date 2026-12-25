@@ -10,11 +10,11 @@ pub(crate) fn moment(layer: &Layer) -> Option<f64> {
 pub(super) fn push_layer_moments(
     shutter: &mut Vec<ShutterSample>,
     layer: &Layer,
-    rebuilt: impl Iterator<Item = (f64, f64)>,
+    rebuilt: impl Iterator<Item = (f64, f64, bool)>,
     whole: Option<usize>,
     t: f64,
     comp_dt: f64,
-    fps: f64,
+    (fps, sample_fps): (f64, Option<f64>),
     src_frames: usize,
 ) {
     let reference = moment(layer)
@@ -27,12 +27,15 @@ pub(super) fn push_layer_moments(
         let frame = lumit_core::pixels::frame_pick(source, fps, src_frames, false, None).0;
         whole != Some(frame)
     });
-    let rebuilt = rebuilt.map(|(offset, lt)| {
-        reference
+    let rebuilt = rebuilt.map(|(offset, lt, mixed)| {
+        let (offset, source) = reference
             .filter(|(at, _)| at.to_bits() == offset.to_bits())
-            .unwrap_or_else(|| (offset, layer.source_time_at(lt)))
+            .unwrap_or_else(|| (offset, layer.source_time_at(lt)));
+        (offset, source, mixed)
     });
-    super::moments::push_moments(shutter, rebuilt.chain(wanted), fps, src_frames);
+    let wanted = wanted.map(|(offset, source)| (offset, source, false));
+    let rate = (fps, sample_fps);
+    super::moments::push_moments(shutter, rebuilt.chain(wanted), rate, src_frames);
 }
 
 pub(super) fn clip_frame(

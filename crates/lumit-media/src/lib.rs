@@ -1,7 +1,11 @@
 pub mod ai;
+#[cfg(not(target_arch = "wasm32"))]
+mod alpha;
 pub mod audio;
 pub mod decode;
 pub mod encode;
+#[cfg(not(target_arch = "wasm32"))]
+mod exif;
 pub mod exr;
 pub mod index;
 pub mod interpret;
@@ -9,6 +13,8 @@ pub mod probe;
 pub mod psd;
 pub mod sequence;
 pub mod slate;
+#[cfg(not(target_arch = "wasm32"))]
+mod undated;
 #[cfg(not(target_arch = "wasm32"))]
 mod vaapi;
 #[cfg(target_arch = "wasm32")]

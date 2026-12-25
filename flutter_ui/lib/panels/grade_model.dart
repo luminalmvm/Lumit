@@ -418,7 +418,7 @@ mixin _GradeModel on State<GradePanelFrb> {
     _touchEnd();
     if (_touches == 0 && _touchAdded) {
       _touchAdded = false;
-      _touched?.undo();
+      if (!app.historyHeld) _touched?.undo();
       _tell();
     }
     ui.requestFrame();

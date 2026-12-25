@@ -295,7 +295,16 @@ pub(super) fn compositions(comps: &mut [Composition]) -> Remap {
 }
 
 pub fn renew_layer(layer: &mut Layer) {
-    renew(|pass| pass.layer(layer));
+    renew_keeping(layer, None);
+}
+
+pub(super) fn renew_keeping(layer: &mut Layer, effect: Option<Uuid>) {
+    let mut ids = Remap::new();
+    if let Some(id) = effect {
+        ids.insert(id, id);
+    }
+    Pass::Assign(&mut ids).layer(layer);
+    Pass::Connect(&ids).layer(layer);
 }
 
 pub fn layers(originals: &[&Layer]) -> Vec<Layer> {

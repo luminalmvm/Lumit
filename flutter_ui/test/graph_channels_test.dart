@@ -92,6 +92,18 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
 }
 
 void main() {
+  test('a value set on a frame that has a key replaces the key', () {
+    for (final (num, den) in [(60, 1), (25, 1), (24000, 1001)]) {
+      for (var frame = 0; frame < 200; frame++) {
+        List<BridgeKeyframe> put(List<BridgeKeyframe> keys, double value) =>
+            withKeyAt(keys, frame.toDouble(), value, num / den, num, den);
+        final keys = put(put(const [], 1), 2);
+        expect([for (final k in keys) k.value], [2.0],
+            reason: 'frame $frame at $num/$den');
+      }
+    }
+  });
+
   group('the Volume row resolves to a graph channel', () {
     final keyed = BridgeScalar.keyframed([key(0, 0), key(2, -12)]);
     final music = entry(volumeDb: keyed);

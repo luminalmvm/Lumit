@@ -36,6 +36,8 @@ mod effect_duplicate_tests;
 mod item_tests;
 mod journal_tests;
 #[cfg(feature = "media")]
+mod layer_paste_tests;
+#[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
 mod path_key_clipboard_tests;
@@ -1816,7 +1818,7 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
     let text = source.copy_layer().expect("copied");
 
     // Pasted into the same comp at frame 30 (one second at 30 fps).
-    let pasted = comp.paste_layer(text.clone(), Some(30)).expect("pasted");
+    let pasted = comp.paste_layer(text, Some(30)).expect("pasted");
     assert_ne!(
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
@@ -2545,8 +2547,8 @@ pub(crate) fn export_queue_test() -> std::sync::MutexGuard<'static, ()> {
 fn the_queue_holds_its_items_until_it_is_started() {
     let _queue = export_queue_test();
     use crate::api::export::{
-        export_queue_cancel, export_queue_list, export_queue_remove, BridgeExportQueueState,
-        BridgeExportSpec,
+        export_path_taken, export_queue_cancel, export_queue_list, export_queue_remove,
+        BridgeCaptionsOut, BridgeExportQueueState, BridgeExportSpec,
     };
 
     let (project, layer) = project_with_layer();
@@ -2587,6 +2589,15 @@ fn the_queue_holds_its_items_until_it_is_started() {
     assert_eq!(row.range_end_frame, 12);
     assert!(row.path.ends_with("queued-one.mp4"));
     assert!(!row.comp_name.is_empty(), "the comp's name at queue time");
+    assert!(
+        export_path_taken(
+            "Queued-One.mp4".into(),
+            "h264".into(),
+            BridgeCaptionsOut::Burn,
+            Vec::new()
+        ),
+        "two names a disk reads as one are one file"
+    );
 
     // Cancelling a waiting item takes it off the list; removing does the same
     // for one that has already run, and both are safe to repeat.
@@ -3031,6 +3042,18 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
     let after = first();
     assert!(after.path_keys.is_empty());
     assert_eq!(after.vertices[0].x, 0.0, "the first key never moved");
+
+    shape.toggle_shape_path_key(id, at(0)).expect("key at 0");
+    let contents = with_first_item(shape.get_shape_contents().expect("contents"), |item| {
+        item.vertices[0].x = -7.0;
+    });
+    shape
+        .set_shape_contents(contents, Some(at(0)))
+        .expect("set");
+    shape
+        .toggle_shape_path_key(id, at(0))
+        .expect("the last key");
+    assert_eq!(first().vertices[0].x, -7.0, "the shape it held stays");
 }
 
 /// An edit that is not a shape edit carries the keys through untouched — an
@@ -3192,12 +3215,17 @@ fn expanding_a_repeater_makes_its_copies_real() {
     let second = &layers[1];
     assert_eq!(second.get_name().expect("name"), "Art 2");
     assert_eq!(box_of(second), (20.0, 0.0, 30.0, 10.0));
+    assert_eq!(
+        second.get_transform().expect("transform").anchor_x,
+        BridgeScalar::Static(-20.0),
+        "drawn where the copy was"
+    );
     project.undo().expect("undone");
     assert_eq!(comp.get_layers().expect("layers").len(), layers_before);
 }
 
 /// Dragging the left-most point left grows the art's box leftwards, and the
-/// layer's origin **is** that box's corner — so without the position following
+/// layer's origin **is** that box's corner — so without the anchor following
 /// it, every point nobody touched would slide the other way. Its masks are
 /// drawn from the same corner, so they move back with the art.
 #[test]
@@ -3216,8 +3244,8 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         BridgeScalar::Static(v) => *v,
         _ => panic!("not keyframed"),
     };
-    // Where an untouched point is drawn: the layer's position plus its offset
-    // into the art's box.
+    // Where an untouched point sits from the layer's anchor, which is what
+    // its position, scale and rotation all act on.
     let drawn_at = |index: usize| {
         let contents = shape.get_shape_contents().expect("contents");
         let items = crate::api::shape::write_entries(
@@ -3231,11 +3259,21 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         let tf = shape.get_transform().expect("transform");
         let v = &shape_items(&contents)[0].vertices[index];
         (
-            still(&tf.position_x) + v.x - x0,
-            still(&tf.position_y) + v.y - y0,
+            v.x - x0 - still(&tf.anchor_x),
+            v.y - y0 - still(&tf.anchor_y),
         )
     };
     let before = drawn_at(2);
+    let child = comp.add_null_layer(None).expect("a null");
+    child.set_parent(Some(shape.layer_id), 0).expect("parented");
+    for (prop, at) in [
+        (crate::api::layer::BridgeTransformProp::PositionX, 5.0),
+        (crate::api::layer::BridgeTransformProp::PositionY, 6.0),
+    ] {
+        child
+            .set_transform(prop, BridgeScalar::Static(at))
+            .expect("placed");
+    }
     // A mask with a point on that one, the far corner of the art's box.
     let on = |x: f64, y: f64| BridgeVertex {
         x,
@@ -3275,11 +3313,16 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
 
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
-        still(&tf.position_x),
-        170.0,
-        "the layer followed the corner"
+        (still(&tf.position_x), still(&tf.position_y)),
+        (200.0, 100.0),
+        "the layer stayed where it was"
     );
-    assert_eq!(still(&tf.position_y), 80.0);
+    let tf = child.get_transform().expect("transform");
+    assert_eq!(
+        (still(&tf.position_x), still(&tf.position_y)),
+        (35.0, 26.0),
+        "a layer on it kept its place on the art"
+    );
     let after = drawn_at(2);
     assert!(
         (after.0 - before.0).abs() < 1e-9 && (after.1 - before.1).abs() < 1e-9,
@@ -3289,8 +3332,8 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
     project.undo().expect("undone");
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
-        (still(&tf.position_x), still(&tf.position_y)),
-        (200.0, 100.0),
+        (still(&tf.anchor_x), still(&tf.anchor_y)),
+        (0.0, 0.0),
         "the art and the layer went back together, in one step"
     );
     assert_eq!(mask_at(), (50.0, 50.0));
@@ -6317,7 +6360,7 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
 /// the tracker again rather than the seam. The camera sits at the world origin
 /// looking down +z with a focal of 100, so every projection below is arithmetic
 /// anyone reading the test can do in their head.
-fn a_tracked_layer() -> (
+pub(super) fn a_tracked_layer() -> (
     crate::api::project::ProjectReference,
     CompositionReference,
     LayerReference,

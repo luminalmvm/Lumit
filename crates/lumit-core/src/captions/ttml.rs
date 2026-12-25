@@ -58,6 +58,7 @@ fn escape(text: &str) -> String {
 
 pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     let rate = frame_rate(text);
+    let ticks = root_number(text, "ttp:tickRate").unwrap_or(rate);
     let mut cues = Vec::new();
     let mut rest = text;
     let mut consumed = 0;
@@ -69,22 +70,30 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
                 line: line_of(text, consumed + at),
             })?;
         let tag = &rest[at..=tag_end];
-        let close =
-            rest[tag_end..]
-                .find("</p>")
-                .map(|e| tag_end + e)
-                .ok_or(CaptionsError::Unreadable {
-                    line: line_of(text, consumed + at),
-                })?;
+        if tag.ends_with("/>") {
+            consumed += tag_end + 1;
+            rest = &rest[tag_end + 1..];
+            continue;
+        }
+        let name = tag[1..]
+            .split(|c: char| c.is_whitespace() || c == '>')
+            .next()
+            .unwrap_or("p");
+        let closing = format!("</{name}>");
+        let close = rest[tag_end..].find(&closing).map(|e| tag_end + e).ok_or(
+            CaptionsError::Unreadable {
+                line: line_of(text, consumed + at),
+            },
+        )?;
         let body = &rest[tag_end + 1..close];
         let line = line_of(text, consumed + at);
         let start = attribute(tag, "begin")
-            .and_then(|b| time(&b, rate))
+            .and_then(|b| time(&b, rate, ticks))
             .ok_or(CaptionsError::Unreadable { line })?;
-        let end = match attribute(tag, "end").and_then(|e| time(&e, rate)) {
+        let end = match attribute(tag, "end").and_then(|e| time(&e, rate, ticks)) {
             Some(end) => end,
             None => attribute(tag, "dur")
-                .and_then(|d| time(&d, rate))
+                .and_then(|d| time(&d, rate, ticks))
                 .and_then(|d| start.checked_add(d).ok())
                 .ok_or(CaptionsError::Unreadable { line })?,
         };
@@ -92,8 +101,8 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
         if let Some(cue) = cue_of_lines(&lines, start, end.max(start)) {
             cues.push(cue);
         }
-        consumed += close + 4;
-        rest = &rest[close + 4..];
+        consumed += close + closing.len();
+        rest = &rest[close + closing.len()..];
     }
     if cues.is_empty() {
         return Err(CaptionsError::Empty);
@@ -171,19 +180,22 @@ fn split_breaks(body: &str) -> Vec<String> {
 /// The frame rate a file's frame-counted times are in, from its
 /// `ttp:frameRate`, or thirty.
 fn frame_rate(text: &str) -> i64 {
-    find_tag(text, "tt")
-        .and_then(|at| {
-            let tag = &text[at..at + text[at..].find('>')?];
-            attribute(tag, "ttp:frameRate")
-        })
-        .and_then(|r| r.trim().parse::<i64>().ok())
-        .filter(|r| *r > 0)
-        .unwrap_or(30)
+    root_number(text, "ttp:frameRate").unwrap_or(30)
+}
+
+fn root_number(text: &str, name: &str) -> Option<i64> {
+    let at = find_tag(text, "tt")?;
+    let tag = &text[at..at + text[at..].find('>')?];
+    attribute(tag, name)?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|r: &i64| *r > 0)
 }
 
 /// A TTML time: a clock time with fractions or frames, or an offset in hours,
 /// minutes, seconds, milliseconds or frames.
-fn time(text: &str, rate: i64) -> Option<Rational> {
+fn time(text: &str, rate: i64, ticks: i64) -> Option<Rational> {
     let text = text.trim();
     if let Some(at) = super::files::parse_stamp(text) {
         return Some(at);
@@ -210,6 +222,8 @@ fn time(text: &str, rate: i64) -> Option<Rational> {
         "ms" => value / 1000.0,
         #[allow(clippy::cast_precision_loss)]
         "f" => value / rate as f64,
+        #[allow(clippy::cast_precision_loss)]
+        "t" => value / ticks as f64,
         _ => return None,
     };
     Rational::from_f64_on_grid(seconds.max(0.0), 1000).ok()

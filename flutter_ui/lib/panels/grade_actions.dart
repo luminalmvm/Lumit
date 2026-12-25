@@ -36,6 +36,7 @@ import 'grade_clipboard.dart';
 import 'grade_memories.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_grade.dart' show gradeNodeOf;
+import 'waveform_frb.dart' show waveSource;
 
 const GradeEngine _engine = GradeEngine();
 
@@ -137,6 +138,14 @@ BridgeEffectInstanceInfo? currentGradeNode(LumitUiState ui,
   final want = s.same(ui.gradeShot.value) ? ui.gradeNode.value : null;
   return stack.where((e) => e.id == want).firstOrNull ??
       stack.where((e) => e.name == correctionName).lastOrNull;
+}
+
+String shotSource(BuildContext context, LumitUiState ui, GradeShot s) {
+  final entry = ui.model.byId(s.layer.internallayerId);
+  if (entry == null) return '';
+  final clip = entry.info.clips.where((c) => c.id == s.clip).firstOrNull;
+  return '${waveSource(context, entry, clip)}'
+      '|${entry.info.span.startOffset.hashCode}|${entry.info.retime.hashCode}';
 }
 
 /// Whether a [kind] node can go on the current shot now. An outside node
@@ -562,9 +571,10 @@ Future<void> _solveOn(
   final project = app.project;
   if (project == null) return;
   project.beginUndoGroup();
-  project.nameUndoGroup(name: name);
+  final release = app.holdHistory();
   var wrote = false;
   try {
+    project.nameUndoGroup(name: name);
     var node = currentGradeNode(ui, shot);
     if (node?.name != correctionName) node = null;
     final id = node?.id ??
@@ -582,6 +592,7 @@ Future<void> _solveOn(
   } catch (_) {
     // The shot went, or the solver had nothing to read.
   } finally {
+    release();
     project.endUndoGroup();
   }
   if (wrote) _tell(app, ui);

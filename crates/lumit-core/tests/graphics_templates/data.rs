@@ -468,6 +468,10 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
         title_of(&refeed(&rv.ops[0]).unwrap(), &template),
         Some(Value::Text("Ada".into()))
     );
+    assert_eq!(
+        version::frame_showing(&kit.doc, show, kit.tpl, Some(host(cut, Some(clip))), 30),
+        Some(90)
+    );
     let wrong = [host(copy, Some(clip)), host(Uuid::now_v7(), None)];
     for host in wrong {
         let rv = version::row_version(
@@ -499,6 +503,10 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
     assert_eq!(
         values::held(placed.graph_inputs.as_ref().unwrap()).row,
         Some(0)
+    );
+    assert_eq!(
+        version::frame_showing(&made, alone.comp, kit.tpl, None, 135),
+        Some(225)
     );
     let unread =
         version::row_version(&kit.doc, kit.tpl, &template, &data, 1, None, &pictures).unwrap();

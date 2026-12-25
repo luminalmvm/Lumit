@@ -340,6 +340,7 @@ class PlayheadKeyedField extends StatelessWidget {
   final int decimals;
   final String? suffix;
   final double? resetTo;
+  final double scale;
 
   final ValueChanged<BridgeScalar> onWrite;
   final ValueListenable<int>? playheadOverride;
@@ -360,6 +361,7 @@ class PlayheadKeyedField extends StatelessWidget {
     this.decimals = 1,
     this.suffix,
     this.resetTo,
+    this.scale = 1,
   });
 
   @override
@@ -368,15 +370,19 @@ class PlayheadKeyedField extends StatelessWidget {
             Provider.of<LumitUiState>(context, listen: false).playheadFrame,
         builder: (context, frame, _) => KeyedValueField(
           fieldKey: fieldKey,
-          value: sampledScalar(scalar, timeOfFrame(comp, frame)),
+          value: sampledScalar(scalar, timeOfFrame(comp, frame)) * scale,
           min: min,
           max: max,
           decimals: decimals,
           suffix: suffix,
           resetTo: resetTo,
-          onLive: onLive,
+          onLive: switch (onLive) {
+            final live? => (v) => live(v / scale),
+            null => null,
+          },
           onEnd: onEnd,
-          onCommit: (v) => onWrite(scalarWithValueAt(scalar, v, comp, frame)),
+          onCommit: (v) =>
+              onWrite(scalarWithValueAt(scalar, v / scale, comp, frame)),
         ),
       );
 }

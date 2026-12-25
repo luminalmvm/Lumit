@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/mixer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import 'frb_test_support.dart';
 
@@ -21,8 +22,8 @@ void main() {
     return feed;
   }
 
-  Future<({dynamic ui, dynamic comp, AudioMeterFeed feed})> mount(
-      WidgetTester tester) async {
+  Future<({dynamic state, dynamic ui, dynamic comp, AudioMeterFeed feed})>
+      mount(WidgetTester tester) async {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Mix');
     comp.addSolidLayer();
@@ -38,7 +39,7 @@ void main() {
       ),
     ));
     await settleFrb(tester, minRounds: 4);
-    return (ui: p.uiState, comp: comp, feed: feed);
+    return (state: p.state, ui: p.uiState, comp: comp, feed: feed);
   }
 
   group('Mixer (frb)', () {
@@ -70,6 +71,23 @@ void main() {
       // recogniser holds the double-tap window open after the release; let it
       // lapse rather than ending the test with its timer pending.
       await tester.pump(kDoubleTapTimeout);
+    });
+
+    testWidgets('sound a layer is given later gets its strip', (tester) async {
+      final p = await mount(tester);
+      final item = p.state.project!.importFootage(path: 'C:/nowhere/a.mp4');
+      p.comp.addFootageLayer(footage: item, asSequence: false);
+      final layer = p.comp.getLayers().firstWhere(
+          (l) => l.getInfo().source == ItemReference.footage(item));
+      p.ui.model.refresh();
+      final strip = find.byKey(ValueKey('fader-${layer.internallayerId}'));
+      await settleFrb(tester, minRounds: 8);
+      expect(strip, findsNothing);
+
+      item.relink(path: silentWavFile());
+      p.ui.model.refresh();
+      await settleFrb(tester, until: () => strip.evaluate().isNotEmpty);
+      expect(strip, findsOneWidget);
     });
 
     /// The repaint gate this panel ships with: a meter tick repaints the meter

@@ -11,6 +11,8 @@
 //!
 //! Runs on the UI thread, like every other read and edit.
 
+use crate::api::composition::CompositionReference;
+use lumit_core::model::ProjectItem;
 use flutter_rust_bridge::frb;
 use lumit_core::fx::effects::template as values;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
@@ -65,6 +67,38 @@ pub struct BridgeCopy {
     /// does not play.
     pub intro_seconds: f64,
     pub outro_seconds: f64,
+}
+
+/// The size in pixels of the picture `item` is: a footage item's own, as its
+/// file says, or a composition's. Nought by nought when it cannot be told.
+#[frb(ignore)]
+pub(crate) fn picture_size(
+    project: Uuid,
+    doc: &Document,
+    comp: &Composition,
+    item: Uuid,
+) -> Result<(u32, u32), BridgeError> {
+    match doc.item(item) {
+        Some(ProjectItem::Composition(c))
+            if doc.would_nest_itself(comp.id,c.id) =>
+        {
+            Err(BridgeError::InvalidComp)
+        }
+        Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
+        Some(ProjectItem::Footage(_)) => {
+            let holder = CompositionReference {
+                project,
+                id: comp.id,
+            };
+            let state = holder.project()?;
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            let mut sources=crate::editorial_placement::sources::Sources::new(state.path.clone());
+            drop(state);
+            let (_, w, h) = sources.get(doc,lumit_core::sequence::ClipSource::Footage(item)).span_and_size(comp);
+            Ok((w.round().max(0.0) as u32, h.round().max(0.0) as u32))
+        }
+        _ => Ok((0, 0)),
+    }
 }
 
 /// The template composition `layer` places, when it places one.

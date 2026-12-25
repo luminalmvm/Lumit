@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::model::{
-    Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MediaRef, ProjectItem,
-    SolidDef, Switches, TransformGroup,
+    Composition, Document, FootageItem, Layer, LayerInputSource, LayerKind, LinearColour,
+    MatteChannel, MatteRef, MediaRef, ProjectItem, SolidDef, Switches, TransformGroup,
 };
 use lumit_core::sequence::{transition, Clip, ClipSource, FadeShape};
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
@@ -364,6 +364,49 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
             at(&px, 56, 32),
             "{route} bypassed has no edge"
         );
+    }
+}
+
+#[test]
+fn a_comp_clip_goes_on_being_a_matte_while_its_picture_is_kept() {
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let whole = |source| {
+        vec![Clip::new(
+            source,
+            Rational::ZERO,
+            second(3),
+            Rational::ZERO,
+            second(3),
+        )]
+    };
+    let mut doc = Document::new();
+    let ClipSource::Footage(red) = footage(&mut doc, &png(dir.path(), "red.png", RED)) else {
+        panic!("footage");
+    };
+    let mut picture = sequence(Vec::new());
+    picture.kind = LayerKind::Footage { item: red };
+    let inner = composition(vec![picture]);
+    let below = sequence(whole(ClipSource::Comp(inner.id)));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    let mut above = sequence(whole(solid(&mut doc, [0.0, 0.0, 1.0, 1.0])));
+    above.matte = Some(MatteRef {
+        layer: below.id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source: LayerInputSource::EffectsAndMasks,
+    });
+    let comp = composition(vec![above, below]);
+    let id = comp.id;
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let doc = Arc::new(doc);
+    for frame in [0, 1, 2] {
+        let (px, _, _) = r.render_rgba(&doc, id, frame, 1.0).unwrap();
+        let got = at(&px, 32, 32);
+        assert!(near(got, BLUE), "frame {frame} lost its matte: {got:?}");
     }
 }
 

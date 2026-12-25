@@ -376,6 +376,15 @@ fn shape(
             prim.outer_roundness = cx.one(here, "Outer roundness", node.get("os"), 0.0)?;
             prim.inner_radius = cx.one(here, "Inner radius", node.get("ir"), 50.0)?;
             prim.inner_roundness = cx.one(here, "Inner roundness", node.get("is"), 0.0)?;
+            let quarter = std::f64::consts::FRAC_PI_2 / prim.points.value_at(0.0).max(3.0);
+            let turn = if prim.kind == 3 {
+                quarter / 2.0
+            } else {
+                quarter
+            };
+            let share = quarter / (4.0 / 3.0 * turn.tan());
+            affine(&mut prim.outer_roundness, share, 0.0);
+            affine(&mut prim.inner_roundness, share, 0.0);
         }
     }
     let m = chain.0;

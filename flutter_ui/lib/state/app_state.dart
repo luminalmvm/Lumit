@@ -122,6 +122,7 @@ class LumitState extends ChangeNotifier {
       _moveHistory((project) => project.jumpHistory(applied: applied));
 
   void _moveHistory(void Function(ProjectReference) action) {
+    if (historyHeld) return;
     settleHistory();
     final current = project;
     if (current == null) return;
@@ -130,14 +131,28 @@ class LumitState extends ChangeNotifier {
     notifyDocumentChanged();
   }
 
-  void settleHistory() {
+  void settleHistory({bool typing = true}) {
     final close = closeOpenStep;
     closeOpenStep = null;
     close?.call();
+    if (typing) closeTyping?.call();
   }
 
-  /// The invite link Lumit was started with, until the Shared project window
-  /// has opened on it.
+  VoidCallback? closeTyping;
+
+  int _historyHolds = 0;
+
+  bool get historyHeld => _historyHolds > 0;
+
+  VoidCallback holdHistory() {
+    _historyHolds++;
+    var held = true;
+    return () {
+      if (held) _historyHolds--;
+      held = false;
+    };
+  }
+
   String? launchInvite;
 
   /// The extension package Lumit was started with, until its install
@@ -324,6 +339,12 @@ class LumitState extends ChangeNotifier {
   /// Typing a panel holds until a pause, sent before anyone asks whether
   /// there is anything unsaved.
   final heldTyping = <VoidCallback>{};
+
+  void sendHeldTyping() {
+    for (final send in heldTyping.toList()) {
+      send();
+    }
+  }
 
   /// Whether the open project has unsaved changes somebody can be asked about.
   /// Synchronous, so a clean project is swapped without waiting a turn.
@@ -1475,6 +1496,7 @@ class LumitState extends ChangeNotifier {
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
     _importing = true;
+    final release = holdHistory();
     try {
       bool illustrator(String path) => path.toLowerCase().endsWith('.ai');
       final here = paths.indexed.where((p) => importsHere(p.$2)).toList();
@@ -1505,6 +1527,7 @@ class LumitState extends ChangeNotifier {
       }
     } finally {
       _importing = false;
+      release();
     }
     notifyDocumentChanged();
     return true;

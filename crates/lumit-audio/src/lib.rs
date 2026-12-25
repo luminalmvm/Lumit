@@ -33,6 +33,8 @@ pub mod block;
 #[cfg(not(target_arch = "wasm32"))]
 mod device;
 pub mod duck;
+#[cfg(windows)]
+mod follow;
 mod held;
 pub mod shuttle;
 pub mod limiter;

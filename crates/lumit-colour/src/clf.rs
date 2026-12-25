@@ -369,6 +369,7 @@ fn cdl_op(what: &str, node: &Node) -> Result<Op> {
     node.require_float_depths(what)?;
     let style = node.style();
     let (dir, clamp) = match style {
+        "" if node.kind == "ColorCorrection" => (Direction::Forward, false),
         "Fwd" | "" => (Direction::Forward, true),
         "Rev" => (Direction::Inverse, true),
         "FwdNoClamp" => (Direction::Forward, false),

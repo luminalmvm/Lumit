@@ -249,6 +249,9 @@ On Windows, when Lumit closes a plugin process it also closes any helpers that p
 
 Three failures in a row switch every plugin in the bundle off until Lumit is next started.
 
+An export draws a frame the plugin missed again, up to twice more. If it is still missed the
+export fails, naming the plugin. A plugin you switched off is left out and fails nothing.
+
 The effect's card in [Effect controls](/panels/effect-controls/) says which of four things
 happened:
 

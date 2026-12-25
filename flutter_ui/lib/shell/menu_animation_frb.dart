@@ -400,6 +400,8 @@ bool toggleTransformKeys(LumitState app, LumitUiState ui, String property) {
 /// this key. Toggling, so the row is one key rather than two.
 MenuEntry toggleHoldRow(LumitState app, LumitUiState ui) {
   final at = keyAtPlayhead(ui);
+  final held =
+      at != null && at.keys[at.index].interpOut is BridgeSideInterp_Hold;
   return MenuEntry(
     l10n.menuToggleHoldKeyframe,
     at == null
@@ -409,7 +411,7 @@ MenuEntry toggleHoldRow(LumitState app, LumitUiState ui) {
               ui,
               (keys, i) => _keyWith(
                 keys[i],
-                outSide: keys[i].interpOut is BridgeSideInterp_Hold
+                outSide: held
                     ? const BridgeSideInterp.linear()
                     : const BridgeSideInterp.hold(),
               ),
@@ -418,7 +420,7 @@ MenuEntry toggleHoldRow(LumitState app, LumitUiState ui) {
             }
           },
     action: 'keyframe.hold.toggle',
-    checked: at != null && at.keys[at.index].interpOut is BridgeSideInterp_Hold,
+    checked: held,
   );
 }
 

@@ -7,6 +7,8 @@ use crate::{Fingerprint, MediaError};
 use rsmpeg::ffi;
 use std::path::{Path, PathBuf};
 
+const COARSE_TICKS: i64 = 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IndexEntry {
     pub pts: i64,
@@ -66,10 +68,10 @@ impl FrameIndex {
     }
 
     pub fn cache_path(dir: &Path, fp: &Fingerprint) -> PathBuf {
-        // The number is the table's meaning, not its layout: 2 is the first
-        // that leaves out frames a file marks as not shown and conforms a
-        // variable frame rate. An older sidecar is simply never read again.
-        dir.join(format!("{}.2.kidx", fp.cache_key()))
+        // The number is the table's meaning, not its layout: 3 is the first
+        // that gives a frame its place where the file leaves its time out. An
+        // older sidecar is simply never read again.
+        dir.join(format!("{}.3.kidx", fp.cache_key()))
     }
 
     pub fn save_to(&self, dir: &Path) -> Result<PathBuf, MediaError> {
@@ -231,7 +233,7 @@ fn scan(
         .streams()
         .iter()
         .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-        .map(|s| (s.index, s.time_base, s.avg_frame_rate))
+        .map(|s| (s.index, s.time_base, crate::undated::rate(&input, s)))
         .ok_or(MediaError::NoStreams)?;
 
     // An image sequence needs no scan. Every file is one packet and one
@@ -289,17 +291,19 @@ fn scan(
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
-    // VFR detection: > 1% of deltas deviating > 1% from the median.
+    // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
     let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
     deltas.sort_unstable();
     let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
     let vfr = if median_delta > 0 && !deltas.is_empty() {
-        let tolerance = (median_delta / 100).max(1);
+        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
         let outliers = deltas
             .iter()
             .filter(|&&d| (d - median_delta).abs() > tolerance)
             .count();
-        outliers * 100 > deltas.len()
+        let longest = deltas.last().map_or(0, |d| i128::from(d - median_delta));
+        let hole = longest * i128::from(timebase.num) * 10 > i128::from(timebase.den);
+        hole || outliers * 100 > deltas.len()
     } else {
         false
     };
@@ -766,6 +770,35 @@ mod tests {
             assert_eq!(index.nearest_keyframe_at_or_before(n), expect, "frame {n}");
         }
         assert!(index.entries.windows(2).all(|w| w[0].pts < w[1].pts));
+    }
+
+    #[test]
+    fn one_hole_in_a_recording_leaves_every_other_picture_in_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(bin) = super::tests_support::ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let file = dir.path().join("hole.mp4");
+        let made = std::process::Command::new(bin)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc=duration=20:size=64x64:rate=60")
+            .args(["-vf", "select='not(between(t,8,10))'"])
+            .args(["-fps_mode", "passthrough", "-c:v", "libx264"])
+            .arg(&file)
+            .status()
+            .is_ok_and(|status| status.success());
+        if !made {
+            eprintln!("skipping: this ffmpeg cannot write the fixture");
+            return;
+        }
+        let fps = crate::probe::probe(&file).unwrap().video.unwrap().fps();
+        let index = build_frame_index(&file).unwrap();
+        let tick = f64::from(index.timebase_num) / f64::from(index.timebase_den);
+        for second in [2.0, 7.5, 12.0, 19.0] {
+            let shown = index.pts_of_frame((second * fps) as usize).unwrap() as f64 * tick;
+            assert!((shown - second).abs() < 0.04, "{second} s shows {shown}");
+        }
     }
 
     #[test]

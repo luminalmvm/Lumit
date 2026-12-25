@@ -155,6 +155,8 @@ fn a_cut_says_the_words_its_heard_clips_play() {
     let solo = row(&mut doc, c, Vec::new());
     layer_mut(&mut doc, c, solo).switches.solo = true;
     assert!(said(&doc, c).is_empty());
+    layer_mut(&mut doc, c, sound).switches.solo_safe = true;
+    assert_eq!(said(&doc, c).len(), 2);
     layer_mut(&mut doc, c, solo).switches.solo = false;
     layer_mut(&mut doc, c, sound).switches.audible = false;
     assert!(said(&doc, c).is_empty());

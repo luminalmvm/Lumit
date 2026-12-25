@@ -12,7 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::ae_parts::{find_param, transform_name, Parts, Tr};
-use super::interp::{fail, to_number, Interp, Res, Value};
+use super::interp::{fail, operations::parse_int, to_number, Interp, Res, Value};
 use super::names::{CONVERSIONS, FUNCTIONS, PROPERTY_METHODS, VALUES};
 use super::parse::Binary;
 use super::Slot;
@@ -23,6 +23,7 @@ use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
+use crate::time::layer_time;
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
@@ -138,7 +139,7 @@ impl<'a> Ae<'a> {
     }
 
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
-        let local = t - layer.start_offset.0.to_f64();
+        let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
             Animation::Expression(_) => {
                 // The property this expression is written on, or the other
@@ -279,7 +280,7 @@ impl<'a> Ae<'a> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
             if let Some(kept) = super::own_keys() {
-                if let Some(v) = crate::anim::evaluate(&kept.keys, t - kept.offset) {
+                if let Some(v) = kept.at(t) {
                     let slot = self.slot.with_own(v);
                     return Ok(slot.values().to_vec());
                 }
@@ -301,7 +302,7 @@ impl<'a> Ae<'a> {
                 ..
             }
         ) {
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             let read = |p: &Property| self.sample(comp, layer, p, t);
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
@@ -524,7 +525,12 @@ impl<'a> Interp<'a> {
                         Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
                         None => Value::Null,
                     },
-                    "active" | "enabled" => Value::Bool(layer.switches.visible),
+                    "enabled" => Value::Bool(layer.switches.visible),
+                    "active" => Value::Bool(
+                        layer.switches.visible
+                            && ae.time >= layer.in_point.0.to_f64()
+                            && ae.time < layer.out_point.0.to_f64(),
+                    ),
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.

@@ -103,7 +103,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         final rows = <Widget>[];
         _openable.clear();
         _groupIds.clear();
-        _walkEntries(context, ui.model.layers, ui.model.groups, ui, rows, 0, 0);
+        _walkEntries(
+            context, ui.model.layers, ui.model.groups, ui, rows, 0, 0, '');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>

@@ -281,6 +281,20 @@ pub fn resolved_side(keys: &[Keyframe], i: usize, out: bool) -> SideInterp {
     }
 }
 
+/// Write down key `i`'s **automatic** tangents as the beziers they resolve to,
+/// so a new neighbour cannot re-aim them. An automatic speed reads its
+/// neighbours' times and values, never their sides, so the rest are undisturbed.
+fn write_down_auto(keys: &mut [Keyframe], i: usize) {
+    let sides = (resolved_side(keys, i, false), resolved_side(keys, i, true));
+    (keys[i].interp_in, keys[i].interp_out) = sides;
+}
+
+fn flatten(side: &mut SideInterp) {
+    if let SideInterp::Bezier { speed, .. } = side {
+        *speed = 0.0;
+    }
+}
+
 /// The instantaneous speed dv/dt at time `t` (value-units per second) — the
 /// exact derivative of what [`evaluate`] returns, so the speed lens draws the
 /// true derivative of the value bezier rather than a finite-difference guess.
@@ -586,6 +600,15 @@ impl Property {
         })
     }
 
+    pub fn value_at_comp_time(&self, t: f64, comp_time: f64) -> f64 {
+        if !matches!(self.animation, Animation::Expression(_)) {
+            return self.value_at(t);
+        }
+        let mut at = ExpressionContext::detached();
+        at.comp_time = comp_time;
+        self.value_at_with_context(t, Arc::new(at))
+    }
+
     pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
         self.animation.sample(t, &|expression| {
             crate::expression::evaluate_property_at(expression, Some(context.clone()), &self.extra, t)
@@ -687,6 +710,24 @@ impl Property {
         matches!(self.animation, Animation::Layered(_)) || matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
     }
 
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.is_animated() || matches!(self.animation, Animation::Expression(_))
+    }
+
+    /// Get the curve ready to be cut at `t`: a key there, with nothing about it
+    /// that depends on the keys the cut takes away.
+    pub fn cut_preserving_shape(&mut self, t: Rational) {
+        if self.insert_key_preserving_shape(t) {
+            return;
+        }
+        if let Animation::Keyframed(keys) = &mut self.animation {
+            if let Some(i) = keys.iter().position(|k| k.time == t) {
+                write_down_auto(keys, i);
+            }
+        }
+    }
+
     /// Put a keyframe at `t` **without changing the curve**.
     ///
     /// The new key takes the value the curve already had there, and the two
@@ -720,11 +761,16 @@ impl Property {
         if keys.iter().any(|k| (k.time.to_f64() - tf).abs() < 1e-12) {
             return false;
         }
+        let after = keys.partition_point(|k| k.time.to_f64() < tf);
+        for i in after.saturating_sub(1)..=after.min(keys.len() - 1) {
+            write_down_auto(keys, i);
+        }
 
         // Outside the keyed range the property holds its end value, so a key
-        // there needs no shape work: it takes that value and the same sides.
+        // there takes that value, and the end key's side facing it goes flat.
         let first = keys[0];
         if tf < first.time.to_f64() {
+            flatten(&mut keys[0].interp_in);
             keys.insert(
                 0,
                 Keyframe {
@@ -736,8 +782,10 @@ impl Property {
             );
             return true;
         }
-        let last = keys[keys.len() - 1];
+        let end = keys.len() - 1;
+        let last = keys[end];
         if tf > last.time.to_f64() {
+            flatten(&mut keys[end].interp_out);
             keys.push(Keyframe {
                 time: t,
                 value: last.value,
@@ -755,24 +803,28 @@ impl Property {
         };
         let a = keys[i];
 
-        // A held or dynamic span is not a cubic: the key takes the value there
-        // and carries the same out side on, and neither neighbour is touched.
-        if matches!(a.interp_out, SideInterp::Hold | SideInterp::Dynamic(_)) {
-            let interp_in = if a.is_hold() {
-                SideInterp::Hold
-            } else {
-                SideInterp::Linear
-            };
-            let value = evaluate_span(keys, i, tf);
+        // A held span is not a cubic: the key takes the value there and holds
+        // it on, and neither neighbour is touched.
+        if a.is_hold() {
             keys.insert(
                 i + 1,
                 Keyframe {
                     time: t,
-                    value,
-                    interp_in,
-                    interp_out: a.interp_out,
+                    value: a.value,
+                    interp_in: SideInterp::Hold,
+                    interp_out: SideInterp::Hold,
                 },
             );
+            return true;
+        }
+        if matches!(a.interp_out, SideInterp::Dynamic(_)) {
+            let mut span = dynamic::baked(&keys[i..=i + 1]).into_owned();
+            if let [first, .., last] = span.as_mut_slice() {
+                first.interp_in = a.interp_in;
+                last.interp_out = keys[i + 1].interp_out;
+            }
+            keys.splice(i..=i + 1, span);
+            self.insert_key_preserving_shape(t);
             return true;
         }
 
@@ -783,17 +835,8 @@ impl Property {
         // The split point is the curve's own value there, taken from the split
         // rather than re-evaluated, so the two halves meet exactly.
         let value = left.y[3];
-        // An **automatic** neighbour keeps its mode rather than being frozen
-        // into the shape it happened to have: its tangent is a function of its
-        // neighbours, and one of those has just changed. The shape either side
-        // of the new key is preserved wherever the side stored one; where it
-        // did not, the side goes on recomputing, which is what it is for.
-        if !matches!(keys[i].interp_out, SideInterp::Auto { .. }) {
-            keys[i].interp_out = left.out_side();
-        }
-        if !matches!(keys[i + 1].interp_in, SideInterp::Auto { .. }) {
-            keys[i + 1].interp_in = right.in_side();
-        }
+        keys[i].interp_out = left.out_side();
+        keys[i + 1].interp_in = right.in_side();
         keys.insert(
             i + 1,
             Keyframe {

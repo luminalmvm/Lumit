@@ -162,17 +162,31 @@ pub fn fresh_ids_keeping_parts(
 /// was copied from, names the copy instead, with its picks going by the copy's
 /// numbers. A row naming any other layer rightly keeps naming it.
 pub fn follow_copy(doc: &Document, old: &Layer, copy: &mut Layer) {
-    let id = copy.id;
-    let follows = |e: &EffectInstance| {
-        matches!(e.effect.match_name.as_str(), "scene_pass" | "part_matte")
-            && e.layer_ref("source")
-                .is_some_and(|source| source == old.id || source == id)
+    follow_copies(doc, std::slice::from_ref(old), std::slice::from_mut(copy));
+}
+
+pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
+    let ids: Vec<_> = old
+        .iter()
+        .zip(&*copies)
+        .map(|(o, c)| (o.id, c.id))
+        .collect();
+    let followed = |e: &EffectInstance| {
+        let source = matches!(e.effect.match_name.as_str(), "scene_pass" | "part_matte")
+            .then(|| e.layer_ref("source"))??;
+        ids.iter()
+            .find(|(old, new)| source == *old || source == *new)
+            .map(|(_, new)| *new)
     };
-    if !copy.effects.iter().any(follows) {
+    let mut effects = copies.iter().flat_map(|c| &c.effects);
+    if !effects.any(|e| followed(e).is_some()) {
         return;
     }
-    let numbers = numbers_between(doc, std::iter::once((old, &*copy)));
-    for e in copy.effects.iter_mut().filter(|e| follows(e)) {
+    let numbers = numbers_between(doc, old.iter().zip(&*copies));
+    for e in copies.iter_mut().flat_map(|c| &mut c.effects) {
+        let Some(id) = followed(e) else {
+            continue;
+        };
         renumber(e, &numbers);
         for p in e.params.iter_mut().filter(|p| p.id == "source") {
             p.value = EffectValue::Layer(Some(id));

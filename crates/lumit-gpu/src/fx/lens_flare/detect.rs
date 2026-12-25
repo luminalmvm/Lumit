@@ -1,22 +1,29 @@
 /// Detection tile side — must equal `lens_flare::DETECT_TILE` (pinned by
 /// the same test).
-pub(super) const DETECT_TILE: u32 = 16;
+pub(in crate::fx) const DETECT_TILE: u32 = 16;
+
+pub(in crate::fx) const TILE_BYTES: u64 = 128;
+
+pub(super) const SUM_BYTES: u64 =
+    super::tables::MAX_SOURCES as u64 * super::tables::SHAPE_CELLS as u64 * 9 * 4;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct DetectParams {
-    pub(super) w: u32,
-    pub(super) h: u32,
-    pub(super) tiles_x: u32,
-    pub(super) tiles_y: u32,
-    pub(super) threshold: f32,
-    pub(super) softness: f32,
-    pub(super) use_source_colour: u32,
+pub(in crate::fx) struct DetectParams {
+    pub(in crate::fx) w: u32,
+    pub(in crate::fx) h: u32,
+    pub(in crate::fx) tiles_x: u32,
+    pub(in crate::fx) tiles_y: u32,
+    pub(in crate::fx) threshold: f32,
+    pub(in crate::fx) softness: f32,
+    pub(in crate::fx) use_source_colour: u32,
     /// 1 = read the matte inverted (`1 − rgb`), the Matte row's Invert;
     /// mirrors `lumit_core`'s `detect_lights` argument.
-    pub(super) invert: u32,
-    pub(super) tint: [f32; 3],
-    pub(super) max_lights: u32,
+    pub(in crate::fx) invert: u32,
+    pub(in crate::fx) tint: [f32; 3],
+    pub(in crate::fx) max_lights: u32,
+    pub(in crate::fx) scale: f32,
+    pub(in crate::fx) pad: [u32; 3],
 }
 
 pub(in crate::fx) fn depth_pass(

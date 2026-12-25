@@ -624,6 +624,58 @@ fn fresh_ids_follow_links_inside_and_keep_those_outside() {
     );
 }
 
+#[test]
+fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use lumit_core::sequence::{Clip, ClipSource};
+    let mut clip = Clip::new(
+        ClipSource::Footage(Uuid::now_v7()),
+        rat(0, 1),
+        rat(2, 1),
+        rat(0, 1),
+        rat(2, 1),
+    );
+    clip.link = Some(Uuid::now_v7());
+    let mut row = layer("row", LayerKind::Sequence { clips: vec![clip].into() });
+    row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
+    let driver = lumit_core::fx::builtins::instantiate("wiggle").unwrap();
+    row.graph.edges = vec![Edge {
+        from: OutputRef::Driver {
+            node: driver.id,
+            port: "out".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(row.effects[0].id),
+            port: "radius".into(),
+        },
+    }];
+    row.graph.nodes = vec![driver];
+
+    let copy = layer_copy(&row).unwrap();
+    let (LayerKind::Sequence { clips: was }, LayerKind::Sequence { clips: now }) =
+        (&row.kind, &copy.kind)
+    else {
+        panic!("Sequence layers");
+    };
+    assert_ne!(copy.id, row.id);
+    assert_ne!(now[0].id, was[0].id);
+    assert_ne!(now[0].link, was[0].link);
+    assert_ne!(copy.effects[0].id, row.effects[0].id);
+    let Edge {
+        from: OutputRef::Driver { node, .. },
+        to: InputRef::Param { node: to, .. },
+    } = &copy.graph.edges[0]
+    else {
+        panic!("a driver's wire");
+    };
+    assert_eq!(*node, copy.graph.nodes[0].id);
+    assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+
+    let kept = layer_copy_keeping(&row, Some(row.effects[0].id)).unwrap();
+    assert_eq!(kept.effects[0].id, row.effects[0].id);
+    assert_eq!(kept.graph.edges[0].to, row.graph.edges[0].to);
+}
+
 fn spanned(name: &str, from: i64, to: i64) -> Layer {
     let mut l = named(name);
     l.in_point = CompTime(rat(from, 1));
@@ -656,6 +708,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -715,6 +768,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
                 group: None,
                 keep_group: true,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .map(|(ops, id)| (ops.len(), id))
@@ -739,6 +793,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -810,6 +865,7 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
                 group: Some(group),
                 keep_group,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .unwrap();
@@ -843,4 +899,55 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
         Ok(false),
         "a Pass through stack acts on each layer, so it can't go onto the Precomp layer"
     );
+}
+
+#[test]
+fn attributes_left_behind_keep_their_clock_their_styles_and_the_whole_picture() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let def = Uuid::now_v7();
+    doc.items
+        .push(ProjectItem::Solid(lumit_core::model::SolidDef {
+            id: def,
+            name: "wide".into(),
+            colour: lumit_core::model::LinearColour::BLACK,
+            width: 5000,
+            height: 40,
+            extra: serde_json::Map::new(),
+        }));
+    let mut a = spanned("a", 1, 6);
+    a.kind = LayerKind::Solid { def };
+    a.start_offset = CompTime(rat(2, 1));
+    a.styles = vec![lumit_core::fx::builtins::instantiate("style_stroke").unwrap()];
+    a.graph.nodes = vec![lumit_core::fx::builtins::instantiate("wiggle").unwrap()];
+    doc.comp_mut(c).unwrap().layers = vec![a.clone()];
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[a.id],
+            name: "Packed".into(),
+            leave_attributes: true,
+            adjust_duration: false,
+            group: None,
+            keep_group: false,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+
+    let pre = &comp(&doc, c).layers[0];
+    assert_eq!(pre.start_offset, a.start_offset);
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
+    assert_eq!((&pre.styles, &pre.graph), (&a.styles, &a.graph));
+    let LayerKind::Precomp { comp: inner } = pre.kind else {
+        panic!("a Precomp layer");
+    };
+    let inner = comp(&doc, inner);
+    assert_eq!((inner.width, inner.height), (5000, 40));
+    assert!(inner.layers[0].styles.is_empty());
+    assert_eq!(pre.source_time_at(-1.0), 0.0);
+    assert_eq!(inner.layers[0].start_offset, CompTime(rat(1, 1)));
 }

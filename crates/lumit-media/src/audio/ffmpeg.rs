@@ -128,6 +128,40 @@ fn index_entries<'a>(
     })
 }
 
+#[allow(unsafe_code)]
+pub(super) fn silent(
+    decoder: &AVCodecContext,
+    samples: i32,
+    pts: i64,
+) -> Result<AVFrame, MediaError> {
+    let layout = AVChannelLayout::clone(&decoder.ch_layout());
+    let channels = layout.nb_channels;
+    let mut frame = AVFrame::new();
+    frame.set_format(decoder.sample_fmt);
+    frame.set_sample_rate(decoder.sample_rate);
+    frame.set_ch_layout(layout.into_inner());
+    frame.set_nb_samples(samples);
+    frame.set_pts(pts);
+    frame
+        .alloc_buffer()
+        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+    // SAFETY: `alloc_buffer` made a plane per channel (or one, when packed)
+    // for exactly the samples, channels and format named here.
+    let set = unsafe {
+        ffi::av_samples_set_silence(
+            frame.extended_data.cast_const(),
+            0,
+            samples,
+            channels,
+            frame.format,
+        )
+    };
+    if set < 0 {
+        return Err(MediaError::Ffmpeg("a silent frame would not fill".into()));
+    }
+    Ok(frame)
+}
+
 /// The resampler call needs raw pointers on both sides; isolated here so the
 /// unsafety is one auditable function (engineering rules §unsafe policy).
 ///

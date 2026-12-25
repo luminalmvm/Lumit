@@ -87,6 +87,7 @@ struct BakeKey {
     start_frame: i64,
     src_start: usize,
     len: usize,
+    retimed_to: Option<i64>,
     clip_chain: Option<Arc<AudioChain>>,
     chain: Option<Arc<AudioChain>>,
     retime: Option<Arc<Retimed>>,
@@ -268,6 +269,8 @@ pub(super) fn place_clips(
                 start_frame,
                 src_start,
                 len,
+                retimed_to: (job.retime.as_ref())
+                    .map(|_| (job.out_s * f64::from(rate)).round() as i64),
                 clip_chain: job.clip_chain.clone(),
                 chain: job.chain.clone(),
                 retime: job.retime.clone(),

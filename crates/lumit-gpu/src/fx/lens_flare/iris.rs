@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
-use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance};
+use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance, STAR_LEVELS};
 use crate::fx::lens_blur::{bind_layout, Slot};
 use crate::GpuContext;
 
@@ -72,6 +72,7 @@ struct Workings {
 pub(super) struct IrisFx {
     layout: wgpu::BindGroupLayout,
     stages: [(wgpu::ComputePipeline, [u32; 3]); 5],
+    halve: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     workings: Mutex<Option<Workings>>,
 }
 
@@ -87,21 +88,22 @@ impl IrisFx {
             &LAYOUT,
             wgpu::ShaderStages::COMPUTE,
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-lens-flare-iris-pl"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
-        let tiles = SIDE / 8;
-        let stages = [
-            ("iris_rows", [SIDE, FIELDS / 2, 1]),
-            ("iris_columns", [SIDE, FIELDS / 2, 1]),
-            ("iris_soften", [tiles, tiles, FIELDS / 4]),
-            ("iris_spread", [tiles, tiles, FIELDS / 4]),
-            ("iris_finish", [tiles, tiles, FIELDS]),
-        ]
-        .map(|(entry, groups)| {
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let halve_layout = bind_layout(
+            device,
+            "fx-lens-flare-iris-halve",
+            &[
+                (8, Slot::Tex),
+                (9, Slot::Store(wgpu::TextureFormat::Rgba32Float)),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let compile = |layout: &wgpu::BindGroupLayout, entry: &str| {
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-lens-flare-iris-pl"),
+                bind_group_layouts: &[layout],
+                push_constant_ranges: &[],
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,
@@ -111,12 +113,22 @@ impl IrisFx {
                     ..Default::default()
                 },
                 cache: None,
-            });
-            (pipeline, groups)
-        });
+            })
+        };
+        let tiles = SIDE / 8;
+        let stages = [
+            ("iris_rows", [SIDE, FIELDS / 2, 1]),
+            ("iris_columns", [SIDE, FIELDS / 2, 1]),
+            ("iris_soften", [tiles, tiles, FIELDS / 4]),
+            ("iris_spread", [tiles, tiles, FIELDS / 4]),
+            ("iris_finish", [tiles, tiles, FIELDS]),
+        ]
+        .map(|(entry, groups)| (compile(&layout, entry), groups));
+        let halve = compile(&halve_layout, "iris_halve");
         Self {
             layout,
             stages,
+            halve: (halve_layout, halve),
             workings: Mutex::new(None),
         }
     }
@@ -141,7 +153,15 @@ impl IrisFx {
         let starburst = float_atlas(ctx, SIDE, SIDE * FIELDS);
         let held = self.workings.lock().ok().and_then(|mut slot| slot.take());
         let workings = held.unwrap_or_else(|| Workings::new(ctx));
-        let view = starburst.create_view(&Default::default());
+        let views: Vec<_> = (0..STAR_LEVELS)
+            .map(|level| {
+                starburst.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
         let group = {
             let buffers = [
                 &glass.vignette,
@@ -161,7 +181,7 @@ impl IrisFx {
                 .collect();
             entries.push(wgpu::BindGroupEntry {
                 binding: 7,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: wgpu::BindingResource::TextureView(&views[0]),
             });
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("fx-lens-flare-iris"),
@@ -179,6 +199,26 @@ impl IrisFx {
             for (pipeline, [x, y, z]) in &self.stages {
                 cpass.set_pipeline(pipeline);
                 cpass.dispatch_workgroups(*x, *y, *z);
+            }
+            cpass.set_pipeline(&self.halve.1);
+            for (level, pair) in (1u32..).zip(views.windows(2)) {
+                let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("fx-lens-flare-iris-halve"),
+                    layout: &self.halve.0,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 8,
+                            resource: wgpu::BindingResource::TextureView(&pair[0]),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 9,
+                            resource: wgpu::BindingResource::TextureView(&pair[1]),
+                        },
+                    ],
+                });
+                let side = SIDE >> level;
+                cpass.set_bind_group(0, &group, &[]);
+                cpass.dispatch_workgroups(side.div_ceil(8), (side * FIELDS).div_ceil(8), 1);
             }
         }
         if let Ok(mut slot) = self.workings.lock() {

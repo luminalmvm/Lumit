@@ -70,7 +70,8 @@ use lumit_core::fx::{
 };
 
 use crate::describe::{ParamDescription, PluginDescriptor, Rejection};
-use crate::ffi::{double_types, param_types, prop_keys as keys, string_modes};
+use crate::ffi::{coordinates, double_types, param_types, prop_keys as keys, string_modes};
+use crate::instance::DEFAULT_PROJECT;
 use crate::props::{PropValue, PropertySet};
 
 /// Turn a described plugin into the declaration Lumit's own effects carry.
@@ -193,6 +194,46 @@ pub struct ValueRoute {
     /// scalar kinds, which is most of them.
     pub component: usize,
     pub dimension: usize,
+    pub share: Option<Side>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Width,
+    Height,
+}
+
+impl Side {
+    #[must_use]
+    pub const fn nominal(self) -> f64 {
+        match self {
+            Self::Width => DEFAULT_PROJECT.0,
+            Self::Height => DEFAULT_PROJECT.1,
+        }
+    }
+}
+
+fn share_at(props: &PropertySet, component: usize) -> Option<Side> {
+    if string_at(props, keys::PARAM_DEFAULT_COORDINATES, 0)? != coordinates::NORMALISED {
+        return None;
+    }
+    let along = [Side::Width, Side::Height].get(component).copied();
+    match string_at(props, keys::PARAM_DOUBLE_TYPE, 0)?.as_str() {
+        double_types::X | double_types::X_ABSOLUTE => Some(Side::Width),
+        double_types::Y | double_types::Y_ABSOLUTE => Some(Side::Height),
+        double_types::XY | double_types::XY_ABSOLUTE => along,
+        _ => None,
+    }
+}
+
+pub(crate) fn default_of(props: &PropertySet) -> Option<PropValue> {
+    let mut default = props.get(keys::PARAM_DEFAULT).ok()?.clone();
+    if let PropValue::Double(values) = &mut default {
+        for (component, value) in values.iter_mut().enumerate() {
+            *value *= share_at(props, component).map_or(1.0, Side::nominal);
+        }
+    }
+    Some(default)
 }
 
 /// Every schema row's route home, in schema order.
@@ -214,6 +255,7 @@ pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
                 param_type: param.param_type.clone(),
                 component,
                 dimension,
+                share: share_at(&param.props, component),
             });
         }
     }
@@ -538,7 +580,8 @@ pub(crate) fn string_is_path(props: &PropertySet) -> bool {
 /// hard bounds are its real ones, and a bound at the type's own extreme is no
 /// bound at all.
 fn double_kind(props: &PropertySet, index: usize) -> ParamKind {
-    let default = double_at(props, keys::PARAM_DEFAULT, index).unwrap_or(0.0);
+    let default = double_at(props, keys::PARAM_DEFAULT, index).unwrap_or(0.0)
+        * share_at(props, index).map_or(1.0, Side::nominal);
     let hard = (
         double_at(props, keys::PARAM_MIN, index)
             .filter(|value| value.is_finite() && *value > -1e30),

@@ -85,14 +85,14 @@ impl Layer {
 pub enum RouteError {
     #[error("the output is not a bus of this composition")]
     OutputNotABus,
+    #[error("the audio source is not in this composition")]
+    UnknownKey,
     #[error("a send goes to something that is not a bus of this composition")]
     SendNotABus,
     #[error("a layer cannot be routed to itself")]
     ToItself,
     #[error("two sends go to the same bus")]
     TwoSendsToOneBus,
-    #[error("the layer it lowers behind is not in this composition")]
-    UnknownKey,
     #[error("the sound would go round in a circle")]
     Cycle,
     #[error("the selection would change the sound routing")]
@@ -104,9 +104,8 @@ pub enum RouteError {
 /// The output and every send must be a Bus layer of this comp, each bus sent
 /// to once, and nothing may come back round: a bus feeding a bus that feeds
 /// it, or a layer lowered behind something its own sound reaches, would never
-/// finish mixing. An id the layer already names is let through when its layer
-/// has since been deleted, since that reads as the master and must not stop
-/// every later edit to the routing.
+/// finish mixing. An id whose layer has been deleted is let through: it reads
+/// as the master, and undoing an edit has to be able to put it back.
 pub fn check_routes(
     comp: &Composition,
     layer: Uuid,
@@ -126,7 +125,7 @@ pub fn check_routes(
         })
     };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
-    let is_bus = |id: Uuid| found(id).map_or_else(|| named(id), Layer::is_bus);
+    let is_bus = |id: Uuid| found(id).is_none_or(Layer::is_bus);
     if let Some(output) = routes.output {
         if output == layer {
             return Err(RouteError::ToItself);
@@ -149,9 +148,6 @@ pub fn check_routes(
     if let Some(duck) = duck {
         if duck.behind == layer {
             return Err(RouteError::ToItself);
-        }
-        if found(duck.behind).is_none() && !named(duck.behind) {
-            return Err(RouteError::UnknownKey);
         }
     }
     for route in &routes.sidechains {

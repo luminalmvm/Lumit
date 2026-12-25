@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
@@ -96,6 +97,19 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey<String>('shader-breadcrumb')),
           findsNothing);
+    });
+
+    testWidgets('Delete, Cut and Duplicate inside leave the effect',
+        (tester) async {
+      final p = withShader();
+      await mount(tester, p);
+      await enter(tester, p.layer);
+      p.uiState.activePane.value = Panel.graph.pane();
+      expect(p.uiState.selectedEffects.value, hasLength(1));
+      p.uiState.deleteClaim?.call();
+      cutSelectionFrb(p.state, p.uiState);
+      duplicateSelectionFrb(p.state, p.uiState);
+      expect(p.layer.getEffects(), hasLength(1));
     });
 
     testWidgets('the console adds a box, committed as one undo step',

@@ -132,14 +132,17 @@ impl PartialEq for ExpressionScope {
 pub struct Retimed {
     pub map: lumit_core::anim::Property,
     pub origin_s: f64,
+    pub comp_start_s: f64,
     /// The source seconds a clip is trimmed to. Silent outside them.
     pub held: Option<(f64, f64)>,
     pub pitch_follows_speed: bool,
 }
 
 impl Retimed {
+    #[must_use]
     pub fn source_at(&self, t: f64) -> f64 {
-        lumit_core::sequence::placement::mapped_time(&self.map, t - self.origin_s)
+        self.map
+            .value_at_comp_time(t - self.origin_s, t - self.comp_start_s)
     }
 }
 
@@ -282,6 +285,7 @@ impl PartialEq for AudioChain {
     fn eq(&self, other: &Self) -> bool {
         self.comp == other.comp
             && self.layer == other.layer
+            && (Arc::ptr_eq(&self.doc, &other.doc) || !expressed(&self.effects))
             && self.effects == other.effects
             && self.graph == other.graph
             && self.offset_s == other.offset_s
@@ -294,6 +298,16 @@ impl PartialEq for AudioChain {
                     .map(|routes| (routes.layout, &routes.sidechains))
             && self.beat_grid() == other.beat_grid()
     }
+}
+
+#[must_use]
+pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
+    use lumit_core::{anim::Animation, model::EffectValue};
+    let mut rows = effects.iter().flat_map(|e| &e.params);
+    rows.any(|p| {
+        matches!(&p.value, EffectValue::Float(v)
+            if matches!(v.animation, Animation::Expression(_)))
+    })
 }
 
 impl AudioChain {

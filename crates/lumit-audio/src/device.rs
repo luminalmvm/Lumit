@@ -94,6 +94,10 @@ impl AudioEngine {
         let racks = rack_thread::spawn(Arc::clone(&shared), device_rate)
             .map_err(|e| AudioError::Device(e.to_string()))?;
 
+        #[cfg(windows)]
+        if let Ok(playing) = device.name() {
+            follow::watch(shared.clone(), playing, wanted.map(str::to_owned));
+        }
         Ok(Self {
             _stream: stream,
             shared,

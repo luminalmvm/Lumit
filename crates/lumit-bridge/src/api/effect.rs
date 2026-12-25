@@ -269,8 +269,11 @@ pub fn edit_saved_group(
     fields.insert("colour".to_owned(), details.colour.into());
     fields.insert("shelf".to_owned(), details.shelf.into());
     let text = serde_json::to_string_pretty(&saved).map_err(|_| BridgeError::InvalidPreset)?;
-    std::fs::write(from, text).map_err(|_| BridgeError::InvalidPreset)?;
-    std::fs::rename(from, to).map_err(|_| BridgeError::InvalidPreset)
+    let part = from.with_extension("part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, from))
+        .and_then(|()| std::fs::rename(from, to))
+        .map_err(|_| BridgeError::InvalidPreset)
 }
 
 pub fn read_effect_preset(path: String) -> Result<String, BridgeError> {

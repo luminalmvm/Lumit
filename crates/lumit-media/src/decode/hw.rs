@@ -555,7 +555,7 @@ impl VideoDecoder {
         }
         let device = device_type(&self.decoder);
         let kind = (self.decoder.codec_id, self.decoder.sw_pix_fmt);
-        self.drop_to_software()?;
+        self.reopen(None, false)?;
         say_once(format!("hardware decode: dropped to software: {err}"));
         let frame = self.decode_exact_once(n)?;
         if let Some(device) = device {
@@ -567,19 +567,20 @@ impl VideoDecoder {
         Ok(frame)
     }
 
-    /// Rebuild the decoder in software. The next frame seeks, so it starts
-    /// from a keyframe with nothing of the card's left in it.
-    fn drop_to_software(&mut self) -> Result<(), MediaError> {
-        let par = self
+    pub(super) fn reopen(
+        &mut self,
+        kind: Option<HwKind>,
+        single_frame: bool,
+    ) -> Result<(), MediaError> {
+        let (par, codec) = self
             .input
             .streams()
             .iter()
             .find(|s| s.index == self.stream_index)
-            .map(|s| s.codecpar().clone())
+            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
-        let codec = AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        self.decoder = open_codec_ctx(&codec, &par, None, false)?;
+        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        self.decoder = open_codec_ctx(&codec, &par, kind, single_frame)?;
         self.next_sequential = None;
         self.last = None;
         self.reference_packet = None;

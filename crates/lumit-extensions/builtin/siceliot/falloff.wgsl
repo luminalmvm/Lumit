@@ -84,7 +84,7 @@ fn fo_value(px: vec2<f32>) -> f32 {
         return 1.0 - fract(t * reps);
     }
     // Sweep: round from the Rotation, clockwise, over the Arc.
-    var a = degrees(atan2(q.y, q.x));
+    var a = degrees(atan2(q.y, select(q.x, 1.0, all(q == vec2<f32>(0.0)))));
     a = a - 360.0 * floor(a / 360.0);
     let t = a / max(p.arc, 1e-3);
     if (t > 1.0) {

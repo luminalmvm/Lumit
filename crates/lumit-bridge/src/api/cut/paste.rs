@@ -85,6 +85,10 @@ impl Edit<'_> {
                     let size = match clip.source {
                         ClipSource::Comp(id) => {
                             let inner = doc.comp(id).ok_or(BridgeCutResult::Nothing)?;
+                            if doc.would_nest_itself(self.comp.id,id)
+                            {
+                                return Err(BridgeCutResult::WrongLayer.into());
+                            }
                             (f64::from(inner.width), f64::from(inner.height))
                         }
                         ClipSource::Footage(id) => {

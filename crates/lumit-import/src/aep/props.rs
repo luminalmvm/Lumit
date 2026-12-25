@@ -40,7 +40,7 @@
 mod btdk;
 mod feather;
 mod gradient;
-mod keys;
+pub(crate) mod keys;
 #[cfg(test)]
 use keys::DEFAULT_INFLUENCE;
 use keys::{fill_separated, keyframes, records, resolve_ease, time_of};
@@ -98,18 +98,30 @@ const PARAM_TOPIC: &[u8] = &[13, 14, 15];
 /// histogram, Hue/Saturation's channel ranges. The DOM cannot read these at
 /// all; the file can, and does, so the bytes come through.
 const PARAM_ARBITRARY: u8 = 11;
+const PARAM_WHOLE_SLIDER: u8 = 1;
 const PARAM_SLIDER: u8 = 2;
 const PARAM_ANGLE: u8 = 3;
 const PARAM_CHECKBOX: u8 = 4;
+const PARAM_COLOUR: u8 = 5;
+const PARAM_POINT: u8 = 6;
 const PARAM_POPUP: u8 = 7;
 const PARAM_FLOAT_SLIDER: u8 = 10;
+const PARAM_POINT_3D: u8 = 18;
 
 /// One effect's parameter definitions, by match name — the `pard` records in
-/// the effect's own `parT` list. Each holds the SDK parameter type and the
-/// plug-in's own name for the slot, which is the name scripting reports: a
-/// parameter's `tdsn` is sometimes the neighbouring slot's name instead. A
-/// popup's options come last, from the `pdnm` after its definition.
-pub(crate) type ParamTypes = std::collections::HashMap<String, (u8, String, Vec<String>)>;
+/// the effect's own `parT` list. The label is the name scripting reports: a
+/// parameter's `tdsn` is sometimes the neighbouring slot's name instead.
+pub(crate) type ParamTypes = std::collections::HashMap<String, Param>;
+
+#[derive(Debug)]
+pub(crate) struct Param {
+    place: usize,
+    kind: u8,
+    label: String,
+    options: Vec<String>,
+    default: Option<(&'static str, Vec<f64>)>,
+    range: Option<(f64, f64)>,
+}
 
 pub(crate) type Definitions = std::collections::HashMap<String, ParamTypes>;
 
@@ -450,6 +462,7 @@ pub(super) fn read_effect(
         }
         None => (Vec::new(), true, None),
     };
+    let children = with_defaults(children, inner);
     // A pseudo effect leaves `fnam` empty and keeps the name its maker gave
     // it on the parameter group, which is the name expressions ask for.
     let name = name.or(own_name.filter(|name| !name.trim().is_empty()));
@@ -461,6 +474,102 @@ pub(super) fn read_effect(
         group: Some(children),
         ..Property::default()
     }
+}
+
+fn with_defaults(mut children: Vec<Property>, ctx: Ctx<'_>) -> Vec<Property> {
+    let Some(params) = ctx.params else {
+        return children;
+    };
+    for (name, param) in params {
+        let Some((value_type, raw)) = &param.default else {
+            continue;
+        };
+        if children.iter().any(|p| p.match_name.as_ref() == Some(name)) {
+            continue;
+        }
+        let colour = *value_type == "colour";
+        let scale = match raw.len() {
+            3 => vec![ctx.layer.0, ctx.layer.1, ctx.layer.1],
+            n => scale_of(name, colour, n, ctx),
+        };
+        children.push(Property {
+            match_name: Some(name.clone()),
+            name: Some(param.label.clone()).filter(|l| !l.trim().is_empty()),
+            value_type: Some((*value_type).to_string()),
+            value: resolve(raw, raw.len(), colour, &scale),
+            options: Some(param.options.clone()).filter(|o| !o.is_empty()),
+            control: control_of(param.kind),
+            range: param.range,
+            ..Property::default()
+        });
+    }
+    children.sort_by_key(|p| {
+        p.match_name
+            .as_ref()
+            .and_then(|name| params.get(name))
+            .map_or(usize::MAX, |param| param.place)
+    });
+    children
+}
+
+fn control_of(kind: u8) -> Option<String> {
+    Some(
+        match kind {
+            PARAM_SLIDER | PARAM_FLOAT_SLIDER => "slider",
+            PARAM_ANGLE => "angle",
+            PARAM_CHECKBOX => "checkbox",
+            PARAM_POPUP => "popup",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+fn default_of(body: &[u8], kind: u8) -> Option<(&'static str, Vec<f64>)> {
+    const CANNOT_KEY: u32 = 1;
+    let fixed = |at: usize| i32_at(body, at).map(|v| f64::from(v) / 65536.0);
+    let long = |at: usize| {
+        let bytes = body.get(at..at + 8)?;
+        Some(f64::from_be_bytes(bytes.try_into().ok()?))
+    };
+    let slider = matches!(
+        kind,
+        PARAM_WHOLE_SLIDER | PARAM_SLIDER | PARAM_ANGLE | PARAM_FLOAT_SLIDER
+    );
+    if slider && bit(u8_at(body, 51)?, CANNOT_KEY) {
+        return None;
+    }
+    let one = |v: f64| Some(("float", vec![v]));
+    match kind {
+        PARAM_WHOLE_SLIDER => one(f64::from(i32_at(body, 140)?)),
+        PARAM_SLIDER => one(fixed(140)?),
+        PARAM_ANGLE => one(fixed(60)?),
+        PARAM_CHECKBOX => one(f64::from(u8_at(body, 60)?)),
+        PARAM_POPUP => one(f64::from(u16_at(body, 62)?)),
+        PARAM_FLOAT_SLIDER => one(f64::from(f32_at(body, 120)?)),
+        PARAM_COLOUR => Some((
+            "colour",
+            body.get(60..64)?.iter().map(|c| f64::from(*c)).collect(),
+        )),
+        PARAM_POINT => Some(("point", vec![fixed(68)? / 100.0, fixed(72)? / 100.0])),
+        PARAM_POINT_3D => Some((
+            "point3",
+            vec![long(80)? / 100.0, long(88)? / 100.0, long(96)? / 100.0],
+        )),
+        _ => None,
+    }
+}
+
+fn range_of(body: &[u8], kind: u8) -> Option<(f64, f64)> {
+    Some(match kind {
+        PARAM_WHOLE_SLIDER => (i32_at(body, 132)?.into(), i32_at(body, 136)?.into()),
+        PARAM_SLIDER => (
+            f64::from(i32_at(body, 132)?) / 65536.0,
+            f64::from(i32_at(body, 136)?) / 65536.0,
+        ),
+        PARAM_FLOAT_SLIDER => (f32_at(body, 112)?.into(), f32_at(body, 116)?.into()),
+        _ => return None,
+    })
 }
 
 pub(crate) fn read_definitions(root: &[Chunk<'_>]) -> Definitions {
@@ -491,12 +600,22 @@ fn read_param_types(part: &Chunk<'_>) -> ParamTypes {
         } else if child.id == *b"pard" {
             if let (Some(name), Some(kind)) = (named.take(), u8_at(child.body, 15)) {
                 let label = child.body.get(16..48).map(text_of).unwrap_or_default();
-                out.insert(name.clone(), (kind, label, Vec::new()));
+                out.insert(
+                    name.clone(),
+                    Param {
+                        place: out.len(),
+                        kind,
+                        label,
+                        options: Vec::new(),
+                        default: default_of(child.body, kind),
+                        range: range_of(child.body, kind),
+                    },
+                );
                 last = Some(name);
             }
         } else if child.id == *b"pdnm" {
             if let Some(slot) = last.as_ref().and_then(|name| out.get_mut(name)) {
-                slot.2 = super::essential::options_of(&child);
+                slot.options = super::essential::options_of(&child);
             }
         }
     }
@@ -741,27 +860,16 @@ fn read_leaf(
     // not a value — scripting reports both as unreadable, and so does this.
     let declared = ctx.params.and_then(|table| table.get(match_name));
     if let Some(label) = declared
-        .map(|(_, label, _)| label)
+        .map(|param| &param.label)
         .filter(|l| !l.trim().is_empty())
     {
         node.name = Some(label.clone());
     }
     node.options = declared
-        .map(|(_, _, options)| options.clone())
+        .map(|param| param.options.clone())
         .filter(|options| !options.is_empty());
-    let declared = declared.map(|(kind, _, _)| *kind);
-    node.control = declared.and_then(|kind| {
-        Some(
-            match kind {
-                PARAM_SLIDER | PARAM_FLOAT_SLIDER => "slider",
-                PARAM_ANGLE => "angle",
-                PARAM_CHECKBOX => "checkbox",
-                PARAM_POPUP => "popup",
-                _ => return None,
-            }
-            .to_string(),
-        )
-    });
+    let declared = declared.map(|param| param.kind);
+    node.control = declared.and_then(control_of);
     let end = |id: &[u8; 4]| {
         inside
             .iter()
@@ -790,6 +898,14 @@ fn read_leaf(
                 .map_or_else(Vec::new, |chunk| chunk.body.to_vec());
             node.value_type = Some("custom_blob".to_string());
             node.value = Some(json!({ "bytes": hex(&bytes) }));
+            let keys = blob
+                .children()
+                .ok()
+                .filter(|chunk| chunk.id == *b"aRbp")
+                .count();
+            if keys > 1 {
+                node.value = Some(json!({ "bytes": hex(&bytes), "keys": keys }));
+            }
             node.unreadable = Some(format!(
                 "arbitrary data: {} bytes carried undecoded",
                 bytes.len()

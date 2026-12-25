@@ -248,7 +248,7 @@ pub(super) fn feed_source(
             //
             // On Flow between two frames the picture is made from both, so
             // both are named, with how far along and the Flow settings.
-            let pair = lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps);
+            let pair = crate::moments::flow_pair(layer, nested, (lt, comp_fps), visited);
             let st = pair.map_or_else(
                 || lumit_core::model::nested_source_time(layer, nested, lt),
                 |(a, _, _)| a,
@@ -559,7 +559,7 @@ fn flow_effective_at<'a>(
 /// this frame, since a propagation landing changes the picture and no row of
 /// the document. A brush whose seed row says **Segment** also carries which
 /// pack read the base frame (docs/impl/addons.md §7).
-fn feed_roto(
+pub(super) fn feed_roto(
     h: &mut blake3::Hasher,
     layer: &lumit_core::model::Layer,
     frame: u64,
@@ -604,7 +604,7 @@ fn feed_brush(
 ///
 /// Emits nothing for a layer with no such effect, which is every layer of every
 /// project written before this existed.
-fn feed_planes(
+pub(super) fn feed_planes(
     h: &mut blake3::Hasher,
     layer: &lumit_core::model::Layer,
     frame: u64,
@@ -680,7 +680,7 @@ pub(super) fn feed_graph_analyses(
 }
 
 /// Callers hash the sub-frame `source_time` *after* this.
-fn feed_interp(
+pub(super) fn feed_interp(
     h: &mut blake3::Hasher,
     i: &lumit_core::retime::Interpolation,
     lt: f64,

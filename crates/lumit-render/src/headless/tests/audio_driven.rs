@@ -1,6 +1,6 @@
 use super::*;
 
-fn audio_driven_doc(source: u32) -> Option<(tempfile::TempDir, Document, Uuid)> {
+pub(super) fn audio_driven_doc(source: u32) -> Option<(tempfile::TempDir, Document, Uuid)> {
     use lumit_core::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_THIS_COMP};
     use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 

@@ -1191,7 +1191,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _middleDown(PointerDownEvent event) {
     if (event.buttons != kMiddleMouseButton) return;
     _middle = _MiddleDrag(
-      zoom: HardwareKeyboard.instance.isControlPressed,
+      zoom: ctrlHeld(),
       start: event.localPosition,
     );
   }
@@ -1276,7 +1276,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   bool get _addToSelection =>
       HardwareKeyboard.instance.isShiftPressed ||
-      HardwareKeyboard.instance.isControlPressed;
+      ctrlHeld();
 
   void _selectKey(String id, {bool toggle = false}) {
     if (toggle && widget.selectedKeys.contains(id)) {
@@ -1318,7 +1318,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
-    if (HardwareKeyboard.instance.isControlPressed || widget.penArmed) {
+    if (ctrlHeld() || widget.penArmed) {
       _addKeyAt(local, range, height);
       return;
     }
@@ -1710,6 +1710,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ));
       }
       if (!retimed) continue;
+      final moved = [for (final p in placed) p.$2];
       placed.sort((a, b) => a.$1.compareTo(b.$1));
       var collides = false;
       for (var i = 0; i + 1 < placed.length; i++) {
@@ -1725,6 +1726,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         continue;
       }
       edits[channel] = BridgeScalar.keyframed([for (final p in placed) p.$2]);
+      edits.addAll(linkedHalvesFollowing(channel, keys, moved));
       for (var i = 0; i < placed.length; i++) {
         if (placed[i].$3) newSelection.add('${channel.id}#$i');
       }
@@ -2070,7 +2072,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         // or let go mid-drag without the point jumping. A fine drag is too
         // exact to want the every-frame guide's pull, and `Ctrl` is what lets
         // go of a snap everywhere else here.
-        final fine = HardwareKeyboard.instance.isControlPressed;
+        final fine = ctrlHeld();
         final span =
             (range.$2 - range.$1).abs() < 1e-12 ? 1.0 : range.$2 - range.$1;
         final perPixel = span / (height <= 0 ? 1 : height);
@@ -3791,7 +3793,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   return;
                 }
                 _selectKey(id,
-                    toggle: HardwareKeyboard.instance.isControlPressed);
+                    toggle: ctrlHeld());
               },
               onSecondaryTapDown: (d) => _showKeyMenu(
                   channel, i, d.globalPosition,

@@ -46,6 +46,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../state/ui_state.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'graph_panel.dart';
@@ -422,8 +423,8 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       _set(at, name: details.name, colour: details.colour);
     }
     try {
-      file.writeAsStringSync(
-          groupText(details.name, details.colour, members));
+      writeWhole(
+          file, groupText(details.name, details.colour, members));
       editSavedGroup(path: file.path, to: file.path, details: details);
     } catch (_) {
       // The library is the user's own folder. A write it refused leaves the

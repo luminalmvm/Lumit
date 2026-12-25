@@ -1,4 +1,4 @@
-use super::{engine, ensure_device, forget, lock, send, Cmd, Device, Loaded};
+use super::{engine, ensure_device, forget, lock, send, Cmd, Loaded};
 use lumit_audio::plan::MixPlan;
 use lumit_render::mix::graph::{GraphInfo, GraphNode};
 use std::sync::Arc;
@@ -95,7 +95,7 @@ fn listen(
     let start_s = start_s.max(0.0);
     {
         let mut st = lock();
-        if matches!(st.device, Device::Unavailable) {
+        if st.device.just_failed() {
             return;
         }
         if let (Some(frame), Some(file)) = (skim, sound.as_ref()) {

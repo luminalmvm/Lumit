@@ -131,8 +131,8 @@ impl Realiser<'_> {
     ///
     /// **What the walk does not carry in v1** (§2.3), each the same boundary a
     /// group header takes: neighbour frames, flow fields, the below-stack,
-    /// paint, lighting and mask paths. Each is a carriage a step would grow,
-    /// and none blocks the compositing the graph is for.
+    /// paint, lighting and all but Audio spectrum's mask paths. Each is a
+    /// carriage a step would grow, and none blocks what the graph is for.
     ///
     /// Each step keeps its picture with its [`Bounds`], which can reach past
     /// the frame. Only the Output is cut back to it.
@@ -312,6 +312,7 @@ impl Realiser<'_> {
                     plane,
                     baked_from,
                     points,
+                    mask_paths,
                     ..
                 } => {
                     let (tex, from) =
@@ -335,9 +336,17 @@ impl Realiser<'_> {
                         plan.room,
                     );
                     let room = from.union(want);
+                    let mut moved_paths = None;
                     if room != frame {
                         let (x, y) = (-room.x as f32, -room.y as f32);
                         ops.set_in([x, y], [x, y, w as f32, h as f32]);
+                        moved_paths = ops.get(0).filter(|_| !mask_paths.is_empty()).map(|op| {
+                            crate::build::audio_spectrum_levels::moved(
+                                mask_paths,
+                                op.params,
+                                [x, y],
+                            )
+                        });
                     }
                     let tex = place((tex, from), room);
                     let luts = self.load_tables(colour_tables);
@@ -379,10 +388,10 @@ impl Realiser<'_> {
                         }],
                         &flare_lens,
                         &[bind(matte)],
-                        // A graph has no masks and no graph of its own to run
-                        // here: a nested graph was lowered into these very
-                        // steps rather than left as an op.
-                        &[],
+                        // A graph has no graph of its own to run here: a
+                        // nested graph was lowered into these very steps
+                        // rather than left as an op.
+                        moved_paths.as_deref().unwrap_or(mask_paths),
                         points,
                         &crate::fxops::Side {
                             roto: &roto,

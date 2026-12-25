@@ -296,6 +296,10 @@ impl DocumentAudio<'_> {
 }
 
 impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
+    fn fps(&self) -> Option<f64> {
+        Some(self.comp.frame_rate.fps())
+    }
+
     /// `from` and `to` are **layer time**, which for sound is source time: a
     /// layer's start offset is exactly what the mixer subtracts to find its
     /// place in the file (`lumit_audio::mix::place_on_timeline`), so the two
@@ -468,7 +472,8 @@ fn fingerprint(comp: &Composition, jobs: &[AudioJob]) -> u64 {
             .into_iter()
             .chain(buses.map(|b| &b.retime))
         {
-            let read = (&r.map, r.origin_s, r.held, r.pitch_follows_speed);
+            let clock = (r.origin_s, r.comp_start_s);
+            let read = (&r.map, clock, r.held, r.pitch_follows_speed);
             h.update(format!("{read:?}").as_bytes());
         }
     }

@@ -479,6 +479,43 @@ fn an_upstream_edit_misses() {
 }
 
 #[test]
+fn a_matte_set_to_this_layer_is_not_the_unmatted_picture() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let ops = stack(&[("exposure", "stops", 2.0)]);
+    let drawn = |matte: LayerInput, cache: &std::cell::RefCell<FxCache>| {
+        let out = run_ops(
+            ctx.fx(),
+            &ctx,
+            source(&ctx),
+            W,
+            H,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[matte],
+            &[],
+            &[],
+            &Side::NONE,
+            &[],
+            None,
+            Some((cache, 7)),
+        );
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("readback")
+    };
+    let cache = warm_cache();
+    let plain = drawn(LayerInput::Absent, &cache);
+    let matted = drawn(LayerInput::ThisLayer, &cache);
+    assert_eq!(matted, drawn(LayerInput::ThisLayer, &warm_cache()));
+    assert_ne!(matted, plain);
+}
+
+#[test]
 fn a_bound_picture_breaks_the_chain() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();

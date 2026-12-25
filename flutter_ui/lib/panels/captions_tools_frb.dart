@@ -12,6 +12,7 @@ import '../shell/create_captions_dialog_frb.dart'
     show CaptionPunctuationRemoval, captionPunctuation, importCaptionsFrb, speakerLabelsName;
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
+import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/text_documents.dart';
@@ -93,6 +94,12 @@ Future<void> showCaptionStylePopover(
           setState(() => wearing = worn());
         }
 
+        Future<bool> mayTake(String name) async =>
+            savedCaptionStyles(ui.workspace).every((s) => s.name != name) ||
+            context.mounted &&
+                await askBefore(context, l10n.presetReplace(name),
+                    l10n.gradeLookReplaceYes);
+
         Future<void> save() async {
           var name = l10n.captionsStyleName(1);
           final taken = {
@@ -128,7 +135,12 @@ Future<void> showCaptionStylePopover(
                         title: l10n.rename,
                         suggested: saved.name,
                         confirm: l10n.rename);
-                    if (to == null || to.trim().isEmpty) return;
+                    if (to == null ||
+                        to.trim().isEmpty ||
+                        to.trim() == saved.name ||
+                        !await mayTake(to.trim())) {
+                      return;
+                    }
                     renameCaptionStyle(ui.workspace, saved.name, to.trim());
                     setState(() => wearing = worn());
                   },

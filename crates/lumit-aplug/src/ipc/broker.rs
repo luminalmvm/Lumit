@@ -546,12 +546,8 @@ impl Broker {
         let instance = handle.bits();
         let record = bring.clone();
         let message = HostMessage::CreateInstance { instance, bring };
-        let control = if self.instances.is_empty() && self.report.described.is_empty() {
-            describe_deadline(&self.config.quirks)
-        } else {
-            self.config.quirks.control_timeout
-        };
-        match self.action(&message, control) {
+        let load = describe_deadline(&self.config.quirks);
+        match self.action(&message, load) {
             Ok(BrokerMessage::Created { latency, warning }) => {
                 self.instances.insert(instance, record);
                 Ok(Created {
@@ -829,16 +825,19 @@ impl Broker {
             .filter(|(_, record)| !disabled.contains(&record.plugin_id))
             .map(|(id, record)| (*id, record.clone()))
             .collect();
-        let mut control = describe_deadline(&self.config.quirks);
+        let control = describe_deadline(&self.config.quirks);
         for (instance, record) in records {
-            let _ = self.exchange(
+            let made = self.exchange(
                 &HostMessage::CreateInstance {
                     instance,
                     bring: record,
                 },
                 control,
             );
-            control = self.config.quirks.control_timeout;
+            if made.is_err() {
+                self.kill();
+                return Err(BrokerError::Unexpected("no instance on restart"));
+            }
         }
         Ok(())
     }

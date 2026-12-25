@@ -532,7 +532,9 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
             LogicalKeyboardKey.f2:
         final first =
             _shown.where((c) => _picked.contains(c.id)).firstOrNull;
-        if (first == null || first.gone) return false;
+        if (first == null || first.gone || _ui.keymap.stops(event)) {
+          return false;
+        }
         if (event is KeyDownEvent) _startRename(first);
         return true;
     }

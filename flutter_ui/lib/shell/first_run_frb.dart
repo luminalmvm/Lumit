@@ -37,9 +37,12 @@ const _workspaces = [
 typedef FirstRunAnswer = ({
   WorkspacePreset? workspace,
   BridgeKeymapPreset keys,
-  bool autoUpdate,
-  bool shareUsage,
 });
+
+class _Ticks {
+  bool autoUpdate = true;
+  bool shareUsage = true;
+}
 
 /// Show the screen if this machine has never answered it, and record the
 /// answer. Does nothing at all on any later launch, so callers can call it
@@ -53,6 +56,7 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
   final shape = workspace.themeShape;
   final scheme = workspace.themeChoice;
   final language = workspace.interface.language;
+  final ticks = _Ticks();
   final answer = await showLumitModal<FirstRunAnswer>(
     context: context,
     // An id, so a stray click beside the window doesn't skip the questions.
@@ -60,12 +64,16 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
     initialSize: const Size(640, 480),
     minSize: const Size(520, 380),
     builder: (close) =>
-        _FirstRun(workspace: workspace, usage: usage, onChoose: close),
+        _FirstRun(
+            workspace: workspace,
+            usage: usage,
+            ticks: ticks,
+            onChoose: close),
   );
   // Escape is the same as Skip: the questions have been put, so they are not
   // put again, and Lumit's defaults stand.
-  workspace.setAutoUpdate(answer?.autoUpdate ?? true);
-  workspace.setShareUsage(answer?.shareUsage ?? true);
+  workspace.setAutoUpdate(ticks.autoUpdate);
+  workspace.setShareUsage(ticks.shareUsage);
   final preset = answer?.workspace;
   if (answer == null || preset == null) {
     workspace.setShape(shape);
@@ -90,9 +98,13 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
 class _FirstRun extends StatefulWidget {
   final Workspace workspace;
   final UsageData? usage;
+  final _Ticks ticks;
   final ValueChanged<FirstRunAnswer?> onChoose;
   const _FirstRun(
-      {required this.workspace, required this.usage, required this.onChoose});
+      {required this.workspace,
+      required this.usage,
+      required this.ticks,
+      required this.onChoose});
 
   @override
   State<_FirstRun> createState() => _FirstRunState();
@@ -104,16 +116,11 @@ class _FirstRunState extends State<_FirstRun> {
 
   BridgeKeymapPreset _keys = BridgeKeymapPreset.lumit;
 
-  /// Permission to look for new versions, not to fetch them.
-  bool _autoUpdate = true;
-
-  bool _shareUsage = true;
+  _Ticks get _ticks => widget.ticks;
 
   void _answer(WorkspacePreset? workspace) => widget.onChoose((
         workspace: workspace,
         keys: _keys,
-        autoUpdate: _autoUpdate,
-        shareUsage: _shareUsage,
       ));
 
   @override
@@ -258,15 +265,16 @@ class _FirstRunState extends State<_FirstRun> {
                                 GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => setState(
-                                      () => _shareUsage = !_shareUsage),
+                                      () => _ticks.shareUsage =
+                                          !_ticks.shareUsage),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       HouseCheckbox(
                                         key: const ValueKey('first-run-usage'),
-                                        value: _shareUsage,
-                                        onChanged: (on) =>
-                                            setState(() => _shareUsage = on),
+                                        value: _ticks.shareUsage,
+                                        onChanged: (on) => setState(
+                                            () => _ticks.shareUsage = on),
                                       ),
                                       const SizedBox(width: 8),
                                       Text(l10n.usageShare, style: t.body),
@@ -299,16 +307,16 @@ class _FirstRunState extends State<_FirstRun> {
                       ? null
                       : GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () =>
-                              setState(() => _autoUpdate = !_autoUpdate),
+                          onTap: () => setState(() =>
+                              _ticks.autoUpdate = !_ticks.autoUpdate),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               HouseCheckbox(
                                 key: const ValueKey('first-run-auto-update'),
-                                value: _autoUpdate,
+                                value: _ticks.autoUpdate,
                                 onChanged: (on) =>
-                                    setState(() => _autoUpdate = on),
+                                    setState(() => _ticks.autoUpdate = on),
                               ),
                               const SizedBox(width: 8),
                               Text(l10n.settingsAutomaticUpdates,

@@ -284,7 +284,7 @@ pub(super) fn publish_preview(
     asked: f32,
     mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
-    if !crate::realtime::live_update() {
+    if !crate::realtime::live_update() || state.playback.is_some() {
         return Ok(());
     }
     let wireframe = crate::realtime::wireframe_drags();

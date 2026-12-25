@@ -86,6 +86,13 @@ pub fn start(source: PathBuf, dest: PathBuf) -> ProxyHandle {
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     std::thread::spawn(move || {
+        let dest = match untaken(&dest) {
+            Ok(dest) => dest,
+            Err(e) => {
+                let _ = tx.send(ProxyEvent::Failed(e));
+                return;
+            }
+        };
         let result = run(&source, &dest, &tx, &flag);
         let _ = match result {
             Ok(()) if flag.load(Ordering::Relaxed) => {
@@ -143,7 +150,11 @@ pub fn transcode(
         .narrowed();
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
     let settings = VideoSettings {
-        codec: VideoCodec::H264,
+        codec: if crate::standin::is_see_through(source) {
+            VideoCodec::ProRes4444
+        } else {
+            VideoCodec::H264
+        },
         width: first.width,
         height: first.height,
         fps_num,
@@ -173,6 +184,22 @@ pub fn transcode(
     }
     encoder.finish().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn untaken(wanted: &Path) -> Result<PathBuf, String> {
+    let stem = wanted.file_stem().unwrap_or_default().to_string_lossy();
+    for n in 1..10_000 {
+        let path = match n {
+            1 => wanted.to_path_buf(),
+            _ => wanted.with_file_name(format!("{stem}_{n}.mov")),
+        };
+        match std::fs::File::create_new(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("every name for the proxy is taken".into())
 }
 
 fn run(
@@ -286,9 +313,32 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_transcode_stops_and_is_not_an_error() {
+    fn a_proxy_leaves_a_file_of_its_name_alone() {
         let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join("shot_proxy.mov");
+        std::fs::write(&theirs, b"the camera's own").unwrap();
+        let made = |source: &Path| {
+            let handle = start(source.to_path_buf(), proxy_path_for(source));
+            handle.events.iter().find_map(|event| match event {
+                ProxyEvent::Done(path) => Some(Ok(path)),
+                ProxyEvent::Failed(error) => Some(Err(error)),
+                ProxyEvent::Progress { .. } => None,
+            })
+        };
+        let broken = dir.path().join("shot.avi");
+        std::fs::write(&broken, b"no picture").unwrap();
+        assert!(made(&broken).unwrap().is_err());
+
         let source = dir.path().join("shot.mp4");
+        plain_clip(&source);
+        assert_eq!(
+            made(&source).unwrap(),
+            Ok(dir.path().join("shot_proxy_2.mov"))
+        );
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"the camera's own");
+    }
+
+    fn plain_clip(source: &Path) {
         let settings = VideoSettings {
             codec: VideoCodec::H264,
             width: 320,
@@ -301,11 +351,18 @@ mod tests {
             colour: ColourTags::default(),
             depth: lumit_media::encode::BitDepth::Eight,
         };
-        let mut enc = Encoder::open(&source, Some(&settings), None, &Metadata::new()).unwrap();
+        let mut enc = Encoder::open(source, Some(&settings), None, &Metadata::new()).unwrap();
         for _ in 0..12 {
             enc.write_rgba(&vec![90u8; 320 * 240 * 4]).unwrap();
         }
         enc.finish().unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_transcode_stops_and_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("shot.mp4");
+        plain_clip(&source);
 
         let cancel = AtomicBool::new(true);
         let dest = dir.path().join("cancelled_proxy.mov");

@@ -203,13 +203,17 @@ Lumit can read a composition's audio and place a **beat marker** on each detecte
 - **Composition ▸ Detect beats** listens to the composition's mix and replaces its beat
   markers. Other markers are kept. A sound layer's own menu has it too, and listens to that
   layer alone.
-- **Composition ▸ Clear beat markers** removes all beat markers in the composition.
+- **Composition ▸ Clear beat markers** removes all beat markers in the composition, and its
+  beat grid.
 - The **Beats** section of the [Audio panel](/panels/audio/#beats) sets what is listened
   to, how keenly, over what range and at what tempo.
 
 Detection runs in the background behind a progress card, and a notice says how many
 markers were placed and at what tempo. Where a tempo was found, the ruler numbers the bars,
 at the **Beats per bar** set in the [Audio panel](/panels/audio/#beats), 4 by default.
+
+To mark every beat of a tempo you know, type it into **BPM** in the same section. See
+[Beat grid](/use/markers/#beat-grid).
 
 <Shot file="use-audio-beat-markers.webp" caption="Beat markers along the Audio timeline's ruler, with the bars numbered." />
 

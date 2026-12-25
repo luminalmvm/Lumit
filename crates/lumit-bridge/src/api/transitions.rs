@@ -139,6 +139,20 @@ impl CompositionReference {
                     _ => false,
                 })
         };
+        let last_fade = |l: &Layer| -> Option<f64> {
+            let Animation::Keyframed(keys) = &l.transform.opacity.animation else {
+                return None;
+            };
+            let [a, b] = keys.as_slice() else { return None };
+            let (from, to) = (local(l, start).ok()?, local(l, end).ok()?);
+            let centred = a.time.checked_add(b.time).ok()? == from.checked_add(to).ok()?;
+            let replaced = l.effects.iter().any(|e| earlier(e, from));
+            (replaced && centred && a.value.min(b.value) == 0.0).then(|| a.value.max(b.value))
+        };
+        let full = match &upper.transform.opacity.animation {
+            Animation::Static(full) => Some(*full),
+            _ => last_fade(upper),
+        };
         let mut ops = Vec::new();
         let mut add = |l: &Layer, side: Option<Side>| -> Result<(), BridgeError> {
             let span = (local(l, start)?, local(l, end)?);
@@ -180,7 +194,15 @@ impl CompositionReference {
         };
         // The upper layer fades across `cross` of the overlap about its middle,
         // so the two pictures add up to a whole one.
-        if let (true, Animation::Static(full)) = (cross > 0.0, &upper.transform.opacity.animation) {
+        let mut fade = |animation| {
+            ops.push(Op::SetTransformProperty {
+                comp: self.id,
+                layer: upper.id,
+                prop: lumit_core::model::TransformProp::Opacity,
+                animation,
+            });
+        };
+        if let (true, Some(full)) = (cross > 0.0, full) {
             let bad = |_: TimeError| BridgeError::InvalidTime;
             let len = end.checked_sub(start).map_err(bad)?;
             let mid = Rational::new(1, 2)
@@ -194,9 +216,9 @@ impl CompositionReference {
                 mid.checked_add(half).map_err(bad)?,
             );
             let (from, to) = if upper_going {
-                (*full, 0.0)
+                (full, 0.0)
             } else {
-                (0.0, *full)
+                (0.0, full)
             };
             let key = |time, value| Keyframe {
                 time,
@@ -204,15 +226,12 @@ impl CompositionReference {
                 interp_in: SideInterp::Linear,
                 interp_out: SideInterp::Linear,
             };
-            ops.push(Op::SetTransformProperty {
-                comp: self.id,
-                layer: upper.id,
-                prop: lumit_core::model::TransformProp::Opacity,
-                animation: Animation::Keyframed(vec![
-                    key(local(upper, times.0)?, from),
-                    key(local(upper, times.1)?, to),
-                ]),
-            });
+            fade(Animation::Keyframed(vec![
+                key(local(upper, times.0)?, from),
+                key(local(upper, times.1)?, to),
+            ]));
+        } else if let Some(full) = last_fade(upper) {
+            fade(Animation::Static(full));
         }
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;

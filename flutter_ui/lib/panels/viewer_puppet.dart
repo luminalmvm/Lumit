@@ -37,6 +37,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -146,15 +147,23 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   ({UuidValue? layer, double density, double expansion}) _armed =
       (layer: null, density: 0, expansion: 0);
 
+  late (double, double) _options;
+
+  void _listen() {
+    final tools = widget.uiState.tools;
+    _options = (tools.puppetDensity, tools.puppetExpansion);
+    tools.addListener(_onToolsChanged);
+    widget.uiState.playing.addListener(_syncPreview);
+  }
+
   VoidCallback? _escapeRelease;
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
-    widget.uiState.tools.addListener(_onToolsChanged);
-    widget.uiState.playing.addListener(_syncPreview);
+    _listen();
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
@@ -164,8 +173,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (old.uiState != widget.uiState) {
       old.uiState.tools.removeListener(_onToolsChanged);
       old.uiState.playing.removeListener(_syncPreview);
-      widget.uiState.tools.addListener(_onToolsChanged);
-      widget.uiState.playing.addListener(_syncPreview);
+      _listen();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
@@ -230,6 +238,10 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// thing Flutter will not have. A toolbar drag is never in a build.
   void _onToolsChanged() {
     _syncPreview();
+    final tools = widget.uiState.tools;
+    final was = _options;
+    _options = (tools.puppetDensity, tools.puppetExpansion);
+    if (_options == was) return;
     final box = widget.active ? _target : null;
     if (box == null) return;
     // The mesh a puppeted layer already has is built from the numbers on its own
@@ -237,12 +249,13 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     // "re-meshing on commit" rule. One-way: the block takes what the toolbar
     // says, and the toolbar never reads it back.
     try {
-      _pushMeshOptions(box, widget.uiState.tools);
+      _pushMeshOptions(box, was);
     } catch (_) {
     }
   }
 
-  void _pushMeshOptions(LayerBox box, ToolsState tools) {
+  void _pushMeshOptions(LayerBox box, (double, double) was) {
+    final tools=widget.uiState.tools;
     final puppet = box.puppet;
     if (puppet == null) return;
     if (puppet.density == tools.puppetDensity &&
@@ -301,8 +314,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reason it is the pointer rather than a selection that decides: a pin is
   /// aimed at on the picture, and there is nowhere else to aim from.
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
-    if (event.logicalKey != LogicalKeyboardKey.delete) return false;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.delete &&
+        event.logicalKey != LogicalKeyboardKey.backspace) {
+      return false;
+    }
     final box = _target;
     final at = _pointer;
     if (box == null || at == null) return false;

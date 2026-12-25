@@ -25,6 +25,7 @@ import 'clip_artwork_binding.dart';
 import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import '../state/effect_target.dart' show StackGraphReference;
@@ -800,6 +801,14 @@ class _MaskValueRowState extends State<MaskValueRow> {
     final (min, max) = _range;
     final key = ValueKey<String>(_rowKey);
     final scalar = _scalar;
+    if (scalar is BridgeScalar_Expression) {
+      return contentExpressionField(scalar,
+          layer: widget.layer,
+          comp: widget.comp,
+          frame: widget.playheadFrame,
+          decimals: _decimals,
+          onWrite: _write);
+    }
     if (scalar is! BridgeScalar_Keyframed) {
       final stored =
           _staged ?? (scalar is BridgeScalar_Static ? scalar.field0 : 0.0);

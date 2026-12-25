@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/account.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
+import 'package:lumit_flutter/state/secret_store.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -23,6 +25,49 @@ Workspace _workspace(String name) {
     Workspace.libraryHome = null;
   });
   return Workspace();
+}
+
+class _Synced extends AccountState {
+  final asked = Completer<void>(), answer = Completer<void>();
+
+  @override
+  Future<void> use(String slot, {CloudAccount? remembered}) async {}
+
+  @override
+  Future<CloudConfig?> loadConfig() async => null;
+
+  @override
+  Future<Map<String, dynamic>> call(String method, String path,
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      Map<String, String>? headers}) async {
+    if (method == 'PUT') return {'rev': 1};
+    if (path == '/v1/sync') {
+      return {
+        'groups': {
+          if (!answer.isCompleted) 'appearance': {'rev': 1},
+        },
+      };
+    }
+    if (!asked.isCompleted) asked.complete();
+    await answer.future;
+    return {
+      'rev': 1,
+      'data': {'color_scheme': 'light'},
+    };
+  }
+}
+
+class _ToServer extends HttpOverrides {
+  final int port;
+  _ToServer(this.port);
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (_, __, ___) =>
+            Socket.startConnect(InternetAddress.loopbackIPv4, port);
 }
 
 void main() {
@@ -60,6 +105,77 @@ void main() {
     expect(next.all.map((p) => p.hadPro), [true, false]);
     expect(next.current.name, 'Client desk');
     expect(next.workspace.colorScheme, LumitColorScheme.light);
+  });
+
+  test('settings still arriving stay with the profile they were for', () async {
+    final w = _workspace('profiles-late-sync');
+    w.setScheme(LumitColorScheme.darkBlue);
+    final account = _Synced()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    final profiles = ProfilesState(w, account, afterApply: () {});
+    addTearDown(profiles.dispose);
+    final theirs = profiles.add('Client desk');
+    await profiles.start();
+    await account.asked.future;
+    await profiles.switchTo(theirs);
+    account.answer.complete();
+    await pumpEventQueue();
+    expect(w.colorScheme, LumitColorScheme.darkBlue);
+  });
+
+  test('a late answer about one sign-in is not taken for another', () async {
+    for (final refused in [false, true]) {
+      final asked = Completer<void>(), answer = Completer<void>();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        Object said = const <String, dynamic>{};
+        if (request.uri.path == '/v1/auth/refresh') {
+          final j = jsonDecode(await utf8.decodeStream(request)) as Map;
+          final who = j['refresh'] as String;
+          if (who == 'mine') {
+            asked.complete();
+            await answer.future;
+            if (refused) request.response.statusCode = 401;
+          }
+          said = {
+            'access': who,
+            'access_expires':
+                DateTime.now().millisecondsSinceEpoch ~/ 1000 + 900,
+          };
+        } else if (request.uri.path == '/v1/me') {
+          final bearer = request.headers.value('authorization')!;
+          said = {'id': bearer.substring('Bearer '.length)};
+        }
+        request.response.write(jsonEncode(said));
+        await request.response.close();
+      });
+      final secrets = secretStoreOverride = {'a': 'mine', 'b': 'theirs'};
+      addTearDown(() => secretStoreOverride = null);
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final account = AccountState();
+        addTearDown(account.dispose);
+        final before = account.use('a');
+        await asked.future;
+        final after = account.use('b');
+        await pumpEventQueue();
+        answer.complete();
+        await Future.wait([before, after]);
+        expect(account.account?.id, 'theirs');
+      }, _ToServer(server.port));
+      expect(secrets, {if (!refused) 'a': 'mine', 'b': 'theirs'});
+    }
+  });
+
+  test('a sign-in the system will not hand over is left where it is', () async {
+    secretStoreOverride = {'a': 'mine'};
+    addTearDown(() => secretStoreOverride = null);
+    final account = AccountState();
+    addTearDown(account.dispose);
+    await account.use('a');
+    secretStoreOverride = const {};
+    expect(await account.accessToken(), isNull);
   });
 
   test('each profile keeps its own changes to a workspace', () async {

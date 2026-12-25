@@ -113,6 +113,10 @@ fn callback<T>(on_failure: T, f: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(on_failure)
 }
 #[cfg(not(target_arch = "wasm32"))]
+mod vst3_bundle;
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
 mod vst3_units;
 
 #[cfg(test)]

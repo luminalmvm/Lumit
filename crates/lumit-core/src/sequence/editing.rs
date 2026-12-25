@@ -264,17 +264,17 @@ impl Clip {
         }
     }
 
-    pub fn held_source_time(&self, lt: f64) -> f64 {
-        let (a, b) = (self.source_in.to_f64(), self.source_out.to_f64());
-        let time = self.source_time(lt);
-        if self
-            .retime
-            .as_ref()
-            .is_some_and(placement::uses_source_clock)
-        {
-            return time;
+    pub fn trim_window(&self) -> Option<(Rational, Rational)> {
+        if self.retime.as_ref().is_some_and(placement::uses_source_clock) {
+            return None;
         }
-        time.max(a.min(b)).min(a.max(b))
+        let (a,b)=(self.source_in,self.source_out);
+        Some((a.min(b),a.max(b)))
+    }
+
+    pub fn held_source_time(&self, lt: f64) -> f64 {
+        let t=self.source_time(lt);
+        self.trim_window().map_or(t, |(a,b)| t.max(a.to_f64()).min(b.to_f64()))
     }
 
     pub fn nested_time(&self, nested: &Composition, lt: f64) -> f64 {
@@ -417,8 +417,7 @@ impl Clip {
         let on_grid = |v: f64| Rational::from_f64_on_grid(v, Rational::FLICK_DEN).ok();
 
         let mut whole = map.clone();
-        freeze_auto::freeze_auto_around(&mut whole, tau);
-        whole.insert_key_preserving_shape(tau);
+        whole.cut_preserving_shape(tau);
         let Animation::Keyframed(keys) = &whole.animation else {
             let s = on_grid(map.value_at(tau.to_f64()))?;
             return Some((Some(map.clone()), Some(map.clone()), s));

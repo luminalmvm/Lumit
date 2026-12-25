@@ -9,6 +9,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/first_run_frb.dart';
@@ -85,6 +86,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(workspace.autoUpdate, isFalse);
+  });
+
+  testWidgets('Escape keeps both boxes as they were left', (tester) async {
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('first-run-auto-update')));
+    await tester.tap(find.byKey(const ValueKey('first-run-usage')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    expect(workspace.firstRunDone, isTrue);
+    expect(workspace.autoUpdate, isFalse);
+    expect(workspace.shareUsage, isFalse);
   });
 
   testWidgets('hovering a scheme shows it and does not choose it',

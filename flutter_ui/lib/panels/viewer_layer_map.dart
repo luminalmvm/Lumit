@@ -402,6 +402,15 @@ class ViewerLayerMap {
     return Offset(rx / sx + ax, ry / sy + ay);
   }
 
+  double scaleAt(Offset? pos) {
+    final p = pos == null ? Offset(ax, ay) : layerOf(pos);
+    final o = toScreen(p.dx, p.dy);
+    final x = toScreen(p.dx + 1, p.dy) - o;
+    final y = toScreen(p.dx, p.dy + 1) - o;
+    final scale = math.sqrt((x.dx * y.dy - x.dy * y.dx).abs());
+    return scale.isFinite ? scale : 0;
+  }
+
   /// The scale percentages a corner/edge handle at layer-space offset
   /// ([dxFromAnchor], [dyFromAnchor]) from the anchor implies when dragged so
   /// that handle lands under screen point [pointer], with the anchor, rotation

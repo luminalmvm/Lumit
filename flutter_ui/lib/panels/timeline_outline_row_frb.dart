@@ -1121,10 +1121,8 @@ class _OutlineRowState extends State<OutlineRow> {
       set(!on);
     }
 
-    // On is `text_primary`. Off rests at `text_disabled`, a clear step below,
-    // so a row's state reads at a glance down a tall stack, and comes up to
-    // `text_muted` while the pointer is over the row or the keyboard is in it,
-    // so a switch is easy to find when it is wanted.
+    // On is `text_primary` and off is `text_disabled`, a clear step below, so
+    // a row's state reads at a glance down a tall stack.
     //
     // The eye and the speaker are the exception: off, they keep `text_muted`
     // and their struck glyph at rest too. A hidden or silenced layer has to

@@ -88,6 +88,7 @@ impl Headless {
     /// footage items whose files could not be found.
     pub fn open(path: &Path) -> Result<(Self, Vec<String>), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = lumit_project::behind_link(path);
         library::register_fonts();
         let template = lumit_project::template_file::EXTENSION;
         if path

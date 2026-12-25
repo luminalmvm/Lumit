@@ -679,11 +679,12 @@ impl CompositionReference {
                             BridgeWireLightKind::Point
                         }
                         L::Spot => {
-                            let half = (light.cone_angle.value_at(lt) * 0.5).clamp(0.0, 85.0);
+                            let half = (read(layer, &light.cone_angle) * 0.5).clamp(0.0, 85.0);
                             // Where the feather starts, as the lighting pass
                             // has it: a share of the cone's angle, or of its
                             // cosine for a light from before the row.
-                            let feather = light.cone_feather.value_at(lt).clamp(0.0, 100.0) / 100.0;
+                            let feather =
+                                read(layer, &light.cone_feather).clamp(0.0, 100.0) / 100.0;
                             let inner = if light.legacy_shape {
                                 let c = half.to_radians().cos();
                                 (c + (1.0 - c) * feather).clamp(-1.0, 1.0).acos()
@@ -708,8 +709,8 @@ impl CompositionReference {
                         }
                         L::Area => {
                             let (hw, hh) = (
-                                (light.size[0].value_at(lt) * 0.5).max(0.0),
-                                (light.size[1].value_at(lt) * 0.5).max(0.0),
+                                (read(layer, &light.size[0]) * 0.5).max(0.0),
+                                (read(layer, &light.size[1]) * 0.5).max(0.0),
                             );
                             ring(
                                 &[

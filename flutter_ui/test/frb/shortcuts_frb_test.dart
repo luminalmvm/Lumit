@@ -8,18 +8,23 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
+import 'package:lumit_flutter/panels/viewer_puppet.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/widgets/escape_ladder.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -102,6 +107,39 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
       expect(play, 1, reason: 'closed, the keys are the shell again');
+    });
+
+    testWidgets('a word still being composed keeps Enter and Escape',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      const word = TextEditingValue(
+          text: 'solid',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5));
+      tester.testTextInput.updateEditingValue(word);
+      await tester.pumpAndSettle();
+      for (final key in [
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.escape,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.text('solid'), findsOneWidget, reason: key.keyLabel);
+      }
+      expect(comp.getLayers(), isEmpty);
+
+      tester.testTextInput
+          .updateEditingValue(word.copyWith(composing: TextRange.empty));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('solid'), findsNothing);
     });
 
     /// **The recurring space-bar funeral.** Menus, popups and the palette all
@@ -190,6 +228,101 @@ void main() {
       expect(comp.getLayers(), isEmpty);
       expect(p.uiState.selectedLayer.value, isNull,
           reason: 'the selection cannot outlive the layer');
+    });
+
+    testWidgets('a held Delete stops at what was picked', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      var keys = 1;
+      p.uiState.deleteClaim = () => keys-- > 0;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(comp.getLayers(), hasLength(1));
+    });
+
+    testWidgets('Backspace takes a stroke or a pin and leaves the layer',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final layer = comp.addSolidLayer();
+      UuidValue id() => UuidValue.fromString(const Uuid().v4());
+      layer.addStroke(
+        stroke: BridgeStroke(
+          id: id(),
+          name: 'Brush 1',
+          points: const [BridgeStrokePoint(x: 10, y: 10, pressure: 1)],
+          colour: const BridgeColourRgba(r: 1, g: 0, b: 0, a: 1),
+          width: 20,
+          hardness: 0.8,
+          shape: BridgeBrushShape.round,
+          opacity: 100,
+          start: const BridgeScalar.static_(0),
+          end: const BridgeScalar.static_(100),
+          mode: BridgePaintMode.paint,
+          blend: 0,
+          cloneOffsetX: 0,
+          cloneOffsetY: 0,
+        ),
+      );
+      layer.setPuppet(
+        puppet: BridgePuppet(
+          referenceTime: comp.timeOfFrame(frame: 0),
+          density: 10,
+          expansion: 8,
+          pins: [
+            BridgePuppetPin(
+              id: id(),
+              name: 'Position 1',
+              kind: BridgePuppetPinKind.position,
+              x: const BridgeScalar.static_(400),
+              y: const BridgeScalar.static_(300),
+              rotation: const BridgeScalar.static_(0),
+              scale: const BridgeScalar.static_(100),
+              amount: const BridgeScalar.static_(0),
+              extent: 0,
+            ),
+          ],
+        ),
+      );
+      p.uiState.setSelection([layer]);
+      p.uiState.activePane.value = Panel.viewer.pane();
+      p.uiState.tools.select(ToolMode.brush);
+      p.uiState.model.refresh();
+      await tester.pump();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+      expect(comp.getLayers(), hasLength(1));
+      expect(layer.getPaint(), isEmpty);
+
+      p.uiState.tools.select(ToolMode.puppetStarch);
+      await tester.pump();
+      p.uiState.tools.select(ToolMode.puppetPosition);
+      await tester.pump();
+      (double, double) mesh() =>
+          (layer.getPuppet()!.density, layer.getPuppet()!.expansion);
+      expect(mesh(), (10, 8));
+      p.uiState.tools.puppetDensity = 30;
+      expect(mesh(), (30, 8));
+      p.uiState.model.refresh();
+      await tester.pump();
+      final view = find.byType(ViewerPuppetLayer);
+      final box = tester.widget<ViewerPuppetLayer>(view).boxes.single;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(
+          location: tester.getTopLeft(view) +
+              box.map.toScreen(400, 300));
+      await mouse.moveBy(const Offset(1, 0));
+      await tester.pump();
+      p.uiState.activePane.value = Panel.viewer.pane();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+      expect(comp.getLayers(), hasLength(1));
+      expect(layer.getPuppet()?.pins ?? const [], isEmpty);
     });
 
     testWidgets('Delete in Effect controls leaves the layer', (tester) async {

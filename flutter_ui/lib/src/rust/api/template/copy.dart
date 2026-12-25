@@ -8,7 +8,7 @@ import '../template.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bridge_copy`, `clip_of_inputs`, `clip_template_of`, `copy_of`, `edit_copy`, `placed_template_of`, `shown`, `store_copy`, `stored`, `title`
+// These functions are ignored because they are not marked as `pub`: `bridge_copy`, `clip_of_inputs`, `clip_template_of`, `copy_of`, `edit_copy`, `picture_size`, `placed_template_of`, `shown`, `store_copy`, `stored`, `title`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// A copy of a graphics template.

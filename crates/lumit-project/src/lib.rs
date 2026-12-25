@@ -10,6 +10,7 @@ pub mod pack;
 mod placement_ids;
 pub mod plugins;
 pub mod publication;
+mod read_json;
 pub mod template_file;
 pub mod videos;
 
@@ -394,6 +395,18 @@ fn run_migrations(
     value
 }
 
+pub fn behind_link(path: PathBuf) -> PathBuf {
+    let Ok(to) = fs::read_link(&path) else {
+        return path;
+    };
+    let real = if cfg!(windows) {
+        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
+    } else {
+        fs::canonicalize(&path)
+    };
+    real.unwrap_or(path)
+}
+
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -569,9 +582,9 @@ fn read_project<R: Read + Seek>(
                     .any(|entry| semver_triple(entry.from) == Some(version)) =>
             {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
-                serde_json::from_value(value)?
+                read_json::read_with_blank_numbers_as_zero(&value.to_string())?
             }
-            _ => serde_json::from_str(&s)?,
+            _ => read_json::read_with_blank_numbers_as_zero(&s)?,
         }
     };
     let mut doc = doc;
@@ -632,12 +645,14 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
         .unwrap_or_else(|| "project".into());
     let slot = |k: usize| dir.join(format!("{stem}.autosave-{k}.lum"));
 
+    let next = slot(0);
+    save(doc, &next)?;
     let _ = lumit_ingress::files::remove_file(&slot(keep));
     for k in (1..keep).rev() {
         let _ = lumit_ingress::files::rename(&slot(k), &slot(k + 1));
     }
     let newest = slot(1);
-    save(doc, &newest)?;
+    lumit_ingress::files::rename(&next, &newest)?;
     Ok(newest)
 }
 
@@ -1153,6 +1168,9 @@ pub fn relative_between(base: &Path, target: &Path) -> Option<String> {
 #[must_use]
 pub fn rebase_for_save(doc: &Document, project_dir: &Path) -> Document {
     let mut doc = doc.clone();
+    if let Some(copies) = packed_media_dir(doc.id) {
+        pack::pack_duplicates(&mut doc, &copies);
+    }
     for item in &mut doc.items {
         let ProjectItem::Footage(f) = item else {
             continue;
@@ -1215,6 +1233,13 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
+        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .or_else(|| {
+            relative_between(
+                &fs::canonicalize(project_dir).ok()?,
+                &fs::canonicalize(&located).ok()?,
+            )
+        })
         .filter(|_| !cfg!(target_arch = "wasm32"))
         .unwrap_or_else(|| located.to_string_lossy().into_owned());
     if media.fingerprint.is_none() {
@@ -1554,9 +1579,7 @@ impl JournalFile {
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
         journal_queue::flush();
-        let mut line = serde_json::to_string(op)?;
-        line.push('\n');
-        self.write_lines(line.as_bytes())
+        self.write_lines(journal_queue::line(op.clone())?.as_bytes())
     }
 
     fn write_lines(&self, lines: &[u8]) -> Result<(), ProjectError> {
@@ -1589,13 +1612,19 @@ impl JournalFile {
             Err(e) => return Err(e.into()),
         };
         let mut ops = Vec::new();
-        for line in BufReader::new(file).lines() {
+        for line in BufReader::new(file).split(b'\n') {
             let line = line?;
+            let Ok(line) = std::str::from_utf8(&line) else {
+                break;
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            match serde_json::from_str(&line) {
-                Ok(op) => ops.push(op),
+            match read_json::read_with_blank_numbers_as_zero(line) {
+                Ok(mut op) => {
+                    journal_queue::find_media(&mut op);
+                    ops.push(op);
+                }
                 Err(_) => break,
             }
         }
@@ -1612,6 +1641,25 @@ impl JournalFile {
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
         self.keep_after(bytes, "")
+    }
+
+    pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
+        journal_queue::flush();
+        let all = lumit_ingress::files::read(&self.path)?;
+        let mut kept: Vec<u8> = all
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter(|line| !line.trim_ascii().is_empty())
+            .take(count)
+            .flatten()
+            .copied()
+            .collect();
+        if kept.last().is_some_and(|byte| *byte != b'\n') {
+            kept.push(b'\n');
+        }
+        let beside = self.path.with_extension("tmp");
+        lumit_ingress::files::write(&beside, &kept)?;
+        lumit_ingress::files::rename(&beside, &self.path)?;
+        Ok(())
     }
 
     /// Note that the project was closed on purpose. The edits still in the
@@ -1763,6 +1811,42 @@ mod tests {
         let json = serde_json::to_string(&layer).unwrap();
         let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
         assert_eq!(back.source_layer, layer.source_layer, "{json}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn footage_is_found_from_a_project_behind_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("disk/work/edits");
+        fs::create_dir_all(&real).unwrap();
+        let home = dir.path().join("edits");
+        std::os::unix::fs::symlink(&real, &home).unwrap();
+        let clip = dir.path().join("clip.mp4");
+        fs::write(&clip, b"clip").unwrap();
+        let mut doc = Document::new();
+        let mut item = footage("clip.mp4");
+        item.media.absolute_path = clip.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(item));
+        save(&rebase_for_save(&doc, &home), &home.join("edit.lum")).unwrap();
+        let (mut back, _) = open(&home.join("edit.lum")).unwrap();
+        let (_, missing) = resolve_all_media(&mut back, &home, &[]);
+        assert_eq!(missing, Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_opened_through_a_link_saves_to_its_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = dir.path().join("work/film.lum");
+        fs::create_dir_all(dir.path().join("work")).unwrap();
+        save(&Document::new(), &film).unwrap();
+        let link = dir.path().join("film.lum");
+        std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
+        let next = Document::new();
+        save(&next, &behind_link(link.clone())).unwrap();
+        assert_eq!(open(&film).unwrap().0.id, next.id);
+        assert_eq!(open(&link).unwrap().0.id, next.id);
+        assert_eq!(behind_link(film.clone()), film);
     }
 
     #[cfg(windows)]
@@ -2973,6 +3057,15 @@ mod tests {
         assert_eq!(newest.extra["gen"], serde_json::json!(6));
         let (oldest, _) = open(&autos.join("edit.autosave-5.lum")).unwrap();
         assert_eq!(oldest.extra["gen"], serde_json::json!(2));
+
+        for slot in [0, 1] {
+            let id = std::process::id();
+            fs::create_dir(autos.join(format!(".edit.autosave-{slot}.lum.tmp-{id}"))).unwrap();
+        }
+        autosave(&Document::new(), &project, 5).unwrap_err();
+        let (newest, _) = open(&autos.join("edit.autosave-1.lum")).unwrap();
+        assert_eq!(newest.extra["gen"], serde_json::json!(6));
+        assert!(autos.join("edit.autosave-5.lum").is_file());
     }
 
     #[test]

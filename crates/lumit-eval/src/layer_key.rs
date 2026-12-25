@@ -111,7 +111,9 @@ pub(super) fn feed_layer_clocked(
     if !layer.switches.accepts_lights && comp.layers.iter().any(|l| l.is_light()) {
         h.update(b"unlit");
     }
-    material::feed(h, comp, layer, lt);
+    let context = lumit_core::model::comp_context(doc, comp, t);
+    let read = lumit_core::model::context_reader(&context, t);
+    material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
     if lumit_core::model::collapse_state(doc, comp, layer, lt)
@@ -389,13 +391,7 @@ pub(super) fn feed_layer_clocked(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    if !layer.paint.is_empty() {
-        h.update(b"paint");
-        // Serialised straight into the hasher (it is an `io::Write`): the same
-        // bytes `to_string` built, with no intermediate String per layer per
-        // frame key. Serialising plain data cannot fail.
-        let _ = serde_json::to_writer(&mut *h, &layer.paint);
-    }
+    crate::paint_key::feed_painted(h, &layer.paint, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -430,10 +426,7 @@ pub(super) fn feed_layer_clocked(
         ]);
         let mlt = clocks.local_time(src, t);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
-        if !src.paint.is_empty() {
-            h.update(b"paint");
-            let _ = serde_json::to_writer(&mut *h, &src.paint);
-        }
+        crate::paint_key::feed_painted(h, &src.paint, mlt);
         puppet_key::feed_puppet(h, src, mlt);
         if mr.source.applies_masks() {
             matte::feed_masks(h, src, mlt);
