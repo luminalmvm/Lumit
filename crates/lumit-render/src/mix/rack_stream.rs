@@ -236,6 +236,7 @@ impl RackStream for NodeStream {
             steady,
             src,
             dst,
+            offline: _,
         } = self;
         src.clear();
         src.extend_from_slice(&input[..n]);
