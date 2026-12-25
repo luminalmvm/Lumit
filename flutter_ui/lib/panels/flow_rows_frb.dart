@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // The Flow group: what a footage layer does when it has to invent a frame.
 //
 // Flow is a layer *option* rather than an effect or a dropdown entry, and this
@@ -265,13 +267,13 @@ class FlowRowsFrb extends StatelessWidget {
     // An animated rate shows what the curve reads at the playhead, sampled
     // engine-side — the same answer the render will use, rather than a second
     // implementation of the interpolation living in the view.
-    final shown = switch (rate) {
+    final shown = switch (rate.baseCurve) {
       BridgeScalar_Static(:final field0) => field0,
       // An expression is sampled engine-side too, so it needs no case of its
       // own here — `sampleScalar` is the one place either is evaluated.
-      BridgeScalar_Keyframed() ||
+      BridgeScalar_Layered() || BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
-        sampledScalar(rate, timeOfFrame(comp, playheadFrame)),
+        sampledScalar(rate.baseCurve, timeOfFrame(comp, playheadFrame)),
     };
 
     void writeRate(double fps) {
@@ -296,7 +298,7 @@ class FlowRowsFrb extends StatelessWidget {
       // columns.
       fixedColumns: true,
     );
-    return ParamRowMenu(
+    final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys),
       child: fxTwoColumnRow(
         context: context,
@@ -312,6 +314,7 @@ class FlowRowsFrb extends StatelessWidget {
         ),
       ),
     );
+    return effectAnimationRows(context,row,'${layer.internallayerId}/flow/inputRate',comp,[rate],onSeek,onChanged);
   }
 
   Widget _row(

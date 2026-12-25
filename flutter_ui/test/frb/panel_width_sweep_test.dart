@@ -176,6 +176,11 @@ void main() {
           build: () => const EffectsPresetsPanelFrb(),
           state: p.state,
           uiState: p.uiState);
+      await sweepWidths(tester,
+          panel: Panel.presets,
+          build: () => PresetsPanelFrb(presetsLister: () => const []),
+          state: p.state,
+          uiState: p.uiState);
     });
 
     testWidgets('Timeline', (tester) async {

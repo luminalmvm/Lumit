@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod change_callback;
+pub(crate) mod lookup;
 pub mod prefix;
 
 #[frb(ignore_all)]

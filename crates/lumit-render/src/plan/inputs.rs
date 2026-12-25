@@ -43,7 +43,7 @@ pub(super) fn collect<'a>(
             _ => None,
         };
         let effective = match picture {
-            Some(shown) => transition::read_for_picture(doc, original, shown),
+            Some(shown) => transition::read_for_picture(doc, original, shown, lt),
             None => lumit_core::grade::groups::worn_at(doc, original, lt),
         }
         .map(Box::new);

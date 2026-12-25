@@ -58,7 +58,7 @@ fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
     crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
 }
 
-pub(super) fn coverage(masks: &[Mask], w: u32, h: u32, t: f64) -> (Arc<Vec<u8>>, u32, u32) {
+pub(crate) fn coverage(masks: &[Mask], w: u32, h: u32, t: f64) -> (Arc<Vec<u8>>, u32, u32) {
     (solid(LinearColour([1.0; 4]), w, h, masks, t), w, h)
 }
 

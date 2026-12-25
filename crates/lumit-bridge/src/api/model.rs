@@ -521,11 +521,20 @@ impl LayerReference {
                     effects: list,
                 }
             }
-            InstanceHome::ClipTransition(clip) => {
+            InstanceHome::ClipTransition(clip, edge) => {
                 let (mut clips, index) = self.clips_and_index(clip)?;
-                let mut list: Vec<_> = clips[index].transition.take().into_iter().collect();
+                let slot = &mut clips[index];
+                let effect = match edge {
+                    None => slot.transition.take(),
+                    Some(end) => slot.edges[usize::from(end)].take().map(|e| *e),
+                };
+                let mut list: Vec<_> = effect.into_iter().collect();
                 edit(&mut list)?;
-                clips[index].transition = list.into_iter().next();
+                let next = list.into_iter().next();
+                match edge {
+                    None => slot.transition = next,
+                    Some(end) => slot.edges[usize::from(end)] = next.map(Box::new),
+                }
                 return self.commit_clips(clips);
             }
             InstanceHome::ModelRows => self.model_rows_op(edit)?,

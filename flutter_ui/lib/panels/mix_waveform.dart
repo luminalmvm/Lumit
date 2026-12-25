@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show ValueNotifier, VoidCallback;
@@ -160,7 +159,7 @@ class MixWaveform {
   Animation<double> get reveal => _rise;
   final WaveformReads _reads;
   final String id;
-  final _windows = <_MixWindow>[];
+  final _windows = <WaveformWindow>[];
   static const _cacheSize = 6;
   String? _stamp;
   WaveformRequest? _requested;
@@ -227,7 +226,7 @@ class MixWaveform {
           peaks.endSeconds <= peaks.startSeconds) {
         return;
       }
-      final window = _MixWindow(peaks);
+      final window = WaveformWindow(peaks);
       _windows.removeWhere((old) =>
           window.covers(old.start, old.end) &&
           old.aligned(window.start, window.step));
@@ -258,12 +257,12 @@ class MixWaveform {
     columns.value = (samples) => _resolve(newest, samples);
   }
 
-  static Float32List _resolve(List<_MixWindow> windows, Float64List samples) {
+  static Float32List _resolve(List<WaveformWindow> windows, Float64List samples) {
     final result = Float32List((samples.length - 1) * 3);
     for (var x = 0; x + 1 < samples.length; x++) {
       final a = samples[x] / waveSampleRate;
       final b = samples[x + 1] / waveSampleRate;
-      _MixWindow? best;
+      WaveformWindow? best;
       for (final window in windows) {
         if (window.covers(a, b) && window.aligned(a, b - a)) {
           best = window;
@@ -303,53 +302,5 @@ class MixWaveform {
     clear();
     _rise.dispose();
     columns.dispose();
-  }
-}
-
-class _MixWindow {
-  _MixWindow(BridgeAudioPeaks peaks)
-      : start = peaks.startSeconds,
-        end = peaks.endSeconds,
-        step = (peaks.endSeconds - peaks.startSeconds) / peaks.buckets,
-        count = peaks.buckets,
-        values = peaks.values;
-
-  final double start, end, step;
-  final int count;
-  final Float32List values;
-
-  bool covers(double a, double b) => a >= start - 1e-8 && b <= end + 1e-8;
-
-  bool aligned(double a, double width) {
-    if ((width - step).abs() > 1e-6 * step) return false;
-    final i = (a - start) / step;
-    return (i - i.round()).abs() < 1e-5;
-  }
-
-  void column(double a, double b, Float32List out, int at) {
-    final cell = ((a - start) / step).round();
-    if (cell >= 0 && cell < count && aligned(a, b - a)) {
-      out.setRange(at, at + 3, values, cell * 3);
-      return;
-    }
-    final lo = math.max(a, start);
-    final hi = math.min(b, end);
-    final first = ((lo - start) / step).floor().clamp(0, count - 1);
-    final last = ((hi - start) / step).ceil().clamp(first + 1, count);
-    var low = double.infinity, high = double.negativeInfinity, energy = 0.0;
-    for (var i = first; i < last; i++) {
-      final j = i * 3;
-      final rms = values[j + 2];
-      low = math.min(low, values[j]);
-      high = math.max(high, values[j + 1]);
-      energy += rms * rms;
-    }
-    if (!low.isFinite) {
-      out[at + 2] = double.nan;
-      return;
-    }
-    out[at] = low;
-    out[at + 1] = high;
-    out[at + 2] = math.sqrt(energy / (last - first));
   }
 }

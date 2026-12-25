@@ -92,6 +92,20 @@ Future<bool> Function(String url) openExternalLink = launchInDefaultBrowser;
 Future<bool> launchInDefaultBrowser(String url) async {
   if (!_isWebAddress(url)) return false;
   if (kIsWeb) return openInTab(url);
+  return _openWithSystem(url);
+}
+
+bool canOpenExport(String path) => !kIsWeb && File(path).isAbsolute &&
+    RegExp(r'\.(mp4|mov|mkv|avi|webm|wav|m4a|gif|webp|mxf)$',caseSensitive:false).hasMatch(path);
+
+Future<bool> openExportFile(String path) async {
+  if (!canOpenExport(path)) return false;
+  final file = File(path);
+  if (!await file.exists()) return false;
+  return _openWithSystem(file.path);
+}
+
+Future<bool> _openWithSystem(String url) async {
   try {
     switch (Platform.operatingSystem) {
       case 'windows':

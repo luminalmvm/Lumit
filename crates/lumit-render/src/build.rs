@@ -1730,19 +1730,11 @@ fn comp_walk(
         // decide what the picture *is*, and the puppet carries that picture
         // through its mesh. The mesh is built over the same solo picture at the
         // block's reference time, which is the alpha the pins were placed on.
-        if let Some(block) = &layer.puppet {
-            puppet_warp::warp_puppet(&mut pixels, layer, block, lt, &solo_at);
-        } else if let Some((density, expansion)) = crate::puppet::previewing(layer.id) {
-            // A puppet tool is armed on a layer nobody has pinned yet: the mesh
-            // the first click has to land inside does not exist until this
-            // builds it (docs/impl/puppet.md §5). No second render — the alpha
-            // is the picture already in hand.
-            puppet_warp::preview_puppet(&pixels, layer.id, density, expansion);
-        }
+        puppet_warp::apply(&mut pixels, layer, lt, &solo_at);
         Some(pixels)
     };
     let picture_at = |layer: &lumit_core::model::Layer, lt| {
-        if layer.puppet.is_none() && crate::puppet::previewing(layer.id).is_none() {
+        if !puppet_warp::active(layer, lt) {
             source_at(layer, lt)
         } else {
             pixels_for(layer).map(|(bytes, w, h, n, f)| (bytes.into(), w, h, n, f))
@@ -3454,24 +3446,10 @@ fn comp_walk(
             LayerKind::Sequence { clips } => Some(lumit_core::sequence::shown_at(clips, lt)),
             _ => None,
         };
-        let mut worn = match placement {
-            Some(picture) => lumit_core::grade::groups::worn_for_picture(doc, layer, picture),
-            None => lumit_core::grade::groups::worn_at(doc, layer, lt),
-        };
-        let placed_clip = match (placement, worn.as_mut()) {
-            (Some(lumit_core::sequence::Shown::One { .. }), Some(worn)) => {
-                let frame_lt = lumit_core::time::layer_time(frame_t, worn.start_offset.0);
-                clip_placement::take(worn, comp, (lt, frame_lt), &context, |l| {
-                    drivers_for(l, lt, context.clone())
-                })
-            }
-            _ => None,
-        };
-        let layer = worn.as_ref().unwrap_or(layer);
-        // The true frame time in this layer's own time base, for effects a
-        // held/sub-frame re-render must not re-sample (docs/impl/
-        // temporal-rerender.md §5). Equal to `lt` on an ordinary render.
         let frame_lt = lumit_core::time::layer_time(frame_t, layer.start_offset.0);
+        let picture = clip_placement::prepare(doc,comp,layer,placement,(lt,frame_lt),&context,|l|drivers_for(l,lt,context.clone()));
+        let canvas_masks=&layer.masks;
+        let layer=picture.layer.as_ref().unwrap_or(layer);
         // Which frame of the **file** this layer is showing. The plan
         // worked it out to decide what to decode, the decode carried it here,
         // and a Roto brush's matte is indexed by it — the document holds no
@@ -3741,6 +3719,7 @@ fn comp_walk(
                             let sd = doc.solid(def)?;
                             let plain = layer.masks.is_empty()
                                 && layer.paint.is_empty()
+                                && !puppet_warp::clip_active(clip)
                                 && !layer.effects.iter().any(|e| e.enabled)
                                 && !layer.styles.iter().any(|e| e.enabled)
                                 && !clip.effects.iter().any(|e| e.enabled);
@@ -3808,7 +3787,7 @@ fn comp_walk(
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let mut now = |clip: &Clip| {
                     let lp = own_px.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
-                    picture(clip, (lt, t_comp), lp, false)
+                    picture(clip, (lt, t_comp), lp, false).map(|p| puppet_warp::clip_picture(p, clip, lt, puppet_warp::clip_reference(own_px, layer, clip, dt)))
                 };
                 let (under, top) = match comp_clips {
                     Some(Shown::One { clip, gain }) => (None, now(clip).map(|p| (p, gain))),
@@ -3872,7 +3851,8 @@ fn comp_walk(
                 };
                 // Paint on the layer is stamped into the picture once it is
                 // rendered, as a Precomp layer's is.
-                if let DrawSource::Nested { paint, .. } = &mut source {
+                if let DrawSource::Nested { paint, paint_time, .. } = &mut source {
+                    *paint_time = lt;
                     paint.clone_from(&layer.paint);
                 }
                 let mut offsets = crate::overlap::neighbours(doc, layer, t_comp, dt);
@@ -4576,6 +4556,13 @@ fn comp_walk(
             }
         };
 
+        let (source,natural)=picture.compose((source,natural),comp,lt,|inner,d|{
+            extras(inner,lt,Some(inner),(source_frame,plane_blend(pixels_by_layer,layer.id))).onto(d,resolve(inner,lt));
+            if let Some(lp)=pixels_by_layer.get(&layer.id){
+                d.neighbours=lp.temporal.iter().map(|(o,px)|(*o,Arc::clone(px),lp.width,lp.height)).collect();
+                d.flow_fields=lp.flow_fields.clone();
+            }
+        });
         // Spatial units are px@comp (docs/08 §2.3); the effect runs on the
         // layer's decoded texture, so the preview factor is decode/natural, to
         // stay honest under reduced-resolution preview.
@@ -4590,7 +4577,7 @@ fn comp_walk(
                 // returns the whole list before the layer walk starts.
                 DrawSource::Nested { .. }
                 | DrawSource::Adjust
-                | DrawSource::Graph(_)
+                | DrawSource::Transition(_) | DrawSource::Graph(_)
                 | DrawSource::Haze(_)
                 | DrawSource::Environment(_)
                 | DrawSource::Model(_) => 1.0,
@@ -4631,7 +4618,7 @@ fn comp_walk(
             DrawSource::Pixels { .. }
             | DrawSource::Resident { .. }
             | DrawSource::Adjust
-            | DrawSource::Graph(_)
+            | DrawSource::Transition(_) | DrawSource::Graph(_)
             | DrawSource::Haze(_)
             | DrawSource::Environment(_) => None,
         };
@@ -4656,7 +4643,7 @@ fn comp_walk(
                 DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
                 DrawSource::Resident { .. } => None,
                 DrawSource::Adjust
-                | DrawSource::Graph(_)
+                | DrawSource::Transition(_) | DrawSource::Graph(_)
                 | DrawSource::Haze(_)
                 | DrawSource::Environment(_)
                 | DrawSource::Model(_) => None,
@@ -4737,16 +4724,10 @@ fn comp_walk(
                 b => blend_of(b),
             },
             mask_cov: match &layer.kind {
-                // A comp has no pixels for a mask to be cut into, a
-                // composition clip's as much as a Precomp layer's.
+                _ if picture.inner.is_some() => (!canvas_masks.is_empty()).then(||kept_raster::coverage(canvas_masks,comp.width,comp.height,lt)),
                 LayerKind::Precomp { .. } | LayerKind::Sequence { .. }
-                    if !layer.masks.is_empty()
-                        && (comp_clips.is_some()
-                            || matches!(layer.kind, LayerKind::Precomp { .. })) =>
-                {
-                    let (w, h) = (natural.0 as u32, natural.1 as u32);
-                    Some(kept_raster::coverage(&layer.masks, w, h, lt))
-                }
+                    if !layer.masks.is_empty() && (comp_clips.is_some() || matches!(layer.kind, LayerKind::Precomp { .. })) =>
+                    Some(kept_raster::coverage(&layer.masks,natural.0 as u32,natural.1 as u32,lt)),
                 _ => None,
             },
             pre: parent_world_placement(comp, layer, t_comp, context.clone()),
@@ -4792,7 +4773,7 @@ fn comp_walk(
             flow_below,
             in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
         };
-        if let Some(p) = placed_clip {
+        if let Some(p) = picture.placement.filter(|_|picture.inner.is_none()) {
             p.apply(&mut draw);
         }
         draws.push(crate::trails::with_sprites(draw));

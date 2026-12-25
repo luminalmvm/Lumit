@@ -2548,6 +2548,7 @@ dependencies = [
  "spade",
  "tempfile",
  "thiserror 2.0.18",
+ "unicode-properties",
  "uuid",
 ]
 
@@ -2734,6 +2735,7 @@ name = "lumit-ofx"
 version = "0.11.4"
 dependencies = [
  "bincode",
+ "bytemuck",
  "cc",
  "half",
  "interprocess",
@@ -2751,6 +2753,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2932,10 +2935,12 @@ dependencies = [
  "fontique",
  "harfrust",
  "lumit-core",
+ "png",
  "skrifa 0.48.0",
  "thiserror 2.0.18",
  "ttf-parser",
  "unicode-bidi",
+ "unicode-segmentation",
  "uuid",
  "zeno",
 ]
@@ -4781,6 +4786,18 @@ checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
 ]
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-width"

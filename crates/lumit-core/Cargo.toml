@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
 lumit-fx-macros = { path = "../lumit-fx-macros" }
 # An audio plugin's opaque state blob is bytes in a pretty-printed JSON file,
 # which wants a string. Already in the lock, so this downloads nothing.

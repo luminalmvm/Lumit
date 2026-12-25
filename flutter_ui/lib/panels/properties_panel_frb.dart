@@ -9,6 +9,7 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipName, shownLayerName;
 import '../state/dock.dart';
+import '../state/effect_target.dart' show StackGraphReference;
 import '../state/layer_bounds.dart' show meshKindOf;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
@@ -37,9 +38,9 @@ import 'timeline_shape_rows_frb.dart' show globalAddRows;
 const int _shapesShownOpen = 4;
 const double _foldRowNudge = 6;
 
-bool hasAuthoredProperties(BridgeLayerKind kind) =>
-    kind == BridgeLayerKind.text || kind == BridgeLayerKind.shape ||
-    kind == BridgeLayerKind.adjustment;
+bool hasAuthoredProperties(BridgeLayerInfo info) =>
+    info.textSource != null || info.kind == BridgeLayerKind.shape ||
+    info.kind == BridgeLayerKind.adjustment;
 
 class PropertiesPanelFrb extends StatefulWidget {
   const PropertiesPanelFrb({super.key});
@@ -145,6 +146,7 @@ class LayerPropertySections extends StatefulWidget {
   final VoidCallback onChanged;
   final ClipArtworkBinding? artwork;
   final String? effectFilter;
+  final BridgeClip? toolsFor;
 
   const LayerPropertySections({
     super.key,
@@ -153,6 +155,7 @@ class LayerPropertySections extends StatefulWidget {
     required this.onChanged,
     this.artwork,
     this.effectFilter,
+    this.toolsFor,
   });
 
   @override
@@ -200,6 +203,9 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     final playhead = artwork == null ? ui.playheadFrame.value : 0;
     final ValueChanged<int> seek = artwork?.seek ?? (frame) => ui.playheadFrame.value = frame;
     final fold = _foldCards(context, ui, comp, entry, playhead, seek);
+    if (widget.toolsFor != null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: fold.values.toList());
+    }
     List<Widget> cards(List<String> names) => [
           for (final name in names)
             if (fold[name] case final card?) card,
@@ -286,7 +292,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         onChanged: widget.onChanged,
         isOpen: _isOpen,
         toggle: _toggle,
-        showFormatting: showProperties && info.kind == BridgeLayerKind.text,
+        showFormatting: info.textSource != null && (showProperties || info.captionRow),
         solid: meshKindOf(info) == BridgeLayerKind.model,
         scope: id.toString(),
         artwork: artwork,
@@ -315,9 +321,10 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
       int playhead,
       ValueChanged<int> seek) {
     final artwork = widget.artwork;
-    final layer = entry.layer;
+    final clip = widget.toolsFor;
+    final layer = clip == null ? entry.layer : entry.layer.forGraph(clip.id);
     final info = entry.info;
-    final id = layer.internallayerId.toString();
+    final id = clip == null ? layer.internallayerId.toString() : clipFoldPrefix(clip.id);
     final contents = contentsPath(id);
     final groups = {
       modelAnimationPath(id): 'animation',
@@ -339,12 +346,13 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     final flipped = artwork == null
         ? _flipped
         : _flipped.map(artwork.placement.layerPath).toSet();
-    final rows = layerFoldRows(
+    final open = {...starts.difference(flipped), ...flipped.difference(starts)};
+    final tools = clip?.placementTransform;
+    final rows = tools != null
+        ? pictureToolRows(id, open, tools.masks, tools.paint, tools.puppet, clip: clip!.id)
+        : layerFoldRows(
       entry: entry,
-      open: {
-        ...starts.difference(flipped),
-        ...flipped.difference(starts),
-      },
+      open: open,
       artworkContents: artwork != null,
       hasAudio: artwork == null && ui.model.media.hasAudio(entry),
       busNames: {
@@ -355,6 +363,16 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     );
     final share = ShareRows.maybeOf(context);
     final t = ThemeScope.of(context).theme;
+
+    String local(String path) => artwork?.placement.propertyPath(path) ?? path;
+    void pick(String path) {
+      if ([masksPath(id), puppetPath(id), paintPath(id), contents].any(
+          (group) => path == group || path.startsWith('$group/'))) {
+        ui.focusPictureProperty(local(path));
+      } else {
+        ui.touchProperty(local(path));
+      }
+    }
 
     Widget row(LayerFoldRow row, int top) {
       final path = foldRowPath(id, row);
@@ -394,10 +412,8 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
                   others: share?.marks[path] ?? const [],
                   selectedProperties: const [],
                   graphColours: const {},
-                  onSelectProperty: artwork == null ? ui.touchProperty :
-                      (path) => ui.selectedProperties.value = [artwork.placement.propertyPath(path)],
-                  onEditProperty: artwork == null ? ui.touchProperty :
-                      (path) => ui.selectedProperties.value = [artwork.placement.propertyPath(path)],
+                  onSelectProperty: pick,
+                  onEditProperty: pick,
                   playheadFrame: playhead,
                   onSeek: seek,
                   onToggle: _flip,
@@ -416,6 +432,8 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         FxSection(
           key: ValueKey<String>('$name-card-$id'),
           title: title,
+          onSelect: name == 'masks' ? () => pick(path) : null,
+          pick: name == 'masks' ? PropertyPick(ui.selectedProperties, local(path)) : null,
           open: _isOpen(name),
           onToggle: () => _toggle(name),
           theirs: share == null || !share.active ? const [] : share.under(path),

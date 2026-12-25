@@ -23,7 +23,7 @@ import 'dart:ui' show Offset;
 
 /// What kind of thing is on the clipboard, so Paste knows what to do with the
 /// text rather than guessing from its shape.
-enum ClipboardKind { layer, effects, masks }
+enum ClipboardKind { layer, effects, masks, transition }
 
 class LumitClipboard {
   ClipboardKind? _kind;
@@ -47,6 +47,11 @@ class LumitClipboard {
   /// the same way.
   void putEffects(String text) {
     _kind = ClipboardKind.effects;
+    _text = text;
+  }
+
+  void putTransition(String text) {
+    _kind = ClipboardKind.transition;
     _text = text;
   }
 
@@ -102,6 +107,8 @@ ClipboardKind? lumitDocumentKind(String text) {
   try {
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic>) return null;
+    if (decoded['kind']=='transition' && decoded['match'] is String &&
+        decoded['settings'] is String && decoded['frames'] is int) {return ClipboardKind.transition;}
     if (decoded['kind'] == 'layer' && decoded['layer'] != null) {
       return ClipboardKind.layer;
     }

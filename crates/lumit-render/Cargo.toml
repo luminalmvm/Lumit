@@ -60,6 +60,7 @@ bincode = "1"
 lz4_flex = "0.11"
 tempfile = "3"
 bytemuck = "1"
+half = "2"
 rayon = "1"
 # The planes tier's Save to folder sequences, with the version the vector
 # renderer already brings in.
@@ -89,8 +90,6 @@ ash = { version = "0.38", default-features = false, optional = true }
 lumit-render = { path = ".", features = ["test-fixtures"] }
 lumit-media = { path = "../lumit-media", features = ["test-fixtures"] }
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
-# the working format is; `bytemuck` casts the row.
-half = "2"
 
 [lints]
 workspace = true

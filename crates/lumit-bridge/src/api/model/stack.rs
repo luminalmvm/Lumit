@@ -5,7 +5,42 @@ use lumit_core::model::{Document, EffectInstance, LayerKind};
 use lumit_core::ops::{sequence::Splice, Op};
 use std::sync::Arc;
 
+mod crop;
+
 impl LayerReference {
+    #[frb(sync)]
+    pub fn stage_transform_crop(
+        &self,
+        clip: Option<uuid::Uuid>,
+    ) -> Result<crate::api::effect::BridgeEffectInstance, BridgeError> {
+        let mut offset = self.item()?.start_offset.0;
+        if let Some(id) = clip {
+            let (clips, at) = self.clips_and_index(id)?;
+            offset = offset.checked_add(clips[at].place_start).map_err(|_| BridgeError::InvalidTime)?;
+        }
+        let mut fx = lumit_core::fx::builtins::instantiate("crop").ok_or(BridgeError::InvalidEffect)?;
+        fx.extra.insert(lumit_core::sequence::effect_stack::TRANSFORM_CROP.to_owned(), true.into());
+        Ok(crate::api::effect::BridgeEffectInstance::new(fx, offset))
+    }
+
+    #[frb(sync)]
+    pub fn adopt_transform_crop(
+        &self,
+        clip: Option<uuid::Uuid>,
+        crop: &crate::api::effect::BridgeEffectInstance,
+    ) -> Result<(), BridgeError> {
+        use lumit_core::sequence::effect_stack::is_transform_crop;
+        let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
+        let fx = crop.get_effects();
+        self.with_instances(home, move |list| {
+            if !is_transform_crop(&fx) || list.iter().any(is_transform_crop) {
+                return Err(BridgeError::StaleEffectStack);
+            }
+            list.push(fx);
+            Ok(())
+        })
+    }
+
     #[frb(ignore)]
     pub(crate) fn check_stack_additions(
         layer: &lumit_core::model::Layer,
@@ -92,8 +127,9 @@ impl LayerReference {
             }
             _ => return Err(BridgeError::InvalidEffect),
         };
-        let before = sequence.map_or(&layer.effects, |(clips, index)| &clips[index].effects);
-        let mut list = before.clone();
+        let stack = sequence.map(|(clips, index)| clips[index].control_stack());
+        let before = stack.as_deref().unwrap_or(&layer.effects);
+        let mut list = before.to_vec();
         edit(&mut list)?;
         Self::check_stack_additions(layer, before, &list)?;
         if sequence.is_some() {
@@ -113,8 +149,17 @@ impl LayerReference {
                 }
             }
         }
+        use lumit_core::sequence::effect_stack::{is_intrinsic, is_transform_crop};
+        if let Some(index) = list.iter().position(is_transform_crop) {
+            let crop = list.remove(index);
+            if list.iter().any(is_transform_crop) {
+                return Err(BridgeError::InvalidEffect);
+            }
+            let at = usize::from(sequence.is_some() && list.first().is_some_and(is_intrinsic));
+            list.insert(at, crop);
+        }
         lumit_core::fx::settle::settle(before, &mut list);
-        if graph.is_none() && &list == before {
+        if graph.is_none() && list == before {
             return Ok(None);
         }
         let sounds =
@@ -130,7 +175,8 @@ impl LayerReference {
             } else if let Some(graph) = &mut next.graph {
                 graph.prune_to(&list);
             }
-            next.effects = list;
+            next.set_control_stack(list);
+            crop::follow_clip(&clips[index], &mut next);
             if next == clips[index] {
                 return Ok(None);
             }
@@ -146,7 +192,7 @@ impl LayerReference {
                 }
             }
         } else {
-            lumit_core::fx::effects::depth_points::set_effects(doc, comp, layer, list)
+            crop::set_layer_effects(doc, comp, layer, list)
         };
         Ok(Some((op, audio)))
     }

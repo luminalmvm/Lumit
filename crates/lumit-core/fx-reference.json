@@ -5484,6 +5484,44 @@
           "hard_min": 0.0
         },
         {
+          "id": "radius",
+          "label": "Radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "top_left",
+          "label": "Top left",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "top_right",
+          "label": "Top right",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "bottom_left",
+          "label": "Bottom left",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "bottom_right",
+          "label": "Bottom right",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
           "id": "mix",
           "label": "Mix",
           "kind": "float",
@@ -5560,7 +5598,19 @@
           "dividers_after": []
         }
       ],
-      "groups": [],
+      "groups": [
+        {
+          "label": "Round corners",
+          "params": [
+            "radius",
+            "top_left",
+            "top_right",
+            "bottom_left",
+            "bottom_right"
+          ],
+          "collapsed": false
+        }
+      ],
       "matte_role": "strength"
     },
     {

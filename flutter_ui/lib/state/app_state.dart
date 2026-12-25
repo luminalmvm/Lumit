@@ -1,3 +1,4 @@
+import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
@@ -1457,7 +1458,7 @@ class LumitState extends ChangeNotifier {
   /// it has, with a Cancel that leaves the project as it was. One import at a
   /// time: a second asked for while one runs is refused.
   Future<bool> importFootagePaths(List<String> paths,
-      {List<String> bins = const []}) async {
+      {List<String> bins = const [], FolderReference? parent}) async {
     final project = this.project;
     final here = paths.where(importsHere).toList();
     if (here.length < paths.length) postNotice(l10n.webCannotDecode);
@@ -1469,7 +1470,7 @@ class LumitState extends ChangeNotifier {
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
         (progress) => project.importFiles(
-            paths: paths, bins: bins, onProgress: progress),
+            paths: paths, bins: bins, parent: parent?.internalid, onProgress: progress),
         cancel: cancelImport,
         cancelLabel: l10n.cancelImport,
         after: const Duration(milliseconds: 300),

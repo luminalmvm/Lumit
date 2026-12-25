@@ -1,3 +1,5 @@
+import '../src/rust/api/folder.dart' show FolderReference;
+import '../panels/transition_lane.dart';
 // The menu bar: nine menus in the After Effects arrangement.
 //
 // **One tree, two renderers.** [lumitMenus] returns the whole bar as data —
@@ -50,7 +52,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart'
-    show listPresetGroups, movePreset;
+    show movePreset;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 
 import '../icons/icons.dart';
@@ -70,8 +72,10 @@ import '../panels/noise_actions.dart';
 import '../panels/paste_pictures_frb.dart' show pasteSystemPictures;
 import '../panels/normalise_commands.dart' show normaliseLayers;
 import '../panels/loudness_commands.dart';
+import '../panels/preset_library.dart';
+import '../panels/preset_actions.dart';
 import '../panels/preset_save.dart'
-    show deletePreset, isOwnPreset, presetMoveToRow, renamePreset;
+    show deletePreset, presetMoveToRow, renamePreset;
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
@@ -142,7 +146,7 @@ import 'project_history_window.dart';
 import 'export_dialog_frb.dart';
 import 'lottie_import_frb.dart';
 import 'vector_export_frb.dart';
-import 'export_queue_frb.dart';
+import '../state/export_session.dart';
 import 'library_window.dart';
 import 'recovery_dialog_frb.dart';
 import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
@@ -301,7 +305,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.resetWorkspaceLayout(preset)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -322,15 +326,10 @@ class PickListEntry extends MenuEntry {
 }
 
 List<MenuEntry> workspaceRows(LumitUiState ui) => [
-      for (final (i, preset) in WorkspacePreset.values.indexed)
-        MenuEntry(preset.title, () => ui.workspace.applyWorkspacePreset(preset),
+      for (final (i, tab) in ui.workspace.workspaceTabs.indexed)
+        MenuEntry(tab.title, () => ui.workspace.openWorkspace(tab),
             action: _slotAction(i + 1),
-            checked: ui.workspace.activePreset == preset),
-      if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
-      for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
-        MenuEntry(saved.name, () => ui.workspace.applyUserWorkspace(saved.name),
-            action: _slotAction(WorkspacePreset.values.length + i + 1),
-            checked: ui.workspace.activeUserWorkspace == saved.name),
+            checked: ui.workspace.isActiveTab(tab)),
     ];
 
 /// The chord's action for the workspace in strip [slot], past the ninth none.
@@ -1202,6 +1201,17 @@ class LumitMenuBarFrb extends StatelessWidget {
       }
     }
 
+    final library=await PresetLibrary.read(ui);
+    if(!context.mounted)return;
+    for(final item in library.items(workspace)){
+      commands.add(PaletteCommand(
+        label:item.name,
+        category:l10n.fxConsolePresets,
+        icon:glyphMark(item.kind.icon),
+        disabled:canApplyPreset(ui,item)?null:l10n.presetBrowserTarget,
+        run:()=>applyLibraryPreset(app,ui,item),
+      ));
+    }
     await showCommandPaletteFrb(
       context: context,
       recent: workspace.paletteRecents,
@@ -1229,23 +1239,47 @@ class LumitMenuBarFrb extends StatelessWidget {
       addEffectToLayers(app, ui, [layer], name);
     }
 
-    Future<void> applyPreset(BridgePresetInfo preset) async {
-      final layer = ui.selectedLayer.value;
-      if (layer == null) return;
-      final targets = selectedEffectTargets(ui, [layer]);
-      final frame = ui.playheadFrame.value;
-      try {
-        final text = await readEffectPreset(path: preset.path);
-        if (!context.mounted || ui.selectedComp != comp) return;
-        asOneUndoStep(app.project, () {
-          for (final target in targets) {
-            target.paste(text, frame);
-          }
-        });
-      } catch (_) {
-        return;
-      }
-      app.notifyDocumentChanged();
+    Future<List<FxConsoleEntry>> presets() async {
+      final library = await PresetLibrary.read(ui);
+      if (!context.mounted || ui.selectedComp != comp) return const [];
+      bool editable(LibraryPreset item) =>
+          item.file != null && item.kind != PresetKind.nodes && !item.builtIn;
+      return [
+        // The saved presets lead, so their kicker sits first in the strip
+        // however many plugin categories follow.
+        for (final preset in library.items(ui.workspace))
+          FxConsoleEntry(
+            label: preset.name,
+            kind: FxConsoleKind.effect,
+            group: l10n.fxConsolePresets,
+            run: () => applyLibraryPreset(app,ui,preset),
+            favourite:
+                ui.workspace.isFavouriteEffect(preset.id),
+            onFavourite: () =>
+                ui.workspace.toggleFavouriteEffect(preset.id),
+            onRename: editable(preset)
+                ? () => renamePreset(context, ui, preset.file!)
+                : null,
+            onReveal: preset.path==null?null:() => revealInFolder(path: preset.path!),
+            onDelete: editable(preset)
+                ? () => deletePreset(context, ui, preset.file!)
+                : null,
+            moveTo: editable(preset)
+                ? (closeMenu) => presetMoveToRow(
+                      preset: preset.file!,
+                      groups: library.index.groups,
+                      closeParent: closeMenu,
+                      onMove: (group) {
+                        try {
+                          movePreset(path: preset.path!, group: group);
+                        } catch (_) {
+                        }
+                        ui.presetsChanged.value++;
+                      },
+                    )
+                : null,
+          ),
+      ];
     }
 
     final graphs = app.nodeGraphs.toList();
@@ -1260,41 +1294,8 @@ class LumitMenuBarFrb extends StatelessWidget {
       model: FxConsoleModel(
         keyHint: ui.keymap.chordFor('console.open'),
         onSnapshot: comp == null ? null : () => saveSnapshotFrb(app, ui),
+        presets: presets(),
         entries: [
-          // The saved presets lead, so their kicker sits first in the strip
-          // however many plugin categories follow.
-          for (final preset in listPresets())
-            FxConsoleEntry(
-              label: preset.name,
-              kind: FxConsoleKind.effect,
-              group: l10n.fxConsolePresets,
-              run: () => applyPreset(preset),
-              favourite:
-                  ui.workspace.isFavouriteEffect('preset:${preset.name}'),
-              onFavourite: () =>
-                  ui.workspace.toggleFavouriteEffect('preset:${preset.name}'),
-              onRename: isOwnPreset(preset)
-                  ? () => renamePreset(context, ui, preset)
-                  : null,
-              onReveal: () => revealInFolder(path: preset.path),
-              onDelete: isOwnPreset(preset)
-                  ? () => deletePreset(context, ui, preset)
-                  : null,
-              moveTo: isOwnPreset(preset)
-                  ? (closeMenu) => presetMoveToRow(
-                        preset: preset,
-                        groups: listPresetGroups(),
-                        closeParent: closeMenu,
-                        onMove: (group) {
-                          try {
-                            movePreset(path: preset.path, group: group);
-                          } catch (_) {
-                          }
-                          ui.presetsChanged.value++;
-                        },
-                      )
-                  : null,
-            ),
           for (final effect in listEffects())
             FxConsoleEntry(
               label: engineLabel(effect.label),
@@ -1769,8 +1770,6 @@ List<MenuSection> lumitMenus(
             addToControlsRow(ui),
             MenuEntry.divider(),
             // "Export", never "render", for anything the user sees (glossary §9).
-            // Adding to the queue is what the export dialog does, so this opens
-            // it rather than queueing something nobody has said where to write.
             MenuEntry(l10n.menuAddToExportQueue,
                 comp == null ? null : () => exportFrb(context),
                 action: 'export.queue.add'),
@@ -2482,7 +2481,7 @@ List<MenuSection> lumitMenus(
                 action: 'viewer.new.viewport'),
             MenuEntry.divider(),
             MenuEntry(l10n.menuExportQueue,
-                () => showExportQueueFrb(context: context),
+                () => openExportPage(context: context),
                 action: 'export.queue.open'),
             MenuEntry(l10n.menuLibrary, () => showLibrary(context),
                 action: 'library.open'),
@@ -2675,7 +2674,7 @@ String? _lastEffectLabel() {
 void removeAllEffects(LumitState app, LumitUiState ui, List<EffectTarget> targets) {
   asOneUndoStep(app.project, () {
     for (final target in targets) {
-      for (final effect in target.instances()) {
+      for (final effect in target.appliedInstances()) {
         target.layer.removeEffect(effect: effect);
       }
     }
@@ -2999,7 +2998,7 @@ Future<void> openProjectFrb(LumitState app,
 /// in as footage. A Lumit project is not footage: one of its compositions is
 /// brought in, chosen from a list. A graphics template joins the library.
 Future<bool> importFootageFrb(BuildContext context, LumitState app,
-    {Future<List<String>> Function()? picker}) async {
+    {Future<List<String>> Function()? picker, FolderReference? parent}) async {
   var picked = await (picker ?? () => pickFootage(projects: true))();
   if (!context.mounted) return false;
   final templates = [
@@ -3020,10 +3019,8 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
     for (final path in picked)
       if (path.toLowerCase().endsWith('.lum')) path,
   ];
-  var landed = await app.importFootagePaths([
-    for (final path in picked)
-      if (!projects.contains(path)) path,
-  ]);
+  final files = picked.where((path) => !projects.contains(path)).toList();
+  var landed = await app.importFootagePaths(files, parent: parent);
   for (final path in projects) {
     if (!context.mounted) break;
     final brought = await bringCompositionFrom(context, path,
@@ -3081,12 +3078,9 @@ Future<void> newCompositionFrb(BuildContext context, LumitState app) async {
 Future<void> exportFrb(BuildContext context) async {
   final comp = context.read<LumitUiState>().selectedComp;
   if (comp == null) return;
-  await showExportDialogFrb(context: context, comp: comp);
+  await openExportPage(context: context, comp: comp);
 }
 
-/// Export on another computer…: the export dialogue set to the computer last
-/// chosen in this run of Lumit, else any free one. Without Lumit Pro, the Pro
-/// window.
 Future<void> exportRemoteFrb(BuildContext context) async {
   final ui = context.read<LumitUiState>();
   if (!ui.account.pro) {
@@ -3094,7 +3088,7 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   }
   final comp = ui.selectedComp;
   if (comp == null) return;
-  await showExportDialogFrb(
+  await openExportPage(
       context: context, comp: comp, on: exportLastComputer ?? '*');
 }
 
@@ -3198,6 +3192,7 @@ bool _somethingSelected(LumitUiState ui) =>
 /// a shortcut that disagreed about what "the selection" is would be the bug
 /// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
+  if (ui.activePanel!=Panel.project && copyTransition(ui)) return true;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
   if (ui.selectedEffectTarget case final target?
@@ -3275,6 +3270,7 @@ Future<bool> pasteSelectionFrb(
   LayerReference? layer, {
   bool claims = true,
 }) async {
+  if (claims && ui.activePanel!=Panel.project && ui.clipboard.kind == ClipboardKind.transition && !(await ui.systemClipboardMovedOn()) && pasteTransition(ui)) return true;
   if (claims && (ui.pasteClaim?.call() ?? false)) return true;
   // A picture the system clipboard holds is a last resort, except when the tray
   // is no longer what was copied last: its mirror on the system clipboard has
@@ -3305,6 +3301,8 @@ VoidCallback? _pasteAction(
   final text = ui.clipboard.text;
   if (text == null) return null;
   switch (ui.clipboard.kind) {
+    case ClipboardKind.transition:
+      return ui.cutClip.value == null && ui.cutOverlap.value == null ? null : () => pasteTransition(ui);
     case ClipboardKind.layer:
       if (comp == null) return null;
       return () {
@@ -3333,7 +3331,10 @@ VoidCallback? _pasteAction(
       };
     case ClipboardKind.masks:
       if (layer == null) return null;
-      return () => pasteMasksOnto(app, ui, ui.selectedLayers.value);
+      return () => pasteMasksOnto(app, ui, [
+        for (final target in selectedEffectTargets(ui, ui.selectedLayers.value))
+          target.layer.forGraph(target.clip),
+      ]);
     case null:
       return null;
   }

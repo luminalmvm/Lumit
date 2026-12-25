@@ -417,6 +417,18 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
 }
 
 #[cfg(feature = "media")]
+pub(crate) fn editorial_span(
+    info: &lumit_media::probe::MediaProbe,
+) -> lumit_core::sequence::placement::SourceSpan {
+    use lumit_core::sequence::placement::SourceSpan;
+    if info.has_picture() && !info.runs_as_video() && info.audio.is_none() {
+        SourceSpan::Open
+    } else {
+        duration(info).map_or(SourceSpan::Unknown, SourceSpan::Finite)
+    }
+}
+
+#[cfg(feature = "media")]
 pub(crate) fn duration(
     info: &lumit_media::probe::MediaProbe,
 ) -> Option<lumit_core::time::Rational> {

@@ -25,6 +25,7 @@ import '../shell/dialog_frame.dart' show askLumitChoice;
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/dock.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
@@ -413,15 +414,11 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
   }
   try {
     makePresetGroup(group: looksGroup);
-    // A clip's grade as the copied text, which is the same document a
-    // preset is; a layer's through the preset writer.
-    file.writeAsStringSync(shot.clip == null
-        ? shot.layer.savePresetParts(
-            name: name,
-            effects: ids,
-            transformKeys: false,
-            textAnimators: false)
-        : shot.layer.copyEffects(effects: ids));
+    await file.writeAsString(shot.layer.forGraph(shot.clip).savePresetParts(
+        name: name,
+        effects: ids,
+        transformKeys: false,
+        textAnimators: false));
   } catch (_) {
     // A folder that will not take the file. The document is untouched.
     return null;

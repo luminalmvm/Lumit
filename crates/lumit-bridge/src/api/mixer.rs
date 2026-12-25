@@ -238,7 +238,7 @@ impl CompositionReference {
                     level
                 }
             }
-            keys @ Animation::Keyframed(_) => Op::SetMasterAutomation {
+            keys @ (Animation::Keyframed(_) | Animation::Layered(_)) => Op::SetMasterAutomation {
                 comp: self.id,
                 keys: Some(keys),
             },

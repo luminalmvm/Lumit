@@ -1,3 +1,4 @@
+import '../panels/transition_lane.dart';
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:io';
@@ -29,8 +30,7 @@ import 'package:lumit_flutter/shell/flowchart_frb.dart';
 import 'package:lumit_flutter/shell/extension_install_frb.dart';
 import 'package:lumit_flutter/shell/look_fade.dart';
 import 'package:lumit_flutter/shell/style_import.dart';
-import 'package:lumit_flutter/shell/export_queue_frb.dart'
-    show showExportQueueFrb;
+import '../state/export_session.dart';
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
@@ -39,7 +39,7 @@ import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere, retime
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
 import 'package:lumit_flutter/panels/caption_layers.dart'
-    show frontCaptionsPanel, stepToCaption;
+    show stepToCaption;
 import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
@@ -348,8 +348,6 @@ class _LumitAppViewState extends State<LumitAppView> {
     // funeral). A hardware-keyboard handler fires wherever focus is; the
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
-    _captionUi = context.read<LumitUiState>();
-    _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
     // arrangement back — above the selection rung, and below a dialogue over
     // the top of it (docs/07 §14.1).
@@ -577,14 +575,8 @@ class _LumitAppViewState extends State<LumitAppView> {
 
   bool _asking = false;
 
-  LumitUiState? _captionUi;
-  void _frontCaptions() {
-    if (_captionUi case final ui?) frontCaptionsPanel(ui);
-  }
-
   @override
   void dispose() {
-    _captionUi?.captionSelection.typeRequest.removeListener(_frontCaptions);
     _share.removeListener(_offerConflicts);
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
@@ -899,9 +891,13 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.stepFrame(1);
       // `J` and `L` shuttle: each press is one step along the ladder. A held
       // key is one press, or its repeats would run straight to the top.
-      case 'playback.shuttle.reverse' || 'playback.shuttle.forward':
+      case 'playback.shuttle.reverse' ||
+            'playback.shuttle.forward' ||
+            'playback.shuttle.fine.reverse' ||
+            'playback.shuttle.fine.forward':
         if (event is KeyDownEvent) {
-          ui.shuttle(action.endsWith('forward') ? 1 : -1);
+          ui.shuttle(action.endsWith('forward') ? 1 : -1,
+              fine: action.startsWith('playback.shuttle.fine.'));
         }
       // `K` stops the transport the way Space does, and is left for anything
       // else that wants it when nothing is playing.
@@ -1467,6 +1463,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       case final id when id.startsWith('transcript.'):
         handled = ui.activePanel == Panel.transcript;
       case 'edit.delete.selection':
+        if (ui.activePanel!=Panel.project && removeTransition(ui)) break;
         // A panel holding a finer selection than the layer one gets the key
         // first — a selected mask row is what Delete is about, not the
         // layer under it.
@@ -1571,7 +1568,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           trim();
         }
       case 'export.queue.open':
-        showExportQueueFrb(context: context);
+        openExportPage(context: context);
       case 'library.open':
         showLibrary(context);
       case 'portfolio.open':

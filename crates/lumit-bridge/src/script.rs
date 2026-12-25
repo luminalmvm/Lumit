@@ -665,7 +665,7 @@ impl Host for AppHost<'_> {
     ) -> Result<PathBuf, ScriptError> {
         name_taken(&self.store().snapshot(), comp, name, group)?;
         CompositionReference::new(self.project.id, comp)
-            .save_template(name.into(), group.into(), pack_fonts)
+            .save_template(name.into(), group.into(), pack_fonts, None)
             .map(PathBuf::from)
             .map_err(not_saved)
     }

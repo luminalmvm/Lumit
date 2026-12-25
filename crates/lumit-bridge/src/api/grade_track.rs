@@ -492,8 +492,8 @@ fn write_keys(
         else {
             continue;
         };
-        let mut keys = match &property.animation {
-            Animation::Expression(_) => continue,
+        let mut keys = match property.animation.base() {
+            Animation::Layered(_) | Animation::Expression(_) => continue,
             Animation::Static(_) => Vec::new(),
             Animation::Keyframed(keys) => keys
                 .iter()
@@ -508,7 +508,7 @@ fn write_keys(
             interp_out: SideInterp::Linear,
         }));
         keys.sort_by_key(|k| k.time);
-        property.animation = Animation::Keyframed(keys);
+        *property.animation.base_mut() = Animation::Keyframed(keys);
     }
     Ok(())
 }

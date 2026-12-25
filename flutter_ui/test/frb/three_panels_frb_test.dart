@@ -40,6 +40,7 @@ void main() {
     }) async {
       await tester.pumpWidget(hostPanel(
         child: EffectsPresetsPanelFrb(
+          library: savePicker!=null || loadPicker!=null || presetsLister!=null,
           savePicker: savePicker,
           loadPicker: loadPicker,
           // Tests never read the user's real library unless they say so.
@@ -98,13 +99,19 @@ void main() {
       // would replace the tree the tap is about to land in.
       await mount(tester, p,
           savePicker: () async => path, loadPicker: () async => path);
+      final revision = p.uiState.presetsChanged.value;
       await tester.tap(find.byKey(const ValueKey('preset-save')));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Save preset…'));
+      await tester.pumpAndSettle();
+      await settleFrb(tester, until: () => p.uiState.presetsChanged.value != revision);
       expect(File(path).existsSync(), isTrue);
       expect(File(path).readAsStringSync(), contains('blur'));
 
       final before = p.layer.getEffects().single.id();
       await tester.tap(find.byKey(const ValueKey('preset-load')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load preset…'));
       // The file is read off the interface's thread.
       await settleFrb(tester, until: () => p.layer.getEffects().length == 2);
 
@@ -130,7 +137,7 @@ void main() {
                     name: 'Soft glow', path: path, group: '', keyed: false)
               ]);
 
-      expect(find.text('Saved presets'), findsOneWidget);
+      expect(find.text('My presets'), findsOneWidget);
       final row = find.byKey(const ValueKey('preset-item-Soft glow'));
       expect(row, findsOneWidget);
 
@@ -144,7 +151,7 @@ void main() {
       expect(p.layer.getEffects().single.name(), 'blur');
 
       await tester.enterText(
-          find.byKey(const ValueKey('fx-search')), 'zzz-nothing');
+          find.byKey(const ValueKey('preset-search')), 'zzz-nothing');
       await tester.pump();
       expect(find.byKey(const ValueKey('preset-item-Soft glow')), findsNothing);
     });
@@ -200,6 +207,8 @@ void main() {
 
       await mount(tester, p, loadPicker: () async => path);
       await tester.tap(find.byKey(const ValueKey('preset-load')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load preset…'));
       await settleFrb(tester);
 
       expect(p.layer.getEffects(), isEmpty,

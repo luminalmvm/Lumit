@@ -705,7 +705,7 @@ impl Host for Headless {
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let (file, template) =
-            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside)
+            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside, None)
                 .map_err(crate::script::not_saved)?;
         // The project's copy wears the marks of the save, as in Lumit.
         self.store.commit(Op::SetCompTemplate {

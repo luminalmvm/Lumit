@@ -7,6 +7,7 @@
 // and turning its methods into extensions would change how they dispatch.
 
 import 'dart:async';
+import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
 import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
@@ -41,6 +42,8 @@ import 'package:lumit_flutter/panels/viewer_texture_controller.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
 import 'timeline_selection.dart';
+import 'animation_targets.dart';
+import 'playhead_drag.dart' show PlayheadScrub;
 import 'ripple_playhead.dart';
 import 'audio_plugin_editors.dart';
 import 'package:lumit_flutter/shell/live_endpoint_frb.dart';
@@ -115,6 +118,7 @@ import 'package:lumit_flutter/state/grade_target.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/state/key_layout.dart';
@@ -220,6 +224,7 @@ typedef OnlineKept = ({
 });
 
 class LumitUiState extends ChangeNotifier {
+  late final exportSession = ExportSession(this, _app);
   final exportSource = ValueNotifier<ExportSource?>(null);
   final Workspace workspace;
   final microphone = MicrophoneRecording();
@@ -732,6 +737,8 @@ class LumitUiState extends ChangeNotifier {
     if (activatePanelTab(split, panel)) workspace.touch();
   }
 
+  final libraryPickRequest = ValueNotifier<String?>(null);
+
   void revealPanel(Panel panel) {
     if (!panelVisible(split, panel)) {
       setPanelVisible(split, panel, true);
@@ -757,6 +764,7 @@ class LumitUiState extends ChangeNotifier {
     final panel = activePanel;
     if (panel != Panel.project &&
         panel != Panel.effectsAndPresets &&
+        panel != Panel.presets &&
         panel != Panel.expressions &&
         panel != Panel.effectControls &&
         panel != Panel.captions &&
@@ -1025,8 +1033,35 @@ class LumitUiState extends ChangeNotifier {
   /// property row. Set by the Viewer when a mask path with keyframes is
   /// dragged, so the row whose key just moved is the row on screen.
   final ValueNotifier<String?> selectPropertyRequest = ValueNotifier(null);
+  final animationTargets = AnimationTargets();
+  List<String> Function()? pickedGraphRows;
 
-  void requestSelectProperty(String path) => selectPropertyRequest.value = path;
+  void requestSelectProperty(String path) {
+    animationTargets.focus(path);
+    selectPropertyRequest.value = path;
+    if (selectPropertyRequest.value == path) selectedProperties.value = [path];
+  }
+
+  void pickControlProperties(List<String> paths, {bool editing = false}) {
+    if (paths.isEmpty) return;
+    final keys = HardwareKeyboard.instance;
+    final toggle = !editing && (keys.isControlPressed || keys.isMetaPressed);
+    if (selectedEffects.value.isNotEmpty) clearEffectSelection();
+    final current = selectedProperties.value;
+    final next = <String>{
+      if (toggle || !editing && keys.isShiftPressed) ...current,
+    };
+    if (toggle && paths.every(next.contains)) {
+      next.removeAll(paths);
+    } else {
+      next.addAll(paths);
+      for (final path in paths) {
+        animationTargets.focus(path);
+      }
+    }
+    final picked = List<String>.unmodifiable(next);
+    if (!listEquals(picked, current)) selectedProperties.value = picked;
+  }
 
   bool selectPropertyShowsGraph = false;
   final cutCurveRequest = ValueNotifier<String?>(null);
@@ -1069,7 +1104,7 @@ class LumitUiState extends ChangeNotifier {
     }
     revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
-    selectPropertyRequest.value = path;
+    requestSelectProperty(path);
   }
 
   final ValueNotifier<String?> renameItemRequest = ValueNotifier(null);
@@ -1156,6 +1191,7 @@ class LumitUiState extends ChangeNotifier {
   /// the engine says playback ended or the user stops it. The transport reads it
   /// to know which button to draw.
   final ValueNotifier<bool> playing = ValueNotifier(false);
+  final playbackRate = ValueNotifier((0, 1));
 
   /// Whether the output is muted (docs/07 §9). Mirrored from the call that
   /// set it, so the deck's mark never asks the engine. Not persisted: a
@@ -1173,9 +1209,8 @@ class LumitUiState extends ChangeNotifier {
   /// clock has moved on, when to give up a tier — belongs to the engine.
   /// This says go, and [_arrived] follows the frames back.
   ///
-  /// `shuttle` is the run's place on the J and L ladder ([shuttle]), zero for
-  /// ordinary playback.
-  void play({int shuttle = 0, LoopMode? loopMode, ({int start, int end})? range}) {
+  /// [shuttlePercent] is the signed playback rate for [shuttle], zero for ordinary playback.
+  void play({int shuttlePercent = 0, LoopMode? loopMode, ({int start, int end})? range}) {
     final comp = selectedComp;
     if (comp == null) return;
     // The work area is the span being worked on, so it is the span playback
@@ -1193,7 +1228,7 @@ class LumitUiState extends ChangeNotifier {
     if (playheadFrame.value > last) {
       final start = range?.start ?? selection?.start ??
           (set == null ? 0 : comp.frameAtTime(time: set.inPoint));
-      playheadFrame.value = shuttle < 0 ? last : (start <= last ? start : 0);
+      playheadFrame.value = shuttlePercent < 0 ? last : (start <= last ? start : 0);
     }
     _loop = playbackLoop(
       workStart: range?.start ?? selection?.start ??
@@ -1204,10 +1239,10 @@ class LumitUiState extends ChangeNotifier {
       lastFrame: last,
     );
     _loopModeOverride = loopMode;
-    _shuttle = shuttle;
+    _shuttlePercent = shuttlePercent;
     // A shuttle is a way of getting somewhere, so it has nowhere to go back to.
-    _playedFrom = shuttle == 0 ? playheadFrame.value : null;
-    _reverse = shuttle < 0;
+    _playedFrom = shuttlePercent == 0 ? playheadFrame.value : null;
+    _reverse = shuttlePercent < 0;
     _turned = false;
     // A backwards shuttle runs down to the start of the span it began inside,
     // or to the first frame when it began before that.
@@ -1222,7 +1257,7 @@ class LumitUiState extends ChangeNotifier {
     // the first picture, not by the press: the engine banks a pre-roll before
     // its own clock starts, and a playhead running through that would stand
     // frames ahead of the first picture shown.
-    if (workspace.performance.playback == PlaybackMode.adaptive) {
+    if (_speed > 1 || workspace.performance.playback == PlaybackMode.adaptive) {
       _clockAnchor = null;
       _clockFps = comp.fps() * _speed / _slow;
       _clockWatch
@@ -1261,11 +1296,11 @@ class LumitUiState extends ChangeNotifier {
   /// frontend's, so the direction is remembered here.
   bool _reverse = false;
 
-  /// The run's place on the J and L shuttle ladder: 1, 2, 4 or 8 times the
-  /// comp's rate, negative for backwards. Zero is ordinary playback.
-  int _shuttle = 0;
+  int _shuttlePercent = 0;
 
-  int get _speed => _shuttle == 0 ? 1 : _shuttle.abs();
+  int get _speed => _shuttlePercent == 0
+      ? 1
+      : _shuttlePercent.abs() ~/ _shuttlePercent.gcd(100);
 
   /// How many times slower than the comp's rate playback runs: 1, 2 or 4,
   /// from the Viewer. A preview setting, never saved. Every frame is shown,
@@ -1273,7 +1308,9 @@ class LumitUiState extends ChangeNotifier {
   int playbackSlow = 1;
 
   /// The run's own: a shuttle keeps its rung's speed.
-  int get _slow => _shuttle == 0 ? playbackSlow : 1;
+  int get _slow => _shuttlePercent == 0
+      ? playbackSlow
+      : 100 ~/ _shuttlePercent.gcd(100);
 
   /// Play `slow` times slower. A run already going carries on from where it
   /// is at the new speed, and still goes back to where it started.
@@ -1281,7 +1318,7 @@ class LumitUiState extends ChangeNotifier {
     if (slow == playbackSlow) return;
     playbackSlow = slow;
     notifyListeners();
-    if (!playing.value || _shuttle != 0) return;
+    if (!playing.value || _shuttlePercent != 0) return;
     final from = _playedFrom;
     final loopMode = _loopModeOverride;
     stopPlayback(restorePlayhead: false);
@@ -1289,25 +1326,17 @@ class LumitUiState extends ChangeNotifier {
     _playedFrom = from;
   }
 
-  /// J and L: one step along the shuttle ladder, `direction` being -1 or 1.
-  ///
-  /// Each press towards the way the picture is going doubles the speed, up to
-  /// eight times. A press the other way steps back down, through the comp's
-  /// own rate and stopped, before it turns round. The engine keeps the time
-  /// and chooses the frames, as it does for any run.
-  void shuttle(int direction) {
-    const ladder = [-8, -4, -2, -1, 0, 1, 2, 4, 8];
+  void shuttle(int direction, {bool fine = false}) {
     final now = !playing.value
         ? 0
-        : _shuttle != 0
-            ? _shuttle
-            : (_reverse ? -1 : 1);
-    final next =
-        ladder[(ladder.indexOf(now) + direction).clamp(0, ladder.length - 1)];
+        : _shuttlePercent != 0
+            ? _shuttlePercent
+            : (_reverse ? -100 : 100);
+    final next = workspace.nextShuttlePercent(now, direction, fine: fine);
     if (next == now) return;
     // Stopped in place: the next rung starts from the frame on screen.
     if (playing.value) stopPlayback(restorePlayhead: false);
-    if (next != 0) play(shuttle: next);
+    if (next != 0) play(shuttlePercent: next);
   }
 
   /// Whether a turn has been asked for and the new leg has not yet shown a
@@ -1349,7 +1378,8 @@ class LumitUiState extends ChangeNotifier {
   /// One view plays and the others hold the picture they were last given
   /// (docs/impl/multi-viewer.md §2.5): the view named by "always preview this
   /// view" when there is one, otherwise the active view.
-  void _playFrom(CompositionReference comp, int frame) => comp.play(
+  void _playFrom(CompositionReference comp, int frame) {
+    comp.play(
         from: frame,
         scale: viewerScale,
         mode: workspace.performance.playback == PlaybackMode.adaptive
@@ -1358,9 +1388,12 @@ class LumitUiState extends ChangeNotifier {
         view: views.previewing?.engineId ?? activeViewId,
         reverse: _reverse,
         speed: _speed,
+        shuttleAudio: _shuttlePercent == 0 ? null : workspace.shuttleAudio,
         slow: _slow,
         until: _clockEnd,
       );
+    playbackRate.value = (_reverse ? -_speed : _speed, _slow);
+  }
 
   /// Stop the transport, and — unless the user is taking hold of the playhead
   /// themselves — put the playhead back where play started.
@@ -1383,6 +1416,7 @@ class LumitUiState extends ChangeNotifier {
   /// it stops" should not depend on *why* it stopped.
   void _finishPlayback({bool restore = true}) {
     playing.value = false;
+    playbackRate.value = (0, 1);
     _loop = null;
     _loopModeOverride = null;
     _reverse = false;
@@ -1624,21 +1658,21 @@ class LumitUiState extends ChangeNotifier {
       _askForAngles(view, force: force);
       return;
     }
-    final footage = footageOf(view);
-    if (footage == null) return;
-    final facts = itemFacts(footage);
+    final draw = view.library?.source.renderView ?? footageOf(view)?.renderView;
+    if (draw == null) return;
+    final facts = factsOfSource(view);
     // Still being probed, or a file with nothing in it to draw. The view shows
     // its empty state, and the probe's own answer asks again.
     if (facts == null || facts.width == 0 || facts.height == 0) return;
     final frames = framesOf(facts);
     final frame = view.sourceFrame.clamp(0, frames - 1);
     final scale = viewerScale;
-    final stamp = '${view.itemId}/$frame/$scale/${model.heldRevision}/'
+    final stamp = '${view.sourceKey}/$frame/$scale/${model.heldRevision}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
     try {
-      footage.renderView(
+      draw(
         frame: frame,
         scale: scale,
         width: facts.width,
@@ -2000,7 +2034,7 @@ class LumitUiState extends ChangeNotifier {
       _turned = false;
     }
     // A backwards shuttle stops at the start of its span rather than turning.
-    if (_shuttle < 0 && frame <= _clockEnd) {
+    if (_shuttlePercent < 0 && frame <= _clockEnd) {
       playheadFrame.value = _clockEnd;
       stopPlayback(restorePlayhead: false);
       return;
@@ -2017,7 +2051,7 @@ class LumitUiState extends ChangeNotifier {
     // scheduler's clock both take their baseline from the frame play was
     // asked for.
     final comp = selectedComp;
-    if (loop == null || comp == null || _shuttle < 0) return;
+    if (loop == null || comp == null || _shuttlePercent < 0) return;
     switch (_loopModeOverride ?? workspace.performance.loop) {
       case LoopMode.workArea:
         if (frame >= loop.end) {
@@ -2076,7 +2110,11 @@ class LumitUiState extends ChangeNotifier {
   void stepFrame(int delta) {
     final comp = selectedComp;
     if (comp == null) return;
-    playheadFrame.value = (playheadFrame.value + delta).clamp(0, 0x7fffffff);
+    final before = playheadFrame.value;
+    playheadFrame.value = (before + delta).clamp(0, 0x7fffffff);
+    if (delta.abs() == 1 && playheadFrame.value != before) {
+      PlayheadScrub.step(this, comp, playheadFrame.value);
+    }
   }
 
   /// The locale the interface is currently drawn in — the saved choice, or the
@@ -2486,6 +2524,12 @@ class LumitUiState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void copyTransitionToClipboard(String text) {
+    clipboard.putTransition(text);
+    Clipboard.setData(ClipboardData(text: text));
+    notifyListeners();
+  }
+
   void copyMasksToClipboard(String text) {
     clipboard.putMasks(text);
     Clipboard.setData(ClipboardData(text: text));
@@ -2508,6 +2552,8 @@ class LumitUiState extends ChangeNotifier {
         clipboard.putLayer(text);
       case ClipboardKind.effects:
         clipboard.putEffects(text);
+      case ClipboardKind.transition:
+        clipboard.putTransition(text);
       case ClipboardKind.masks:
         clipboard.putMasks(text);
       case null:
@@ -2835,6 +2881,9 @@ class LumitUiState extends ChangeNotifier {
         ..clear()
         ..add(id);
     }
+    if (held.isNotEmpty && selectedProperties.value.isNotEmpty) {
+      selectedProperties.value = const [];
+    }
     setEffectSelection(layer, held, clip: clip);
   }
 
@@ -2848,6 +2897,12 @@ class LumitUiState extends ChangeNotifier {
               selectedEffects.value.contains(id)
           ? selectedEffects.value
           : [id];
+
+  void focusPictureProperty(String path) {
+    clearEffectSelection();
+    selectedProperties.value = [path];
+    touchProperty(path);
+  }
 
   void clearEffectSelection() {
     selectedEffectTarget = null;
@@ -3333,6 +3388,16 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  bool _detached = false;
+
+  LumitUiState.preset(this._app, CompositionReference scene, int frame)
+      : workspace = Workspace() {
+    _detached = true;
+    _selectedComp = scene;
+    playheadFrame.value = frame;
+    model.bind(scene);
+  }
+
   LumitUiState(LumitState state, {Workspace? workspace})
       : _app = state,
         workspace = workspace ?? (Workspace()..load()) {
@@ -3375,6 +3440,8 @@ class LumitUiState extends ChangeNotifier {
     cutClip.addListener(_followEffectSubject);
     selectedLayers.addListener(_noteClickOrder);
     this.workspace.presetApplied.addListener(_onPresetApplied);
+    this.workspace.addListener(exportSession.syncPage);
+    exportSession.syncPage();
     _app.addListener(_sourceNames.clear);
     _app.addListener(_followTrims);
     _app.historyMoved.addListener(_onHistory);
@@ -3849,8 +3916,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   /// The parameter last edited in the Effect controls panel, by the path its
-  /// row has in the Timeline. That panel has no selection of its own, so
-  /// editing a value is how the others see which one this person is on.
+  /// row has in the Timeline.
   String? _touched;
 
   void touchProperty(String path) {
@@ -3893,6 +3959,17 @@ class LumitUiState extends ChangeNotifier {
 
   @override
   void dispose() {
+    animationTargets.dispose();
+    if (_detached) {
+      model.dispose();
+      account.dispose();
+      microphone.dispose();
+      workspace.dispose();
+      playheadFrame.dispose();
+      selectedProperties.dispose();
+      super.dispose();
+      return;
+    }
     audioPluginEditors.dispose();
     sidechainMonitorChanged.dispose();
     microphone.dispose();
@@ -3900,6 +3977,7 @@ class LumitUiState extends ChangeNotifier {
     _app.removeListener(_adoptProjectSession);
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
+    _forgetSources();
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
     _app.historyMoved.removeListener(_onHistory);
@@ -3909,6 +3987,7 @@ class LumitUiState extends ChangeNotifier {
     playheadFrame.removeListener(_followMulticam);
     workspace.presetApplied.removeListener(_onPresetApplied);
     sourcePlaying.dispose();
+    playbackRate.dispose();
     clipGraph.dispose();
     focusedTimelineLayers.dispose();
     _timelineSelection.dispose();
@@ -3918,6 +3997,8 @@ class LumitUiState extends ChangeNotifier {
     audioLinked.dispose();
     _grade?.dispose();
     cutOverlap.dispose();
+    workspace.removeListener(exportSession.syncPage);
+    exportSession.dispose();
     exportSource.dispose();
     cutTimeSelection.dispose();
     presetsChanged.dispose();
@@ -3974,6 +4055,7 @@ class LumitUiState extends ChangeNotifier {
     alignRequest.dispose();
     viewerCameraRequest.dispose();
     panelSearchRequest.dispose();
+    libraryPickRequest.dispose();
     selectAllRequest.dispose();
     super.dispose();
   }
@@ -4066,6 +4148,7 @@ class LumitUiState extends ChangeNotifier {
     final leaving = _selectedComp?.internalid;
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
+    if (moved) exportSession.target.value = null;
     if (moved && !nested) _timelinePath.clear();
     if (moved) {
       _previousComp = leaving;
@@ -4090,6 +4173,10 @@ class LumitUiState extends ChangeNotifier {
       focusedTimelineLayers.value = _timelineFocusVisits.remove(reference) ?? const {};
       clearTimelineClips();
       cutPickRequest.value = null;
+    }
+    if (_selectedComp != reference) {
+      animationTargets.clear();
+      captionSelection.timelineLayer = null;
     }
     _selectedComp = reference;
     if (moved) compGraphNode.value = null;
@@ -4139,34 +4226,56 @@ class LumitUiState extends ChangeNotifier {
   /// so the panels that follow the active view stay where they were: looking
   /// at a clip is not leaving the shot you are working on.
   void openFootageView(FootageReference footage) {
-    showSourceView();
-    final into = _viewForOpening(prefer: ViewMode.footage);
+    final into = _beginSource(footage.internalid.toString());
     if (into == null) return;
-    into.mode = ViewMode.footage;
-    into.angles = false;
-    into.itemId = footage.internalid.toString();
-    into.compId = null;
-    into.sourceFrame = 0;
-    into.sourceIn = null;
-    into.sourceOut = null;
     views.front(into.id);
-    // The facts the request is made of. Already in hand for an item looked at
-    // once before, in which case this asks for the picture on the spot.
-    final facts = itemFacts(footage);
-    if (facts != null) {
+    _withSourceFacts(footage, (facts) {
+      if (into.itemId != footage.internalid.toString()) return;
       _readTrim(into, footage, facts);
-    } else {
-      footage.mediaInfo().then((facts) {
-        if (facts == null || into.itemId != footage.internalid.toString()) {
-          return;
-        }
-        _readTrim(into, footage, facts);
-        views.touch();
-      }).catchError((Object _) {});
-    }
-    _askForView(into, force: true);
+      _askForView(into, force: true);
+      views.touch();
+    });
     notifyListeners();
     rememberSession();
+  }
+
+  int _sourceRequest = 0;
+
+  ViewerSurface? _beginSource(String? item) {
+    _sourceRequest++;
+    if (sourcePlaying.value) sourcePlayToggle?.call();
+    frontPanel(Panel.viewer);
+    showSourceView();
+    final view = _viewForOpening(prefer: ViewMode.footage);
+    if (view == null) return null;
+    view.mode = ViewMode.footage;
+    view.angles = false;
+    view.itemId = item;
+    view.compId = null;
+    view.sourceFrame = 0;
+    view.sourceIn = null;
+    view.sourceOut = null;
+    return view;
+  }
+
+  Future<void> previewLibraryAsset(String name, String path, {required bool package}) async {
+    final project = _app.project;
+    if (project == null) return;
+    final request = ++_sourceRequest;
+    try {
+      final result = await project.previewLibraryAsset(path: path, package: package);
+      if (request != _sourceRequest || project != _app.project) return;
+      final view = _beginSource(null);
+      if (view == null) return;
+      view.library = (name: name, path: path, package: package,
+          source: result.source, facts: _sourceClock(result.facts));
+      views.front(view.id);
+      _askForView(view, force: true);
+      views.touch();
+      notifyListeners();
+    } catch (_) {
+      if (request == _sourceRequest) _app.postNotice(l10n.assetsUnavailable, error: true);
+    }
   }
 
   /// **Open a piece of footage at a moment of it** in the source view: what
@@ -4176,6 +4285,9 @@ class LumitUiState extends ChangeNotifier {
   /// before. Nothing without a source view on screen.
   void openFootageViewAt(FootageReference footage, BridgeRational at,
       {BridgeRational? markIn, BridgeRational? markOut}) {
+    _sourceRequest++;
+    if (sourcePlaying.value) sourcePlayToggle?.call();
+    showSourceView();
     final view = sourceView;
     if (view == null) return;
     final id = footage.internalid.toString();
@@ -4206,12 +4318,7 @@ class LumitUiState extends ChangeNotifier {
       views.touch();
     }
 
-    final facts = itemFacts(footage);
-    if (facts != null) {
-      stand(facts);
-    } else {
-      footage.mediaInfo().then(stand).catchError((Object _) {});
-    }
+    _withSourceFacts(footage, stand);
     notifyListeners();
     rememberSession();
   }
@@ -4226,17 +4333,74 @@ class LumitUiState extends ChangeNotifier {
   /// these cross with the request rather than being read engine-side.
   final Map<String, BridgeMediaInfo?> _itemFacts = {};
 
+  final _probes = <String, Future<BridgeMediaInfo?>>{};
+  final _soundPaths = <String,String>{};
+  final _audioClocks = <String,BridgeMediaInfo>{};
+  int _factsGeneration=0;
+  void _forgetSources(){
+    _sourceRequest++;
+    _factsGeneration++;
+    _itemFacts.clear();
+    _probes.clear();
+    _soundPaths.clear();
+    _audioClocks.clear();
+  }
+
+  BridgeMediaInfo? sourceFacts(FootageReference footage) =>
+      _audioClocks[footage.internalid.toString()]??itemFacts(footage);
+  BridgeMediaInfo? factsOfSource(ViewerSurface view) {
+    if (view.library case final source?) return source.facts;
+    final footage = footageOf(view);
+    return footage == null ? null : sourceFacts(footage);
+  }
+
+  BridgeMediaInfo _sourceClock(BridgeMediaInfo info) {
+    if (info.audioCodec == null || info.videoCodec != null) return info;
+    return BridgeMediaInfo(width: 0, height: 0, fpsNum: 30, fpsDen: 1,
+        duration: info.duration, audioCodec: info.audioCodec, channels: info.channels,
+        sampleRate: info.sampleRate, audioStreams: info.audioStreams,
+        isStill: false, startFrame: 0, startDropFrame: false);
+  }
+
+  String? soundPath(ViewerSurface view) =>
+      view.previewingPackage ? null : view.library?.path ?? _soundPaths[view.itemId];
+  bool probingSource(ViewerSurface view) => _probes.containsKey(view.itemId);
+
+  void _withSourceFacts(FootageReference footage, ValueChanged<BridgeMediaInfo> ready) {
+    final facts = sourceFacts(footage);
+    if (facts != null) {
+      ready(facts);
+    } else {
+      _probes[footage.internalid.toString()]?.then((value) {
+        if (value != null) ready(_audioClocks[footage.internalid.toString()]??value);
+      });
+    }
+  }
+
   BridgeMediaInfo? itemFacts(FootageReference footage) {
     final id = footage.internalid.toString();
     if (_itemFacts.containsKey(id)) return _itemFacts[id];
-    // The slot is claimed first, so a rebuild mid-probe does not probe twice.
-    _itemFacts[id] = null;
-    footage.mediaInfo().then((info) {
+    final generation=_factsGeneration;
+    _probes.putIfAbsent(id, () async {
+      final appProject = _app.project;
+      BridgeMediaInfo? info;
+      try {
+        info = await footage.mediaInfo();
+        if (generation!=_factsGeneration || appProject == null || appProject != _app.project) return null;
+        if (info != null && info.audioCodec != null && info.videoCodec == null) {
+          _soundPaths[id] = libraryPath(appProject, footage);
+          _audioClocks[id] = _sourceClock(info);
+        }
+      } catch (_) {
+        info = null;
+      } finally {
+        if(generation==_factsGeneration)_probes.remove(id);
+      }
+      if(generation!=_factsGeneration)return null;
       _itemFacts[id] = info;
       notifyListeners();
       requestFrame();
-    }).catchError((Object _) {
-      _itemFacts.remove(id);
+      return info;
     });
     return null;
   }
@@ -4247,6 +4411,7 @@ class LumitUiState extends ChangeNotifier {
   final Map<String, String> _sourceNames = {};
 
   String sourceNameOf(ViewerSurface view) {
+    if (view.library case final source?) return source.name;
     final footage = footageOf(view);
     if (footage == null) return '';
     return _sourceNames[view.itemId!] ??= () {
@@ -4309,8 +4474,7 @@ class LumitUiState extends ChangeNotifier {
       if (frames == null) return false;
       last = frames - 1;
     } else {
-      final footage = footageOf(view);
-      final facts = footage == null ? null : itemFacts(footage);
+      final facts = factsOfSource(view);
       if (facts == null) return false;
       last = framesOf(facts) - 1;
     }
@@ -4354,7 +4518,7 @@ class LumitUiState extends ChangeNotifier {
       return;
     }
     final source = sourceView;
-    if (source == null || source.itemId != null) return;
+    if (source == null || source.sourceKey != null) return;
     for (final entry in views.paneViews.entries) {
       if (!entry.value.contains(source.id) || entry.value.length != 2) continue;
       views.setLayout(entry.key, ViewLayout.one);
@@ -4398,6 +4562,8 @@ class LumitUiState extends ChangeNotifier {
   /// Let a source view's clip go. An empty source takes no room, so the
   /// composition beside it has the pane again.
   void clearSourceView(ViewerSurface view) {
+    _sourceRequest++;
+    if (sourcePlaying.value) sourcePlayToggle?.call();
     view.itemId = null;
     view.angles = false;
     view.anglePicture = null;
@@ -4423,13 +4589,17 @@ class LumitUiState extends ChangeNotifier {
   /// after Out.
   void markSource(ViewerSurface view, {required bool markIn}) {
     final at = view.sourceFrame;
-    if (markIn) {
-      view.sourceIn = at;
-      if (view.sourceOut != null && view.sourceOut! < at) view.sourceOut = null;
-    } else {
-      view.sourceOut = at;
-      if (view.sourceIn != null && view.sourceIn! > at) view.sourceIn = null;
-    }
+    setSourceRegion(view,
+        start: markIn ? at : (view.sourceIn ?? at) > at ? null : view.sourceIn,
+        end: !markIn ? at + 1 : (view.sourceOut ?? -1) < at ? null : view.sourceOut! + 1);
+  }
+
+  void setSourceRegion(ViewerSurface view, {int? start, int? end}) {
+    if (start != null && end != null && end <= start) return;
+    final last = end == null ? null : end - 1;
+    if (view.sourceIn == start && view.sourceOut == last) return;
+    view.sourceIn = start;
+    view.sourceOut = last;
     _writeTrim(view);
     views.touch();
   }
@@ -4467,7 +4637,7 @@ class LumitUiState extends ChangeNotifier {
   /// next time it is opened, and when it is placed in a composition.
   void _writeTrim(ViewerSurface view) {
     final footage = footageOf(view);
-    final facts = footage == null ? null : itemFacts(footage);
+    final facts = footage == null ? null : sourceFacts(footage);
     if (footage == null || facts == null || facts.fpsNum <= 0) return;
     BridgeRational? seconds(int? frame) => frame == null
         ? null
@@ -4507,7 +4677,7 @@ class LumitUiState extends ChangeNotifier {
     for (final view in views.views) {
       if (view.mode != ViewMode.footage) continue;
       final footage = footageOf(view);
-      final facts = _itemFacts[view.itemId];
+      final facts = _audioClocks[view.itemId]??_itemFacts[view.itemId];
       if (footage == null || facts == null) continue;
       final BridgeFootageTrim now;
       try {
@@ -4618,8 +4788,11 @@ class LumitUiState extends ChangeNotifier {
         response.revision == model.heldRevision) {
       final follow = TimelineReplacements(response.copies, model.placements, playheadFrame.value);
       if (!follow.isEmpty) {
-        final open = folds.timelineOpen.map(follow.path).toSet();
-        folds.timelineOpen..clear()..addAll(open);
+        animationTargets.follow(follow.path);
+        for (final paths in [folds.timelineOpen, folds.lanesShut]) {
+          final moved = paths.map(follow.path).toSet();
+          paths..clear()..addAll(moved);
+        }
         if (ids.any(follow.replaces)) {
           selectTimelineClips(ids.map(follow.clip).toSet(),
             primary: primary == null ? null : follow.clip(primary), scope: scope);
@@ -5018,7 +5191,7 @@ class LumitUiState extends ChangeNotifier {
 
   /// The overlap Effect controls is showing the rows of, by its incoming clip.
   /// Null for any other subject.
-  final ValueNotifier<({LayerReference layer, UuidValue clip})?> cutOverlap =
+  final ValueNotifier<({LayerReference layer, UuidValue clip, bool? edge})?> cutOverlap =
       ValueNotifier(null);
 
   final ValueNotifier<({UuidValue comp, int start, int end})?>
@@ -5086,6 +5259,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void _standOnAngles(ViewerSurface view, UuidValue comp) {
+    _sourceRequest++;
     view.angles = true;
     view.itemId = comp.toString();
     view.compId = null;
@@ -5123,7 +5297,7 @@ class LumitUiState extends ChangeNotifier {
     multicam.follow();
     final at = multicam.under.value;
     if (at == null) return;
-    final shown = source.itemId;
+    final shown = source.sourceKey;
     if (shown == null || (source.angles && shown != at.multicam.comp.toString())) {
       _standOnAngles(source, at.multicam.comp);
     }
@@ -5243,7 +5417,7 @@ class LumitUiState extends ChangeNotifier {
 
   void addSourceMarker(ViewerSurface view) {
     final footage = footageOf(view);
-    final facts = footage == null ? null : itemFacts(footage);
+    final facts = footage == null ? null : sourceFacts(footage);
     if (footage == null || facts == null || facts.fpsNum <= 0) return;
     _footageEdit(() => footage.addMarker(
         at: BridgeRational(
@@ -5322,6 +5496,34 @@ class LumitUiState extends ChangeNotifier {
     if (why != null) _app.postNotice(why);
   }
 
+  bool _placingLibrarySource = false;
+
+  Future<void> _withSourceItem(ViewerSurface view, ValueChanged<FootageReference> edit) async {
+    final preview = view.library;
+    if (preview == null) {
+      final item = footageOf(view);
+      if (item != null) edit(item);
+      return;
+    }
+    if (_placingLibrarySource || preview.package) return;
+    final destination = selectedComp;
+    final project = _app.project;
+    _placingLibrarySource = true;
+    try {
+      final files = await importLibraryFiles(_app, [preview.path]);
+      if (project != _app.project || destination != selectedComp || view.library != preview) return;
+      if (files.isEmpty) {
+        _app.postNotice(l10n.assetsUnavailable, error: true);
+        return;
+      }
+      edit(files.first);
+    } catch (_) {
+      if (project == _app.project) _app.postNotice(l10n.assetsProblem, error: true);
+    } finally {
+      _placingLibrarySource = false;
+    }
+  }
+
   /// Put a footage view's marked stretch into the fronted composition at the
   /// playhead: the source side's Insert and Overwrite. Unmarked ends read as
   /// the item's own.
@@ -5338,20 +5540,23 @@ class LumitUiState extends ChangeNotifier {
     final marked = _marked(view);
     if (comp == null || marked == null) return;
     final at = playheadFrame.value;
-    final done = _sourceEdit(() => comp.cutPlace(
-          target: _sourceTarget(),
-          footage: marked.footage,
-          sourceIn: marked.from,
-          sourceOut: marked.to,
-          atFrame: at,
-          insert: insert,
-          linked: cutLinked.value,
-          arrival: streamsArrival,
-        ));
-    if (!done) return;
-    final placed = (marked.seconds * model.fps).round();
-    final end = model.durationFrames - 1;
-    seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
+    final target = _sourceTarget();
+    _withSourceItem(view, (footage) {
+      final done = _sourceEdit(() => comp.cutPlace(
+            target: target,
+            footage: footage,
+            sourceIn: marked.from,
+            sourceOut: marked.to,
+            atFrame: at,
+            insert: insert,
+            linked: cutLinked.value,
+            arrival: streamsArrival,
+          ));
+      if (!done) return;
+      final placed = (marked.seconds * model.fps).round();
+      final end = model.durationFrames - 1;
+      seekAfterEdit(end <= 0 ? at : (at + placed).clamp(0, end));
+    });
   }
 
   /// A placing edit made by another panel, the Transcript panel's words going
@@ -5375,12 +5580,14 @@ class LumitUiState extends ChangeNotifier {
     final picked = cutClip.value;
     final marked = _marked(view);
     if (comp == null || picked == null || marked == null) return;
-    commitClipEdit(BridgeSelectionEdit.replace(
-      clip: picked.clip,
-      footage: marked.footage.internalid,
-      sourceIn: marked.from,
-      linked: carryTiming([picked.clip]),
-    ));
+    _withSourceItem(view, (footage) {
+      commitClipEdit(BridgeSelectionEdit.replace(
+        clip: picked.clip,
+        footage: footage.internalid,
+        sourceIn: marked.from,
+        linked: carryTiming([picked.clip]),
+      ));
+    });
   }
 
   /// Fit the marked source into the active Cut selection or the compositing
@@ -5400,32 +5607,33 @@ class LumitUiState extends ChangeNotifier {
           );
     final span = destination ?? comp.getWorkArea();
     if (span == null) return;
-    final done = _sourceEdit(name: 'Fit to fill', () => comp.cutFitToFill(
-          target: _sourceTarget(),
-          footage: marked.footage,
-          sourceIn: marked.from,
-          sourceOut: marked.to,
-          linked: cutLinked.value,
-          arrival: streamsArrival,
-          destination: destination,
-        ));
-    if (done) {
-      final last = model.durationFrames - 1;
-      seekAfterEdit(comp.frameAtTime(time: span.outPoint).clamp(0, last < 0 ? 0 : last));
-    }
+    final target = _sourceTarget();
+    _withSourceItem(view, (footage) {
+      final done = _sourceEdit(name: 'Fit to fill', () => comp.cutFitToFill(
+            target: target,
+            footage: footage,
+            sourceIn: marked.from,
+            sourceOut: marked.to,
+            linked: cutLinked.value,
+            arrival: streamsArrival,
+            destination: destination,
+          ));
+      if (done) {
+        final last = model.durationFrames - 1;
+        seekAfterEdit(comp.frameAtTime(time: span.outPoint).clamp(0, last < 0 ? 0 : last));
+      }
+    });
   }
 
   /// A footage view's marked stretch as source times, unmarked ends reading
   /// as the item's own, and how many seconds it runs.
-  ({FootageReference footage, BridgeRational from, BridgeRational to,
-      double seconds})? _marked(ViewerSurface view) {
-    final footage = footageOf(view);
-    final facts = footage == null ? null : itemFacts(footage);
-    if (footage == null || facts == null) return null;
+  ({BridgeRational from, BridgeRational to, double seconds})? _marked(ViewerSurface view) {
+    if (view.previewingPackage) return null;
+    final facts = factsOfSource(view);
+    if (facts == null) return null;
     if (facts.fpsNum <= 0) {
       if (facts.sampleRate <= 0 || facts.duration.num <= 0) return null;
       return (
-        footage: footage,
         from: const BridgeRational(num: 0, den: 1),
         to: facts.duration,
         seconds: facts.duration.num / facts.duration.den,
@@ -5437,11 +5645,11 @@ class LumitUiState extends ChangeNotifier {
     // A frame count over the item's rate is its time in seconds, exactly.
     BridgeRational seconds(int frame) =>
         BridgeRational(num: frame * facts.fpsDen, den: facts.fpsNum);
+    final end = facts.videoCodec == null && last == frames-1 ? facts.duration : seconds(last+1);
     return (
-      footage: footage,
       from: seconds(first),
-      to: seconds(last + 1),
-      seconds: (last + 1 - first) * facts.fpsDen / facts.fpsNum,
+      to: end,
+      seconds: end.num/end.den-first*facts.fpsDen/facts.fpsNum,
     );
   }
 
@@ -6543,6 +6751,7 @@ class LumitUiState extends ChangeNotifier {
     final project = _app.project;
     if (!recovered && identical(project, _sessionProject)) return;
     _sessionProject = project;
+    _forgetSources();
 
     var restoredArrangement = false;
     _restoring = true;

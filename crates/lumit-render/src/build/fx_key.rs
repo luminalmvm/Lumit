@@ -30,7 +30,7 @@ pub(super) fn fx_input_key(
     tex_h: u32,
 ) -> Option<u128> {
     use lumit_core::model::LayerKind;
-    if layer.puppet.is_some() {
+    if super::puppet_warp::active(layer, lt) {
         return None;
     }
     let mut h = blake3::Hasher::new();

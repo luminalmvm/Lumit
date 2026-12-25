@@ -25,6 +25,7 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -1320,6 +1321,8 @@ void main() {
       p.uiState.setSelectedComp(comp);
       p.uiState.setSelection([layer]);
       p.uiState.tools.select(ToolMode.select);
+      p.uiState.focusPictureProperty(
+          transformPath(layer.internallayerId.toString()));
 
       await tester.pumpWidget(hostPanel(
         state: p.state,

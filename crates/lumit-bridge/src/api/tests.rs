@@ -9,6 +9,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 mod clip_edit_tests;
+mod comp_settings_tests;
 
 use crate::api::{
     composition::{BridgeCompSettings, CompositionReference},
@@ -274,108 +275,6 @@ fn a_run_of_numbered_stills_imports_once_whichever_file_is_picked() {
         assert_eq!(again.id(), first.id(), "file {n} is the same item");
     }
     assert_eq!(project.get_items().expect("roots").len(), 1);
-}
-
-/// Composition settings must round-trip exactly, including a non-integer frame
-/// rate. 29.97 fps is 30000/1001; if the pair went through a float anywhere it
-/// would not come back, which is why the settings type carries num and den rather
-/// than a single number (docs/14 §2).
-#[test]
-fn composition_settings_round_trip_including_a_drop_frame_rate() {
-    let (project, ..) = project_with_folder();
-    let comp = add_comp(&project, "Scene");
-
-    let before = comp.get_settings().expect("settings");
-    assert_eq!((before.fps_num, before.fps_den), (30, 1));
-    let layer = comp.add_solid_layer(None).expect("layer");
-    let place = |l: &LayerReference| {
-        let t = l.item().expect("layer").transform;
-        (t.position_x.value_at(0.0), t.position_y.value_at(0.0))
-    };
-    let was = place(&layer);
-
-    comp.set_settings(BridgeCompSettings {
-        name: "Renamed".into(),
-        width: 1280,
-        height: 720,
-        fps_num: 30000,
-        fps_den: 1001,
-        duration: BridgeRational { num: 8, den: 1 },
-        background: [0.0, 0.0, 0.0, 1.0],
-        shutter_angle: 180.0,
-        motion_blur_samples: 16,
-        motion_blur_limit: 128,
-    })
-    .expect("applied");
-
-    let after = comp.get_settings().expect("settings");
-    assert_eq!(after.name, "Renamed");
-    assert_eq!((after.width, after.height), (1280, 720));
-    assert_eq!(
-        (after.fps_num, after.fps_den),
-        (30000, 1001),
-        "the exact rate survives — no float round trip"
-    );
-    assert_eq!(
-        (after.duration.num, after.duration.den),
-        (8, 1),
-        "the length is the exact seconds it was given"
-    );
-    assert_eq!(comp.duration_frames().expect("frames"), 239, "8 s at 29.97");
-    let now = place(&layer);
-    assert_eq!(
-        (now.0 - was.0, now.1 - was.1),
-        (
-            (1280.0 - f64::from(before.width)) / 2.0,
-            (720.0 - f64::from(before.height)) / 2.0
-        ),
-        "a new size keeps the picture centred"
-    );
-    project.undo().expect("undo");
-    assert_eq!(
-        place(&layer),
-        was,
-        "and one step takes the size and the move back"
-    );
-}
-
-/// **The frame-rate regression.** Changing only the rate must change only
-/// the rate: the comp keeps its real length, and a layer keeps the seconds it
-/// occupies, so nothing plays faster or slower. Before this, the dialog read the
-/// duration as a frame count and wrote the same count back at the new rate, which
-/// silently halved or doubled the comp against layers that had not moved.
-#[test]
-fn changing_only_the_frame_rate_leaves_the_comp_and_its_layers_where_they_were() {
-    let (project, ..) = project_with_folder();
-    let comp = add_comp(&project, "Scene");
-    let layer = comp.add_solid_layer(None).expect("layer");
-    let span_before = layer.get_span().expect("span");
-
-    let before = comp.get_settings().expect("settings");
-    assert_eq!(comp.duration_frames().expect("frames"), 300, "10 s at 30");
-
-    comp.set_settings(BridgeCompSettings {
-        fps_num: 60,
-        ..before
-    })
-    .expect("applied");
-
-    let after = comp.get_settings().expect("settings");
-    assert_eq!(
-        (after.duration.num, after.duration.den),
-        (10, 1),
-        "still ten seconds long"
-    );
-    assert_eq!(
-        comp.duration_frames().expect("frames"),
-        600,
-        "the same ten seconds, counted twice as finely"
-    );
-    assert_eq!(
-        layer.get_span().expect("span"),
-        span_before,
-        "the layer occupies the same time — the rate is not a speed control"
-    );
 }
 
 /// Saving answers where it wrote, and a project that has never been saved refuses
@@ -1776,11 +1675,14 @@ fn frame_and_time_round_trip_exactly_at_a_drop_frame_rate() {
     };
 
     let settings = comp.get_settings().expect("settings");
-    comp.set_settings(BridgeCompSettings {
-        fps_num: 30000,
-        fps_den: 1001,
-        ..settings
-    })
+    comp.set_settings(
+        BridgeCompSettings {
+            fps_num: 30000,
+            fps_den: 1001,
+            ..settings
+        },
+        None,
+    )
     .expect("29.97");
 
     for frame in [0_i64, 1, 24, 100, 3597] {
@@ -3485,12 +3387,8 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
     moved.x = crate::api::effect::BridgeScalar::Static(60.0);
     layer.set_puppet_pin(moved).expect("moved");
     layer.delete_puppet_pin(id).expect("deleted");
-    assert!(layer
-        .get_puppet()
-        .expect("puppet")
-        .expect("a block")
-        .pins
-        .is_empty());
+    assert!(layer.get_puppet().expect("puppet").is_none());
+    assert!(layer.puppet_ghost().expect("ghost").is_none());
 
     project.undo().expect("the delete");
     let read = layer.get_puppet().expect("puppet").expect("a block");
@@ -5148,7 +5046,7 @@ fn the_audio_transport_answers_without_a_device() {
     );
 
     // The rest of the transport is safe whatever the device did.
-    comp.audio_scrub(12).expect("scrub");
+    comp.audio_scrub(12, false).expect("scrub");
     audio_seek(1.5);
     audio_pause();
     audio_stop();
@@ -9624,7 +9522,7 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     // Stopped once the first file has been read, and again at the last ask.
     for stop_at in [1, 2] {
         let ended = project
-            .import_while(paths.clone(), Vec::new(), &mut |read, _| read < stop_at)
+            .import_while(paths.clone(), Vec::new(), None, &mut |read, _| read < stop_at)
             .expect("a cancel is not an error");
         assert!(ended.cancelled);
         assert!(
@@ -9635,7 +9533,7 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     }
 
     let ended = project
-        .import_while(paths, Vec::new(), &mut |_, _| true)
+        .import_while(paths, Vec::new(), None, &mut |_, _| true)
         .expect("the files import");
     assert!(!ended.cancelled);
     project.undo().expect("one import, one step");

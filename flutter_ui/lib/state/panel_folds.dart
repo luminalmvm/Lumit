@@ -9,6 +9,7 @@
 class PanelFolds {
   /// Timeline twirls that are open: layer ids and the paths under them.
   final Set<String> timelineOpen = {};
+  final Set<String> lanesShut = {};
 
   /// Timeline layer groups folded shut, by group id.
   final Set<String> foldedGroups = {};
@@ -25,6 +26,7 @@ class PanelFolds {
 
   Map<String, dynamic> toJson() => {
         'timeline_open': timelineOpen.toList(),
+        'lanes_shut': lanesShut.toList(),
         'folded_groups': foldedGroups.toList(),
         'group_fx_open': groupFxOpen.toList(),
         'effects_shut': effectsShut.toList(),
@@ -33,6 +35,7 @@ class PanelFolds {
 
   void clear() {
     timelineOpen.clear();
+    lanesShut.clear();
     foldedGroups.clear();
     groupFxOpen.clear();
     effectsShut.clear();
@@ -49,6 +52,7 @@ class PanelFolds {
     }
 
     fill(timelineOpen, raw['timeline_open']);
+    fill(lanesShut, raw['lanes_shut']);
     fill(foldedGroups, raw['folded_groups']);
     fill(groupFxOpen, raw['group_fx_open']);
     fill(effectsShut, raw['effects_shut']);

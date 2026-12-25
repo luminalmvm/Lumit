@@ -514,7 +514,8 @@ pub fn collect_comp_jobs(
                         lumit_core::pixels::frame_pick(st, fps, src_frames, blend_on, sample_fps);
                     Some(CompJob {
                         layer: layer.id,
-                        needs_host,
+                        needs_host: needs_host || clip.puppet.is_some() || !clip.paint.is_empty()
+                            || crate::puppet::previewing(clip.id).is_some(),
                         at: t,
                         item,
                         source: media_source(doc, item, media),
@@ -596,7 +597,7 @@ pub fn collect_comp_jobs(
                 let additional;
                 let seen = if matches!(shown, Shown::Two { .. }) {
                     let original = &comp.layers[idx];
-                    additional = lumit_core::grade::groups::worn_for_picture(doc, original, shown);
+                    additional = lumit_core::grade::groups::worn_for_picture(doc, original, shown, lt);
                     additional.as_ref().unwrap_or(original)
                 } else {
                     layer
@@ -721,6 +722,8 @@ pub fn collect_comp_jobs(
                             .push(Cut::Moment(offset, clip_job(lt_of(tau), pick)));
                     }
                 }
+                puppet_reference::clip_frame(&mut job, shown, layer, comp_dt,
+                    |clip, at| footage_job(clip, at, whole));
                 jobs.push(job);
             }
             LayerKind::Precomp { comp: nested_id } => {

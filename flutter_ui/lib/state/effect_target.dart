@@ -70,10 +70,19 @@ extension StackGraphReference on LayerReference {
 
 extension ClipEffects on BridgeClip {
   bool isAppliedEffect(UuidValue key) => key != id && key != transformEffect;
-  bool get hasAppliedEffects => effects.any((fx) => isAppliedEffect(fx.id));
+  bool get hasAppliedEffects => effects.any((fx) => !fx.transformCrop && isAppliedEffect(fx.id));
 }
 
 extension EffectTargetStack on EffectTarget {
+  String get cropPath => '$path/crop';
+
+  BridgeEffectInstanceInfo get emptyCrop => BridgeEffectInstanceInfo(
+    id: UuidValue.fromString(const Uuid().v5((clip ?? layer.internallayerId).toString(), 'crop')),
+    name: 'crop', transformCrop: true, enabled: true, audio: false, values: const [],
+    linkedPairs: const [], derivedParams: const [], hiddenRows: const [], disabledRows: const [],
+    rowOptions: const [], rowLabels: const [],
+  );
+
   bool audioOnly(LumitUiState ui) {
     final kind = ui.model.byId(layer.internallayerId, placement: clip != null)?.info.kind;
     return kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus;
@@ -101,9 +110,12 @@ extension EffectTargetStack on EffectTarget {
     return layer.duplicateClipEffects(clip: clip!, effects: picked);
   }
 
+  Iterable<BridgeEffectInstance> appliedInstances() => instances().where(
+      (fx) => fx.id() != clip && !fx.getInfo().transformCrop);
+
   bool hasEffects(LumitUiState ui) {
     final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
-    if (clip == null) return entry?.info.effects.isNotEmpty ?? false;
+    if (clip == null) return entry?.info.effects.any((fx) => !fx.transformCrop) ?? false;
     return entry?.info.clips.any((c) => c.id == clip && c.hasAppliedEffects) ??
         false;
   }

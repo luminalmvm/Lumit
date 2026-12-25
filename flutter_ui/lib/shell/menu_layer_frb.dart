@@ -34,14 +34,16 @@ import '../panels/effect_param_row_frb.dart' show offeredStyles;
 import '../panels/grade_actions.dart';
 import '../state/grade_engine.dart' show GradeNodeKind;
 import '../state/grade_target.dart' show colourWarperName;
-import '../panels/graph_maths.dart' show evaluateKeys;
+import '../panels/graph_maths.dart' show evaluateKeys, evaluateScalar;
 import '../panels/layer_fit.dart';
+import '../panels/picture_crop.dart';
+import '../state/layer_bounds.dart' show captionGeometry;
 import '../panels/layer_fold_frb.dart';
 import '../panels/light_rows_frb.dart'
     show LayerSetting, layerSettings, orientChoices, orientLabel;
 import '../panels/shape_entries.dart';
 import '../panels/timeline_mask_rows_frb.dart'
-    show maskModeLabel, maskWith, pickedMasks;
+    show maskModeLabel, maskWith, selectedMaskGroups;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, hasThreeDSwitch, read, transformGroups,
         writeTransforms;
@@ -70,6 +72,7 @@ List<String> blendModeNames() => _blendModes ??= listBlendModes();
 double scalarValueAt(BridgeScalar scalar, double seconds) => switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed(:final field0) => evaluateKeys(field0, seconds),
+      BridgeScalar_Layered() => evaluateScalar(scalar,seconds),
       BridgeScalar_Expression() => 0,
     };
 
@@ -131,18 +134,8 @@ VoidCallback? onSelection(
 /// commands mean" is already answered without the menu inventing a selection of
 /// its own.
 ({LayerReference layer, BridgeMask mask})? pickedMask(LumitUiState ui) {
-  for (final path in ui.selectedProperties.value) {
-    final layerId = layerIdOfPath(path);
-    if (layerId == null) continue;
-    final prefix = '${masksPath(layerId)}/';
-    if (!path.startsWith(prefix)) continue;
-    final id = path.substring(prefix.length).split('/').first;
-    for (final entry in ui.model.layers) {
-      if (entry.layer.internallayerId.toString() != layerId) continue;
-      for (final mask in entry.info.masks) {
-        if (mask.id.toString() == id) return (layer: entry.layer, mask: mask);
-      }
-    }
+  for (final (layer, masks) in selectedMaskGroups(ui, ui.selectedProperties.value, includeValues: true)) {
+    return (layer: layer, mask: masks.first);
   }
   return null;
 }
@@ -170,11 +163,8 @@ VoidCallback? onSelection(
 List<({LayerReference layer, BridgeMask mask})> pickedMaskSet(
     LumitUiState ui) {
   final own = [
-    for (final (layer, ids) in pickedMasks(ui))
-      for (final entry in ui.model.layers)
-        if (entry.layer.internallayerId == layer.internallayerId)
-          for (final mask in entry.info.masks)
-            if (ids.contains(mask.id)) (layer: entry.layer, mask: mask),
+    for (final (layer, masks) in selectedMaskGroups(ui, ui.selectedProperties.value))
+      for (final mask in masks) (layer: layer, mask: mask),
   ];
   if (own.isNotEmpty) return own;
   final one = pickedMask(ui);
@@ -433,14 +423,15 @@ Map<BridgeTransformProp, double> freshTransform(
       entry.info.kind != BridgeLayerKind.camera &&
       entry.info.kind != BridgeLayerKind.light;
   final settings = placed ? comp.getSettings() : null;
+  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
+      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
   final middle = placed
-      ? ui.layerBounds
+      ? caption?.paragraph?.center ?? pictureCentre(entry.info.effects, ui.layerBounds
           .boundsOf(entry,
               compSize: comp.getSize(),
               revision: ui.model.heldRevision,
               t: ui.playheadFrame.value / ui.model.heldFps,
-              frame: ui.playheadFrame.value)
-          .center(Offset.zero)
+              frame: ui.playheadFrame.value))
       : Offset.zero;
   return {
     // The layer's **own** rows, not every property there is: a camera

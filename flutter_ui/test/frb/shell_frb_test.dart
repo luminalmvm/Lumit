@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
+import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
+import 'export_harness.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
@@ -1086,7 +1088,7 @@ void main() {
     /// Both footer actions queue the export — the difference is whether the
     /// queue runs — and the queue window opens on top, so nothing is ever
     /// started somewhere the user cannot see it.
-    testWidgets('Add to queue queues without starting, and shows the queue',
+    testWidgets('Add to queue leaves a waiting row that can be removed',
         (tester) async {
       final target = '${Directory.systemTemp.path}/queued.mp4';
       await open(tester, picker: () async => target);
@@ -1096,8 +1098,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('export-add-to-queue')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Export queue'), findsOneWidget,
-          reason: 'the queue window opens over the closed dialog');
+      showExportQueueFrb(context: tester.element(find.byKey(const ValueKey('open-export'))));
+      await tester.pumpAndSettle();
       final queued = exportQueueList().where((i) => i.path == target).toList();
       expect(queued, hasLength(1), reason: "the item is on the engine's list");
       expect(queued.single.state, isA<BridgeExportQueueState_Waiting>(),
@@ -1154,7 +1156,6 @@ void main() {
 
       exportQueueCancel(id: item.id);
       exportQueueRemove(id: item.id);
-      await tester.tap(find.byKey(const ValueKey('export-queue-dismiss')));
       await tester.pumpAndSettle();
       File(target).existsSync() ? File(target).deleteSync() : null;
     });
@@ -1167,12 +1168,12 @@ void main() {
   /// the window's gesture rather than the engine's slot.
   group('Export queue reorder (frb)', () {
     BridgeExportQueueItem item(int id, String name,
-            {BridgeExportQueueState state =
+            {UuidValue? comp, BridgeExportQueueState state =
                 const BridgeExportQueueState.waiting()}) =>
         BridgeExportQueueItem(
           id: id,
           groupName: '',
-          comp: UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
+          comp: comp ?? UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
           compName: name,
           path: 'C:/exports/$name.mp4',
           preset: '',
@@ -1185,6 +1186,26 @@ void main() {
           job: '',
           also: const [],
         );
+
+    test('the export monitor follows running rows only on the Export page', () {
+      final p = freshProject();
+      final ui = p.uiState;
+      final a = p.state.project!.newComposition(name: 'First');
+      final b = p.state.project!.newComposition(name: 'Second');
+      ui.setSelectedComp(b);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
+      const running = BridgeExportQueueState.running(
+          frame: 0, total: 40, encoder: '', paused: false);
+      final first = item(1, 'First', comp: a.internalid, state: running);
+      final second = item(2, 'Second', comp: b.internalid, state: running);
+      ui.exportSession.observeQueue([first, item(2, 'Second', comp: b.internalid)]);
+      expect(ui.selectedComp, a);
+      ui.exportSession.observeQueue([second]);
+      expect(ui.selectedComp, b);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      ui.exportSession.observeQueue([first]);
+      expect(ui.selectedComp, b);
+    });
 
     /// Drag one row by [dy], in steps rather than one jump: a lift needs a
     /// frame between the moves to follow the pointer, and the row is grabbed

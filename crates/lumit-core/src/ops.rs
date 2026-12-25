@@ -1917,12 +1917,8 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             let crate::model::LayerKind::Text { document: current } = &mut l.kind else {
                 return Err(OpError::UnknownLayer);
             };
-            // Captions stay as they are: only EditCaptions changes them, so a
-            // restyle never carries, or journals, every cue.
-            let captions = current.captions.clone();
-            let mut previous = std::mem::replace(current, document.clone());
-            current.captions = captions;
-            previous.captions = None;
+            let next=crate::captions::titles::edit_text(current,document.clone());
+            let previous=std::mem::replace(current,next);
             Ok(Op::SetTextDocument {
                 comp: *comp,
                 layer: *layer,
@@ -2621,6 +2617,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 Some(ProjectItem::Solid(s)) => s,
                 _ => return Err(OpError::UnknownItem),
             };
+            let old_size=(f64::from(s.width),f64::from(s.height));
             let inverse = Op::SetSolidDef {
                 def: *def,
                 name: std::mem::replace(&mut s.name, name.clone()),
@@ -2628,6 +2625,7 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 width: std::mem::replace(&mut s.width, *width),
                 height: std::mem::replace(&mut s.height, *height),
             };
+            crate::sequence::geometry::resize_source(doc,crate::sequence::ClipSource::Solid(*def),old_size,(f64::from(*width),f64::from(*height)));
             Ok(inverse)
         }
         Op::RenameLayer { comp, layer, name } => {

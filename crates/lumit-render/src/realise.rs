@@ -495,6 +495,11 @@ impl Realiser<'_> {
         self.realise_region(camera, width, height, background, layers, None, None)
     }
 
+    fn transition_pair(&self,pair:&crate::draw::TransitionDraw)->wgpu::Texture {
+        let draw=|d:&CompLayerDraw| self.realise(None,pair.size.0,pair.size.1,[0.;4],std::slice::from_ref(d));
+        crate::gpufx::ofx::transition(&self.ctx,pair,draw(&pair.from),draw(&pair.to))
+    }
+
     fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
             ctx: self.handle_after_flush(),
@@ -680,6 +685,7 @@ impl Realiser<'_> {
                 // frame.
                 GraphStep::Read(draw) => {
                     let linear = match &draw.source {
+                        DrawSource::Transition(pair) => self.transition_pair(pair),
                         DrawSource::Resident {
                             texture,
                             colour_space,

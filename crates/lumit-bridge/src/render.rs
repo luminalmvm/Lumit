@@ -180,6 +180,58 @@ pub(crate) fn thumbnail(
     .flatten()
 }
 
+pub(crate) enum PreviewAlpha {
+    Straight,
+    Premultiplied,
+}
+
+pub(crate) fn preset_picture(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    edge: u32,
+    alpha: PreviewAlpha,
+) -> Option<(Vec<u8>, u32, u32)> {
+    use lumit_core::pixels::{srgb_decode, srgb_encode};
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let scene = doc.comp(comp)?;
+    let longest = scene.width.max(scene.height).max(1);
+    let scale = if edge == 0 {
+        1.0
+    } else {
+        edge.min(longest) as f32 / longest as f32
+    };
+    let (mut pixels, width, height) = with_ready(|renderer| {
+        renderer.sync_colour(doc);
+        renderer.set_transparent_background(true);
+        let result = still(renderer, doc, comp, frame, scale);
+        renderer.set_transparent_background(false);
+        result
+    })??;
+    for pixel in pixels.chunks_exact_mut(4) {
+        let a = pixel[3];
+        if a == 255 {
+            continue;
+        }
+        if a == 0 {
+            pixel.fill(0);
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            let straight = srgb_encode(srgb_decode(*channel) * (255.0 / f32::from(a)));
+            *channel = match alpha {
+                PreviewAlpha::Straight => straight,
+                PreviewAlpha::Premultiplied => {
+                    ((u16::from(straight) * u16::from(a) + 127) / 255) as u8
+                }
+            };
+        }
+    }
+    Some((pixels, width, height))
+}
+
 /// `comp` at `frame` as scene-linear floats, four a pixel and premultiplied,
 /// composited at about `scale`: the picture before any view or display
 /// transform, clear where nothing is drawn. What the grade solvers and the

@@ -1,5 +1,15 @@
 {
   "@@locale": "en",
+  "clipPictureSizing": "Sizing",
+  "@clipPictureSizing": {"description": "How a clip fits the canvas before applying Transform."},
+  "clipSizeFit": "Fit",
+  "@clipSizeFit": {"description": "Show the entire picture and preserve its proportions."},
+  "clipSizeFill": "Fill",
+  "@clipSizeFill": {"description": "Cover the canvas and preserve picture proportions."},
+  "clipSizeOriginal": "Original size",
+  "@clipSizeOriginal": {"description": "Keep source pixels at native size."},
+  "clipSizeStretch": "Stretch",
+  "@clipSizeStretch": {"description": "Scale the axes independently to cover the canvas."},
   "@@x-notes": "Lumit's user-facing text, British English, the single source translation works from. Edit this file; every other app_*.arb in this folder comes back from Crowdin and is overwritten by the next sync. Voice: sentence case, calm, no exclamation marks, no emoji, glossary terms exactly (docs/01-GLOSSARY.md section 9 - layer not track, speed not velocity, Retime not time remap, export not render, playhead not CTI). Tooltips are the control's name, not a sentence about it (docs/07-UI-SPEC.md section 13.2): one or two words, never more.",
   "aboutBlurb": "Free software under the GNU General Public Licence, version 3.",
   "@aboutBlurb": {
@@ -8199,6 +8209,14 @@
   "@keyShowOrHideTheRulers": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyShuttleFineBackwards": "Fine shuttle backwards",
+  "@keyShuttleFineBackwards": {
+    "description": "Shortcut to step towards reverse playback by the configured shuttle step."
+  },
+  "keyShuttleFineForwards": "Fine shuttle forwards",
+  "@keyShuttleFineForwards": {
+    "description": "Shortcut to step towards forward playback by the configured shuttle step."
+  },
   "keyShuttleBackwards": "Shuttle backwards",
   "@keyShuttleBackwards": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -9654,6 +9672,10 @@
   "@exportSpanEdit": {"description": "Export from zero to the last occupied frame."},
   "exportSpanRegion": "Selected region",
   "@exportSpanRegion": {"description": "Export the selected time range."},
+  "compScaleContents": "Scale contents to fit",
+  "@compScaleContents": {
+    "description": "Composition settings checkbox to scale the picture uniformly when changing the frame size."
+  },
   "compStartInCut": "Start in Cut with video and audio tracks",
   "@compStartInCut": {
     "description": "Choice in New composition to create a Video track and an Audio track and open the composition in Cut."
@@ -9867,7 +9889,103 @@
   "@panelEasing": {
     "description": "The name of the panel holding the easing editor, where a curve is shaped and applied to selected keyframes. A panel name, so a noun."
   },
-  "panelEffectsAndPresets": "Effects & presets",
+  "presetGenerators": "Generators",
+  "@presetGenerators": {
+    "description": "Presets that create content from a saved composition."
+  },
+  "presetSaveComposition": "Save composition…",
+  "@presetSaveComposition": {
+    "description": "Save the active composition as a generator preset."
+  },
+  "presetAsGenerator": "Save as preset…",
+  "@presetAsGenerator": {
+    "description": "Project menu action for one composition or node graph."
+  },
+  "presetApplyGraph": "Apply as effect",
+  "@presetApplyGraph": {
+    "description": "Use a saved generator with a picture input on the selection."
+  },
+  "presetAllTypes": "All types",
+  "@presetAllTypes": {
+    "description": "Show every kind of preset in the browser."
+  },
+  "presetBrowserEmpty": "No matching presets",
+  "@presetBrowserEmpty": {
+    "description": "Presets panel. No matching presets."
+  },
+  "presetBrowserSearch": "Search presets",
+  "@presetBrowserSearch": {
+    "description": "Presets panel. Search presets."
+  },
+  "presetBrowserTiles": "Thumbnail view",
+  "@presetBrowserTiles": {
+    "description": "Presets panel. Thumbnail view."
+  },
+  "presetBrowserList": "List view",
+  "@presetBrowserList": {
+    "description": "Presets panel. List view."
+  },
+  "presetBrowserKind": "Preset type",
+  "@presetBrowserKind": {
+    "description": "Presets panel. Preset type."
+  },
+  "presetBrowserMine": "My presets",
+  "@presetBrowserMine": {
+    "description": "Presets panel. My presets."
+  },
+  "presetBrowserTransitions": "Transitions",
+  "@presetBrowserTransitions": {
+    "description": "Presets panel. Transitions."
+  },
+  "presetSaveExpression": "Save expression…",
+  "@presetSaveExpression": {
+    "description": "Save the selected property's expression and its language in Presets"
+  },
+  "presetBrowserSelection": "Save selected properties…",
+  "@presetBrowserSelection": {
+    "description": "Presets panel. Save selected properties."
+  },
+  "presetBrowserTarget": "Select a compatible target",
+  "@presetBrowserTarget": {
+    "description": "Presets panel. Select a compatible target."
+  },
+  "presetBrowserFailed": "Couldn’t apply this preset",
+  "@presetBrowserFailed": {
+    "description": "Presets panel. Couldn’t apply this preset."
+  },
+  "presetBrowserPack": "Export preset pack…",
+  "@presetBrowserPack": {
+    "description": "Presets panel. Export preset pack."
+  },
+  "presetBrowserText": "Save text style…",
+  "@presetBrowserText": {
+    "description": "Presets panel. Save text style."
+  },
+  "presetBrowserTransition": "Save transition…",
+  "@presetBrowserTransition": {
+    "description": "Presets panel. Save transition."
+  },
+  "presetBrowserWriteFailed": "Couldn’t save this preset",
+  "@presetBrowserWriteFailed": {
+    "description": "Presets panel. Couldn’t save this preset."
+  },
+  "presetBrowserImport": "Import preset pack…",
+  "@presetBrowserImport": {
+    "description": "Presets panel. Import preset pack."
+  },
+  "presetBrowserNoPack": "No presets were imported",
+  "@presetBrowserNoPack": {
+    "description": "Presets panel. No presets were imported."
+  },
+  "presetBrowserMotion": "Animate previews",
+  "@presetBrowserMotion": {
+    "description": "Presets panel. Animate previews."
+  },
+  "presetBrowserAdd": "Add preset",
+  "@presetBrowserAdd": {
+    "description": "Presets panel. Add preset."
+  },
+  "panelEffectsAndPresets": "Effects",
   "@panelEffectsAndPresets": {
     "description": "The name of the panel listing every effect and saved preset."
   },
@@ -11595,6 +11713,10 @@
   "@textAnimatorBasis": {
     "description": "Row label in the Animators section for the choice of what the range counts: single letters or whole words."
   },
+  "textAnimatorBasisCaption": "Whole caption",
+  "@textAnimatorBasisCaption": {
+    "description": "Based on option for a caption entrance or exit that moves every line together around a single centre."
+  },
   "textAnimatorBasisCharacters": "Characters",
   "@textAnimatorBasisCharacters": {
     "description": "Option in the Animators section's Based on picker: the range counts single letters."
@@ -11896,6 +12018,14 @@
   "textAnimatorFollowsUnsaid": "Words to come",
   "@textAnimatorFollowsUnsaid": {
     "description": "Option in the Animators section's Follows picker: the animator reaches the words of a caption that have not been spoken yet."
+  },
+  "textAnimatorFollowsCaptionIn": "Whole caption in",
+  "@textAnimatorFollowsCaptionIn": {
+    "description": "Applies the animator to the entire caption at its start and settles to the regular style over the chosen number of frames."
+  },
+  "textAnimatorFollowsCaptionOut": "Whole caption out",
+  "@textAnimatorFollowsCaptionOut": {
+    "description": "Applies the animator to the entire caption over the last frames before it disappears."
   },
   "textAnimatorFollowsEmphasis": "Emphasised words",
   "@textAnimatorFollowsEmphasis": {
@@ -14393,6 +14523,10 @@
   "@cutLinked": {
     "description": "A toggle on the Cut timeline's strip: whether a picture clip and the clip carrying its sound are selected and edited together."
   },
+  "cutZoomOnPlayhead": "Zoom around playhead",
+  "@cutZoomOnPlayhead": {
+    "description": "NLE and Audio timeline switch that anchors wheel zoom to the playhead instead of the pointer."
+  },
   "cutAutoRipple": "Auto ripple",
   "@cutAutoRipple": {
     "description": "A toggle on the Cut timeline's strip: while on, deleting, trimming or moving a clip moves everything after it by as much. Two words."
@@ -14759,60 +14893,9 @@
   "@cutResetLevel": {
     "description": "Cut timeline, menu on a picture track's Level slider and on its header: put the track's opacity back to 100%."
   },
-  "cutPanCropTitle": "Clip pan/crop",
-  "cutPanCropSourceSize": "Source {width} × {height}",
-  "@cutPanCropSourceSize": {
-    "description": "Source raster dimensions in the clip pan and crop window.",
-    "placeholders": {
-      "width": {"type": "String"},
-      "height": {"type": "String"}
-    }
-  },
-  "@cutPanCropTitle": {
-    "description": "Cut timeline: title of the window that sets which part of a clip's picture fills the frame, as Vegas's Pan/Crop window."
-  },
-  "cutPanCropX": "X",
-  "@cutPanCropX": {
-    "description": "Cut timeline, Pan/Crop window: label beside the across position of the box's centre, in pixels."
-  },
-  "cutPanCropY": "Y",
-  "@cutPanCropY": {
-    "description": "Cut timeline, Pan/Crop window: label beside the up-and-down position of the box's centre, in pixels."
-  },
-  "cutPanCropWidth": "Width",
-  "@cutPanCropWidth": {
-    "description": "Cut timeline, Pan/Crop window: label beside the width of the box, the part of the picture that fills the frame, in pixels."
-  },
-  "cutPanCropHeight": "Height",
-  "@cutPanCropHeight": {
-    "description": "Cut timeline, Pan/Crop window: label beside the height of the box, in pixels."
-  },
-  "cutPanCropRotation": "Rotation",
-  "@cutPanCropRotation": {
-    "description": "Cut timeline, Pan/Crop window: label beside how far the box is turned, in degrees."
-  },
-  "cutPanCropCentre": "Centre",
-  "@cutPanCropCentre": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box back in the middle of the picture, keeping its size and rotation."
-  },
-  "cutPanCropResetRotation": "Reset rotation",
-  "@cutPanCropResetRotation": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box's rotation back to none."
-  },  "cutPanCropLockAspect": "Lock aspect",
-  "@cutPanCropLockAspect": {
-    "description": "Cut timeline, Pan/Crop window: checkbox that keeps the box's width and height in proportion while it is resized."
-  },
-  "cutPanCropFill": "Fill frame",
-  "@cutPanCropFill": {
-    "description": "Cut timeline, Pan/Crop window: button that puts the box back over the whole picture, unturned, so the clip fills the frame as it was."
-  },
   "cutOpenInSource": "Open in Source",
   "@cutOpenInSource": {
     "description": "Cut timeline, clip menu: load this clip's footage into the Viewer's source side."
-  },
-  "cutPanCropMenu": "Pan/Crop…",
-  "@cutPanCropMenu": {
-    "description": "Cut timeline, clip menu: open the Pan/Crop window on this clip."
   },
   "cutTrimMenu": "Trim to playhead",
   "@cutTrimMenu": {
@@ -14834,6 +14917,10 @@
   "@cutRippleTrimEnd": {
     "description": "Cut timeline, clip menu, Trim to playhead: the clip's end moves to the playhead and what follows closes up behind it."
   },
+  "transitionDuration": "Transition duration",
+  "@transitionDuration": {"description":"Default length of newly placed transitions in seconds."},
+  "transitionOfx": "OpenFX",
+  "@transitionOfx": {"description":"Group of installed two input OpenFX transitions."},
   "cutTransitionMenu": "Transition",
   "@cutTransitionMenu": {
     "description": "Cut timeline, clip menu: heading of the dissolve and fade rows."
@@ -17126,6 +17213,30 @@
   "@settingsTouchReturn": {
     "description": "Settings window, Audio: how long, in milliseconds, a control let go while recording in the Touch automation mode takes to glide back to its keys."
   },
+  "settingsShuttleSpeeds": "Shuttle speeds",
+  "@settingsShuttleSpeeds": {
+    "description": "Selectable playback speeds after normal speed for the standard shuttle keys."
+  },
+  "settingsShuttleStep": "Shuttle step",
+  "@settingsShuttleStep": {
+    "description": "Amount added to or subtracted from the current playback speed by the fine shuttle keys."
+  },
+  "settingsShuttleAudio": "Shuttle audio",
+  "@settingsShuttleAudio": {
+    "description": "Sound to hear when playing with J or L."
+  },
+  "shuttleSpectral": "Spectral (music)",
+  "@shuttleSpectral": {
+    "description": "Keep musical pitch during shuttle playback using spectral processing."
+  },
+  "shuttleSpeech": "Speech",
+  "@shuttleSpeech": {
+    "description": "Keep speech at its normal pitch during shuttle playback."
+  },
+  "shuttleVariSpeed": "VariSpeed (tape)",
+  "@shuttleVariSpeed": {
+    "description": "Change pitch with shuttle speed, like tape."
+  },
   "settingsScrubOnDrag": "Scrub when dragging the playhead",
   "@settingsScrubOnDrag": {
     "description": "Settings window, Audio: a switch. On, dragging the playhead along a timeline ruler plays the sound under it, as dragging with Ctrl held always does."
@@ -17673,9 +17784,19 @@
       }
     }
   },
+  "timelinePlaybackRate": "{speed}×",
+  "@timelinePlaybackRate": {
+    "description": "Current timeline playback multiplier. A minus sign indicates backwards playback.",
+    "placeholders": { "speed": { "type": "String" } }
+  },
+  "viewerPlaybackRate": "{actual} / {target} fps",
+  "@viewerPlaybackRate": {
+    "description": "Recent displayed frames per second compared with the playback target.",
+    "placeholders": { "actual": { "type": "int" }, "target": { "type": "int" } }
+  },
   "viewerPlaybackFps": "{fps} fps",
   "@viewerPlaybackFps": {
-    "description": "Viewer badge showing how many new preview frames per second were drawn during composition playback.",
+    "description": "Tooltip with the recent frame rate during playback.",
     "placeholders": {
       "fps": {
         "type": "double",
@@ -17686,7 +17807,7 @@
   },
   "viewerPlaybackFpsAndGap": "{fps} fps · {gap} ms peak",
   "@viewerPlaybackFpsAndGap": {
-    "description": "Viewer playback badge showing the measured rate and the longest gap between recent frames in milliseconds.",
+    "description": "Viewer playback tooltip showing the measured rate and the longest gap between recent frames in milliseconds.",
     "placeholders": {
       "fps": {
         "type": "double",
@@ -17978,6 +18099,52 @@
   "@graphCopyRefused": {"description": "The selected boxes have no picture effect or use unsupported sockets."},
   "exportRefreshEdit": "Update from current edit",
   "@exportRefreshEdit": {"description": "Replace the saved edit of a waiting export with the open composition, keeping settings and path."},
+  "exportResume": "Resume",
+  "@exportResume": {"description": "Export progress and queue. Resume."},
+  "exportResumeEdits": "Resume with edits",
+  "@exportResumeEdits": {"description": "Export progress and queue. Resume Edits."},
+  "exportRestart": "Restart from beginning",
+  "@exportRestart": {"description": "Export progress and queue. Restart."},
+  "exportChecking": "Checking edits",
+  "@exportChecking": {"description": "Export progress and queue. Checking."},
+  "exportReusing": "Reusing exported frames",
+  "@exportReusing": {"description": "Export progress and queue. Reusing."},
+  "exportMixing": "Mixing audio",
+  "@exportMixing": {"description": "Export progress and queue. Mixing."},
+  "exportFinalising": "Finalising",
+  "@exportFinalising": {"description": "Export progress and queue. Finalising."},
+  "exportComplete": "Export complete",
+  "@exportComplete": {"description": "Export progress and queue. Complete."},
+  "exportOpenFile": "Open file",
+  "@exportOpenFile": {"description": "Export progress and queue. Open File."},
+  "exportDismiss": "Dismiss",
+  "@exportDismiss": {"description": "Export progress and queue. Dismiss."},
+  "exportPausedBadge": "Export paused",
+  "@exportPausedBadge": {"description": "Export progress and queue. Paused Badge."},
+  "exportElapsedTime": "{value} elapsed",
+  "@exportElapsedTime": {"description": "Export progress and queue. Elapsed Time.", "placeholders": {"value": {"type": "String"}}},
+  "exportRemainingTime": "About {value} left",
+  "@exportRemainingTime": {"description": "Export progress and queue. Remaining Time.", "placeholders": {"value": {"type": "String"}}},
+  "exportSpeed": "{value} fps",
+  "@exportSpeed": {"description": "Export progress and queue. Speed.", "placeholders": {"value": {"type": "String"}}},
+  "exportQueueStartRun": "Start queue",
+  "@exportQueueStartRun": {"description": "Export progress and queue. Queue Start Run."},
+  "exportQueueContinue": "Continue queue",
+  "@exportQueueContinue": {"description": "Export progress and queue. Queue Continue."},
+  "exportQueueFailed": "Failed",
+  "@exportQueueFailed": {"description": "Export progress and queue. Queue Failed."},
+  "exportMoreOptions": "Resume options",
+  "@exportMoreOptions": {"description": "Export progress and queue. More Options."},
+  "exportKept": "Reused through {value}",
+  "@exportKept": {"description": "Export progress and queue. Kept.", "placeholders": {"value": {"type": "String"}}},
+  "exportPreparing": "Preparing export",
+  "@exportPreparing": {"description": "Export progress and queue. Preparing."},
+  "exportOpenFailed": "Couldn\u2019t open the exported file.",
+  "@exportOpenFailed": {"description": "Export progress and queue. Open Failed."},
+  "exportResumeOriginal": "Resume original export",
+  "@exportResumeOriginal": {"description": "Continue from the paused snapshot without taking new edits."},
+  "exportPauseOriginalOnly": "Pause. This export can only resume the original edit.",
+  "@exportPauseOriginalOnly": {"description": "The running job cannot incorporate changes when resumed."},
   "exportRefreshRefused": "The queued edit could not be updated.",
   "@exportRefreshRefused": {"description": "The waiting export has changed or its source is unavailable."},
   "exportSchedule": "Schedule queue",
@@ -20766,6 +20933,14 @@
   "@panelCaptions": {
     "description": "The name of the Captions panel, on its tab and in Window ▸ Panels. It lists a caption layer's captions to read and edit."
   },
+  "captionScopeRegion": "Timeline region",
+  "@captionScopeRegion": {"description": "Create captions for speech inside the timeline region."},
+  "captionScopeClips": "Selected audio clips",
+  "@captionScopeClips": {"description": "Create captions from selected audio clips."},
+  "captionScopeAudio": "Dialogue across audio layers",
+  "@captionScopeAudio": {"description": "Create one caption layer from several audio layers."},
+  "captionDialogue": "Which layer contains the dialogue?",
+  "@captionDialogue": {"description": "Choose the sound to caption."},
   "captionsCreate": "Create captions",
   "@captionsCreate": {
     "description": "Button in the Captions panel's empty state and the Create captions dialog's own button: make a caption layer from what the selected layer says."
@@ -20806,6 +20981,14 @@
   "@captionsAudioStream": {
     "description": "Create captions dialog: which of a file's several sounds to hear, for a file that carries more than one."
   },
+  "captionsUseTrackStyle": "Use caption track style",
+  "@captionsUseTrackStyle": {
+    "description": "On a Text clip, restore the caption track's shared formatting and animators."
+  },
+  "captionsStyleAll": "Apply style to all captions",
+  "@captionsStyleAll": {
+    "description": "Copy this title's text style and animators to every caption on this layer."
+  },
   "captionsStyle": "Style",
   "@captionsStyle": {
     "description": "Create captions dialog row label, and the tooltip on the Captions panel's button that opens the grid of caption styles."
@@ -20830,6 +21013,10 @@
   "@captionsWordsAny": {
     "description": "Words per caption list: no limit on the number of words."
   },
+  "captionsFillGapsUpTo": "Fill gaps up to",
+  "@captionsFillGapsUpTo": {
+    "description": "Longest gap in seconds that the previous caption can fill by staying on screen."
+  },
   "captionsGap": "Gap",
   "@captionsGap": {
     "description": "Create captions dialog and the Captions panel's limits: frames left empty between two captions."
@@ -20841,6 +21028,14 @@
   "captionsLongest": "Longest",
   "@captionsLongest": {
     "description": "Create captions dialog and the Captions panel's limits: the most time a caption stays up, in seconds."
+  },
+  "captionsRemovePunctuation": "Remove punctuation",
+  "@captionsRemovePunctuation": {
+    "description": "Toggle hiding selected punctuation marks in captions without editing the transcript."
+  },
+  "captionsSplitPunctuation": "Split after",
+  "@captionsSplitPunctuation": {
+    "description": "Label for the punctuation marks that start a new caption after a word."
   },
   "captionsReadingSpeed": "Reading speed",
   "@captionsReadingSpeed": {
@@ -21267,6 +21462,20 @@
   "@captionsAdd": {
     "description": "Tooltip on the Captions panel's add button."
   },
+  "captionMoveFirstBack": "Move first word to previous caption",
+  "@captionMoveFirstBack": {
+    "description": "Tooltip on the up arrow beside a caption."
+  },
+  "captionMoveLastForward": "Move last word to next caption",
+  "@captionMoveLastForward": {
+    "description": "Tooltip on the down arrow beside a caption."
+  },
+  "footageRevealFailed": "Couldn't show this file in its folder",
+  "@footageRevealFailed": {"description": "Notice when the file manager cannot reveal the selected footage."},
+  "captionSplitHere": "Split caption here",
+  "@captionSplitHere": {
+    "description": "Tooltip for the scissors between two words."
+  },
   "captionsSplit": "Split at the playhead",
   "@captionsSplit": {
     "description": "Tooltip on the Captions panel's split button, and a row of a caption's right-click menu."
@@ -21373,6 +21582,30 @@
   "@captionStyleOneWord": {
     "description": "A caption style: one large word at a time."
   },
+  "presetPosterHere": "Use current frame as poster",
+  "@presetPosterHere": {"description": "Presets preview control for use current frame as poster"},
+  "presetLoopArea": "Preview work area only",
+  "@presetLoopArea": {"description": "Presets preview control for preview work area only"},
+  "presetCompare": "Preview on selection",
+  "@presetCompare": {"description": "Presets preview control for preview on selection"},
+  "presetSelectionCount": "{count} selected",
+  "@presetSelectionCount": {"description":"Number of presets selected in the library","placeholders":{"count":{"type":"int"}}},
+  "presetDeleteSelection": "Delete {count} selected presets?",
+  "@presetDeleteSelection": {"description":"Confirm deleting several user presets from the library","placeholders":{"count":{"type":"int"}}},
+  "presetBatchFailed": "{count, plural, =1{One preset could not be changed} other{{count} presets could not be changed}}",
+  "@presetBatchFailed": {"description":"Number of presets that could not be moved or deleted","placeholders":{"count":{"type":"int"}}},
+  "presetThumbnailSize": "Preview size",
+  "@presetThumbnailSize": {"description": "Slider for the width of thumbnails in Presets"},
+  "presetDry": "Original",
+  "@presetDry": {"description": "Presets preview control for original"},
+  "presetWet": "With preset",
+  "@presetWet": {"description": "Presets preview control for with preset"},
+  "presetInspect": "Enlarge preview",
+  "@presetInspect": {"description": "Presets preview control for enlarge preview"},
+  "presetAudition": "Audition on selection",
+  "@presetAudition": {"description": "Presets preview control for audition on selection"},
+  "presetPreviewFailed": "Preview unavailable",
+  "@presetPreviewFailed": {"description": "Presets preview control for preview unavailable"},
   "captionStyleSample": "Every word counts",
   "@captionStyleSample": {
     "description": "Three short words drawn in each caption style's tile, to show the look. The second word is drawn as the one being said. Keep it to three short words."
@@ -23309,6 +23542,27 @@
   "@textFont": {
     "description": "Text panel: label beside the font family picker."
   },
+  "textEmojiStyle": "Emoji Style",
+  "@textEmojiStyle": { "description": "Font for emoji in a text layer or caption." },
+  "emojiAndroid": "Android",
+  "@emojiAndroid": { "description": "Bundled Noto Color Emoji style." },
+  "emojiGetFont": "Get font…",
+  "@emojiGetFont": { "description": "Action beside a missing emoji style in the font picker." },
+  "emojiInstallTitle": "Install Apple Color Emoji",
+  "@emojiInstallTitle": { "description": "Title of the missing emoji font dialog." },
+  "emojiInstallInstructions": "Download {file} from the samuelngs/apple-emoji-ttf releases on GitHub. Open the file, choose Install, then restart Lumit. Keep your system emoji font in place.",
+  "@emojiInstallInstructions": {
+    "description": "How to install the optional third-party emoji font for the current desktop platform.",
+    "placeholders": { "file": { "type": "String" } }
+  },
+  "emojiOpenReleases": "Open GitHub releases",
+  "@emojiOpenReleases": { "description": "Open the third-party font release page in a browser." },
+  "emojiApple": "iOS",
+  "@emojiApple": { "description": "Apple Color Emoji when available." },
+  "emojiWindows": "Windows",
+  "@emojiWindows": { "description": "Bundled Microsoft Fluent Emoji style." },
+  "emojiMono": "Monochrome",
+  "@emojiMono": { "description": "Bundled emoji drawn in the text fill colour." },
   "textFontBuiltIn": "Inter (built in)",
   "@textFontBuiltIn": {
     "description": "Text panel: the font picker's first entry, the font Lumit carries itself. Inter is the font's name and is not translated."
@@ -24394,7 +24648,7 @@
   "@keyShowOrHideEffectControls": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideEffectsPresets": "Show or hide Effects & presets",
+  "keyShowOrHideEffectsPresets": "Show or hide Effects",
   "@keyShowOrHideEffectsPresets": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
@@ -31670,7 +31924,7 @@
   "@templatePlaceFailed": {
     "description": "Status line, when placing or opening a graphics template from the library fails."
   },
-  "templateSaveTitle": "Save graphics template",
+  "templateSaveTitle": "Save generator preset",
   "@templateSaveTitle": {
     "description": "Title of the dialogue that saves a composition to the library of graphics templates."
   },
@@ -37074,18 +37328,6 @@
   "@speechGroupWord": {
     "description": "Confirm a change in subtitle segmentation"
   },
-  "speechAlign": "Align to transcript",
-  "@speechAlign": {
-    "description": "Match selected captions to measured speech in the current edit"
-  },
-  "speechAligned": "Aligned {aligned} of {total} captions.",
-  "@speechAligned": {
-    "description": "Number of selected cues matching speech exactly",
-    "placeholders": {
-      "aligned": {"type": "int"},
-      "total": {"type": "int"}
-    }
-  },
   "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
   "@captionExportCue": {
     "description": "Subtitle export option for a file with caption intervals"
@@ -37101,5 +37343,173 @@
   "speechNoCleanCut": "Check the join for overlapping speech.",
   "@speechNoCleanCut": {
     "description": "Transcript selection contains speech that is close to a cut"
-  }
+  },
+  "animationAddLane": "Add animation lane",
+  "@animationAddLane": { "description": "Animation lane control for add animation lane on an animated property." },
+  "animationAdditive": "Additive",
+  "@animationAdditive": { "description": "Animation lane control for additive on an animated property." },
+  "animationMultiply": "Multiply",
+  "@animationMultiply": { "description": "Animation lane control for multiply on an animated property." },
+  "animationOverride": "Override",
+  "@animationOverride": { "description": "Animation lane control for override on an animated property." },
+  "animationWeight": "Weight",
+  "@animationWeight": { "description": "Animation lane control for weight on an animated property." },
+  "animationEnable": "Enable lane",
+  "@animationEnable": { "description": "Animation lane control for enable lane on an animated property." },
+  "animationDisable": "Disable lane",
+  "@animationDisable": { "description": "Animation lane control for disable lane on an animated property." },
+  "speechSeparateOverlapTip": "Choose up to 8 speakers for the recording. Lumit can separate up to 5 voices speaking at once.",
+  "@speechSeparateOverlapTip": {
+    "description": "Tooltip explaining the difference between the speaker count and the simultaneous voice limit"
+  },
+  "speechSeparateOverlap": "Separate overlapping speech",
+  "@speechSeparateOverlap": {
+    "description": "Transcription option for simultaneous speakers."
+  },
+  "speechSeparating": "Separating overlapping speech",
+  "@speechSeparating": {
+    "description": "Stage while separating simultaneous voices."
+  },
+  "speechOverlap": "Overlapping speech",
+  "@speechOverlap": {
+    "description": "Transcript marks speakers heard together."
+  },
+  "captionsAllSpeakers": "All speakers",
+  "@captionsAllSpeakers": {
+    "description": "Show captions from every speaker together."
+  },
+  "speechDeleteOverlap": "This edit will also cut speech from another speaker.",
+  "@speechDeleteOverlap": {
+    "description": "Warning before cutting overlapping dialogue from the timeline."
+  },
+  "speechRemoveWords": "Remove from transcript",
+  "@speechRemoveWords": {
+    "description": "Remove selected words without cutting the timeline."
+  },
+  "assetsView": "View options",
+  "@assetsView": {"description": "Display and ordering menu for media."},
+  "assetsViewProject": "Show Project",
+  "@assetsViewProject": {"description": "Open the current project panel from Library."},
+  "assetsLibrary": "Library",
+  "@assetsLibrary": {"description": "Project and Library browser. Library."},
+  "assetsPreviewSize": "Preview size",
+  "@assetsPreviewSize": {"description": "Adjust how large items appear in Project and Library."},
+  "assetsInfo": "Information",
+  "@assetsInfo": {"description": "Project and Library browser. Information."},
+  "assetsBack": "Back",
+  "@assetsBack": {"description": "Project and Library browser. Back."},
+  "assetsForward": "Forward",
+  "@assetsForward": {"description": "Project and Library browser. Forward."},
+  "assetsFilters": "Filter items",
+  "@assetsFilters": {"description": "Project and Library browser. Filter items."},
+  "assetsAll": "All items",
+  "@assetsAll": {"description": "Project and Library browser. All items."},
+  "assetsFavourites": "Favourites",
+  "@assetsFavourites": {"description": "Project and Library browser. Favourites."},
+  "assetsRecent": "Recently used",
+  "@assetsRecent": {"description": "Project and Library browser. Recently used."},
+  "assetsUnused": "Unused",
+  "@assetsUnused": {"description": "Project and Library browser. Unused."},
+  "assetsMissing": "Missing media",
+  "@assetsMissing": {"description": "Project and Library browser. Missing media."},
+  "assetsComps": "Compositions",
+  "@assetsComps": {"description": "Project and Library browser. Compositions."},
+  "assetsGraphs": "Node graphs",
+  "@assetsGraphs": {"description": "Project and Library browser. Node graphs."},
+  "assetsVideo": "Video",
+  "@assetsVideo": {"description": "Project and Library browser. Video."},
+  "assetsStills": "Images",
+  "@assetsStills": {"description": "Project and Library browser. Images."},
+  "assetsAudio": "Audio",
+  "@assetsAudio": {"description": "Project and Library browser. Audio."},
+  "assetsAdd": "Add to Library",
+  "@assetsAdd": {"description": "Project and Library browser. Add to Library."},
+  "assetsCopy": "Copy into Library…",
+  "@assetsCopy": {"description": "Project and Library browser. Copy into Library."},
+  "assetsConnect": "Connect folder…",
+  "@assetsConnect": {"description": "Project and Library browser. Connect folder."},
+  "assetsSave": "Save arrangement…",
+  "@assetsSave": {"description": "Project and Library browser. Save arrangement."},
+  "assetsNew": "New folder",
+  "@assetsNew": {"description": "Project and Library browser. New folder."},
+  "assetsSearch": "Search Library",
+  "@assetsSearch": {"description": "Project and Library browser. Search Library."},
+  "assetsImport": "Add to project",
+  "@assetsImport": {"description": "Project and Library browser. Add to project."},
+  "assetsPlace": "Insert at playhead",
+  "@assetsPlace": {"description": "Project and Library browser. Insert at playhead."},
+  "assetsRename": "Rename…",
+  "@assetsRename": {"description": "Project and Library browser. Rename."},
+  "assetsTags": "Tags…",
+  "@assetsTags": {"description": "Project and Library browser. Tags."},
+  "assetsRemove": "Remove from Library",
+  "@assetsRemove": {"description": "Project and Library browser. Remove from Library."},
+  "assetsRemoveAsk": "Remove the selection from Library? Files on disk will be kept.",
+  "@assetsRemoveAsk": {"description": "Project and Library browser. Remove the selection from Library? Files on disk will be kept.."},
+  "assetsProblem": "Could not access this Library item",
+  "@assetsProblem": {"description": "Project and Library browser. Could not access this Library item."},
+  "assetsSaved": "Added to Library",
+  "@assetsSaved": {"description": "Project and Library browser. Added to Library."},
+  "assetsMove": "Move to folder",
+  "@assetsMove": {"description": "Project and Library browser. Move to folder."},
+  "assetsStar": "Add to favourites",
+  "@assetsStar": {"description": "Project and Library browser. Add to favourites."},
+  "assetsUnstar": "Remove from favourites",
+  "@assetsUnstar": {"description": "Project and Library browser. Remove from favourites."},
+  "assetsPreview": "Preview",
+  "@assetsPreview": {"description": "Project and Library browser. Preview."},
+  "assetsPoster": "Set poster frame",
+  "@assetsPoster": {"description": "Project and Library browser. Set poster frame."},
+  "assetsSidebar": "Folders",
+  "@assetsSidebar": {"description": "Project and Library browser. Folders."},
+  "assetsRoot": "All folders",
+  "@assetsRoot": {"description": "Project and Library browser. All folders."},
+  "assetsDisconnect": "Disconnect folder",
+  "@assetsDisconnect": {"description": "Project and Library browser. Disconnect folder."},
+  "assetsArrangement": "Arrangement",
+  "@assetsArrangement": {"description": "Project and Library browser. Arrangement."},
+  "assetsManaged": "Library copy",
+  "@assetsManaged": {"description": "Project and Library browser. Library copy."},
+  "assetsReference": "Referenced file",
+  "@assetsReference": {"description": "Project and Library browser. Referenced file."},
+  "assetsOpen": "Open",
+  "@assetsOpen": {"description": "Project and Library browser. Open."},
+  "assetsCancel": "Cancel",
+  "@assetsCancel": {"description": "Project and Library browser. Cancel."},
+  "assetsReveal": "Reveal in Library",
+  "@assetsReveal": {"description": "Project and Library browser. Reveal in Library."},
+  "assetsUnavailable": "Folder unavailable",
+  "@assetsUnavailable": {"description": "Project and Library browser. Folder unavailable."},
+  "assetsResetPoster": "Reset poster frame",
+  "@assetsResetPoster": {"description": "Project and Library browser. Reset poster frame."},
+  "assetsFiles": "Add files…",
+  "@assetsFiles": {"description": "Project and Library browser. Add files."},
+  "assetsArrangeMissing": "Include the linked layers in the selection, or save the composition.",
+  "@assetsArrangeMissing": {"description": "Project and Library browser. Include the linked layers in the selection, or save the composition.."},
+  "assetsExternal": "Connected folder",
+  "@assetsExternal": {"description": "Project and Library browser. Connected folder."},
+  "assetsLocate": "Locate file…",
+  "@assetsLocate": {"description": "Project and Library browser. Locate file."},
+  "assetsFilmstrip": "Filmstrip",
+  "@assetsFilmstrip": {"description": "Project and Library browser. Filmstrip."},
+  "assetsChange": "Replace footage…",
+  "@assetsChange": {"description": "Project and Library browser. Replace footage."},
+  "assetsBusy": "Adding to Library",
+  "@assetsBusy": {"description": "Project and Library browser. Adding to Library."},
+  "assetsSelect": "Save selected items",
+  "@assetsSelect": {"description": "Project and Library browser. Save selected items."},
+  "assetsLocation": "Show Library folder",
+  "@assetsLocation": {"description": "Project and Library browser. Show Library folder."},
+  "assetsType": "Type",
+  "@assetsType": {"description": "Project and Library browser. Type."},
+  "assetsFolder": "Folder",
+  "@assetsFolder": {"description": "Project and Library browser. Folder."},
+  "assetsByName": "Name",
+  "@assetsByName": {"description": "Project and Library browser. Name."},
+  "assetsNewest": "Recently added",
+  "@assetsNewest": {"description": "Project and Library browser. Recently added."},
+  "assetsRefresh": "Refresh",
+  "@assetsRefresh": {"description": "Project and Library browser. Refresh."},
+  "assetsUp": "Parent folder",
+  "@assetsUp": {"description": "Project and Library browser. Parent folder."}
 }

@@ -34,6 +34,7 @@ BridgeEffectInstanceInfo? partRowsOf(
       final u? => BridgeEffectInstanceInfo(
           id: part.id,
           name: u.name,
+      transformCrop: u.transformCrop,
           customName: u.customName,
           enabled: u.enabled,
           audio: u.audio,

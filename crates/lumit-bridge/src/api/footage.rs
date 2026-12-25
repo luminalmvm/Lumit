@@ -141,11 +141,7 @@ impl FootageReference {
 
     #[frb(ignore)]
     pub(crate) fn project(&self) -> Result<Arc<std::sync::RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects.get(&self.project);
-
-        let p = project.ok_or(BridgeError::InvalidProject)?;
-        Ok(p.clone())
+        crate::api::state::lookup::project(self.project)
     }
 
     /// [`Self::resolve_in`] for the open project.
@@ -436,7 +432,6 @@ impl FootageReference {
             return Ok(None);
         };
 
-        let duration = crate::probe::duration(&info).unwrap_or(lumit_core::time::Rational::ZERO);
         let video = info.video.as_ref();
         let shown = video.and_then(|v| {
             let (num, den) = (
@@ -447,37 +442,7 @@ impl FootageReference {
         });
         let (start_frame, start_drop_frame) =
             crate::api::interpret::start_timecode(footage, &src, shown).unwrap_or((0, false));
-        Ok(Some(BridgeMediaInfo {
-            width: video.map_or(0, |v| v.width),
-            height: video.map_or(0, |v| v.height),
-            fps_num: video
-                .and_then(|v| u32::try_from(v.fps_num).ok())
-                .unwrap_or(0),
-            fps_den: video
-                .and_then(|v| u32::try_from(v.fps_den).ok())
-                .unwrap_or(1),
-            duration: crate::api::effect::BridgeRational {
-                num: duration.num(),
-                den: duration.den(),
-            },
-            video_codec: video.map(|v| v.codec.clone()),
-            audio_codec: info.audio.as_ref().map(|a| a.codec.clone()),
-            channels: info
-                .audio
-                .as_ref()
-                .and_then(|a| u32::try_from(a.channels).ok())
-                .unwrap_or(0),
-            sample_rate: info
-                .audio
-                .as_ref()
-                .and_then(|a| u32::try_from(a.sample_rate).ok())
-                .unwrap_or(0),
-            audio_streams: info.audio_streams().count() as u32,
-            // Has a picture, but it does not run.
-            is_still: info.has_picture() && !info.runs_as_video(),
-            start_frame,
-            start_drop_frame,
-        }))
+        Ok(Some(media_details(&info, start_frame, start_drop_frame)))
     }
 
     /// Where this item's file is, as the *project* records it: the relative
@@ -490,7 +455,6 @@ impl FootageReference {
     /// question about the disk, and this deliberately touches none.
     /// Show this footage's file in the desktop's own file manager. False when
     /// the file can't be found, or no window could be opened.
-    #[frb(sync)]
     #[must_use]
     pub fn reveal(&self) -> bool {
         let path = self.project().ok().and_then(|proj| {
@@ -837,4 +801,46 @@ pub fn proxy_poll() -> BridgeProxyState {
 #[frb(sync)]
 pub fn proxy_cancel() {
     crate::proxy::cancel();
+}
+
+#[cfg(feature = "media")]
+#[frb(ignore)]
+pub(crate) fn media_details(
+    info: &lumit_media::probe::MediaProbe,
+    start_frame: u64,
+    start_drop_frame: bool,
+) -> BridgeMediaInfo {
+    let duration = crate::probe::duration(info).unwrap_or(lumit_core::time::Rational::ZERO);
+    let video = info.video.as_ref();
+    BridgeMediaInfo {
+        width: video.map_or(0, |v| v.width),
+        height: video.map_or(0, |v| v.height),
+        fps_num: video
+            .and_then(|v| u32::try_from(v.fps_num).ok())
+            .unwrap_or(0),
+        fps_den: video
+            .and_then(|v| u32::try_from(v.fps_den).ok())
+            .unwrap_or(1),
+        duration: crate::api::effect::BridgeRational {
+            num: duration.num(),
+            den: duration.den(),
+        },
+        video_codec: video.map(|v| v.codec.clone()),
+        audio_codec: info.audio.as_ref().map(|a| a.codec.clone()),
+        channels: info
+            .audio
+            .as_ref()
+            .and_then(|a| u32::try_from(a.channels).ok())
+            .unwrap_or(0),
+        sample_rate: info
+            .audio
+            .as_ref()
+            .and_then(|a| u32::try_from(a.sample_rate).ok())
+            .unwrap_or(0),
+        audio_streams: info.audio_streams().count() as u32,
+        // Has a picture, but it does not run.
+        is_still: info.has_picture() && !info.runs_as_video(),
+        start_frame,
+        start_drop_frame,
+    }
 }

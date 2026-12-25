@@ -142,6 +142,8 @@ features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_SystemInformation",
+    "Win32_System_Com",
+    "Win32_UI_Shell_Common",
     # `GetProcessMemoryInfo` and its counters struct, for what this process is
     # actually holding (`resident_memory_bytes`), plus `GetCurrentProcess` for
     # the pseudo-handle it takes. Threading is named here rather than left to

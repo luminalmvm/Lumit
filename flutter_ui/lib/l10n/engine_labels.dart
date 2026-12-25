@@ -2675,6 +2675,8 @@ Map<String, String> get _built => {
       "Noise dissolve": l10n.fxNoiseDissolve,
       "Soft iris": l10n.fxSoftIris,
       "Play or pause": l10n.keyPlayOrPause,
+      "Fine shuttle backwards": l10n.keyShuttleFineBackwards,
+      "Fine shuttle forwards": l10n.keyShuttleFineForwards,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
       "Shuttle forwards": l10n.keyShuttleForwards,
