@@ -564,16 +564,8 @@ impl Realiser<'_> {
                     } else {
                         1.0
                     };
-                    let plans: Vec<GraphClosure<'_>> = d
-                        .graph_fx
-                        .iter()
-                        .map(|plan| {
-                            Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                                self.realise_graph(plan, Some(&tex), gw, gh, px)
-                            }) as GraphClosure<'_>
-                        })
-                        .collect();
-                    let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                    let plans = self.graphs_at(&d.graph_fx, px);
+                    let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                         plans.iter().map(|f| &**f).collect();
                     // A comp comes out at the render scale, so its stack runs
                     // at that size, its distances scaled to match.
