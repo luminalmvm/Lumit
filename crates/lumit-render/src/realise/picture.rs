@@ -359,7 +359,7 @@ impl Realiser<'_> {
             // stack's consuming ops (§3.22, §3.28); the same render export
             // runs.
             let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-            let layer_inputs = self.render_layer_inputs(&l.dof_inputs, iw, ih, of, None);
+            let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
             let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // A stack resolved against a raster wider than the one it is

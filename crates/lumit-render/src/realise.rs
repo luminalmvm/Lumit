@@ -362,8 +362,13 @@ impl Realiser<'_> {
             // identical to export. The adjustment stack runs on the
             // comp-sized composite, so its depth inputs resample to comp size.
             let tables = self.load_tables(&l.colour_tables);
-            let layer_inputs =
-                self.render_layer_inputs(&l.dof_inputs, tw, th, l.natural_size, depth.as_ref());
+            let layer_inputs = self.render_op_inputs(
+                &l.fx,
+                &l.dof_inputs,
+                (tw, th),
+                l.natural_size,
+                depth.as_ref(),
+            );
             let mattes = self.render_layer_inputs(&l.mattes, tw, th, l.natural_size, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // The stack was resolved against the comp raster; this render

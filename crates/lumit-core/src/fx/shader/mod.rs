@@ -215,6 +215,7 @@ pub struct ShaderField {
     /// by any one of its terms. Empty is always. The panel greys the rows
     /// otherwise; the shader is not told.
     pub enabled_if: &'static [&'static [RowTerm]],
+    pub reads_input: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -735,6 +736,19 @@ impl ShaderProgram {
 
     /// The id of a field's n-th row, falling back to the field's own name for a
     /// field whose annotation was skipped.
+    #[must_use]
+    pub fn reads_input(&self, p: Params<'_>) -> bool {
+        self.fields.iter().all(|f| {
+            let id = ParamId::new(self.field_id(f, 0));
+            let kind = f.params.first().map(|r| r.kind);
+            f.reads_input.is_none_or(|on| match kind {
+                Some(ParamKind::Choice { .. }) => p.choice(id, f.default[0] as u32) == on,
+                Some(ParamKind::Bool { .. }) => u32::from(p.bool(id, f.default[0] != 0.0)) == on,
+                _ => p.float(id, f.default[0] as f32) > on as f32,
+            })
+        })
+    }
+
     fn field_id(&self, f: &ShaderField, n: usize) -> &str {
         f.params.get(n).map_or(f.name, |r| r.id)
     }
@@ -1070,6 +1084,8 @@ fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefu
         } else {
             Box::leak(rules.into_boxed_slice())
         };
+        let reads = anns.iter().find(|a| a.name == "reads_input");
+        let reads_input = reads.map(|a| num(&a.args, 0).unwrap_or(0.0) as u32);
         match derive_rows(name, ty, &anns, &label) {
             Ok((params, default)) => fields.push(ShaderField {
                 name: leak(name),
@@ -1078,6 +1094,7 @@ fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefu
                 params: Box::leak(params.into_boxed_slice()),
                 default,
                 enabled_if,
+                reads_input,
             }),
             // A typo in a doc comment costs that row and nothing else (§2.2).
             Err(why) => {
@@ -1089,6 +1106,7 @@ fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefu
                     params: &[],
                     default: [0.0; 4],
                     enabled_if,
+                    reads_input,
                 });
             }
         }
