@@ -29,14 +29,19 @@ pub(super) fn comp_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompArgs {
-    comp: String,
+    pub(super) comp: String,
 }
 
 pub(super) fn comp_get(host: &dyn Host, a: CompArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let mut answer = comp_json(comp);
-    answer["layers"] = comp.layers.iter().map(|l| layer_json(comp, l)).collect();
+    answer["layers"] = comp
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(n, l)| super::layer_json_at(Some(n), l))
+        .collect();
     answer["markers"] = markers_json(&comp.markers, comp.frame_rate, Rational::ZERO);
     answer["comment"] = json!(doc.item_comments.get(&comp.id).map_or("", String::as_str));
     answer["groups"] = super::groups::groups_json(comp);
