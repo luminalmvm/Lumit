@@ -980,6 +980,8 @@ impl GpuContext {
         gpu_trace::native::drain();
         if self.vram_pressure().should_trim() {
             self.scratch.clear();
+        } else {
+            self.scratch.expire(web_time::Instant::now());
         }
     }
 
