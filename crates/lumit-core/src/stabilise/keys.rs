@@ -102,11 +102,12 @@ pub fn moved(w: &Mat3, size: [f64; 2], before: Moved, near: f64) -> Option<(Move
     let raw = -b.atan2(a).to_degrees();
     let turn = near + (raw - near + 180.0).rem_euclid(360.0) - 180.0;
     let anchor = apply(&super::motion::from_similarity(fit), before.anchor)?;
+    let mirrored = before.scale[0] * before.scale[1] < 0.0;
     Some((
         Moved {
             anchor,
             scale: [before.scale[0] / s, before.scale[1] / s],
-            rotation: before.rotation + turn,
+            rotation: before.rotation + if mirrored { -turn } else { turn },
         },
         turn,
     ))
@@ -289,33 +290,35 @@ mod tests {
         let (s, th) = (1.1f64, 7f64.to_radians());
         let a = from_similarity([s * th.cos(), s * th.sin(), 12.0, -5.0]);
         let w = invert(&a).expect("invertible");
-        let before = Moved {
-            anchor: [300.0, 200.0],
-            scale: [80.0, 80.0],
-            rotation: 20.0,
-        };
-        let position = (960.0, 540.0, 0.0);
-        let (after, _) = moved(&w, size, before, 0.0).expect("moved");
-        let t = place(
-            position,
-            (before.anchor[0], before.anchor[1], 0.0),
-            (before.scale[0], before.scale[1], 100.0),
-            (0.0, 0.0, before.rotation),
-        );
-        let t2 = place(
-            position,
-            (after.anchor[0], after.anchor[1], 0.0),
-            (after.scale[0], after.scale[1], 100.0),
-            (0.0, 0.0, after.rotation),
-        );
-        for q in [[0.0, 0.0], [1920.0, 0.0], [640.0, 900.0], [-50.0, 333.0]] {
-            let aq = apply(&a, q).expect("finite");
-            let want = t.point((aq[0], aq[1], 0.0));
-            let got = t2.point((q[0], q[1], 0.0));
-            assert!(
-                (want.0 - got.0).abs() < 1e-6 && (want.1 - got.1).abs() < 1e-6,
-                "{q:?}: {want:?} against {got:?}"
+        for scale in [[80.0, 80.0], [-80.0, 80.0]] {
+            let before = Moved {
+                anchor: [300.0, 200.0],
+                scale,
+                rotation: 20.0,
+            };
+            let position = (960.0, 540.0, 0.0);
+            let (after, _) = moved(&w, size, before, 0.0).expect("moved");
+            let t = place(
+                position,
+                (before.anchor[0], before.anchor[1], 0.0),
+                (before.scale[0], before.scale[1], 100.0),
+                (0.0, 0.0, before.rotation),
             );
+            let t2 = place(
+                position,
+                (after.anchor[0], after.anchor[1], 0.0),
+                (after.scale[0], after.scale[1], 100.0),
+                (0.0, 0.0, after.rotation),
+            );
+            for q in [[0.0, 0.0], [1920.0, 0.0], [640.0, 900.0], [-50.0, 333.0]] {
+                let aq = apply(&a, q).expect("finite");
+                let want = t.point((aq[0], aq[1], 0.0));
+                let got = t2.point((q[0], q[1], 0.0));
+                assert!(
+                    (want.0 - got.0).abs() < 1e-6 && (want.1 - got.1).abs() < 1e-6,
+                    "{q:?}: {want:?} against {got:?}"
+                );
+            }
         }
     }
 }
