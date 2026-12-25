@@ -923,7 +923,7 @@
   "crates/lumit-extensions/builtin/reaizzi-glass/glass.wgsl": 71,
   "crates/lumit-extensions/builtin/siceliot/bend.wgsl": 10,
   "crates/lumit-extensions/builtin/siceliot/bilateral-blur.wgsl": 5,
-  "crates/lumit-extensions/builtin/siceliot/bombing.wgsl": 29,
+  "crates/lumit-extensions/builtin/siceliot/bombing.wgsl": 28,
   "crates/lumit-extensions/builtin/siceliot/chainmail.wgsl": 20,
   "crates/lumit-extensions/builtin/siceliot/checkerboard.wgsl": 9,
   "crates/lumit-extensions/builtin/siceliot/colorama.wgsl": 55,
