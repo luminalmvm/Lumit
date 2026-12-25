@@ -140,7 +140,7 @@ fn a_shutter_in_a_slowed_group_stays_open_to_the_layers_end() {
     let open = |t: f64| {
         let clocks = GroupClocks::new(&comp);
         let doc = crate::model::Document::new();
-        let all = crate::fx::temporal::accumulation_shutter_offsets(&doc, &comp.layers, &clocks, t);
+        let all = crate::fx::temporal::shutter::opened(&doc, &comp, &clocks, t);
         !all[0].is_empty()
     };
     assert_eq!([1.0, 3.0, 4.5].map(open), [true, true, false]);
@@ -318,7 +318,7 @@ fn time_effects_on_a_layer_in_a_slowed_group_count_the_groups_frames() {
     let held = made("posterize_time");
     let clocks = GroupClocks::new(&held);
     for t in [0.5, 1.3, 2.7] {
-        let sampled = crate::fx::temporal::posterize_sample_times(&held.layers, &clocks, t)[0];
+        let sampled = crate::fx::temporal::posterize_sample_times(&held, &clocks, t)[0];
         let shown = sampled.local_near(&clocks, &held.layers[0], sampled.time, 0.0);
         assert_eq!(built_at(&held, t), vec![shown], "at {t}");
         let mut plain = held.clone();

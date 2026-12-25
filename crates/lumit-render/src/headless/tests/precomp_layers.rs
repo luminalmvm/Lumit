@@ -309,6 +309,17 @@ fn accumulation_on_a_precomp_blurs_the_movement_inside_it() {
     let deeper = comp_of("Deeper", vec![precomp(inside, false)]);
     let twice = comp_of("Twice", vec![precomp(loose, true)]);
     let sharp = comp_of("Sharp", vec![precomp(moving, false)]);
+    let mut card = matrix_layer("Card", LayerKind::Solid { def: solid }, w, h);
+    let middle = f64::from(h) / 2.0;
+    let mut stroke =
+        lumit_core::paint::PaintStroke::new("Line", vec![(0.0, middle), (600.0, middle)]);
+    stroke.width = 12.0;
+    stroke.hardness = 1.0;
+    stroke.colour = LinearColour([0.0, 0.0, 0.0, 1.0]);
+    stroke.end.animation = lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 100.0)]);
+    card.paint.push(stroke);
+    let drawn = comp_of("Drawn", vec![card]);
+    let painted = [false, true].map(|on| comp_of("Painted", vec![precomp(drawn, on)]));
 
     let doc = std::sync::Arc::new(doc);
     let mut row = |comp, frame| -> Vec<u8> {
@@ -322,8 +333,15 @@ fn accumulation_on_a_precomp_blurs_the_movement_inside_it() {
             .collect()
     };
     let part = |row: &[u8]| row.iter().filter(|v| (10..245).contains(*v)).count();
-    let first = row(inside, 0);
-    assert!(first[..30].iter().all(|v| *v > 250), "{first:?}");
+    for comp in [inside, loose] {
+        let first = row(comp, 0);
+        assert!(first[..30].iter().all(|v| *v > 250), "{first:?}");
+    }
+    let [crisp, smeared] = painted.map(|comp| row(comp, 2));
+    assert!(
+        part(&smeared) >= part(&crisp) + 4,
+        "a stroke being drawn is smeared:\n{crisp:?}\n{smeared:?}"
+    );
     for frame in [1, 2] {
         let want = row(loose, frame);
         assert!(part(&want) >= 4, "the edge is smeared: {want:?}");

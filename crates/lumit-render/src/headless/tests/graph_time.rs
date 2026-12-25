@@ -118,7 +118,6 @@ fn compare(setups: &[(&str, Set)], frames: &[u64]) {
         for (name, effects) in rows() {
             let unlike = match *setup {
                 "in motion" => name.starts_with("Time offset"),
-                "in a slowed group" => name == "Datamosh",
                 _ => false,
             };
             if unlike {
@@ -254,7 +253,7 @@ fn time_effects_in_a_graph_read_the_footage_a_layer_reads() {
     let mut wrong = Vec::new();
     for (name, effects) in rows() {
         let measured = name.ends_with("Motion blur") || name == "Datamosh";
-        if name == "Echo, Posterize time" || (measured && !card) {
+        if measured && !card {
             continue;
         }
         for fast in [false, true] {

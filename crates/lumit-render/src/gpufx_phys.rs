@@ -503,7 +503,7 @@ pub(crate) fn draw_with(
             });
             let comp_ppm = src.comp.px_per_metre(tc) as f32;
             [
-                ppm * to_comp / comp_ppm.max(1e-6),
+                ppm / (px_scale * comp_ppm).max(1e-6),
                 MOTION_BIAS,
                 to_comp,
                 FAR_M,
@@ -702,7 +702,7 @@ pub(crate) fn draw_with(
             };
             let _ = crate::sim::phys_air::flow(ctx, src, &flow);
         }
-        if let Some(sc) = scene.as_ref().filter(|_| shown) {
+        if let Some(sc) = scene.as_ref() {
             let depth = lumit_gpu::fx::phys_draw::depth_texture(ctx, w, h);
             let clear = fx.particulate_clear(ctx, w, h);
             let behind = Some((&depth, sc.occluder.as_ref()));
@@ -713,7 +713,7 @@ pub(crate) fn draw_with(
             let plane = crate::realise::scene::earlier().map_or(Some((picture, size)), |e| e.2);
             let own = crate::realise::scene::own_light(src.inst);
             let (out, depth, own) = match out {
-                Some(out) => {
+                Some(out) if shown => {
                     let seen = (&camera, w_per_m, light.blend);
                     let drawn = (out, depth, own);
                     let (out, depth, own) = over_layer(fx, ctx, src, aux, &s, (t, at), seen, drawn);
@@ -722,7 +722,7 @@ pub(crate) fn draw_with(
                     let (out, depth, own) = stacked(fx, ctx, input, onto, (out, depth, own));
                     (Some(out), depth, own)
                 }
-                None => (None, depth, own),
+                out => (out, depth, OwnLight::All),
             };
             crate::realise::scene::join(depth, sc.middle, plane, own);
             out
