@@ -41726,10 +41726,6 @@
   "@assetsLocation": {
     "description": "Project and Library browser. Show Library folder."
   },
-  "assetsSidebar": "Folders",
-  "@assetsSidebar": {
-    "description": "Project and Library browser. Folders."
-  },
   "assetsType": "Type",
   "@assetsType": {
     "description": "Project and Library browser. Type."

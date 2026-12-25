@@ -112,6 +112,8 @@ void main() {
         (tester) async {
       final p = freshProject();
       await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('fx-group-transitions')));
+      await tester.pumpAndSettle();
 
       expect(find.text('Example/Distort'), findsOneWidget);
       expect(find.byKey(const ValueKey('fx-item-ofx:com.example.wobbler')),

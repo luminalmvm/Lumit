@@ -242,8 +242,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     ];
   }
 
-  Widget _switch() =>
-      _tabRow(context, _tabList(), _shown, _show, _closeTab);
+  Widget _switch() => _tabRow(context, _tabList(), _shown, _show, _closeTab);
 
   /// Something from Library let go on Project, or on one of its folders.
   Widget _libraryDrop(String folder, Widget child) => DragTarget<Object>(
@@ -352,13 +351,14 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           if (!_used.contains(id)) unused++;
           continue;
         }
-        final (below, held) = under(_childrenOf(item), depth + 1);
+        final inside = _childrenOf(item);
+        final (below, held) = under(inside, depth + 1);
         rows.add((
           id: id,
           name: _names[id] ??= _nameOf(item),
           icon: LumitIcons.folder,
           depth: depth,
-          count: held,
+          count: inside.length,
           folds: below.isNotEmpty
         ));
         rows.addAll(below);
@@ -368,14 +368,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     }
 
     final (folders, all) = under(_roots, 0);
-    _Place place(String id, String name, String icon, int count) => (
-          id: id,
-          name: name,
-          icon: icon,
-          depth: 0,
-          count: count,
-          folds: false
-        );
+    _Place place(String id, String name, String icon, int count) =>
+        (id: id, name: name, icon: icon, depth: 0, count: count, folds: false);
     return [
       place('', l10n.assetsAllMedia, LumitIcons.allMedia, all),
       ...folders,
@@ -409,9 +403,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           focus: _searchFocus,
           query: _searchController,
           places: _places,
-          place: _browse.folder.isEmpty
-              ? l10n.assetsAllMedia
-              : _trail.last.$2,
+          place: _browse.folder.isEmpty ? l10n.assetsAllMedia : _trail.last.$2,
           go: (id) => _enterFolder(id, 0),
           sorts: [
             (_Sort.manual, l10n.projectSortOrder),
@@ -451,10 +443,9 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         _favourites => !_starred(id),
         _unused => folder || _used.contains(id),
         _lost => _missing[id] != true,
-        _ when _filtering =>
-          (!list || b.flat) &&
-              folder &&
-              !(_names[id] ?? '').toLowerCase().contains(_search),
+        _ when _filtering => (!list || b.flat) &&
+            folder &&
+            !(_names[id] ?? '').toLowerCase().contains(_search),
         _ when b.flat => folder,
         _ => !list && (_parents[id] ?? '') != b.folder,
       };
@@ -484,7 +475,9 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       ItemReference_Composition(:final field0) =>
         _Source(comp: field0, poster: poster),
       ItemReference_Footage(:final field0) => _Source(
-          footage: field0, path: _paths[id] ??= _pathOf(field0), poster: poster),
+          footage: field0,
+          path: _paths[id] ??= _pathOf(field0),
+          poster: poster),
       _ => null,
     };
   }
@@ -636,10 +629,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         longest: _longest,
         info: info,
         used: _ranges[id] ?? const [],
-        range:
-            footage == null ? null : _rangeOf(footage, id, seconds),
-        onRange:
-            footage == null ? null : (range) => _markPart([id], range),
+        range: footage == null ? null : _rangeOf(footage, id, seconds),
+        onRange: footage == null ? null : (range) => _markPart([id], range),
         selected: selected,
         missing: missing,
         favourite: _starred(id),

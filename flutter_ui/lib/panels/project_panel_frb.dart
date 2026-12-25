@@ -56,7 +56,7 @@ import 'dart:ui' as ui;
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, listEquals, mapEquals, mergeSort, setEquals;
-import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1729,6 +1729,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         nodeGraph: kind?.nodeGraph ?? false,
         multicam: kind?.multicam ?? false,
         model: _models[id] ??= _isModel(item),
+        still: _mediaInfo[id]?.isStill ?? false,
         inUse: _used.contains(id),
         proxy: _proxies.putIfAbsent(
             id,
@@ -2193,9 +2194,15 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     WidgetsBinding.instance.scheduleFrameCallback((_) {
       _usageQueued = false;
       if (!mounted) return;
-      final project = _usageState.project;
-      final used = project?.usedItemIds().map((id) => id.toString()).toSet() ??
-          const <String>{};
+      final Set<String> used;
+      try {
+        used = {
+          for (final id in _usageState.project?.usedItemIds() ?? const [])
+            '$id'
+        };
+      } catch (_) {
+        return;
+      }
       if (!setEquals(_used, used)) setState(() => _used = used);
       _readRanges();
     });

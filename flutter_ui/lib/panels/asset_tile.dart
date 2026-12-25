@@ -772,7 +772,9 @@ class _RangeDrag extends HorizontalDragGestureRecognizer {
   _RangeDrag()
       : super(
             supportedDevices: dragDevices,
-            allowedButtonsFilter: (buttons) => buttons == kPrimaryButton);
+            allowedButtonsFilter: (buttons) => buttons == kPrimaryButton) {
+    dragStartBehavior = DragStartBehavior.down;
+  }
   bool Function(Offset at)? takes;
   @override
   bool isPointerAllowed(PointerEvent event) =>

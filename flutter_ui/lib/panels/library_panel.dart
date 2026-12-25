@@ -352,18 +352,17 @@ class _LibraryContentsState extends State<_LibraryContents> {
       if (e.favourite) stars++;
     }
     final open = _trail;
-    (List<_Place>, int) under(String id, int depth) {
+    List<_Place> under(String id, int depth) {
       final rows = <_Place>[];
-      var count = folderCounts[id] ?? 0;
-      for (final e in [...?inside[id]]..sort((a, c) =>
-          a.name.toLowerCase().compareTo(c.name.toLowerCase()))) {
+      for (final e in [
+        ...?inside[id]
+      ]..sort((a, c) => a.name.toLowerCase().compareTo(c.name.toLowerCase()))) {
         final connected = e.kind == AssetKind.external;
-        var (below, held) = depth > 64 ? (<_Place>[], 0) : under(e.id, depth + 1);
+        var below = depth > 64 ? const <_Place>[] : under(e.id, depth + 1);
         if (connected) {
           below = [
-            for (final (i, (id, name)) in open
-                .where((v) => v.$1.startsWith('${e.id}|'))
-                .indexed)
+            for (final (i, (id, name))
+                in open.where((v) => v.$1.startsWith('${e.id}|')).indexed)
               (
                 id: id,
                 name: name,
@@ -379,13 +378,12 @@ class _LibraryContentsState extends State<_LibraryContents> {
           name: e.name,
           icon: connected ? LumitIcons.link : LumitIcons.folder,
           depth: depth,
-          count: connected ? null : held,
+          count: connected ? null : folderCounts[e.id] ?? 0,
           folds: below.isNotEmpty
         ));
         rows.addAll(below);
-        count += held - 1;
       }
-      return (rows, count);
+      return rows;
     }
 
     return [
@@ -397,7 +395,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
         count: all,
         folds: false
       ),
-      ...under('', 0).$1,
+      ...under('', 0),
       (
         id: _favourites,
         name: _smartName(_favourites),
@@ -470,14 +468,16 @@ class _LibraryContentsState extends State<_LibraryContents> {
     } else if (b.sort == _Sort.used) {
       mergeSort(found, compare: (a, c) => a.$1.recent.compareTo(c.$1.recent));
     }
-    final items = [for (final (item, _) in b.down ? found.reversed : found) item];
+    final items = [
+      for (final (item, _) in b.down ? found.reversed : found) item
+    ];
     return [
       ...items.where((e) => e.folder),
       ...items.where((e) => !e.folder),
     ];
   }
 
-  (Set<String>,String?,String?) _beforeBox = (const {},null,null);
+  (Set<String>, String?, String?) _beforeBox = (const {}, null, null);
   Set<String> _boxedOnto = const {};
 
   void _boxSelect(Rect box, Set<Object> _) {
@@ -647,8 +647,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
     var most = 0.0;
     for (final e in current) {
       final info = e.package || e.folder ? null : facts[lib.resolve(e)];
-      most = math.max(
-          most, info?.isStill == true ? 0 : math.max(e.seconds, _seconds(info)));
+      most = math.max(most,
+          info?.isStill == true ? 0 : math.max(e.seconds, _seconds(info)));
     }
     if (most == longest.value) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -716,8 +716,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   final folderCounts = <String, int>{};
 
-  void _resize(double size) => layout.resize(b, size, scroll,
-      current.indexWhere((e) => e.id == cursor), () => layout);
+  void _resize(double size) => layout.resize(
+      b, size, scroll, current.indexWhere((e) => e.id == cursor), () => layout);
 
   void _fold(String id) {
     if (!b.shut.remove(id)) b.shut.add(id);
@@ -825,6 +825,15 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final item = _picked.firstOrNull;
     final use = canUse && item != null && boundState.project != null;
     final small = width < 320;
+    final sized = b.view != _View.list && width >= (use ? 520 : 330);
+    final count = Flexible(
+        child: Text(
+            selected.length > 1
+                ? l10n.projectPickedCount(selected.length, current.length)
+                : l10n.projectItemCount(current.length),
+            style: t.kicker,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis));
     return Container(
         height: projectBarHeight(t),
         padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -847,27 +856,28 @@ class _LibraryContentsState extends State<_LibraryContents> {
           if (lib.busy)
             _button(t, l10n.assetsCancel, LumitIcons.stop,
                 (_) => lib.cancelled = true),
-          Expanded(child: LayoutBuilder(builder: (_, box) {
-            if (box.maxWidth < 54) return const SizedBox.shrink();
-            return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                    selected.length > 1 && box.maxWidth > 84
-                        ? l10n.projectPickedCount(
-                            selected.length, current.length)
-                        : l10n.projectItemCount(selected.length > 1
-                            ? selected.length
-                            : current.length),
-                    textAlign: use ? TextAlign.start : TextAlign.end,
-                    style: t.kicker,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis));
-          })),
-          if (b.view != _View.list && width >= (use ? 520 : 330)) ...[
-            _sizeSlider(t, b, _resize),
-            const SizedBox(width: 6),
-          ],
+          Expanded(
+              child: LayoutBuilder(
+                  builder: (_, box) => box.maxWidth < 54
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Row(
+                              mainAxisAlignment: use
+                                  ? MainAxisAlignment.start
+                                  : MainAxisAlignment.end,
+                              children: [
+                                if (sized && !use) ...[
+                                  _sizeSlider(t, b, _resize),
+                                  const SizedBox(width: 12),
+                                ],
+                                count,
+                              ])))),
           if (use) ...[
+            if (sized) ...[
+              _sizeSlider(t, b, _resize),
+              const SizedBox(width: 6),
+            ],
             if (small)
               _button(t, l10n.assetsImport, LumitIcons.addToQueue,
                   (_) => _use(item, projectOnly: true))
@@ -934,8 +944,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
     context
         .select<LumitUiState, CompositionReference?>((ui) => ui.selectedComp);
     context.select<LumitState, ProjectReference?>((app) => app.project);
-    final now = context.select<LumitUiState, MediaLibrary>(
-        (_) => MediaLibrary.current);
+    final now =
+        context.select<LumitUiState, MediaLibrary>((_) => MediaLibrary.current);
     if (now != lib) {
       lib.removeListener(_catalogChanged);
       lib = now..addListener(_catalogChanged);
@@ -967,8 +977,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
           final width = box.maxWidth;
           final height = box.maxHeight;
           final room = height >= 146;
-          final listing =
-              (b.folder, b.tree, b.sort, b.down, search.text);
+          final listing = (b.folder, b.tree, b.sort, b.down, search.text);
           if (listing != _listing) {
             _listing = listing;
             _listingEpoch++;
@@ -999,10 +1008,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
                       focus.unfocus();
                       _redraw();
                     },
-                    onSecondaryTapUp: (d) => _options(
-                        context,
-                        d.globalPosition,
-                        [
+                    onSecondaryTapUp: (d) =>
+                        _options(context, d.globalPosition, [
                           if (!connected) ...[..._addMenu, ('', null, null)],
                           (l10n.assetsRefresh, _refresh, null),
                           (
@@ -1021,19 +1028,24 @@ class _LibraryContentsState extends State<_LibraryContents> {
                             scroll: scroll,
                             onStart: (additive) {
                               focus.unfocus();
-                              _beforeBox = ({...selected},anchor,cursor);
+                              _beforeBox = ({...selected}, anchor, cursor);
                               _boxedOnto = additive ? {...selected} : const {};
                             },
                             onCancel: () {
-                              final (ids,from,to) = _beforeBox;
-                              selected..clear()..addAll(ids);
-                              anchor=from;
-                              cursor=to;
+                              final (ids, from, to) = _beforeBox;
+                              selected
+                                ..clear()
+                                ..addAll(ids);
+                              anchor = from;
+                              cursor = to;
                               _redraw();
                             },
                             onSelect: _boxSelect,
-                            child: layout.content(scroll, current.length,
-                                (context, i) => NoRowMarquee(child: _item(context, i)))));
+                            child: layout.content(
+                                scroll,
+                                current.length,
+                                (context, i) =>
+                                    NoRowMarquee(child: _item(context, i)))));
                 return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

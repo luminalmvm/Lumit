@@ -95,6 +95,7 @@ void main() {
       expect(text.getText()!.style.strokeOn, isFalse);
       expect(text.getText()!.style.kerning, BridgeKerning.metrics,
           reason: 'one undo took back one change');
+      p.uiState.model.refresh();
 
       await tester.tapAt(tester.getCenter(find.text('Text').first),
           buttons: kSecondaryButton);
