@@ -241,9 +241,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
   }
 
   /// Save a copy: the edits as they stand, under a new name, leaving whatever
-  /// was open where it was. What "I like this theme, but…" wants —
-  /// without it, the only way to branch a theme was to overwrite it and undo
-  /// the edits by hand.
+  /// was open where it was.
   Future<void> _saveCopy() async {
     final workspace = widget.ui.workspace;
     final asked = await askThemeName(
@@ -256,9 +254,6 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     _saveAs(workspace.availableThemeName(asked));
   }
 
-  /// Write the edits down under [name] and select it. The one place that
-  /// builds the stored theme, so Save and Save a copy cannot disagree about
-  /// what a save is.
   void _saveAs(String name) {
     final workspace = widget.ui.workspace;
     workspace.clearPreview();

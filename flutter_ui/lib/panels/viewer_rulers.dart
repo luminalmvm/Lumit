@@ -48,12 +48,11 @@ const double viewerRulerLabelGap = 64;
 /// labelled ticks at least [viewerRulerLabelGap] apart on screen — measured in
 /// *pixels*, so the magnification is the precision control, exactly as it is
 /// for the Timeline's magnet.
-double viewerRulerStep(double viewScale,
-    {double minGapPx = viewerRulerLabelGap}) {
+double viewerRulerStep(double viewScale) {
   // A collapsed picture has no scale to divide by; 100 is a sane ruler for a
   // comp nobody can see, and nothing is drawn at that size anyway.
   if (!viewScale.isFinite || viewScale <= 0) return 100;
-  final wanted = minGapPx / viewScale;
+  final wanted = viewerRulerLabelGap / viewScale;
   if (!wanted.isFinite || wanted <= 0) return 100;
   final decade = math.pow(10, (math.log(wanted) / math.ln10).floor()).toDouble();
   for (final rung in const [1.0, 2.0, 5.0]) {

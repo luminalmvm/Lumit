@@ -1,8 +1,5 @@
 // The Link page of the Previews window: what reviewers may do with a
 // link, who has opened it, its versions, and the way to delete it.
-//
-// It asks the server one thing itself, as it opens: who has opened the link.
-// Everything else it is handed, and says what was pressed.
 
 import 'dart:async';
 
@@ -72,7 +69,6 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
   void initState() {
     super.initState();
     _password.addListener(() => setState(() {}));
-    // Asked as the page opens, and not again while it is up.
     unawaited(widget.reviews.views(widget.review).then((views) {
       if (mounted) setState(() => _views = views);
     }, onError: (Object _) {
@@ -318,9 +314,6 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
     ]);
   }
 
-  /// Who has opened the link in a browser, newest first: the name they gave
-  /// if they gave one, the version they were on, and when they were last
-  /// there. The first few are listed and the rest counted.
   Widget _seenBy(LumitTheme t) {
     final views = _views ?? const <ReviewView>[];
     return dialogGroup(
@@ -394,10 +387,6 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
     );
   }
 
-  /// Every version, newest first: what it is, a tick where a reviewer has
-  /// approved it, what its sender said had changed, when it went up, the way
-  /// to see it beside the one before, and the way to delete it while there
-  /// is another to fall back on.
   Widget _versions(LumitTheme t) {
     final review = widget.review;
     final versions = review.versions;
@@ -409,9 +398,6 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
     ]);
   }
 
-  /// One version's row. [before] is the one it took over from, which it can
-  /// be seen beside, and [only] is whether it is the last one the link has,
-  /// which stays.
   Widget _version(LumitTheme t, Review review, ReviewVersion v,
       {required ReviewVersion? before, required bool only}) {
     final compare = before == null

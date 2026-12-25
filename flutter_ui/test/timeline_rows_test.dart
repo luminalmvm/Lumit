@@ -64,7 +64,8 @@ void main() {
         heading('effects/blur', 2),
         still(3),
       ];
-      expect(animatedFoldRows(rows), [rows[0], rows[1], rows[2]],
+      expect(revealFoldRows(rows, RevealFilter.keyframed),
+          [rows[0], rows[1], rows[2]],
           reason: 'the effect with nothing keyed goes, headings and all');
     });
 

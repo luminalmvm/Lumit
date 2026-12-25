@@ -1,8 +1,3 @@
-// One Mixer strip, a layer's or a bus's: the name, the Gain and Pan pots, the
-// rack, the automation mode, the fader beside its meters, the dB well, the
-// switches and where its sound goes. Every part answers a right-click, and
-// every strip's sections stand the same height, so the faders stay level.
-
 import '../state/os_keys.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
@@ -81,7 +76,6 @@ List<Widget> automationRows(BridgeAutomationMode? current,
     ];
 
 class MixerStrip extends StatefulWidget {
-  final CompositionReference comp;
   final BridgeLayerEntry entry;
 
   final List<BridgeLayerEntry> desk;
@@ -94,7 +88,6 @@ class MixerStrip extends StatefulWidget {
 
   const MixerStrip({
     super.key,
-    required this.comp,
     required this.entry,
     required this.desk,
     required this.width,
@@ -121,7 +114,7 @@ class _MixerStripState extends State<MixerStrip> {
       Provider.of<LumitUiState>(context, listen: false);
 
   BridgeLayerEntry get _entry => widget.entry;
-  CompositionReference get _comp => onClock(widget.comp, _entry.layer);
+  CompositionReference get _comp => onClock(widget.scope.comp, _entry.layer);
   int get _frame => _ui.playheadFrame.value;
 
   @override
@@ -675,7 +668,7 @@ class _MixerStripState extends State<MixerStrip> {
                 const SizedBox(width: 5),
                 SwitchGlyph(
                   keyName: 'chain-$id',
-                  icon: LumitIcon.fx,
+                  mark: LumitIcons.effectsSwitch,
                   on: switches.fx,
                   tip: l10n.mixerChain(chain),
                   onTap: () {

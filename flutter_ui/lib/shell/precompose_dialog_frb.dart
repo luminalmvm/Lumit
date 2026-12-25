@@ -1,11 +1,8 @@
-// The Pre-compose dialogue (Ctrl+Shift+C, or Layer ▸ Pre-compose…).
-//
-// Packing layers into a comp of their own is one engine call, but it asks two
-// questions first that only the user can answer (docs/07 §13.4): whether the
-// attributes travel with the layer or stay behind on the Precomp layer, and
-// whether the new comp is as long as this one or only as long as the selection.
-// Both answers are remembered in the workspace, because a person who works one
-// way tends to keep working that way.
+// The Pre-compose dialogue. For layers it asks whether the attributes travel
+// with the layer or stay behind on the Precomp layer, and whether the new comp
+// is as long as this one or only as long as the selection. Both answers are
+// remembered in the workspace, because a person who works one way tends to keep
+// working that way.
 //
 // Leaving the attributes behind only means anything for a single layer — there
 // is no one layer for a stack's transforms to stay on — so with more than one
@@ -28,8 +25,6 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 
-/// Show the dialogue and, on confirm, precompose. Returns when it closes.
-///
 Future<void> showPrecomposeDialogFrb({
   required BuildContext context,
   required CompositionReference comp,

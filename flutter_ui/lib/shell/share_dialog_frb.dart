@@ -1053,10 +1053,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     final agreed = await showLumitModal<bool>(
       context: context,
       id: 'share-show',
-      builder: (close) => _ShowLinkQuestion(
-          online: widget.app.share.online != null,
-          look: look,
-          onChoose: close),
+      builder: (close) => _ShowLinkQuestion(onChoose: close),
     );
     if (agreed == true && mounted) {
       setState(() => look ? _shownLook = true : _shown = true);
@@ -2964,7 +2961,6 @@ class _ShareDialogState extends State<_ShareDialog> {
               person: person,
               letters: share.lettersOf(person.name),
               host: _isHost(share, person),
-              look: person.look,
               // Out of step, who is here is only what was last heard, so
               // the others are drawn as not known and without a place.
               stale: share.outOfStep && !person.me,
@@ -3077,14 +3073,10 @@ Widget _tag(LumitTheme t, String word) => Text(
 class _PersonRow extends StatefulWidget {
   final BridgeSharePerson person;
 
-  /// They keep the project, they are only what was last heard, this machine
-  /// is following them, they are being taken out, and something else is
-  /// being asked of the server just now.
   /// What their disc carries, which is two letters when someone else has
   /// their initial.
   final String letters;
 
-  final bool look;
   final bool host, stale, followed, removing, busy;
 
   final String? comp;
@@ -3097,7 +3089,6 @@ class _PersonRow extends StatefulWidget {
     required this.person,
     required this.letters,
     required this.host,
-    required this.look,
     required this.stale,
     required this.comp,
     required this.onOpenComp,
@@ -3170,7 +3161,7 @@ class _PersonRowState extends State<_PersonRow> {
                         const SizedBox(width: 8),
                         _tag(t, l10n.shareHostTag),
                       ],
-                      if (widget.look) ...[
+                      if (person.look) ...[
                         const SizedBox(width: 8),
                         _tag(t, l10n.shareLookTag),
                       ],
@@ -3590,11 +3581,9 @@ class _InkPainter extends CustomPainter {
 }
 
 class _ShowLinkQuestion extends StatelessWidget {
-  final bool online, look;
   final ValueChanged<bool?> onChoose;
 
-  const _ShowLinkQuestion(
-      {required this.online, this.look = false, required this.onChoose});
+  const _ShowLinkQuestion({required this.onChoose});
 
   @override
   Widget build(BuildContext context) => QuestionWindow(

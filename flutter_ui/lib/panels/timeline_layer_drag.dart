@@ -8,8 +8,6 @@
 // opened for it. With motion turned down the rows stay where they are and a
 // line marks the place instead. Nothing here touches the document. The
 // outline row that owns the gesture does that, once, on the drop.
-//
-// Split out of timeline_metrics_frb.dart, which re-exports it.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -22,12 +20,8 @@ import 'timeline_metrics_frb.dart' show positionOf;
 
 /// A layer drag in flight: the index lifted, and the index it would land on.
 ///
-/// **Held by the panel and read by both halves of the table**, which is the
-/// point. The outline owns the gesture — the name is the stack handle
-/// — so when only it knew about the drag, only it could move: the lanes sat
-/// still while their layers were being reordered beside them. One value, read
-/// by the outline rows and the lane blocks alike, and the two halves slide as
-/// one row because they are working from the same number.
+/// **Held by the panel and read by both halves of the table**: one value, so
+/// the outline rows and the lane blocks slide as one row.
 class LayerDrag {
   final int from;
   final int to;
@@ -194,10 +188,9 @@ class LayerDrop {
 /// The panel's layer drag: the drag in flight, how far the block in hand has
 /// been carried, and the last drop.
 ///
-/// Its value is the [LayerDrag], as it always was, so anything that only wants
-/// the two indices listens to it as a plain notifier. The carry is a second,
-/// separate notifier because it changes on every pointer move and only the one
-/// block in hand has anything to do about it.
+/// Its value is the [LayerDrag]. The carry is a second, separate notifier
+/// because it changes on every pointer move and only the one block in hand has
+/// anything to do about it.
 class LayerDragState extends ValueNotifier<LayerDrag?> {
   LayerDragState() : super(null);
 

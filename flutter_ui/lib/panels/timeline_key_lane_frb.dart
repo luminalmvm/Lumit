@@ -46,17 +46,10 @@ import 'package:lumit_flutter/state/group_clock.dart';
 /// a drag is one undo step; a move onto a neighbour is refused and the key
 /// simply stays where it was.
 class KeyLane extends StatefulWidget {
-  /// The layer and row the lane stands for, where it has them. The Effect
-  /// controls strip draws the same lane over a row's channels and has
-  /// neither.
-  final BridgeLayerEntry? entry;
-  final LayerFoldRow? row;
   final String rowId;
   final List<BridgeKeyframe> keys;
   final TimelineAxis axis;
   final double fps;
-  final int fpsNum;
-  final int fpsDen;
   final bool magnet;
 
   /// How far this layer's bar has been moved by a drag in flight, in frames
@@ -69,7 +62,6 @@ class KeyLane extends StatefulWidget {
   /// Everything on the Timeline this lane's keys may land on (docs/07 §4.5),
   /// gathered once for the panel and handed down — the list is the same for
   /// every lane, so building it per lane would be the same work many times.
-  /// This lane's own keys are already left out of it.
   final List<SnapTarget> snapTargets;
   final Set<String> selectedKeys;
 
@@ -103,18 +95,13 @@ class KeyLane extends StatefulWidget {
   final ProjectReference? project;
 
   final List<List<String>> Function()? staggerUnits;
-  final VoidCallback onChanged;
 
   const KeyLane({
     super.key,
-    this.entry,
-    this.row,
     required this.rowId,
     required this.keys,
     required this.axis,
     required this.fps,
-    required this.fpsNum,
-    required this.fpsDen,
     required this.magnet,
     required this.barShift,
     this.on,
@@ -129,7 +116,6 @@ class KeyLane extends StatefulWidget {
     this.onStageKeys,
     this.project,
     this.staggerUnits,
-    required this.onChanged,
   });
 
   @override
@@ -137,12 +123,9 @@ class KeyLane extends StatefulWidget {
 }
 
 /// Past this many keys a lane stops building a widget per key and takes the
-/// hit-strip below instead. An imported After Effects camera arrives with a
-/// baked key per frame — thousands per property — and a `Positioned` +
-/// `MouseRegion` + `GestureDetector` per key made every rebuild, layout and
-/// hit-test of the panel pay for all of them (the ~10 fps "camera twirled
-/// open" report). Hand-keyed lanes stay under this and keep the per-key
-/// widgets, whose keys the tests drive by name.
+/// hit-strip below instead: an imported After Effects camera arrives with a
+/// baked key per frame — thousands per property. Hand-keyed lanes stay under
+/// this and keep the per-key widgets, whose keys the tests drive by name.
 const int keyLaneSlotBudget = 64;
 
 class _KeyLaneState extends State<KeyLane> {
@@ -520,16 +503,10 @@ class _KeyLaneState extends State<KeyLane> {
     // **Every child of this Stack carries a key**, and the keys stay the same
     // whether or not a snap has been caught.
     //
-    // Without them the drag died the moment a snap first took it, which read as
-    // "a lane key can only be dragged one frame, and dragging again puts it
-    // back". A child appearing part-way down an unkeyed list makes Flutter pair
-    // each new child with the *old* child in that slot — the indicator was
-    // matched to the first diamond, the first diamond to the second, and so on —
-    // so the diamonds' gesture detectors were torn down and rebuilt mid-gesture.
-    // A recogniser destroyed while it holds a pointer ends its drag, which
-    // committed the two or three pixels travelled so far and left the rest of
-    // the gesture doing nothing. Keyed, each child is matched to itself, the
-    // detector holding the pointer lives, and the drag runs to the release.
+    // A child appearing part-way down an unkeyed list makes Flutter pair each
+    // new child with the *old* child in that slot, so the diamonds' gesture
+    // detectors would be torn down and rebuilt mid-gesture, and a recogniser
+    // destroyed while it holds a pointer ends its drag.
     return Stack(
       children: [
         Positioned.fill(
@@ -582,11 +559,8 @@ class _KeyLaneState extends State<KeyLane> {
         if (dense)
           // One widget for the whole lane past the slot budget: the strip's
           // render object claims only the pixels a per-key slot would have
-          // (twelve around each mark, so the marquee keeps the ground), and
-          // the handlers resolve which key from the pointer instead of from a
-          // widget per key. Same grabs, same menu, same drag — minus the
-          // thousands of widgets an imported camera lane was paying to hold
-          // them.
+          // (twelve around each mark, so the marquee keeps the ground), and the
+          // handlers resolve which key from the pointer.
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
             child: MouseRegion(
@@ -647,10 +621,7 @@ class _KeyLaneState extends State<KeyLane> {
                   // it wins on release even when the pointer never moved: one
                   // callback covers the click and the drag, and no second
                   // recognizer competes for the sub-pixel-per-frame movements a
-                  // lane drag is made of. Without a per-key selection only the
-                  // marquee could fill the lane catch, so easing one key from
-                  // the lanes (F9, the bottom bar's buttons) had nothing to act
-                  // on and looked like it did nothing.
+                  // lane drag is made of.
                   supportedDevices: dragDevices,
                   onSecondaryTapUp: (d) =>
                       widget.onKeyMenu(p.index, d.globalPosition),
@@ -769,11 +740,8 @@ class _RenderKeyStripHit extends RenderBox {
 /// scrolled content (so its seams land on multiples of the row height, whole
 /// numbers) while the outline side draws on an overlay pinned to the panel and
 /// carries the scroll in [phase] instead. A scroll offset is very rarely a
-/// whole number — a wheel flings through physics that lands wherever it lands
-/// — so the outline's seams were coming out at fractions of a pixel, and a
-/// 1px line drawn at, say, y = 21.8 is painted as two neighbouring rows of
-/// grey rather than one row of hairline. That is what "the outline's dividers
-/// look 2px and faint where the lanes' look crisp" was, reported from desktop.
+/// whole number, and a 1px line drawn at, say, y = 21.8 is painted as two
+/// neighbouring rows of grey rather than one row of hairline.
 ///
 /// Rounding each seam to the nearest whole pixel first, and *then* offsetting
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
@@ -824,15 +792,11 @@ List<double> rowSeamOffsets({
     if (y == base && (base < first - 0.5 || base > height)) continue;
     if (y < 0 || y > height) continue;
     if (lifted != null && y > lifted.$1 + 0.5 && y < lifted.$2 - 0.5) continue;
-    // Rounded **where the seam will be seen**, not where it is drawn.
-    // [origin] is the painter's own top edge in the panel's pixels — the
-    // negated scroll offset for a painter riding the scrolled content, zero
-    // for one pinned to the panel. Both halves of the Timeline then put a
-    // seam on the same physical pixel for any offset: the lane side used to
-    // round in content space, so a fractional scroll offset — which is what
-    // clamping to a fractional maxScrollExtent after a panel-height drag
-    // leaves behind — slid its lines up to half a pixel off the outline's
-    // (owner, 2026-08-31: "the divider lines ... not match up").
+    // Rounded **where the seam will be seen**, not where it is drawn. [origin]
+    // is the painter's own top edge in the panel's pixels — the negated scroll
+    // offset for a painter riding the scrolled content, zero for one pinned to
+    // the panel. Both halves of the Timeline then put a seam on the same
+    // physical pixel for any offset.
     ys.add((y + origin).roundToDouble() - origin - 0.5);
   }
   return ys;
@@ -850,10 +814,6 @@ class RowDividerPainter extends CustomPainter {
   final Color colour;
 
   /// Vertical stretches to leave alone, as (top, bottom) pairs.
-  ///
-  /// An open sequence view is one table cell, not six rows of one — ruling it
-  /// into rows drew lines through the clips and straight across the middle of
-  /// the speed envelope, which read as the graph having been chopped up.
   final List<(double, double)> blanks;
 
   /// How far the first seam sits above the top edge — the outline's overlay
@@ -900,9 +860,7 @@ class RowDividerPainter extends CustomPainter {
   }
 
   /// The blanks are compared **by value**, not by identity: they are rebuilt
-  /// fresh on every build, so an identity test said "changed" every time and
-  /// both overlays repainted whatever had actually moved. The list is
-  /// two entries a row at most, so comparing it is nothing.
+  /// fresh on every build.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
       old.step != step ||
@@ -995,15 +953,15 @@ Widget menuPicker<T>({
 List<Widget> keyMenuRows({
   required VoidCallback close,
   required ValueChanged<BridgeSideInterp> onInterp,
-  ValueChanged<BridgeSideInterp>? onInterpOut,
-  VoidCallback? onEaseIn,
-  VoidCallback? onEaseOut,
-  ValueChanged<TangentMode>? onTangents,
+  required ValueChanged<BridgeSideInterp> onInterpOut,
+  required VoidCallback onEaseIn,
+  required VoidCallback onEaseOut,
+  required ValueChanged<TangentMode> onTangents,
   VoidCallback? onEase,
-  VoidCallback? onSpeed,
-  bool canSpeed = true,
-  VoidCallback? onJoinHandles,
-  bool canJoinHandles = true,
+  required VoidCallback onSpeed,
+  required bool canSpeed,
+  required VoidCallback onJoinHandles,
+  required bool canJoinHandles,
   VoidCallback? onReverse,
   VoidCallback? onFlip,
   VoidCallback? onCopy,
@@ -1011,7 +969,7 @@ List<Widget> keyMenuRows({
   required VoidCallback onCopyEase,
   required VoidCallback onPasteEase,
   required VoidCallback onDelete,
-  bool many = false,
+  required bool many,
   String keyPrefix = 'key-menu',
 }) {
   Widget row(String name, String label, VoidCallback? run, {String? action}) =>
@@ -1024,61 +982,50 @@ List<Widget> keyMenuRows({
         },
         child: MenuLabel(label, action: action, enabled: run != null),
       );
-  final shaping = onEase != null ||
-      onSpeed != null ||
-      onJoinHandles != null ||
-      onReverse != null;
   return [
     row('linear', l10n.easeLinear,
         () => onInterp(const BridgeSideInterp.linear())),
     row('ease', l10n.easeEasy, () => onInterp(easyEase), action: 'graph.ease'),
-    if (onEaseIn != null)
-      row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
-    if (onEaseOut != null)
-      row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
+    row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
+    row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
     row('hold', l10n.easeHold, () => onInterp(const BridgeSideInterp.hold()),
         action: 'keyframe.hold.toggle'),
-    if (onInterpOut != null)
-      ...dynamicEaseMenuRows(
-          keyPrefix: keyPrefix,
-          close: close,
-          onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
-    if (onTangents != null)
-      SubmenuRow(
-        key: ValueKey<String>('$keyPrefix-tangents'),
-        closeParent: close,
-        submenu: (dismiss) => FloatSurface(
-          width: 120,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (mode, name) in [
-                (TangentMode.auto, l10n.graphTangentAuto),
-                (TangentMode.clamp, l10n.graphTangentClamp),
-                (TangentMode.free, l10n.graphTangentFree),
-              ])
-                MenuRow(
-                  key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
-                  onPressed: () {
-                    dismiss();
-                    onTangents(mode);
-                  },
-                  child: Text(name),
-                ),
-            ],
-          ),
+    ...dynamicEaseMenuRows(
+        keyPrefix: keyPrefix,
+        close: close,
+        onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
+    SubmenuRow(
+      key: ValueKey<String>('$keyPrefix-tangents'),
+      closeParent: close,
+      submenu: (dismiss) => FloatSurface(
+        width: 120,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (mode, name) in [
+              (TangentMode.auto, l10n.graphTangentAuto),
+              (TangentMode.clamp, l10n.graphTangentClamp),
+              (TangentMode.free, l10n.graphTangentFree),
+            ])
+              MenuRow(
+                key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
+                onPressed: () {
+                  dismiss();
+                  onTangents(mode);
+                },
+                child: Text(name),
+              ),
+          ],
         ),
-        child: Text(l10n.keyMenuTangents),
       ),
-    if (shaping) const MenuDivider(),
+      child: Text(l10n.keyMenuTangents),
+    ),
+    const MenuDivider(),
     if (onEase != null) row('shape', l10n.keyMenuEase, onEase),
-    if (onSpeed != null)
-      row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
-          action: 'keyframe.speed'),
-    if (onJoinHandles != null)
-      row('join', l10n.keyMenuJoinHandles,
-          canJoinHandles ? onJoinHandles : null),
+    row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
+        action: 'keyframe.speed'),
+    row('join', l10n.keyMenuJoinHandles, canJoinHandles ? onJoinHandles : null),
     if (onReverse != null)
       row('reverse', l10n.easingReverse, many ? onReverse : null,
           action: 'graph.reverse'),
