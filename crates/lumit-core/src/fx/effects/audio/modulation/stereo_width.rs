@@ -1,5 +1,4 @@
-//! Stereo width: the side signal scaled, the balance, and a mono bass
-//! (docs/impl/audio-effects.md §4).
+//! Stereo width: the side signal scaled, the balance, and a mono bass.
 //!
 //! # In plain terms
 //!
@@ -14,8 +13,6 @@
 //! cutter, so the side signal's bottom end is taken away and everything below
 //! the crossover ends up in the middle. The crossover is one pole, because the
 //! point is to remove the bass from the side rather than to draw a line.
-//!
-//! Latency and tail are both nought, so neither is overridden.
 
 use std::f64::consts::{PI, SQRT_2, TAU};
 use std::sync::{Arc, Mutex};

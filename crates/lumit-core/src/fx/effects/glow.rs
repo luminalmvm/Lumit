@@ -105,9 +105,7 @@ pub struct Glow {
 
     /// px@comp (§2.3): the halo gaussian's half-width in real pixels,
     /// clamped at zero below and unbounded above, so a wide bloom is a matter of
-    /// typing a larger number rather than hitting a cap. Declared `Px`, so the
-    /// resolve step scales it by the preview factor and the generic rescale moves
-    /// it again — what the old arm and `rescale_px` did between them.
+    /// typing a larger number rather than hitting a cap.
     #[slider(
         min = 0.0,
         max = 200.0,
@@ -229,14 +227,9 @@ pub struct Glow {
 }
 
 impl Glow {
-    /// The halo's shape, threshold, knee, intensity, tint and mix, clamped
-    /// exactly as the old resolve arm clamped them (docs/impl/effect-registry.md
-    /// §2.4). The radius arrives already scaled by the §2.3 preview factor, so
-    /// this only floors it, the same `.max(0.0)` the arm applied to the same
-    /// product. The fringe is taken as a fraction of that same scaled radius, so
-    /// it follows the halo it sits on into a preview. Both render
-    /// paths read this one method, so the CPU reference and the WGSL kernel
-    /// cannot drift apart.
+    /// The halo's shape, threshold, knee, intensity, tint and mix. The fringe is
+    /// taken as a fraction of the scaled radius, so it follows the halo it sits
+    /// on into a preview.
     pub fn packed(self) -> (cpu::GlowHalo, f32, f32, f32, [f32; 4], f32) {
         let radius_px = self.radius.max(0.0);
         let falloff = self.falloff.max(0.0);

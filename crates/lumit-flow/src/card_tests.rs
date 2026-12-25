@@ -93,9 +93,14 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
         assert!(c.iter().any(|c| *c < 0.5), "some of it is uncertain");
         for turned in [false, true] {
             let sign = if turned { -1.0 } else { 1.0 };
-            let field = engine.field_texture(&ctx, &a, &b, &set, turned).unwrap();
+            let field = engine.field_texture(&ctx, &a, &b, &set, sign).unwrap();
             let off = apart(&read(&ctx, &field), |i| [u[i] * sign, v[i] * sign, c[i]]);
             assert!(off < 1e-3, "the field is {off} from the processor's");
+        }
+        let (there, home) = engine.fields_both_ways(&ctx, [&a, &b], &set).unwrap();
+        for (field, from, to) in [(there, &a, &b), (home, &b, &a)] {
+            let alone = engine.field_texture(&ctx, from, to, &set, 1.0).unwrap();
+            assert!(read(&ctx, &field) == read(&ctx, &alone), "each way round");
         }
         let (f, g) = (borrow_uncertain(&on, &back), borrow_uncertain(&back, &on));
         let (cf, cg) = (confidence(&f, &g), confidence(&g, &f));
@@ -105,9 +110,17 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
             let off = apart(&read(&ctx, &tex), |i| [field.u[i], field.v[i], conf[i]]);
             assert!(off < 2e-3, "steadied it is {off} from the processor's");
         }
+        let mut named = |b_name| {
+            let names = Some([1, b_name]);
+            let kept = engine.settled_between(&ctx, (&a, &b), names, &set);
+            kept.unwrap()
+        };
+        let first = named(2);
+        assert_eq!(named(2), first, "one pair is measured once");
+        assert_ne!(named(3), first, "another pair is measured");
     }
     let still = engine
-        .field_texture(&ctx, &a, &a, &FlowSettings::default(), false)
+        .field_texture(&ctx, &a, &a, &FlowSettings::default(), 1.0)
         .unwrap();
     assert_eq!(apart(&read(&ctx, &still), |_| [0.0, 0.0, 1.0]), 0.0);
 }

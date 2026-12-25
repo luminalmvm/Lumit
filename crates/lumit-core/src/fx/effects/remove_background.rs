@@ -1,11 +1,5 @@
 //! Remove background (docs/08 §3.105): the handle for a matte analysis.
 //!
-//! **In plain terms.** Drop this on a shot of a person and press Analyse. A
-//! model reads every frame and works out how much of each pixel is them rather
-//! than what is behind them, and the answer is kept beside the shot so it is
-//! worked out once. Composite view then cuts the background away; Matte view
-//! shows the coverage itself, which is how a matte is judged.
-//!
 //! **Which model.** Robust Video Matting reads the shot in order and carries
 //! what it made of one frame into the next, so an edge holds steady while
 //! somebody moves; it is the one to reach for on footage of a person. BiRefNet
@@ -16,10 +10,6 @@
 //! from Settings and Lumit never ships (docs/impl/addons.md). Without it the
 //! effect wears a calm badge saying which pack is missing, renders identity,
 //! and keeps every value it holds.
-//!
-//! **What is not here either.** The progress, for the reason the Camera track
-//! and Depth both give: "Frame 214 of 900" is live job state, and a string row
-//! pretending to be a parameter would put a progress bar in the save file.
 
 use crate::fx::{
     registry::EffectDef, registry::EffectMetadata, schema::EffectSchema, schema::EnabledCond,
@@ -41,9 +31,6 @@ pub const MODEL_OPTIONS: &[&str] = &["Robust Video Matting", "BiRefNet"];
 /// is the only direction there is.
 pub const MODEL_PACKS: [&str; 2] = ["rvm", "birefnet-lite"];
 
-/// The pack a stored model index names. An index this build does not know
-/// reads as the first, which is the tasteful default rather than a fault
-/// (14-ENGINEERING-RULES §4).
 #[must_use]
 pub fn model_pack(index: u32) -> &'static str {
     MODEL_PACKS
@@ -119,26 +106,14 @@ pub struct RemoveBackground {
     /// the analysis's name.
     #[choice(options = *DETAIL_OPTIONS, default = 0, label = "Detail")]
     pub detail: u32,
-    /// Which frames Analyse reads - see [`crate::planes::FRAMES_OPTIONS`].
-    /// Not part of the analysis's name: a frame's plane is the same whichever
-    /// span it was read in.
     #[choice(options = *crate::planes::FRAMES_OPTIONS, default = 0, label = "Frames")]
     pub frames: u32,
-    /// A folder the planes are also written to as a numbered PNG sequence.
-    /// Frames already there are read back rather than analysed again, so a
-    /// longer span or a second Analyse only adds what is missing.
     #[file(filter = [], filter_name = "folder", label = "Save to folder")]
     pub folder: Option<u32>,
 }
 
-/// The Remove background effect's behaviour: draw the matte the analysis filed
-/// for this source frame, where it stands in the stack.
-///
-/// An **image operation**, like Depth and the Roto brush: what it holds is a
-/// picture applied right here, which is also what lets another layer read it
-/// through the ordinary matte and layer-input carriages. Outside the analysed
-/// span it is a passthrough with an honest span reading, never a held
-/// neighbouring matte.
+/// Outside the analysed span it is a passthrough with an honest span reading,
+/// never a held neighbouring matte.
 pub struct RemoveBackgroundDef;
 
 impl EffectDef for RemoveBackgroundDef {

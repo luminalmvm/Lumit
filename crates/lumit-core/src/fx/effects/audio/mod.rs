@@ -1,5 +1,4 @@
-//! The built-in audio effects: sound in, sound out, nothing drawn
-//! (docs/impl/audio-effects.md).
+//! The built-in audio effects: sound in, sound out, nothing drawn.
 //!
 //! # In plain terms
 //!

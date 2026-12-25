@@ -5,10 +5,6 @@
 //! The subtitle file fansubbers and many editors write, with its own styling
 //! language. Lumit reads each dialogue line's times and words and leaves its
 //! styling behind, since a caption layer is styled in Lumit.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 
