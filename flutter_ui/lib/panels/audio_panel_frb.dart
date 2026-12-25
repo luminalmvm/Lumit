@@ -195,7 +195,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   @override
   void dispose() {
     _detachFeed?.call();
-    if (widget.feed == null) _feed.dispose();
     _tapWrite?.cancel();
     _rename?.dispose();
     super.dispose();
