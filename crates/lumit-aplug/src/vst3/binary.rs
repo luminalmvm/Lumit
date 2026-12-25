@@ -1,59 +1,10 @@
 use crate::module::ModuleError;
 use libloading::Library;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use vst3::{ComPtr, Steinberg::IPluginFactory};
 
 type Exit = unsafe extern "system" fn() -> bool;
 type Factory = unsafe extern "system" fn() -> *mut IPluginFactory;
-
-pub(super) fn payload(bundle: &Path) -> Option<PathBuf> {
-    if bundle.is_file() {
-        return Some(bundle.to_owned());
-    }
-    let contents = bundle.join("Contents");
-    #[cfg(windows)]
-    let dir = contents.join(match std::env::consts::ARCH {
-        "x86" => "x86-win",
-        "x86_64" => "x86_64-win",
-        "aarch64" if !contents.join("arm64-win").is_dir() => "arm64x-win",
-        "aarch64" => "arm64-win",
-        _ => return None,
-    });
-    #[cfg(target_os = "macos")]
-    let dir = contents.join("MacOS");
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let dir = contents.join(format!("{}-linux", std::env::consts::ARCH));
-    let mut name = bundle.file_stem()?.to_os_string();
-    let suffix = if cfg!(windows) {
-        ".vst3"
-    } else if cfg!(target_os = "macos") {
-        ""
-    } else {
-        ".so"
-    };
-    name.push(suffix);
-    let primary = dir.join(name);
-    if primary.is_file() {
-        return Some(primary);
-    }
-    let mut files = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|file| file.path())
-        .filter(|path| {
-            if !path.is_file() {
-                return false;
-            }
-            if suffix.is_empty() {
-                return path.extension().is_none();
-            }
-            path.extension()
-                .and_then(std::ffi::OsStr::to_str)
-                .is_some_and(|ext| ext.eq_ignore_ascii_case(&suffix[1..]))
-        });
-    let candidate = files.next()?;
-    files.next().is_none().then_some(candidate)
-}
 
 pub(super) struct Binary {
     exit: Option<Exit>,
@@ -64,7 +15,7 @@ pub(super) struct Binary {
 
 impl Binary {
     pub(super) fn load(bundle: &Path) -> Result<(Self, ComPtr<IPluginFactory>), ModuleError> {
-        let path = payload(bundle).ok_or(ModuleError::BadPath)?;
+        let path = crate::vst3_bundle::payload(bundle).ok_or(ModuleError::BadPath)?;
         #[cfg(target_os = "macos")]
         let bundle = Bundle::open(bundle)?;
         // SAFETY: the broker owns the loaded code until the factory and every instance have gone.
@@ -97,21 +48,26 @@ impl Binary {
         // SAFETY: the first argument is the retained CFBundle on macOS and the live dlopen handle on Linux.
         let exit = unsafe {
             type Entry = unsafe extern "system" fn(*mut std::ffi::c_void) -> bool;
-            let (start, stop): (&[u8], &[u8]) = if cfg!(target_os = "macos") {
-                (b"bundleEntry\0", b"bundleExit\0")
+            let (starts, stops): (&[&[u8]], &[&[u8]]) = if cfg!(target_os = "macos") {
+                (
+                    &[b"bundleEntry\0", b"BundleEntry\0"],
+                    &[b"bundleExit\0", b"BundleExit\0"],
+                )
             } else {
-                (b"ModuleEntry\0", b"ModuleExit\0")
+                (&[b"ModuleEntry\0"], &[b"ModuleExit\0"])
             };
-            let start = library
-                .get::<Entry>(start)
-                .map_err(|_| ModuleError::InitRefused)?;
-            let stop = library
-                .get::<Exit>(stop)
-                .map_err(|_| ModuleError::InitRefused)?;
-            if !start(handle) {
-                return Err(ModuleError::InitRefused);
+            if let Some(start) = starts
+                .iter()
+                .find_map(|name| library.get::<Entry>(name).ok())
+            {
+                if !start(handle) {
+                    return Err(ModuleError::InitRefused);
+                }
             }
-            Some(*stop)
+            stops
+                .iter()
+                .find_map(|name| library.get::<Exit>(name).ok())
+                .map(|symbol| *symbol)
         };
         let binary = Self {
             exit,
