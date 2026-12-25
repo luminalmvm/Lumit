@@ -21,6 +21,7 @@ mod named;
 mod nested;
 mod op_clock;
 mod recurring;
+pub(crate) use recurring::bytes_of;
 mod repeats;
 
 type Tex = wgpu::Texture;

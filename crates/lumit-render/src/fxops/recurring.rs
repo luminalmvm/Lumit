@@ -2,10 +2,16 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use super::{intermediate_bytes, FxCache, Tex};
+use super::{FxCache, Tex};
 
 const REMEMBERED: usize = 4096;
 const LATE: u64 = 2;
+
+type Showing = (Uuid, u32);
+
+pub(crate) fn bytes_of(tex: &Tex) -> u64 {
+    lumit_gpu::texture_bytes(tex.format(), tex.width(), tex.height())
+}
 
 struct Held {
     tex: Tex,
@@ -16,8 +22,9 @@ struct Held {
 #[derive(Default)]
 pub(super) struct Recurring {
     frame: u64,
-    last: HashMap<u128, (u64, Uuid)>,
-    gaps: HashMap<Uuid, u64>,
+    last: HashMap<u128, (u64, Showing)>,
+    gaps: HashMap<Showing, u64>,
+    shown: HashMap<Uuid, u32>,
     held: HashMap<u128, Held>,
 }
 
@@ -30,6 +37,7 @@ impl Recurring {
 
     pub(super) fn next_frame(&mut self) {
         self.frame += 1;
+        self.shown.clear();
         let now = self.frame;
         self.held.retain(|_, h| h.due + LATE >= now);
         if self.last.len() > REMEMBERED {
@@ -42,14 +50,18 @@ impl Recurring {
 
     fn asked(&mut self, key: u128, layer: Uuid) {
         let now = self.frame;
-        let (before, by) = *self.last.entry(key).or_insert((now, layer));
-        if before == now {
+        if self.last.get(&key).is_some_and(|(at, _)| *at == now) {
             return;
         }
+        let nth = self.shown.entry(layer).or_default();
+        *nth += 1;
+        let shown = self.last.insert(key, (now, (layer, *nth)));
+        let Some((before, by)) = shown else {
+            return;
+        };
         if now - before > 1 {
             self.gaps.insert(by, now - before);
         }
-        self.last.insert(key, (now, layer));
     }
 
     fn due(&self, key: u128) -> Option<u64> {
@@ -87,8 +99,14 @@ impl Recurring {
             held.due = due;
             return false;
         }
-        let bytes = intermediate_bytes(tex.width(), tex.height()) as u64;
+        let bytes = bytes_of(tex);
         let most = ledger.budget(card) / 4;
+        let over = (self.bytes() + bytes).saturating_sub(most);
+        let need = over.max(bytes.saturating_sub(ledger.spare(card)));
+        let later = self.held.values().filter(|h| h.due > due);
+        if bytes > most || later.map(|h| h.room.bytes()).sum::<u64>() < need {
+            return false;
+        }
         while self.bytes() + bytes > most || ledger.spare(card) < bytes {
             if !self.drop_latest(due) {
                 return false;

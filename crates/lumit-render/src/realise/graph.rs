@@ -97,8 +97,7 @@ impl Realiser<'_> {
         if !crate::cancel::requested() && self.nested_marks() == marks {
             let mut cache = self.fx_cache.borrow_mut();
             if layer.is_some_and(|l| !timing && cache.shown_by(key, l, Some(&made))) {
-                self.ctx
-                    .hand_off_vram(u64::from(made.width()) * u64::from(made.height()) * 8);
+                self.ctx.hand_off_vram(crate::fxops::bytes_of(&made));
             }
             cache.put_nested(key, made.clone());
         }
