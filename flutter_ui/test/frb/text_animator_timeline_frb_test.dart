@@ -374,7 +374,7 @@ void main() {
       final keys = (edited.selectors.single.shapeGraph as BridgeScalar_Keyframed).field0;
       expect(keys.first.interpOut, isA<BridgeSideInterp_Dynamic>());
       expect(ui.playheadFrame.value, 12);
-      await tester.tapAt(const Offset(1250, 10));
+      await tester.tapAt(const Offset(900, 10));
       await tester.pumpAndSettle();
       p.state.project!.undo();
       ui.model.refresh();
@@ -409,12 +409,12 @@ void main() {
       final curve = EasingCurve(0.25, 0, 0.75, 1);
       tester.widget<EasingEditor>(popup).onApply!(curve, EaseSides.both);
       await tester.pumpAndSettle();
-      await tester.tapAt(const Offset(1250, 10));
+      await tester.tapAt(const Offset(900, 10));
       await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(tester.widget<EasingEditor>(popup).initial, curve);
-      await tester.tapAt(const Offset(1250, 10));
+      await tester.tapAt(const Offset(900, 10));
       await tester.pumpAndSettle();
       final shape = text.getText()!.animators.single.selector.shapeGraph
           as BridgeScalar_Keyframed;
