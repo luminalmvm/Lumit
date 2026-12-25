@@ -206,6 +206,10 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         lumit_text::fonts::library_identity(family, face)
     }
 
+    fn emoji_identity(&self, family: &str) -> Option<[u8; 32]> {
+        lumit_text::fonts::emoji_identity(family)
+    }
+
     fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {
         self.stamp_with(item, lt, native, None)
     }

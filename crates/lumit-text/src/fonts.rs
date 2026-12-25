@@ -284,6 +284,25 @@ pub(crate) fn emoji(family: &str) -> Arc<Face> {
     .clone()
 }
 
+/// What the emoji font of `family` is drawn from, for a frame key to fold in:
+/// the start of the font, which lists the checksum of every table in it, or a
+/// fixed mark for one nobody has. `None` for those the program carries.
+#[must_use]
+pub fn emoji_identity(family: &str) -> Option<[u8; 32]> {
+    if matches!(
+        family,
+        "" | "Fluent Emoji Flat" | "Noto Emoji" | "Noto Color Emoji"
+    ) {
+        return None;
+    }
+    let drawn = emoji(family);
+    if Arc::ptr_eq(&drawn, &emoji("")) {
+        return Some(*blake3::hash(b"stand-in").as_bytes());
+    }
+    let bytes = (*drawn.bytes).as_ref();
+    Some(*blake3::hash(&bytes[..bytes.len().min(4096)]).as_bytes())
+}
+
 const INTER: &str = "Inter";
 const BUNDLED: [(&str, &[u8]); 2] = [
     (
