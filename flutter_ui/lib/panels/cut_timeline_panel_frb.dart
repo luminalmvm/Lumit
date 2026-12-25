@@ -3765,7 +3765,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (!widget.audio) ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: frame,
-            track: track.entry.layer,
+            track: track.entry.info.switches.locked ? null : track.entry.layer,
             soundTrack: track.sound,
             row: ui.model.layers.indexWhere((l) =>
                 l.layer.internallayerId == track.entry.layer.internallayerId)),
