@@ -1676,7 +1676,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         missing: missing,
         summary: _summary,
         picks: _rowPicks,
-        hasProject: project != null,
         useProxies: project != null && (_useProxies ??= project.useProxies()),
         missingOnly: _missingOnly,
         onToggleMissing: () => setState(() => _missingOnly = !_missingOnly),

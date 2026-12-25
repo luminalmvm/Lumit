@@ -47,7 +47,6 @@ class ViewerMenuHost {
   late CompositionReference comp;
   late int viewId;
   double? zoom;
-  double shownScale = 1;
   late ValueChanged<double?> onZoom;
   ViewerChannel channel = ViewerChannel.rgb;
   late ValueChanged<ViewerChannel> onChannel;

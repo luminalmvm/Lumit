@@ -82,7 +82,7 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 /// Pure so the three gestures are one piece of arithmetic rather than three.
 /// [grab] says which part of the window was taken hold of. A window is never
 /// allowed off either end of the composition, and never narrower than
-/// [minSpan] — a window of no width is a view of no frames, and the zoom it
+/// one frame — a window of no width is a view of no frames, and the zoom it
 /// implies is a division by nothing.
 ///
 /// [hold] is how far into the window the pointer took hold of it, in frames,
@@ -103,14 +103,13 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
   required double end,
   required int frames,
   double hold = 0,
-  double minSpan = 1,
   double overhang = 0,
 }) {
   final total = frames.toDouble();
-  final least = math.min(minSpan, end - start);
+  final least = math.min(1.0, end - start);
   switch (grab) {
     case NavigatorGrab.body:
-      final span = end - start < minSpan ? minSpan : end - start;
+      final span = end - start < 1 ? 1.0 : end - start;
       final lo = -overhang;
       final hi = total - span + overhang;
       return (start: (frame - hold).clamp(lo, hi < lo ? lo : hi), span: span);

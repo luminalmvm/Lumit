@@ -2508,10 +2508,9 @@ class ViewerWireframePainter extends CustomPainter {
   Offset _at(double x, double y) =>
       Offset(fitted.left + x * _sx, fitted.top + y * _sy);
 
-  /// Every line in [lines], [stride] numbers to a line, the first four its
-  /// two ends.
-  void _lines(Canvas canvas, Float64List lines, Paint paint, {int stride = 4}) {
-    for (var i = 0; i + 3 < lines.length; i += stride) {
+  /// Every line in [lines], four numbers to a line: its two ends.
+  void _lines(Canvas canvas, Float64List lines, Paint paint) {
+    for (var i = 0; i + 3 < lines.length; i += 4) {
       canvas.drawLine(_at(lines[i], lines[i + 1]),
           _at(lines[i + 2], lines[i + 3]), paint);
     }

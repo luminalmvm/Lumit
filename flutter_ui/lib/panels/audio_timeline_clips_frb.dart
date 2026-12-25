@@ -274,15 +274,14 @@ class AudioClipStrip extends StatefulWidget {
 
   final void Function(BridgeClip clip, double frame)? onPlantGain;
 
-  /// The header's three controls. Null draws them without a gesture, which is
-  /// where they stand on a panel that has nothing to wire them to.
+  /// The header's three controls.
   ///
   /// Each is handed the **button's own** context, because the add-effect menu
   /// drops from the control it was pressed on rather than from the corner of
   /// the panel; the other two are given it too, so the three read alike.
-  final void Function(BridgeClip clip, BuildContext at)? onToggleFx;
-  final void Function(BridgeClip clip, BuildContext at)? onAddEffect;
-  final void Function(BridgeClip clip, BuildContext at)? onToggleOpen;
+  final void Function(BridgeClip clip, BuildContext at) onToggleFx;
+  final void Function(BridgeClip clip, BuildContext at) onAddEffect;
+  final void Function(BridgeClip clip, BuildContext at) onToggleOpen;
 
   final ValueNotifier<Map<String, BridgeAudioPeaks>>? waves;
 
@@ -310,9 +309,9 @@ class AudioClipStrip extends StatefulWidget {
     this.onStage,
     required this.onChanged,
     this.onPlantGain,
-    this.onToggleFx,
-    this.onAddEffect,
-    this.onToggleOpen,
+    required this.onToggleFx,
+    required this.onAddEffect,
+    required this.onToggleOpen,
     this.waves,
   });
 
@@ -1210,10 +1209,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
 
   /// One of the header's three controls.
   ///
-  /// With no [onPressed] the glyph is drawn and takes no pointer, which is
-  /// where a control stands on a panel that has nothing to wire it to. The
-  /// builder is what gives the press the button's own context, which is what
-  /// the add-effect menu drops from.
+  /// The builder is what gives the press the button's own context, which is
+  /// what the add-effect menu drops from.
   Widget _control(
     LumitTheme t, {
     required String id,
@@ -1221,7 +1218,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     required String tip,
     required bool on,
     required Widget Function(Color ink) icon,
-    required void Function(BridgeClip clip, BuildContext at)? onPressed,
+    required void Function(BridgeClip clip, BuildContext at) onPressed,
   }) {
     Widget cell(double lit) => SizedBox(
         width: audioClipHeader,
@@ -1230,7 +1227,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
             child: icon(on
                 ? t.textPrimary
                 : Color.lerp(t.textMuted, t.textPrimary, lit)!)));
-    if (onPressed == null) return IgnorePointer(child: cell(0));
     return LumitTooltip(
       message: tip,
       child: HoverMark(

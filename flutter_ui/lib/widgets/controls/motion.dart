@@ -904,9 +904,8 @@ class _RenderSlideTarget extends RenderProxyBox {
 }
 
 class GlyphSwap extends StatefulWidget {
-  final Object glyph;
+  final String glyph;
   final Widget child;
-  final String? drawn;
   final double size;
   final Color? colour;
 
@@ -914,7 +913,6 @@ class GlyphSwap extends StatefulWidget {
     super.key,
     required this.glyph,
     required this.child,
-    this.drawn,
     this.size = 16,
     this.colour,
   });
@@ -954,8 +952,8 @@ class _GlyphSwapState extends State<GlyphSwap>
     if (old.glyph == widget.glyph) return;
     final scope = ThemeScope.of(context);
     final motion = scope.motion;
-    final before = old.drawn, after = widget.drawn;
-    if (!motion.glyph.isStill && before != null && after != null) {
+    final before = old.glyph, after = widget.glyph;
+    if (!motion.glyph.isStill) {
       final run = _controller();
       final running = _morph;
       if (running != null && run.isAnimating && _from == after) {
@@ -1089,7 +1087,6 @@ class ToggleGlyph extends StatelessWidget {
     final drawn = on == null ? glyph : glyphFor(glyph, on: on!);
     return GlyphSwap(
       glyph: drawn,
-      drawn: drawn,
       size: size,
       colour: colour,
       child: LumitIcon(drawn,
@@ -1103,14 +1100,12 @@ bool loops(BuildContext context) =>
     !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
 class Shimmer extends StatefulWidget {
-  final bool on;
   final Color base;
   final Color highlight;
   final Widget child;
 
   const Shimmer({
     super.key,
-    this.on = true,
     required this.base,
     required this.highlight,
     required this.child,
@@ -1132,7 +1127,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final spec = ThemeScope.of(context).motion.loop;
-    if (!widget.on || !loops(context)) {
+    if (!loops(context)) {
       _run?.stop();
       return widget.child;
     }

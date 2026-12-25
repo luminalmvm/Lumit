@@ -1314,12 +1314,6 @@ BridgeTextAnimator animatorWithoutProperty(
   ]);
 }
 
-const solidAnimatorValues = {
-  TextAnimatorValue.positionZ,
-  TextAnimatorValue.rotationX,
-  TextAnimatorValue.rotationY,
-};
-
 String textAnimatorValueLabel(TextAnimatorValue value,
         [BridgeTextAnimator? a]) =>
     switch (value) {

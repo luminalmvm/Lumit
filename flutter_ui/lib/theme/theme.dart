@@ -228,10 +228,9 @@ class ShapeTokens {
   /// mono is kept for numbers.
   final bool kickerMono;
 
-  /// The kicker's size and weight. Studio's sans label is a point bigger and
-  /// a step heavier than the mono one, so it still reads in muted ink.
+  /// The kicker's size. Studio's sans label is a point bigger than the mono
+  /// one, so it still reads in muted ink.
   final double kickerSize;
-  final FontWeight kickerWeight;
   const ShapeTokens({
     required this.rSm,
     required this.rMd,
@@ -256,7 +255,6 @@ class ShapeTokens {
     this.kickerTracking = 1.08,
     this.kickerMono = false,
     this.kickerSize = 9,
-    this.kickerWeight = FontWeight.w400,
   });
 
   /// The value a capsule radius carries: bigger than any control is tall, so
@@ -286,10 +284,8 @@ class ShapeTokens {
     headerDot: false,
     strokeWeight: 1.5,
     roomed: false,
-    pillInset: 0,
     // Words in the sans, numbers in the mono: a label is a word.
     kickerSize: 10,
-    kickerWeight: FontWeight.w500,
     kickerTracking: 0.2,
   );
 
@@ -309,7 +305,6 @@ class ShapeTokens {
     roomed: true,
     pillInset: 3,
     kickerSize: 10,
-    kickerWeight: FontWeight.w500,
     kickerTracking: 0.2,
   );
 
@@ -690,13 +685,6 @@ class LumitTheme {
   /// work-area band either way.
   final Color marker;
 
-  /// The wash a modal window lays over the app behind it. Its own token because
-  /// it is not a surface: it is the *absence* of attention, a translucent black
-  /// that dims whatever it covers rather than a colour the ramp could supply.
-  /// Translucent black under a light scheme too — dimming is dimming, and a
-  /// pale scrim over pale panels would say nothing.
-  final Color scrim;
-
   /// The ground panes stand on when the shape is roomed: the night room under
   /// a dark theme and the day room under a light one, unless the Room setting
   /// or a custom theme says otherwise. Studio never draws it.
@@ -741,14 +729,12 @@ class LumitTheme {
     Color? timelineOutOfRange,
     Color? selectionFill,
     Color? marker,
-    Color? scrim,
     Color? room,
     WaveformColours? waveform,
   })  : timelineOutOfRange =
             timelineOutOfRange ?? defaultOutOfRange(mode, surface1),
         selectionFill = selectionFill ?? defaultSelectionFill(mode, surface2),
         marker = marker ?? defaultMarker(mode),
-        scrim = scrim ?? defaultScrim(mode),
         room = room ??
             (mode == ThemeMode2.light ? _shift(surface0, -0x18) : nightRoom),
         waveform = waveform ?? defaultWaveform(mode);
@@ -829,7 +815,7 @@ class LumitTheme {
   /// light one, where the same opacity would read as a blackout rather than a
   /// hush (§calm voice: the window in front is louder, the app behind is not
   /// being punished).
-  static Color defaultScrim(ThemeMode2 mode) => Color.fromARGB(
+  Color get scrim => Color.fromARGB(
         mode == ThemeMode2.dark ? 0x80 : 0x38,
         0,
         0,
@@ -938,7 +924,6 @@ class LumitTheme {
         timelineOutOfRange: timelineOutOfRange,
         selectionFill: selectionFill,
         marker: marker,
-        scrim: scrim,
       );
 
   static LumitTheme forScheme(
@@ -2270,7 +2255,8 @@ class LumitTheme {
       letterSpacing: tracking,
       color: textMuted,
       decoration: TextDecoration.none,
-      fontWeight: tokens.kickerWeight,
+      // Heavy enough for a small label to read in muted ink.
+      fontWeight: FontWeight.w500,
     );
   }
 

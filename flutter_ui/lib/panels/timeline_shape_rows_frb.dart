@@ -628,14 +628,11 @@ class StrokeRow extends StatelessWidget {
   final ValueColumn valueColumn;
   final VoidCallback onChanged;
 
-  final CompositionReference comp;
-
   const StrokeRow({super.key, 
     required this.layer,
     required this.stroke,
     required this.valueColumn,
     required this.onChanged,
-    required this.comp,
   });
 
   static BridgeStroke _with(BridgeStroke s, {double? opacity, int? blend}) =>

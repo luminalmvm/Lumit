@@ -575,8 +575,7 @@ class _SyncLine extends StatelessWidget {
 /// A ring that turns while something is under way. Still, and whole, when
 /// animation is switched off.
 class SyncRing extends StatefulWidget {
-  final double stroke;
-  const SyncRing({super.key, this.stroke = 1.5});
+  const SyncRing({super.key});
 
   @override
   State<SyncRing> createState() => _SyncRingState();
@@ -612,20 +611,20 @@ class _SyncRingState extends State<SyncRing>
     final t = ThemeScope.of(context).theme;
     final turn = _turn;
     final ring = CustomPaint(
-      painter: _RingPainter(
-          t.hairlineStrong, widget.stroke, turn == null ? null : t.textPrimary),
+      painter:
+          _RingPainter(t.hairlineStrong, turn == null ? null : t.textPrimary),
     );
     return turn == null ? ring : RotationTransition(turns: turn, child: ring);
   }
 }
 
 class _RingPainter extends CustomPainter {
-  final Color track;
-  final double stroke;
+  static const double stroke = 1.5;
 
+  final Color track;
   final Color? arc;
 
-  const _RingPainter(this.track, this.stroke, this.arc);
+  const _RingPainter(this.track, this.arc);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -644,7 +643,7 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) =>
-      old.track != track || old.arc != arc || old.stroke != stroke;
+      old.track != track || old.arc != arc;
 }
 
 /// Ask what a profile is called, in a small window headed [title]. Null when

@@ -2267,8 +2267,6 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
-  void setScheme(LumitColorScheme next) => workspace.setScheme(next);
-
   void setShape(ThemeShape next) => workspace.setShape(next);
 
   CompositionReference? _selectedComp;
@@ -4615,8 +4613,6 @@ class LumitUiState extends ChangeNotifier {
   ValueListenable<GradeShot?> get gradeShot => grade.shot;
 
   ValueListenable<UuidValue?> get gradeNode => grade.node;
-
-  ValueNotifier<GradeScope> get gradeScope => grade.scope;
 
   /// Every picture clip picked in the Cut timeline, the pressed one first: what
   /// the Retime panel works on.

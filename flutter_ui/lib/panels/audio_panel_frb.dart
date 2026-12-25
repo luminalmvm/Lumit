@@ -1535,7 +1535,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
       empty: l10n.audioDriveNoTargets,
       rows: [
         for (final (label, target) in targets)
-          (label, () => _stageChain(target: target, inverted: false)),
+          (label, () => _stageChain(target: target)),
       ],
     );
   }
@@ -1605,16 +1605,10 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
   /// Stage the template through the shared chain: three drivers, three wires,
   /// one `setGraph`, so the whole gesture is one undo step and the Graph panel
   /// shows exactly what was built.
-  void _stageChain({
-    required BridgeInputRef target,
-    required bool inverted,
-    UuidValue? listenTo,
-  }) {
+  void _stageChain({required BridgeInputRef target}) {
     final ok = stageAudioChain(
       layer: widget.entry.layer,
       target: target,
-      inverted: inverted,
-      listenTo: listenTo,
     );
     if (!ok) {
       _sayChainRefused();

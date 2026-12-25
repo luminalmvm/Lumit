@@ -415,9 +415,6 @@ class Bar extends StatefulWidget {
   final TimelineAxis axis;
   final bool razor;
 
-  /// Read when the razor is clicked, not captured when the bar is built.
-  final int Function() playheadFrame;
-
   /// A razor click on this bar, at the frame under the pointer — the
   /// panel decides what that cuts, because Shift cuts layers this bar knows
   /// nothing about.
@@ -484,7 +481,6 @@ class Bar extends StatefulWidget {
     required this.axis,
     required this.razor,
     required this.selected,
-    required this.playheadFrame,
     required this.onRazor,
     required this.razorFrameAt,
     required this.onSelect,
@@ -1489,6 +1485,7 @@ class _BarState extends State<Bar> {
       return _writeShown(clock, held);
     }
     final grab = _grab;
+    if (grab == null) return null;
     final moving = _moving;
     // Read before the gesture is cleared below: how far the pointer went, to
     // the part of a frame, and whether the bar was held on a snap target.
@@ -1497,19 +1494,16 @@ class _BarState extends State<Bar> {
     // Clamped once more on the way out: a source length that arrived from its
     // probe part-way through the gesture only reaches the bar on the next
     // build, and what is committed must obey the bounds in force at release.
-    var delta = grab == null
-        ? 0
-        : clampBarDelta(
-            grab: grab,
-            delta: _delta,
-            inFrame: inFrame,
-            outFrame: outFrame,
-            bounds: _stretch ? BarBounds.free : widget.bounds,
-          );
+    var delta = clampBarDelta(
+      grab: grab,
+      delta: _delta,
+      inFrame: inFrame,
+      outFrame: outFrame,
+      bounds: _stretch ? BarBounds.free : widget.bounds,
+    );
     if (moving != null && !_fanned) delta = max(delta, -moving.minIn);
     final stretch = _stretch;
     final fan = _fanned ? _fan : null;
-    if (grab == null) return null;
 
     if (fan != null && moving != null) {
       return () => widget.comp.fanLayers(layerIds: moving.layerIds, travels: [
@@ -1569,9 +1563,6 @@ class _BarState extends State<Bar> {
     }
     final newIn = inFrame + (grab == BarGrab.trimIn ? delta : 0);
     final newOut = outFrame + (grab == BarGrab.trimOut ? delta : 0);
-    // A bar cannot be trimmed past itself; the op refuses it, and refusing here
-    // first means the gesture simply stops rather than raising.
-    if (newOut <= newIn) return null;
 
     return () => widget.entry.layer.setSpan(
           span: BridgeSpan(

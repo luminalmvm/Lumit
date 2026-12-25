@@ -478,11 +478,6 @@ const Widget backupWaiting = SizedBox(
   child: Center(child: SizedBox(width: 20, height: 20, child: SyncRing())),
 );
 
-const Widget backupWaitingLine = SizedBox(
-  height: _lineHeight,
-  child: Center(child: SizedBox(width: 20, height: 20, child: SyncRing())),
-);
-
 Widget backupStrip(LumitTheme t,
         {required bool preview,
         bool badge = true,

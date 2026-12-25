@@ -10,7 +10,6 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
-import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
 import '../theme/theme.dart' show ShapeTokens;
@@ -623,8 +622,7 @@ class _DbWellState extends State<DbWell> {
 class SwitchGlyph extends StatelessWidget {
   final String keyName;
 
-  final String? mark;
-  final LumitIcon? icon;
+  final String mark;
   final bool on;
   final String tip;
   final VoidCallback onTap;
@@ -632,8 +630,7 @@ class SwitchGlyph extends StatelessWidget {
   const SwitchGlyph({
     super.key,
     required this.keyName,
-    this.mark,
-    this.icon,
+    required this.mark,
     required this.on,
     required this.tip,
     required this.onTap,
@@ -656,7 +653,7 @@ class SwitchGlyph extends StatelessWidget {
             curve: scope.motion.mark.curve,
             builder: (context, ink, _) {
               final colour = Color.lerp(ink, t.textPrimary, on ? lit : 0)!;
-              return ToggleGlyph(mark ?? glyphOf(icon!)!,
+              return ToggleGlyph(mark,
                   on: on, size: 12, colour: colour);
             },
           ),

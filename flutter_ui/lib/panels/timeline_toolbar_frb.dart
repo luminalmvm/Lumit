@@ -198,7 +198,7 @@ class Toolbar extends StatelessWidget {
                 child: GestureDetector(
                   onSecondaryTapUp: (_) {},
                   child: timelineChromeControl(
-                      t, LayerSearchFrb(onChanged: onSearch, width: 1e9)),
+                      t, LayerSearchFrb(onChanged: onSearch)),
                 ),
               ),
             ),

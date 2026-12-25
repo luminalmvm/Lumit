@@ -32,7 +32,6 @@ import 'viewer_strips.dart';
 class ViewerBar extends StatelessWidget {
   final ViewerChannel channel;
   final bool grid;
-  final bool wireframes;
 
   /// How the fronted comp is being looked at. Passed down rather than
   /// read here: this bar rebuilds for every frame that arrives, and a control
@@ -53,16 +52,11 @@ class ViewerBar extends StatelessWidget {
   /// rather than asked for, for the same reason as everything else here.
   final int tier;
 
-  /// The magnification actually on screen, as a multiple of comp resolution.
-  final double shownScale;
-
   /// The comp's background colour, off the held read model. Null before the
   /// model's first read, which the swatch draws as black.
   final F32Array4? background;
 
-  final ValueChanged<ViewerChannel> onChannel;
   final VoidCallback onGrid;
-  final VoidCallback onWireframes;
   final ValueChanged<double> onStops;
 
   /// The exposure while it is scrubbed: the engine is told, nothing is saved.
@@ -107,7 +101,6 @@ class ViewerBar extends StatelessWidget {
     super.key,
     required this.channel,
     required this.grid,
-    required this.wireframes,
     required this.look,
     required this.playing,
     required this.playhead,
@@ -116,11 +109,8 @@ class ViewerBar extends StatelessWidget {
     required this.comp,
     required this.compSize,
     required this.tier,
-    required this.shownScale,
     required this.background,
-    required this.onChannel,
     required this.onGrid,
-    required this.onWireframes,
     required this.onStops,
     required this.onStopsLive,
     required this.onPlayPause,
@@ -299,8 +289,6 @@ class ViewerBar extends StatelessWidget {
         // region of interest — and the composition's own background, which is
         // the same question asked from behind.
         ViewerGuidesMenu(
-          wireframes: wireframes,
-          onWireframes: onWireframes,
           comp: comp,
           background: background,
           viewId: viewId,

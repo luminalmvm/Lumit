@@ -19,12 +19,12 @@ import 'controls/base.dart' show ThemeScope;
 import 'controls/popups.dart' show lumitPopupUp;
 
 class TheirBar extends Decoration {
-  const TheirBar(this.colours, {this.tint = 0, this.width = 2});
+  const TheirBar(this.colours, {this.tint = 0});
 
   final List<Color> colours;
 
   final double tint;
-  final double width;
+  static const double width = 2;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
@@ -34,11 +34,10 @@ class TheirBar extends Decoration {
   bool operator ==(Object other) =>
       other is TheirBar &&
       other.tint == tint &&
-      other.width == width &&
       listEquals(other.colours, colours);
 
   @override
-  int get hashCode => Object.hash(tint, width, Object.hashAll(colours));
+  int get hashCode => Object.hash(tint, Object.hashAll(colours));
 }
 
 class _TheirBarPainter extends BoxPainter {
@@ -57,12 +56,12 @@ class _TheirBarPainter extends BoxPainter {
     }
     final band = size.height / bar.colours.length;
     final left = configuration.textDirection == TextDirection.rtl
-        ? offset.dx + size.width - bar.width
+        ? offset.dx + size.width - TheirBar.width
         : offset.dx;
     for (var i = 0; i < bar.colours.length; i++) {
       paint.color = bar.colours[i];
       canvas.drawRect(
-        Rect.fromLTWH(left, offset.dy + band * i, bar.width, band),
+        Rect.fromLTWH(left, offset.dy + band * i, TheirBar.width, band),
         paint,
       );
     }

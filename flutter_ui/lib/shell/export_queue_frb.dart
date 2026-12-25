@@ -100,8 +100,6 @@ Future<void> showExportQueueFrb({
   required BuildContext context,
   List<BridgeExportQueueItem> Function()? list,
   void Function({required int id, required int index})? move,
-  List<BridgeRemoteJob> Function()? jobs,
-  List<BridgeComputer> Function()? computers,
 }) =>
     showLumitModal<void>(
       context: context,
@@ -109,8 +107,6 @@ Future<void> showExportQueueFrb({
       builder: (close) => _ExportQueue(
         list: list,
         move: move,
-        jobs: jobs,
-        computers: computers,
         onClose: () => close(null),
       ),
     );
@@ -120,16 +116,11 @@ class _ExportQueue extends StatefulWidget {
   final List<BridgeExportQueueItem> Function()? list;
 
   final void Function({required int id, required int index})? move;
-
-  final List<BridgeRemoteJob> Function()? jobs;
-  final List<BridgeComputer> Function()? computers;
   final VoidCallback onClose;
 
   const _ExportQueue(
       {required this.list,
       required this.move,
-      this.jobs,
-      this.computers,
       required this.onClose});
 
   @override
@@ -205,8 +196,8 @@ class _ExportQueueState extends State<_ExportQueue> {
     } catch (_) {
     }
     try {
-      _jobs = (widget.jobs ?? remoteJobs)();
-      _computers = (widget.computers ?? remoteComputers)();
+      _jobs = remoteJobs();
+      _computers = remoteComputers();
     } catch (_) {
     }
     setState(() {
@@ -1147,16 +1138,13 @@ class _ExportQueueState extends State<_ExportQueue> {
         case BridgeExportQueueState_Running(
           :final frame,
           :final total,
-          :final encoder,
-          :final paused
+          :final encoder
         ) when total > 0) {
       final seen = _seenRunning[item.id] ??= (DateTime.now(), frame);
-      final left = paused
-          ? null
-          : exportTimeLeft(
-              done: frame - seen.$2,
-              left: total - frame,
-              taken: DateTime.now().difference(seen.$1));
+      final left = exportTimeLeft(
+          done: frame - seen.$2,
+          left: total - frame,
+          taken: DateTime.now().difference(seen.$1));
       return LumitTooltip(
         message: encoder,
         child: Row(

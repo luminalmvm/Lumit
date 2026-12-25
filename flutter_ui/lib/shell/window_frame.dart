@@ -290,14 +290,12 @@ class FloatingTitleLine extends StatelessWidget {
   final LumitTheme theme;
 
   final int window;
-  final bool onTop;
   final void Function(BuildContext context, Offset at) onMenu;
 
   const FloatingTitleLine({
     super.key,
     required this.theme,
     required this.window,
-    required this.onTop,
     required this.onMenu,
   });
 

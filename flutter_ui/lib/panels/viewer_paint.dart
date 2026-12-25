@@ -401,13 +401,10 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
           return BridgeStrokePoint(
             x: layer.dx,
             y: layer.dy,
-            pressure: tools.brushPressureSize && i < pressures.length
-                ? pressures[i]
-                : 1.0,
+            pressure: tools.brushPressureSize ? pressures[i] : 1.0,
           );
         }(),
     ];
-    if (points.isEmpty) return;
 
     // The clone's offset is from the point being painted to the point copied
     // from, so the whole stroke keeps the relationship the first dab set — the

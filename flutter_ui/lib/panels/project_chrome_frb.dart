@@ -465,7 +465,6 @@ Widget projectFooter(
   required int missing,
   required String summary,
   required ValueListenable<Set<String>> picks,
-  required bool hasProject,
   required bool useProxies,
   required bool missingOnly,
   required VoidCallback onToggleMissing,
@@ -532,7 +531,7 @@ Widget projectFooter(
         // from the commands that make things. Its two strengths are the
         // switch conventions': `text_primary` on, `text_muted` off, and never
         // the accent (§3.1's list is closed).
-        if (hasProject && items > 0) ...[
+        if (items > 0) ...[
           Container(
               width: 1,
               height: 10,

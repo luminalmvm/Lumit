@@ -46,10 +46,8 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 
 const double shaderEditorWidth = 640;
-const double shaderEditorWellHeight = 320;
 
-/// The window's own height when it first opens: the well above, plus the
-/// title bar, the message line and the footer. It is a starting size rather
+/// The window's own height when it first opens. It is a starting size rather
 /// than a measure - the grip changes it and the workspace remembers it.
 const double shaderEditorHeight = 460;
 

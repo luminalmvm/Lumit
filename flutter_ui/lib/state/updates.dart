@@ -111,11 +111,6 @@ class UpdateRelease {
   /// The version without its leading `v` — `0.2.0`.
   final String version;
 
-  /// The tag as GitHub has it — `v0.2.0`.
-  final String tag;
-
-  final String pageUrl;
-
   final String assetName;
   final Uri assetUrl;
 
@@ -155,8 +150,6 @@ class UpdateRelease {
 
   const UpdateRelease({
     required this.version,
-    required this.tag,
-    required this.pageUrl,
     required this.assetName,
     required this.assetUrl,
     required this.assetBytes,
@@ -245,8 +238,6 @@ class UpdateRelease {
     final body = json['body'] is String ? json['body'] as String : '';
     return UpdateRelease(
       version: versionFromTag(tag),
-      tag: tag,
-      pageUrl: json['html_url'] is String ? json['html_url'] as String : '',
       assetName: name,
       assetUrl: Uri.parse(url),
       assetBytes: size is int ? size : 0,
@@ -504,11 +495,6 @@ typedef InstallerLauncher = Future<void> Function(File file, String platform);
 /// tree it made itself.
 typedef ArchiveExtractor = Future<void> Function(File archive, Directory into);
 
-/// Fetching a small file whole — the signed release manifest and its signature.
-/// Capped rather than streamed, because both are a few hundred bytes and a
-/// server that says otherwise is not one to keep reading from.
-typedef SmallFileFetcher = Future<List<int>> Function(Uri url, int maxBytes);
-
 typedef Relauncher = Future<void> Function(File launcher);
 
 typedef Quitter = void Function();
@@ -539,7 +525,6 @@ class UpdateService extends ChangeNotifier {
 
   final ReleaseFetcher _fetch;
   final AssetDownloader _download;
-  final SmallFileFetcher _fetchBytes;
   final InstallerLauncher _launch;
   final ArchiveExtractor _extract;
   final Relauncher _relaunch;
@@ -567,11 +552,10 @@ class UpdateService extends ChangeNotifier {
     InstallSite? site,
     ReleaseFetcher? fetch,
     AssetDownloader? download,
-    SmallFileFetcher? fetchBytes,
     InstallerLauncher? launch,
     ArchiveExtractor? extract,
     Relauncher? relaunch,
-    Quitter? quit,
+    required Quitter quit,
     int Function()? now,
     Directory Function()? downloadFolder,
     List<String> signingKeys = updateSigningKeys,
@@ -581,12 +565,11 @@ class UpdateService extends ChangeNotifier {
         macArch = macArch ?? currentMacArch(),
         site = site ?? InstallSite.detect(),
         _fetch = fetch ?? _fetchReleaseJson,
-        _fetchBytes = fetchBytes ?? _fetchSmallFile,
         _download = download ?? downloadAsset,
         _launch = launch ?? _launchInstaller,
         _extract = extract ?? _extractArchive,
         _relaunch = relaunch ?? _relaunchLumit,
-        _quit = quit ?? _exitProcess,
+        _quit = quit,
         _now = now ?? _epochMillis,
         _downloadFolder = downloadFolder ?? _defaultDownloadFolder;
 
@@ -880,8 +863,8 @@ class UpdateService extends ChangeNotifier {
     if (map == null || !base.existsSync()) return false;
     if (!_checkable(release)) return false;
     try {
-      final wanted =
-          decodeBlockmap(utf8.decode(await _fetchBytes(map, blockmapMaxBytes)));
+      final wanted = decodeBlockmap(
+          utf8.decode(await _fetchSmallFile(map, blockmapMaxBytes)));
       if (wanted == null) return false;
       final plan = patchPlan(wanted, await piecesInBackground(base.path));
       final total = bytesToFetch(plan);
@@ -992,9 +975,10 @@ class UpdateService extends ChangeNotifier {
     final List<int> manifestBytes;
     final String signature;
     try {
-      manifestBytes = await _fetchBytes(manifestUrl, releaseManifestMaxBytes);
+      manifestBytes =
+          await _fetchSmallFile(manifestUrl, releaseManifestMaxBytes);
       signature = utf8.decode(
-          await _fetchBytes(signatureUrl, releaseManifestMaxBytes));
+          await _fetchSmallFile(signatureUrl, releaseManifestMaxBytes));
     } catch (_) {
       // A manifest that will not come down is not a release to install. The
       // network is the ordinary cause and the answer is the same either way:
@@ -1016,8 +1000,6 @@ class UpdateService extends ChangeNotifier {
       case ReleaseTrust.badSignature:
       case ReleaseTrust.malformed:
         return l10n.updateSignatureMismatch;
-      case ReleaseTrust.notInManifest:
-        return l10n.updateNotInManifest;
       case ReleaseTrust.trusted:
         break;
     }
@@ -1173,8 +1155,6 @@ class UpdateService extends ChangeNotifier {
 int _epochMillis() => DateTime.now().millisecondsSinceEpoch;
 
 bool? _noChoice() => null;
-
-void _exitProcess() => exit(0);
 
 Directory _defaultDownloadFolder() =>
     Directory('${lumitCacheDir().path}${Platform.pathSeparator}update');

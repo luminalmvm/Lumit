@@ -1553,7 +1553,6 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldStrokeRow(:final stroke) => StrokeRow(
-          comp: comp,
           layer: layer,
           stroke: stroke,
           valueColumn: valueColumn,

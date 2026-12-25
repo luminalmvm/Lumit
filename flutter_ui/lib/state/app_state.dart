@@ -1693,7 +1693,7 @@ class LumitState extends ChangeNotifier {
     _onChange.add(event);
 
     // A change that names a subtree is that subtree's business: the comp read
-    // model and ProjectItemBuilder subscribe to the stream themselves.
+    // model subscribes to the stream itself.
     if (event.layer != null || event.item != null) return;
 
     _compsCache = null;

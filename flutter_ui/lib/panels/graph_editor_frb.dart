@@ -2439,19 +2439,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       final keys = channel.keys;
       if (keys.isNotEmpty) {
         final live = row.keys;
-        if (live == null) {
-          return channel.stored is! BridgeScalar_Static
-              ? keys
-              : [
-                  for (final k in keys)
-                    BridgeKeyframe(
-                      time: k.time,
-                      value: row.value,
-                      interpIn: k.interpIn,
-                      interpOut: k.interpOut,
-                    ),
-                ];
-        }
+        if (live == null) return keys;
         return channel.stored == null
             ? live
             : keysFilledAt(live, [for (final k in keys) k.time]);
@@ -3016,15 +3004,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                             .model,
                         grid: t.m.line,
                         zero: t.m.lineStrong,
-                        label:
-                            t.mono.copyWith(fontSize: 9, color: t.textDisabled),
                         viewportLeft: _viewportLeft,
                         scroll: widget.hScroll,
                         viewportWidth: _viewportWidth(constraints.maxWidth),
-                        gutterFill: t.m.sunk.withValues(alpha: 0.85),
                         vegas: widget.vegas,
                         lit: _litCurve,
-                        unit: _axisUnit,
                         guides: {
                           for (final c in _channels)
                             if (_guideOf(c) case final speed?) speed,
@@ -3776,7 +3760,6 @@ class _GraphPainter extends CustomPainter {
   final List<Color> palette;
   final Color grid;
   final Color zero;
-  final TextStyle label;
   final CompModel comp;
 
   /// Where the viewport's left edge sits in the canvas's own coordinates.
@@ -3799,8 +3782,6 @@ class _GraphPainter extends CustomPainter {
 
   final double viewportWidth;
 
-  final Color gutterFill;
-
   /// Whether Retime channels draw as the Vegas envelope — which puts
   /// their curve on the axis in **per cent** rather than in source seconds per
   /// second, so it lands on the points drawn over it.
@@ -3815,7 +3796,6 @@ class _GraphPainter extends CustomPainter {
   final Color? caughtColour;
 
   final String? lit;
-  final String unit;
 
   const _GraphPainter({
     required this.channels,
@@ -3828,19 +3808,16 @@ class _GraphPainter extends CustomPainter {
     required this.palette,
     required this.grid,
     required this.zero,
-    required this.label,
     required this.comp,
     required this.viewportLeft,
     this.scroll,
     required this.viewportWidth,
-    required this.gutterFill,
     this.vegas = false,
     this.guides = const {},
     this.guideLabel,
     this.caughtGuide,
     this.caughtColour,
     this.lit,
-    this.unit = '',
   });
 
   double _yOf(double v, (double, double) range, Size size) {

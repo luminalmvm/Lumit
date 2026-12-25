@@ -331,7 +331,6 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
   Widget build(BuildContext context) => DragValueField(
         key: widget.fieldKey,
         value: _staged ?? widget.value,
-        keyed: true,
         min: widget.min,
         max: widget.max,
         speed: widget.speed,

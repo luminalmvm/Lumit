@@ -1256,8 +1256,6 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                     child: ReviewDrawing(
                       strokes: top.strokes,
                       frame: _frame,
-                      aspect: math.max(1, version.width) /
-                          math.max(1, version.height),
                       pin: t.labelColour(commenterColour(top.name)),
                     ),
                   ),

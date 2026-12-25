@@ -306,11 +306,6 @@ class _Flight extends GraphFlight {
 class CompGraphPanel extends StatefulWidget {
   final CompositionReference comp;
 
-  /// The catalogue seams, injected by tests so the console can be asserted
-  /// without the real registry. The layer canvas's `driversLister` twins.
-  final List<BridgeEffectInfo> Function()? nodesLister;
-  final List<BridgeEffectInfo> Function()? effectsLister;
-
   /// The panel this canvas sits in. The Graph panel and the Timeline can both
   /// show one, so each answers the editing keys only while its own is active.
   final Panel host;
@@ -318,8 +313,6 @@ class CompGraphPanel extends StatefulWidget {
   const CompGraphPanel({
     super.key,
     required this.comp,
-    this.nodesLister,
-    this.effectsLister,
     this.host = Panel.graph,
   });
 
@@ -1344,10 +1337,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     // `listEffects` carries the drivers too, filed under Controls; here they
     // come from the graph's own listing instead, so no entry is offered twice.
-    final nodes = (widget.nodesLister ?? listGraphNodes)();
+    final nodes = listGraphNodes();
     final nodeNames = {for (final node in nodes) node.name};
     for (final info in [
-      for (final effect in (widget.effectsLister ?? listEffects)())
+      for (final effect in listEffects())
         if (!nodeNames.contains(effect.name)) effect,
       ...nodes,
     ]) {
@@ -2557,8 +2550,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         // From Effects & presets: the box the console would add, where it
         // was let go.
         final info = [
-          ...(widget.effectsLister ?? listEffects)(),
-          ...(widget.nodesLister ?? listGraphNodes)(),
+          ...listEffects(),
+          ...listGraphNodes(),
         ].where((e) =>
             e.name == name &&
             name != 'node_graph' &&

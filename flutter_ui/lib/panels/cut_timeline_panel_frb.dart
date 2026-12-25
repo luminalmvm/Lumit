@@ -382,7 +382,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   Listenable? _cacheRevision;
   LumitUiState? _ui;
-  ToolsState? _boundTools;
   VoidCallback? _escapeRelease;
   bool _claimed = false;
   bool Function()? _heldDelete;
@@ -413,6 +412,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _vLane.addListener(_queueRefresh);
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
+    _ui!.tools.addListener(_onToolChanged);
     _ui!.cutLinked.addListener(_onToolChanged);
     _ui!.workspace.addListener(_onToolChanged);
     _ui!.selectedLayer.addListener(_onLayerPicked);
@@ -432,7 +432,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _escapeRelease?.call();
     _escape.dispose();
     _staged.cancel();
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _ui?.cutLinked.removeListener(_onToolChanged);
     _ui?.workspace.removeListener(_onToolChanged);
     _ui?.selectedLayer.removeListener(_onLayerPicked);
@@ -716,12 +716,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         setState(() => _settling = null);
         _queueRefresh();
       });
-  }
-
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
   }
 
   /// The tool in hand. Razor rides the shell's own tool, so the toolbar and
@@ -3980,7 +3974,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _motion = scope.motion;
     final frames = ui.model.durationFrames;
     final fps = ui.model.fps;
-    _bindTools(ui);
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _setNameStyle(t.small.copyWith(fontSize: 10, color: t.textSecondary));
@@ -5049,7 +5042,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 comp: comp,
                 axis: axis,
                 fps: fps,
-                height: t.density.ruler,
                 work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),

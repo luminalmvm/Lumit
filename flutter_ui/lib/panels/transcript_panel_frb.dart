@@ -111,7 +111,6 @@ TranscriptModel _modelOf(BridgeCutTranscript b, {required bool showPauses}) {
     ],
     fpsNum: b.fpsNum,
     fpsDen: b.fpsDen,
-    language: b.language,
   );
 }
 
@@ -219,7 +218,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   final FocusNode _correctFocus = FocusNode();
 
   VoidCallback? _escapeRelease;
-  bool _claimed = false;
   bool Function()? _heldDelete, _heldCopy, _heldCut, _heldPaste;
 
   @override
@@ -747,8 +745,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// the focus instead, a second take kept a panel mounted meanwhile as what
   /// it passes to, and the claims beneath it were lost.
   void _claimKeys() {
-    if (_claimed) return;
-    _claimed = true;
     // A slot still holding the panel's own claim keeps what it held.
     if (_ui.deleteClaim != _deleteClaim) _heldDelete = _ui.deleteClaim;
     if (_ui.copyClaim != _copyClaim) _heldCopy = _ui.copyClaim;
@@ -761,8 +757,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _releaseKeys() {
-    if (!_claimed) return;
-    _claimed = false;
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _heldDelete;
     if (_ui.copyClaim == _copyClaim) _ui.copyClaim = _heldCopy;
     if (_ui.cutClaim == _cutClaim) _ui.cutClaim = _heldCut;
@@ -1152,8 +1146,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
   }
 
-  ({double fraction, String stage, bool failed})? _jobView(
-      BridgeTranscribeEvent? event) {
+  ({double fraction, String stage})? _jobView(BridgeTranscribeEvent? event) {
     if (event == null) return null;
     final stage = switch (event.stage) {
       BridgeTranscribeStage.loading => l10n.transcriptStageLoading,
@@ -1162,11 +1155,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       BridgeTranscribeStage.done || BridgeTranscribeStage.cancelled => l10n.done,
       BridgeTranscribeStage.failed => l10n.transcriptFailed,
     };
-    return (
-      fraction: event.fraction,
-      stage: stage,
-      failed: event.stage == BridgeTranscribeStage.failed,
-    );
+    return (fraction: event.fraction, stage: stage);
   }
 
   /// The languages the speech model can hear, by code and name. Empty is
@@ -2123,13 +2112,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         return _placeholder(t,
             title: l10n.transcriptNotTranscribed, action: _transcribeRow(t));
       }
-      if (b.items.isNotEmpty) {
-        return Center(
-          child: Text(l10n.transcriptNoSpeech,
-              key: const ValueKey('transcript-no-speech'),
-              style: t.body.copyWith(color: t.textMuted)),
-        );
-      }
+      return Center(
+        child: Text(l10n.transcriptNoSpeech,
+            key: const ValueKey('transcript-no-speech'),
+            style: t.body.copyWith(color: t.textMuted)),
+      );
     }
     return _page(t);
   }
@@ -2175,8 +2162,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         ],
       );
 
-  Widget _progressRow(
-      LumitTheme t, ({double fraction, String stage, bool failed}) view) {
+  Widget _progressRow(LumitTheme t, ({double fraction, String stage}) view) {
     return Container(
       key: const ValueKey('transcript-progress'),
       height: t.density.secondaryRow,

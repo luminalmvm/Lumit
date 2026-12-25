@@ -5,13 +5,9 @@
 
 import { GL, Tex } from "./gl";
 import * as fx from "./fx";
-import { Blend, drawLayer, layerMatrix, Affine, adjust, fxBlend, rasterInverse, SRGB_GLSL } from "./comp";
-import { at, Key, loopOut } from "./anim";
+import { drawLayer, layerMatrix, Affine, adjust, fxBlend, rasterInverse, SRGB_GLSL } from "./comp";
 import { shakeAffine, SHAKE_GLSL } from "./shake";
-import { meteora, loopFinale, noiseOGDebug, shockDebug, particleDebug, ringCache } from "./meteora";
-
-// The parts of RENDER the harness can ask for, to check one stage at a time.
-export type Stage = "tex" | "bg" | "nopost" | "full";
+import { meteora, ringCache } from "./meteora";
 
 const SOLID_LAYER = true;
 
@@ -48,9 +44,9 @@ function mainBgTexture(G: GL, t: number, sx: number, sy: number): Tex {
   hi = swap(G, hi, fx.colorama(G, hi, t * 400));
   let c = G.take(W, H);
   const I: Affine = [1, 0, 0, 1, 0, 0];
-  c = drawLayer(G, c, blu, I, 1, 1, 1, Blend.Normal, SOLID_LAYER);
+  c = drawLayer(G, c, blu, I, 1, 1, 1, SOLID_LAYER);
   G.give(blu);
-  c = drawLayer(G, c, hi, I, 1, 1, 1, Blend.Normal, SOLID_LAYER);
+  c = drawLayer(G, c, hi, I, 1, 1, 1, SOLID_LAYER);
   G.give(hi);
   // CC: the curve, then a 200 px streak across.
   c = swap(G, c, fx.curves(G, c, CURVE_CC));
@@ -109,17 +105,17 @@ function displacementBg(G: GL, t: number, s: number): Tex {
   const I: Affine = [1, 0, 0, 1, 0, 0];
   let c = G.take(W, W);
   const a = solid(-510.90909090909093, 291.24545454545336, 4054336577);
-  c = drawLayer(G, c, a, I, s, s, 1, Blend.Normal, SOLID_LAYER);
+  c = drawLayer(G, c, a, I, s, s, 1, SOLID_LAYER);
   G.give(a);
   const b = solid(-158.18181818181864, 127.6909090909083, 4054336582);
-  c = drawLayer(G, c, b, I, s, s, 1, Blend.Normal, SOLID_LAYER);
+  c = drawLayer(G, c, b, I, s, s, 1, SOLID_LAYER);
   G.give(b);
   c = swap(G, c, fx.curves(G, c, CURVE_DISP));
   c = swap(G, c, fx.dirBlur(G, c, 200 * s, 0, 1));
   c = swap(G, c, fx.gaussian(G, c, 12 * s, 1));
   c = swap(G, c, fx.exposure(G, c, 1.9090909090909092));
   let out = G.take(W, W);
-  out = drawLayer(G, out, c, DISPTEX, s, s, 1, Blend.Normal);
+  out = drawLayer(G, out, c, DISPTEX, s, s, 1);
   G.give(c);
   return out;
 }
@@ -138,7 +134,6 @@ export interface Quality {
   disp: number;
 }
 
-export const EXACT: Quality = { bgx: 1, rays: 1, met: 1, metMax: 4, rings: 4, matte: 0.25, disp: 1 };
 export const FAST: Quality = { bgx: 0.125, rays: 0.25, met: 0.6, metMax: 0.6, rings: 0.4, matte: 0.2, disp: 0.25 };
 
 export class Stella {
@@ -165,19 +160,12 @@ export class Stella {
   }
 
   // RENDER at time t on a square raster of `size` pixels.
-  render(t: number, size: number, stage: Stage = "full"): Tex {
+  render(t: number, size: number): Tex {
     const G = this.G;
     const s = size / 1300;
-    let c = G.take(size, size, false);
-    G.run(`void main() { o = vec4(0.0, 0.0, 0.0, 1.0); }`, c, {});
     const Q = this.q;
     const bx = s * Q.bgx;
     const bg = mainBgTexture(G, t, bx, s);
-    if (stage === "tex") {
-      c = drawLayer(G, c, bg, BGTEX, [bx, s], s, 0.4, Blend.Normal);
-      G.give(bg);
-      return c;
-    }
     // The texture at 40 per cent and the two Radial Blurs. The second
     // replaces the picture with its own rays, so all three are drawn on a
     // smaller raster, where the rays cost far less, and only then enlarged.
@@ -185,7 +173,7 @@ export class Stella {
     const R = Math.round(1300 * sr);
     let low = G.take(R, R, false);
     G.run(`void main() { o = vec4(0.0, 0.0, 0.0, 1.0); }`, low, {});
-    low = drawLayer(G, low, bg, BGTEX, [bx, s], sr, 0.4, Blend.Normal);
+    low = drawLayer(G, low, bg, BGTEX, [bx, s], sr, 0.4);
     // Radial Blur 1: rays from the centre, kept where they are lighter.
     let r = fx.radialBlur(G, low, { amount: 331.81818181818187 * sr, cx: 650 * sr, cy: 650 * sr, type: 2, edge: 1, taps: Math.ceil(331.81818181818187 * sr) });
     low = adjust(G, low, fxBlend(G, low, r, 7, 1), 1);
@@ -193,20 +181,17 @@ export class Stella {
     // is a layer blend, which an adjustment layer does not use).
     r = fx.radialBlur(G, low, { amount: 200 * sr, cx: 650 * sr, cy: 650 * sr, type: 2, edge: 1 });
     G.give(low);
-    G.give(c);
     // Enlarged, with the texture again in Vivid light at 20 per cent for
     // detail, and the Vignette (black through an inverted feathered circle
     // at 68 per cent), in one pass.
-    c = G.pass(BGFINAL, size, size, { rays: r, bg, inv: rasterInverse(BGTEX, [bx, s], s), s });
+    let c = G.pass(BGFINAL, size, size, { rays: r, bg, inv: rasterInverse(BGTEX, [bx, s], s), s });
     G.give(r);
     G.give(bg);
-    if (stage === "bg") return c;
     // Meteora, turned 50 degrees and enlarged.
     const [sm, rs, ms] = this.scales(s);
-    const met = meteora(G, t, sm, ms, { rings: rs, particleScale: sm });
-    c = drawLayer(G, c, met, METEORA, sm, s, 1, Blend.Normal);
+    const met = meteora(G, t, sm, ms, rs, sm);
+    c = drawLayer(G, c, met, METEORA, sm, s, 1);
     G.give(met);
-    if (stage === "nopost") return c;
     // DisplaceX 2: four pixels each way by the hidden displacement texture,
     // which is soft enough to be drawn small and enlarged.
     const sd = s * Q.disp;
@@ -254,27 +239,6 @@ export class Stella {
     this.held = null;
     this.G.flush();
   }
-
-  // The whole of RENDER into the canvas, for the harness, or one of the
-  // compositions inside it at full size on a black ground.
-  drawFull(t: number, w: number, h: number, stage?: string) {
-    const G = this.G;
-    // A stage ending in ! is drawn at every part's full size.
-    this.q = stage?.endsWith("!") ? EXACT : FAST;
-    if (stage?.endsWith("!")) stage = stage.slice(0, -1) || undefined;
-    let c: Tex;
-    if (stage === "noise") c = noiseOGDebug(G, t);
-    else if (stage === "shock") c = shockDebug(G, t);
-    else if (stage === "loop") c = loopFinale(G, t, 1, 0.25);
-    else if (stage === "staronly") c = meteora(G, t, 1, 0.25, { starOnly: true });
-    else if (stage === "core") c = loopFinale(G, t, 1, 0.25, true);
-    else if (stage?.startsWith("pstar") || stage?.startsWith("prect")) { c = particleDebug(G, t, stage.startsWith("pstar")); }
-    else if (stage === "meteora") c = meteora(G, t, 1, 0.25, {});
-    else c = this.render(t, w, (stage as Stage) ?? "full");
-    if (c.w !== w || c.h !== h) throw new Error(`canvas ${w}x${h} for ${c.w}x${c.h}`);
-    this.G.run(OUT, null, { src: c }, [w, h]);
-    this.G.endFrame();
-  }
 }
 
 // The crop of RENDER the page shows, resampled to the canvas and written
@@ -286,17 +250,3 @@ void main() {
   vec4 c = texture(src, (o0 + p * k) / vec2(size_of(src)));
   o = vec4(enc(c.r), enc(c.g), enc(c.b), 1.0);
 }`;
-
-// Linear to the sRGB curve, as the export writes it, turned the right way up
-// for the canvas.
-const OUT = `uniform sampler2D src;
-float enc(float v) { float x = clamp(v, 0.0, 1.0); return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055; }
-void main() {
-  ivec2 n = size_of(src);
-  vec4 c = texelFetch(src, ivec2(int(gl_FragCoord.x), n.y - 1 - int(gl_FragCoord.y)), 0);
-  c.rgb += vec3(0.0) * (1.0 - c.a);
-  o = vec4(enc(c.r), enc(c.g), enc(c.b), 1.0);
-}`;
-
-export { at, loopOut, shakeAffine, SHAKE_GLSL };
-export type { Key };

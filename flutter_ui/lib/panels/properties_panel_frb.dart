@@ -306,7 +306,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
         ..._flipped.difference(starts),
       },
       hasAudio: _hasSound(entry),
-      volumeDb: info.volumeDb,
       busNames: {
         for (final l in ui.model.layers)
           if (l.info.kind == BridgeLayerKind.bus)

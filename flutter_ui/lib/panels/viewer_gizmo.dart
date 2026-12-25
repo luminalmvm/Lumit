@@ -986,7 +986,6 @@ List<BridgeVertex> verticesConverted(
 List<BridgeVertex>? verticesWithoutPoint(
   List<BridgeVertex> vertices,
   int index,
-  bool closed,
 ) {
   if (vertices.length <= 1) return null;
   return [
@@ -1416,19 +1415,6 @@ List<BridgeVertex> _verticesMoved(
           vertices[i],
     ];
 
-/// [mask] with every point of it in [points] moved by [d] (layer coordinates),
-/// or null when none of its points is selected.
-///
-/// The preview and the commit both come through here, so what the drag shows is
-/// what the release writes.
-BridgeMask? maskWithPointsMoved(
-  LayerBox box,
-  BridgeMask mask,
-  Set<String> points,
-  Offset d,
-) =>
-    maskEdited(box, mask, _pointsMoved(points, d));
-
 /// What an edit does to one path: its vertices afterwards, or null when the
 /// edit does not touch that path. [keyOf] names the path's points, so an edit
 /// can tell which of them are selected or in hand.
@@ -1749,18 +1735,6 @@ Offset featherNormalAt(BridgeMask mask, int index) {
   if (run.distance < 1e-9) return const Offset(0, 1);
   return Offset(-run.dy, run.dx) / run.distance;
 }
-
-/// [box]'s whole art with every point of it in [points] moved by [d], or null
-/// when none of it is selected.
-///
-/// The whole list, because that is how art is written back (`setShapeContents`):
-/// one op for a layer however many of its items a drag caught.
-List<BridgeShapeEntry>? shapeContentsWithPointsMoved(
-  LayerBox box,
-  Set<String> points,
-  Offset d,
-) =>
-    shapeContentsEdited(box, _pointsMoved(points, d));
 
 /// [box]'s whole contents with [edit] made to each path, or null when the
 /// edit touches none of them. The modifiers and groups go through as they
@@ -5256,7 +5230,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     bool mine(String Function(int) keyOf) => keyOf(point.index) == point.key;
     if (widget.tool == ToolMode.penDeleteVertex) {
       _commitEdit((_) => (keyOf, vertices, closed) => mine(keyOf)
-          ? verticesWithoutPoint(vertices, point.index, closed)
+          ? verticesWithoutPoint(vertices, point.index)
           : null);
       // The points after it have moved up one, so their names have changed.
       setState(_points.clear);

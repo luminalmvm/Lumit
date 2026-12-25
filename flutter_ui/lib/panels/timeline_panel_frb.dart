@@ -563,18 +563,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         entry.layer.internallayerId.toString():
             _boundsOf(entry, fpsNum, fpsDen),
     };
-    // The Flow group's parameters and the Volume scalar, for the fold-out's
-    // rows: neither is in the read model, so they are read here — once per
-    // document revision, on the same bargain as the bounds — and ride down on
-    // the rows rather than being asked for per rebuild.
+    // The Flow group's parameters, for the fold-out's rows: they are not in
+    // the read model, so they are read here — once per document revision, on
+    // the same bargain as the bounds — and ride down on the rows rather than
+    // being asked for per rebuild.
     final flowParams = <String, BridgeFlowParams>{};
-    final volumeDb = <String, BridgeScalar>{};
     final driven = <String, Map<String, DrivenParam>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       try {
         if (entry.info.flow) flowParams[id] = entry.layer.getFlowParams();
-        if (_hasAudio[id] ?? false) volumeDb[id] = entry.info.volumeDb;
         // Which parameters a wire is deciding, so a fold-out
         // row draws its *driven* mark where its stopwatch would be. Only a
         // layer with an effect stack can have one, and the answer rides down
@@ -594,12 +592,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     _flowParams = flowParams;
-    _volumeDb = volumeDb;
     _driven = driven;
   }
 
   Map<String, BridgeFlowParams> _flowParams = {};
-  Map<String, BridgeScalar> _volumeDb = {};
   Map<String, Map<String, DrivenParam>> _driven = {};
 
   ({int start, int end, bool whole})? _workArea;
@@ -633,20 +629,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // second time.
     final retimed = info.retime != null;
     int? sourceFrames;
-    try {
-      switch (info.kind) {
-        case BridgeLayerKind.footage:
-          sourceFrames = _footageFrames[entry.layer.internallayerId.toString()];
-        case BridgeLayerKind.precomp:
-          sourceFrames = info.sourceFrames;
-        default:
-          // Every generated kind: nothing to run out of, both ends free.
-          sourceFrames = null;
-      }
-    } catch (_) {
-      // A layer that has gone, or a source that cannot be read: free ends
-      // rather than a bar pinned to a guess.
-      return BarBounds.free;
+    switch (info.kind) {
+      case BridgeLayerKind.footage:
+        sourceFrames = _footageFrames[entry.layer.internallayerId.toString()];
+      case BridgeLayerKind.precomp:
+        sourceFrames = info.sourceFrames;
+      default:
+        // Every generated kind: nothing to run out of, both ends free.
+        sourceFrames = null;
     }
     return barBounds(
       startOffsetFrame: frameOfTime(info.span.startOffset, fpsNum, fpsDen),
@@ -1024,12 +1014,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       if (!soundingLayerKinds.contains(kind)) continue;
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
-        setState(() {
-          _hasAudio[id] = has;
-          // A layer with sound has a Volume scalar to fetch, and the document
-          // has not moved: forget the revision so the next build reads it.
-          _boundsRevision = null;
-        });
+        setState(() => _hasAudio[id] = has);
       });
     }
   }
@@ -1175,11 +1160,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   double _resizedWidth(TimelineGroup group, double delta) =>
       snapGroupWidth(group, (_groupWidths[group] ?? 0) + delta);
 
-  /// Widen (or narrow) one group — and not at all for a fixed-width group (the
-  /// render-time readout, sized for its own number).
+  /// Widen (or narrow) one group.
   void _resizeGroup(TimelineGroup group, double delta) => setState(() {
         _liveResize.value = null;
-        if (groupIsFixedWidth(group)) return;
         _groupWidths = {..._groupWidths, group: _resizedWidth(group, delta)};
         _saveColumns();
       });
@@ -1188,7 +1171,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// written to [_groupWidths] until the hand lets go, so a cancelled drag
   /// leaves the column where it was.
   void _liveResizeGroup(TimelineGroup group, double? delta) =>
-      _liveResize.value = delta == null || groupIsFixedWidth(group)
+      _liveResize.value = delta == null
           ? null
           : MapEntry(group, _resizedWidth(group, delta));
 
@@ -1823,16 +1806,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// lanes kept whatever the razor was when the panel last drew, and arming it
   /// from the toolbar — or from this panel's own menu — changed nothing until
   /// something else happened to rebuild.
-  ToolsState? _boundTools;
-
   void _onToolChanged() {
     if (mounted) setState(() {});
-  }
-
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
   }
 
   /// Cut at [frame]: the layer that was clicked, or — with Shift — every layer
@@ -2459,6 +2434,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // is kept, not looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.tools.addListener(_onToolChanged);
     // Folds and picks follow the animators through undo and redo too.
     watchAnimatorOrder(_ui!);
     final columns = columnsFromJson(_ui!.workspace.timelineColumns);
@@ -4061,7 +4037,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         flowParams: _flowParams,
-        volumeDb: _volumeDb,
         driven: _driven,
         reveal: {
           for (final entry in entries)
@@ -4183,7 +4158,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     }
     _ui?.selectedEffects.removeListener(_onEffectSelectionChanged);
     _ui?.playheadFrame.removeListener(_edgeFollow);
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _summaries.dispose();
     _zoomMotion.dispose();
     _barDrag.dispose();
@@ -4332,8 +4307,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
       for (final key in layerKeys(
         entry: entry,
-        flowParams: entry.info.flow ? entry.layer.getFlowParams() : null,
-        volumeDb: entry.info.volumeDb,
+        hasAudio: true,
       )) {
         final frame = keyFrame(key, ui.model.fps);
         first = min(first ?? frame, frame);
@@ -4457,7 +4431,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         entry: entry,
         open: everyFoldPath,
         hasAudio: true,
-        volumeDb: entry.info.volumeDb,
       )) {
         if (laneKeysOf(row).isNotEmpty ||
             foldRowScalar(row) is BridgeScalar_Expression) {
@@ -4902,7 +4875,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Widget build(BuildContext context) {
     _builds++;
     final ui = Provider.of<LumitUiState>(context);
-    _bindTools(ui);
     // Read once, into a field, so the toggles that consume it do not each
     // look it up as the pointer moves over the bar.
     _chromeLabels = ui.workspace.interface.chromeLabels;
@@ -4970,7 +4942,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                         comp: comp,
                         axis: axis,
                         fps: ui.model.fps,
-                        height: t.density.ruler,
                         work: work,
                         onSeek: (f) => ui
                             .scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
@@ -5098,7 +5069,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         flowParams: _flowParams,
-        volumeDb: _volumeDb,
         driven: _driven,
         busNames: {
           for (final l in ui.model.layers)
@@ -5940,7 +5910,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             ValueListenableBuilder(
               valueListenable: ui.playheadFrame,
               builder: (context, frame, _) => SoundMixOutlineRow(
-              comp: comp,
               folded: folded,
               open: _mixPeek,
               onToggleOpen: () => setState(() => _mixPeek = !_mixPeek),
@@ -6080,7 +6049,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               comp: comp,
                               axis: axis,
                               fps: ui.model.fps,
-                              height: t.density.ruler,
                               work: work,
                               onWorkArea: (span) {
                                 comp.setWorkArea(span: span);

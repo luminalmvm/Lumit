@@ -97,10 +97,6 @@ enum ReleaseTrust {
 
   badSignature,
 
-  /// The signature checks out and the manifest does not name the attachment
-  /// that was downloaded, or names it with a different size or digest.
-  notInManifest,
-
   /// The manifest is not a manifest: too big, not JSON, or the wrong shape.
   malformed,
 }

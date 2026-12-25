@@ -83,8 +83,7 @@ class SequenceViewFrb extends StatefulWidget {
   final BridgeLayerEntry entry;
 
   /// The comp the layer is in, which is who knows what footage a clip plays.
-  /// Without it the envelope draws no every-frame guide.
-  final CompositionReference? comp;
+  final CompositionReference comp;
   final TimelineAxis axis;
   final double fps;
   final int fpsNum;
@@ -107,24 +106,23 @@ class SequenceViewFrb extends StatefulWidget {
   /// Whether the razor is armed, and how to cut this layer at a frame — the
   /// open view stands in for the layer's bar, so it carries the bar's razor.
   final bool razor;
-  final void Function(int frame)? onRazor;
+  final void Function(int frame) onRazor;
 
   /// Where a cut at screen x lands, in comp frames — the same function the
   /// Timeline's blade line is drawn with, so a cut inside a sequence agrees
-  /// with the mark above it (docs/07 §4.5). Null falls back to the axis's own
-  /// rounding, which is what it always did.
-  final double Function(double x)? razorFrameAt;
+  /// with the mark above it (docs/07 §4.5).
+  final double Function(double x) razorFrameAt;
 
   /// Select this layer, and close the view — the bar's other duties, which
   /// the view takes on while it is standing in for it.
-  final VoidCallback? onSelect;
-  final VoidCallback? onClose;
+  final VoidCallback onSelect;
+  final VoidCallback onClose;
 
   /// How tall the graph half is right now, and where to report a drag of its
   /// divider. Only the graph resizes: the clip strip is sized for cutting,
   /// while how much room a speed curve wants depends on how far its ramps go.
   final double graphHeight;
-  final ValueChanged<double>? onGraphHeight;
+  final ValueChanged<double> onGraphHeight;
 
   final VoidCallback onChanged;
 
@@ -132,20 +130,20 @@ class SequenceViewFrb extends StatefulWidget {
   const SequenceViewFrb({
     super.key,
     required this.entry,
-    this.comp,
+    required this.comp,
     required this.axis,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
     this.hScroll,
-    this.style = const WaveformStyle(),
-    this.razor = false,
-    this.onRazor,
-    this.razorFrameAt,
-    this.onSelect,
-    this.onClose,
-    this.graphHeight = sequenceEnvelopeStrip,
-    this.onGraphHeight,
+    required this.style,
+    required this.razor,
+    required this.onRazor,
+    required this.razorFrameAt,
+    required this.onSelect,
+    required this.onClose,
+    required this.graphHeight,
+    required this.onGraphHeight,
     required this.onChanged,
   });
 
@@ -202,7 +200,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// so Delete takes the clip and Effect controls shows its own stack.
   void _pickClip(BridgeClip clip) {
     _picking = true;
-    widget.onSelect?.call();
+    widget.onSelect();
     _picking = false;
     sequenceClipPick.value = (layer: widget.entry.layer, clip: clip.id);
     _ui?.cutClip.value = (layer: widget.entry.layer, clip: clip.id);
@@ -374,14 +372,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             // where it was clicked (docs/07 §4.4).
             onTapUp: (d) {
               if (widget.razor) {
-                widget.onRazor?.call(
-                  widget.razorFrameAt?.call(d.localPosition.dx).round() ??
-                      widget.axis.frameAt(d.localPosition.dx),
-                );
+                widget.onRazor(
+                    widget.razorFrameAt(d.localPosition.dx).round());
                 return;
               }
-              widget.onSelect?.call();
-              if (_stripTaps.tap()) widget.onClose?.call();
+              widget.onSelect();
+              if (_stripTaps.tap()) widget.onClose();
             },
             child: Stack(
               children: [
@@ -450,7 +446,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         // every other row's height is the table's business, not the user's.
         _GraphDivider(
           height: widget.graphHeight,
-          onHeight: (h) => widget.onGraphHeight?.call(h),
+          onHeight: widget.onGraphHeight,
         ),
       ],
     );
@@ -865,8 +861,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// put onto another Sequence layer.
   Future<void> _clipMenu(BridgeClip clip, Offset global, double x) async {
     final ui = _ui;
-    final comp = widget.comp ?? ui?.selectedComp;
-    if (ui == null || comp == null) return;
+    if (ui == null) return;
     _readTracks(ui);
     final layer = widget.entry.layer.internallayerId;
     CutTrack? track;
@@ -877,7 +872,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     if (track == null || now == null) return;
     final frame =
         widget.axis.frameAtExact(_xOf(now.startFrame.toInt()) + x);
-    await openCutClipMenu(ui, comp, track, now, frame, global,
+    await openCutClipMenu(ui, widget.comp, track, now, frame, global,
         extra: (close) => [
               MenuRow(
                 key: const ValueKey('seq-menu-copy-row'),
@@ -913,10 +908,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   }
 
   void _pasteAt(int frame) {
-    final comp = widget.comp;
-    if (comp == null) return;
     _edit(() {
-      final paste = comp.cutPaste(
+      final paste = widget.comp.cutPaste(
           atFrame: compFrameOf(widget.entry.layer, frame),
           target: widget.entry.layer);
       return paste.result;
@@ -924,7 +917,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   }
 
   Future<void> _groundMenu(Offset at, double x) async {
-    final comp = widget.comp;
     final frame = widget.axis.frameAt(x);
     final isGap = _clips.any((clip) => clip.startFrame.toInt() > frame);
     final picked = await showMenuAt<String>(
@@ -932,12 +924,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       position: at,
       width: 210,
       rows: (close) => [
-        if (comp != null) ...[
-          _menuRow(close, 'paste', l10n.menuPaste,
-              enabled: _clipsHeld, action: 'edit.paste'),
-          _menuRow(close, 'close-gap', l10n.cutCloseGap, enabled: isGap),
-          const MenuDivider(),
-        ],
+        _menuRow(close, 'paste', l10n.menuPaste,
+            enabled: _clipsHeld, action: 'edit.paste'),
+        _menuRow(close, 'close-gap', l10n.cutCloseGap, enabled: isGap),
+        const MenuDivider(),
         _menuRow(close, 'copy-row', l10n.clipCopyLayerCuts,
             enabled: _clips.isNotEmpty),
         _menuRow(close, 'paste-shape', l10n.clipPasteLayerCuts,
@@ -951,14 +941,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       case 'paste':
         _pasteAt(frame);
       case 'close-gap':
-        _edit(() =>
-            comp!.cutCloseGap(layer: widget.entry.layer, atFrame: frame));
+        _edit(() => widget.comp
+            .cutCloseGap(layer: widget.entry.layer, atFrame: frame));
       case 'paste-shape':
         _pasteShape();
       case 'copy-row':
         sequenceShapeClipboard = widget.entry.layer.copySequenceShape();
       case 'close':
-        widget.onClose?.call();
+        widget.onClose();
     }
   }
 

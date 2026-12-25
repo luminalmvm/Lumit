@@ -1285,28 +1285,16 @@ class AnimatorHeading extends StatelessWidget {
     final layerId = layer.internallayerId.toString();
     // The panel's own: a rename opens where it was asked for.
     final renameKey = '$renameScope:${layer.internallayerId}/$index';
-    final name = ValueListenableBuilder<String?>(
-      valueListenable: animatorRenaming,
-      builder: (context, renaming, _) => renaming == renameKey
-          ? FxRenameField(
-              initial: a.name,
-              onDone: (next) {
-                animatorRenaming.value = null;
-                write(animatorsRenamed(animators, index, next));
-              },
-              onCancel: () => animatorRenaming.value = null,
-            )
-          : LumitTooltip(
-              // The whole name, which a narrow column cuts short.
-              message: '${a.name}\n${l10n.textAnimatorRename}',
-              child: DoubleClickListener(
-                key: ValueKey<String>('text-animator-name-$index'),
-                onDoubleClick: () => animatorRenaming.value = renameKey,
-                child: Text(t.kickerCase(a.name),
-                    style: a.enabled ? t.kickerOn : t.kicker,
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ),
+    final name = LumitTooltip(
+      // The whole name, which a narrow column cuts short.
+      message: '${a.name}\n${l10n.textAnimatorRename}',
+      child: DoubleClickListener(
+        key: ValueKey<String>('text-animator-name-$index'),
+        onDoubleClick: () => animatorRenaming.value = renameKey,
+        child: Text(t.kickerCase(a.name),
+            style: a.enabled ? t.kickerOn : t.kicker,
+            overflow: TextOverflow.ellipsis),
+      ),
     );
     final heading = fxTwoColumnRow(
       context: context,

@@ -52,11 +52,6 @@ import 'viewer_panel_frb.dart'
 /// the promise every toggle on this bar makes: a mark over the picture is never
 /// a state you can be in without being told.
 class ViewerGuidesMenu extends StatelessWidget {
-  /// Whether the layer controls are drawn. Panel state, so it is handed in
-  /// rather than read here.
-  final bool wireframes;
-  final VoidCallback onWireframes;
-
   /// The fronted composition, and its background off the held read model —
   /// what the background row shows and edits.
   final CompositionReference comp;
@@ -67,8 +62,6 @@ class ViewerGuidesMenu extends StatelessWidget {
 
   const ViewerGuidesMenu({
     super.key,
-    required this.wireframes,
-    required this.onWireframes,
     required this.comp,
     required this.background,
     required this.viewId,

@@ -93,8 +93,8 @@ class RackSection extends StatelessWidget {
   });
 
   Widget _rows(BridgeLayerEntry e) => sends
-      ? SendRows(scope: scope, entry: e, width: width)
-      : InsertRows(scope: scope, entry: e, width: width);
+      ? SendRows(scope: scope, entry: e)
+      : InsertRows(scope: scope, entry: e);
 
   @override
   Widget build(BuildContext context) {
@@ -211,13 +211,8 @@ Widget _addRow(String key, String tip, void Function(BuildContext row) onTap) =>
 class InsertRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const InsertRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const InsertRows({super.key, required this.scope, required this.entry});
 
   /// The live handle for [id], read at the moment of the gesture.
   BridgeEffectInstance? _instance(UuidValue id) {
@@ -345,13 +340,8 @@ class InsertRows extends StatelessWidget {
 class SendRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const SendRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const SendRows({super.key, required this.scope, required this.entry});
 
   void _routes(List<BridgeSend> sends) {
     try {

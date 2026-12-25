@@ -686,12 +686,6 @@ BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
       mixing: view.gradientMixing,
     );
 
-/// Which of a repeater's numbers describe the **step** it takes: everything
-/// but the count itself, which is the row that is always there to find.
-bool isRepeatStepValue(ShapeValue value) =>
-    shapeModifierOf(value) == ShapeAdd.repeater &&
-    value != ShapeValue.repeatCopies;
-
 /// True once a repeater draws more than one copy. A still count of one draws
 /// the art once, and its step rows would be nine rows of nothing.
 bool isRepeated(BridgeShapeRepeater repeater) => switch (repeater.copies) {
@@ -1722,15 +1716,12 @@ class _EveryPath extends SetBase<String> {
 /// always did.
 List<BridgeKeyframe> layerKeys({
   required BridgeLayerEntry entry,
-  BridgeFlowParams? flowParams,
-  BridgeScalar? volumeDb,
+  required bool hasAudio,
 }) =>
     keysOfRows(layerFoldRows(
       entry: entry,
       open: everyFoldPath,
-      hasAudio: volumeDb != null,
-      flowParams: flowParams,
-      volumeDb: volumeDb,
+      hasAudio: hasAudio,
     ));
 
 /// Every key on [rows], one for each instant, for a summary of them.
@@ -2380,18 +2371,6 @@ BridgeShapeModifier modifierWith(BridgeShapeModifier modifier,
       hidden: hidden ?? modifier.hidden,
       own: modifier.own);
 }
-
-List<BridgeShapeEntry> shapeEntriesWithScalar(
-        List<BridgeShapeEntry> entries, FoldShapeValueRow row, BridgeScalar to) =>
-    switch (row.modifier) {
-      final m? => entries.withModifier(
-          m.id, (was) => modifierWith(was, value: row.value, to: to)),
-      null => entries.withItem(
-          row.item!.id,
-          (was) =>
-              shapeWithScalar(was, row.value, to,
-                  stop: shapeSlot(row.value, row.stop, 0))),
-    };
 
 /// A key's position on the comp's frame axis, computed Dart-side from its
 /// exact time and the comp's rate so a paint never crosses the bridge for it.
@@ -3263,16 +3242,14 @@ String waveformPath(String layerId) => '$layerId/audio/waveform';
 /// `hasAudio` is passed in rather than asked for here because answering it means
 /// probing the file with FFmpeg, which is not work for a build — the Timeline
 /// caches it per layer, exactly as the Project panel caches missing media.
-/// `flowParams` and `volumeDb` are passed in for the same reason at a smaller
-/// scale: neither is in the read model, so the panel reads them once per
-/// document revision and the rows carry them. [busNames] names the send rows,
-/// by bus id.
+/// `flowParams` is passed in for the same reason at a smaller scale: it is not
+/// in the read model, so the panel reads it once per document revision and the
+/// rows carry it. [busNames] names the send rows, by bus id.
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
   required Set<String> open,
   required bool hasAudio,
   BridgeFlowParams? flowParams,
-  BridgeScalar? volumeDb,
   Map<String, DrivenParam> driven = const {},
   Map<String, String> busNames = const {},
 }) {
@@ -4074,7 +4051,7 @@ List<LayerFoldRow> layerFoldRows({
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
-      rows.add(FoldVolumeRow(scalar: volumeDb ?? info.volumeDb, depth: 2));
+      rows.add(FoldVolumeRow(scalar: info.volumeDb, depth: 2));
       rows.add(FoldPanRow(info.pan, depth: 2));
       if (!bus) rows.add(FoldGainRow(info.audioGainDb, depth: 2));
       if (info.sends.isNotEmpty) {

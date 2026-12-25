@@ -357,7 +357,7 @@ class LayerArea extends StatelessWidget {
 
   final List<Object?>? memo;
 
-  final HeldSnapTargets? snapInto;
+  final HeldSnapTargets snapInto;
 
   const LayerArea({
     super.key,
@@ -413,7 +413,7 @@ class LayerArea extends StatelessWidget {
     required this.onPan,
     required this.selectionMove,
     this.memo,
-    this.snapInto,
+    required this.snapInto,
   });
 
   /// Every keyframe the box caught, walking the same rows the lanes draw —
@@ -626,7 +626,7 @@ class LayerArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Gathered once for the whole area, not once per lane (docs/07 §4.5).
-    final snap = (snapInto ?? HeldSnapTargets())..gather = _snapTargets;
+    final snap = snapInto..gather = _snapTargets;
     // Where a razor cut lands, as a frame — the *one* answer the blade's line
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
@@ -679,7 +679,6 @@ class LayerArea extends StatelessWidget {
                   comp: comp,
                   axis: axis,
                   fps: fps,
-                  height: t.density.ruler,
                   work: work,
                   onSeek: onSeek,
                   onWorkArea: (span) {
@@ -966,7 +965,6 @@ class LayerArea extends StatelessWidget {
                                             axis: axis,
                                             razor: razor,
                                             selected: mine.selected,
-                                            playheadFrame: () => playhead.value,
                                             onRazor: (frame) =>
                                                 onRazor(rows[i].entry, frame),
                                             razorFrameAt: razorFrameAt,

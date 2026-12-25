@@ -666,7 +666,8 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
   /// The press let go. False for a right-click that met no tie, which the
   /// canvas then treats as its own. A stationary right-click on a tie opens
   /// its menu at [menuAt], in window coordinates.
-  bool tieUp(Offset at, bool moved, List<TieWire> wires, {Offset? menuAt}) {
+  bool tieUp(Offset at, bool moved, List<TieWire> wires,
+      {required Offset menuAt}) {
     if (_tieDrag case (final i, final where)?) {
       final was = i < ties.length ? ties[i] : null;
       final landed = was == null || !moved
@@ -695,10 +696,6 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
     if (!moved) {
       final hit = layout.barAt(at, tieZoom);
       if (hit == null) return false;
-      if (menuAt == null) {
-        _write([...ties]..removeAt(hit), wires);
-        return true;
-      }
       setState(() => _tiePicked = ties[hit]);
       showGraphTieMenu(context, menuAt, onDelete: () {
         if (!mounted || hit >= ties.length) return;

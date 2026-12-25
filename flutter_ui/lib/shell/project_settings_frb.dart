@@ -132,7 +132,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [..._rendering(t, first: true), ..._colourGroup(t)],
+            children: [..._rendering(t), ..._colourGroup(t)],
           ),
         ),
         dialogFooter(
@@ -155,7 +155,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
 
   /// Rendering: the settings that change what the composition looks like, and
   /// so are the same for the preview and the export.
-  List<Widget> _rendering(LumitTheme t, {bool first = false}) {
+  List<Widget> _rendering(LumitTheme t) {
     final project = widget.project;
     final set = project.antiAliasing();
     final inUse = project.antiAliasingInUse();
@@ -164,7 +164,7 @@ class _ProjectSettingsWindowState extends State<_ProjectSettingsWindow> {
     final largest = largestPicture();
     final room = project.graphRoom();
     return [
-      settingsSection(t, l10n.settingsGroupRendering, first: first, [
+      settingsSection(t, l10n.settingsGroupRendering, first: true, [
         settingsRow(
           t,
           l10n.settingsColourDepth,

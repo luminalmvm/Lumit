@@ -35,9 +35,6 @@ enum ViewMode {
 
   /// A project footage item with its interpretation applied.
   footage,
-
-  /// One layer's source before transform.
-  layer,
 }
 
 enum ViewLayout {
@@ -52,8 +49,6 @@ enum ViewLayout {
         ViewLayout.twoDown => 2,
         ViewLayout.four => 4,
       };
-
-  bool get horizontal => this != ViewLayout.twoDown;
 }
 
 enum CompareMode {

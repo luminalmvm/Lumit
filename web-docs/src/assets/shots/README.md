@@ -15,7 +15,6 @@ application at; the page scales it down, so oversized shots only cost bytes.
 | `effect-menu.png` | [/use/effects/](/use/effects/) | The Effect menu, category by category. |
 | `hierarchy.png` | [/panels/hierarchy/](/panels/hierarchy/) | The Hierarchy panel, with a precomp twirled open. |
 | `keyframes-lane.png` | [/use/keyframes/](/use/keyframes/) | Keyframes on a property lane. |
-| `keymap.png` | [/reference/shortcuts/](/reference/shortcuts/) | The keymap editor in Settings. |
 | `markers-ruler.png` | [/use/markers/](/use/markers/) | Comp markers and beat markers on the Timeline ruler. |
 | `matte.png` | [/use/mattes/](/use/mattes/) | A layer matted by the alpha of another. |
 | `paint.png` | [/use/paint/](/use/paint/) | Brush strokes on a layer, with the Paint heading open in the Timeline. |
@@ -47,7 +46,6 @@ application at; the page scales it down, so oversized shots only cost bytes.
 | `viewer-bar.png` | [/panels/viewer/](/panels/viewer/) | The Viewer bar. |
 | `viewer.png` | [/panels/viewer/](/panels/viewer/) | The Viewer, with a layer selected and its transform gizmo showing. |
 | `export-queue.png` | [/use/export/](/use/export/) | The export queue, with one composition waiting. |
-| `welcome.png` | [/start/install/](/start/install/) | The welcome screen: the two cards and the Recent list. |
 | `nodes-workspace.png` | [/use/nodes/](/use/nodes/) | The Nodes workspace: the graph across the window, Viewer beside it. |
 | `graph-panel.png` | [/use/nodes/](/use/nodes/), [/tutorials/node-graph/](/tutorials/node-graph/) | The Node graph panel: a wired image chain and a driver. |
 | `effects-presets-ofx.png` | [/panels/effects-presets/](/panels/effects-presets/), [/use/plugins/](/use/plugins/) | An OFX plugin's own heading in the panel, under the folded built-in categories. |

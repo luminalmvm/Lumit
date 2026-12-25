@@ -91,7 +91,7 @@ class CompTabsFrb extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     if (t.shape == ThemeShape.lantern) return _lanternLine(context, t);
     final selected = uiState.selectedComp?.internalid;
-    final comps = _openComps(selected);
+    final comps = _openComps();
     if (comps.isEmpty) return const SizedBox.shrink();
 
     return _wheeled(comps, dockTopLine(context, (room) => Container(
@@ -174,30 +174,22 @@ class CompTabsFrb extends StatelessWidget {
   /// walk: the item tree is only re-read when the engine says it changed
   /// shape. Filtered to the tabs the user has opened, so a deleted comp's tab
   /// also simply stops matching.
-  List<(CompositionReference, String)> _openComps(UuidValue? selected) {
+  List<(CompositionReference, String)> _openComps() {
     // In the tab strip's own order, not the project's: the strip is dragged
     // into whatever order suits the work, and `openComps` is where that order
     // lives (and what the workspace writes down).
     final byId = {
       for (final entry in state.comps()) entry.$1.internalid: entry
     };
-    final comps = [
+    return [
       for (final id in uiState.openComps)
         if (byId[id] != null) byId[id]!,
     ];
-    // A fronted comp always joins `openComps`, so this only catches a comp
-    // fronted from somewhere that has not been through `setSelectedComp` yet.
-    if (selected != null &&
-        !uiState.openComps.contains(selected) &&
-        byId[selected] != null) {
-      comps.add(byId[selected]!);
-    }
-    return comps;
   }
 
   Widget _lanternLine(BuildContext context, LumitTheme t) {
     final selected = uiState.selectedComp?.internalid;
-    final comps = _openComps(selected);
+    final comps = _openComps();
     if (comps.isEmpty) return const SizedBox.shrink();
     final mode = this.mode;
     final onMode = this.onMode;
@@ -1071,8 +1063,7 @@ const double layerSearchWellHeight = 16;
 
 class LayerSearchFrb extends StatefulWidget {
   final ValueChanged<String> onChanged;
-  final double width;
-  const LayerSearchFrb({super.key, required this.onChanged, this.width = 120});
+  const LayerSearchFrb({super.key, required this.onChanged});
 
   @override
   State<LayerSearchFrb> createState() => _LayerSearchFrbState();
@@ -1107,7 +1098,7 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
       child: HouseTextField(
         key: const ValueKey('tl-search'),
         controller: _controller,
-        width: widget.width,
+        width: 1e9,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         hint: l10n.searchLayers,
         // The well says "editable"; the glyph says *what* it edits — the field
@@ -2067,15 +2058,12 @@ class TimelineRuler extends StatefulWidget {
   final TimelineAxis axis;
 
   final double fps;
-  final double height;
   final ValueChanged<int> onSeek;
 
   /// Dragging a work-area edge, or double-clicking the band to give
   /// the whole comp back (docs/07 §4.1) — which is what the **null span**
-  /// means, the same "not narrowed" the engine holds. The callback itself
-  /// being null leaves the edges as plain marks, which is what a caller with
-  /// nothing to commit to wants.
-  final void Function(BridgeSpan? span)? onWorkArea;
+  /// means, the same "not narrowed" the engine holds.
+  final void Function(BridgeSpan? span) onWorkArea;
 
   final List<SnapTarget> snapTargets;
 
@@ -2096,8 +2084,8 @@ class TimelineRuler extends StatefulWidget {
 
   /// A marker was moved, renamed or removed on the ruler — the ruler
   /// has already written it to the document, and this is the panel being told
-  /// so the rest of it redraws. Null in a ruler with no markers to edit.
-  final VoidCallback? onMarkersChanged;
+  /// so the rest of it redraws.
+  final VoidCallback onMarkersChanged;
 
   /// Where a marker being dragged, or a region being resized, has got to, and
   /// null once the drag is over. The document hears nothing until the pointer
@@ -2117,12 +2105,11 @@ class TimelineRuler extends StatefulWidget {
     required this.comp,
     required this.axis,
     required this.fps,
-    required this.height,
     required this.onSeek,
     required this.work,
-    this.onWorkArea,
+    required this.onWorkArea,
     this.onWorkPreview,
-    this.onMarkersChanged,
+    required this.onMarkersChanged,
     this.onMarkerPreview,
     this.cache,
     this.groundRows,
@@ -2391,7 +2378,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// is a document change.
   void _writeMarkers(List<BridgeMarker> markers) {
     writeMarkers(widget.comp, markers);
-    widget.onMarkersChanged?.call();
+    widget.onMarkersChanged();
     if (mounted) setState(() {});
   }
 
@@ -2553,14 +2540,13 @@ class _TimelineRulerState extends State<TimelineRuler> {
         comp: widget.comp,
         at: at,
         frame: frame,
-        addMarker: widget.onMarkersChanged == null ? null : _createMarkerAt,
+        addMarker: _createMarkerAt,
         setWork: widget.onWorkArea,
         extra: widget.groundRows,
         onStep: _step,
       );
 
   bool _onWorkHandle(double x, ({int start, int end, bool whole}) work) {
-    if (widget.onWorkArea == null) return false;
     const half = _workHandleWidth / 2;
     return (x - widget.axis.xOf(work.start)).abs() <= half ||
         (x - widget.axis.xOf(work.end)).abs() <= half;
@@ -2590,7 +2576,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
     final work = _work;
     final markers = markersOf(comp);
     final look = t.m.timeline;
-    final waist = (widget.height / 2).floorToDouble();
+    final waist = (t.density.ruler / 2).floorToDouble();
     final scrolled =
         Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
 
@@ -2638,7 +2624,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
         if (onFlag) {
           final id = _flagPressed;
           final hit = markers.where((m) => m.id == id).firstOrNull;
-          if (hit != null && widget.onMarkersChanged != null) _editMarker(hit);
+          if (hit != null) _editMarker(hit);
           return;
         }
         // On ground nothing else claimed.
@@ -2653,12 +2639,12 @@ class _TimelineRulerState extends State<TimelineRuler> {
         // second row again, so the line this gesture reads by is now
         // the line the highlight itself draws.
         final x = d.localPosition.dx;
-        final onBand = d.localPosition.dy >= widget.height / 2 &&
+        final onBand = d.localPosition.dy >= t.density.ruler / 2 &&
             x >= axis.xOf(work.start) &&
             x <= axis.xOf(work.end);
         if (onBand) {
-          widget.onWorkArea?.call(null);
-        } else if (widget.onMarkersChanged != null) {
+          widget.onWorkArea(null);
+        } else {
           _createMarkerAt(axis.frameAt(x));
         }
       },
@@ -2670,7 +2656,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       onSecondaryTapUp: (d) =>
           _groundMenu(d.globalPosition, axis.frameAt(d.localPosition.dx)),
       child: Container(
-        height: widget.height,
+        height: t.density.ruler,
         color: look.ground,
         foregroundDecoration: BoxDecoration(
           border: Border(
@@ -2800,92 +2786,91 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // the whole ruler where the eye and the pointer are, rather than
             // hiding in the lower row with the markers. The ten pixels either
             // side of an edge are the edge's.
-            if (widget.onWorkArea != null)
-              for (final isStart in const [true, false])
-                Positioned(
-                  left: axis.xOf(isStart ? work.start : work.end) -
-                      _workHandleWidth / 2,
-                  width: _workHandleWidth,
-                  top: 0,
-                  bottom: 0,
-                  child: MouseRegion(
-                    // The cursor is the whole of what the pointer changes
-                    // here: the tab itself is solid and does not brighten, so
-                    // there is no hover state to hold.
-                    cursor: SystemMouseCursors.resizeLeftRight,
-                    child: GestureDetector(
-                      key: ValueKey('tl-work-${isStart ? 'start' : 'end'}'),
-                      behavior: HitTestBehavior.opaque,
-                      supportedDevices: dragDevices,
-                      onHorizontalDragStart: (_) {
-                        setState(() => _dragIsStart = isStart);
-                        _escape.begin(_abandonWorkDrag);
-                      },
-                      // The drag is staged: the band and handle draw from
-                      // `_dragFrame` alone, and the document hears nothing
-                      // until the pointer lifts — one write, one undo step,
-                      // and no bridge chatter while the hand is moving
-                      // (owner, 2026-08-21: a mid-drag commit per frame made
-                      // the drag lag and undo walk back through every frame
-                      // it crossed).
-                      // Nothing moves once `Escape` has taken the drag, though
-                      // the pointer carries on.
-                      onHorizontalDragUpdate: (d) {
-                        if (!_escape.running) return;
-                        final at = axis
-                            .frameAtExact(_rulerX(context, d.globalPosition));
-                        setState(() {
-                          // Snapped to the shared targets, the work area's own
-                          // two edges excepted. An edge that snaps to itself
-                          // never moves, and one that snaps to the other has
-                          // no length left to land on.
-                          _dragFrame = _snapped(at,
-                              except: (s) =>
-                                  s.kind == SnapKind.workAreaStart ||
-                                  s.kind == SnapKind.workAreaEnd);
-                        });
-                        widget.onWorkPreview?.call(_work);
-                      },
-                      onHorizontalDragEnd: (_) {
-                        final commit = _escape.end();
-                        // The edge as it is drawn, which stops a frame short
-                        // of the other one. The pointer's own frame can be
-                        // past it, and writing that would move both edges.
-                        final frame = _dragFrame == null
-                            ? null
-                            : isStart
-                                ? _work.start
-                                : _work.end;
-                        setState(() {
-                          _dragFrame = null;
-                          _caught = null;
-                        });
-                        widget.onWorkPreview?.call(null);
-                        if (frame == null || !commit) return;
-                        if (frame == (isStart ? _work.start : _work.end)) {
-                          return;
-                        }
-                        // A refusal is not an exception for a drag to carry:
-                        // a degenerate comp (no frames to work on) has no
-                        // valid span, and the document keeps the one it has.
-                        try {
-                          widget.onWorkArea!(workAreaWith(
-                            comp: comp,
-                            current: comp.getWorkArea(),
-                            wanted: frame,
-                            isStart: isStart,
-                          ));
-                        } catch (_) {
-                        }
-                      },
-                      onHorizontalDragCancel: () {
-                        _escape.end();
-                        _abandonWorkDrag();
-                      },
-                      child: const SizedBox.expand(),
-                    ),
+            for (final isStart in const [true, false])
+              Positioned(
+                left: axis.xOf(isStart ? work.start : work.end) -
+                    _workHandleWidth / 2,
+                width: _workHandleWidth,
+                top: 0,
+                bottom: 0,
+                child: MouseRegion(
+                  // The cursor is the whole of what the pointer changes
+                  // here: the tab itself is solid and does not brighten, so
+                  // there is no hover state to hold.
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: GestureDetector(
+                    key: ValueKey('tl-work-${isStart ? 'start' : 'end'}'),
+                    behavior: HitTestBehavior.opaque,
+                    supportedDevices: dragDevices,
+                    onHorizontalDragStart: (_) {
+                      setState(() => _dragIsStart = isStart);
+                      _escape.begin(_abandonWorkDrag);
+                    },
+                    // The drag is staged: the band and handle draw from
+                    // `_dragFrame` alone, and the document hears nothing
+                    // until the pointer lifts — one write, one undo step,
+                    // and no bridge chatter while the hand is moving
+                    // (owner, 2026-08-21: a mid-drag commit per frame made
+                    // the drag lag and undo walk back through every frame
+                    // it crossed).
+                    // Nothing moves once `Escape` has taken the drag, though
+                    // the pointer carries on.
+                    onHorizontalDragUpdate: (d) {
+                      if (!_escape.running) return;
+                      final at = axis
+                          .frameAtExact(_rulerX(context, d.globalPosition));
+                      setState(() {
+                        // Snapped to the shared targets, the work area's own
+                        // two edges excepted. An edge that snaps to itself
+                        // never moves, and one that snaps to the other has
+                        // no length left to land on.
+                        _dragFrame = _snapped(at,
+                            except: (s) =>
+                                s.kind == SnapKind.workAreaStart ||
+                                s.kind == SnapKind.workAreaEnd);
+                      });
+                      widget.onWorkPreview?.call(_work);
+                    },
+                    onHorizontalDragEnd: (_) {
+                      final commit = _escape.end();
+                      // The edge as it is drawn, which stops a frame short
+                      // of the other one. The pointer's own frame can be
+                      // past it, and writing that would move both edges.
+                      final frame = _dragFrame == null
+                          ? null
+                          : isStart
+                              ? _work.start
+                              : _work.end;
+                      setState(() {
+                        _dragFrame = null;
+                        _caught = null;
+                      });
+                      widget.onWorkPreview?.call(null);
+                      if (frame == null || !commit) return;
+                      if (frame == (isStart ? _work.start : _work.end)) {
+                        return;
+                      }
+                      // A refusal is not an exception for a drag to carry:
+                      // a degenerate comp (no frames to work on) has no
+                      // valid span, and the document keeps the one it has.
+                      try {
+                        widget.onWorkArea(workAreaWith(
+                          comp: comp,
+                          current: comp.getWorkArea(),
+                          wanted: frame,
+                          isStart: isStart,
+                        ));
+                      } catch (_) {
+                      }
+                    },
+                    onHorizontalDragCancel: () {
+                      _escape.end();
+                      _abandonWorkDrag();
+                    },
+                    child: const SizedBox.expand(),
                   ),
                 ),
+              ),
             if (widget.cache != null)
               Positioned(
                 left: 0,
@@ -2927,61 +2912,59 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // by pulling this, the way After Effects sizes a marker by its out
             // handle. Before the flags in the stack, so a flag parked on
             // another region's end is still the thing the pointer finds.
-            if (widget.onMarkersChanged != null)
-              for (final marker in markers)
-                if (_markerSpan(marker) > 0 && !marker.isBeat)
-                  Positioned(
-                    left:
-                        axis.xOf(_markerFrame(marker) + _markerSpan(marker)) -
-                            _regionHandleWidth / 2,
-                    width: _regionHandleWidth,
-                    bottom: t.density.cacheBar,
-                    height: MarkerFlag.height,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeLeftRight,
-                      child: Listener(
-                        onPointerDown: (event) => _claimPress(event, null),
-                        child: GestureDetector(
-                          key: ValueKey<String>('tl-marker-out-${marker.id}'),
-                          behavior: HitTestBehavior.opaque,
-                          supportedDevices: dragDevices,
-                          onHorizontalDragStart: (_) {
-                            setState(() {
-                              _dragSpan = marker.id;
-                              _dragSpanFrames = null;
-                              _dragMarkerLast = comp.durationFrames() - 1;
-                            });
-                            _escape.begin(_abandonSpanDrag);
-                          },
-                          onHorizontalDragUpdate: (d) {
-                            if (!_escape.running) return;
-                            _dragSpanTo(
-                                marker,
-                                axis.frameAtExact(
-                                    _rulerX(context, d.globalPosition)));
-                          },
-                          onHorizontalDragEnd: (_) {
-                            if (_escape.end()) {
-                              _dropSpan(marker);
-                            } else {
-                              _abandonSpanDrag();
-                            }
-                          },
-                          onHorizontalDragCancel: () {
-                            _escape.end();
+            for (final marker in markers)
+              if (_markerSpan(marker) > 0 && !marker.isBeat)
+                Positioned(
+                  left:
+                      axis.xOf(_markerFrame(marker) + _markerSpan(marker)) -
+                          _regionHandleWidth / 2,
+                  width: _regionHandleWidth,
+                  bottom: t.density.cacheBar,
+                  height: MarkerFlag.height,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.resizeLeftRight,
+                    child: Listener(
+                      onPointerDown: (event) => _claimPress(event, null),
+                      child: GestureDetector(
+                        key: ValueKey<String>('tl-marker-out-${marker.id}'),
+                        behavior: HitTestBehavior.opaque,
+                        supportedDevices: dragDevices,
+                        onHorizontalDragStart: (_) {
+                          setState(() {
+                            _dragSpan = marker.id;
+                            _dragSpanFrames = null;
+                            _dragMarkerLast = comp.durationFrames() - 1;
+                          });
+                          _escape.begin(_abandonSpanDrag);
+                        },
+                        onHorizontalDragUpdate: (d) {
+                          if (!_escape.running) return;
+                          _dragSpanTo(
+                              marker,
+                              axis.frameAtExact(
+                                  _rulerX(context, d.globalPosition)));
+                        },
+                        onHorizontalDragEnd: (_) {
+                          if (_escape.end()) {
+                            _dropSpan(marker);
+                          } else {
                             _abandonSpanDrag();
-                          },
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: SizedBox(
-                              width: 3,
-                              height: MarkerFlag.height - 2,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: markerColour(t, marker),
-                                  borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(ShapeTokens.stadium)),
-                                ),
+                          }
+                        },
+                        onHorizontalDragCancel: () {
+                          _escape.end();
+                          _abandonSpanDrag();
+                        },
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: SizedBox(
+                            width: 3,
+                            height: MarkerFlag.height - 2,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: markerColour(t, marker),
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(ShapeTokens.stadium)),
                               ),
                             ),
                           ),
@@ -2989,6 +2972,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       ),
                     ),
                   ),
+                ),
             // Comp markers (docs/07 §4.1): After Effects' bookmark flags, in
             // the ruler's lower row where the work-area band lives. The clock
             // above stays legible, and a flag never sits on a tick.
@@ -3189,10 +3173,6 @@ class _MarkerRegionsPainter extends CustomPainter {
   @override
   bool shouldRepaint(_MarkerRegionsPainter old) =>
       !listEquals(old.spans, spans);
-
-  /// Never takes the pointer, it is the ground and not a control.
-  @override
-  bool? hitTest(Offset position) => false;
 }
 
 const double markerRegionFillAlpha = 0.14;
@@ -3447,10 +3427,6 @@ class _MarkerLinesPainter extends CustomPainter {
       (grid.length > 0 && old.window != window) ||
       !listEquals(old.lines, lines) ||
       !listEquals(old.bands, bands);
-
-  /// Never takes the pointer, it is the ground and not a control.
-  @override
-  bool? hitTest(Offset position) => false;
 }
 
 /// A comp marker on the time ruler: an **upward triangle sitting on the cache
@@ -3764,7 +3740,6 @@ List<({int bar, double frame})> beatBarLabels({
   required double fps,
   required double perFrame,
   required double untilFrame,
-  double minLabelPx = 34,
 }) {
   if (grid.bpm <= 0 ||
       grid.beatsPerBar <= 0 ||
@@ -3777,7 +3752,7 @@ List<({int bar, double frame})> beatBarLabels({
   final barPx = secondsPerBar * fps * perFrame;
   if (barPx <= 0) return const [];
   var step = 1;
-  while (barPx * step < minLabelPx && step < 1 << 16) {
+  while (barPx * step < 34 && step < 1 << 16) {
     step *= 2;
   }
   final out = <({int bar, double frame})>[];
@@ -4077,67 +4052,61 @@ Future<void> showRulerMenu(
   required CompositionReference comp,
   required Offset at,
   required int frame,
-  Future<void> Function(int frame)? addMarker,
-  ValueChanged<BridgeSpan?>? setWork,
+  required Future<void> Function(int frame) addMarker,
+  required ValueChanged<BridgeSpan?> setWork,
   List<Widget> Function(VoidCallback close)? extra,
   ValueChanged<bool>? onStep,
 }) async {
-  if (setWork == null && addMarker == null) return;
-  final trim = setWork == null
-      ? null
-      : trimCompAction(Provider.of<LumitState>(context, listen: false),
-          Provider.of<LumitUiState>(context, listen: false), comp);
+  final trim = trimCompAction(Provider.of<LumitState>(context, listen: false),
+      Provider.of<LumitUiState>(context, listen: false), comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: at,
     rows: (close) => [
-      if (addMarker != null)
-        MenuRow(
-            key: const ValueKey('tl-ruler-add-marker'),
-            onPressed: () => close('marker'),
-            child: MenuLabel(l10n.menuAddMarkerHere, action: 'marker.add')),
+      MenuRow(
+          key: const ValueKey('tl-ruler-add-marker'),
+          onPressed: () => close('marker'),
+          child: MenuLabel(l10n.menuAddMarkerHere, action: 'marker.add')),
       if (onStep != null)
         ..._markerStepRows('tl-ruler', close,
             enabled: markersOf(comp).isNotEmpty ||
                 (beatGridOf(comp)?.byHand ?? false)),
-      if (setWork != null) ...[
-        if (addMarker != null) const MenuDivider(),
-        MenuRow(
-            key: const ValueKey('tl-ruler-work-in'),
-            onPressed: () => close('work-in'),
-            child: Text(l10n.workAreaStart)),
-        MenuRow(
-            key: const ValueKey('tl-ruler-work-out'),
-            onPressed: () => close('work-out'),
-            child: Text(l10n.workAreaEnd)),
-        MenuRow(
-            key: const ValueKey('tl-ruler-work-clear'),
-            enabled: comp.getWorkArea() != null,
-            onPressed: () => close('work-clear'),
-            child: Text(l10n.workAreaClear)),
-        MenuRow(
-            key: const ValueKey('tl-ruler-trim-comp'),
-            enabled: trim != null,
-            onPressed: () => close('trim-comp'),
-            child: Text(l10n.menuTrimCompToWorkArea)),
-      ],
+      const MenuDivider(),
+      MenuRow(
+          key: const ValueKey('tl-ruler-work-in'),
+          onPressed: () => close('work-in'),
+          child: Text(l10n.workAreaStart)),
+      MenuRow(
+          key: const ValueKey('tl-ruler-work-out'),
+          onPressed: () => close('work-out'),
+          child: Text(l10n.workAreaEnd)),
+      MenuRow(
+          key: const ValueKey('tl-ruler-work-clear'),
+          enabled: comp.getWorkArea() != null,
+          onPressed: () => close('work-clear'),
+          child: Text(l10n.workAreaClear)),
+      MenuRow(
+          key: const ValueKey('tl-ruler-trim-comp'),
+          enabled: trim != null,
+          onPressed: () => close('trim-comp'),
+          child: Text(l10n.menuTrimCompToWorkArea)),
       if (extra != null) ...extra(() => close(null)),
     ],
   );
   if (picked == null || !context.mounted) return;
   switch (picked) {
     case 'marker':
-      await addMarker?.call(frame);
+      await addMarker(frame);
     case 'prev' || 'next':
       onStep?.call(picked == 'prev');
     case 'work-clear':
-      setWork?.call(null);
+      setWork(null);
     case 'trim-comp':
       trim?.call();
     case _:
       // A comp with no frames has no valid span: it keeps the one it has.
       try {
-        setWork?.call(workAreaWith(
+        setWork(workAreaWith(
           comp: comp,
           current: comp.getWorkArea(),
           wanted: picked == 'work-in' ? frame : frame + 1,
@@ -4503,9 +4472,6 @@ class _ShareKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ShareKeysPainter old) => !listEquals(old.marks, marks);
-
-  @override
-  bool? hitTest(Offset position) => false;
 }
 
 class _PlayheadHeadPainter extends CustomPainter {
@@ -5148,9 +5114,6 @@ class WorkAreaGroundPainter extends CustomPainter {
       old.edge != edge ||
       old.compStartX != compStartX ||
       old.compEndX != compEndX;
-
-  @override
-  bool? hitTest(Offset position) => false;
 }
 
 /// The work area's ground, standing over a view and following the edge being
@@ -5279,7 +5242,4 @@ class SequenceGapsPainter extends CustomPainter {
   @override
   bool shouldRepaint(SequenceGapsPainter old) =>
       old.clips != clips || old.left != left || old.ink != ink;
-
-  @override
-  bool? hitTest(Offset position) => false;
 }

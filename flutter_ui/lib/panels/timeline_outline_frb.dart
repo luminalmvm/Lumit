@@ -195,15 +195,13 @@ TextStyle columnHeadingStyle(LumitTheme t) =>
     t.kicker.copyWith(fontWeight: FontWeight.w400);
 
 class _GroupSeam extends StatefulWidget {
-  /// Null for a group whose width is fixed: the rule still draws, but the seam
-  /// is not a handle and does not offer a resize cursor.
-  final ValueChanged<double>? onResize;
+  final ValueChanged<double> onResize;
 
   /// How far the seam has moved, reported as it moves and once with null when
   /// the hand lets go (T4): the outline draws its rows at the live width, so
   /// the Layers column's names widen under the drag rather than on release,
   /// and a switch column's cells go away as the seam passes them.
-  final ValueChanged<double?>? onResizeLive;
+  final ValueChanged<double?> onResizeLive;
   const _GroupSeam(
       {super.key, required this.onResize, required this.onResizeLive});
 
@@ -233,8 +231,6 @@ class _GroupSeamState extends State<_GroupSeam> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final resize = widget.onResize;
-    if (resize == null) return const SizedBox(width: groupDividerWidth);
     final staged = _staged;
     final rule = HoverMark(
       cursor: SystemMouseCursors.resizeColumn,
@@ -259,20 +255,20 @@ class _GroupSeamState extends State<_GroupSeam> {
         onHorizontalDragStart: (_) => setState(() => _staged = 0),
         onHorizontalDragUpdate: (d) {
           setState(() => _staged = (_staged ?? 0) + d.delta.dx);
-          widget.onResizeLive?.call(_staged);
+          widget.onResizeLive(_staged);
         },
         onHorizontalDragEnd: (_) {
           final moved = _staged;
           setState(() => _staged = null);
           if (moved != null && moved != 0) {
-            resize(moved);
+            widget.onResize(moved);
           } else {
-            widget.onResizeLive?.call(null);
+            widget.onResizeLive(null);
           }
         },
         onHorizontalDragCancel: () {
           setState(() => _staged = null);
-          widget.onResizeLive?.call(null);
+          widget.onResizeLive(null);
         },
         child: Stack(
           clipBehavior: Clip.none,
@@ -375,17 +371,14 @@ class ColumnHeader extends StatelessWidget {
             // The seam resizes the group it follows, which is the one the eye
             // reads it as belonging to.
             if (i > 0)
-              _GroupSeam(
-                key: ValueKey<String>('tl-seam-${order[i - 1].name}'),
-                // Null for a fixed-width group: the rule is still drawn, so
-                // the grouping reads, but there is nothing to take hold of.
-                onResize: groupIsFixedWidth(order[i - 1])
-                    ? null
-                    : (delta) => onResize(order[i - 1], delta),
-                onResizeLive: groupIsFixedWidth(order[i - 1])
-                    ? null
-                    : (delta) => onResizeLive(order[i - 1], delta),
-              ),
+              groupIsFixedWidth(order[i - 1])
+                  ? rowSeam
+                  : _GroupSeam(
+                      key: ValueKey<String>('tl-seam-${order[i - 1].name}'),
+                      onResize: (delta) => onResize(order[i - 1], delta),
+                      onResizeLive: (delta) =>
+                          onResizeLive(order[i - 1], delta),
+                    ),
             _draggable(context, t, order[i]),
           ],
         ],
@@ -1100,7 +1093,6 @@ class Outline extends StatelessWidget {
                   widths: widths,
                   matteToggles: matteToggles,
                   index: i,
-                  count: rows.length,
                   groupDrag: grouped,
                   depth: rows[i].depth,
                   selected: mine.selected,

@@ -109,7 +109,6 @@ class OutlineRow extends StatefulWidget {
   /// still leaves the slot when a row above it has one.
   final bool matteToggles;
   final int index;
-  final int count;
   final bool groupDrag;
   final int depth;
   final bool selected;
@@ -158,7 +157,6 @@ class OutlineRow extends StatefulWidget {
     required this.widths,
     required this.matteToggles,
     required this.index,
-    required this.count,
     this.groupDrag = false,
     this.depth = 0,
     required this.selected,
@@ -288,7 +286,6 @@ class _OutlineRowState extends State<OutlineRow> {
 
   LayerReference get layer => widget.entry.layer;
   int get index => widget.index;
-  int get count => widget.count;
 
   /// What a command invoked on this row acts on: **the whole selection
   /// when this row is part of it, and this row alone when it is not**.
@@ -497,7 +494,7 @@ class _OutlineRowState extends State<OutlineRow> {
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
                       TimelineGroup.compose => _ownClick(NoRowMarquee(
-                          child: _composeCells(context, t, info,
+                          child: _composeCells(info,
                               widget.widths[TimelineGroup.compose] ?? 0))),
                       TimelineGroup.parent => _ownClick(NoRowMarquee(
                           child: _parentCell(info,
@@ -861,8 +858,7 @@ class _OutlineRowState extends State<OutlineRow> {
 
   /// Group 4: matte · blend, sharing the group's width so dragging it wider
   /// widens the pickers rather than leaving space beside them.
-  Widget _composeCells(
-      BuildContext context, LumitTheme t, BridgeLayerInfo info, double width) {
+  Widget _composeCells(BridgeLayerInfo info, double width) {
     final (matteWidth, blendWidth) =
         composeCellWidths(width, matteToggles: widget.matteToggles);
     return Row(
@@ -885,7 +881,7 @@ class _OutlineRowState extends State<OutlineRow> {
         const SizedBox(width: cellGap),
         LumitTooltip(
           message: l10n.tipBlendMode,
-          child: _blendPicker(context, t, info.blend, blendWidth),
+          child: _blendPicker(info.blend, blendWidth),
         ),
       ],
     );
@@ -1088,7 +1084,7 @@ class _OutlineRowState extends State<OutlineRow> {
     BridgeLayerSwitch? which, {
     required String mark,
     String? offMark,
-    String? tip,
+    required String tip,
     ValueChanged<bool>? onSet,
     bool dim = false,
   }) {
@@ -1182,10 +1178,7 @@ class _OutlineRowState extends State<OutlineRow> {
         child: cell,
       ),
     );
-    return NoRowMarquee(
-        child: tip == null
-            ? painted
-            : LumitTooltip(message: tip, child: painted));
+    return NoRowMarquee(child: LumitTooltip(message: tip, child: painted));
   }
 
   /// Alt-click on a solo switch: this layer soloed and every other layer's
@@ -1219,8 +1212,7 @@ class _OutlineRowState extends State<OutlineRow> {
     widget.onChanged();
   }
 
-  Widget _blendPicker(
-      BuildContext context, LumitTheme t, int current, double width) {
+  Widget _blendPicker(int current, double width) {
     final modes = _blendModes ??= listBlendModes();
     // Normal leads the list, and is what an index past its end falls back to.
     final value = current < modes.length ? current : 0;

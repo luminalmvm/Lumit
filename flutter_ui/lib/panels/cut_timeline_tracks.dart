@@ -531,11 +531,7 @@ int cutRippleOf(CutDrag? drag) {
   if (drag == null || drag.rippleFrom == null) return 0;
   if (drag.grab == BarGrab.move) return drag.shift;
   if (drag.tool != CutTool.ripple) return 0;
-  return switch (drag.grab) {
-    BarGrab.trimOut => drag.shift,
-    BarGrab.trimIn => -drag.shift,
-    BarGrab.move => 0,
-  };
+  return drag.grab == BarGrab.trimIn ? -drag.shift : drag.shift;
 }
 
 /// Where a clip's box stands while [drag] is on: its own frames shifted by

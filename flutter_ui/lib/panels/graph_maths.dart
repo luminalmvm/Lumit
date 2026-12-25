@@ -1929,26 +1929,6 @@ String speedText(double percent, {required bool fine}) =>
 String guideSpeedText(double percent) =>
     percent.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
-/// The power of ten at or just under [v] (0.03 -> 0.01, 30 -> 10).
-///
-/// **Anything that is not a finite positive number answers 1**, and that
-/// refusal is the whole reason this is a named function rather than four lines
-/// in a painter. The second loop asks `p * 10 <= v`, which never stops being
-/// true once [v] is infinity: `p` climbs to 1e308, becomes infinity itself, and
-/// infinity is not greater than infinity. On the interface's own thread that is
-/// not a wrong number on a grid, it is an application that never draws again.
-double powerOfTenUnder(double v) {
-  if (!v.isFinite || v <= 0) return 1;
-  var p = 1.0;
-  while (p > v) {
-    p /= 10;
-  }
-  while (p * 10 <= v) {
-    p *= 10;
-  }
-  return p;
-}
-
 /// The least distance, in logical pixels, between two major grid lines —
 /// Blender's *Minimum Grid Spacing*, at its default.
 const double graphGridMinSpacing = 45;
@@ -2023,11 +2003,7 @@ String gridStepLabel(double v, double step) {
 /// Editor does.
 ///
 /// Empty when the range is not a range at all — **including a range with an
-/// infinity or a NaN at either end**. That bound used to reach
-/// [powerOfTenUnder] through a `clamp(1e-12, double.infinity)` that reads like
-/// a guard and is the opposite of one: Dart's `num.clamp` orders NaN above its
-/// upper limit, so a NaN step came back as exactly the infinity that hangs.
-/// The painter's own `isFinite` check sat below the call and never ran.
+/// infinity or a NaN at either end**.
 List<double> gridValues(double lo, double hi, double height) {
   if (!lo.isFinite || !hi.isFinite) return const [];
   final span = (hi - lo).abs() < 1e-12 ? 1.0 : hi - lo;

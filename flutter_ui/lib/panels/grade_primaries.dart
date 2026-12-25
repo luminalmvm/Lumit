@@ -447,7 +447,6 @@ mixin _GradePrimaries on _GradeModel {
                   speed: (max - min) / 200,
                   decimals: decimals ?? _decimals(id),
                   signed: neutral == 0 && min < 0,
-                  keyed: keyed,
                   resetTo: neutral,
                   onChangeStart: _touchStart,
                   stageLive: false,

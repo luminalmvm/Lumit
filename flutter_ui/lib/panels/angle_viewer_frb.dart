@@ -20,7 +20,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
@@ -724,9 +724,8 @@ class _Marks {
 /// The cells of the grid over [size], equal and row-major, as the engine
 /// draws them.
 List<Rect> _cellsOf(Size size, BridgeAngleGrid grid) {
-  final columns = math.max(grid.columns, 1);
-  final rows = math.max(grid.rows, 1);
-  final w = size.width / columns, h = size.height / rows;
+  final columns = grid.columns;
+  final w = size.width / columns, h = size.height / grid.rows;
   return [
     for (var i = 0; i < grid.count; i++)
       Rect.fromLTWH((i % columns) * w, (i ~/ columns) * h, w, h),
@@ -886,10 +885,5 @@ class _AngleGridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AngleGridPainter old) =>
-      !listEquals(old.cells, cells) ||
-      !listEquals(old.angles, angles) ||
-      old.mode != mode ||
-      old.theme != theme ||
-      old.marks != marks;
+  bool shouldRepaint(_AngleGridPainter old) => true;
 }

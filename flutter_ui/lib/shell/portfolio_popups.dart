@@ -336,14 +336,13 @@ Future<void> showPortfolioLink(BuildContext context, PortfolioState p,
 class PortfolioCard extends StatefulWidget {
   final PortfolioState portfolio;
   final String review;
-  final VoidCallback close, openPreviews, remove;
+  final VoidCallback openPreviews, remove;
   final ValueChanged<PortfolioRemoval> appeal;
   final void Function(Future<String?> Function() call) run;
   const PortfolioCard({
     super.key,
     required this.portfolio,
     required this.review,
-    required this.close,
     required this.openPreviews,
     required this.remove,
     required this.appeal,
@@ -592,7 +591,6 @@ Future<void> showPortfolioCard(BuildContext context, PortfolioState p,
           portfolio: p,
           review: review,
           run: run,
-          close: () => close(null),
           openPreviews: () {
             close(null);
             openPreviews();

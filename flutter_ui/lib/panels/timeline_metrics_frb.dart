@@ -467,9 +467,8 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.timings => l10n.tipRenderTime,
     };
 
-/// Decide every layer's row, once for the whole panel. `flowParams` and
-/// `volumeDb` are the panel's once-per-revision reads, riding down onto the
-/// fold rows.
+/// Decide every layer's row, once for the whole panel. `flowParams` is the
+/// panel's once-per-revision read, riding down onto the fold rows.
 ///
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
@@ -492,7 +491,6 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   Set<String> captionLayers = const {},
   Map<String, BridgeFlowParams> flowParams = const {},
-  Map<String, BridgeScalar> volumeDb = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
@@ -506,14 +504,11 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final flow = flowParams[id];
-    final volume = volumeDb[id];
     final built = layerFoldRows(
         entry: entry,
         open: filter != null ? everyFoldPath : open,
         hasAudio: hasAudio[id] ?? false,
-        flowParams: flow,
-        volumeDb: volume,
+        flowParams: flowParams[id],
         driven: driven[id] ?? const {},
         busNames: busNames);
     final fold = filter == null
@@ -535,7 +530,7 @@ List<LayerRow> layerRows({
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
           ? null
-          : () => layerKeys(entry: entry, flowParams: flow, volumeDb: volume),
+          : () => layerKeys(entry: entry, hasAudio: hasAudio[id] ?? false),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
       hasAudio: hasAudio[id] ?? false,

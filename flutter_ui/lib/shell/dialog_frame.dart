@@ -372,22 +372,11 @@ Widget dialogTabs<T>(
     );
 
 /// A titled group: a washed box with its name on the top edge.
-///
-/// [highlighted] rings the box for a moment, which is what a section tab does
-/// to the section it jumps to on a dialog that scrolls rather than paging.
-///
-/// [dimmed] is a whole group the chosen output has no use for — the Audio group
-/// of a folder of stills, the picture groups of a sound file. Its name goes to
-/// `text_disabled` and nothing inside it answers a click; the rows stay drawn
-/// and legible, because being off is not being gone (docs/15 §5). Deaf but not
-/// faded, the same idiom a driven parameter row wears.
 Widget dialogGroup(
   LumitTheme t,
   String title,
   List<Widget> rows, {
   Key? key,
-  bool highlighted = false,
-  bool dimmed = false,
 }) =>
     Padding(
       key: key,
@@ -400,20 +389,11 @@ Widget dialogGroup(
               color: t.m.wash,
               borderRadius: BorderRadius.circular(t.m.rMd),
             ),
-            foregroundDecoration: highlighted
-                ? BoxDecoration(
-                    border: Border.all(color: t.m.accentLine),
-                    borderRadius: BorderRadius.circular(t.m.rMd),
-                  )
-                : null,
             padding: const EdgeInsets.fromLTRB(13, 9, 13, 7),
-            child: Inert(
-              inert: dimmed,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: rows,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: rows,
             ),
           ),
           PositionedDirectional(
@@ -422,8 +402,7 @@ Widget dialogGroup(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(t.kickerCase(title),
-                  style: t.kicker.copyWith(
-                      color: dimmed ? t.textDisabled : t.textSecondary)),
+                  style: t.kicker.copyWith(color: t.textSecondary)),
             ),
           ),
         ],
@@ -765,11 +744,10 @@ TextStyle dialogMono(LumitTheme t) =>
 /// A thin thumb down the side of [child], which scrolls with [controller].
 /// It is there for as long as there is more than fits, so a list that goes
 /// on says so. It only shows where things are: a drag on a window moves the
-/// window. [top] starts the thumb lower, under something held over the
-/// list.
+/// window.
 Widget dialogScroller(
         BuildContext context, LumitTheme t, ScrollController controller,
-        {double top = 0, required Widget child}) =>
+        {required Widget child}) =>
     RawScrollbar(
       controller: controller,
       thumbVisibility: true,
@@ -777,7 +755,7 @@ Widget dialogScroller(
       thickness: 3,
       radius: const Radius.circular(ShapeTokens.stadium),
       thumbColor: t.m.inkAt(0.2),
-      padding: EdgeInsets.fromLTRB(2, top + 2, 2, 2),
+      padding: const EdgeInsets.all(2),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
         child: child,
@@ -872,14 +850,13 @@ Future<T?> askLumitChoice<T>({
   String question = '',
   required List<(String, T)> answers,
   bool stacked = false,
-  double width = 360,
 }) =>
     showLumitModal<T>(
       context: context,
       builder: (close) => Builder(builder: (context) {
         final t = ThemeScope.of(context).theme;
         return DialogFrame(
-          width: width,
+          width: 360,
           children: [
             dialogTitleBar(t,
                 title: title, onClose: () => close(null), keyPrefix: 'choice'),

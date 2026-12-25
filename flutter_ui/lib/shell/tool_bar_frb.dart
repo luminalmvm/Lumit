@@ -1062,7 +1062,7 @@ class _Number extends StatelessWidget {
   }
 }
 
-/// A colour well that opens the picker. [onPicked] null draws it inert.
+/// A colour well that opens the picker.
 ///
 /// With [onToggle] the label is a control of its own: a click
 /// on it picks Solid colour or None, as After Effects' Fill and Stroke labels
@@ -1070,7 +1070,7 @@ class _Number extends StatelessWidget {
 class _Swatch extends StatelessWidget {
   final String label;
   final ToolColour colour;
-  final ValueChanged<ToolColour>? onPicked;
+  final ValueChanged<ToolColour> onPicked;
   final bool on;
   final ValueChanged<bool>? onToggle;
 
@@ -1112,7 +1112,7 @@ class _Swatch extends StatelessWidget {
           return;
         }
         written = true;
-        onPicked!(ToolColour(picked.r, picked.g, picked.b));
+        onPicked(ToolColour(picked.r, picked.g, picked.b));
         onToggle?.call(true);
       },
     );
@@ -1180,7 +1180,6 @@ class _Swatch extends StatelessWidget {
             well(lit),
           ],
         );
-    if (onPicked == null) return row(0);
     final picker = LumitTooltip(
       message: l10n.tipSwatchColour(label),
       child: HoverMark(
@@ -1192,7 +1191,7 @@ class _Swatch extends StatelessWidget {
             resetTo: PickedColour(resetTo.r, resetTo.g, resetTo.b),
             linear: true,
             onPicked: (picked) {
-              onPicked!(ToolColour(picked.r, picked.g, picked.b));
+              onPicked(ToolColour(picked.r, picked.g, picked.b));
               onToggle?.call(true);
             },
           ),

@@ -152,7 +152,6 @@ class DropperViewfinder extends StatelessWidget {
                   hairline: t.hairline,
                   accent: t.accent,
                   empty: t.surface2,
-                  regionRadius: _regionRadius,
                 ),
               ),
             ),
@@ -307,7 +306,6 @@ class _GridPainter extends CustomPainter {
   final Color hairline;
   final Color accent;
   final Color empty;
-  final double regionRadius;
 
   const _GridPainter({
     required this.window,
@@ -316,7 +314,6 @@ class _GridPainter extends CustomPainter {
     required this.hairline,
     required this.accent,
     required this.empty,
-    required this.regionRadius,
   });
 
   @override
@@ -346,7 +343,7 @@ class _GridPainter extends CustomPainter {
     final from = (dropperGrid - n) / 2 * cell;
     final box = Rect.fromLTWH(from, from, n * cell, n * cell).deflate(0.8);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(box, Radius.circular(regionRadius)),
+      RRect.fromRectAndRadius(box, const Radius.circular(_regionRadius)),
       Paint()
         ..color = accent
         ..style = PaintingStyle.stroke

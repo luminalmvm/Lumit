@@ -493,9 +493,6 @@ static void close_splash(MyApplication* self) {
     cairo_surface_destroy(self->splash_picture);
     self->splash_picture = nullptr;
   }
-  if (self->window == nullptr) {
-    return;
-  }
   if (!self->start_hidden &&
       !gtk_widget_get_visible(GTK_WIDGET(self->window))) {
     gtk_widget_show(GTK_WIDGET(self->window));
@@ -1230,11 +1227,6 @@ static void my_application_activate(GApplication* application) {
 
   FlView* view = fl_view_new(project);
   self->view = view;
-  GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
-  fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   // The view is the base of an overlay, and not the window's own child, so
   // that an extension's page can be laid over it (extension_views.h). With
@@ -1398,24 +1390,6 @@ static gboolean my_application_local_command_line(GApplication* application,
   return TRUE;
 }
 
-// Implements GApplication::startup.
-static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
-}
-
-// Implements GApplication::shutdown.
-static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
-}
-
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
@@ -1431,8 +1405,6 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
-  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
-  G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 

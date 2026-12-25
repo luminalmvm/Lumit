@@ -218,7 +218,6 @@ class HouseScrollBehavior extends MaterialScrollBehavior {
               details.direction == AxisDirection.up
           ? HouseScrollbar(
               controller: details.controller,
-              crossAxisMargin: 2,
               child: child,
             )
           : child;

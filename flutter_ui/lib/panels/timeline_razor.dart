@@ -114,10 +114,7 @@ class RazorOverlay extends StatefulWidget {
   /// two disagreed by up to half a frame and the mark was not where the edge
   /// bit. Given the same function the cut uses, the line says the truth (and,
   /// with the magnet on, says it about markers and edit points too).
-  ///
-  /// Null leaves the line under the pointer, which is what a caller with no
-  /// axis to quantise against should get.
-  final double Function(double x)? snapX;
+  final double Function(double x) snapX;
 
   final Color mark;
   final Color outline;
@@ -127,7 +124,7 @@ class RazorOverlay extends StatefulWidget {
   const RazorOverlay({
     super.key,
     required this.active,
-    this.snapX,
+    required this.snapX,
     required this.mark,
     required this.outline,
     required this.child,
@@ -181,14 +178,12 @@ class _RazorOverlayState extends State<RazorOverlay> {
                         Positioned.fill(
                           child: CustomPaint(
                             painter: _RazorCutLinePainter(
-                              at: _pointer,
                               // The line marks where the edge bites, not where
                               // the pointer is; the blade above still follows
                               // the hand.
                               lineX: _pointer == null || _pressed
                                   ? null
-                                  : (widget.snapX?.call(_pointer!.dx) ??
-                                      _pointer!.dx),
+                                  : widget.snapX(_pointer!.dx),
                               mark: widget.mark,
                             ),
                           ),
@@ -236,13 +231,10 @@ class _RazorOverlayState extends State<RazorOverlay> {
 /// pointer only has to say *which tool is in hand*, which the toolbar's own
 /// icon already says better than a bespoke drawing of one.
 class _RazorCutLinePainter extends CustomPainter {
-  final Offset? at;
-
   final double? lineX;
   final Color mark;
 
   const _RazorCutLinePainter({
-    required this.at,
     required this.lineX,
     required this.mark,
   });
@@ -250,7 +242,7 @@ class _RazorCutLinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final x = lineX;
-    if (at == null || x == null) return;
+    if (x == null) return;
     canvas.drawLine(
       Offset(x, 0),
       Offset(x, size.height),
@@ -262,7 +254,7 @@ class _RazorCutLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RazorCutLinePainter old) =>
-      old.at != at || old.lineX != lineX || old.mark != mark;
+      old.lineX != lineX || old.mark != mark;
 }
 
 /// Split the selected layers at the playhead, the Split layer command, as one

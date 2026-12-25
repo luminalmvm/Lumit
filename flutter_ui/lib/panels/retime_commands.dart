@@ -381,8 +381,8 @@ Future<void> askToRamp(BuildContext context, List<BridgeLayerEntry> targets,
     position: position,
     fps: ui.model.fps,
     settings: ui.workspace.interface,
-    saved: ui.workspace.settingsChanged,
     onRamp: (percent, frames, curve) {
+      ui.workspace.settingsChanged();
       if (!context.mounted) return;
       if (clips.isNotEmpty) {
         rampClips(context, clips, percent, frames, curve);

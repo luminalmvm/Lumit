@@ -349,7 +349,7 @@ void main() {
 
   group('gridValues', () {
     test('a range that is not a range rules nothing', () {
-      // Every one of these used to spin `powerOfTenUnder` for ever on the
+      // Every one of these used to spin a loop for ever on the
       // interface's own thread: the application froze where it stood and never
       // drew another frame. A test that fails by never finishing is the honest
       // shape for that.

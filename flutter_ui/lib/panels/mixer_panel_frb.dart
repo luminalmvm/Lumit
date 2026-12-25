@@ -604,7 +604,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         rise: reveal.revealRise,
         child: MixerStrip(
           key: ValueKey('strip-$id'),
-          comp: comp,
           entry: entry,
           desk: desk,
           width: width,
@@ -628,7 +627,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                 _width = _stripWidthIn(box.maxWidth - gap, desk.length);
             return HouseScrollbar(
               controller: _strips,
-              crossAxisMargin: 2,
               thumbVisibility: width * desk.length + gap > box.maxWidth + 0.5,
               child: EdgeFade(
                 reach: _fadeReach,

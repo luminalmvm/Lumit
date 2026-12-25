@@ -175,14 +175,11 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    if (KeyBlockOverlay.blockOf(widget.places) == null) {
-      return const SizedBox.shrink();
-    }
+    final block = KeyBlockOverlay.blockOf(widget.places);
+    if (block == null) return const SizedBox.shrink();
     return ValueListenableBuilder<KeyStretch?>(
       valueListenable: widget.stretch,
       builder: (context, live, _) {
-        final block = KeyBlockOverlay.blockOf(widget.places);
-        if (block == null) return const SizedBox.shrink();
         // While a stretch is in flight the box follows it, so the badge counts
         // the span the release will actually write rather than the one the
         // gesture started from.

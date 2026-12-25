@@ -26,7 +26,6 @@
   --radius-card: 14px;
   --radius-well: 10px;
   --radius-pill: 999px;
-  --ring: 0 0 0 1px rgb(255 255 255 / 0.07);
   --lift: 0 1px 2px rgb(0 0 0 / 0.45), 0 22px 48px -22px rgb(0 0 0 / 0.75);
 
   --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
@@ -226,21 +225,6 @@
   }
   [data-split].ready:not(.shown) .w > span {
     transform: translateY(110%);
-  }
-  .grad-text {
-    background: linear-gradient(100deg, var(--key-jade), var(--key-sky) 45%, #c9a8ff 80%, var(--key-jade));
-    background-size: 220% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .grad-text {
-      animation: sheen 8s linear infinite;
-    }
-  }
-  @keyframes sheen {
-    to { background-position: -220% 0; }
   }
   /* The application's gradient at the head of every page, fading into the
      page, with grain over it. Pages that open on a picture of their own leave
@@ -645,7 +629,6 @@ html.anim [data-reveal].shown {
 @media (prefers-reduced-motion: reduce) {
   html.anim [data-reveal] {
     opacity: 1;
-    filter: none;
     transform: none;
   }
   html.anim [data-reveal].shown {

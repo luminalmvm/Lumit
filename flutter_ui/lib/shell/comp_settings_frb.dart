@@ -380,9 +380,9 @@ class _CompSettingsBody extends StatefulWidget {
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
-  /// [onConfirm]. Null hides the row, for a comp not made yet.
-  final BridgeRational? initialStart;
-  final void Function(BridgeRational)? onStart;
+  /// [onConfirm].
+  final BridgeRational initialStart;
+  final void Function(BridgeRational) onStart;
 
   final bool? lightsLikeAfterEffects;
 
@@ -401,8 +401,8 @@ class _CompSettingsBody extends StatefulWidget {
     required this.onCancel,
     this.lightsLikeAfterEffects,
     this.blendsInDisplay,
-    this.initialStart,
-    this.onStart,
+    required this.initialStart,
+    required this.onStart,
     this.project,
     this.onLive,
   });
@@ -455,10 +455,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   ({String duration, String start}) _timesAt((int, int) rate) => (
         duration:
             timecodeOfDuration(widget.initial.duration, rate.$1, rate.$2),
-        start: timecodeOfDuration(
-            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
-            rate.$1,
-            rate.$2),
+        start: timecodeOfDuration(widget.initialStart, rate.$1, rate.$2),
       );
 
   (int, int) get _rate {
@@ -555,14 +552,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
-    if (widget.onStart case final onStart?
-        when !_keeps(_start.text, _shown.start)) {
+    if (!_keeps(_start.text, _shown.start)) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
-      onStart(at != null
+      widget.onStart(at != null
           ? secondsOfFrames(at, rate.$1, rate.$2)
-          : parseDurationHms(_start.text) ??
-              widget.initialStart ??
-              const BridgeRational(num: 0, den: 1));
+          : parseDurationHms(_start.text) ?? widget.initialStart);
     }
     widget.onConfirm(settings, _likeAfterEffects, _display);
   }
@@ -623,8 +617,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         dialogSection(t, l10n.compGroupFrame, [
           _row(t, l10n.size, _sizeRow(t)),
           _row(t, l10n.frameRate, _rateRow(t)),
-          if (widget.initialStart != null)
-            _row(t, l10n.compStartTimecode, _startRow(t)),
+          _row(t, l10n.compStartTimecode, _startRow(t)),
           _row(t, l10n.duration, _durationRow(t)),
           _row(t, l10n.compBackground, _backgroundRow(t)),
         ]),

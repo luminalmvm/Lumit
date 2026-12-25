@@ -200,8 +200,7 @@ class _WellOrder extends ReadingOrderTraversalPolicy {
 /// In plain terms, a number you can edit is drawn as a *recess* rather than as
 /// a raised box: the sunk surface, darker than the panel around it, inside an
 /// ink ring. The well is what says "editable". The number itself is mono at
-/// [wellTextSize]. The ring firms under the pointer and while it is dragged,
-/// and the number takes `animated` when the property is keyed ([keyed]).
+/// [wellTextSize]. The ring firms under the pointer and while it is dragged.
 ///
 /// [resetTo] is the field's known default — Reset appears only when a call site
 /// supplies one.
@@ -232,9 +231,6 @@ class DragValueField extends StatefulWidget {
   /// number, and `+1.4` parses as readily as `1.4`.
   final bool signed;
 
-  /// The property this well edits has keyframes on it, so the number rests in
-  /// `animated` rather than `text_primary` (§3.1). A live drag still wins: a
-  /// value in hand is `accent` whether or not it is keyed.
   final bool keyed;
 
   /// The well's own fill, for the rare ground `surface0` cannot sit on. It is

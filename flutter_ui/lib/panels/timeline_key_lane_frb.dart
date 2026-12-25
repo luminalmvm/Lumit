@@ -995,15 +995,15 @@ Widget menuPicker<T>({
 List<Widget> keyMenuRows({
   required VoidCallback close,
   required ValueChanged<BridgeSideInterp> onInterp,
-  ValueChanged<BridgeSideInterp>? onInterpOut,
-  VoidCallback? onEaseIn,
-  VoidCallback? onEaseOut,
-  ValueChanged<TangentMode>? onTangents,
+  required ValueChanged<BridgeSideInterp> onInterpOut,
+  required VoidCallback onEaseIn,
+  required VoidCallback onEaseOut,
+  required ValueChanged<TangentMode> onTangents,
   VoidCallback? onEase,
-  VoidCallback? onSpeed,
-  bool canSpeed = true,
-  VoidCallback? onJoinHandles,
-  bool canJoinHandles = true,
+  required VoidCallback onSpeed,
+  required bool canSpeed,
+  required VoidCallback onJoinHandles,
+  required bool canJoinHandles,
   VoidCallback? onReverse,
   VoidCallback? onFlip,
   VoidCallback? onCopy,
@@ -1011,7 +1011,7 @@ List<Widget> keyMenuRows({
   required VoidCallback onCopyEase,
   required VoidCallback onPasteEase,
   required VoidCallback onDelete,
-  bool many = false,
+  required bool many,
   String keyPrefix = 'key-menu',
 }) {
   Widget row(String name, String label, VoidCallback? run, {String? action}) =>
@@ -1024,61 +1024,50 @@ List<Widget> keyMenuRows({
         },
         child: MenuLabel(label, action: action, enabled: run != null),
       );
-  final shaping = onEase != null ||
-      onSpeed != null ||
-      onJoinHandles != null ||
-      onReverse != null;
   return [
     row('linear', l10n.easeLinear,
         () => onInterp(const BridgeSideInterp.linear())),
     row('ease', l10n.easeEasy, () => onInterp(easyEase), action: 'graph.ease'),
-    if (onEaseIn != null)
-      row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
-    if (onEaseOut != null)
-      row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
+    row('ease-in', l10n.keyEasyEaseIn, onEaseIn, action: 'graph.ease.in'),
+    row('ease-out', l10n.keyEasyEaseOut, onEaseOut, action: 'graph.ease.out'),
     row('hold', l10n.easeHold, () => onInterp(const BridgeSideInterp.hold()),
         action: 'keyframe.hold.toggle'),
-    if (onInterpOut != null)
-      ...dynamicEaseMenuRows(
-          keyPrefix: keyPrefix,
-          close: close,
-          onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
-    if (onTangents != null)
-      SubmenuRow(
-        key: ValueKey<String>('$keyPrefix-tangents'),
-        closeParent: close,
-        submenu: (dismiss) => FloatSurface(
-          width: 120,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (mode, name) in [
-                (TangentMode.auto, l10n.graphTangentAuto),
-                (TangentMode.clamp, l10n.graphTangentClamp),
-                (TangentMode.free, l10n.graphTangentFree),
-              ])
-                MenuRow(
-                  key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
-                  onPressed: () {
-                    dismiss();
-                    onTangents(mode);
-                  },
-                  child: Text(name),
-                ),
-            ],
-          ),
+    ...dynamicEaseMenuRows(
+        keyPrefix: keyPrefix,
+        close: close,
+        onPick: (side) => onInterpOut(BridgeSideInterp.dynamic_(side))),
+    SubmenuRow(
+      key: ValueKey<String>('$keyPrefix-tangents'),
+      closeParent: close,
+      submenu: (dismiss) => FloatSurface(
+        width: 120,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (mode, name) in [
+              (TangentMode.auto, l10n.graphTangentAuto),
+              (TangentMode.clamp, l10n.graphTangentClamp),
+              (TangentMode.free, l10n.graphTangentFree),
+            ])
+              MenuRow(
+                key: ValueKey<String>('$keyPrefix-tangent-${mode.name}'),
+                onPressed: () {
+                  dismiss();
+                  onTangents(mode);
+                },
+                child: Text(name),
+              ),
+          ],
         ),
-        child: Text(l10n.keyMenuTangents),
       ),
-    if (shaping) const MenuDivider(),
+      child: Text(l10n.keyMenuTangents),
+    ),
+    const MenuDivider(),
     if (onEase != null) row('shape', l10n.keyMenuEase, onEase),
-    if (onSpeed != null)
-      row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
-          action: 'keyframe.speed'),
-    if (onJoinHandles != null)
-      row('join', l10n.keyMenuJoinHandles,
-          canJoinHandles ? onJoinHandles : null),
+    row('speed', l10n.menuKeyframeSpeed, canSpeed ? onSpeed : null,
+        action: 'keyframe.speed'),
+    row('join', l10n.keyMenuJoinHandles, canJoinHandles ? onJoinHandles : null),
     if (onReverse != null)
       row('reverse', l10n.easingReverse, many ? onReverse : null,
           action: 'graph.reverse'),

@@ -289,10 +289,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   final GlobalKey _laneContent = GlobalKey();
 
-  /// The toolbar, subscribed to for the razor: the armed tool sits on its own
-  /// notifier, so watching the shell's state does not hear about it.
-  ToolsState? _boundTools;
-
   VoidCallback? _escapeRelease;
   bool _claimed = false;
   bool Function()? _heldDelete;
@@ -319,6 +315,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Kept rather than looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.tools.addListener(_onToolChanged);
     // Chained once, as every other panel chains them. Taken and given back
     // with the focus instead, a give-back found the slot taken by any panel
     // mounted since, and this claim stayed in the chain answering no for every
@@ -356,7 +353,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _share?.roster.removeListener(_onRoster);
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _ui?.model.removeListener(_onModel);
     _master.dispose();
     for (final mix in _busMix.values) {
@@ -395,6 +392,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     super.dispose();
   }
 
+  /// The toolbar, subscribed to for the razor: the armed tool sits on its own
+  /// notifier, so watching the shell's state does not hear about it.
   void _onToolChanged() {
     if (mounted) setState(() {});
   }
@@ -420,12 +419,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _afterWrite() {
     _markMixed();
     _ui?.model.refresh();
-  }
-
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
   }
 
   bool _razorArmed(LumitUiState ui) => ui.tools.tool.group == ToolGroup.razor;
@@ -717,10 +710,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     ui.reportCut(paste.result);
     if (paste.result == BridgeCutResult.done) {
       _afterWrite();
-      final layer = target?.internallayerId == null ? null : target;
-      ui.scrubTo(layer == null
+      ui.scrubTo(target == null
           ? paste.endFrame
-          : compFrameOf(layer, paste.endFrame,
+          : compFrameOf(target, paste.endFrame,
               near: ui.playheadFrame.value));
     }
     return true;
@@ -1329,7 +1321,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final fps = ui.model.fps;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
 
-    _bindTools(ui);
     _refreshProbes(ui.model.layers);
     // Which layers are tracks, and which of them are read-only picture rows.
     // The same rule the layer Timeline reads from the other side.
@@ -1639,8 +1630,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       write: (next) => _master.writeLevel(comp, next),
       live: _master.target(comp, ui.playing),
       pass: _pass,
-      valueColumn: const ValueColumn(90, outlineRowTrailing),
-      indent: audioLaneIndent,
       selected: _selectedProperties.contains(lane.id),
       onSelect: () => _pickProperty(lane.id),
       onSeek: ui.scrubTo,
@@ -1720,8 +1709,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               label: laneLabel(t, lane),
               write: (next) => lane.write(track.entry, next),
               live: lane.target(track.entry, comp: comp, playing: ui.playing),
-              valueColumn: const ValueColumn(90, outlineRowTrailing),
-              indent: audioLaneIndent,
               selected: _selectedProperties.contains(lane.id),
               onSelect: () => _pickProperty(lane.id),
               onSeek: ui.scrubTo,
@@ -3230,7 +3217,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 comp: comp,
                 axis: axis,
                 fps: fps,
-                height: t.density.ruler,
                 work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
@@ -3795,7 +3781,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         fps: fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
-        height: lane.height,
         peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
         clips: info.clips,
         clipWaves: info.clips.isEmpty ? null : _wavesOf(track.id),

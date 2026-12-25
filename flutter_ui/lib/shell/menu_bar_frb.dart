@@ -129,7 +129,7 @@ import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
-    show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+    show insertSolid, insertTitle, openTypeEdit;
 import '../panels/insert_footage.dart' show insertFootage;
 import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
@@ -2745,13 +2745,6 @@ void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
   app.notifyDocumentChanged();
 }
 
-Widget effectFlyout(LumitState app, LumitUiState ui, LayerReference layer,
-        VoidCallback close) =>
-    _MenuList(
-        items: _effectMenu(app, ui, [layer]),
-        close: close,
-        path: l10n.menuEffect);
-
 Widget menuEntriesFlyout(List<MenuEntry> items, VoidCallback close) =>
     _MenuList(items: items, close: close);
 
@@ -3006,58 +2999,6 @@ Future<LayerReference?> _newBus(
     }
   });
   return bus;
-}
-
-/// The right-click menu on the empty ground under the Cut and Audio
-/// timelines' rows, Vegas's own three. The Audio timeline holds sound only,
-/// so it offers the Audio layer alone.
-Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
-    CompositionReference comp, Offset position,
-    {required bool picture, required VoidCallback onDone}) {
-  final t = ThemeScope.of(context).theme;
-  final rows = [
-    ('layer.new.audio', l10n.insertAudioLayer),
-    if (!picture) ('layer.new.bus', l10n.insertBus),
-    if (picture) ...[
-      ('layer.new.sequence', l10n.insertVideoLayer),
-      ('layer.new.adjustment', l10n.insertAdjustmentLayer),
-    ],
-  ];
-  return showMenuAt<void>(
-    context: context,
-    position: position,
-    width: 230,
-    rows: (close) => [
-      if (picture) ...[
-        ...cutInsertRows(context, ui, comp,
-            close: () => close(null),
-            frame: ui.playheadFrame.value,
-            row: newLayerRow(ui, comp),
-            onDone: onDone),
-        const MenuDivider(),
-      ],
-      for (final (action, label) in rows)
-        MenuRow(
-          key: ValueKey<String>('insert-$action'),
-          onPressed: () {
-            close(null);
-            insertEmptyLayer(ui, comp, action);
-            onDone();
-          },
-          child: Row(children: [
-            Expanded(child: Text(label)),
-            if (ui.keymap.chordFor(action) case final chord?)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 16),
-                child:
-                    Text(chord,
-                        textDirection: TextDirection.ltr,
-                        style: t.small.copyWith(color: t.textMuted)),
-              ),
-          ]),
-        ),
-    ],
-  );
 }
 
 /// Whether this layer can carry a Retime at all. A row of clips cannot: its

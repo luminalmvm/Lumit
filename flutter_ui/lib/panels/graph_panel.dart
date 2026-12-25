@@ -1025,16 +1025,11 @@ class GraphPanelFrb extends StatefulWidget {
   /// to the user's own library. Null takes the preset library folder.
   final String? Function()? groupLibrary;
 
-  final List<BridgeEffectInfo> Function()? graphNodesLister;
-  final List<BridgeEffectInfo> Function()? effectsLister;
-
   const GraphPanelFrb({
     super.key,
     this.driversLister,
     this.groupsLister,
     this.groupLibrary,
-    this.graphNodesLister,
-    this.effectsLister,
   });
 
   @override
@@ -3725,11 +3720,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // layers for that branch to draw.
     if (_ui case final ui?) {
       if (ui.selectedComp case final comp? when _showsCompGraph) {
-        return CompGraphPanel(
-          comp: comp,
-          nodesLister: widget.graphNodesLister,
-          effectsLister: widget.effectsLister,
-        );
+        return CompGraphPanel(comp: comp);
       }
     }
     final graph = _graph;

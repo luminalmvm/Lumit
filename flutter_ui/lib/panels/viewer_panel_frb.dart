@@ -240,7 +240,6 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
           // active edge.
           final wipe = compare == CompareMode.wipe;
           return ViewerCompare(
-            pane: widget.pane,
             mode: compare,
             at: ui.views.dividerOf(widget.pane),
             onDivider: (at) => ui.views.setDivider(widget.pane, at),
@@ -778,7 +777,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       ..comp = comp
       ..viewId = widget.view.engineId
       ..zoom = _zoom
-      ..shownScale = _shownScale
       ..onZoom = goToNamedZoom
       ..channel = _channel
       ..onChannel = ((c) {
@@ -819,7 +817,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           // Session state rather than panel state: the engine has to
           // be told when it flips, and [LumitUiState] is what talks to it.
           grid: ui.viewerGrid,
-          wireframes: ui.viewerLayerControls,
           look: ui.viewerLook,
           onStops: ui.setViewerStops,
           onStopsLive: (stops) => ui.setViewerStops(stops, live: true),
@@ -830,15 +827,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           comp: comp,
           compSize: facts.size,
           tier: tier,
-          shownScale: _shownScale,
           background: ui.model.heldBackground,
-          onChannel: (c) {
-            setState(() => _channel = c);
-            ui.views.touch();
-          },
           onGrid: () => ui.setViewerGrid(!ui.viewerGrid),
-          onWireframes: () =>
-              ui.setViewerLayerControls(!ui.viewerLayerControls),
           onPlayPause: _togglePlay,
           onSeek: (f) => _seek(comp, ui, f),
           hasSnapshot: _snapshot != null,
