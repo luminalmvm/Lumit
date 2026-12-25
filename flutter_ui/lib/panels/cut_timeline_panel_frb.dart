@@ -2247,6 +2247,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
+      ui.cutTimeSelection.value = null;
       setState(() => _selected = _withMates(id));
       if ((ctrlHeld()) &&
           _heard(track, hit.clip)) {
@@ -2295,6 +2296,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       _lastPressed = id;
+      ui.cutTimeSelection.value = null;
       final these = isolated ? {id} : _withMates(id);
       final range = vegas && keys.isShiftPressed && !ctrlHeld()
           ? _rangeTo(id)
