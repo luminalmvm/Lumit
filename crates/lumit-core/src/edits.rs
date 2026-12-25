@@ -409,6 +409,7 @@ fn picture_rows(layer: &mut Layer) -> impl Iterator<Item = &mut Uuid> {
         })
         .chain(own)
         .flatten()
+        .chain(layer.matte.as_mut().map(|m| &mut m.layer))
 }
 
 fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {
@@ -443,7 +444,6 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
         layer
             .parent
             .into_iter()
-            .chain(layer.matte.iter().map(|m| m.layer))
             .chain(
                 picture_rows(&mut layer.clone())
                     .map(|id| *id)
@@ -473,7 +473,6 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
         copy.switches.visible = false;
         copy.switches.audible = false;
         copy.switches.solo = false;
-        copy.matte = None;
         crate::fx::effects::particulate::systems::settle(&mut copy.effects);
         copy.parent = match copy.parent {
             Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
