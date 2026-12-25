@@ -7,7 +7,7 @@
 
 struct Params {
     edges: vec4<f32>,  // left, top, right, bottom, each 0..1 from its own side
-    band: f32,         // the feather's width in raster px, floored above zero
+    band: f32,         // the edge's width in raster px, one or more
     mix_amt: f32,      // 0..1, blended against the unprocessed input
     _pad0: f32,
     _pad1: f32,

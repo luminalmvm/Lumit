@@ -158,9 +158,8 @@ impl IrisWipe {
             normal: [normal[0] * inv_len, normal[1] * inv_len],
             period,
             rotation: self.rotation.to_radians(),
-            // Floored so the hard-edged case is a step rather than a divide by
-            // zero (docs/14 §4); neither path divides per pixel.
-            band: self.feather.max(0.0).max(1e-3),
+            // One pixel is the finest edge: a slanted or moving one is still smooth.
+            band: self.feather.max(1.0),
             // Outer radius 0 is the identity by short-circuit: with no polygon
             // there is no edge to be a distance from (§3.71's fifth note).
             active: outer > 0.0,

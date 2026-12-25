@@ -3728,10 +3728,6 @@ impl GpuEffect for Median {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let m = effects::median::Median::read(p).packed();
-        // The network's run length, worked out here rather than in the kernel so
-        // the CPU reference and the WGSL twin take the same rank of the same
-        // sorted run (docs/08 §3.64 decision 1).
-        let n = (2 * m.radius + 1) * (2 * m.radius + 1);
         fx.median(
             ctx,
             tex,
@@ -3740,7 +3736,7 @@ impl GpuEffect for Median {
             aux.matte(),
             &lumit_gpu::fx::stylise::MedianOp {
                 radius: m.radius,
-                keep: (n + 1) / 2,
+                part: m.part,
                 alpha_on: f32::from(u8::from(m.alpha)),
                 mix: m.mix,
             },

@@ -448,6 +448,7 @@ fn wgsl_sharpen_simple_matches_the_cpu_oracle() {
         ("classic", 1.0f32, 1.0f32, 1.0f32),
         ("strong", 3.0, 1.0, 1.0),
         ("wide-radius", 2.0, 3.0, 1.0),
+        ("between-radii", 2.0, 2.4, 1.0),
         ("mixed", 2.0, 1.0, 0.6),
         ("amount-zero", 0.0, 1.0, 1.0),
         ("mix-zero", 2.5, 1.0, 0.0),
@@ -11691,10 +11692,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
     };
     let op_of = |m: Median| {
         let p = m.packed();
-        let n = (2 * p.radius + 1) * (2 * p.radius + 1);
         MedianOp {
             radius: p.radius,
-            keep: (n + 1) / 2,
+            part: p.part,
             alpha_on: f32::from(u8::from(p.alpha)),
             mix: p.mix,
         }
@@ -11703,6 +11703,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
         ("one", of(1.0, false, 100.0)),
         ("two", of(2.0, false, 100.0)),
         ("cap", of(3.0, false, 100.0)),
+        ("below-one", of(0.4, false, 100.0)),
+        ("between", of(1.5, false, 100.0)),
+        ("between-with-alpha", of(2.7, true, 60.0)),
         ("with-alpha", of(2.0, true, 100.0)),
         ("mixed", of(2.0, false, 50.0)),
         ("mix-zero", of(2.0, false, 0.0)),
@@ -15356,10 +15359,9 @@ fn the_matte_scales_the_median_radius() {
         m
     };
     let p = of(2.0).packed();
-    let n = (2 * p.radius + 1) * (2 * p.radius + 1);
     let op = MedianOp {
         radius: p.radius,
-        keep: (n + 1) / 2,
+        part: p.part,
         alpha_on: f32::from(u8::from(p.alpha)),
         mix: p.mix,
     };

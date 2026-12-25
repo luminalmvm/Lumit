@@ -225,7 +225,7 @@ impl Vegas {
             from_alpha: self.source == 1,
             level: (self.threshold / 100.0).clamp(0.0, 1.0),
             half_width: half,
-            band: ((1.0 - (self.hardness / 100.0).clamp(0.0, 1.0)) * half).max(0.5),
+            band: ((1.0 - (self.hardness / 100.0).clamp(0.0, 1.0)) * half).max(1.0),
             inv_segment: 1.0 / self.segment_length.max(1.0),
             // Length 100 is a *continuous* outline, so the duty is pushed past
             // the fraction's own range rather than sitting on its edge — at

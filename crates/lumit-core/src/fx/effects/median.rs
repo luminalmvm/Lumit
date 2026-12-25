@@ -16,7 +16,7 @@
 //! worse than a control that stops (§3.64 decision 2).
 
 use crate::fx::{
-    cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
+    cpu, maths, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -42,9 +42,8 @@ use lumit_fx_macros::Effect;
     ),
 )]
 pub struct Median {
-    /// px@comp: half the width of the window. Rounded to whole raster pixels in
-    /// [`packed`](Self::packed), so both paths select over the same square.
-    /// 0 is the exact identity.
+    /// px@comp: half the width of the window. Between two whole raster pixels
+    /// it is part of each one's median. 0 is the exact identity.
     #[slider(min = 0.0, max = 3.0, default = 2.0, hard_min = 0.0, hard_max = 3.0, unit = Px)]
     pub radius: f32,
 
@@ -76,15 +75,13 @@ impl Median {
     /// reference's. Both are checked against this constant by the oracle test.
     pub const KEEP: usize = 25;
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// rounding happens here, once, so the CPU reference and the WGSL kernel
-    /// select over identical windows — `floor(x + ½)` rather than `round`,
-    /// because WGSL breaks a tie to even and Rust breaks it away from zero
-    /// (§3.58 decision 2's rule, on a coordinate this time).
+    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
     #[must_use]
     pub fn packed(self) -> cpu::MedianParams {
+        let (whole, part) = maths::whole_and_part(self.radius.max(0.0));
         cpu::MedianParams {
-            radius: (self.radius.max(0.0) + 0.5).floor() as i32,
+            radius: whole as i32,
+            part,
             alpha: self.alpha,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }

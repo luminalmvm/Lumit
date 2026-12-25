@@ -89,7 +89,7 @@ impl RadialWipe {
                 _ => 1.0,
             },
             completion: (self.completion / 100.0).clamp(0.0, 1.0),
-            feather: self.feather.max(0.0).max(1e-3),
+            feather: self.feather.max(1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }

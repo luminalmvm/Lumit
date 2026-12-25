@@ -20,7 +20,20 @@ fn picture() -> Vec<f32> {
         .collect()
 }
 
+fn bars() -> Vec<f32> {
+    (0..W * H)
+        .flat_map(|i| {
+            let lit = (i % W + i / W) % 9 < 4;
+            [if lit { 0.75 } else { 0.25 }; 3].into_iter().chain([1.0])
+        })
+        .collect()
+}
+
 fn draw(ctx: &Lease, name: &str, rows: &[(&str, f64)]) -> (Vec<f32>, Vec<f32>) {
+    draw_on(ctx, &picture(), name, rows)
+}
+
+fn draw_on(ctx: &Lease, on: &[f32], name: &str, rows: &[(&str, f64)]) -> (Vec<f32>, Vec<f32>) {
     let mut inst =
         builtins::instantiate_for_raster(name, f64::from(W), f64::from(H)).expect("a built-in");
     for (id, to) in rows {
@@ -43,7 +56,7 @@ fn draw(ctx: &Lease, name: &str, rows: &[(&str, f64)]) -> (Vec<f32>, Vec<f32>) {
     let drawn = run_ops(
         ctx.fx(),
         ctx,
-        upload_linear_f32(ctx, &picture(), W, H),
+        upload_linear_f32(ctx, on, W, H),
         W,
         H,
         &ops,
@@ -60,7 +73,7 @@ fn draw(ctx: &Lease, name: &str, rows: &[(&str, f64)]) -> (Vec<f32>, Vec<f32>) {
         None,
         None,
     );
-    let mut reference = picture();
+    let mut reference = on.to_vec();
     for op in ops.iter() {
         op.def.apply_cpu(&mut reference, W, H, op.params);
     }
@@ -127,4 +140,61 @@ fn a_flare_keeps_its_parts_when_its_light_is_in_the_exact_middle() {
             "{name}: {at:?} in the middle, {beside:?} beside it"
         );
     }
+}
+
+#[test]
+fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let middle = [("centre_x", 32.0), ("centre_y", 24.0)];
+    let cases: [(&str, &str, f64, f64, &[(&str, f64)]); 11] = [
+        ("sharpen_simple", "radius", 1.0, 0.1, &[("amount", 0.5)]),
+        ("median", "radius", 0.0, 0.1, &[]),
+        ("median", "radius", 1.0, 0.1, &[("alpha", 1.0)]),
+        ("minimax", "radius", 0.0, 0.1, &[]),
+        (
+            "minimax",
+            "radius",
+            3.0,
+            0.1,
+            &[("directional", 40.0), ("angle", 20.0), ("operation", 1.0)],
+        ),
+        ("crop", "left", 10.0, 0.15, &[]),
+        ("crop", "bottom", 20.0, 0.2, &[]),
+        ("linear_wipe", "completion", 40.0, 0.1, &[("angle", 70.0)]),
+        ("radial_wipe", "completion", 40.0, 0.04, &middle),
+        ("venetian_blinds", "completion", 30.0, 0.8, &[]),
+        ("iris_wipe", "outer_radius", 14.0, 0.1, &middle),
+    ];
+    let on = bars();
+    let mut wrong = Vec::new();
+    for (name, row, from, step, rows) in cases {
+        let at = |i: i32| {
+            let mut all = rows.to_vec();
+            all.push((row, from + step * f64::from(i)));
+            draw_on(&ctx, &on, name, &all)
+        };
+        let apart = |a: &[f32], b: &[f32]| {
+            let each = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+            each.fold(0.0f32, f32::max)
+        };
+        let (mut before, reference) = at(0);
+        let (first, mut most) = (before.clone(), 0.0f32);
+        let mut off = apart(&before, &reference);
+        for i in 1..=20 {
+            let (drawn, reference) = at(i);
+            most = most.max(apart(&drawn, &before));
+            off = off.max(apart(&drawn, &reference));
+            before = drawn;
+        }
+        let moved = apart(&first, &before);
+        if most > 0.2 || off > 0.01 || moved < 0.2 {
+            wrong.push(format!(
+                "{name} {row}: a step of {step} changes a pixel by {most}, 20 steps by {moved}, the reference is {off} away"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

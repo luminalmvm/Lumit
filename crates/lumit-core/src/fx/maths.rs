@@ -1,3 +1,14 @@
+const AS_GOOD_AS_WHOLE: f32 = 1.0 / 256.0;
+
+#[must_use]
+pub fn whole_and_part(r: f32) -> (f32, f32) {
+    let near = (r + 0.5).floor();
+    if (r - near).abs() < AS_GOOD_AS_WHOLE {
+        return (near, 0.0);
+    }
+    (r.floor(), r - r.floor())
+}
+
 /// The **constant-luminance** hue-rotation matrix for `deg` degrees, row-major
 /// (docs/08 §3.17). Rec.709 luma weights keep perceived brightness fixed as the
 /// hue turns — the standard SVG `feColorMatrix` hue-rotate — so this is the Hue

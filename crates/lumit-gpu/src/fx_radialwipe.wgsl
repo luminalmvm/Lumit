@@ -24,7 +24,7 @@ struct Params {
     start: f32,          // radians, from straight up, clockwise
     dir: f32,            // +1 clockwise, −1 anticlockwise, 0 both
     completion: f32,     // 0..1
-    feather: f32,        // the soft edge's width at the arc, raster px, floored above zero
+    feather: f32,        // the edge's width at the arc, raster px, one or more
     mix_amt: f32,        // 0..1, blended against the unprocessed input
     matte_on: f32,       // 1 = the matte scales Completion per pixel
 };
