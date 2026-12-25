@@ -239,7 +239,7 @@ fn file_facts(src: &MediaSource) -> Result<FileFacts, MediaError> {
             continue;
         }
         out.has_alpha = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_ALPHA)
-            || crate::alpha::beside_the_picture(stream);
+            || crate::alpha::beside_the_picture(src, stream);
         out.float = pix_fmt_flag(par.format, ffi::AV_PIX_FMT_FLAG_FLOAT);
         out.fields = match par.field_order {
             ffi::AV_FIELD_TT | ffi::AV_FIELD_TB => crate::interpret::Fields::Upper,

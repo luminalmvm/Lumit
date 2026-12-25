@@ -169,7 +169,7 @@ const FILL_REACH: usize = 30;
 /// fails to open is unusable, which is why the caller retries with a fresh
 /// one in software rather than reusing this one.
 #[cfg(not(target_arch = "wasm32"))]
-fn open_codec_ctx(
+pub(crate) fn open_codec_ctx(
     codec: &AVCodec,
     par: &rsmpeg::avcodec::AVCodecParameters,
     device: Option<hw::HwKind>,
@@ -191,6 +191,9 @@ fn open_codec_ctx(
     #[allow(unsafe_code)]
     unsafe {
         ctx.deref_mut().thread_count = threads;
+        if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
+            ctx.deref_mut().get_format = Some(crate::alpha::pick);
+        }
     }
     ctx.open(None)
         .inspect_err(|_| hw::retire(device.as_deref()))?;
@@ -307,6 +310,7 @@ impl VideoDecoder {
             .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
         let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let device = device.filter(|_| !crate::alpha::in_a_layer(&src, &par));
         // Hardware first; a context that fails to open with the device attached
         // is rebuilt fresh in software (fallback, not error â€” Â§4).
         let (decoder, device) = open_codec_ctx(&codec, &par, device, false)

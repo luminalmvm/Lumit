@@ -121,6 +121,7 @@ section below, and when the release note is written the lines move into it.
 - A plugin reverb or echo on one clip rings on past the clip's end, where it was cut off. An export of part of a composition also hears what was still ringing at its start.
 - A copy of a template with your own clip in it has a mute switch, a Volume and Detach audio when that clip has sound, and soloing it silences the rest.
 - A clip that starts between keyframes, as a cut from a TV recording or a stream does, opens on its first whole picture, and one whose last frame can't be read holds the one before. Both failed to draw there.
+- An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
