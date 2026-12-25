@@ -382,7 +382,15 @@ class _LiveTargets extends ListBase<SnapTarget> implements NearTargets {
 }
 
 class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
-  List<SnapTarget> held = const [];
+  List<SnapTarget> Function() _gather = () => const [];
+  List<SnapTarget>? _gathered;
+
+  set gather(List<SnapTarget> Function() gather) {
+    _gather = gather;
+    _gathered = null;
+  }
+
+  List<SnapTarget> get held => _gathered ??= _gather();
 
   @override
   Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
