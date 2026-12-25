@@ -744,17 +744,21 @@ mod tests {
     #[test]
     fn a_list_read_before_the_folder_changed_is_not_kept() {
         let _serial = serially();
-        let root = tempfile::tempdir().unwrap();
         let downloads = tempfile::tempdir().unwrap();
-        with_dir(Some(root.path().to_path_buf()));
-
-        let file = a_file(downloads.path(), "m.onnx", 12);
-        snapshot_from(|| {
-            let before = walk();
-            install(&one_file("depth-pack", 12), &[file]).unwrap();
-            before
-        });
-        assert_eq!(snapshot().len(), 1, "the pack just installed is listed");
+        for read_again_since in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            with_dir(Some(root.path().to_path_buf()));
+            let file = a_file(downloads.path(), "m.onnx", 12);
+            snapshot_from(|| {
+                let before = walk();
+                install(&one_file("depth-pack", 12), &[file]).unwrap();
+                if !read_again_since {
+                    forget();
+                }
+                before
+            });
+            assert_eq!(snapshot().len(), 1, "{read_again_since}");
+        }
         with_dir(None);
     }
 
