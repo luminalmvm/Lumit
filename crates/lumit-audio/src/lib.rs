@@ -544,19 +544,11 @@ impl AudioEngine {
         self.shared.sidechain_monitor.store(monitor.map(Arc::new));
     }
 
-    pub fn is_muted(&self) -> bool {
-        self.shared.muted.load(Ordering::Relaxed)
-    }
-
     pub fn seek_seconds(&self, t: f64) {
         let frame = (t.max(0.0) * f64::from(self.device_rate)) as usize;
         self.shared.step.store(0, Ordering::Relaxed);
         self.shared.playhead.store(frame, Ordering::Relaxed);
         self.wake();
-    }
-
-    pub fn start_at(&self, t: f64) {
-        self.start_in(t, None);
     }
 
     pub fn start_in(&self, t: f64, looping: Option<(f64, f64)>) {
@@ -594,18 +586,6 @@ impl AudioEngine {
             }
         }
         self.play();
-    }
-
-    /// The playback clock (docs/06-RENDER-PIPELINE.md §A/V sync: audio is
-    /// master), less how late the sound is heard while playing.
-    pub fn clock_seconds(&self) -> f64 {
-        let rate = f64::from(self.device_rate);
-        let position = self.shared.clock_frames(self.device_rate);
-        self.shared
-            .looping
-            .load()
-            .as_ref()
-            .map_or(position / rate, |span| span.audible(position) / rate)
     }
 
     /// A cheap, cloneable, thread-safe read-only view of the playback clock.
