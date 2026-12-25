@@ -203,6 +203,10 @@ fn lists_add_and_scale_the_way_after_effects_has_them() {
 #[test]
 fn a_runaway_expression_stops() {
     assert!(answer("while (true) {}").is_err());
+    let broken = "/* a\r\nb */ var a = `one\ntwo ${1 +}`";
+    assert!(answer(broken).is_err_and(|why| why.contains("line 3")));
+    let later = "var a = `one\ntwo`; 'three\\\nfour'; 1 +";
+    assert!(answer(later).is_err_and(|why| why.contains("line 3")));
     assert!(answer("try { while (true) {} } catch (e) { 1 }").is_err());
     assert!(answer("function f() { return f() } f()").is_err());
     assert!(answer("var a = []; while (true) a.push(1)").is_err());

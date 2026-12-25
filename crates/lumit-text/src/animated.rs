@@ -302,12 +302,16 @@ pub(crate) fn rasterise_line_grown(
 const GROWN_PIXELS: f64 = 4096.0 * 4096.0;
 
 /// How far past their room a block's animated letters reach at this frame, in
-/// whole layer pixels: left, top, right and bottom. Nothing when they stay
-/// inside it, which is every block nobody animates.
+/// whole layer pixels: left, top, right and bottom. Letters nobody animates
+/// reach only where the font draws them past it, as a script's long tails do.
 #[must_use]
 pub fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4] {
     if xforms.is_empty() {
-        [0; 4]
+        if block.plain() {
+            [0; 4]
+        } else {
+            crate::styled::reach::swashes(block)
+        }
     } else if block.plain() {
         line_reach(block.text, block.size, xforms)
     } else {

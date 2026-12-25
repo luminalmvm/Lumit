@@ -39,7 +39,8 @@ fn shared(conv: &mut Conv<'_>, fx: &mut Fx<'_>, node: &Property) {
     fx.point(conv, &id("Start Point"), "from_x", "from_y", 1.0);
     fx.point(conv, &id("End Point"), "to_x", "to_y", 1.0);
     // A path chosen is what the bands are laid along.
-    if fx.mask(conv, &id("Path"), "path").is_some_and(|v| v > 0.0) {
+    fx.mask(conv, &id("Path"), "path");
+    if fx.still(conv, &id("Path")).is_some_and(|v| v >= 1.0) && !conv.masks.is_empty() {
         fx.set(
             "along",
             EffectValue::Choice(lumit_core::fx::effects::audio_spectrum::ALONG_MASK),

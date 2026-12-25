@@ -598,17 +598,39 @@ impl LayerReference {
             .checked_sub(layer.start_offset.0)
             .map_err(|_| BridgeError::InvalidKeyframes)?
             .to_f64();
+        let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+            document: self.document()?,
+            comp: Some(self.comp_id),
+            layer: Some(self.layer_id),
+            comp_time: t + layer.start_offset.0.to_f64(),
+            current_depth: 0,
+            inputs: None,
+        });
+        let _on = lumit_core::expression::OnLayer::at(context.clone(), t);
+        let mut settled = before.clone();
+        lumit_core::shape::settle_path_expressions(&mut settled, t, &context);
+        let was = modifier::items(before);
+        let now = modifier::items(&settled);
+        let unmoved = |entries: &mut Vec<ShapeEntry>| {
+            modifier::items_mut(entries, &mut |item| {
+                if let Some((_, was)) = now.iter().zip(&was).find(|(n, _)| ***n == *item) {
+                    item.clone_from(was);
+                }
+            });
+        };
         if !into_layers {
-            let after = match repeater {
-                Some(id) => expand::expanded(before, id, t).ok_or(BridgeError::InvalidItem)?,
-                None => expand::all_expanded(before, t),
+            let mut after = match repeater {
+                Some(id) => expand::expanded(&settled, id, t).ok_or(BridgeError::InvalidItem)?,
+                None => expand::all_expanded(&settled, t),
             };
+            unmoved(&mut after);
             return self.commit_shape_items(&layer, before, after);
         }
-        let parts = match repeater {
-            Some(id) => expand::split(before, id, t).ok_or(BridgeError::InvalidItem)?,
-            None => expand::split_all(before, t),
+        let mut parts = match repeater {
+            Some(id) => expand::split(&settled, id, t).ok_or(BridgeError::InvalidItem)?,
+            None => expand::split_all(&settled, t),
         };
+        parts.iter_mut().for_each(unmoved);
         let comp = self.composition()?;
         let mut parts = parts.into_iter();
         let kept = parts.next().unwrap_or_default();

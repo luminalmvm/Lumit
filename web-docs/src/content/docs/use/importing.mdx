@@ -298,7 +298,7 @@ theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D lay
 **Holdout** draws what is under it in its place (see [Layers](/use/layers/)).
 
 A file with takes shows an **Animation** group on its layer. **Take** picks one by name, and
-a new layer starts on the first. A take the file has lost reads as **(missing)** and draws at
+a new layer starts on the first. Takes with nothing in them come last. A take the file has lost reads as **(missing)** and draws at
 rest. **Offset** moves it in seconds. The layer's
 [Retime](/use/retime/) times it, as it times footage. **Loop** says what happens past its
 ends:
@@ -566,7 +566,7 @@ at the foot copies the whole report as text.
 
 | In After Effects | In Lumit |
 | --- | --- |
-| Merge Paths | The shapes' [Combine](/use/shapes/#combine-two-shapes). Merge and Add both become **Union**. |
+| Merge Paths | The shapes' [Combine](/use/shapes/#combine-two-shapes). Merge leaves the paths to the fill's rule, so a hole stays a hole. Add becomes **Union**. |
 | Round Corners, Zig Zag, Pucker & Bloat | Worked into the path. |
 | Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
 | A gradient stroke | A stroke in the gradient's first colour. |
