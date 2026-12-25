@@ -100,7 +100,7 @@ fn lightning(
             bits = bits & (bits - 1u);
             let d = seg_dist(pt, p.segs[i]);
             let fade = p.fades[i / 4u][i % 4u];
-            let c = clamp((p.core_radius + 0.5 - d) / max(p.core_radius, 0.5), 0.0, 1.0);
+            let c = clamp((max(p.core_radius, 0.5) + 0.5 - d) / max(p.core_radius, 1.0), 0.0, 1.0);
             core = max(core, fade * c);
             let g = clamp((p.glow_radius - d) / max(p.glow_radius, 1e-3), 0.0, 1.0);
             glow = max(glow, fade * g * g);

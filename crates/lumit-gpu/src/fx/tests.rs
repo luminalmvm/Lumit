@@ -448,6 +448,7 @@ fn wgsl_sharpen_simple_matches_the_cpu_oracle() {
         ("classic", 1.0f32, 1.0f32, 1.0f32),
         ("strong", 3.0, 1.0, 1.0),
         ("wide-radius", 2.0, 3.0, 1.0),
+        ("between-radii", 2.0, 2.4, 1.0),
         ("mixed", 2.0, 1.0, 0.6),
         ("amount-zero", 0.0, 1.0, 1.0),
         ("mix-zero", 2.5, 1.0, 0.0),
@@ -11691,10 +11692,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
     };
     let op_of = |m: Median| {
         let p = m.packed();
-        let n = (2 * p.radius + 1) * (2 * p.radius + 1);
         MedianOp {
             radius: p.radius,
-            keep: (n + 1) / 2,
+            part: p.part,
             alpha_on: f32::from(u8::from(p.alpha)),
             mix: p.mix,
         }
@@ -11703,6 +11703,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
         ("one", of(1.0, false, 100.0)),
         ("two", of(2.0, false, 100.0)),
         ("cap", of(3.0, false, 100.0)),
+        ("below-one", of(0.4, false, 100.0)),
+        ("between", of(1.5, false, 100.0)),
+        ("between-with-alpha", of(2.7, true, 60.0)),
         ("with-alpha", of(2.0, true, 100.0)),
         ("mixed", of(2.0, false, 50.0)),
         ("mix-zero", of(2.0, false, 0.0)),
@@ -11717,7 +11720,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
 
         let worst = worst_f16_ulp(&cpu, &gpu);
         eprintln!("median {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let stored_twice = p.part > 0.0;
+        let most = if stored_twice { 4 } else { 2 };
+        assert!(worst <= most, "{name}: worst {worst} fp16 ULP");
         if name == "mix-zero" || name == "radius-zero" {
             assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
         } else {
@@ -12730,14 +12735,22 @@ fn wgsl_radio_waves_matches_the_cpu_oracle() {
         furthest(&run(later))
     );
 
-    let area = |v: &[f32]| (0..v.len() / 4).filter(|i| v[i * 4 + 3] > 0.25).count();
+    let from_centre = |v: &[f32]| {
+        let (mut ink, mut far) = (0.0f32, 0.0f32);
+        for (i, px) in v.chunks_exact(4).enumerate() {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            ink += px[3];
+            far += px[3] * (x as f32 - 23.5).hypot(y as f32 - 23.5);
+        }
+        far / ink
+    };
     let mut poly_alone = polygon;
     poly_alone.composite_on_original = false;
     let mut star_alone = star;
     star_alone.composite_on_original = false;
     assert!(
-        area(&run(star_alone)) < area(&run(poly_alone)),
-        "a star's outline must be shorter than its polygon's"
+        from_centre(&run(star_alone)) < from_centre(&run(poly_alone)) - 1.0,
+        "a star must draw in towards the middle of its polygon"
     );
 }
 
@@ -15356,10 +15369,9 @@ fn the_matte_scales_the_median_radius() {
         m
     };
     let p = of(2.0).packed();
-    let n = (2 * p.radius + 1) * (2 * p.radius + 1);
     let op = MedianOp {
         radius: p.radius,
-        keep: (n + 1) / 2,
+        part: p.part,
         alpha_on: f32::from(u8::from(p.alpha)),
         mix: p.mix,
     };

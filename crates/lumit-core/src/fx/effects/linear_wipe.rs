@@ -81,9 +81,8 @@ impl LinearWipe {
         cpu::LinearWipeParams {
             normal: [sin, -cos],
             completion: (self.completion / 100.0).clamp(0.0, 1.0),
-            // Floored so the hard-edged case is a step rather than a divide by
-            // zero (docs/14 §4); neither path divides per pixel.
-            band: self.feather.max(0.0).max(1e-3),
+            // One pixel is the finest edge: a slanted or moving one is still smooth.
+            band: self.feather.max(1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
