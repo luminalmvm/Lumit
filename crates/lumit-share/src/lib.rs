@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_the_host_refuses_is_told_to_the_guest_that_made_it() {
+    fn an_edit_the_host_will_not_take_is_told_to_the_guest_that_made_it() {
         let hosted = Arc::new(DocumentStore::new(Document::new()));
         let shared = add_solid(&hosted, "before");
         let host = host(
@@ -969,14 +969,23 @@ mod tests {
         let (document, joining) = join(invite, "Guest", None).unwrap();
         let joined = Arc::new(DocumentStore::new(document));
         let told = Arc::new(AtomicUsize::new(0));
-        let count = told.clone();
-        let events: Events = Arc::new(move |event| {
-            if let Event::Dropped(what) = event {
+        let away = Arc::new(AtomicUsize::new(0));
+        let (count, gone) = (told.clone(), away.clone());
+        let events: Events = Arc::new(move |event| match event {
+            Event::Dropped(what) => {
                 count.fetch_add(what.len(), Ordering::Relaxed);
             }
+            Event::Away => {
+                gone.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
         });
         let _guest = joining.start(joined.clone(), events).unwrap();
 
+        let name_of = |store: &DocumentStore| {
+            let document = store.snapshot();
+            document.item(shared).map(|i| i.name().to_owned())
+        };
         let mut ops = vec![Op::Batch { ops: Vec::new() }; 100_001];
         ops.push(Op::RenameItem {
             id: shared,
@@ -984,9 +993,18 @@ mod tests {
         });
         joined.commit(Op::Batch { ops }).unwrap();
         until("the guest is told", || told.load(Ordering::Relaxed) == 1);
+        assert_eq!(name_of(&joined).as_deref(), Some("before"));
 
-        let name = joined.snapshot().item(shared).map(|i| i.name().to_owned());
-        assert_eq!(name.as_deref(), Some("before"));
+        rename(&joined, shared, &"a".repeat(65 << 20));
+        until("one too large to send", || {
+            told.load(Ordering::Relaxed) == 2
+        });
+        assert_eq!(name_of(&joined).as_deref(), Some("before"));
+        rename(&joined, shared, "shorter");
+        until("the next one goes in", || {
+            name_of(&hosted).as_deref() == Some("shorter")
+        });
+        assert_eq!(away.load(Ordering::Relaxed), 0);
         host.stop();
     }
 
