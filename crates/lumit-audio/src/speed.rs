@@ -18,6 +18,9 @@ fn position(table: &[f64], i: usize) -> f64 {
     let c = i / STEP;
     let along = (i % STEP) as f64 / STEP as f64;
     let a = table.get(c).copied().unwrap_or(f64::NAN);
+    if along == 0.0 {
+        return a;
+    }
     let b = table.get(c + 1).copied().unwrap_or(a);
     a + (b - a) * along
 }
@@ -61,9 +64,11 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize, stop: &AtomicBool) -> Opt
 /// The source played at the table's speed with its pitch kept.
 ///
 /// Grains 40 ms long overlap by half under a Hann window, which sums to one,
-/// so at 100% the source comes back as it was. Each grain starts near where
-/// the table says, moved by up to 10 ms to where it best matches what the
-/// last grain would have carried on into, so the joins don't beat.
+/// so at 100% the source comes back as it was. The middle of each grain is near
+/// where the table says, moved by up to 10 ms to where it best matches what the
+/// last grain would have carried on into, so the joins don't beat. The last one
+/// sits on the end and is never moved, so a clip that carries on from there
+/// joins without a step.
 #[must_use]
 pub fn keep_pitch(
     src: &[f32],
@@ -75,28 +80,41 @@ pub fn keep_pitch(
     let grain = ((rate as usize / 25) & !1).max(64);
     let hop = grain / 2;
     let seek = (rate as i64 / 100).max(1);
-    let window: Vec<f32> = (0..grain)
-        .map(|j| {
-            let x = std::f32::consts::TAU * j as f32 / grain as f32;
-            0.5 - 0.5 * x.cos()
-        })
-        .collect();
     let mono = |at: i64| {
         let (l, r) = frame_at(src, at);
         l + r
     };
 
-    // A grain is laid every `hop` frames, starting half a grain early so the
-    // first frames get the same two grains as every other.
-    let mut out = vec![0.0f32; (frames + grain) * 2];
+    let mut out = vec![0.0f32; frames * 2];
+    let mut lay = |middle: usize, start: i64, rise: usize, fall: usize| {
+        for j in -(rise as i64)..fall as i64 {
+            let Ok(k) = usize::try_from(middle as i64 + j) else {
+                continue;
+            };
+            let Some(pair) = out.get_mut(k * 2..k * 2 + 2) else {
+                break;
+            };
+            let span = if j < 0 { rise } else { fall };
+            let w = 0.5 + 0.5 * (std::f32::consts::PI * j as f32 / span as f32).cos();
+            let (l, r) = frame_at(src, start + hop as i64 + j);
+            pair[0] += l * w;
+            pair[1] += r * w;
+        }
+    };
+
+    let end = position(table, frames);
+    let steady = if end.is_finite() {
+        frames.saturating_sub(hop / 2) / hop
+    } else {
+        frames.div_ceil(hop)
+    };
+    let closing = frames - (steady * hop).min(frames);
     let mut last: Option<i64> = None;
-    let mut at = 0usize;
-    while at < frames + hop {
+    for g in 0..=steady {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        let o = at as i64 - hop as i64;
-        let want = position(table, o.max(0) as usize) + o.min(0) as f64;
+        let want = position(table, g * hop) - hop as f64;
         if want.is_finite() {
             let want = want.round() as i64;
             let start = match last {
@@ -135,25 +153,20 @@ pub fn keep_pitch(
                     best
                 }
             };
-            for (j, w) in window.iter().enumerate() {
-                let Some(k) = (o + j as i64)
-                    .try_into()
-                    .ok()
-                    .filter(|k: &usize| *k < frames)
-                else {
-                    continue;
-                };
-                let (l, r) = frame_at(src, start + j as i64);
-                out[k * 2] += l * w;
-                out[k * 2 + 1] += r * w;
-            }
+            let fall = if g == steady && end.is_finite() {
+                closing
+            } else {
+                hop
+            };
+            lay(g * hop, start, hop, fall);
             last = Some(start);
         } else {
             last = None;
         }
-        at += hop;
     }
-    out.truncate(frames * 2);
+    if end.is_finite() {
+        lay(frames, end.round() as i64 - hop as i64, closing, 0);
+    }
     Some(out)
 }
 
@@ -210,5 +223,61 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "{worst}");
+    }
+
+    #[test]
+    fn a_piece_that_carries_on_joins_without_a_step() {
+        let rate = 48_000;
+        let src: Vec<f32> = sine(310.0, rate as usize * 3, rate)
+            .iter()
+            .zip(sine(733.0, rate as usize * 3, rate))
+            .map(|(a, b)| (a + b) * 0.5)
+            .collect();
+        let steepest = |s: &[f32]| {
+            let steps = s.windows(3).map(|w| (w[2] - w[0]).abs());
+            steps.fold(0.0f32, f32::max)
+        };
+        for speed in [0.5, 2.0, 1.37, -1.0] {
+            let from = if speed < 0.0 { 100_000.0 } else { 9_000.0 };
+            let piece = |first: usize, frames: usize| {
+                let table: Vec<f64> = (0..=frames / STEP + 1)
+                    .map(|c| from + (first + c * STEP) as f64 * speed)
+                    .collect();
+                keep_pitch(&src, &table, frames, rate, &AtomicBool::new(false)).unwrap()
+            };
+            for cut in [300, 700, 11_200, 14_013] {
+                let mut joined = piece(0, cut);
+                joined.extend(piece(cut, 9_000));
+                let step = steepest(&joined[(cut - 40) * 2..(cut + 40) * 2]);
+                assert!(
+                    step < steepest(&src) * 1.2,
+                    "{step} at {cut}, {speed} times"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_is_heard_when_its_picture_is_shown() {
+        let rate = 48_000;
+        let mut src = vec![0.0f32; 96_000 * 2];
+        for v in &mut src[48_000 * 2..48_040 * 2] {
+            *v = 1.0;
+        }
+        for (speed, from) in [(2.0, 0.0), (0.5, 30_000.0), (-1.0, 90_000.0)] {
+            let frames = 60_000;
+            let table: Vec<f64> = (0..=frames / STEP + 1)
+                .map(|c| from + (c * STEP) as f64 * speed)
+                .collect();
+            let out = keep_pitch(&src, &table, frames, rate, &AtomicBool::new(false)).unwrap();
+            let (sum, at) = out
+                .chunks_exact(2)
+                .enumerate()
+                .fold((0.0, 0.0), |(sum, at), (i, p)| {
+                    (sum + f64::from(p[0]), at + i as f64 * f64::from(p[0]))
+                });
+            let off = at / sum - (48_020.0 - from) / speed;
+            assert!(off.abs() < 240.0, "{off} frames out at {speed} times");
+        }
     }
 }
