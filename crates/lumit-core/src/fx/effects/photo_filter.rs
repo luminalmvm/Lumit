@@ -96,8 +96,7 @@ pub struct PhotoFilter {
 }
 
 impl PhotoFilter {
-    /// The Custom option's index — the last, so adding a filter above it does
-    /// not renumber a saved project.
+    /// The Custom option's index.
     pub const CUSTOM: u32 = 20;
 
     /// The twenty named filters, as sRGB bytes. Stored in the form they are

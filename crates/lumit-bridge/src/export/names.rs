@@ -1,9 +1,7 @@
 use super::preset_default_file_name;
 
-/// The suggested file name for `preset` — a faithful port of
-/// `shell::export_default_file_name`: with no (or a blank) template, the preset's
-/// own default file name byte-for-byte; otherwise the template with `{comp}`/
-/// `{preset}`/`{date}` substituted, sanitised, and forced to end in `.mp4`.
+/// The suggested file name for `preset`: with no (or a blank) template, the
+/// preset's own default file name byte-for-byte.
 pub(super) fn export_default_file_name(
     preset: &str,
     comp_name: &str,
@@ -22,8 +20,7 @@ pub(super) fn export_default_file_name(
 }
 
 /// Substitute `{comp}`/`{preset}`/`{date}` in a filename template,
-/// sanitise against characters Windows forbids, and guarantee a `.mp4` suffix —
-/// a faithful port of `shell::render_filename_template`.
+/// sanitise against characters Windows forbids, and guarantee a `.mp4` suffix.
 fn render_filename_template(template: &str, comp_name: &str, preset_stem: &str) -> String {
     let date = today_utc_date();
     let substituted = template
@@ -38,8 +35,7 @@ fn render_filename_template(template: &str, comp_name: &str, preset_stem: &str) 
 }
 
 /// Replace characters illegal in a Windows file name (and control characters)
-/// with `_`, falling back to `export` if nothing usable remains — a faithful
-/// port of `shell::sanitise_windows_filename`.
+/// with `_`, falling back to `export` if nothing usable remains.
 fn sanitise_windows_filename(raw: &str) -> String {
     const ILLEGAL: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     let cleaned: String = raw

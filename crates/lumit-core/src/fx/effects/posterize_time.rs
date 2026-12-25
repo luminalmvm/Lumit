@@ -12,12 +12,9 @@
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;
 
-/// Posterize time's controls.
-///
-/// The Scope choice was removed (owner, 2026-07-19): the reach is implied
-/// by the carrier now — a plain layer holds its own source and effect stack, an
-/// adjustment layer holds everything below (that *is* its effect input). A stored
-/// `scope` on an old instance is simply unread.
+/// The reach is implied by the carrier: a plain layer holds its own source and
+/// effect stack, an adjustment layer holds everything below. A stored `scope` on
+/// an old instance is simply unread.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "posterize_time",
@@ -54,9 +51,7 @@ impl EffectDef for PosterizeTimeDef {
         &<PosterizeTime as EffectMetadata>::SCHEMA
     }
 
-    /// Orchestration only — it holds time, it does not draw. The resolve step
-    /// pushes no op for it at all, which is exactly what the old `resolve_one`
-    /// returning `None` meant.
+    /// Orchestration only — it holds time, it does not draw.
     fn is_image_op(&self) -> bool {
         false
     }

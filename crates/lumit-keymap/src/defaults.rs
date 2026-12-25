@@ -29,12 +29,8 @@ pub fn default_keymap() -> Keymap {
         row(Global, "J", "playback.shuttle.reverse"),
         row(Global, "K", "playback.shuttle.pause"),
         row(Global, "L", "playback.shuttle.forward"),
-        // Stepping a frame is `Mod`+arrow, not the bare arrow. The
-        // bare arrows used to do it, which meant the app-wide transport owned
-        // the two keys every list, field and canvas wants for moving *within*
-        // itself — so nothing else could ever be given them. `Mod` is the
-        // platform's primary modifier, so this is Ctrl+arrow on Windows and
-        // Linux and Cmd+arrow on macOS, like every other `Mod` chord here.
+        // Stepping a frame is `Mod`+arrow, not the bare arrow, which every
+        // list, field and canvas wants for moving *within* itself.
         row(Global, "Mod+ArrowRight", "playback.frame.next"),
         row(Global, "Mod+ArrowLeft", "playback.frame.prev"),
         row(Global, "PageDown", "playback.frame.next"),
@@ -73,24 +69,17 @@ pub fn default_keymap() -> Keymap {
         row(Global, "B", "workarea.set.start"),
         row(Global, "N", "workarea.set.end"),
         row(Global, "*", "marker.add"),
-        // `Shift+M` is the second way in. Premiere and Vegas both drop a
-        // marker on `M`, which is the habit the owner arrives with — but `M`
-        // reveals Masks in the Timeline and that is After Effects' oldest
-        // reflex, so the letter stays where it is and the marker takes Shift.
-        // Two chords for one action is not a clash; `*` still works.
+        // `M` reveals Masks in the Timeline, so the marker takes Shift.
         row(Global, "Shift+M", "marker.add"),
         row(Global, "Delete", "edit.delete.selection"),
         row(Global, "Backspace", "edit.delete.selection"),
-        // Cut, copy and paste had menu rows and no chords at all: the
-        // three keys everyone's fingers reach for first did nothing to a
-        // selected layer. Global, because what they act on is whatever is
-        // selected — keyframes in the Timeline, else an effect, else the layer.
+        // Global, because what they act on is whatever is selected —
+        // keyframes in the Timeline, else an effect, else the layer.
         row(Global, "Mod+X", "edit.cut"),
         row(Global, "Mod+C", "edit.copy"),
         row(Global, "Mod+V", "edit.paste"),
         row(Global, "Mod+Shift+P", "palette.open"),
-        // The FX console: Video Copilot's own chord, and the one the
-        // owner asked for.
+        // The FX console: Video Copilot's own chord.
         row(Global, "Mod+Space", "console.open"),
         row(Global, "Tab", "comp.flowchart"),
         row(Global, "Mod+M", "export.queue.add"),
@@ -125,12 +114,8 @@ pub fn default_keymap() -> Keymap {
         row(Global, "`", "panel.maximise"),
         row(Global, "Shift+F3", "graph.toggle"),
         // Retime is app-wide, not Timeline-scoped: the shell runs it whatever
-        // panel is fronted, and Composition ▸ Enable Retime carries the same
-        // command. Mod+Alt+T is After Effects' own Time Remap chord, and it is
-        // also one Windows cannot steal — the briefly-shipped Alt+Shift+T was
-        // a misremembering, and it collided with the Windows input-language
-        // switch anyway. One chord, like every other action; anyone who wants
-        // a second can bind it.
+        // panel is fronted. Mod+Alt+T is After Effects' own Time Remap chord;
+        // Alt+Shift+T collided with the Windows input-language switch.
         row(Global, "Mod+Alt+T", "layer.retime.enable"),
         row(Global, "Mod+Shift+R", "layer.retime.hold"),
         row(Global, "Mod+Alt+R", "layer.retime.ramp"),
@@ -231,12 +216,6 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "Mod+Shift+D", "layer.split"),
         row(Timeline, "Mod+D", "layer.duplicate"),
         row(Timeline, "Mod+Shift+C", "layer.precompose"),
-        // Ctrl+G folds the selected run into a group and Ctrl+Shift+G takes the
-        // fold away — the chord every editor with groups in it uses,
-        // and free in Lumit: `G` alone is the pen in the Tools context, which
-        // is a different context and an unmodified key. It sits beside
-        // Pre-compose deliberately: the two are the light fold and the heavy
-        // one, and they belong under the same finger.
         row(Timeline, "Mod+G", "layer.group"),
         row(Timeline, "Mod+Shift+G", "layer.ungroup"),
         row(Timeline, "=", "timeline.zoom.in"),
@@ -246,9 +225,6 @@ pub fn default_keymap() -> Keymap {
         row(Timeline, "Mod+Alt+`", "timeline.collapse.all"),
         row(Timeline, "Mod+Alt+Shift+`", "timeline.expand.all"),
         row(Timeline, "Enter", "layer.rename"),
-        // Enter renames the selected thing wherever one is selected:
-        // the item in the Project panel, the effect in Effect controls — the
-        // same key the Timeline has always used for its layers.
         row(Project, "Enter", "item.rename"),
         row(Project, "Mod+D", "item.duplicate"),
         row(Project, "ArrowUp", "item.select.prev"),
@@ -500,9 +476,7 @@ pub fn default_keymap() -> Keymap {
         }
     }
     // Numbered markers: `Shift+N` drops marker *N* at the playhead and
-    // the bare digit jumps back to it — After Effects' own pairing. The pairing
-    // is the point: the key that sets a cue is the key that returns to it, with
-    // the modifier as the only difference.
+    // the bare digit jumps back to it — After Effects' own pairing.
     for d in 0..=9u8 {
         if let Some(b) = row(Global, &format!("Shift+{d}"), &format!("marker.add.{d}")) {
             bindings.push(b);
@@ -555,14 +529,8 @@ const RETIRED: &[(KeyContext, &str, &str)] =
 /// wins for every action it names, and an action it never heard of — one added
 /// to Lumit after that file was written — keeps its default binding.
 ///
-/// **The bug this exists for.** A stored keymap used to replace the map whole,
-/// so the first release to add an action left it unbound for everybody who had
-/// ever saved a keymap: their app simply did not have the key. It was found
-/// when `Ctrl+C` did nothing in a build whose tests all passed — the tests
-/// start from the defaults, and only a real session has a stored file.
-///
 /// An action the user deliberately unbound stays unbound: that is what
-/// [`Keymap::unbound`] records, and why it had to exist.
+/// [`Keymap::unbound`] records.
 #[must_use]
 pub fn with_new_defaults(stored: Keymap) -> Keymap {
     let mut out = stored;
@@ -616,13 +584,8 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
 
 /// The "After Effects" muscle-memory preset (docs/07 §15).
 ///
-/// Starts from the shipped default — which already follows After Effects
-/// wherever the two agree: the V/H/Z/Y/Q/G/W tool letters, the P/S/R/T/A/E/M/U
-/// reveals, `[` / `]` and Alt+`[` / Alt+`]` for layer in/out and trims,
-/// Home/End and the Page keys, Space transport, I/O to the layer's in/out
-/// point, B/N for the work area, Mod+D duplicate, Mod+Shift+D split,
-/// Mod+Shift+C precompose, the F9 eases, and Mod+Alt+T for Retime — and
-/// re-points the places where the default deviates from AE:
+/// Starts from the shipped default and re-points the places where the default
+/// deviates from AE:
 ///
 /// - **J / K** go to the previous / next keyframe, app-wide (AE's habit), and
 ///   the Vegas-style J/K/L shuttle is dropped — AE has no shuttle, and freeing
@@ -631,9 +594,6 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
 /// - **C** selects the camera tool and **Shift+C** the razor: AE's `C` cycles
 ///   its camera tools, and the razor — which AE does not have as a tool —
 ///   takes the modified key the two swapped.
-///
-/// Every binding re-points an action id the app already ships; the preset
-/// adds no new actions and no user-facing strings of its own.
 #[must_use]
 pub fn after_effects_preset() -> Keymap {
     let mut km = default_keymap();
@@ -673,48 +633,10 @@ pub fn after_effects_preset() -> Keymap {
 
 /// The "Vegas Pro" muscle-memory preset.
 ///
-/// Starts from the shipped default, which already agrees with Vegas on Space,
-/// the J/K/L shuttle, Mod+X/C/V, Delete, undo and redo, the bare digits that
-/// go to a marker, I and O for the marked span in the Cut timeline and
-/// Alt+`[` / Alt+`]` for a layer's trims, and re-points the rest. The Cut
-/// timeline first, since that is where a Vegas editor works:
-///
-/// - **S** cuts at the playhead, on the picked clips' tracks or on every
-///   track with nothing picked, which is what Vegas's split does. Snapping
-///   moves to **F8**, where Vegas has it.
-/// - **Alt+`[`** and **Alt+`]`** trim a clip's start and end to the playhead.
-///   The ripple trims go beside them with Shift, which takes them off Q and
-///   W: Q is Vegas's loop key and **W** goes to the start, and neither
-///   should cut.
-/// - **Up** and **Down** zoom, **Alt+Left** and **Alt+Right** step a frame,
-///   and with Mod as well they go to the edit point either side.
-/// - The numeric keypad nudges the picked clips: **1** and **3** a frame
-///   earlier and later, **8** and **2** up and down a track.
-/// - **Mod+Shift+U** turns linked selection on and off, the chord that
-///   ignores event grouping there.
-/// - **Mod+L** turns auto ripple on and off and **Mod+Shift+X** automatic
-///   crossfades. Quantise to frames is on Alt+F8 already.
-/// - **Q** turns looping on and off, and **Mod+Shift+E** shows and hides the
-///   speed lines on the clips, Vegas's chord for its envelopes.
-/// - **V** and **P** show and hide a track's volume and pan envelopes, and
-///   the select tool moves to **Shift+V**. Vegas's own Ctrl+D duplicates here.
-/// - **Mod+Shift+V** pastes a clip's attributes. Takes and regions agree already.
-/// - The wheel zooms time with no key held, and Ctrl with it scrolls the
-///   tracks.
-/// - **G** groups the picked clips and **U** takes them out of their group.
-///   Slide keeps no key, as Vegas slides with Ctrl+Alt held.
-/// - **M** adds a marker, anywhere.
+/// - Slide keeps no key, as Vegas slides with Ctrl+Alt held.
 /// - **Enter** stops playback in place. Stopped, it is each panel's own again.
-/// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** add an empty Audio,
-///   Sequence or Adjustment layer, anywhere. Not on a Mac, where Cmd+Q quits
-///   and Cmd+Shift+Q logs out before Lumit hears either.
-///
-/// In the Timeline, **S** splits the layer, **I** and **O** set the work
-/// area as they do in the Cut timeline, Up and Down zoom, and `L` shuttles
-/// as it does everywhere else. Scale, Masks and Audio are revealed with
-/// Shift held instead.
-///
-/// Every binding re-points an action id the app already ships.
+/// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** are not bound on a
+///   Mac, where Cmd+Q quits and Cmd+Shift+Q logs out before Lumit hears either.
 #[must_use]
 pub fn vegas_preset() -> Keymap {
     use KeyContext::{Cut, Global, Timeline};

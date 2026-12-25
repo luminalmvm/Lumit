@@ -2,10 +2,7 @@
 //! layer's: a circle, a square, a triangle, a star and a cloud.
 //!
 //! Each is drawn on the host, white with its coverage in alpha (white times
-//! alpha is the same picture premultiplied or not), and the particle's own
-//! colour tints it exactly as it tints a layer's picture. The renderer uploads
-//! each once a device, keeps it, and hands it to both render paths as a
-//! sprite.
+//! alpha is the same picture premultiplied or not).
 
 /// What Sprite mode stamps: the Sprite layer's picture, or one of these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,7 +40,6 @@ impl SpriteShape {
 /// still has a clean edge; the stamp scales it to the particle's size.
 pub const SIZE: u32 = 256;
 
-/// The fewest and most points a Star sprite has.
 pub const STAR_POINTS_MIN: u32 = 4;
 pub const STAR_POINTS_MAX: u32 = 8;
 

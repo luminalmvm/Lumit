@@ -86,8 +86,6 @@ enum ToolMode {
   // Cutting a subject out of a shot (docs/impl/roto.md §6). The
   // **Roto brush** scribbles what is subject and what is not — `Alt` says "not"
   // — and **Refine edge** paints the band where the edge is allowed to be soft.
-  // Both are live: a scribble is an edit to the Roto brush effect on the layer,
-  // and the propagation carries it through the shot.
   rotoBrush(ToolGroup.roto, LumitIcon.rotoBrush, ready: true),
   refineEdge(ToolGroup.roto, LumitIcon.refineEdge, ready: true),
 
@@ -309,9 +307,7 @@ class ToolsState extends ChangeNotifier {
   /// It lives here, on the toolbar's own state, because the toolbar is where
   /// the switch that applies to a *gesture* goes — and the Viewer's guides menu
   /// shows the same switch under its own name, the way the layer-controls
-  /// switch is shown in two places. It was taken off the strip when nothing in
-  /// the application read it; it is back because the Viewer's layer
-  /// drags read it now.
+  /// switch is shown in two places.
   ///
   /// On by default, as the Timeline's magnet is: `Ctrl` held suspends it for
   /// the length of a gesture, which is the escape hatch for the one drag in ten
@@ -346,8 +342,7 @@ class ToolsState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Put [group]'s options back as they ship, for the tool's own menu. The
-  /// starting values are the ones below, so each is written once.
+  /// Put [group]'s options back as they ship, for the tool's own menu.
   void resetOptionsOf(ToolGroup group) {
     switch (group) {
       case ToolGroup.select || ToolGroup.rotate:
@@ -464,8 +459,7 @@ class ToolsState extends ChangeNotifier {
   /// The **stroke** a shape layer's art is outlined in, and how wide that
   /// outline is in layer pixels.
   ///
-  /// Live since shape layers landed: a width of zero draws no outline, which is
-  /// how a fill-only shape is made.
+  /// A width of zero draws no outline, which is how a fill-only shape is made.
   ToolColour get stroke => paintOf(_tool.group).stroke;
 
   bool get strokeOn => paintOf(_tool.group).strokeOn;
@@ -475,8 +469,7 @@ class ToolsState extends ChangeNotifier {
   /// The **brush**: how wide a paint stroke is in layer pixels, how hard its
   /// edge is and how opaque the mark it leaves. Its own settings rather
   /// than the shape tools' stroke, because a brush is a different thing that
-  /// happens to have a width — and because these three are live while the
-  /// stroke pair is not.
+  /// happens to have a width.
   double _brushSize = 20;
   double get brushSize => _brushSize;
   set brushSize(double value) {

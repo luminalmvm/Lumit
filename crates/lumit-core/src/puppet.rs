@@ -1,36 +1,15 @@
 //! Puppet: the mesh, the deformer and the warp (docs/impl/puppet.md §1–§3).
 //!
-//! # In plain terms
+//! [`solve`] is two rounds of ordinary simultaneous equations (Igarashi,
+//! Moscovich & Hughes 2005): the first round lets each triangle turn *and*
+//! resize, the second round takes the resizing back out, which is what stops
+//! limbs inflating as they bend.
 //!
-//! You have a picture of a character — a cutout with an arm, say — and you want
-//! to wave the arm without cutting the layer apart. Puppet does it in three
-//! steps, and all three live in this file.
-//!
-//! First it lays a **mesh** of small triangles over the opaque part of the
-//! picture, like chicken wire bent to the silhouette. Finding the silhouette is
-//! [`build_mesh`]: grow the opaque region by a few pixels, walk its outline,
-//! straighten the outline's staircase into a handful of straight runs, and fill
-//! what is inside with triangles of roughly one size.
-//!
-//! Then you place **pins**: a pin says "this spot of the picture is under my
-//! thumb". [`solve`] moves the mesh so the pinned spots follow your thumbs while
-//! every triangle in between tries as hard as it can to keep its own shape — to
-//! turn and slide rather than stretch. That "tries to keep its shape" is the
-//! whole trick; it is what makes an arm *bend at the elbow* instead of smearing
-//! like taffy. The maths is two rounds of ordinary simultaneous equations
-//! (Igarashi, Moscovich & Hughes 2005): the first round lets each triangle turn
-//! *and* resize, the second round takes the resizing back out, which is what
-//! stops limbs inflating as they bend.
-//!
-//! Finally [`apply_puppet`] redraws the picture through the moved mesh: each
-//! triangle carries its patch of pixels to wherever it ended up.
-//!
-//! Three other pin kinds season that basic move. A **starch** pin stiffens a
-//! region, so a torso stays rigid while the limbs bend — it multiplies the
-//! "keep your shape" term for the triangles it covers. An **overlap** pin says
-//! which part draws in front when the picture folds over itself. A **bend** pin
-//! rotates and scales a region about itself, so a hand can wave from the wrist
-//! without the wrist travelling.
+//! A **starch** pin stiffens a region, so a torso stays rigid while the limbs
+//! bend — it multiplies the "keep your shape" term for the triangles it covers.
+//! An **overlap** pin says which part draws in front when the picture folds over
+//! itself. A **bend** pin rotates and scales a region about itself, so a hand
+//! can wave from the wrist without the wrist travelling.
 
 use std::sync::Arc;
 
@@ -635,14 +614,11 @@ fn triangulate(
         // blobs come out disjoint, which is why this is a conforming mesh and
         // not a clipped grid.
         //
-        // The centroid sample alone is not quite enough, and the weld test
-        // (§7.3) is where it shows: two blobs whose silhouettes share a
-        // straight edge — two legs standing on the same ground line — leave the
-        // hull triangulator a long, thin sliver bridging the gap, and that
-        // sliver's centroid sits a fraction of a pixel *inside* the shared
-        // edge. So the faces spade's own flood fill already called outer are
-        // dropped first. Cheaper than sampling a triangle at several points,
-        // and it is the same closed contours doing the deciding.
+        // The centroid sample alone is not quite enough: two blobs whose
+        // silhouettes share a straight edge leave a long, thin sliver bridging
+        // the gap, and that sliver's centroid sits a fraction of a pixel
+        // *inside* the shared edge. So the faces spade's own flood fill already
+        // called outer are dropped first.
         let mut remap = vec![u32::MAX; cdt.num_vertices()];
         let mut vertices: Vec<[f64; 2]> = Vec::new();
         let mut triangles: Vec<[u32; 3]> = Vec::new();

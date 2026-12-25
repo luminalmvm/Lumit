@@ -27,7 +27,7 @@ pub struct WarpParams {
 ///
 /// `motion` is `(α, β, vx, vy)`: while the frame was read the picture moved
 /// `[[α, −β], [β, α]]·q + (vx, vy)` pixels a frame, the frame's slide, turn and
-/// growth. `readout` is `(r, axis, size, 0)`: the read took `r` of a frame
+/// growth. `readout` is `(r, axis, size, start)`: the read took `r` of a frame
 /// interval along x (axis 0) or y (axis 1), over `size` pixels starting at
 /// `start`. A point at `c` along the axis was read
 /// `r·((c − start) / size − 0.5)` of a frame from the middle,

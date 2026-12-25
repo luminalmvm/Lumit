@@ -26,9 +26,7 @@ pub const WIPE_OPTIONS: &[&str] = &["Clockwise", "Anticlockwise", "Both"];
     ),
 )]
 pub struct RadialWipe {
-    /// Where the hand pivots, px@comp (point parameters are PIXELS). The schema
-    /// default is nominal 1080p centre; `instantiate_for_raster` centres a
-    /// fresh instance on the actual comp.
+    /// Where the hand pivots, px@comp (point parameters are PIXELS).
     #[slider(label = "Wipe centre x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 
@@ -37,9 +35,6 @@ pub struct RadialWipe {
 
     /// How far round the sweep has got, per cent. **50 by default, where AE's
     /// is 0**, for docs/08 §3.39's reason (§1.2: no no-op defaults).
-    /// Closed 0..100: a wipe cannot be less than begun or more than
-    /// complete, so the range is the parameter, and typing past either end
-    /// would offer a picture that does not exist.
     #[bounded(min = 0.0, max = 100.0, default = 50.0, unit = Percent)]
     pub completion: f32,
 

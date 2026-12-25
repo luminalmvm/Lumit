@@ -30,10 +30,7 @@ impl Realiser<'_> {
         // where a small solid far off focus would otherwise fade out of it.
         let mut sharp: Vec<Option<(wgpu::Texture, (f32, f32))>> = Vec::new();
         // How much wider and taller each layer's finished picture is than the
-        // source it started from. `(1.0, 1.0)` for every layer whose
-        // stack holds no Tile above 100 % output, which is every layer until one
-        // does — and multiplying a placement by 1.0 moves nothing, so the
-        // composite below is byte for byte what it was.
+        // source it started from.
         let mut grown: Vec<(f32, f32)> = Vec::with_capacity(layers.len());
         // Where a highlight is seen from: the camera the frame is drawn
         // through, which is the default one when the comp has no camera.

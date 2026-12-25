@@ -6,12 +6,8 @@ use lumit_fx_macros::Effect;
 /// Transform's controls.
 ///
 /// The four point components are px@comp (point parameters are pixels, never
-/// per cent), declared `Px` so the resolve step scales them by the §2.3
-/// preview factor and
-/// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::rescale_spatial)
-/// moves them again if the stack is reused at another size — exactly what the old
-/// arm and `rescale_px` did between them. Scale is per cent and rotation is
-/// degrees, and neither follows the raster, which is why they stay `Raw`.
+/// per cent). Scale is per cent and rotation is degrees, and neither follows the
+/// raster.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "transform",
@@ -104,9 +100,7 @@ impl Transform {
     /// The anchor, position, scale, rotation, skew, opacity and mix the kernel
     /// wants (docs/impl/effect-registry.md §2.4). The two points arrive already
     /// scaled by the §2.3 preview factor; the per-cent pairs become plain
-    /// fractions, exactly as the old resolve arm's `px`/`pct` helpers made them.
-    /// Both render paths read this one method, so the CPU reference and the WGSL
-    /// kernel cannot drift apart.
+    /// fractions.
     pub fn packed(self) -> TransformPacked {
         (
             [self.anchor_x, self.anchor_y],

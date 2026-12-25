@@ -1,17 +1,6 @@
 //! **Layer styles** (docs/impl/layer-styles.md §7): After Effects'
 //! `ADBE Layer Styles` group onto [`Layer::styles`](lumit_core::model::Layer).
 //!
-//! # In plain terms
-//!
-//! Photoshop's wardrobe — a shadow behind a layer, a glow around it, a colour
-//! or a ramp across its face, a stroke round its edge — is a fixed family of
-//! nine named slots rather than a stack of effects, and After Effects carries
-//! it over unchanged. The walker already captured the whole group: every style,
-//! every dial, every keyframe. What happens here is the **map**: each style
-//! becomes an ordinary Lumit effect instance in the layer's second, order-locked
-//! list, and its dials come across through exactly the machinery an effect's do
-//! ([`Fx`](super::fx_colour::Fx)).
-//!
 //! Four things are worth knowing before reading the table below.
 //!
 //! **Only the styles After Effects reports as *on* are imported.** The DOM
@@ -82,9 +71,6 @@ pub(crate) fn styles(
         let Some(name) = node.match_name.as_deref() else {
             continue;
         };
-        // Every slot the DOM lists is present on a layer that has ever had the
-        // group; only the ones switched on were actually added (see the module
-        // note).
         if node.enabled != Some(true) {
             continue;
         }

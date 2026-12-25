@@ -106,8 +106,6 @@ pub fn parse_spi1d(what: &str, text: &str) -> Result<Curve> {
                 let sample = match values.as_slice() {
                     [v] => [*v; 3],
                     [r, g, b] => [*r, *g, *b],
-                    // Two components has no meaning in the format; the check
-                    // above rejects anything but 1 or 3 in practice.
                     _ => return Err(bad(what, "a data row must have 1 or 3 values")),
                 };
                 data.push(sample);

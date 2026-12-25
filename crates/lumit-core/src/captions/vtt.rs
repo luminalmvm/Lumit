@@ -7,10 +7,6 @@
 //! front of it. Lumit writes those, so a player that highlights words as they
 //! are spoken can, and reads them back, so a file made elsewhere keeps its
 //! word timing.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 
@@ -77,11 +73,6 @@ fn escape(text: &str) -> String {
 ///
 /// Notes, styles and regions are skipped, and so are a cue's settings. A
 /// voice tag becomes the caption's speaker label; every other tag is dropped.
-///
-/// # Errors
-///
-/// [`CaptionsError::Unreadable`] with the line that broke, and
-/// [`CaptionsError::Empty`] for a file with no captions in it.
 pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     let text = text.trim_start_matches('\u{feff}');
     let lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r')).collect();
