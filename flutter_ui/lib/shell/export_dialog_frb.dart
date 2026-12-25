@@ -964,7 +964,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   BridgeExportSpec get _spec => _settings();
 
   BridgeExportSpec _settings({(int, int)? sample,bool asPreset=false}) {
-    final (start, end) = sample ?? (asPreset && _range == _unsaidRange ? (-1,-1) : _range);
+    final (start, end) = sample ?? (_range == _unsaidRange ? (-1, -1) : _range);
     final (width, height) = _outputSize;
     final own = !_resize && _divisor == 1;
     return BridgeExportSpec(
