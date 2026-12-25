@@ -484,9 +484,9 @@ fn a_slowed_graph_shows_the_same_video_under_a_time_adjustment() {
     let comp = comp_with(10, vec![blur.clone(), slow.clone()]);
     let (_, draws) = built(&doc, &comp, 3.0, &probes);
     let below = of(&draws, blur.id).accumulation_below.as_ref();
-    for (off, (draws, _)) in offsets.iter().zip(&below.expect("a shutter").samples) {
+    for (off, sample) in offsets.iter().zip(&below.expect("a shutter").samples) {
         assert_eq!(
-            pictures(of(draws, slow.id)),
+            pictures(of(&sample.draws, slow.id)),
             alone(3.0 + off * 0.1),
             "{off}"
         );

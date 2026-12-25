@@ -387,9 +387,10 @@ fn a_layer_that_holds_itself_steps_under_a_shutter() {
             _ => held.position.0,
         }
     };
-    for (off, (draws, _)) in offsets.iter().zip(samples) {
+    for (off, sample) in offsets.iter().zip(samples) {
         let wanted = if *off < 0.0 { 20.0 } else { 50.0 };
-        assert!((at(draws) - wanted).abs() < 1e-3, "{off}: {}", at(draws));
+        let shown = at(&sample.draws);
+        assert!((shown - wanted).abs() < 1e-3, "{off}: {shown}");
     }
 }
 
