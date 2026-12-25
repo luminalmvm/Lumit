@@ -103,6 +103,10 @@ pub fn layer(
         }
     }
 
+    if ty == NULL && matches!(out.role, Role::MatteCopy { .. }) {
+        ty = SHAPE;
+        m.insert("shapes".into(), Value::Array(Vec::new()));
+    }
     m.insert("ty".into(), Value::from(ty));
     cx.fmt.name(&mut m, &l.name);
     m.insert("ind".into(), Value::from(out.ind));
@@ -136,7 +140,7 @@ pub fn layer(
     if matches!(out.role, Role::MatteCopy { .. }) {
         m.insert("td".into(), Value::from(1));
     }
-    if let Some(matte) = out.matte {
+    if let Some(matte) = out.matte.filter(|_| ty != NULL) {
         let tt = match (matte.luma, matte.inverted) {
             (false, false) => 1,
             (false, true) => 2,

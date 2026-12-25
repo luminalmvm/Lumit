@@ -174,3 +174,22 @@ fn a_keyed_colour_is_exported_through_the_colours_lumit_shows() {
     let [r, g, b] = half_way();
     assert!(svg.contains(&crate::colour::hex([r, g, b])), "{svg}");
 }
+
+#[test]
+fn a_dashed_polygon_is_one_the_web_player_reads() {
+    let mut polygon = square(10.0);
+    polygon.primitive = Some(ShapePrimitive {
+        kind: 2,
+        outer_radius: Property::fixed(40.0),
+        ..ball_layer_primitive()
+    });
+    polygon.dashes = [9.0, 4.0, 2.0, 4.0].map(Property::fixed).to_vec();
+    let bytes = exported(vec![ShapeEntry::Item(polygon)], Format::Lottie);
+    let file: Value = serde_json::from_slice(&bytes).unwrap();
+    let parts = file["layers"][0]["shapes"][0]["it"].as_array().unwrap();
+    let part = |ty: &str| parts.iter().find(|p| p["ty"] == ty).unwrap();
+    assert!(part("sr").get("ir").is_none() && part("sr").get("is").is_none());
+    let dashes = part("st")["d"].as_array().unwrap();
+    let names: std::collections::HashSet<_> = dashes.iter().map(|d| d["nm"].as_str()).collect();
+    assert_eq!(names.len(), 5);
+}
