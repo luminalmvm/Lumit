@@ -54,7 +54,8 @@ around it. Removing a property's last keyframe leaves it at the value that keyfr
 
 ## Move and delete
 
-- Drag a keyframe along the layer's row to move it in time.
+- Drag a keyframe along the layer's row to move it in time. It can go past other keyframes,
+  but not land on one: let go on another keyframe's time and it returns to where it was.
 - Select several and drag them together.
 - Hold `Ctrl+Alt` (`Cmd+Option` on macOS, `Ctrl+Shift` on Linux) to stagger them instead.
   Each layer's keyframes move by their share, in the order the

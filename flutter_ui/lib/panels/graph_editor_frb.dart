@@ -1595,9 +1595,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       // and it is each curve's own scale the hand was working against.
       final own = range;
       final span = (own.$2 - own.$1).abs() < 1e-12 ? 1.0 : own.$2 - own.$1;
-      final dValue = widget.lens == GraphLens.value && height > 0
-          ? -drag.dyPx / height * span
-          : 0.0;
+      final dValue =
+          widget.lens == GraphLens.value && height > 0 && !channel.isPath
+              ? -drag.dyPx / height * span
+              : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
       if (widget.magnet) moved = moved.roundToDouble();
       return (moved, value + dValue);

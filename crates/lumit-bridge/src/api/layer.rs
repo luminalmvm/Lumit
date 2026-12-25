@@ -633,6 +633,17 @@ pub struct BridgeMask {
 /// a string until it runs — so it is passed through and the renderer's own
 /// reads keep their clamps.
 #[frb(ignore)]
+fn path_key_order(keys: &[BridgeKeyframe]) -> Vec<usize> {
+    let order: Vec<usize> = keys.iter().map(|k| k.value as usize).collect();
+    let mut seen = order.clone();
+    seen.sort_unstable();
+    if seen.into_iter().eq(0..keys.len()) {
+        order
+    } else {
+        (0..keys.len()).collect()
+    }
+}
+
 pub(crate) fn clamped_property(
     scalar: &BridgeScalar,
     offset: Rational,
@@ -3369,11 +3380,12 @@ impl LayerReference {
             if j == i {
                 continue;
             }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
+            if key.time == to {
                 return Ok(false);
             }
         }
         mask.path_keys[i].time = to;
+        mask.path_keys.sort_by_key(|k| k.time);
         self.commit_masks(masks)?;
         Ok(true)
     }
@@ -3406,6 +3418,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -3413,7 +3426,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &masks[at].path_keys[i]
+                &masks[at].path_keys[order[i]]
             } else {
                 match masks[at].path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,
@@ -4008,11 +4021,12 @@ impl LayerReference {
             if j == i {
                 continue;
             }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
+            if key.time == to {
                 return Ok(false);
             }
         }
         item.path_keys[i].time = to;
+        item.path_keys.sort_by_key(|k| k.time);
         self.commit_shape_items(&layer, before, items)?;
         Ok(true)
     }
@@ -4045,6 +4059,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -4052,7 +4067,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &item.path_keys[i]
+                &item.path_keys[order[i]]
             } else {
                 match item.path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,

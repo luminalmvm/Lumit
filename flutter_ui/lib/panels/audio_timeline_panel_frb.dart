@@ -3402,7 +3402,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// rows and a lane knows only its own.
   void _moveHeldKeys(KeyStretch moved, List<AudioTrackRow> tracks, double fps,
       int fpsNum, int fpsDen) {
+    final ids = <String, String>{};
     if (commitKeyGesture(
+      ids: ids,
       places: [
         // On each row's own clock: the travel is the same number in both, and
         // a clip's key is written where the clip counts from.
@@ -3416,6 +3418,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,
     )) {
+      _laneKeys.value = {for (final id in _laneKeys.value) ids[id] ?? id};
       _afterWrite();
     }
   }
