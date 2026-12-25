@@ -27,6 +27,7 @@ struct LayerUniform {
     cut: vec4<f32>,
     // A piece's corners in the layer's own 0..1 space, two to a row.
     piece: array<vec4<f32>, 5>,
+    origin: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;

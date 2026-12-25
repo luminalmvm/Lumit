@@ -3,11 +3,9 @@
 
 use super::gas_soft::Front;
 use super::pipelines::ATTACHMENTS_KEPT;
-use super::{
-    scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region, PIECE_CORNERS,
-};
+use super::{scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region};
 use crate::GpuContext;
-use glam::{vec4, Mat4};
+use glam::{vec2, vec4, Mat4, Vec2, Vec4};
 
 impl Compositor {
     /// The premultiplied average of one layer drawn at N sub-frame placements —
@@ -86,10 +84,7 @@ impl Compositor {
         let places = samples
             .iter()
             .map(|s| copy(s).matrix(width, height, camera.as_ref(), None));
-        let [x0, y0, x1, y1] = match gas {
-            Some(_) => [0, 0, full.0, full.1],
-            None => crossed(places, full),
-        };
+        let part @ [x0, y0, x1, y1] = crossed(places, full);
         let (tw, th) = (x1 - x0, y1 - y0);
         let (dx, dy) = (width / full.0 as f32, height / full.1 as f32);
         let region = Region {
@@ -138,7 +133,6 @@ impl Compositor {
             u64::from(ctx.device.limits().min_uniform_buffer_offset_alignment),
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
-        let mut middle = None;
         for (i, s) in samples.iter().enumerate() {
             let uniform = LayerUniform {
                 matrix: copy(s)
@@ -149,12 +143,9 @@ impl Compositor {
                 // the 1/N weight is applied later, in f32, by the add pass.
                 params: [1.0, 0.0, 0.0, 0.0],
                 target: [tw as f32, th as f32, -1.0, f32::from(premultiplied)],
-                cut: [0.0; 4],
-                piece: [[0.0; 4]; PIECE_CORNERS / 2],
+                origin: [x0 as f32, y0 as f32, 0.0, 0.0],
+                ..Default::default()
             };
-            if i == samples.len() / 2 {
-                middle = Some(uniform.matrix);
-            }
             bytes[i * stride as usize..][..one as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
@@ -269,8 +260,7 @@ impl Compositor {
                 matrix: ident_matrix,
                 params: [px, 0.0, 0.0, 0.0],
                 target: [tw as f32, th as f32, -1.0, 0.0],
-                cut: [0.0; 4],
-                piece: [[0.0; 4]; PIECE_CORNERS / 2],
+                ..Default::default()
             };
             wgpu::util::DeviceExt::create_buffer_init(
                 &ctx.device,
@@ -282,8 +272,13 @@ impl Compositor {
             )
         };
 
+        let middle = samples.get(samples.len() / 2).map(|s| {
+            let place = copy(s).matrix(width, height, camera.as_ref(), None);
+            place.to_cols_array_2d()
+        });
         let soft = gas.filter(|g| g.ahead()).zip(middle.as_ref());
-        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Moving(m)));
+        let soft =
+            soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, full, Front::Moving(m, part)));
         let place = |mut encoder, into: &wgpu::TextureView, batch: &[u32]| {
             let tiles = self.gas_tiles(ctx, (tw, th), gas, batch.len());
             for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
@@ -545,27 +540,33 @@ fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
 }
 
 const STEP: u32 = 128;
+const NEAR: f32 = 1e-3;
 
 /// The pixels of a `full` target that any of `places` draws in, out to the next
 /// [`STEP`] so a moving layer's targets keep their size from frame to frame.
 fn crossed(places: impl Iterator<Item = Mat4>, full: (u32, u32)) -> [u32; 4] {
     let whole = [0, 0, full.0, full.1];
-    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    let size = vec2(full.0 as f32, full.1 as f32);
+    let shown = |p: Vec4| (vec2(p.x, -p.y) / p.w + 1.0) * 0.5 * size;
+    let none = (Vec2::MAX, Vec2::MIN);
+    let with = |(lo, hi): (Vec2, Vec2), at: Vec2| (lo.min(at), hi.max(at));
+    let (mut lo, mut hi) = none;
     for place in places {
-        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-            let p = place * vec4(x, y, 0.0, 1.0);
-            let at = [
-                (p.x / p.w + 1.0) * 0.5 * full.0 as f32,
-                (1.0 - p.y / p.w) * 0.5 * full.1 as f32,
-            ];
-            if p.w < 1e-3 || !at[0].is_finite() || !at[1].is_finite() {
-                return whole;
-            }
-            for i in 0..2 {
-                lo[i] = lo[i].min(at[i]);
-                hi[i] = hi[i].max(at[i]);
-            }
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+            .map(|(x, y)| place * vec4(x, y, 0.0, 1.0));
+        let cuts = (0..4).filter_map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            let split = (a.w < NEAR) != (b.w < NEAR);
+            split.then(|| shown(a.lerp(b, (NEAR - a.w) / (b.w - a.w))))
+        });
+        let cut = cuts.fold(none, with);
+        let through = cut.0.cmple(size).all() && cut.1.cmpge(Vec2::ZERO).all();
+        let ahead = corners.iter().filter(|c| c.w >= NEAR).map(|c| shown(*c));
+        let seen = ahead.fold(cut, with);
+        if through || corners.iter().any(|c| !c.is_finite()) {
+            return whole;
         }
+        (lo, hi) = (lo.min(seen.0), hi.max(seen.1));
     }
     let span = |i: usize, most: u32| {
         let from = (lo[i] - 2.0).clamp(0.0, (most - 1) as f32) as u32 / STEP * STEP;
@@ -580,6 +581,75 @@ fn crossed(places: impl Iterator<Item = Mat4>, full: (u32, u32)) -> [u32; 4] {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use crate::composite::camera_matrix;
+    use glam::{vec3, Vec3};
+
+    const FULL: (u32, u32) = (1024, 768);
+
+    fn placed(corner: Vec3, along: Vec3, down: Vec3) -> Mat4 {
+        let (w, h) = (FULL.0 as f32, FULL.1 as f32);
+        let eye = (w / 2.0, h / 2.0, 0.0);
+        Mat4::from_translation(vec3(-1.0, 1.0, 0.0))
+            * Mat4::from_scale(vec3(2.0 / w, -2.0 / h, 0.0))
+            * camera_matrix(w, h, 1000.0, eye, (0.0, 0.0, 0.0))
+            * Mat4::from_cols(
+                along.extend(0.0),
+                down.extend(0.0),
+                Vec4::ZERO,
+                corner.extend(1.0),
+            )
+    }
+
+    #[test]
+    fn a_wall_running_past_the_camera_keeps_only_its_own_side() {
+        let wall = |x: f32| {
+            let place = placed(
+                vec3(x, 284.0, -500.0),
+                vec3(0.0, 0.0, 4500.0),
+                vec3(0.0, 200.0, 0.0),
+            );
+            crossed([place].into_iter(), FULL)
+        };
+        assert_eq!(wall(212.0), [0, 0, 512, 768]);
+        assert_eq!(wall(512.0), [0, 0, 1024, 768]);
+        let behind = placed(
+            vec3(0.0, 0.0, -900.0),
+            vec3(900.0, 0.0, 0.0),
+            vec3(0.0, 700.0, 0.0),
+        );
+        let [x0, y0, x1, y1] = crossed([behind].into_iter(), FULL);
+        assert!(x1 - x0 <= STEP && y1 - y0 <= STEP);
+    }
+
+    #[test]
+    fn no_seen_part_of_a_layer_falls_outside_what_is_kept() {
+        let mut seed = 7u32;
+        let mut roll = |span: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) as f32 / 16_777_216.0 - 0.5) * span
+        };
+        let (mut smaller, mut lost) = (0, Vec::new());
+        for n in 0..4000 {
+            let mut near = |s: f32| vec3(roll(s) + 512.0, roll(s) + 384.0, roll(s));
+            let corner = near(4000.0);
+            let middle = vec3(512.0, 384.0, 0.0);
+            let (along, down) = (near(3000.0) - middle, near(3000.0) - middle);
+            let place = placed(corner, along, down);
+            let [x0, y0, x1, y1] = crossed([place].into_iter(), FULL).map(|v| v as f32);
+            smaller += u32::from((x1 - x0) * (y1 - y0) < 1024.0 * 768.0);
+            for k in 0..33 * 33 {
+                let (u, v) = ((k % 33) as f32 / 32.0, (k / 33) as f32 / 32.0);
+                let p = place * vec4(u, v, 0.0, 1.0);
+                let at = vec2(p.x / p.w + 1.0, 1.0 - p.y / p.w) * vec2(512.0, 384.0);
+                let seen = p.w > 1e-6 && at.x > 0.0 && at.x < 1024.0 && at.y > 0.0 && at.y < 768.0;
+                if seen && !(at.x >= x0 && at.x <= x1 && at.y >= y0 && at.y <= y1) {
+                    lost.push((n, u, v));
+                }
+            }
+        }
+        assert!(lost.is_empty(), "{} points lost: {:?}", lost.len(), lost[0]);
+        assert!(smaller > 1000, "only {smaller} were kept smaller");
+    }
 
     #[test]
     fn a_bright_moving_layer_keeps_its_light_and_coverage_at_every_depth() {

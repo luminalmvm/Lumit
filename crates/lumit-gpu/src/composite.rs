@@ -17,6 +17,8 @@ mod display;
 mod edges;
 mod gas;
 mod gas_soft;
+#[cfg(test)]
+mod gas_tests;
 mod join;
 mod kept;
 mod motion_blur;
@@ -32,7 +34,7 @@ const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
 };
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct LayerUniform {
     matrix: [[f32; 4]; 4],
     /// opacity, use_matte, matte_luma, matte_inverted
@@ -44,6 +46,7 @@ struct LayerUniform {
     cut: [f32; 4],
     /// A piece's corners in the layer's own 0..1 space, two to a row.
     piece: [[f32; 4]; PIECE_CORNERS / 2],
+    origin: [f32; 4],
 }
 
 /// Composite operator (docs/06-RENDER-PIPELINE.md §blend). Normal / Add /
