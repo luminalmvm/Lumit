@@ -701,6 +701,75 @@ fn a_document(
     }
 }
 
+#[test]
+fn a_copied_layer_and_an_imported_comp_bring_their_mattes() {
+    use lumit_core::model::ProjectItem;
+    use lumit_core::ops::Op;
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let block = block_at(0);
+    let (doc, comp, _) = a_document(block.clone(), 0);
+    let mut doc = (*doc).clone();
+    let print = lumit_core::model::Fingerprint {
+        size: 4096,
+        head_tail_hash: "roto-copied".into(),
+        mtime_secs: 0,
+    };
+    for item in &mut doc.items {
+        if let ProjectItem::Footage(footage) = item {
+            footage.media.fingerprint = Some(print.clone());
+        }
+    }
+    let mut made = job(block, 1);
+    made.key = warm_jobs(&doc).first().and_then(|job| job.key);
+    run(made, &never());
+
+    let copy = |doc: &mut Document| {
+        let mut layer = comp.layers[0].clone();
+        layer.id = uuid::Uuid::now_v7();
+        layer.effects[0].id = uuid::Uuid::now_v7();
+        let mut comp = comp.clone();
+        comp.id = uuid::Uuid::now_v7();
+        comp.layers = vec![layer.clone()];
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        (comp, layer)
+    };
+    let (_, layer) = copy(&mut doc);
+    let (imported, inside) = copy(&mut doc);
+    let op = Op::Batch {
+        ops: vec![
+            Op::AddLayer {
+                comp: comp.id,
+                index: 0,
+                layer: Box::new(layer.clone()),
+            },
+            Op::AddItem {
+                index: 0,
+                item: Box::new(ProjectItem::Composition(imported.into())),
+            },
+        ],
+    };
+    let ids = crate::sent::introduced(&op);
+    let busy = uuid::Uuid::now_v7();
+    if let Ok(mut held) = jobs().lock() {
+        held.running = Some((busy, Default::default()));
+    }
+    let mut looked = job(block_at(1), 2);
+    (looked.instance, looked.propagate) = (busy, false);
+    run(looked, &never());
+    let kept = jobs().lock().ok().and_then(|mut held| held.running.take());
+    assert!(kept.is_some(), "a look in the cache frees nobody's slot");
+    assert!(crate::sent::read(&doc, &ids));
+    for layer in [&layer, &inside] {
+        let run = propagated(layer.effects[0].id).expect("its matte came with it");
+        assert_eq!((run.first_frame, run.last_frame), (0, 0));
+    }
+    assert!(crate::sent::introduced(&op).is_empty(), "read once");
+    set_test_cache_dir(None);
+}
+
 fn block_of(strokes: Vec<DocStroke>, prompts: Vec<lumit_core::roto::RotoPrompt>) -> RotoBlock {
     RotoBlock {
         base_frame: Some(0),

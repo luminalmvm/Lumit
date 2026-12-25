@@ -159,7 +159,7 @@
   "crates/lumit-bridge/src/api/place.rs": 39,
   "crates/lumit-bridge/src/api/planes.rs": 94,
   "crates/lumit-bridge/src/api/presets.rs": 42,
-  "crates/lumit-bridge/src/api/project.rs": 494,
+  "crates/lumit-bridge/src/api/project.rs": 490,
   "crates/lumit-bridge/src/api/project/swatch.rs": 1,
   "crates/lumit-bridge/src/api/project_item.rs": 67,
   "crates/lumit-bridge/src/api/projection.rs": 25,

@@ -501,6 +501,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
   final TimelineAxis axis;
   final ValueNotifier<KeyStretch?> stretch;
   final bool magnet;
+  final List<SnapTarget> snapTargets;
 
   final ValueChanged<KeyStretch> onMove;
 
@@ -516,6 +517,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.axis,
     required this.stretch,
     required this.magnet,
+    required this.snapTargets,
     required this.onMove,
     this.onStage,
     this.project,
@@ -551,10 +553,16 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld())) {
-      by = by.roundToDouble();
+    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+      final moving = {for (final p in widget.places) p.frame};
+      by = snappedDelta(
+        rawFrames: by,
+        perFrame: perFrame,
+        sources: _units == null ? [block.first, block.last] : const [],
+        targets: widget.snapTargets.where((s) =>
+            s.kind != SnapKind.keyframe || !moving.contains(s.frame)),
+        magnet: true,
+      ).delta.toDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
     final room = widget.axis.frames - block.last;

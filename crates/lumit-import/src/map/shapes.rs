@@ -11,7 +11,7 @@
 //!
 //! A path whose size, place or group transform moves is sampled a frame at a
 //! time across the keys that move it, so it lands where After Effects draws it
-//! on every frame.
+//! on every frame. One whose points alone are keyed keeps its own keys.
 
 use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
@@ -741,6 +741,9 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     let Some((first, last)) = moving(drawn) else {
         return (at(0.0), Vec::new());
     };
+    if let Some(keys) = own_keys(drawn) {
+        return (at(first.to_f64()), keys);
+    }
     let keys = frames(conv, first, last)
         .into_iter()
         .map(|time| PathKeyframe {
@@ -751,6 +754,30 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
         })
         .collect();
     (at(first.to_f64()), keys)
+}
+
+fn own_keys(drawn: &Drawn) -> Option<Vec<PathKeyframe>> {
+    let Make::Path { keys, .. } = &drawn.make else {
+        return None;
+    };
+    let fixed = |p: &LumProperty| matches!(p.animation, Animation::Static(_));
+    let still = drawn.chain.iter().all(|x| {
+        let mut rows = x.anchor.iter().chain(&x.position).chain(&x.scale);
+        rows.all(fixed) && fixed(&x.rotation)
+    });
+    let points = |k: &PathKeyframe| k.path.vertices.len();
+    let even = keys.windows(2).all(|w| points(&w[0]) == points(&w[1]));
+    if keys.is_empty() || !still || !drawn.bakes.is_empty() || (drawn.reversed && !even) {
+        return None;
+    }
+    Some(
+        keys.iter()
+            .map(|key| PathKeyframe {
+                path: placed(drawn, key.path.clone(), key.time.to_f64()),
+                ..key.clone()
+            })
+            .collect(),
+    )
 }
 
 fn frames(conv: &Conv<'_>, first: Rational, last: Rational) -> Vec<Rational> {
@@ -882,9 +909,12 @@ fn shape_at(drawn: &Drawn, t: f64) -> BezierPath {
             }
         }
     };
+    placed(drawn, local, t)
+}
+
+fn placed(drawn: &Drawn, mut path: BezierPath, t: f64) -> BezierPath {
     // Out through each group in turn, innermost first, with the operators
     // that sit in a group worked in before its transform carries the path on.
-    let mut path = local;
     for depth in 0..=drawn.chain.len() {
         for (at, bake) in &drawn.bakes {
             if *at == depth {
