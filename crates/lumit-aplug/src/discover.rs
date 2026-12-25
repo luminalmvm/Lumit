@@ -48,11 +48,12 @@ use serde::{Deserialize, Serialize};
 use crate::abi::AnyModule;
 use crate::def::AudioEffectDef;
 use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
-use crate::ipc::broker::{Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT};
+use crate::ipc::broker::{
+    Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT, OPEN_PATIENCE,
+};
 use crate::schema::{match_name, schema_of};
 
 const DESCRIBE_VERSION: u32 = 3;
-const PATIENCE_LATER: Duration = Duration::from_secs(30);
 
 pub const SILENT_LINE: &str =
     "it isn't answering, so Lumit goes on without it and asks again at the next start";
@@ -351,7 +352,7 @@ pub fn ask_again(
     cache: &mut ScanCache,
 ) -> ScanOutcome {
     let again = Asking {
-        patience: PATIENCE_LATER,
+        patience: OPEN_PATIENCE,
         again: true,
     };
     let mut outcome = ask(late, disabled, exe, cache, again, &mut |_, _, _| {});
@@ -487,6 +488,7 @@ fn describe_brokered(
     let mut config = BrokerConfig::new(binary);
     config.disabled = Arc::clone(disabled);
     config.exe = exe.map(Path::to_path_buf);
+    config.patience = patience;
     // The shipped quirks are keyed by plugin id and a scan does not know
     // one yet, so a describe runs on the defaults. The per-plugin entry
     // is read where it matters — when a layer opens a live instance.
