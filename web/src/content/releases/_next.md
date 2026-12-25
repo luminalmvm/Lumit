@@ -116,3 +116,6 @@ section below, and when the release note is written the lines move into it.
 - A puppet bent past its own layer shows the whole bend, where it was cut off in a straight line. A bent Solid has clean edges, where they were blurred steps.
 - Tile with its centre or output size between whole pixels keeps the picture sharp and where it was, where it moved by half a pixel.
 - Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
+- A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
+- Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
