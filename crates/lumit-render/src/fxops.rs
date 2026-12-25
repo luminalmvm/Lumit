@@ -1332,8 +1332,8 @@ pub fn run_ops(
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
                 Some(l) => {
-                    let named = |p| LayerPicture {
-                        name: layer_name,
+                    let named = |p: LayerPicture| LayerPicture {
+                        name: layer_name.or(p.name),
                         ..p
                     };
                     vec![fitted(l, None).map(named)]
