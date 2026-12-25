@@ -237,10 +237,18 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
     for step in [1.0, 3.0] {
         let mut cpu = quantised.clone();
         lumit_core::fx::cpu::blur_gaussian_field(&mut cpu, w, h, 7.0, field, step);
-        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step);
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, None);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         assert!(worst < 2e-2, "field at step {step}: worst diff {worst}");
+        let [x0, y0, x1, y1] = [11, 5, 30, 14];
+        let part = (step <= 1.0).then_some(([x0, y0, x1, y1], 7));
+        let out = fx.blur_field(&ctx, &tex, w, h, 7.0, field, step, part);
+        let part = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        for y in y0..y1 {
+            let row = |x| ((y * w + x) * 4) as usize;
+            assert_eq!(part[row(x0)..row(x1)], gpu[row(x0)..row(x1)], "row {y}");
+        }
     }
 
     // **The width probe.** One bright pixel on black, blurred at radius 10 under
