@@ -11,17 +11,24 @@ const XY = `ivec2 xy = ivec2(gl_FragCoord.xy); vec2 pos = gl_FragCoord.xy;`;
 // ---- Generators ----
 
 const FRACTAL = `${NOISE}
-uniform vec2 ofs; uniform vec4 isz; uniform float bright, gain, lac; uniform uint seed; uniform int octaves;
+uniform vec4 cso; uniform vec4 isz; uniform float bright, gain, lac; uniform uint seed; uniform int octaves; uniform int flags;
 void main() { ${XY}
-  float qx = pos.x - ofs.x, qy = pos.y - ofs.y;
-  float n = nc_fractal(seed, octaves, gain, lac, qx * isz.x, qy * isz.y, isz.z);
+  float px = pos.x - cso.z, py = pos.y - cso.w;
+  float qx = px * cso.x + py * cso.y;
+  float qy = py * cso.x - px * cso.y;
+  float n = nc_fractal(seed, octaves, gain, lac, (flags & 1) != 0, (flags & 2) != 0, qx * isz.x, qy * isz.y, isz.z);
   float v = clamp((n * 0.5 + 0.5 - 0.5) * isz.w + 0.5 + bright, 0.0, 1.0);
+  if ((flags & 4) != 0) v = 1.0 - v;
   o = vec4(v, v, v, 1.0);
 }`;
 
 export interface Fractal {
+  perlin?: boolean;
+  turbulent?: boolean;
+  invert?: boolean;
   contrast: number;
   brightness: number;
+  rotation?: number;
   sx: number;
   sy: number;
   ox: number;
@@ -35,14 +42,17 @@ export interface Fractal {
 
 // Fractal noise (fractal_noise.rs packed()): sizes and offset in raster px.
 export function fractal(G: GL, w: number, h: number, f: Fractal): Tex {
+  const rad = ((f.rotation ?? 0) * Math.PI) / 180;
+  const flags = (f.perlin ?? true ? 1 : 0) | (f.turbulent ?? true ? 2 : 0) | (f.invert ? 4 : 0);
   return G.pass(FRACTAL, w, h, {
-    ofs: [f.ox, f.oy],
+    cso: [Math.cos(rad), Math.sin(rad), f.ox, f.oy],
     isz: [1 / Math.max(f.sx, 1e-3), 1 / Math.max(f.sy, 1e-3), f.evolution / 360, Math.max(f.contrast, 0) / 100],
     bright: f.brightness / 100,
     gain: Math.min(Math.max(f.subInfluence / 100, 0), 1),
     lac: 100 / Math.min(Math.max(f.subScaling, 5), 100),
     seed: f.seed,
     octaves: Math.min(Math.max(f.complexity, 1), 10),
+    flags,
   });
 }
 
@@ -53,8 +63,8 @@ uniform sampler2D src; uniform vec4 oa; uniform vec4 pa; uniform float isz, z; u
 void main() { ${XY}
   ivec2 n = size_of(src);
   float qx = (pos.x - oa.x) * isz, qy = (pos.y - oa.y) * isz;
-  float nx = nc_fractal(sx, octaves, 0.5, 2.0, qx, qy, z);
-  float ny = nc_fractal(sy, octaves, 0.5, 2.0, qx, qy, z);
+  float nx = nc_fractal(sx, octaves, 0.5, 2.0, true, true, qx, qy, z);
+  float ny = nc_fractal(sy, octaves, 0.5, 2.0, true, true, qx, qy, z);
   float fw = float(n.x), fh = float(n.y);
   float rx = clamp(min(pos.x - 0.5, fw - 0.5 - pos.x) * pa.w, 0.0, 1.0);
   float ry = clamp(min(pos.y - 0.5, fh - 0.5 - pos.y) * pa.w, 0.0, 1.0);
@@ -394,15 +404,91 @@ export function invert(G: GL, src: Tex): Tex {
   return G.pass(INVERT, src.w, src.h, { src });
 }
 
+const SETMATTE = `uniform sampler2D src; uniform sampler2D m;
+void main() { ${XY} vec4 c = texelFetch(src, xy, 0); float k = texelFetch(m, xy, 0).a; o = vec4(unpremult(c) * k, k); }`;
+
+// Set matte, Alpha of the matte layer, replacing.
+export function setMatteAlpha(G: GL, src: Tex, matte: Tex): Tex {
+  return G.pass(SETMATTE, src.w, src.h, { src, m: matte });
+}
+
+const TRITONE = `uniform sampler2D src; uniform vec3 sh, mid, hi;
+void main() { ${XY}
+  vec4 c = texelFetch(src, xy, 0); vec3 u = unpremult(c);
+  float t = sqrt(max(dot(u, LUMA), 0.0)); float s = min(t, 1.0);
+  vec3 lo = sh, up = mid; float x = s * 2.0;
+  if (s >= 0.5) { lo = mid; up = hi; x = s * 2.0 - 1.0; }
+  o = vec4((lo + (up - lo) * x) * max(t, 1.0) * c.a, c.a);
+}`;
+
+export function tritone(G: GL, src: Tex, shadows: number[], midtones: number[], highlights: number[]): Tex {
+  return G.pass(TRITONE, src.w, src.h, { src, sh: shadows, mid: midtones, hi: highlights });
+}
+
+const HUESAT = `uniform sampler2D src; uniform vec3 b;
+vec3 hsv2rgb(float h, float s, float v) {
+  float hh = h / 60.0; float sec = floor(hh); float f = hh - sec;
+  float p = v * (1.0 - s), q = v * (1.0 - s * f), t = v * (1.0 - s * (1.0 - f));
+  int si = ((int(sec) % 6) + 6) % 6;
+  if (si == 0) return vec3(v, t, p); if (si == 1) return vec3(q, v, p); if (si == 2) return vec3(p, v, t);
+  if (si == 3) return vec3(p, q, v); if (si == 4) return vec3(t, p, v); return vec3(v, p, q);
+}
+void main() { ${XY}
+  vec4 c = texelFetch(src, xy, 0); vec3 u = unpremult(c);
+  float v = max(u.r, max(u.g, u.b)), mn = min(u.r, min(u.g, u.b)), ch = v - mn;
+  float s = v > 0.0 ? clamp(ch / v, 0.0, 1.0) : 0.0;
+  float h = 0.0;
+  if (ch > 0.0) {
+    float six = v == u.r ? (u.g - u.b) / ch : v == u.g ? (u.b - u.r) / ch + 2.0 : (u.r - u.g) / ch + 4.0;
+    h = six * 60.0; if (h < 0.0) h += 360.0;
+  }
+  float tn = h + b.x; float h2 = tn - floor(tn / 360.0) * 360.0;
+  float s2 = clamp(s * (1.0 + b.y / 100.0), 0.0, 1.0);
+  float v2 = max(v * (1.0 + b.z / 100.0), 0.0);
+  o = vec4(hsv2rgb(h2, s2, v2) * c.a, c.a);
+}`;
+
+// Hue and saturation, Master only (the ranges are all zero in this project).
+export function hueSat(G: GL, src: Tex, hue: number, sat: number, light: number): Tex {
+  if (hue === 0 && sat === 0 && light === 0) return src;
+  return G.pass(HUESAT, src.w, src.h, { src, b: [hue, sat, light] });
+}
+
+const MAT3 = `uniform sampler2D src; uniform mat3 m;
+void main() { ${XY} vec4 c = texelFetch(src, xy, 0); o = vec4(m * c.rgb, c.a); }`;
+
+// Hue shift with Preserve luminance on (fx_hue.wgsl's matrix).
+export function hueShift(G: GL, src: Tex, angle: number): Tex {
+  const r = (angle * Math.PI) / 180, s = Math.sin(r), cs = Math.cos(r);
+  const [lr, lg, lb] = [0.2126, 0.7152, 0.0722];
+  const m = [
+    lr + cs * (1 - lr) - s * lr, lg - cs * lg - s * lg, lb - cs * lb + s * (1 - lb),
+    lr - cs * lr + s * 0.143, lg + cs * (1 - lg) + s * 0.14, lb - cs * lb - s * 0.283,
+    lr - cs * lr - s * (1 - lr), lg - cs * lg + s * lg, lb + cs * (1 - lb) + s * lb,
+  ];
+  // Row-major in the engine; GLSL takes columns.
+  const t = [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+  return G.pass(MAT3, src.w, src.h, { src, m: t });
+}
+
 const POINTWISE = `uniform sampler2D src; uniform int op; uniform vec4 a; uniform vec4 b2;
 void main() { ${XY}
   vec4 c = texelFetch(src, xy, 0); vec3 u = unpremult(c);
+  if (op == 0) { o = vec4(((u - 0.5) * a.x + 0.5) * c.a, c.a); return; }          // contrast
   if (op == 1) { o = vec4(c.rgb * a.x, c.a); return; }                              // exposure
+  if (op == 2) { o = vec4(a.rgb * c.a, c.a); return; }                              // fill
+  if (op == 3) {                                                                   // vibrancy
+    float l = dot(u, LUMA); float mx = max(max(u.r, u.g), u.b), mn = min(min(u.r, u.g), u.b);
+    float sat = mx > 0.0 ? clamp((mx - mn) / mx, 0.0, 1.0) : 0.0;
+    o = vec4(max(vec3(l) + (u - vec3(l)) * (1.0 + a.x * (1.0 - sat)), vec3(0.0)) * c.a, c.a); return; }
   if (op == 4) { float l = u.r * LUMA.r + u.g * LUMA.g + u.b * LUMA.b; o = vec4((a.rgb + (b2.rgb - a.rgb) * l) * c.a, c.a); return; } // tint
   o = c;
 }`;
 
+export const contrast = (G: GL, src: Tex, pct: number) => G.pass(POINTWISE, src.w, src.h, { src, op: 0, a: [pct / 100, 0, 0, 0] });
 export const exposure = (G: GL, src: Tex, stops: number) => G.pass(POINTWISE, src.w, src.h, { src, op: 1, a: [Math.pow(2, stops), 0, 0, 0] });
+export const fill = (G: GL, src: Tex, rgb: number[]) => G.pass(POINTWISE, src.w, src.h, { src, op: 2, a: [...rgb, 1] });
+export const vibrancy = (G: GL, src: Tex, amt: number) => G.pass(POINTWISE, src.w, src.h, { src, op: 3, a: [Math.max(amt / 100, 0), 0, 0, 0] });
 export const tint = (G: GL, src: Tex, black: number[], white: number[]) => G.pass(POINTWISE, src.w, src.h, { src, op: 4, a: [...black, 1], b2: [...white, 1] });
 
 // Curves: the engine's clamped cubic (cpu::curve_table), baked to 257 steps.

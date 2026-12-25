@@ -1,8 +1,17 @@
 ﻿// Layers onto a comp, by the engine's rules (composite.wgsl): the layer
 // transform as an affine from the comp's raster back to the layer's, sampled
-// bilinearly, and drawn in Normal, which works in linear light.
+// bilinearly, and the blend modes this project uses. Normal, Add and Lighten
+// work in linear light; Screen and Vivid light on sRGB-encoded values.
 
 import { GL, Tex } from "./gl";
+
+export const enum Blend {
+  Normal = 0,
+  Add = 1,
+  Screen = 2,
+  Lighten = 3,
+  VividLight = 4,
+}
 
 export const SRGB_GLSL = `
 float enc1(float v) { float x = clamp(v, 0.0, 1.0); return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055; }
@@ -11,25 +20,38 @@ vec3 enc(vec3 c) { return vec3(enc1(c.r), enc1(c.g), enc1(c.b)); }
 vec3 dec(vec3 c) { return vec3(dec1(c.r), dec1(c.g), dec1(c.b)); }
 `;
 
-const BLEND_GLSL = `
+const BLEND_GLSL = `${SRGB_GLSL}
+float burn(float x, float d) { return d >= 1.0 ? 1.0 : x <= 0.0 ? 0.0 : 1.0 - min((1.0 - d) / max(x, 1e-6), 1.0); }
+float dodge(float x, float d) { return d <= 0.0 ? 0.0 : x >= 1.0 ? 1.0 : min(d / max(1.0 - x, 1e-6), 1.0); }
+float vivid(float s, float d) { return s <= 0.5 ? burn(2.0 * s, d) : dodge(2.0 * s - 1.0, d); }
 // t is the layer's texel, k its opacity times mask times matte; straight says
 // the texel is not premultiplied.
-vec4 composite(vec4 dst, vec4 t, float k, bool straight) {
+vec4 composite(int mode, vec4 dst, vec4 t, float k, bool straight) {
   float a = t.a * k;
-  vec3 src = t.rgb * (straight ? a : k);
-  return vec4(src + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a));
+  if (mode <= 1) {
+    vec3 src = t.rgb * (straight ? a : k);
+    if (mode == 1) return vec4(src + dst.rgb, a + dst.a * (1.0 - a));
+    return vec4(src + dst.rgb * (1.0 - a), a + dst.a * (1.0 - a));
+  }
+  vec3 s = straight ? t.rgb : t.rgb / max(t.a, 1e-6);
+  vec3 d = dst.rgb;
+  vec3 b;
+  if (mode == 3) b = max(s, d);
+  else if (mode == 2) b = dec(1.0 - (1.0 - enc(s)) * (1.0 - enc(d)));
+  else { vec3 S = enc(s), D = enc(clamp(d, 0.0, 1.0)); b = dec(vec3(vivid(S.r, D.r), vivid(S.g, D.g), vivid(S.b, D.b))); }
+  return vec4(mix(d, b, a), a + dst.a * (1.0 - a));
 }
 `;
 
 const LAYER = `${BLEND_GLSL}
-uniform sampler2D dst; uniform sampler2D src; uniform mat3 inv; uniform float opacity; uniform int straight;
+uniform sampler2D dst; uniform sampler2D src; uniform mat3 inv; uniform float opacity; uniform int mode; uniform int straight;
 uniform sampler2D matte; uniform int has_matte;
 void main() {
   ivec2 xy = ivec2(gl_FragCoord.xy);
   vec2 q = (inv * vec3(gl_FragCoord.xy, 1.0)).xy;
   float k = opacity;
   if (has_matte == 1) k *= clamp(texelFetch(matte, xy, 0).a, 0.0, 1.0);
-  o = composite(texelFetch(dst, xy, 0), bilinear_clear(src, q), k, straight == 1);
+  o = composite(mode, texelFetch(dst, xy, 0), bilinear_clear(src, q), k, straight == 1);
 }`;
 
 // A 2D affine as [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f.
@@ -82,9 +104,9 @@ export function rasterInverse(m: Affine, ss: number | [number, number], ds: numb
 
 // Draws `src` onto `dst` through the layer matrix and returns the new comp
 // picture, giving `dst` back. A track matte arrives already drawn in comp space.
-export function drawLayer(G: GL, dst: Tex, src: Tex, m: Affine, ss: number | [number, number], ds: number, opacity: number, straight = false, matte?: Tex | null): Tex {
+export function drawLayer(G: GL, dst: Tex, src: Tex, m: Affine, ss: number | [number, number], ds: number, opacity: number, mode: Blend, straight = false, matte?: Tex | null): Tex {
   const out = G.take(dst.w, dst.h, false);
-  G.run(LAYER, out, { dst, src, inv: rasterInverse(m, ss, ds), opacity, straight: straight ? 1 : 0, matte: matte ?? src, has_matte: matte ? 1 : 0 });
+  G.run(LAYER, out, { dst, src, inv: rasterInverse(m, ss, ds), opacity, mode, straight: straight ? 1 : 0, matte: matte ?? src, has_matte: matte ? 1 : 0 });
   G.give(dst);
   return out;
 }

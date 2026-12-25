@@ -3,7 +3,7 @@
 
 import { GL, Tex } from "./gl";
 import * as fx from "./fx";
-import { drawLayer, layerMatrix, place, adjust, Affine } from "./comp";
+import { Blend, drawLayer, layerMatrix, place, adjust, Affine } from "./comp";
 import { at, Key, loopOut } from "./anim";
 import { fillPath, flatten, starPath, drawStar } from "./shapes";
 import { particulate, Particulate, STAR, RECT } from "./particles";
@@ -91,7 +91,7 @@ function noiseOG(G: GL, st: number, s: number, sa: number): Tex {
   n = swap(G, n, G.pass(SELFMATTE, n.w, n.h, { src: n }));
   let c = G.take(W, W);
   if (matte) {
-    c = drawLayer(G, c, n, layerMatrix({ ax: 700, ay: 700, px: 900, py: 900, sx: 132.90909090909088, sy: 132.90909090909088 }), s, s, 1, true, matte);
+    c = drawLayer(G, c, n, layerMatrix({ ax: 700, ay: 700, px: 900, py: 900, sx: 132.90909090909088, sy: 132.90909090909088 }), s, s, 1, Blend.Normal, true, matte);
     G.give(matte);
   }
   G.give(n);
@@ -242,6 +242,9 @@ function shockwave(G: GL, t: number, s: number, sa: number): Tex {
   return G.pass(SHOCK, W, W, { ...tex, on, rot, hue, triA: TRI_A.flat(), triB: TRI_B.flat() });
 }
 
+export const noiseOGDebug = (G: GL, t: number) => noiseOG(G, t, 1, 1);
+export const shockDebug = (G: GL, t: number) => shockwave(G, t, 1, 0.25);
+
 // ---- Shockwave colorati Loop finale: the rings round a ball, three times ----
 
 const ROT_Z: Key[] = [
@@ -310,7 +313,7 @@ void main() {
   o = vec4(p * c.a, c.a);
 }`;
 
-export function loopFinale(G: GL, t: number, s: number, sa: number, sr: number): Tex {
+export function loopFinale(G: GL, t: number, s: number, sa: number, coreOnly = false, sr = s): Tex {
   // The rings and everything done to them are drawn at sr, the comp at s.
   const rings = shockwave(G, t, sr, sa);
   const sph = fx.sphere(G, rings, {
@@ -343,11 +346,18 @@ export function loopFinale(G: GL, t: number, s: number, sa: number, sr: number):
     }
   }
   core = swap(G, core, G.pass(MASKED, core.w, core.h, { src: core, m: mask }));
+  if (coreOnly) {
+    G.give(plain);
+    core = swap(G, core, fx.exposure(G, core, -4));
+    const only = drawLayer(G, G.take(Math.round(MW * s), Math.round(MH * s)), core, FAN, sr, s, 1, Blend.Normal);
+    G.give(core);
+    return only;
+  }
   let c = G.take(Math.round(MW * s), Math.round(MH * s));
-  c = drawLayer(G, c, plain, FAN, sr, s, 1);
-  c = drawLayer(G, c, plain, FAN, sr, s, 1);
+  c = drawLayer(G, c, plain, FAN, sr, s, 1, Blend.Normal);
+  c = drawLayer(G, c, plain, FAN, sr, s, 1, Blend.Normal);
   G.give(plain);
-  c = drawLayer(G, c, core, FAN, sr, s, 1);
+  c = drawLayer(G, c, core, FAN, sr, s, 1, Blend.Normal);
   G.give(core);
   return c;
 }
@@ -416,7 +426,6 @@ void main() {
   o = h;
 }`;
 
-// fx_hue.wgsl's matrix. Row-major in the engine; GLSL takes columns.
 function hueMatrix(angle: number): number[] {
   const r = (angle * Math.PI) / 180, sn = Math.sin(r), cs = Math.cos(r);
   const [lr, lg, lb] = [0.2126, 0.7152, 0.0722];
@@ -447,46 +456,62 @@ function particleLayer(G: GL, P: Particulate, lt: number, s: number, star: boole
   return swap(G, pic, G.pass(PART_CHAIN, pic.w, pic.h, { src: pic, s, shift, hue: star ? 1 : 0, hm: HUE_M20 }));
 }
 
+export function particleDebug(G: GL, t: number, star: boolean): Tex {
+  const p = particleLayer(G, star ? STAR : RECT, t, 1, star);
+  const c = drawLayer(G, G.take(MW, MH), p, PART_XFORM, 1, 1, 1, Blend.Normal, true);
+  G.give(p);
+  return c;
+}
+
 // ---- Meteora ----
+
+export interface MeteoraOpts {
+  rings?: number;
+  starOnly?: boolean;
+  particles?: boolean;
+  particleScale?: number;
+}
 
 const LAYER_IN_METEORA: Affine = [1, 0, 0, 1, 0, 0];
 
-export function meteora(G: GL, t: number, s: number, sa: number, rings: number, particleScale: number): Tex {
+export function meteora(G: GL, t: number, s: number, sa: number, opts: MeteoraOpts = {}): Tex {
   const W = Math.round(MW * s), H = Math.round(MH * s);
   // The fan, looped: the comp at the loop's moments, crossfaded.
   const mo = loopMoments(t, 1.5, false);
-  let fan = loopFinale(G, mo.now, s, sa, rings);
+  let fan = loopFinale(G, mo.now, s, sa, false, opts.rings ?? s);
   if (mo.next !== undefined && mo.share > 0) {
-    const nx = loopFinale(G, mo.next, s, sa, rings);
+    const nx = loopFinale(G, mo.next, s, sa, false, opts.rings ?? s);
     fan = swap(G, fan, fx.mixTex(G, fan, nx, mo.share));
     G.give(nx);
   }
   let c = G.take(W, H);
-  c = drawLayer(G, c, fan, LAYER_IN_METEORA, s, s, 1);
+  if (!opts.starOnly) c = drawLayer(G, c, fan, LAYER_IN_METEORA, s, s, 1, Blend.Normal);
   // The particles keep straight alpha, as a solid's picture does.
-  const ps = Math.min(s, particleScale);
-  for (const [P, isStar] of [[RECT, false], [STAR, true]] as const) {
-    const p = particleLayer(G, P, t, ps, isStar);
-    c = drawLayer(G, c, p, PART_XFORM, ps, s, 1, true);
-    G.give(p);
+  if (opts.particles !== false && !opts.starOnly) {
+    const ps = Math.min(s, opts.particleScale ?? 1);
+    for (const [P, isStar] of [[RECT, false], [STAR, true]] as const) {
+      const p = particleLayer(G, P, t, ps, isStar);
+      c = drawLayer(G, c, p, PART_XFORM, ps, s, 1, Blend.Normal, true);
+      G.give(p);
+    }
   }
   // DisplaceX: the picture pushed up by its own brightness, then two glows.
   let d = fx.displaceX(G, c, c, { mode: 1, offset: 84, tx: 0, ty: -75 }, s);
   d = swap(G, d, fx.glow(G, d, { threshold: 0.1454545454545484, knee: 0.24545454545454556, radius: 92.18181818181819 * s, chromatic: 12.72727272727272, intensity: 0.4545454545454581 }));
   d = swap(G, d, fx.glow(G, d, { threshold: 0.04, knee: 0.5, radius: 65.81818181818181 * s, chromatic: 0, intensity: 0.3636363636363628 }));
-  c = adjust(G, c, d, 1);
+  c = opts.starOnly ? swap(G, d, c) : adjust(G, c, d, 1);
   // The star, in its precomp, pushed by the fan below it and glowing.
   const st = star(G, t, s);
   let sp = G.take(W, H);
-  sp = drawLayer(G, sp, st.tex, st.m, st.ss, s, 1, true);
+  sp = drawLayer(G, sp, st.tex, st.m, st.ss, s, 1, Blend.Normal, true);
   G.give(st.tex);
   const map = G.take(W, H);
-  const shifted = drawLayer(G, map, fan, layerMatrix({ ax: 890, ay: 782, px: 890, py: 885.6363636363674 }), s, s, 1);
+  const shifted = drawLayer(G, map, fan, layerMatrix({ ax: 890, ay: 782, px: 890, py: 885.6363636363674 }), s, s, 1, Blend.Normal);
   G.give(fan);
   sp = swap(G, sp, fx.displaceX(G, sp, shifted, { mode: 1, offset: 40.36363636363643, tx: 16, ty: -30 }, s));
   G.give(shifted);
   sp = swap(G, sp, fx.glow(G, sp, { threshold: 0.07272727272727586, knee: 0.24545454545454556, radius: 59.45454545454547 * s, chromatic: 12.72727272727272, intensity: 0.08 }));
-  c = drawLayer(G, c, sp, layerMatrix({ ax: 890, ay: 782, px: 873.6363636363642, py: 809.2727272727284 }), s, s, 1);
+  c = drawLayer(G, c, sp, layerMatrix({ ax: 890, ay: 782, px: 873.6363636363642, py: 809.2727272727284 }), s, s, 1, Blend.Normal);
   G.give(sp);
   return c;
 }
