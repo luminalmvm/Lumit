@@ -548,11 +548,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         });
         return true;
     }
-    final footage = [
+    final chosen = [
       for (final id in _visibleIds)
         if (_selectedIds.contains(id))
-          if (_itemById[id] case ItemReference_Footage(:final field0)) field0,
+          if (_itemById[id] case final ItemReference_Footage item) item,
     ];
+    final footage = [for (final item in chosen) item.field0];
     if (footage.isEmpty) return false;
     switch (action) {
       case 'footage.interpret':
@@ -560,7 +561,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           context: context,
           items: footage,
           subject: footage.length == 1
-              ? (_itemById[_selectedIds.first]?.name() ?? '')
+              ? chosen.single.name()
               : l10n.interpretSeveral(footage.length),
           colour: ui.colourSummary,
         ).then((applied) {
@@ -1583,7 +1584,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           ProjectReference? project}) =>
       GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onSecondaryTapDown: (d) => _groundMenu(d.globalPosition),
+        onSecondaryTapUp: (d) => _groundMenu(d.globalPosition),
         child: projectFooter(
         t,
         items: items,
@@ -2033,7 +2034,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   Widget _importOnDoubleTap({required Widget child}) => GestureDetector(
         key: const ValueKey('project-empty-area'),
         behavior: HitTestBehavior.opaque,
-        onSecondaryTapDown: (d) => _groundMenu(d.globalPosition),
+        onSecondaryTapUp: (d) => _groundMenu(d.globalPosition),
         onDoubleTap: _import,
         onTap: () {
           if (_selectedIds.isEmpty) return;

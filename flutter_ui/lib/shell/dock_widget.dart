@@ -811,14 +811,18 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   /// the arrangement more than once, comes as another pane of it.
   void _addPanel(Panel panel, {required PaneId beside}) {
     setState(() {
-      final PaneId made;
-      if (panel == Panel.viewer) {
-        made = addPane(widget.root, panel);
-      } else {
-        setPanelVisible(widget.root, panel, true);
-        made = panel.pane();
+      final root = widget.root;
+      var made = panel == Panel.viewer
+          ? (panel: panel, instance: nextInstance(root, panel))
+          : panel.pane();
+      movePanel(root, made, beside, DropPosition.stack, added: true);
+      if (!panesIn(root).contains(made)) {
+        if (panel == Panel.viewer) {
+          made = addPane(root, panel);
+        } else {
+          setPanelVisible(root, panel, true);
+        }
       }
-      movePanel(widget.root, made, beside, DropPosition.stack);
       widget.activePanel.value = made;
     });
     widget.onLayoutChanged();

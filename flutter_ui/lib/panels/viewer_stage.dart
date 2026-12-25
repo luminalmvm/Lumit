@@ -905,6 +905,7 @@ class ViewerStage extends StatelessWidget {
                     uiState.model,
                     uiState.playheadFrame,
                     uiState.solveLanded,
+                    uiState.layerBounds,
                   ]),
                   builder: (context, _) {
                     final view = _viewPose();
@@ -2404,6 +2405,7 @@ class _ViewerWireframeLayerState extends State<ViewerWireframeLayer> {
         old.grid != widget.grid ||
         !listEquals(old.only, widget.only) ||
         old.frame != widget.frame ||
+        !listEquals(old.mediaSizes, widget.mediaSizes) ||
         old.revision != widget.revision) {
       _fetch();
     }

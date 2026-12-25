@@ -76,3 +76,15 @@ OverlayState? rootOverlayOf(BuildContext context) {
   }
   return Overlay.maybeOf(context);
 }
+
+class Inert extends StatelessWidget {
+  final bool inert;
+  final Widget child;
+  const Inert({super.key, required this.inert, required this.child});
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        ignoring: inert,
+        child: ExcludeFocus(excluding: inert, child: child),
+      );
+}

@@ -568,7 +568,7 @@ class _LensWindowState extends State<_LensWindow> {
             label: l10n.fxFStop,
             value: _fstop,
             min: _rays?.nativeFstop ?? 0.7,
-            max: 22,
+            max: math.max(22, _rays?.nativeFstop ?? 0.7),
             onChanged: (v) => setState(() {
               _fstop = v;
               _fstopMoved = true;

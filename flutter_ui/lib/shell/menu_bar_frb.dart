@@ -66,6 +66,7 @@ import '../panels/layer_source_menu.dart';
 import '../panels/noise_actions.dart';
 import '../panels/paste_pictures_frb.dart' show pasteSystemPictures;
 import '../panels/normalise_commands.dart' show normaliseLayers;
+import '../panels/audio_routes_frb.dart' show detachLayerAudio;
 import '../panels/loudness_commands.dart';
 import '../panels/preset_save.dart'
     show deletePreset, isOwnPreset, presetMoveToRow, renamePreset;
@@ -76,6 +77,7 @@ import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
+import '../panels/timeline_layer_menu_frb.dart' show layerAudioStreams;
 import '../panels/timeline_razor.dart' show splitSelectionAtPlayhead;
 import '../panels/timeline_mask_rows_frb.dart'
     show copyPickedMasks, deletePickedMasks, duplicatePickedMasks,
@@ -1854,7 +1856,9 @@ List<MenuSection> lumitMenus(
                   MenuEntry(
                       l10n.mixerLoudnessTargetCustom,
                       onComp((c) => customLoudnessTarget(
-                          context, c, app.notifyDocumentChanged))),
+                          context, c, app.notifyDocumentChanged)),
+                      checked: target != null &&
+                          !loudnessPresets.any((l) => isPreset(target, l))),
                 ];
               }()),
               MenuEntry(
@@ -1944,13 +1948,9 @@ List<MenuSection> lumitMenus(
               MenuEntry(
                 l10n.menuDetachAudio,
                 _detachable(layer)
-                    ? onLayer((l) async {
-                        try {
-                          await l.detachAudio();
-                          app.notifyDocumentChanged();
-                        } catch (_) {
-                          app.postNotice(l10n.detachAudioNoSound);
-                        }
+                    ? onLayer((_) async {
+                        await detachLayerAudio(app, selectedEntries(ui));
+                        app.notifyDocumentChanged();
                       })
                     : null,
               ),
@@ -1961,31 +1961,13 @@ List<MenuSection> lumitMenus(
               // menu, which can read the file's streams when it is opened.
               MenuEntry(
                 l10n.menuSplitAudioStreams,
-                onLayer((l) {
-                  var split = false;
-                  try {
-                    split = l.splitAudioStreams();
-                  } catch (_) {}
-                  if (split) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToSplit);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: true)),
               ),
               MenuEntry(
                 l10n.menuMergeAudioStreams,
-                onLayer((l) {
-                  var merged = false;
-                  try {
-                    merged = l.mergeAudioStreams();
-                  } catch (_) {}
-                  if (merged) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToMerge);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: false)),
               ),
               MenuEntry.divider(),
               // Every selected layer to the level Settings asks for, as the
@@ -2651,8 +2633,10 @@ List<MenuEntry> _effectMenu(
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
 VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
-  final can = retimeClips(ui).isNotEmpty ||
-      retimeTargets(ui)
+  final clips = retimeClips(ui);
+  final can = clips.isNotEmpty
+      ? clips.any((c) => frameUnder(ui, c) != null)
+      : retimeTargets(ui)
           .any((entry) => canFreezeAt(entry, ui.frameOn(entry.layer)));
   return can ? () => holdHere(context, ui) : null;
 }
@@ -3843,7 +3827,8 @@ MenuEntry updateMenuEntry(
               updates: updates,
               notice: app.postNotice,
               projectIsDirty: () => app.project?.isDirty() ?? false,
-              saveProject: () => saveProjectFrb(app, ui, picker: savePicker),
+              saveProject: () => saveProjectFrb(app, ui,
+                  picker: savePicker, leaving: true),
             ),
   );
 }
