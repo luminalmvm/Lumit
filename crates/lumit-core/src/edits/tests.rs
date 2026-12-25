@@ -973,6 +973,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
         )
     };
     assert_eq!(kept(pre), kept(&a));
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
     let LayerKind::Precomp { comp: inner } = pre.kind else {
         panic!("a Precomp layer");
     };
