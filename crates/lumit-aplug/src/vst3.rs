@@ -310,10 +310,8 @@ fn exit_symbols() -> &'static [&'static [u8]] {
 }
 
 pub struct Vst3Instance {
-    /// Kept so the module outlives the plugin.
-    module: Arc<Vst3Module>,
-    component: ComPtr<IComponent>,
     processor: ComPtr<IAudioProcessor>,
+    component: ComPtr<IComponent>,
     /// The parameter half. `None` for a plugin that offers no controller at
     /// all, which is a plugin with no rows — not a failure.
     controller: Option<ComPtr<IEditController>>,
@@ -338,6 +336,8 @@ pub struct Vst3Instance {
     offline: bool,
     activated: bool,
     processing: bool,
+    /// Last, so the module outlives the plugin.
+    module: Arc<Vst3Module>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
