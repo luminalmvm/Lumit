@@ -287,6 +287,33 @@ fn a_half_float_exr_keeps_its_values_exactly() {
     }
 }
 
+#[test]
+fn a_float_picture_is_tracked_on_the_brightness_it_shows() {
+    use exr::prelude::*;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("dark.exr");
+    let values = vec![0.0f32, 0.002, 0.0035, 0.01, 0.2, 4.0];
+    let channel = |name: &str| AnyChannel::new(name, FlatSamples::F32(values.clone()));
+    let channels = [channel("B"), channel("G"), channel("R")]
+        .into_iter()
+        .collect();
+    let layer = Layer::new(
+        (6, 1),
+        LayerAttributes::default(),
+        Encoding::FAST_LOSSLESS,
+        AnyChannels::sort(channels),
+    );
+    Image::from_layer(layer).write().to_file(&file).unwrap();
+    let src = MediaSource::file(&file);
+    let mut dec = VideoDecoder::open(&src, build_frame_index(&src).unwrap()).unwrap();
+    let luma = dec.frame_luma(0).unwrap().luma;
+    let shown = [0.0, 0.02584, 0.04499, 0.09985, 0.48453, 1.0];
+    for (got, want) in luma.iter().zip(shown) {
+        assert!((got - want).abs() < 5e-4, "{luma:?} against {shown:?}");
+    }
+    assert_eq!(luma.len(), shown.len());
+}
+
 /// The luma tap is the same picture, at the same size, seeking the same
 /// way — it just skips the colour.
 ///
