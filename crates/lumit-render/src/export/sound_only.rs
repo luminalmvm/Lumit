@@ -66,15 +66,15 @@ fn write_sound(
 ) -> Result<(), String> {
     let rate = spec.audio_rate;
     let chans = usize::from(spec.audio_layout.channels());
-    let mut encoder = lumit_media::encode::Encoder::open(
+    let mut encoder = lumit_media::encode::Encoder::open_sound(
         out_path,
-        None,
-        Some(&lumit_media::encode::AudioSettings {
+        &lumit_media::encode::AudioSettings {
             rate,
             bit_rate: spec.audio_bit_rate,
             codec: format.codec(spec.audio_depth),
             channels: spec.audio_layout.channels(),
-        }),
+        },
+        mix.len(),
         &spec.metadata,
     )
     .map_err(|e| e.to_string())?;

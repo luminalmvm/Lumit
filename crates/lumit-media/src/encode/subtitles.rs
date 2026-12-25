@@ -20,6 +20,7 @@ use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
 use super::ahead::Ahead;
+use super::sound::Sound;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
     VideoSettings,
@@ -46,7 +47,7 @@ impl Encoder {
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, Some(video), ahead, audio, 0, languages, metadata)
+        open(path, Some(video), ahead, audio.into(), languages, metadata)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -103,11 +104,11 @@ pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
     ahead: Option<Ahead>,
-    audio: Option<&AudioSettings>,
-    more_sound: usize,
+    sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
 ) -> Result<Encoder, MediaError> {
+    let audio = sound.settings;
     if video.is_none() && audio.is_none() {
         return Err(MediaError::Ffmpeg(
             "an export must carry a video or an audio stream".into(),
@@ -128,7 +129,7 @@ pub(super) fn open(
     };
     let mut more_audio = Vec::new();
     if let Some(a) = audio {
-        for _ in 0..more_sound {
+        for _ in 0..sound.more {
             more_audio.push(open_audio(&mut output, a, global_header)?);
         }
     }
@@ -148,6 +149,9 @@ pub(super) fn open(
     let mut header_opts = global_header
         .then(|| dict_set(None, "movflags", "+faststart"))
         .flatten();
+    if sound.past_riff {
+        header_opts = dict_set(header_opts, "rf64", "auto");
+    }
     output
         .write_header(&mut header_opts)
         .map_err(at("writing the header"))?;

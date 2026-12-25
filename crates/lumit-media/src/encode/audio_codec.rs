@@ -42,6 +42,16 @@ impl AudioCodec {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn sample_bytes(self) -> u64 {
+        match self {
+            AudioCodec::PcmS16 => 2,
+            AudioCodec::PcmS24 => 3,
+            AudioCodec::PcmF32 => 4,
+            AudioCodec::Aac | AudioCodec::Opus => 0,
+        }
+    }
+
     pub fn is_pcm(self) -> bool {
         matches!(
             self,

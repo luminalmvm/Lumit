@@ -215,6 +215,15 @@ impl Encoder {
         Err(no_ffmpeg())
     }
 
+    pub fn open_sound(
+        _path: &Path,
+        _audio: &AudioSettings,
+        _samples: usize,
+        _metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        Err(no_ffmpeg())
+    }
+
     pub fn open_picked(
         _path: &Path,
         _video: &VideoSettings,
