@@ -273,6 +273,15 @@ class _KeyLaneState extends State<KeyLane> {
     return best;
   }
 
+  double _reach(int place, int side) {
+    var reach = 6.0;
+    for (final x in _xs) {
+      final half = (x - _xs[place]) * side / 2;
+      if (half > 0 && half < reach) reach = half;
+    }
+    return reach;
+  }
+
   int? _keyNear(double dx) => switch (_nearestKey(dx)) {
         final at? when at < _places.length => _places[at].index,
         _ => null,
@@ -600,9 +609,9 @@ class _KeyLaneState extends State<KeyLane> {
           for (final (i, p) in places.indexed)
             Positioned(
               key: ValueKey<String>('tl-key-slot-${widget.rowId}#${p.name}'),
-              left: widget.axis.xOf(frames[i]) - 6,
+              left: _xs[i] - _reach(i, -1),
               top: 0,
-              width: 12,
+              width: _reach(i, -1) + _reach(i, 1),
               height: t.density.laneRow,
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,

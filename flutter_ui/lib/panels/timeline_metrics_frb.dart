@@ -791,18 +791,27 @@ class _LazyBlocksState extends State<LazyBlocks> {
   @override
   Widget build(BuildContext context) {
     final (first, last) = _window;
-    var above = 0.0;
-    for (var i = 0; i < first && i < widget.heights.length; i++) {
-      above += widget.heights[i];
+    double span(int from, int to) {
+      var tall = 0.0;
+      for (var i = from; i < to && i < widget.heights.length; i++) {
+        tall += widget.heights[i];
+      }
+      return tall;
     }
-    var below = 0.0;
-    for (var i = last; i < widget.heights.length; i++) {
-      below += widget.heights[i];
-    }
+
+    final count = widget.heights.length;
+    final raised = widget.raised?.value;
+    final held = raised != null && raised < count ? raised : null;
+    final heldAbove = held != null && held < first;
+    final heldBelow = held != null && held >= last;
+    final above = span(0, heldAbove ? held : first);
+    final between =
+        heldAbove ? span(held + 1, first) : heldBelow ? span(last, held) : 0.0;
+    final below = span(heldBelow ? held + 1 : last, count);
     // Blocks the window has scrolled past are let go, so a long sweep down a
     // 2,000-layer precomp holds three screenfuls of widgets rather than the
     // whole comp's.
-    _built.removeWhere((i, _) => i < first || i >= last);
+    _built.removeWhere((i, _) => (i < first || i >= last) && i != held);
     // **The stack keeps its own layer**. Everything drawn over the blocks —
     // the playhead, the marquee, the work-area wash — sits in the same `Stack`
     // as they do, and a stack that is relaid out repaints every child of it
@@ -814,10 +823,14 @@ class _LazyBlocksState extends State<LazyBlocks> {
     // carried past rather than sliding under the ones after it. Its place
     // among the children is its index less the window's start, plus one for
     // the blank that holds the top of the stack open.
-    final raised = widget.raised?.value;
-    final over = raised != null && raised >= first && raised < last
-        ? raised - first + (above > 0 ? 1 : 0)
-        : null;
+    final lead = above > 0 ? 1 : 0;
+    final over = held == null
+        ? null
+        : heldAbove
+            ? lead
+            : heldBelow
+                ? lead + last - first + (between > 0 ? 1 : 0)
+                : lead + held - first;
     // After a scroll, the blocks the window brought in off screen wait their
     // turn (see [marginBlocksPerFrame]); a drag in hand builds them all, since
     // every block it can slide has to be real while it moves.
@@ -858,7 +871,11 @@ class _LazyBlocksState extends State<LazyBlocks> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (above > 0) SizedBox(height: above),
+          if (heldAbove) _blockAt(context, held),
+          if (heldAbove && between > 0) SizedBox(height: between),
           for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
+          if (heldBelow && between > 0) SizedBox(height: between),
+          if (heldBelow) _blockAt(context, held),
           if (below > 0) SizedBox(height: below),
         ],
       ),

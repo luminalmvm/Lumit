@@ -388,7 +388,7 @@ pub fn forget_document(doc: &Document) {
     forget(|id| !mine.contains(id));
 }
 
-/// A project was opened: from now on a frame that finds a Stabilise with no
+/// A project was opened or made: from now on a frame that finds a Stabilise with no
 /// analysis asks for one, and every Stabilise in it is asked for now. Another
 /// open project's analyses are its own, and only closing it lets them go
 /// ([`forget_document`]), as the trackers' are.

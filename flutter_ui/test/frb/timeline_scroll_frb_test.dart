@@ -18,6 +18,8 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show TimelineRule
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_area_frb.dart';
 
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+
 import 'frb_test_support.dart';
 
 void main() {
@@ -186,6 +188,51 @@ void main() {
       expect(verticalPositions(tester).any((p) => p.pixels > 0), isTrue,
           reason: 'and dragging up takes it down the stack');
     });
+
+    for (final grouped in [false, true]) {
+    testWidgets(
+        'a layer held at the edge scrolls the stack and lands there'
+        '${grouped ? ' beside a group' : ''}', (tester) async {
+      final p = withManyLayers();
+      if (grouped) {
+        final comp = p.uiState.selectedComp!;
+        comp.moveGroupEntries(
+            entries: [comp.getLayers()[5].internallayerId],
+            target: comp.createLayerGroup(name: 'Group'),
+            drop: BridgeGroupDrop.inside);
+        p.uiState.model.refresh();
+      }
+      await mount(tester, p);
+      final first = p.uiState.selectedComp!.getLayers().first.internallayerId;
+      final view = verticalPositions(tester).first;
+      final from =
+          tester.getCenter(find.byKey(ValueKey<String>('tl-name-$first')));
+      final box = tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .firstWhere((s) => s.position == view)
+          .context
+          .findRenderObject()! as RenderBox;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      final pointer =
+          TestPointer(4, PointerDeviceKind.mouse, null, kPrimaryButton);
+      await tester.sendEventToBinding(pointer.down(from));
+      for (var y = from.dy; y < bottom; y += 10) {
+        await tester.sendEventToBinding(pointer.move(Offset(from.dx, y)));
+        await tester.pump();
+      }
+      for (var i = 0; i < 200 && view.pixels < view.maxScrollExtent; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(view.pixels, view.maxScrollExtent,
+          reason: 'the stack scrolled under the layer');
+      await tester.sendEventToBinding(pointer.up());
+      await tester.pumpAndSettle();
+      final order = [
+        for (final l in p.uiState.selectedComp!.getLayers()) l.internallayerId
+      ];
+      expect(order.indexOf(first), greaterThanOrEqualTo(order.length - 3));
+    });
+    }
 
     testWidgets('a reveal key scrolls to what it opens when it is out of view',
         (tester) async {
