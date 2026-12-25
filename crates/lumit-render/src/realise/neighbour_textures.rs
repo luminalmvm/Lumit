@@ -175,13 +175,11 @@ impl super::Realiser<'_> {
         &self,
         l: &CompLayerDraw,
         offset: i32,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         background: [f64; 4],
     ) -> Option<wgpu::Texture> {
         let (_, draws, camera, _) = l.flow_below.iter().find(|n| n.0 == offset)?;
-        let then = self.realise(*camera, width, height, background, draws);
-        self.ctx.flush_paced();
-        Some(then)
+        Some(self.realise_moment(*camera, size, background, draws))
     }
 
     pub(super) fn decoded_neighbour(

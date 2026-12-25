@@ -238,7 +238,7 @@ impl Realiser<'_> {
                 return None;
             }
             let size = (n.width, n.height);
-            let below = || self.segment_key(Some(CLEARED), n.camera, size, n.background, &n.draws);
+            let below = || self.composite_name(n.camera, size, n.background, &n.draws);
             let named =
                 |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
             n.key.map(named).or_else(below)?
@@ -282,10 +282,8 @@ impl Realiser<'_> {
         size: (u32, u32),
         make: impl FnOnce() -> LayerInput,
     ) -> LayerInput {
-        let timing = self
-            .profiler
-            .is_some_and(crate::profile::FrameProfiler::timing);
-        let Some(name) = (!timing).then(|| self.moment_name(d, size)).flatten() else {
+        let named = (!self.timing()).then(|| self.moment_name(d, size));
+        let Some(name) = named.flatten() else {
             return make();
         };
         if let Some(held) = self.fx_cache.borrow_mut().nested(name) {
@@ -303,7 +301,106 @@ impl Realiser<'_> {
         }
     }
 
+    fn composite_name(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        size: (u32, u32),
+        background: [f64; 4],
+        layers: &[CompLayerDraw],
+    ) -> Option<u128> {
+        let mut name = self.keeps_composites().then_some(CLEARED);
+        let mut start = 0;
+        for (i, l) in layers.iter().enumerate() {
+            if matches!(l.source, DrawSource::Adjust) {
+                let run = layers.get(start..i)?;
+                let below = self.segment_key(name, camera, size, background, run);
+                name = self.adjusted_key(Self::adjust_input(below, l), l);
+                start = i + 1;
+            }
+        }
+        self.segment_key(name, camera, size, background, layers.get(start..)?)
+    }
+
+    fn timing(&self) -> bool {
+        self.profiler
+            .is_some_and(crate::profile::FrameProfiler::timing)
+    }
+
+    pub(super) fn realise_moment(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+        draws: &[CompLayerDraw],
+    ) -> wgpu::Texture {
+        let name = match self.timing() {
+            true => None,
+            false => self.composite_name(camera, (width, height), background, draws),
+        };
+        if let Some(held) = name.and_then(|name| self.fx_cache.borrow_mut().nested(name)) {
+            return held;
+        }
+        if crate::cancel::requested() {
+            crate::cancel::cut_short();
+            return self.transparent(width, height);
+        }
+        let marks = self.nested_marks();
+        self.fx_cache.borrow_mut().enter_nested(true);
+        let made = self.realise(camera, width, height, background, draws);
+        self.fx_cache.borrow_mut().enter_nested(false);
+        self.ctx.flush_paced();
+        self.lend(name.filter(|_| self.nested_marks() == marks), &made);
+        made
+    }
+
+    pub(super) fn realise_shown(
+        &self,
+        key: Option<u128>,
+        camera: Option<lumit_core::model::CameraPose>,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+        draws: &[CompLayerDraw],
+    ) -> wgpu::Texture {
+        let key = key.map(|k| crate::fxops::nested_texture_key(k, self.render_scale, self.samples));
+        if let Some(held) = key
+            .filter(|_| !self.timing())
+            .and_then(|key| self.fx_cache.borrow_mut().nested(key))
+        {
+            return held;
+        }
+        let marks = self.nested_marks();
+        let made = self.realise_moment(camera, (width, height), background, draws);
+        if let Some(key) =
+            key.filter(|_| !crate::cancel::requested() && self.nested_marks() == marks)
+        {
+            self.fx_cache.borrow_mut().put_nested(key, made.clone());
+        }
+        made
+    }
+
+    fn lend(&self, name: Option<u128>, made: &wgpu::Texture) {
+        let room = !crate::cancel::requested() && !self.ctx.vram_pressure().should_trim();
+        if let Some(name) = name.filter(|_| room) {
+            self.fx_cache.borrow_mut().carry(name, made);
+        }
+    }
+
     pub(super) fn kept_segment(
+        &self,
+        slot: &mut Option<u128>,
+        again: bool,
+        make: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
+        let lent = slot.filter(|_| again && !self.timing());
+        if let Some(held) = lent.and_then(|key| self.fx_cache.borrow_mut().nested(key)) {
+            return held;
+        }
+        let made = self.stored_segment(slot, make);
+        self.lend(slot.filter(|_| lent.is_some()), &made);
+        made
+    }
+
+    fn stored_segment(
         &self,
         slot: &mut Option<u128>,
         make: impl FnOnce() -> wgpu::Texture,
@@ -311,10 +408,7 @@ impl Realiser<'_> {
         let Some(key) = *slot else {
             return make();
         };
-        let measured = self
-            .profiler
-            .is_some_and(crate::profile::FrameProfiler::timing);
-        if let Some(held) = (!measured)
+        if let Some(held) = (!self.timing())
             .then(|| self.fx_cache.borrow_mut().kept(key))
             .flatten()
         {

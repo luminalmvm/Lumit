@@ -325,7 +325,7 @@ impl Realiser<'_> {
                     self.segment_key(acc_key, camera, at, background, &layers[start..i])
                 })
                 .flatten();
-            let below = self.kept_segment(&mut below_key, || {
+            let below = self.kept_segment(&mut below_key, !l.flow_below.is_empty(), || {
                 self.realise_segment(
                     camera,
                     width,
@@ -396,7 +396,7 @@ impl Realiser<'_> {
             let fx_input = if let Some(ab) = &l.accumulation_below {
                 self.accumulate_below(width, height, background, ab, &below)
             } else if let Some(tb) = &l.temporal_below {
-                self.realise(tb.camera, width, height, background, &tb.draws)
+                self.realise_moment(tb.camera, (width, height), background, &tb.draws)
             } else {
                 below.clone()
             };

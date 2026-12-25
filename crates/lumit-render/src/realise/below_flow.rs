@@ -31,8 +31,7 @@ impl Realiser<'_> {
         let mut neighbours = Vec::with_capacity(l.flow_below.len());
         let mut fields = Vec::with_capacity(l.flow_below.len());
         for (offset, draws, camera, measure) in &l.flow_below {
-            let then = self.realise(*camera, width, height, background, draws);
-            self.ctx.flush_paced();
+            let then = self.realise_moment(*camera, (width, height), background, draws);
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A
             // field measured on the other side of the frame is turned round.

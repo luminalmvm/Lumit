@@ -419,3 +419,57 @@ fn a_shutter_inside_a_shutter_draws_each_moment_once() {
         assert_eq!(apart, Some(0), "frame {frame}");
     }
 }
+
+#[test]
+fn an_earlier_moment_is_drawn_once_for_all_the_frames_that_show_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (64, 16);
+    let (mut doc, inner, solid) = matrix_base(w, h, LinearColour([0.2, 0.2, 0.2, 1.0]));
+    let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, 8, 8);
+    mover.transform.position_x = ramp(0.0, 640.0, 2);
+    let mut below = vec![mover];
+    let fixture = footage_fixture();
+    if let Some((_, file)) = &fixture {
+        let item = push_footage_item(&mut doc, file.to_str().unwrap());
+        let mut footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+        footage.retime = Some(eight_times());
+        below.push(footage);
+    }
+    doc.comp_mut(inner).unwrap().layers = below.clone();
+    let echo = || with("echo", &[("echoes", 4.0)]);
+    let hold = || with("posterize_time", &[("rate", 6.0)]);
+    let above = |effect| {
+        let mut above = matrix_layer("Above", LayerKind::Adjustment, w, h);
+        above.effects = vec![effect];
+        [vec![above], below.clone()].concat()
+    };
+    let mut nested = matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h);
+    nested.effects = vec![echo()];
+    let rows = [
+        ("Echo above", above(echo()), 12),
+        ("Echo on a Precomp", vec![nested], 12),
+        ("Posterize time above", above(hold()), 3),
+    ];
+    for (name, layers, again) in rows {
+        let comp = push_comp(&mut doc, name, w, h);
+        doc.comp_mut(comp).unwrap().layers = layers;
+        let doc = std::sync::Arc::new(doc.clone());
+        let draw = |r: &mut HeadlessRenderer, frame| {
+            let quality = crate::plan::Quality::default();
+            let shown = r.render_preview(&doc, comp, frame, quality, 1.0);
+            shown.expect("render").0
+        };
+        r.clear_frame_textures();
+        let before = r.nested_frame_counts().1;
+        let played = [6, 7, 8, 9].map(|frame| draw(&mut r, frame));
+        assert_eq!(r.nested_frame_counts().1 - before, again, "{name}");
+        for (frame, played) in (6..).zip(&played) {
+            r.clear_frame_textures();
+            let alone = draw(&mut r, frame);
+            assert!(alone == *played, "{name} at {frame} is the same alone");
+        }
+    }
+}

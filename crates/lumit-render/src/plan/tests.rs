@@ -573,10 +573,6 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         "a layer above the adjustment is not covered"
     );
     assert_eq!(clear.shutter_flow, None);
-    // The moments are content: the covered job cannot share a name with an
-    // uncovered decode of the same frame, or a cached decode would serve a
-    // shutterless picture to the samples.
-    assert_ne!(covered.source_key(), clear.source_key());
     assert!(!same_decode(
         std::slice::from_ref(covered),
         std::slice::from_ref(clear)

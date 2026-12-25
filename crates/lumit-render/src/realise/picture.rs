@@ -210,8 +210,11 @@ impl Realiser<'_> {
             } => {
                 let at = self.magnified(*scale);
                 let marks = self.nested_marks();
-                let mut nested =
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                let mut nested = if l.flow_below.is_empty() {
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
+                } else {
+                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                };
                 if let Some(f) = flow {
                     let then =
                         at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);

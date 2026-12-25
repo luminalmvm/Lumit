@@ -95,7 +95,7 @@ impl FxCache {
         next.contains_key(&key) || self.held(&key).is_some()
     }
 
-    fn carry(&mut self, key: u128, tex: &Tex) {
+    pub(crate) fn carry(&mut self, key: u128, tex: &Tex) {
         if self.ahead_meta.aside {
             return;
         }
