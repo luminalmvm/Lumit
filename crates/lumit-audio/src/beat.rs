@@ -8,7 +8,8 @@
 //! the beats. Autocorrelating the spike train recovers the tempo (BPM).
 
 use realfft::num_complex::Complex;
-use realfft::RealFftPlanner;
+use realfft::{RealFftPlanner, RealToComplex};
+use std::sync::Arc;
 
 /// One detected onset: time in seconds and a 0..1 confidence (its prominence).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,10 +39,11 @@ fn window_hop(rate: u32) -> (usize, usize) {
 
 /// Average interleaved stereo (L R L R…) down to mono.
 pub fn downmix_stereo(interleaved: &[f32]) -> Vec<f32> {
-    interleaved
-        .chunks_exact(2)
-        .map(|s| 0.5 * (s[0] + s[1]))
-        .collect()
+    mono_of(interleaved).collect()
+}
+
+fn mono_of(interleaved: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    interleaved.chunks_exact(2).map(|s| 0.5 * (s[0] + s[1]))
 }
 
 /// Where the low band stops and the top band starts, in hertz: the bands the
@@ -86,106 +88,120 @@ impl BandAnalysis {
 #[must_use]
 pub fn analyse_bands(mono: &[f32], rate: u32) -> BandAnalysis {
     let (window, hop) = window_hop(rate);
-    let (flux, level) = spectral_pass(mono, window, hop, rate);
+    let mut pass = SpectralPass::new(window, hop, rate);
+    pass.push(mono.iter().copied());
     BandAnalysis {
         rate,
         window,
         hop,
-        flux,
-        level,
+        flux: pass.flux,
+        level: pass.level,
     }
 }
 
 /// The onset envelope: positive spectral flux per STFT frame, on a
 /// log-compressed magnitude spectrum (`L = ln(1 + 100·|X|)`), Hann-windowed.
-fn onset_envelope(mono: &[f32], window: usize, hop: usize) -> Vec<f32> {
-    let [all, ..] = spectral_pass(mono, window, hop, 0).0;
-    all
+struct SpectralPass {
+    window: usize,
+    hop: usize,
+    rate: u32,
+    hann: Vec<f32>,
+    norm: f32,
+    fft: Arc<dyn RealToComplex<f32>>,
+    input: Vec<f32>,
+    spectrum: Vec<Complex<f32>>,
+    waiting: Vec<f32>,
+    prev_log: Vec<f32>,
+    flux: [Vec<f32>; 3],
+    level: [Vec<f32>; 3],
 }
 
 /// The onset envelope and the level per STFT frame, whole, low and top band.
 /// The whole band's flux is summed bin by bin in the order it always was, so
 /// [`analyse_mono`] finds the beats it always found. A `rate` of nought leaves
 /// the two bands empty.
-fn spectral_pass(
-    mono: &[f32],
-    window: usize,
-    hop: usize,
-    rate: u32,
-) -> ([Vec<f32>; 3], [Vec<f32>; 3]) {
-    let mut flux: [Vec<f32>; 3] = Default::default();
-    let mut level: [Vec<f32>; 3] = Default::default();
-    if mono.len() < window {
-        return (flux, level);
+impl SpectralPass {
+    fn new(window: usize, hop: usize, rate: u32) -> Self {
+        let hann: Vec<f32> = (0..window)
+            .map(|i| {
+                0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (window as f32 - 1.0)).cos())
+            })
+            .collect();
+        // Parseval: a one-sided bin's energy counts twice, bar the two ends, and
+        // the Hann window's own energy is divided back out to give an RMS.
+        let norm = window as f32 * hann.iter().map(|w| w * w).sum::<f32>();
+        let fft = RealFftPlanner::<f32>::new().plan_fft_forward(window);
+        Self {
+            window,
+            hop,
+            rate,
+            hann,
+            norm,
+            input: fft.make_input_vec(),
+            spectrum: fft.make_output_vec(),
+            fft,
+            waiting: Vec::with_capacity(window),
+            prev_log: Vec::new(),
+            flux: Default::default(),
+            level: Default::default(),
+        }
     }
-    let hann: Vec<f32> = (0..window)
-        .map(|i| {
-            0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (window as f32 - 1.0)).cos())
-        })
-        .collect();
-    let mut planner = RealFftPlanner::<f32>::new();
-    let fft = planner.plan_fft_forward(window);
-    let mut input = fft.make_input_vec();
-    let mut spectrum: Vec<Complex<f32>> = fft.make_output_vec();
-    let bins = spectrum.len();
-    let mut prev_log = vec![0f32; bins];
 
-    let log_mag = |spectrum: &[Complex<f32>], out: &mut [f32]| {
-        for (k, c) in spectrum.iter().enumerate() {
-            out[k] = (1.0 + 100.0 * c.norm()).ln();
+    fn push(&mut self, mono: impl Iterator<Item = f32>) {
+        for sample in mono {
+            self.waiting.push(sample);
+            if self.waiting.len() == self.window {
+                self.step();
+                self.waiting.drain(..self.hop);
+            }
         }
-    };
+    }
 
-    let hz = |k: usize| k as f32 * rate as f32 / window as f32;
-    let band = |k: usize| -> Option<usize> {
-        match rate {
-            0 => None,
-            _ if hz(k) < LOW_BAND_HZ => Some(1),
-            _ if hz(k) >= HIGH_BAND_HZ => Some(2),
-            _ => None,
+    fn step(&mut self) {
+        for (i, w) in self.hann.iter().enumerate() {
+            self.input[i] = self.waiting[i] * w;
         }
-    };
-    // Parseval: a one-sided bin's energy counts twice, bar the two ends, and
-    // the Hann window's own energy is divided back out to give an RMS.
-    let norm = window as f32 * hann.iter().map(|w| w * w).sum::<f32>();
-    let weight = |k: usize| if k == 0 || k == bins - 1 { 1.0 } else { 2.0 };
-
-    let n_frames = (mono.len() - window) / hop + 1;
-    for f in 0..n_frames {
-        let start = f * hop;
-        for (i, w) in hann.iter().enumerate() {
-            input[i] = mono[start + i] * w;
+        if self
+            .fft
+            .process(&mut self.input, &mut self.spectrum)
+            .is_err()
+        {
+            return;
         }
-        if fft.process(&mut input, &mut spectrum).is_err() {
-            break;
-        }
-        let mut cur = vec![0f32; bins];
-        log_mag(&spectrum, &mut cur);
+        let (rate, window, bins) = (self.rate, self.window, self.spectrum.len());
+        let hz = |k: usize| k as f32 * rate as f32 / window as f32;
+        let band = |k: usize| -> Option<usize> {
+            match rate {
+                0 => None,
+                _ if hz(k) < LOW_BAND_HZ => Some(1),
+                _ if hz(k) >= HIGH_BAND_HZ => Some(2),
+                _ => None,
+            }
+        };
+        let cur: Vec<f32> = self
+            .spectrum
+            .iter()
+            .map(|c| (1.0 + 100.0 * c.norm()).ln())
+            .collect();
         if rate > 0 {
+            let weight = |k: usize| if k == 0 || k == bins - 1 { 1.0 } else { 2.0 };
             let mut energy = [0f32; 3];
-            for (k, c) in spectrum.iter().enumerate() {
+            for (k, c) in self.spectrum.iter().enumerate() {
                 let e = weight(k) * c.norm_sqr();
                 energy[0] += e;
                 if let Some(b) = band(k) {
                     energy[b] += e;
                 }
             }
-            for (out, e) in level.iter_mut().zip(energy) {
-                out.push((e / norm.max(1e-12)).sqrt());
+            for (out, e) in self.level.iter_mut().zip(energy) {
+                out.push((e / self.norm.max(1e-12)).sqrt());
             }
         }
-        if f == 0 {
-            // Prime the reference; the first frame has no predecessor to
-            // difference against (else it reads as one giant false onset).
-            prev_log = cur;
-            for out in &mut flux {
-                out.push(0.0);
-            }
-            continue;
-        }
+        // The first frame has no predecessor to difference against, and is
+        // nought (else it reads as one giant false onset).
         let mut sums = [0f32; 3];
-        for k in 0..bins {
-            let d = cur[k] - prev_log[k];
+        for (k, (now, before)) in cur.iter().zip(&self.prev_log).enumerate() {
+            let d = now - before;
             if d > 0.0 {
                 sums[0] += d;
                 if let Some(b) = band(k) {
@@ -193,16 +209,12 @@ fn spectral_pass(
                 }
             }
         }
-        prev_log = cur;
-        for (out, s) in flux.iter_mut().zip(sums) {
+        self.prev_log = cur;
+        let bands = if rate > 0 { 3 } else { 1 };
+        for (out, s) in self.flux.iter_mut().zip(sums).take(bands) {
             out.push(s);
         }
     }
-    if rate == 0 {
-        flux[1].clear();
-        flux[2].clear();
-    }
-    (flux, level)
 }
 
 fn percentile(sorted: &[f32], frac: f64) -> f32 {
@@ -434,20 +446,41 @@ pub fn delta_from_sensitivity(percent: u8) -> f32 {
 /// the peak-picking δ (1.5 is a sensible default; see [`delta_from_sensitivity`]
 /// to derive it from a 0–100 slider).
 pub fn analyse_mono(mono: &[f32], rate: u32, sensitivity: f32) -> BeatAnalysis {
-    let (window, hop) = window_hop(rate);
-    let env_fps = f64::from(rate) / hop as f64;
-    let env = onset_envelope(mono, window, hop);
-    let onsets = pick_onsets(&env, env_fps, window, hop, sensitivity);
-    let bpm = estimate_bpm(&env, env_fps);
-    BeatAnalysis {
-        onsets,
-        bpm,
-        env_fps,
-    }
+    let mut finder = BeatFinder::new(rate);
+    finder.pass.push(mono.iter().copied());
+    finder.finish(sensitivity)
 }
 
-pub fn analyse_stereo(interleaved: &[f32], rate: u32, sensitivity: f32) -> BeatAnalysis {
-    analyse_mono(&downmix_stereo(interleaved), rate, sensitivity)
+pub struct BeatFinder {
+    rate: u32,
+    pass: SpectralPass,
+}
+
+impl BeatFinder {
+    #[must_use]
+    pub fn new(rate: u32) -> Self {
+        let (window, hop) = window_hop(rate);
+        Self {
+            rate,
+            pass: SpectralPass::new(window, hop, 0),
+        }
+    }
+
+    pub fn hear(&mut self, interleaved: &[f32]) {
+        self.pass.push(mono_of(interleaved));
+    }
+
+    #[must_use]
+    pub fn finish(self, sensitivity: f32) -> BeatAnalysis {
+        let (window, hop) = (self.pass.window, self.pass.hop);
+        let env_fps = f64::from(self.rate) / hop as f64;
+        let [env, ..] = self.pass.flux;
+        BeatAnalysis {
+            onsets: pick_onsets(&env, env_fps, window, hop, sensitivity),
+            bpm: estimate_bpm(&env, env_fps),
+            env_fps,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -522,13 +555,27 @@ mod tests {
             let times: Vec<f64> = a.onsets.iter().map(|o| o.time).collect();
             assert!(snap_to_grid(&times, 120.0, 0.045, None).is_empty());
         }
-        assert!(analyse_stereo(
-            &vec![0f32; rate as usize * 4],
-            rate,
-            delta_from_sensitivity(80)
-        )
-        .onsets
-        .is_empty());
+    }
+
+    #[test]
+    fn a_sound_heard_in_pieces_has_the_beats_of_the_whole() {
+        let rate = 48_000;
+        let beats: Vec<f64> = (0..16).map(|i| 0.5 + i as f64 * 0.5).collect();
+        let stereo: Vec<f32> = clicks(rate, &beats, 8.77)
+            .iter()
+            .flat_map(|s| [*s, s * 0.25])
+            .collect();
+        let whole = analyse_mono(&downmix_stereo(&stereo), rate, 1.5);
+        assert!(whole.onsets.len() >= beats.len() - 1);
+        for frames in [1, 511, 2_048, 65_536] {
+            let mut finder = BeatFinder::new(rate);
+            for piece in stereo.chunks(frames * 2) {
+                finder.hear(piece);
+            }
+            let pieces = finder.finish(1.5);
+            assert_eq!(pieces.onsets, whole.onsets, "{frames} at a time");
+            assert_eq!(pieces.bpm, whole.bpm, "{frames} at a time");
+        }
     }
 
     #[test]

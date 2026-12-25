@@ -34,7 +34,7 @@ use lumit_media::audio::SoundSource;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 /// How long one block is, in seconds. Whole seconds, because a reader lands
@@ -95,6 +95,7 @@ struct File {
     tables: [OnceLock<Box<[Slot]>>; TABLES],
     /// The file would not decode. It is silence, and nothing waits for it.
     failed: AtomicBool,
+    tries: AtomicU32,
     /// The file's length in frames once a decode has found it, `u64::MAX`
     /// until then.
     total: AtomicU64,
@@ -160,8 +161,22 @@ impl Source {
         let Kind::File(file) = &self.kind else {
             return;
         };
-        if file.failed.swap(false, Ordering::Relaxed) && file.total() == Some(0) {
+        if !file.failed.load(Ordering::Relaxed) {
+            return;
+        }
+        if file.total() == Some(0) {
             file.total.store(u64::MAX, Ordering::Relaxed);
+        }
+        file.tries.fetch_add(1, Ordering::Relaxed);
+        file.failed.store(false, Ordering::Release);
+    }
+
+    #[must_use]
+    pub fn good_on_try(&self) -> Option<u32> {
+        match &self.kind {
+            Kind::Whole(_) => Some(0),
+            Kind::File(file) if file.failed.load(Ordering::Acquire) => None,
+            Kind::File(file) => Some(file.tries.load(Ordering::Relaxed)),
         }
     }
 
@@ -527,6 +542,7 @@ impl Pool {
                 block_frames: BLOCK_SECONDS * rate as usize,
                 tables: std::array::from_fn(|_| OnceLock::new()),
                 failed: AtomicBool::new(false),
+                tries: AtomicU32::new(0),
                 total: AtomicU64::new(u64::MAX),
             })),
         });

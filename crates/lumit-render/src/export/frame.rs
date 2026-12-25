@@ -18,7 +18,7 @@ use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
 use crate::mix::live::RackBakes;
 use crate::mix::mixdown::audio_samples_through;
-use crate::mix::render::{aim, render};
+use crate::mix::render::{aim, render_range};
 
 pub(super) struct Span {
     pub fps: f64,
@@ -88,23 +88,20 @@ pub(super) fn sound(
     }
     let rate = spec.audio_rate;
     let (mut plan, _) = desk(spec, doc, comp, jobs, cancel)?;
-    let full = match spec.loudness {
-        Some(target) => {
-            aim(
-                &mut plan,
-                rate,
-                target.lufs,
-                target.true_peak_db,
-                cancel,
-                &mut |f| on_progress(f * 0.5),
-            )?;
-            render(Arc::new(plan), rate, true, &mut |f| {
-                on_progress(0.5 + f * 0.5)
-            })
-        }
-        None => render(Arc::new(plan), rate, true, on_progress),
+    let Some(target) = spec.loudness else {
+        return cut(plan, spec, span, true, cancel, on_progress);
     };
-    Some(cut(spec, span, &full))
+    aim(
+        &mut plan,
+        rate,
+        target.lufs,
+        target.true_peak_db,
+        cancel,
+        &mut |f| on_progress(f * 0.5),
+    )?;
+    cut(plan, spec, span, true, cancel, &mut |f| {
+        on_progress(0.5 + f * 0.5)
+    })
 }
 
 pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
@@ -139,24 +136,32 @@ pub(super) fn desk(
     .ok()
 }
 
-/// A whole mix cut to the export range and padded so sound and picture end
-/// together, folded to the spec's layout.
-pub(super) fn cut(spec: &ExportSpec, span: &Span, full: &[f32]) -> Vec<f32> {
+/// A plan played from its first frame, cut to the export range, padded so
+/// sound and picture end together, and folded to the spec's layout.
+pub(super) fn cut(
+    plan: MixPlan,
+    spec: &ExportSpec,
+    span: &Span,
+    limit: bool,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Option<Vec<f32>> {
     let rate = spec.audio_rate;
     // The cut starts where the range starts on the comp's own clock, and
     // covers the output's duration — total frames at the *output* rate —
     // so sound and picture end together whatever rate was chosen.
-    let start = audio_samples_through(span.first, span.fps, rate).min(full.len() / 2);
+    let start = audio_samples_through(span.first, span.fps, rate);
     let expect = audio_samples_through(span.total, span.out_fps, rate);
-    let mut cut = full[start * 2..(start + expect).min(full.len() / 2) * 2].to_vec();
+    let keep = start..start + expect;
+    let mut cut = render_range(Arc::new(plan), rate, limit, keep, cancel, on_progress)?;
     cut.resize(expect * 2, 0.0);
     // The mix is stereo throughout — playback's own mix, so preview and
     // export cannot disagree — and folds down once, at the very end,
     // where nothing else reads it.
-    match spec.audio_layout {
+    Some(match spec.audio_layout {
         AudioLayout::Stereo => cut,
         AudioLayout::Mono => lumit_audio::mix::downmix_to_mono(&cut),
-    }
+    })
 }
 
 /// The frame the file is delivered at, before any rule of the codec's.
@@ -263,9 +268,72 @@ impl Pack {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
+    use super::super::format::ExportLoudness;
     use super::super::tests::{solid_doc, spec};
-    use super::super::{fps_rational, ExportFormat};
+    use super::super::{fps_rational, AudioFormat, ExportFormat};
     use super::*;
+    use crate::headless::tests::{push_comp, push_footage_item, push_layer};
+    use lumit_media::encode::audio_codec::AudioCodec;
+    use lumit_media::encode::{AudioSettings, Encoder, Metadata};
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn the_sound_of_a_range_ends_with_it_and_stops_with_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        let settings = AudioSettings {
+            rate: 48_000,
+            bit_rate: 0,
+            codec: AudioCodec::PcmS16,
+            channels: 2,
+        };
+        let tone: Vec<f32> = (0..5 * 48_000)
+            .flat_map(|n| [(n as f32 / 48.0 * (1.0 + n as f32 / 48_000.0)).sin() * 0.3; 2])
+            .collect();
+        let mut file = Encoder::open(&path, None, Some(&settings), &Metadata::new()).unwrap();
+        file.write_audio(&tone).unwrap();
+        file.finish().unwrap();
+
+        let mut doc = Document::new();
+        let item = push_footage_item(&mut doc, path.to_str().unwrap());
+        let id = push_comp(&mut doc, "mix", 32, 16);
+        let kind = lumit_core::model::LayerKind::Footage { item };
+        push_layer(&mut doc, id, kind);
+        let doc = Arc::new(doc);
+        let comp = doc.comp(id).unwrap();
+        let jobs = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
+        let heard = |range, loudness, stop_after: usize| {
+            let spec = ExportSpec {
+                range,
+                loudness,
+                ..spec(ExportFormat::Audio(AudioFormat::Wav), 32, 16)
+            };
+            let cancel = AtomicBool::new(false);
+            let mut steps = 0;
+            let span = Span::of(comp, &spec);
+            let sound = sound(&spec, &doc, comp, &jobs, &span, &cancel, &mut |_| {
+                steps += 1;
+                cancel.fetch_or(steps == stop_after, Ordering::Relaxed);
+            });
+            (sound, steps)
+        };
+
+        let second = Some((30, 60));
+        let target = ExportLoudness {
+            lufs: -16.0,
+            true_peak_db: -1.0,
+        };
+        for loudness in [None, Some(target)] {
+            let whole = heard(None, loudness, 0).0.unwrap();
+            let part = heard(second, loudness, 0).0.unwrap();
+            assert!(part.iter().any(|s| s.abs() > 0.1));
+            assert!(part == whole[96_000..192_000], "{loudness:?}");
+        }
+        let (all, some) = (heard(None, None, 0).1, heard(second, None, 0).1);
+        assert!(some < all, "{some} steps of {all}");
+        let (stopped, steps) = heard(None, None, 1);
+        assert!(stopped.is_none() && steps == 1, "stopped after {steps}");
+    }
 
     #[test]
     fn a_fast_composition_loops_at_a_rate_browsers_play() {

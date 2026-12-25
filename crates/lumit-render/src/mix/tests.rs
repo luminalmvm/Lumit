@@ -367,7 +367,10 @@ fn audio_rack(match_name: &str, over: &[(&str, f64)]) -> Arc<AudioChain> {
     rack_of(vec![audio_effect(match_name, over)])
 }
 
-fn audio_effect(match_name: &str, over: &[(&str, f64)]) -> lumit_core::model::EffectInstance {
+pub(super) fn audio_effect(
+    match_name: &str,
+    over: &[(&str, f64)],
+) -> lumit_core::model::EffectInstance {
     use lumit_core::anim::Property;
     use lumit_core::model::EffectValue;
 
@@ -420,7 +423,7 @@ fn racked_job(clip: Option<Arc<AudioChain>>, row: Option<Arc<AudioChain>>) -> Au
     }
 }
 
-fn loudest(samples: &[f32]) -> f32 {
+pub(super) fn loudest(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |top, s| top.max(s.abs()))
 }
 

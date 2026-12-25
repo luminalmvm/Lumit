@@ -129,7 +129,9 @@ pub(super) fn write_stems(
         let Some(stem) = crate::mix::render::stem(&plan, i as u16) else {
             continue;
         };
-        let full = crate::mix::render::render(Arc::new(stem), spec.audio_rate, false, &mut |_| {});
+        let Some(sound) = cut(stem, spec, &span, false, cancel, &mut |_| {}) else {
+            break;
+        };
         let name = comp
             .layers
             .iter()
@@ -152,7 +154,7 @@ pub(super) fn write_stems(
             &path,
             format,
             spec,
-            &cut(spec, &span, &full),
+            &sound,
             cancel,
             &mut |_| {},
             &mut |_| {},
