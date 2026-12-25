@@ -1,4 +1,5 @@
 use super::*;
+use crate::gathered::Gathered;
 
 impl ProjectReference {
     #[frb(ignore)]
@@ -14,6 +15,7 @@ impl ProjectReference {
         let mut read = Vec::new();
         let mut footage = Vec::new();
         let mut in_runs = std::collections::HashSet::new();
+        let mut listing = crate::listing::Listing::default();
         let mut stopped = false;
         for (at, path) in paths.iter().enumerate() {
             stopped = !carry_on(at as u64, total);
@@ -34,7 +36,7 @@ impl ProjectReference {
             let flat = layered.is_none();
             #[cfg(not(feature = "media"))]
             let flat = true;
-            let item = flat.then(|| Self::footage_from_disk(path));
+            let item = flat.then(|| Self::footage_listed(path, &mut listing));
             if let Some(Ok(first)) = &item {
                 if first.sequence.is_some() {
                     let first = (&first.media.absolute_path).into();
@@ -52,85 +54,55 @@ impl ProjectReference {
             });
         }
 
-        let group = paths.len() > 1 || bins.iter().any(|b| !b.is_empty());
-        if group {
-            self.begin_undo_group()?;
-        }
-        let mut made = std::collections::HashMap::new();
-        let mut placed = paths.into_iter().zip(footage).enumerate();
-        let left_out = placed.try_fold(0_u32, |left_out, (at, (path, item))| {
-            #[cfg(feature = "media")]
-            if let Some(Some(layered)) = read.get(at) {
-                let (missed, folders) = self.place_layers(path.into(), layered)?;
-                if let Some(bin) = bins.get(at).filter(|b| !b.is_empty()) {
-                    let bin = self.bin_folder(bin, &mut made)?;
-                    for folder in folders {
-                        self.file_into(folder, bin)?;
-                    }
+        let left_out = self.place(|gathered| {
+            for (at, (path, item)) in paths.iter().zip(footage).enumerate() {
+                let bin = bins.get(at).filter(|b| !b.is_empty()).map(String::as_str);
+                #[cfg(feature = "media")]
+                if let Some(Some(layered)) = read.get(at) {
+                    gathered.layered(std::path::Path::new(path), layered, bin)?;
+                    continue;
                 }
-                return Ok(left_out + missed);
+                #[cfg(not(feature = "media"))]
+                let _ = path;
+                if let Some(item) = item {
+                    gathered.footage(item?, bin)?;
+                }
             }
-            #[cfg(not(feature = "media"))]
-            let _ = (at, path);
-            let Some(item) = item else {
-                return Ok(left_out);
-            };
-            let item = item?;
-            let made_now = item.id;
-            let footage = self.file_footage(item)?;
-            let bin = bins.get(at).filter(|b| !b.is_empty());
-            if let Some(bin) = bin.filter(|_| footage.id == made_now) {
-                let folder = self.bin_folder(bin, &mut made)?;
-                self.file_into(footage.id, folder)?;
-            }
-            Ok(left_out)
-        });
-        if group {
-            self.end_undo_group()?;
-        }
+            Ok(())
+        })?;
         Ok(BridgeImported {
             cancelled: false,
-            left_out: left_out?,
+            left_out,
         })
     }
 
     #[frb(ignore)]
-    fn bin_folder(
+    pub(super) fn place(
         &self,
-        bin: &str,
-        made: &mut std::collections::HashMap<String, Uuid>,
-    ) -> Result<Uuid, BridgeError> {
-        let mut parent = None;
-        let mut key = String::new();
-        for name in bin.split('/') {
-            key.push_str(name);
-            key.push('/');
-            let id = match made.get(&key) {
-                Some(id) => *id,
-                None => {
-                    let id = self.new_folder(name.into(), parent)?.id;
-                    made.insert(key.clone(), id);
-                    id
-                }
-            };
-            parent = Some(id);
-        }
-        parent.ok_or(BridgeError::InvalidItem)
-    }
-
-    #[frb(ignore)]
-    fn file_into(&self, item: Uuid, folder: Uuid) -> Result<(), BridgeError> {
+        gather: impl FnOnce(&mut Gathered) -> Result<(), BridgeError>,
+    ) -> Result<u32, BridgeError> {
         let state = self.state()?;
-        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-        let ops = lumit_core::ops::move_to_folder_ops(&state.store.snapshot(), item, folder)
-            .ok_or(BridgeError::InvalidItem)?;
-        if ops.is_empty() {
-            return Ok(());
+        let doc = {
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            state.store.snapshot()
+        };
+        let mut gathered = Gathered::new(lumit_core::model::Document::clone(&doc));
+        let done = gather(&mut gathered);
+        let edits = gathered.finish()?;
+        let group = edits.len() > 1;
+        if group {
+            self.begin_undo_group()?;
         }
-        state
-            .store
-            .commit(Op::Batch { ops })
-            .map(|_| ())
-            .map_err(BridgeError::OpError)
+        let kept = edits.into_iter().try_for_each(|(edit, was)| {
+            let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+            let landed = state.store.commit_over(edit, &was);
+            landed.map(|_| ()).map_err(BridgeError::OpError)
+        });
+        if group {
+            self.end_undo_group()?;
+        }
+        let left_out = gathered.left_out;
+        gathered.read_ahead();
+        done.and(kept).map(|()| left_out)
     }
 }

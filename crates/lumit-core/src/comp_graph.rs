@@ -648,16 +648,6 @@ impl CompGraph {
         })
     }
 
-    /// Whether any Read box brings project item `id` in - the node graph's twin
-    /// of `layer_names_item`, so the Project panel's *in use* badge and the
-    /// export's footage list cannot under-report a graph.
-    #[must_use]
-    pub fn read_names_item(&self, item: Uuid) -> bool {
-        self.nodes
-            .iter()
-            .any(|n| matches!(n, GraphNode::Read { item: named, .. } if *named == item))
-    }
-
     /// A copy whose Output shows `node`'s picture - the Viewer's *at this box*
     /// reading (§4.5).
     ///

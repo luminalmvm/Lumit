@@ -114,8 +114,6 @@ pub struct BridgeExportSpec {
     /// The preview-resolution divisor the export renders at: 1 = Full, 2 =
     /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
     pub quality_divisor: u32,
-    /// Read frames already banked in the disk cache (nothing is ever written).
-    pub disk_cache_read_only: bool,
     /// Run each layer's effect stack.
     pub effects: bool,
     /// Honour solo switches.
@@ -249,7 +247,6 @@ impl Default for BridgeExportSpec {
             region: Vec::new(),
             metadata: Vec::new(),
             quality_divisor: 1,
-            disk_cache_read_only: false,
             effects: true,
             honour_solo: true,
             render_guides: false,
