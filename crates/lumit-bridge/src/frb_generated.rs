@@ -43471,7 +43471,6 @@ impl SseDecode for crate::api::export::BridgeExportSpec {
         let mut var_metadata =
             <Vec<crate::api::export::BridgeMetadataField>>::sse_decode(deserializer);
         let mut var_qualityDivisor = <u32>::sse_decode(deserializer);
-        let mut var_diskCacheReadOnly = <bool>::sse_decode(deserializer);
         let mut var_effects = <bool>::sse_decode(deserializer);
         let mut var_honourSolo = <bool>::sse_decode(deserializer);
         let mut var_renderGuides = <bool>::sse_decode(deserializer);
@@ -43518,7 +43517,6 @@ impl SseDecode for crate::api::export::BridgeExportSpec {
             region: var_region,
             metadata: var_metadata,
             quality_divisor: var_qualityDivisor,
-            disk_cache_read_only: var_diskCacheReadOnly,
             effects: var_effects,
             honour_solo: var_honourSolo,
             render_guides: var_renderGuides,
@@ -46923,10 +46921,12 @@ impl SseDecode for crate::api::effect::BridgeParamPair {
         let mut var_stem = <String>::sse_decode(deserializer);
         let mut var_x = <String>::sse_decode(deserializer);
         let mut var_y = <String>::sse_decode(deserializer);
+        let mut var_isPoint = <bool>::sse_decode(deserializer);
         return crate::api::effect::BridgeParamPair {
             stem: var_stem,
             x: var_x,
             y: var_y,
+            is_point: var_isPoint,
         };
     }
 }
@@ -61043,7 +61043,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeExportSpec {
             self.region.into_into_dart().into_dart(),
             self.metadata.into_into_dart().into_dart(),
             self.quality_divisor.into_into_dart().into_dart(),
-            self.disk_cache_read_only.into_into_dart().into_dart(),
             self.effects.into_into_dart().into_dart(),
             self.honour_solo.into_into_dart().into_dart(),
             self.render_guides.into_into_dart().into_dart(),
@@ -65387,6 +65386,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeParamPair {
             self.stem.into_into_dart().into_dart(),
             self.x.into_into_dart().into_dart(),
             self.y.into_into_dart().into_dart(),
+            self.is_point.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -73514,7 +73514,6 @@ impl SseEncode for crate::api::export::BridgeExportSpec {
         <Vec<f64>>::sse_encode(self.region, serializer);
         <Vec<crate::api::export::BridgeMetadataField>>::sse_encode(self.metadata, serializer);
         <u32>::sse_encode(self.quality_divisor, serializer);
-        <bool>::sse_encode(self.disk_cache_read_only, serializer);
         <bool>::sse_encode(self.effects, serializer);
         <bool>::sse_encode(self.honour_solo, serializer);
         <bool>::sse_encode(self.render_guides, serializer);
@@ -76133,6 +76132,7 @@ impl SseEncode for crate::api::effect::BridgeParamPair {
         <String>::sse_encode(self.stem, serializer);
         <String>::sse_encode(self.x, serializer);
         <String>::sse_encode(self.y, serializer);
+        <bool>::sse_encode(self.is_point, serializer);
     }
 }
 

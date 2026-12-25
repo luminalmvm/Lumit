@@ -199,6 +199,9 @@ const COUNTED: &[&str] = &[
     "burst_mode",
     "emit_burst_count",
     "emit_burst_interval",
+    "grid_columns",
+    "grid_rows",
+    "grid_planes",
     "split_chance",
     "split_generations",
     "burn_length",
@@ -292,7 +295,7 @@ fn born(src: &super::Source<'_>, s: &Settings, (lives, open): (f64, f64)) -> Opt
     }
     let life = lives + 2.0 * span;
     let e = src.inputs(0.0)?.rows.physical_emitter;
-    let each = f64::from(burst_count(e.burst_mode, e.emit_burst_count, 1.0, 0, true));
+    let each = f64::from(burst_count(e.burst_mode, e.burst_size(), 1.0, 0, true));
     let apart = match Burst::from_code(e.burst_mode) {
         Burst::Every => f64::from(e.emit_burst_interval.round().max(1.0)) * span,
         Burst::Trigger => span,

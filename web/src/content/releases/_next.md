@@ -20,6 +20,7 @@ section below, and when the release note is written the lines move into it.
 - Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
+- The export window no longer has **Disk cache**, which never changed an export. Presets saved with it still open.
 - Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
@@ -30,6 +31,7 @@ section below, and when the release note is written the lines move into it.
 - With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
 - Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
 - Lens flare draws a large bright area as one smooth flare in that area's own shape, where a grid could show through it, and draws faster with only a few lights. A flare from a **Matte**, and Sprite flare's, also keeps its brightness as its light moves and in smaller previews, so existing flares can look brighter or dimmer.
+- Lens flare draws each lens at its real width, where it was twice as wide, so existing flares look different. Ghosts change size and shape, and some lenses are dimmer near the edge of the frame. A lens you duplicate or import also keeps the f-stop of the lens it came from. For the old look, duplicate the lens and keep its name, double every **Diameter**, and set the **F-stop** to the copy's lowest. If the flare was stopped down, raise the copy's F-stop from there in the same proportion.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
@@ -40,6 +42,7 @@ section below, and when the release note is written the lines move into it.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh, Timewarp, Denoise and Optical flow slow motion measure movement more accurately, in plain areas, at the edges of moving things and through flashes, so they can look slightly different. They also measure it much faster.
 - Optical flow slow motion and Timewarp make cleaner frames, where a faint ghost of the other frame could show beside something moving, and those frames are sharper.
+- Optical flow slow motion and Timewarp crossfade where they can't follow the motion. Titles over moving footage no longer have grey smears beside the letters.
 - Lens aberrations stays smooth at a large Size, where a small bright light broke up into separate dots.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
