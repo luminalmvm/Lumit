@@ -486,7 +486,7 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
     let plain = shown(&doc, outer, 7);
     for (name, start) in [
         ("echo", 0),
-        ("echo", 6),
+        ("echo", 4),
         ("posterize_time", 0),
         ("timewarp", 0),
         ("datamosh", 0),
