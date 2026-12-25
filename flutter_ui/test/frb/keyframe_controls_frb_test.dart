@@ -152,7 +152,7 @@ void main() {
           tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
           kind: PointerDeviceKind.mouse);
       await hand.moveBy(const Offset(3, 0));
-      await hand.moveBy(const Offset(151, 0));
+      await hand.moveBy(const Offset(161, 0));
       await hand.up();
       await tester.pump();
       final landed = written!.single.time;
