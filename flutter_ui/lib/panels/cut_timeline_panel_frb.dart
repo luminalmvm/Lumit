@@ -81,7 +81,6 @@ import 'preset_library.dart' show PresetKind;
 import '../state/keymap.dart';
 import '../state/settings.dart';
 import '../state/microphone.dart';
-import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../state/ripple_playhead.dart';
 import '../state/tools.dart';
@@ -96,7 +95,7 @@ import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay, marqueeAdds;
 import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
 import 'timeline_extent.dart';
-import '../widgets/time_readout.dart';
+import '../widgets/playhead_clock.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import '../widgets/swipe_zoom.dart';
 import 'audio_routes_frb.dart'
@@ -4548,21 +4547,21 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: LayoutBuilder(builder: (context, bounds) {
           final leading = Row(mainAxisSize: MainAxisSize.min, children: [
-            ValueListenableBuilder<int>(
-              valueListenable: ui.playheadFrame,
-              builder: (context, frame, _) => timelineChromeControl(
+            ListenableBuilder(
+              listenable: Listenable.merge([ui.playheadFrame, ui.workspace]),
+              builder: (context, _) => timelineChromeControl(
                   t,
-                  TimeReadout(
+                  playheadClock(
                     key: const ValueKey('ctl-timecode'),
-                    frame: frame,
-                    format: (f) =>
-                        timecodeOfRate(f + ui.model.startFrame, fpsNum, fpsDen),
-                    widthChars: timecodeChars(fpsNum, fpsDen),
+                    frame: ui.playheadFrame.value,
+                    startFrame: ui.model.startFrame,
+                    lastFrame: lastFrame,
+                    longest: max(ui.playheadFrame.value, ui.model.durationFrames),
+                    fpsNum: fpsNum,
+                    fpsDen: fpsDen,
+                    inFrames: ui.workspace.interface.timeInFrames,
                     style: clockFace,
-                    parse: (text) => framesOfTimecode(text, fpsNum, fpsDen),
                     onCommit: (frame) => _extent.seek(frame, ui.scrubTo),
-                    minFrame: 0,
-                    maxFrame: lastFrame,
                     tooltip: l10n.tipPlayheadTime,
                     well: true,
                   )),
