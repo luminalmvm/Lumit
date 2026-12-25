@@ -6,6 +6,7 @@
 import '../state/os_keys.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
@@ -306,6 +307,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
           child: GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onVerticalDragStart: (_) {
               _from = faderFraction(widget.db);
               _travel = 0;
@@ -477,6 +479,7 @@ class _PanPotState extends State<PanPot> {
         builder: (context, lit) => GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onVerticalDragStart: (_) {
             _live = widget.value;
             _escape.begin(widget.onCancel);

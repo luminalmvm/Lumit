@@ -7,7 +7,7 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -339,6 +339,7 @@ class _MixBarState extends State<_MixBar> {
           return GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onHorizontalDragStart: (_) {
             _escape.begin(() => setState(() => _live = null));
             setState(() => _live = widget.value);
