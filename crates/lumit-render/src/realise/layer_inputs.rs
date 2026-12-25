@@ -176,9 +176,9 @@ impl Realiser<'_> {
                 LayerInputDraw::EffectKey(id) => LayerInput::EffectKey(*id),
                 LayerInputDraw::Late(_) => LayerInput::Late,
                 LayerInputDraw::Several(list) => self.several(list, w, h, of, below),
-                LayerInputDraw::Layer(d) if shows_nothing(d) => LayerInput::Texture(
-                    blank.get_or_insert_with(|| self.transparent(w, h)).clone(),
-                ),
+                LayerInputDraw::Layer(d) if shows_nothing(d) => {
+                    LayerInput::Texture(blank.get_or_insert_with(|| self.transparent(w, h)).clone())
+                }
                 LayerInputDraw::Layer(d) => {
                     let name = d.plain_name();
                     let same = name
@@ -510,7 +510,13 @@ impl Realiser<'_> {
                     &[],
                     &[],
                     &tables,
-                    &self.render_op_inputs(&m.fx, &m.own.dof_inputs, (lw, lh), m.natural_size, None),
+                    &self.render_op_inputs(
+                        &m.fx,
+                        &m.own.dof_inputs,
+                        (lw, lh),
+                        m.natural_size,
+                        None,
+                    ),
                     &self.load_flare_lens(&m.own.flare_lens_files),
                     &self.render_layer_inputs(&m.own.mattes, lw, lh, m.natural_size, None),
                     &m.own.mask_paths,

@@ -98,13 +98,7 @@ pub(super) fn clip_picture(
         ..
     } = source
     {
-        let mut pixels = (
-            std::mem::take(rgba),
-            *tex_w,
-            *tex_h,
-            *natural,
-            *format,
-        );
+        let mut pixels = (std::mem::take(rgba), *tex_w, *tex_h, *natural, *format);
         if !clip.paint.is_empty() {
             let mut bytes = pixels.0.into_bytes();
             let mut linear = (*format == PixelFormat::Srgb16)

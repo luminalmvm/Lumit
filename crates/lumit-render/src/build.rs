@@ -3905,9 +3905,8 @@ fn comp_walk(
                 b => blend_of(b),
             },
             mask_cov: match &layer.kind {
-                _ if picture.inner.is_some() => (!canvas_masks.is_empty()).then(|| {
-                    kept_raster::coverage(canvas_masks, (comp.width, comp.height), lt)
-                }),
+                _ if picture.inner.is_some() => (!canvas_masks.is_empty())
+                    .then(|| kept_raster::coverage(canvas_masks, (comp.width, comp.height), lt)),
                 LayerKind::Precomp { .. } | LayerKind::Sequence { .. }
                     if comp_clips.is_some() || matches!(layer.kind, LayerKind::Precomp { .. }) =>
                 {

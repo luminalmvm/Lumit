@@ -883,8 +883,8 @@ impl CompLayerDraw {
         !matches!(
             self.source,
             DrawSource::Pixels { .. }
-            | DrawSource::Video(..)
-            | DrawSource::Resident { coverage: None, .. }
+                | DrawSource::Video(..)
+                | DrawSource::Resident { coverage: None, .. }
         )
     }
 
