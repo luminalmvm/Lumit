@@ -578,7 +578,12 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                           ? l10n.presetSelectionCount(_selected.length)
                           : p.name,
                       style: t.small))),
-          child: Listener(
+          child: Semantics(
+              container: true,
+              button: true,
+              selected: picked,
+              onTap: () => _pickTile(p, plain: true),
+              child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (event) => _down(p, event),
               child: GestureDetector(
@@ -633,7 +638,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
                                   animate: _preview,
                                   compare: _compare),
                               label,
-                            ]))),
+                            ])))),
         ));
   }
 
@@ -696,25 +701,39 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
     if (!mounted ||
         name == null ||
         name.trim().isEmpty ||
-        name == item.name ||
-        _items(ui).any((p) => p.kind == item.kind && p.name == name)) {
+        name == item.name) {
+      return;
+    }
+    void refused() =>
+        _app.postNotice(l10n.libraryNotRenamed(item.name), error: true);
+    if (_items(ui).any((p) => p.kind == item.kind && p.name == name)) {
+      refused();
       return;
     }
     if (item.path case final path?) {
       if (item.animatorFile) {
         final to = '${File(path).parent.path}/${presetFileName(name)}.json';
-        if (await File(to).exists()) return;
-        await File(path).rename(to);
-      } else {
-        await renamePresetFile(
-            ws,
-            path,
-            File(path).parent.path +
-                Platform.pathSeparator +
-                presetFileName(name) +
-                path.substring(path.lastIndexOf('.')),
-            from: item.name,
-            to: name);
+        final sameFile = name.toLowerCase() == item.name.toLowerCase();
+        try {
+          if (!sameFile && await File(to).exists()) {
+            throw const FileSystemException();
+          }
+          await File(path).rename(to);
+        } on FileSystemException {
+          refused();
+          return;
+        }
+      } else if (!await renamePresetFile(
+          ws,
+          path,
+          File(path).parent.path +
+              Platform.pathSeparator +
+              presetFileName(name) +
+              path.substring(path.lastIndexOf('.')),
+          from: item.name,
+          to: name)) {
+        refused();
+        return;
       }
     } else if (item.kind == PresetKind.expressions) {
       ws.saveExpression(name, ws.savedExpressions[item.name]!,

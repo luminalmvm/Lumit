@@ -628,11 +628,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
 
         return [
           if (library != null) ...[
-            MenuRow(
-              key: const ValueKey('preset-group-new'),
-              onPressed: () => run(() => _newGroup(library)),
-              child: Text(l10n.presetNewGroup),
-            ),
+            if (library.isEmpty || own)
+              MenuRow(
+                key: const ValueKey('preset-group-new'),
+                onPressed: () => run(() => _newGroup(library)),
+                child: Text(l10n.presetNewGroup),
+              ),
             if(contents.isNotEmpty)
               MenuRow(onPressed:()=>run(()=>_pack(ui,contents)),child:MenuLabel(l10n.presetBrowserPack)),
             if (library.isEmpty) ...[
@@ -758,7 +759,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
         title: l10n.presetNewGroup, suggested: '', confirm: l10n.create);
     if (name == null || !mounted) return;
     _changeLibrary(
-        () => makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'));
+        () => makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'),
+        l10n.libraryNotMade(name));
     // Open where it went, so the new group shows.
     setState(() => _shut
       ..remove(_presetsKey)
@@ -774,7 +776,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     _changeLibrary(() {
       renamePresetGroup(group: group, name: name);
       _remapFolders(group,group.substring(0,group.lastIndexOf('/')+1)+name.trim());
-    });
+    }, l10n.libraryNotRenamed(group.substring(group.lastIndexOf('/') + 1)));
   }
 
   Future<void> _deleteGroup(String group) async {
@@ -792,11 +794,9 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     _changeLibrary(() {
       deletePresetGroup(group: group);
       _remapFolders(group,null);
-    });
+    }, l10n.libraryNotDeleted(group.substring(group.lastIndexOf('/') + 1)));
   }
 
-  /// Change the library on disk, then read it again. A refusal, such as a
-  /// name already taken, changes nothing.
   void _remapFolders(String old,String? next){
     final ws=_boundUi!.workspace;
     for(final item in _items(_boundUi!)){
@@ -808,11 +808,15 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     }
   }
 
-  void _changeLibrary(void Function() change) {
+  /// Change the library on disk, then read it again. A refusal, such as a
+  /// name already taken, changes nothing and posts [refused].
+  void _changeLibrary(void Function() change, String refused) {
     try {
       change();
-      savedGroupsChanged.value++;
-    } catch (_) {if(mounted)_app.postNotice(l10n.presetBrowserWriteFailed);return;}
+    } catch (_) {
+      _app.postNotice(refused, error: true);
+    }
+    savedGroupsChanged.value++;
   }
 
   /// Star something, or take the star off. The workspace saves itself; this
