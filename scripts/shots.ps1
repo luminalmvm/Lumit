@@ -27,8 +27,8 @@
     See docs/GUIDE.md.
 
 .PARAMETER Sweep
-    Which sweep to run: 1 to 7, or one of the named ones - graph, modes or
-    retakes. What each one covers is written at the top of its own file
+    Which sweep to run: 1 to 7, or one of the named ones - graph, modes, retakes,
+    round_v2, welcome. What each one covers is written at the top of its own file
     in flutter_ui/tool/shots/, and a name that folder does not have is refused
     with the full list rather than guessed at.
 

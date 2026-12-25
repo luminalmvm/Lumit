@@ -296,7 +296,6 @@ class _MenuRowState extends State<MenuRow> {
   }
 }
 
-/// A row that closes its menu, then runs [pick]. Null [pick] draws it disabled.
 Widget commandRow(
   String text,
   VoidCallback? pick,
