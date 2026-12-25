@@ -50,6 +50,12 @@ class DragEscape {
     return commit;
   }
 
+  bool revert() {
+    final dropped = _claim();
+    _stop();
+    return dropped;
+  }
+
   void dispose() => _stop();
 
   void _stop() {

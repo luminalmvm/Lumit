@@ -661,10 +661,7 @@ pub(crate) fn clamped_property(
         ),
         expression => expression,
     };
-    Ok(Property {
-        animation,
-        extra: serde_json::Map::new(),
-    })
+    scalar.property(animation, offset)
 }
 
 /// [`lumit_core::mask::MaskMode`] across the bridge. Its own enum because the
@@ -825,11 +822,12 @@ impl BridgeMask {
         offset: Rational,
         at: Option<Rational>,
     ) -> Result<lumit_core::mask::Mask, BridgeError> {
-        let mut written = lumit_core::mask::Mask {
+        let written = lumit_core::mask::Mask {
             path_keys: previous.path_keys.clone(),
             extra: previous.extra.clone(),
             ..self.write(offset)?
         };
+        let mut written = crate::expr_notes::keep(previous, written);
         if let (false, Some(at)) = (written.path_keys.is_empty(), at) {
             let at = at
                 .checked_sub(offset)
@@ -2483,21 +2481,36 @@ impl LayerReference {
     /// A file an effect reads has the path it had, and not its copy's in this
     /// machine's cache.
     pub(crate) fn leaving(&self) -> Result<Layer, BridgeError> {
-        let doc = {
-            let project = self.project()?;
-            let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
-            project.store.snapshot()
-        };
-        // Only a packed project that was opened here holds such a path.
-        if doc.packed.values().all(|entry| entry.original.is_none()) {
-            return self.item();
-        }
-        let mut doc = (*doc).clone();
-        lumit_project::keep_original_paths(&mut doc);
-        doc.comp(self.comp_id)
+        self.leaving_document()?
+            .comp(self.comp_id)
             .and_then(|comp| comp.layers.iter().find(|l| l.id == self.layer_id))
             .cloned()
             .ok_or(BridgeError::InvalidLayer)
+    }
+
+    #[frb(ignore)]
+    fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+        let doc = self.document()?;
+        // Only a packed project that was opened here holds such a path.
+        if doc.packed.values().all(|entry| entry.original.is_none()) {
+            return Ok(doc);
+        }
+        let mut doc = (*doc).clone();
+        lumit_project::keep_original_paths(&mut doc);
+        Ok(Arc::new(doc))
+    }
+
+    #[frb(ignore)]
+    fn group_stack_holding(
+        &self,
+        ids: &[Uuid],
+    ) -> Result<Option<Vec<EffectInstance>>, BridgeError> {
+        let doc = self.leaving_document()?;
+        let groups = doc.comp(self.comp_id).map_or(&[][..], |comp| &comp.groups);
+        Ok(groups
+            .iter()
+            .find(|g| g.effects.iter().any(|e| ids.contains(&e.id)))
+            .map(|g| g.effects.clone()))
     }
 
     #[frb(sync)]
@@ -2604,8 +2617,8 @@ impl LayerReference {
     }
 
     /// Serialise this layer's effect stack to `.lumfx` JSON: the whole of it,
-    /// or with `only` the one effect of that id, which may be on the layer or
-    /// on one of its clips.
+    /// or with `only` the one effect of that id, which may be on the layer, on
+    /// one of its clips or on a group.
     ///
     /// Returns the text rather than writing a file: choosing where something
     /// goes is the file picker's job, and the engine has no business opening one.
@@ -2617,7 +2630,7 @@ impl LayerReference {
     }
 
     /// Append a `.lumfx` preset's effects to this layer's stack, or with
-    /// `clip` to that clip's own, as one op.
+    /// `clip` to that clip's own or with `group` to that group's, as one op.
     ///
     /// Each arrives with a **fresh** instance id: applying one preset to
     /// several layers must not give them effects that share an id, since an id
@@ -2627,7 +2640,13 @@ impl LayerReference {
     /// along in each effect's `extra` map, exactly as the project file tolerates
     /// additions. Only text that is not a preset at all is refused.
     #[frb(sync)]
-    pub fn load_preset(&self, text: String, clip: Option<Uuid>) -> Result<(), BridgeError> {
+    pub fn load_preset(
+        &self,
+        text: String,
+        clip: Option<Uuid>,
+        at_frame: Option<i64>,
+        group: Option<Uuid>,
+    ) -> Result<(), BridgeError> {
         #[derive(serde::Deserialize)]
         struct Preset {
             effects: Vec<EffectInstance>,
@@ -2649,8 +2668,18 @@ impl LayerReference {
             .collect();
         self.fit_preset(&mut fresh,clip)?;
         self.migrate_in(&mut fresh, &|_, _| false)?;
+        let home = clip
+            .map(InstanceHome::Clip)
+            .or(group.map(InstanceHome::Group))
+            .unwrap_or(InstanceHome::Effects);
+        if let (Some(frame), Some(first)) = (at_frame, lumit_core::preset::first_key_time(&fresh)) {
+            let delta = self
+                .own_time(&home, frame)?
+                .checked_sub(first)
+                .map_err(|_| BridgeError::InvalidTime)?;
+            lumit_core::preset::shift_keys(&mut fresh, delta);
+        }
 
-        let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
         self.with_instances(home, move |effects| {
             effects.extend(fresh);
             Ok(())
@@ -2752,6 +2781,16 @@ impl LayerReference {
         // Both boxes on the same clock, the head of the layer, so the delta
         // is the edit's own, not the repeater's animation moving underneath it.
         let shift = lumit_core::shape::corner_shift(before, &items);
+        self.shape_ops_by(layer, shift, items)
+    }
+
+    #[frb(ignore)]
+    fn shape_ops_by(
+        &self,
+        layer: &lumit_core::model::Layer,
+        shift: (f64, f64),
+        items: Vec<lumit_core::shape::modifier::ShapeEntry>,
+    ) -> Vec<lumit_core::ops::Op> {
         let mut ops = vec![lumit_core::ops::Op::SetShapeContents {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -2764,6 +2803,20 @@ impl LayerReference {
                 comp: self.comp_id,
                 layer: self.layer_id,
                 masks,
+            });
+        }
+        if let Some(paint) = lumit_core::shape::paint_on_art(&layer.paint, shift) {
+            ops.push(lumit_core::ops::Op::SetLayerPaint {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                strokes: paint,
+            });
+        }
+        if let Some(puppet) = lumit_core::shape::puppet_on_art(layer.puppet.as_ref(), shift) {
+            ops.push(lumit_core::ops::Op::SetLayerPuppet {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                puppet: Some(puppet),
             });
         }
         if let Ok(comp) = self.composition() {
@@ -2784,7 +2837,8 @@ impl LayerReference {
     #[frb(sync)]
     pub fn add_shape_item(&self, item: BridgeShapeItem) -> Result<(), BridgeError> {
         let mut contents = self.get_shape_contents()?;
-        let lumit_core::model::LayerKind::Shape { .. } = self.item()?.kind else {
+        let layer = self.item()?;
+        let lumit_core::model::LayerKind::Shape { contents: before } = &layer.kind else {
             return Err(BridgeError::NotShape);
         };
         // Above the global modifiers at the end, so they act on it too.
@@ -2805,6 +2859,14 @@ impl LayerReference {
                 kind: crate::api::shape::BridgeShapeEntryKind::Item(item),
             },
         );
+        if lumit_core::shape::contents_bounds(before, 0.0).is_none() {
+            let offset = layer.start_offset.0;
+            let items = crate::api::shape::write_entries(&contents, before, offset, None)?;
+            if let Some((x, y, ..)) = lumit_core::shape::contents_bounds(&items, 0.0) {
+                let ops = self.shape_ops_by(&layer, (x, y), items);
+                return self.commit(lumit_core::ops::Op::Batch { ops });
+            }
+        }
         self.set_shape_contents(contents, None)
     }
 
@@ -4577,12 +4639,14 @@ impl LayerReference {
     /// a transform property, and for the same invertibility reason.
     #[frb(sync)]
     pub fn set_volume_db(&self, value: BridgeScalar) -> Result<(), BridgeError> {
-        let animation = value.animation_at(self.item()?.start_offset.0)?;
+        let layer = self.item()?;
+        let next = value.written_on(&layer.volume_db, layer.start_offset.0)?;
 
         self.commit(lumit_core::ops::Op::SetLayerVolume {
             comp: self.comp_id,
             layer: self.layer_id,
-            animation,
+            slot:next.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
+            animation:next.animation,
         })
     }
 
@@ -4651,7 +4715,7 @@ impl LayerReference {
         self.commit(lumit_core::ops::Op::SetLayerVolume {
             comp: self.comp_id,
             layer: self.layer_id,
-            animation: faded.animation,
+            animation: faded.animation,slot:faded.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
         })
     }
 
@@ -4667,12 +4731,14 @@ impl LayerReference {
     /// animatable in exactly the same way.
     #[frb(sync)]
     pub fn set_pan(&self, value: BridgeScalar) -> Result<(), BridgeError> {
-        let animation = value.animation_at(self.item()?.start_offset.0)?;
+        let layer = self.item()?;
+        let next = value.written_on(&layer.pan, layer.start_offset.0)?;
 
         self.commit(lumit_core::ops::Op::SetLayerPan {
             comp: self.comp_id,
             layer: self.layer_id,
-            animation,
+            slot:next.extra.get(lumit_core::expression::script::SLOT_KEY).cloned(),
+            animation:next.animation,
         })
     }
 

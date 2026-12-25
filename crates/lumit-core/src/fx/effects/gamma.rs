@@ -60,4 +60,8 @@ impl EffectDef for GammaDef {
         let (gamma, mix) = Gamma::read(p).packed();
         cpu::gamma(rgba, gamma, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

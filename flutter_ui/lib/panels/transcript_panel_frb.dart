@@ -666,8 +666,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (ranges.isEmpty) {
       final c = _selection.caret;
       if (c == null) return const [];
-      final i = before ? c - 1 : c;
-      if (i < 0 || i >= _model.tokens.length) return const [];
+      final tokens = _model.tokens;
+      bool on(int i) => i >= 0 && i < tokens.length;
+      var i = before ? c - 1 : c;
+      while (on(i) && tokens[i].frames == 0) {
+        i += before ? -1 : 1;
+      }
+      if (!on(i)) return const [];
       ranges = [(i, i + 1)];
     }
     return ranges;
@@ -1549,7 +1554,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         setLongerThanMs: (ms) => _toggle((s) => s.transcriptLongerThanMs = ms),
         setShortenToMs: (ms) => _toggle((s) => s.transcriptShortenToMs = ms),
         setSpeaker: (i) {
-          _find.speaker = i;
+          _find.speaker = _model.speakers[i].id;
           _find.refresh(_model, _s);
         },
       );
@@ -2002,7 +2007,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _findSpeaker(int i) {
-    _find.speaker = i;
+    _find.speaker = _model.speakers.elementAtOrNull(i)?.id;
     _find.show(TranscriptFindMode.speakers);
     _find.refresh(_model, _s);
   }
@@ -2016,22 +2021,20 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         hasSelection: !_selection.isEmpty, hasWorkArea: work != null);
     if (choice == null || !mounted) return;
     final tokens = _model.tokens;
-    var start = 0;
-    var end = tokens.isEmpty ? 0 : tokens.last.endFrame;
-    switch (choice.range) {
-      case TranscriptRange.whole:
-        if (!_source) end = math.max(end, comp!.durationFrames());
-      case TranscriptRange.selection:
-        final spans = _model.spansOf(_selection.ranges);
-        if (spans.isNotEmpty) {
-          start = spans.map((s) => s.start).reduce(math.min);
-          end = spans.map((s) => s.end).reduce(math.max);
-        }
-      case TranscriptRange.workArea:
-        if (work != null) {
-          start = comp!.frameAtTime(time: work.inPoint);
-          end = comp.frameAtTime(time: work.outPoint);
-        }
+    var spans = _spans();
+    if (choice.range == TranscriptRange.workArea && work != null) {
+      spans = [
+        BridgeFrameSpan(
+            startFrame: comp!.frameAtTime(time: work.inPoint),
+            endFrame: comp.frameAtTime(time: work.outPoint)),
+      ];
+    } else if (choice.range != TranscriptRange.selection || spans.isEmpty) {
+      final end = tokens.isEmpty ? 0 : tokens.last.endFrame;
+      spans = [
+        BridgeFrameSpan(
+            startFrame: 0,
+            endFrame: _source ? end : math.max(end, comp!.durationFrames())),
+      ];
     }
     final name = _source
         ? ItemReference.footage(footage!).name()
@@ -2045,8 +2048,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       speakers: choice.speakers,
       timecodes: choice.timecodes,
       fillers: choice.fillers,
-      startFrame: start,
-      endFrame: end,
+      spans: spans,
       charsPerLine: choice.charsPerLine,
       lines: choice.lines,
     );

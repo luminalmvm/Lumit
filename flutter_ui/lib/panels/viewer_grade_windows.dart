@@ -25,12 +25,14 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/engine_labels.dart';
 import '../theme/theme.dart';
+import '../state/comp_time.dart';
 import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
 import 'viewer_animation.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart' show viewerRow;
@@ -198,10 +200,11 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   _Grip? _grip;
   _Win? _from;
   Offset _down = Offset.zero;
+  double _swept = 0;
   int _point = -1;
   Map<String, BridgeEffectValue> _moved = {};
 
-  int? _picked;
+  (String, int, int)? _picked;
 
   /// A polygon being drawn, in the shot's pixels, and the slot it is for.
   List<Offset>? _drawing;
@@ -265,7 +268,12 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   double _float(BridgeEffectInstanceInfo node, String id) {
     final v = _value(node, id);
     if (v is! BridgeEffectValue_Float) return 0;
-    return scalarValueAt(v.field0, widget.comp, _ui.playheadFrame.value) ?? 0;
+    final (s, frame) = (v.field0, _ui.playheadFrame.value);
+    final shot = _g.shot.value;
+    return s is BridgeScalar_Expression && shot != null
+        ? sampledExpression(s, timeOfFrame(widget.comp, frame), shot.layer,
+            _ui.model.revision)
+        : scalarValueAt(s, widget.comp, frame) ?? 0;
   }
 
   _Win? _win(BridgeEffectInstanceInfo node, int n) {
@@ -303,6 +311,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   BridgeEffectValue _floatFor(
       BridgeEffectInstanceInfo node, String id, double v) {
     final was = node.values.where((p) => p.id == id).firstOrNull?.value;
+    if (was is BridgeEffectValue_Float &&
+        was.field0 is BridgeScalar_Expression) {
+      return was;
+    }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
         ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
             widget.comp, _ui.playheadFrame.value)
@@ -331,9 +343,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       _grip = grip;
       _from = w;
       _down = _layer(screen);
+      _swept = 0;
       _point = point;
       _moved = {};
-      if (grip == _Grip.point) _picked = point;
+      if (grip == _Grip.point) _picked = _pointOf(w, point);
     });
   }
 
@@ -363,8 +376,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       case _Grip.edgeY:
         _live(shot, node, {r('h'): f('h', q.dy.abs() * 2)});
       case _Grip.turn:
-        final a0 = (_down - w.centre).direction, a1 = (p - w.centre).direction;
-        var angle = w.angle + (a1 - a0) * 180 / math.pi;
+        _swept = sweptAbout(w.centre, from: _down, to: p, last: _swept);
+        var angle = w.angle + _swept;
         if (shift) angle = (angle / 15).roundToDouble() * 15;
         _live(shot, node, {r('angle'): f('angle', angle)});
       case _Grip.aim:
@@ -484,8 +497,11 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     });
   }
 
+  (String, int, int) _pointOf(_Win w, int point) =>
+      (_g.shot.value?.key ?? '', w.slot, point);
+
   void _deletePoint(GradeShot shot, BridgeEffectInstanceInfo node, _Win w) {
-    final i = _picked;
+    final i = _picked?.$3;
     if (i == null || i >= w.points.length) return;
     setState(() => _picked = null);
     _commit(shot, node.id,
@@ -506,7 +522,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         return KeyEventResult.handled;
       }
     }
-    if (_picked != null && picked != null && picked.shape == 3) {
+    if (_picked case (_, _, final i)?
+        when picked != null &&
+            picked.shape == 3 &&
+            _picked == _pointOf(picked, i)) {
       if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
         _deletePoint(shot, node, picked);
         return KeyEventResult.handled;
@@ -668,7 +687,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         _handle('viewer-window-$s-$name', _screen(w.out(local)), cursor, t,
             dot: dot,
             lit: _grip == g && (point < 0 || _point == point) ||
-                (g == _Grip.point && _picked == point),
+                (g == _Grip.point && _picked == _pointOf(w, point)),
             onStart: (at) => _start(g, w, at, point: point),
             onMove: (at) => _move(shot, node, at),
             onEnd: () => _end(shot, node.id),
@@ -676,7 +695,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
             onTap: g == _Grip.point
                 ? () {
                     _focus.requestFocus();
-                    setState(() => _picked = point);
+                    setState(() => _picked = _pointOf(w, point));
                   }
                 : null);
     final reach = 28 * px;

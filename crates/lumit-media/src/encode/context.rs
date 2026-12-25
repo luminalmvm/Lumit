@@ -119,11 +119,6 @@ pub(super) fn video_context(
     ctx.open(None)?;
     // Some VAAPI drivers can't write the stream header an mp4 needs up
     // front, and many players won't open the file without it.
-    if global_header && name.ends_with("_vaapi") && ctx.extradata_size == 0 {
-        return Err(MediaError::Ffmpeg(
-            "the VAAPI driver gave no stream header".into(),
-        ));
-    }
     Ok(ctx)
 }
 
@@ -133,24 +128,45 @@ pub(super) fn video_context(
 /// NVIDIA driver, or the driver can be out of sessions). Errors mean "next
 /// rung, please", never a failed export.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<(), MediaError> {
+pub(super) fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaError> {
+    let mut headers = None;
+    let mut keep = |packet: &[u8]| {
+        if name == "hevc_vaapi" && headers.is_none() {
+            headers = crate::vaapi::hevc_headers(packet);
+        }
+    };
     let mut ctx = build_video_ctx(name, v, false)?;
     let blank = blank_frame(pix_fmt_for(v.codec, name), v.width, v.height)?;
     for n in 0..16 {
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);
         ctx.send_frame(Some(&frame))?;
-        discard_packets(&mut ctx, false)?;
+        read_packets(&mut ctx, false, &mut keep)?;
     }
     ctx.send_frame(None)?;
-    discard_packets(&mut ctx, true)
+    read_packets(&mut ctx, true, &mut keep)?;
+    Ok(headers)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn discard_packets(ctx: &mut AVCodecContext, at_eof: bool) -> Result<(), MediaError> {
+    read_packets(ctx,at_eof,&mut |_|{})
+}
+
+fn read_packets(
+    ctx: &mut AVCodecContext,
+    at_eof: bool,
+    seen: &mut impl FnMut(&[u8]),
+) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
-            Ok(_) => {}
+            Ok(packet) => {
+                if let (false, Ok(len)) = (packet.data.is_null(), usize::try_from(packet.size)) {
+                    // SAFETY: the packet owns `size` readable bytes at `data`.
+                    #[allow(unsafe_code)]
+                    seen(unsafe { std::slice::from_raw_parts(packet.data, len) });
+                }
+            }
             Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),

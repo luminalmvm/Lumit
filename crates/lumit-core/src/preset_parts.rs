@@ -157,21 +157,28 @@ impl PresetParts {
                 first = Some(first.map_or(time, |old| old.min(time)));
             });
         });
+        for row in self.animators.iter_mut().flat_map(animator_rows) {
+            for key in row.keys_under_expression().into_iter().flatten() {
+                first = Some(first.map_or(key.time, |old| old.min(key.time)));
+            }
+        }
         first
     }
 
     /// Move every key by `delta` layer-local seconds. A key that can't move
     /// without overflowing stays, as [`crate::preset::shift_keys`] leaves one.
     pub fn shift_keys(&mut self, delta: Rational) {
-        let shift = |time: Rational| time.checked_add(delta).ok();
-        self.for_each_animation(|animation| {
-            let _ = animation.map_clock(&mut |keys| {
+        for row in &mut self.transform {
+            let _ = row.animation.map_clock(&mut |keys| {
                 for key in keys {
-                    key.time = shift(key.time).unwrap_or(key.time);
+                    key.time = key.time.checked_add(delta).ok()?;
                 }
                 Some(())
             });
-        });
+        }
+        for row in self.animators.iter_mut().flat_map(animator_rows) {
+            let _ = crate::preset::shift_property(row, delta);
+        }
     }
 
     fn for_each_animation(&mut self, mut visit: impl FnMut(&mut Animation)) {
@@ -208,5 +215,35 @@ mod tests {
         let written = parts.written_into(&plain).unwrap();
         assert_eq!(PresetParts::from_json(&written), parts);
         assert_eq!(crate::preset::from_json(&written).unwrap().name, "look");
+    }
+    #[test]
+    fn every_keyed_number_of_an_animator_moves_with_the_preset() {
+        let key = |at: i64| crate::anim::Keyframe {
+            time: Rational::new(at, 1).unwrap(),
+            value: 1.0,
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        let mut animator = TextAnimator::new("Fade");
+        animator.tracking.animation = Animation::Keyframed(vec![key(0)]);
+        animator.selector.amount.animation = Animation::Keyframed(vec![key(0)]);
+        animator.rotation.animation = Animation::Keyframed(vec![key(0)]);
+        animator
+            .rotation
+            .set_animation(Animation::Expression("value".into()));
+        let mut second = animator.selector.clone();
+        second.start.animation = Animation::Keyframed(vec![key(0)]);
+        animator.selectors.push(second);
+        let mut parts = PresetParts {
+            transform: Vec::new(),
+            animators: vec![animator],
+        };
+        parts.shift_keys(Rational::new(2, 1).unwrap());
+        let moved = |p: &Property| matches!(&p.animation, Animation::Keyframed(k) if k[0].time == Rational::new(2, 1).unwrap());
+        assert!(moved(&parts.animators[0].tracking));
+        assert!(moved(&parts.animators[0].selector.amount));
+        let under = parts.animators[0].rotation.keys_under_expression().unwrap();
+        assert_eq!(under[0].time, Rational::new(2, 1).unwrap());
+        assert!(moved(&parts.animators[0].selectors[0].start));
     }
 }

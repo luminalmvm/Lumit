@@ -102,6 +102,7 @@ bool commitKeyGesture({
   final byRow = <String, (SelectedKey, Map<int, BridgeRational>)>{};
   for (final place in places) {
     if (!moved.keys.contains('${place.rowId}#${place.index}')) continue;
+    if (place.entry.info.switches.locked) continue;
     final frame = moved.frameOf(place.frame, whole: whole, row: place.rowId);
     (byRow[place.rowId] ??= (place, {})).$2[place.index] =
         timeOfSubframe(frame, fpsNum, fpsDen);

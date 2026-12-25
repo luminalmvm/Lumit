@@ -122,15 +122,42 @@ impl Realiser<'_> {
     /// small square of depth in a sea of nothing.
     pub(super) fn plane_texture(&self, p: &crate::draw::PlaneDraw, w: u32, h: u32) -> wgpu::Texture {
         let uploaded = self.upload_plane(p);
+        if let Some(place) = &p.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         crate::fxops::layer_input::render_layer_input(
             self.compositor,
             &self.ctx,
             w,
             h,
             &uploaded,
-            false,
+            true,
             p.width as f32,
             p.height as f32,
+        )
+    }
+
+    pub(super) fn baked_texture(
+        &self,
+        baked: &wgpu::Texture,
+        place: &crate::placement::BakedPlace,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        let laid = place.lay(self.compositor, &self.ctx, baked);
+        let size = (laid.width(), laid.height());
+        if size == (w, h) {
+            return laid;
+        }
+        crate::fxops::layer_input::render_layer_input(
+            self.compositor,
+            &self.ctx,
+            w,
+            h,
+            &laid,
+            true,
+            size.0 as f32,
+            size.1 as f32,
         )
     }
 
@@ -225,7 +252,7 @@ impl Realiser<'_> {
                 three_d: false,
                 layer_mask: None,
                 pre: None,
-                premultiplied: false,
+                premultiplied: true,
             }],
             None,
         )

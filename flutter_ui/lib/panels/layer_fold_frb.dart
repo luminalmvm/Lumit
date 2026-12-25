@@ -2025,9 +2025,9 @@ BridgeShapeItem shapeWithColour(
 /// The first pair of an item's dash list, or a still zero where it has none —
 /// which is what a solid outline reads as.
 BridgeScalar _dashAt(BridgeShapeItem item, int index) =>
-    index < item.dashes.length
-        ? item.dashes[index]
-        : const BridgeScalar.static_(0);
+    item.dashes.isEmpty
+        ? const BridgeScalar.static_(0)
+        : item.dashes[index % item.dashes.length];
 
 BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
         {int stop = 0}) =>
@@ -2277,8 +2277,8 @@ BridgeShapeItem shapeItemWith(
     // there is no separate "add dashes" gesture, and a list of one would only
     // be read as a pair anyway.
     dashes: switch (value) {
-      ShapeValue.dash => [to!, _dashAt(item, 1)],
-      ShapeValue.gap => [_dashAt(item, 0), to!],
+      ShapeValue.dash => [to!, _dashAt(item, 1), ...item.dashes.skip(2)],
+      ShapeValue.gap => [_dashAt(item, 0), to!, ...item.dashes.skip(2)],
       _ => item.dashes,
     },
     dashOffset: at(ShapeValue.dashOffset, item.dashOffset),

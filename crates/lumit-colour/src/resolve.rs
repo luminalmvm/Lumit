@@ -267,8 +267,11 @@ impl LoadedConfig {
         // A role is one indirection, resolved here so every caller may pass
         // either a space name or a role name (§4.2), and an alias or a
         // different case is one more.
-        let named = self.config.role(name).unwrap_or(name);
-        let resolved = self.config.canonical(named).unwrap_or(named);
+        let resolved = self
+            .config
+            .canonical(name)
+            .or_else(|| self.config.canonical(self.config.role(name)?))
+            .unwrap_or(name);
         self.config
             .spaces
             .get(resolved)
@@ -909,6 +912,33 @@ colorspaces:
         let by_role = loaded.to_reference("scene_linear").expect("resolves");
         let by_name = loaded.to_reference("lin_ap1").expect("resolves");
         assert_eq!(by_role, by_name);
+    }
+
+    #[test]
+    fn a_config_is_read_however_its_words_are_capitalised() {
+        let loaded = load(
+            r#"
+ocio_profile_version: 1
+roles:
+  Texture: doubled
+  doubled: matte
+colorspaces:
+  - !<ColorSpace>
+    name: lin
+  - !<ColorSpace>
+    name: doubled
+    to_reference: !<MatrixTransform> {matrix: [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1], direction: Inverse}
+  - !<ColorSpace>
+    name: matte
+    isdata: True
+    to_reference: !<ExponentTransform> {value: [2, 2, 2, 1]}
+"#,
+        );
+        for name in ["doubled", "texture"] {
+            let chain = loaded.to_reference(name).expect("resolves");
+            assert!(close(chain.eval([1.0; 3]), [2.0; 3], 1e-6), "{name}");
+        }
+        assert!(loaded.from_space("matte").expect("resolves").is_identity());
     }
 
     const INTERCHANGE: &str = r#"

@@ -170,6 +170,7 @@ class CompModel extends ChangeNotifier {
     return timecodeOfRateSigned(frame + (m?.startFrame.toInt() ?? 0),
         m?.fpsNum ?? 60, m?.fpsDen ?? 1);
   }
+  List<BridgeLayerGroup> get heldGroups => _model?.groups ?? const [];
 
   /// The comp's rate from the copy in hand, on the same terms — what turns a
   /// playhead frame into seconds while a paint is running, which is where a

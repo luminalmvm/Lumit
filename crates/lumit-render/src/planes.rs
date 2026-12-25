@@ -54,6 +54,7 @@ use uuid::Uuid;
 
 use crate::frames::RotoFrames;
 use crate::sidecar;
+use folder::Folder;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlaneKind {
@@ -736,17 +737,6 @@ fn folder_of(fx: &EffectInstance) -> Option<PathBuf> {
     }
 }
 
-/// Where frame `frame` of a plane of `kind` is written in `dir`. Numbered by
-/// the source frame, so a span moved along the shot lands beside what an
-/// earlier one wrote rather than over it.
-fn png_path(dir: &Path, kind: PlaneKind, frame: i64) -> PathBuf {
-    let name = match kind {
-        PlaneKind::Depth => "depth",
-        PlaneKind::Matte => "matte",
-    };
-    dir.join(format!("{name}_{frame:06}.png"))
-}
-
 fn plane_out(record: &FrameRecord) -> PlaneOut {
     PlaneOut {
         width: record.width,
@@ -754,67 +744,6 @@ fn plane_out(record: &FrameRecord) -> PlaneOut {
         kind: record.kind,
         data: expand(record),
     }
-}
-
-/// Write one plane as a greyscale PNG: sixteen bits for depth, eight for a
-/// matte, at the model's own raster. A folder that cannot be written is
-/// skipped quietly, since the cache still holds every plane.
-fn write_png(dir: &Path, out: &PlaneOut, frame: i64) {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, out.width, out.height);
-    encoder.set_color(png::ColorType::Grayscale);
-    let data = match out.kind {
-        // PNG keeps sixteen-bit samples big-endian and a plane keeps them
-        // little-endian.
-        PlaneKind::Depth => {
-            encoder.set_depth(png::BitDepth::Sixteen);
-            out.data
-                .chunks_exact(2)
-                .flat_map(|p| [p[1], p[0]])
-                .collect()
-        }
-        PlaneKind::Matte => {
-            encoder.set_depth(png::BitDepth::Eight);
-            out.data.clone()
-        }
-    };
-    let written = encoder.write_header().and_then(|mut writer| {
-        writer
-            .write_image_data(&data)
-            .and_then(|()| writer.finish())
-    });
-    if written.is_ok() && std::fs::create_dir_all(dir).is_ok() {
-        let _ = std::fs::write(png_path(dir, out.kind, frame), bytes);
-    }
-}
-
-/// Frame `frame`'s plane out of `dir`, or `None` when it is not there or is
-/// not a PNG this tier wrote: the wrong depth or colour type is analysed again
-/// and written over.
-fn read_png(dir: &Path, task: PlaneTask, frame: i64) -> Option<PlaneOut> {
-    let (kind, depth) = match task {
-        PlaneTask::Depth => (PlaneKind::Depth, png::BitDepth::Sixteen),
-        PlaneTask::Matte => (PlaneKind::Matte, png::BitDepth::Eight),
-    };
-    let file = std::fs::File::open(png_path(dir, kind, frame)).ok()?;
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .ok()?;
-    let mut data = vec![0u8; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut data).ok()?;
-    if info.color_type != png::ColorType::Grayscale || info.bit_depth != depth {
-        return None;
-    }
-    data.truncate(info.buffer_size());
-    if kind == PlaneKind::Depth {
-        data.chunks_exact_mut(2).for_each(|p| p.swap(0, 1));
-    }
-    Some(PlaneOut {
-        width: info.width,
-        height: info.height,
-        kind,
-        data,
-    })
 }
 
 /// Where the sidecar lives. Overridable in tests, which must never write into
@@ -1267,8 +1196,8 @@ pub fn analyse(
         .collect();
     // A model that carries its state between frames must see every frame in
     // order, so a frame from the folder would break the chain after it.
-    let folder = job.folder.as_deref();
-    let reads_folder = folder.filter(|_| resumes(job.settings));
+    let folder = job.folder.as_deref().map(|dir| Folder::new(dir, job.key));
+    let reads_folder = folder.as_ref().filter(|_| resumes(job.settings));
     records.reserve(todo.len());
     let mut ended = None;
     for (n, &at) in todo.iter().enumerate() {
@@ -1276,7 +1205,7 @@ pub fn analyse(
             ended = Some(PlaneFailure::Cancelled);
             break;
         }
-        let out = match reads_folder.and_then(|dir| read_png(dir, job.settings.task, at)) {
+        let out = match reads_folder.and_then(|dir| dir.read(job.settings.task, at)) {
             Some(out) => out,
             None => {
                 let Some(rgba) = frames.rgba(usize::try_from(at).unwrap_or(usize::MAX)) else {
@@ -1288,8 +1217,8 @@ pub fn analyse(
                 let Ok(out) = out.inspect_err(|why| ended = Some(*why)) else {
                     break;
                 };
-                if let Some(dir) = folder {
-                    write_png(dir, &out, at);
+                if let Some(dir) = &folder {
+                    dir.write(&out, at);
                 }
                 out
             }
@@ -1308,8 +1237,8 @@ pub fn analyse(
     // sequence covers the whole span whichever way each frame was found.
     if let Some(dir) = folder {
         for record in records.iter().filter(|r| (first..=last).contains(&r.frame)) {
-            if !png_path(dir, record.kind, record.frame).exists() {
-                write_png(dir, &plane_out(record), record.frame);
+            if !dir.holds(record.kind, record.frame) {
+                dir.write(&plane_out(record), record.frame);
             }
         }
     }
@@ -1403,6 +1332,14 @@ fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> Option<PlaneJob> {
     })
 }
 
+pub(crate) fn shown_by(
+    layer: &lumit_core::model::Layer,
+) -> impl Iterator<Item = std::borrow::Cow<'_, lumit_core::model::Layer>> {
+    use lumit_core::planes::sources;
+    let own = sources::of_layer(layer).into_iter();
+    own.chain(sources::of_clips(layer))
+}
+
 /// Every cached run a document could be holding, as warm-pass jobs: one per
 /// enabled planes-tier effect on a footage layer whose media has a fingerprint
 /// or on a Precomp layer, and one per such box in a node graph, against the
@@ -1427,7 +1364,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
+        for layer in comp.layers.iter().flat_map(shown_by) {
             if let LayerKind::Precomp { comp: nested } = layer.kind {
                 let found = lumit_core::planes::analyses(&layer.effects);
                 out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
@@ -1478,6 +1415,7 @@ pub fn warm(jobs: Vec<PlaneJob>) {
 }
 
 pub mod blend;
+mod folder;
 mod lazy;
 pub mod steady;
 

@@ -315,3 +315,61 @@ fn a_rounded_star_and_polygon_keep_their_roundness() {
         );
     }
 }
+
+#[test]
+fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let turn = |r: Value, p: Value| {
+        json!({"ty": "tr", "p": still(p), "a": still(json!([0, 0])), "s": still(json!([100, 100])),
+            "r": r, "o": still(json!(100))})
+    };
+    let turning = json!({"a": 1, "k": [{"t": 0, "s": [0]}, {"t": 30, "s": [90]}]});
+    let rect = json!({"ty": "rc", "d": 3, "p": still(json!([0, 0])), "s": still(json!([20, 10])),
+        "r": still(json!(0))});
+    let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let copies = json!({"ty": "rp", "c": still(json!(3)), "o": still(json!(0)),
+        "tr": {"p": {"a": 1, "k": [{"t": 0, "s": [10, 0]}, {"t": 30, "s": [30, 5]}]},
+            "a": still(json!([0, 0])), "s": still(json!([100, 100])), "r": still(json!(0))}});
+    let layer = |ind: u32, hidden: bool, r: Value| {
+        json!({"ty": 4, "ind": ind, "hd": hidden, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
+            {"ty": "gr", "it": [rect, fill, copies, turn(r, json!([7, 9]))]}]})
+    };
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
+        "layers": [layer(1, true, turning), layer(2, false, still(json!(90)))]});
+    let imported = import(file.to_string().as_bytes(), Path::new("rp.json")).unwrap();
+    let layers = &main_comp(&imported.items).layers;
+    assert!(layers.len() > 2);
+    let shown: Vec<_> = layers.iter().filter(|l| l.switches.visible).collect();
+    let [shown] = shown[..] else {
+        panic!("{} layers show", shown.len());
+    };
+    let LayerKind::Shape { contents } = &shown.kind else {
+        panic!("a shape layer");
+    };
+    let copies = contents
+        .iter()
+        .find_map(|entry| match entry {
+            ShapeEntry::Modifier(m) => match &m.kind {
+                lumit_core::shape::modifier::ModifierKind::Repeat(copies) => Some(copies),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap();
+    let step = |t: f64| (copies.position_x.value_at(t), copies.position_y.value_at(t));
+    for (t, want) in [(0.0, (0.0, 10.0)), (1.0, (-5.0, 30.0))] {
+        let got = step(t);
+        assert!(
+            (got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9,
+            "{got:?}"
+        );
+    }
+    let points = &lumit_core::shape::modifier::items(contents)[0]
+        .path
+        .vertices;
+    let area: f64 = (0..points.len())
+        .map(|i| (points[i].pos, points[(i + 1) % points.len()].pos))
+        .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
+        .sum();
+    assert!(area < 0.0, "{area}");
+}

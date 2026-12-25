@@ -363,6 +363,7 @@ class InterfaceSettings {
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
+  bool cutVegasDrags;
 
   /// The Cut timeline's Crossfade switch: a clip dragged across the end of
   /// another keeps the overlap, which is a dissolve or a crossfade.
@@ -643,6 +644,7 @@ class InterfaceSettings {
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
     this.cutAutoRipple = false,
+    this.cutVegasDrags = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
     this.cutDefaultTransition,
@@ -724,6 +726,7 @@ class InterfaceSettings {
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
         'cut_auto_ripple': cutAutoRipple,
+        'cut_vegas_drags': cutVegasDrags,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
         'cut_default_transition': cutDefaultTransition,
@@ -832,6 +835,7 @@ class InterfaceSettings {
         // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
+        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,
         cutDefaultTransition: j['cut_default_transition'] as String?,

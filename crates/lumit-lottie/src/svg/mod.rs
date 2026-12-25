@@ -26,6 +26,7 @@ use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
 use crate::check::{Place, Players, Report};
+use crate::driven::Driven;
 use crate::keys;
 use crate::settings::Settings;
 use crate::time::Timebase;
@@ -330,7 +331,13 @@ impl<'a> Svg<'a> {
             return Ok(());
         }
         let tb = self.scope_timebase(scope);
+        let driven = Driven::keyed(self.doc, scope.comp, self.comp_times(scope));
+        let scope = &Scope {
+            comp: &driven.comp,
+            ..scope.clone()
+        };
         let list = crate::walk::walk(self.doc, scope.comp, &scope.place, &tb, &mut self.report);
+        driven.report(&list, &mut self.report);
         let total = list.len().max(1);
         for (n, o) in list.iter().enumerate().rev() {
             self.check_cancelled()?;

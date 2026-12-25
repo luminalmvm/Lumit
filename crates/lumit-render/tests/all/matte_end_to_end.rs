@@ -323,6 +323,34 @@ fn a_hidden_layer_still_mattes_and_stays_out_of_the_picture() {
     r.set_region(None);
 }
 
+#[test]
+fn a_region_as_wide_as_the_comp_holds_only_its_own_rows() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let def = Uuid::now_v7();
+    let mut doc = Document::new();
+    doc.items
+        .push(solid(def, "top half", [1.0, 1.0, 1.0, 1.0], COMP, BAND));
+    let mut adjust = layer("adjustment", LayerKind::Adjustment);
+    adjust.effects = lumit_core::fx::builtins::instantiate("exposure")
+        .into_iter()
+        .collect();
+    let base = layer("base", LayerKind::Solid { def });
+    let comp = comp_of("Comp", vec![adjust, base]);
+    let id = comp.id;
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    r.set_region(Some([0.0, 0.5, 1.0, 1.0]));
+    let drawn = r.render_rgba(&Arc::new(doc), id, 0, 1.0);
+    r.set_region(None);
+    let (rgba, w, h) = drawn.expect("render");
+    for y in [1, h / 4, h / 2, h - 2] {
+        let middle = rgba[((y * w + w / 2) * 4) as usize];
+        assert_eq!(middle, 0, "row {y} of {h}");
+    }
+}
+
 /// **The Matte dropdown on an adjustment layer gates its whole stack.**
 ///
 /// Not the per-effect Matte row above, but the layer's own Matte — the row in
@@ -690,4 +718,55 @@ fn a_matte_source_draws_its_sprite_flares_own_design() {
         .expect("the render");
     let source = lumit_core::pixels::srgb_encode(0.25);
     assert_eq!(px(&rgba, w, 16), source, "the light is under a black matte");
+}
+
+#[test]
+fn an_effect_on_a_matte_layer_reads_the_layer_it_names() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let white_def = Uuid::now_v7();
+    let mut lit = |effect: Option<&str>, matted: bool| {
+        let (doc, comp_id) = project(false);
+        let mut doc = (*doc).clone();
+        doc.items
+            .push(solid(white_def, "white", [1.0; 4], COMP, COMP));
+        let comp = doc
+            .items
+            .iter_mut()
+            .find_map(|item| match item {
+                ProjectItem::Composition(c) if c.id == comp_id => Some(Arc::make_mut(c)),
+                _ => None,
+            })
+            .expect("the comp");
+        let mut cut = layer("cut", LayerKind::Solid { def: white_def });
+        cut.switches.visible = false;
+        cut.effects = effect
+            .map(|name| {
+                let mut e = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+                for p in e.params.iter_mut().filter(|p| p.id == "matte") {
+                    p.value = EffectValue::Layer(Some(comp.layers[0].id));
+                }
+                e
+            })
+            .into_iter()
+            .collect();
+        comp.layers[1].matte = matted.then_some(MatteRef {
+            layer: cut.id,
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: lumit_core::model::LayerInputSource::default(),
+        });
+        comp.layers[1].effects.clear();
+        comp.layers.push(cut);
+        let (rgba, w, _) = r
+            .render_rgba(&Arc::new(doc), comp_id, 0, 1.0)
+            .expect("the render");
+        (px(&rgba, w, 12), px(&rgba, w, 56))
+    };
+    let grey = lumit_core::pixels::srgb_encode(0.25);
+    assert_eq!(lit(None, true), (grey, grey));
+    assert_eq!(lit(Some("set_matte"), true), (grey, 0));
+    assert_eq!(lit(Some("set_matte"), false), (grey, grey));
 }

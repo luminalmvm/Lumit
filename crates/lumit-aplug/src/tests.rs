@@ -228,6 +228,24 @@ fn the_search_paths_are_the_standard_ones_plus_clap_path() {
 }
 
 #[test]
+fn a_plugin_is_found_in_its_makers_folder_however_its_ending_is_written() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let maker = dir.path().join("Maker").join("Dynamics");
+    std::fs::create_dir_all(&maker).expect("the maker's folder");
+    let mut put: Vec<PathBuf> = ["Gate.VST3", "Squash.Clap", "Wide.vst3"]
+        .iter()
+        .map(|name| maker.join(name))
+        .collect();
+    for file in &put {
+        std::fs::write(file, b"").expect("a file");
+        assert!(crate::abi::Abi::of(file).is_some(), "{file:?}");
+    }
+    std::fs::write(maker.join("Read me.txt"), b"").expect("a file");
+    put.sort();
+    assert_eq!(crate::discover::scan_dir(dir.path()), put);
+}
+
+#[test]
 fn a_row_is_named_by_the_plugins_own_parameter_id() {
     let _guard = fixture_lock();
     let Some(module) = open_module() else {

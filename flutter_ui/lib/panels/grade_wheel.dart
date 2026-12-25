@@ -122,6 +122,7 @@ class GradeWheel extends StatefulWidget {
 
 class _GradeWheelState extends State<GradeWheel> {
   double? _master;
+  double _from = 0;
   Offset? _dot;
   bool _onBar = false;
 
@@ -153,7 +154,7 @@ class _GradeWheelState extends State<GradeWheel> {
   void _start(bool bar, Offset at) {
     _onBar = bar;
     _at = at;
-    _master = wheelMaster(widget.rgb);
+    _master = _from = wheelMaster(widget.rgb);
     _dot = _dotFor(wheelChroma(widget.rgb));
     widget.onStart();
   }
@@ -164,8 +165,8 @@ class _GradeWheelState extends State<GradeWheel> {
     if (_onBar) {
       final per = widget.masterSpan / _dragRadius;
       _master = (_liveMaster - delta.dy * per * _rate).clamp(
-          widget.neutral - widget.masterSpan,
-          widget.neutral + widget.masterSpan);
+          math.min(_from, widget.neutral - widget.masterSpan),
+          math.max(_from, widget.neutral + widget.masterSpan));
     } else {
       var next = _liveDot + Offset(delta.dx, -delta.dy) / _dragRadius * _rate;
       if (next.distance > 1) next = next / next.distance;

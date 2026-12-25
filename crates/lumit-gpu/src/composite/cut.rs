@@ -903,6 +903,10 @@ impl Compositor {
                         rpass.set_bind_group(1, &g.group, &[]);
                     }
                     rpass.draw(0..vertices, 0..1);
+                    if go != Go::Depth && layers[idx].blend == Blend::Multiply {
+                        rpass.set_pipeline(&set.uncovered);
+                        rpass.draw(0..vertices, 0..1);
+                    }
                 }
             }
             k = end;

@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
-use crate::expression::ExpressionContext;
+use crate::expression::{ExpressionContext, OnLayer};
 use crate::interpretation::StartTimecode;
 use crate::time::FrameRate;
 
@@ -55,11 +57,13 @@ impl TextNumber {
 
     #[must_use]
     pub fn text_in(&self, context: &ExpressionContext) -> String {
+        let lt = crate::text::keys::layer_time(context);
         let rate = context
             .comp
             .and_then(|id| context.document.comp(id))
             .map_or(FrameRate::FPS_25, |c| c.frame_rate);
-        self.text_at(crate::text::keys::layer_time(context), rate)
+        let _on = OnLayer::at(Arc::new(context.clone()), lt);
+        self.text_at(lt, rate)
     }
 
     #[must_use]

@@ -247,6 +247,7 @@ impl GroupOrder {
     pub fn duplicate_group(
         comp: &Composition,
         id: Uuid,
+        follow: impl FnOnce(&[Layer], &mut [Layer]),
     ) -> Result<(Uuid, crate::ops::Op), OpError> {
         use crate::ops::Op;
         let mut order = Self::read(comp)?;
@@ -273,6 +274,7 @@ impl GroupOrder {
         let mut layers = originals.to_vec();
         let mut copies: Vec<_> = groups.iter().copied().cloned().collect();
         crate::edits::identity::renew_group(&mut layers, &mut copies);
+        follow(originals, &mut layers);
         let ids: HashMap<_, _> = originals
             .iter()
             .map(|l| l.id)

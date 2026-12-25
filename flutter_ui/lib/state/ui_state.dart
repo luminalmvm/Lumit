@@ -10,6 +10,8 @@ import 'dart:async';
 import '../panels/media_placement.dart' show libraryPath, importLibraryFiles;
 import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
 import 'dart:convert';
+import 'dart:io' show exit;
+import 'dart:math' show max;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
@@ -567,7 +569,27 @@ class LumitUiState extends ChangeNotifier {
   /// that builds this state must not call the engine merely by existing.
   late final UpdateService updates = UpdateService(
       currentVersion: () => versionFromBootLine(lumitVersion()),
-      nightly: () => workspace.nightlyUpdates);
+      nightly: () => workspace.nightlyUpdates,
+      quit: () => unawaited(_leave().whenComplete(() => exit(0))));
+
+  Future<void> _leave() async {
+    // A quit is a clean way out, so the next open doesn't read what is
+    // left in the journal as a crash.
+    try {
+      if (!_app.recoveryPending) _app.project?.noteCleanExit();
+    } catch (_) {
+    }
+    // The endpoint's file goes with it, so nothing names a Lumit that
+    // has gone.
+    if (workspace.liveEndpoint) await stopLiveEndpointFrb();
+    stopBlenders();
+    stopPlugins();
+    // The floating windows go with Lumit and stay in the arrangement,
+    // so they open where they were next time rather than being put back.
+    windowsQuitting = true;
+    rememberSession();
+    workspace.save();
+  }
 
   late final UsageData usage = UsageData(
       workspace: workspace,
@@ -860,6 +882,7 @@ class LumitUiState extends ChangeNotifier {
   /// timeline's clips go as a copy and a delete of their own, and a layer
   /// must not go with them.
   bool Function()? cutClaim;
+  bool Function()? duplicateClaim;
 
   /// Where the Easing panel sends a shape, published by the Timeline
   /// while it can take one and null when it cannot.
@@ -1630,6 +1653,7 @@ class LumitUiState extends ChangeNotifier {
     // Its 3D view first, should it have moved to a comp it looks at another
     // way: the render reads whatever the engine holds for this view.
     _pushCameraView(view, comp);
+    _tellLook(view.engineId, comp);
     try {
       comp.renderFrame(
         frame: frame,
@@ -1979,7 +2003,8 @@ class LumitUiState extends ChangeNotifier {
   void toggleMaximisedPane([PaneId? pane]) {
     final want = pane ?? activePane.value;
     if (want == null) return;
-    maximisedPane.value = maximisedPane.value == want ? null : want;
+    maximisedPane.value =
+        shownMaximised(workspace.dock, maximisedPane.value, want) ? null : want;
   }
 
   /// Cinema: the active view alone, filling the window. The same mechanism as
@@ -2109,6 +2134,7 @@ class LumitUiState extends ChangeNotifier {
   /// taking it off the transport. The playhead does *not* return to where play
   /// started here: the point of the gesture is to end up somewhere else.
   void scrubTo(int frame) {
+    if (frame != playheadFrame.value) _app.sendHeldTyping();
     if (playing.value) stopPlayback(restorePlayhead: false);
     playheadFrame.value = frame;
   }
@@ -2179,7 +2205,8 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     if (display == null) {
-      workspace.videoMonitors.remove(setup);
+      final was = workspace.videoMonitors[setup];
+      if (was != null) workspace.videoMonitors[setup] = [...was.take(4), 0];
     } else {
       workspace.videoMonitors[setup] = [
         display.left,
@@ -2226,7 +2253,7 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     workspace.setupDocks =
-        rememberSetupDock(workspace.setupDocks, setup, workspace.ownDock);
+        rememberSetupDock(workspace.setupDocks, setup, workspace.ownSetupDock);
     workspace.dockSetup = setup;
   }
 
@@ -2247,7 +2274,7 @@ class LumitUiState extends ChangeNotifier {
     // The video monitor comes back on the display it was on with these
     // displays, and goes when its display has.
     final monitor = workspace.videoMonitors[setup];
-    final on = monitor == null
+    final on = monitor == null || monitor.length > 4
         ? null
         : Rect.fromLTWH(monitor[0], monitor[1], monitor[2], monitor[3]);
     videoMonitor.value =
@@ -2256,7 +2283,7 @@ class LumitUiState extends ChangeNotifier {
     if (was == setup) return;
     if (was != null) {
       workspace.setupDocks =
-          rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
+          rememberSetupDock(workspace.setupDocks, was, workspace.ownSetupDock);
     }
     final mine = workspace.setupDocks[setup];
     final remembered =
@@ -2266,11 +2293,13 @@ class LumitUiState extends ChangeNotifier {
         (workspace.dock.windows.isNotEmpty ||
             _floats(workspace.ownDock) ||
             _floats(mine))) {
-      _applyDock(mine, workspace.showOwnDock);
+      _applyDock(mine,
+          (d) => workspace.showOwnDock(d, user: mine?[setupWorkspace]));
     }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
-      _applyDock(remembered, workspace.showDock);
+      _applyDock(remembered,
+          (d) => workspace.showDock(d, user: remembered[setupWorkspace]));
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -2349,6 +2378,7 @@ class LumitUiState extends ChangeNotifier {
     for (final engineId in views.takeClosed()) {
       _controllers.remove(engineId)?.dispose();
       _pushedCamera.remove(engineId);
+      _pushedLooks.remove(engineId);
       _viewportAsked.remove(engineId);
       _viewportWaiting.remove(engineId);
       _askedAt.remove(engineId);
@@ -2664,6 +2694,9 @@ class LumitUiState extends ChangeNotifier {
   void _selectLayers(List<LayerReference> layers) {
     selectedLayers.value = List.unmodifiable(layers);
     selectedLayer.value = layers.isEmpty ? null : layers.first;
+    if (!layers.any((l) => l.internallayerId == pickedPart.value?.layer)) {
+      pickedPart.value = null;
+    }
     // An effect belongs to a layer, so picking a different layer cannot leave
     // the old layer's effects picked — Copy would then act on something
     // no longer on screen.
@@ -3041,6 +3074,24 @@ class LumitUiState extends ChangeNotifier {
   /// An empty model means nothing is loaded yet rather than everything has
   /// gone, so the selection is left alone: clearing it there would drop the
   /// selection on every rebind.
+  void _dropVanishedEffects() {
+    final layer = selectedEffectsLayer;
+    if (layer == null || cutClip.value != null) return;
+    final info = model.heldLayers
+        .where((e) => e.layer.internallayerId == layer.internallayerId)
+        .firstOrNull
+        ?.info;
+    if (info == null) return;
+    final live = {
+      for (final e in [...info.effects, ...info.styles]) e.id,
+    };
+    final kept = selectedEffects.value.where(live.contains).toList();
+    if (kept.length == selectedEffects.value.length) return;
+    if (kept.isEmpty) return clearEffectSelection();
+    selectedEffects.value = List.unmodifiable(kept);
+    _publishPickedEffects();
+  }
+
   void _dropVanishedFromSelection() {
     final pick = cutClip.value;
     if (model.heldRevision != null) {
@@ -3069,8 +3120,9 @@ class LumitUiState extends ChangeNotifier {
     }
     final held = selectedLayers.value;
     if (held.isEmpty) return;
+    _dropVanishedEffects();
     final live = model.heldLayers;
-    if (live.isEmpty) return;
+    if (live.isEmpty && model.heldRevision == null) return;
     final alive = {for (final entry in live) entry.layer.internallayerId};
     final kept = [
       for (final layer in held)
@@ -3334,12 +3386,17 @@ class LumitUiState extends ChangeNotifier {
 
   /// Arm the dropper. Replaces whatever was armed — two pending picks would
   /// leave the next click ambiguous.
+  bool dropperPicking = false;
+
+  int? dropperRevision;
+
   void armDropper(DropperArm arm) {
-    dropperPatch.value = null;
+    if (dropper.value?.id != arm.id) dropperPatch.value = null;
     dropper.value = arm;
   }
 
   void disarmDropper() {
+    dropperPicking = false;
     dropper.value = null;
     dropperPatch.value = null;
   }
@@ -3358,6 +3415,7 @@ class LumitUiState extends ChangeNotifier {
     final comp = selectedComp;
     final arm = dropper.value;
     if (comp == null || arm == null) return;
+    dropperRevision = model.heldRevision;
     try {
       comp.samplePixels(
         frame: playheadFrame.value,
@@ -3490,6 +3548,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
+    _app.leavingProject = rememberSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3548,6 +3607,10 @@ class LumitUiState extends ChangeNotifier {
       onExitRequested: () async {
         if (_app.awaitingRecovery) return AppExitResponse.cancel;
         rememberSession();
+        if (_app.busyCancel.value != null) {
+          unawaited(showWindow());
+          return AppExitResponse.cancel;
+        }
         if (!(await _app.askQuitExporting?.call() ?? true)) {
           return AppExitResponse.cancel;
         }
@@ -3555,7 +3618,7 @@ class LumitUiState extends ChangeNotifier {
         // for this answer, and closes only when it is told to exit. Quit in
         // the tray can come with no window up, so it is shown first.
         if (_app.unsavedNeedsAsking) {
-          if (this.workspace.keepRunning) await showWindow();
+          unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
         // A quit is a clean way out, so the next open doesn't read what is
@@ -4017,6 +4080,7 @@ class LumitUiState extends ChangeNotifier {
     microphone.dispose();
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
+    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _forgetSources();
@@ -4193,6 +4257,7 @@ class LumitUiState extends ChangeNotifier {
     if (moved) exportSession.target.value = null;
     if (moved && !nested) _timelinePath.clear();
     if (moved) {
+      _app.sendHeldTyping();
       _previousComp = leaving;
       // The comp being left keeps its place. Only the playhead is written
       // here; the Timeline writes its own half when it notices the change.
@@ -4223,6 +4288,8 @@ class LumitUiState extends ChangeNotifier {
     _selectedComp = reference;
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
+    if (moved) disarmDropper();
+    if (moved && grade.reference.value?.shot != null) grade.compareWith(null);
     model.bind(reference);
     if (moved && arriving != null) {
       final visit = _timelineVisits.remove(reference);
@@ -4492,14 +4559,38 @@ class LumitUiState extends ChangeNotifier {
     );
   }
 
-  /// How many frames the item has: its length at its own rate, and one for a
-  /// still, which has no length to count.
+  /// How many frames the item has: its length, which comes rounded to a
+  /// millisecond, at its own rate, and one for a still.
   static int framesOf(BridgeMediaInfo facts) {
     final den = facts.duration.den.toInt();
     final num = facts.duration.num.toInt();
     if (den <= 0 || num <= 0 || facts.fpsDen <= 0) return 1;
-    final frames = num * facts.fpsNum ~/ (den * facts.fpsDen);
+    final frames =
+        ((num / den + 0.0005) * facts.fpsNum / facts.fpsDen + 1e-6).floor();
     return frames < 1 ? 1 : frames;
+  }
+
+  int? footageFramesHere(FootageReference footage) {
+    final facts = itemFacts(footage);
+    if (facts == null || facts.isStill || facts.duration.num <= 0) return null;
+    double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
+    BridgeFootageTrim? trim;
+    if (facts.videoCodec != null) {
+      try {
+        trim = footage.trim();
+      } catch (_) {}
+    }
+    final length =
+        seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn);
+    return max(1, (length * model.fps).round());
+  }
+
+  int framesHere(CompositionReference comp) {
+    final settings = comp.getSettings();
+    final frames = comp.durationFrames().toInt();
+    return settings.fpsNum == 0
+        ? frames
+        : (frames * settings.fpsDen / settings.fpsNum * model.fps).round();
   }
 
   /// Stand a footage view on another frame of its item, which is what its
@@ -4660,6 +4751,13 @@ class LumitUiState extends ChangeNotifier {
     if (view.sourceIn == start && view.sourceOut == last) return;
     view.sourceIn = start;
     view.sourceOut = last;
+    _writeTrim(view);
+    views.touch();
+  }
+
+  void clearSourceMarks(ViewerSurface view) {
+    view.sourceIn = null;
+    view.sourceOut = null;
     _writeTrim(view);
     views.touch();
   }
@@ -5795,25 +5893,28 @@ class LumitUiState extends ChangeNotifier {
   /// button to turn it off. Only the reading is gated, not the store, so
   /// turning the setting back on finds the comp as it was — until the exposure
   /// is moved while the button is away, which writes the pair back as seen.
-  ViewerLook get viewerLook {
-    final stored =
-        viewerLooks[_selectedComp?.internalid.toString()] ?? neutralLook;
+  ViewerLook get viewerLook => _lookOf(_selectedComp?.internalid.toString());
+
+  ViewerLook _lookOf(String? comp) {
+    final stored = viewerLooks[comp] ?? neutralLook;
     if (workspace.interface.showToneMap) return stored;
     return (stops: stored.stops, toneMap: false);
   }
 
-  /// The whole look the engine was last told — exposure, tone map, the
-  /// transparency grid and the colour view — or null when a freshly adopted
+  /// The whole look the engine was last told for each view — exposure, tone map, the
+  /// transparency grid and the colour view — or nothing when a freshly adopted
   /// worker has been told nothing yet. One record for the four, because they
   /// travel as one message ([pushViewerLook]) and a push can be skipped only
   /// when *all* of it is already in force.
-  ({
-    double stops,
-    bool toneMap,
-    bool grid,
-    String roi,
-    String view
-  })? _pushedView;
+  final Map<
+      int,
+      ({
+        double stops,
+        bool toneMap,
+        bool grid,
+        String roi,
+        String view
+      })> _pushedLooks = {};
 
   /// The project's OCIO config as the interface reads it: its path, whether it
   /// is in force, why not when it is not, and every name it puts in a picker
@@ -6022,7 +6123,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Held here rather than in the Viewer panel because the engine has to be
   /// told: it rides [pushViewerLook]'s one look message, and project adoption
-  /// clears [_pushedView] so a worker just born — which starts opaque — is
+  /// clears [_pushedLooks] so a worker just born — which starts opaque — is
   /// told afresh on the first front.
   bool viewerGrid = true;
 
@@ -6071,7 +6172,7 @@ class LumitUiState extends ChangeNotifier {
   /// for the frame again, because a setting changes what the *next* frame is
   /// made of.
   ///
-  /// A look the renderer already holds ([_pushedView]) is nothing to say and
+  /// A look the renderer already holds ([_pushedLooks]) is nothing to say and
   /// nothing to re-render, so it is skipped — which is every fronting where
   /// nothing changed, and what keeps an exposure drag to one message per
   /// actual movement. The record clears on project adoption, because a new
@@ -6079,8 +6180,25 @@ class LumitUiState extends ChangeNotifier {
   void pushViewerLook() {
     final comp = selectedComp;
     if (comp == null) return;
-    final look = viewerLook;
-    final roi = regionOfInterest;
+    final id = comp.internalid.toString();
+    var told = false;
+    for (final view in {
+      activeViewId,
+      for (final other in views.views)
+        if (other.mode == ViewMode.composition && other.compId == id)
+          other.engineId,
+    }) {
+      if (!_tellLook(view, comp)) continue;
+      _askedFor.remove(view);
+      told = true;
+    }
+    if (told) requestFrame();
+  }
+
+  bool _tellLook(int view, CompositionReference comp) {
+    final id = comp.internalid.toString();
+    final look = _lookOf(id);
+    final roi = regionsOfInterest[id];
     final target = (
       stops: look.stops,
       toneMap: look.toneMap,
@@ -6094,7 +6212,7 @@ class LumitUiState extends ChangeNotifier {
       // would quietly fall back to the built-in transform.
       view: _colourView?.join('\x00') ?? '',
     );
-    if (target == _pushedView) return;
+    if (_pushedLooks[view] == target) return false;
     try {
       comp.setViewerLook(
         stops: target.stops,
@@ -6102,15 +6220,15 @@ class LumitUiState extends ChangeNotifier {
         transparentBackground: target.grid,
         region: roi == null ? null : Float32List.fromList(roi),
         colourView: _colourView,
-        view: activeViewId,
+        view: view,
       );
     } catch (_) {
       // No worker yet, or a comp that has gone. The next change asks again —
-      // and _pushedView stays as it was, so the ask is not skipped.
-      return;
+      // and _pushedLooks stays as it was, so the ask is not skipped.
+      return false;
     }
-    _pushedView = target;
-    requestFrame();
+    _pushedLooks[view] = target;
+    return true;
   }
 
   ViewerSurface? _surfaceOf(int viewId) {
@@ -6748,7 +6866,10 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     return setup.isEmpty
         ? before
-        : rememberSetupDock(before, setup, workspace.dock.toJson());
+        : rememberSetupDock(before, setup, {
+            ...workspace.dock.toJson(),
+            setupWorkspace: workspace.activeUserWorkspace ?? '',
+          });
   }
 
   /// The same thing as JSON, for the copy that goes inside the `.lum` so it
@@ -6832,8 +6953,10 @@ class LumitUiState extends ChangeNotifier {
       clearSelection();
       playheadFrame.value = 0;
       viewerLooks.clear();
+      grade.compareWith(null);
       cutTrackHeights.clear();
       previewResolutions.clear();
+      regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
       // The views go with the project: what each was showing is a reference to
@@ -6850,9 +6973,9 @@ class LumitUiState extends ChangeNotifier {
       // Another project's colour config names another project's views.
       _colourView = null;
       // A new project is a new worker, and a new worker is born knowing
-      // nothing of this session's look — the null record is what makes the
+      // nothing of this session's look — the empty record is what makes the
       // first front tell it everything, the grid included.
-      _pushedView = null;
+      _pushedLooks.clear();
       setSelectedComp(null);
       // After the unfronting, not before it: letting go of a comp writes down
       // where it was, and that note belongs to the project just closed.
@@ -6882,14 +7005,15 @@ class LumitUiState extends ChangeNotifier {
           forSetup != null && (_floats(forSetup) || _floats(session.dock))
               ? forSetup
               : session.dock;
-      final same = jsonEncode(dock) == jsonEncode(session.dock);
+      final same = jsonEncode(bareSetupDock(dock)) == jsonEncode(session.dock);
       final preset = same ? session.preset : null;
       _applyDock(
           dock,
           here == null || here.borrowed
               ? (theirs) => workspace.borrowDock(theirs, saved: preset)
               : (saved) => workspace.openDock(saved,
-                  preset: preset, user: same ? session.userWorkspace : null));
+                  preset: preset,
+                  user: same ? session.userWorkspace : dock?[setupWorkspace]));
       restoredArrangement = true;
 
       final known = {

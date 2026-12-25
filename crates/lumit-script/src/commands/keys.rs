@@ -308,10 +308,16 @@ pub(super) fn underneath(property: &Property) -> f64 {
 /// `held` driven by JavaScript expression `text`. A property with several
 /// values is a channel each in Lumit, so each is told all of `values` and
 /// which of them it is, as importing an After Effects expression does.
-pub(super) fn expressed(held: &Property, text: &str, values: &[f64], axis: usize) -> Property {
+pub(super) fn expressed(
+    held: &Property,
+    text: &str,
+    values: &[f64],
+    axis: usize,
+    shared: &mut Option<u32>,
+) -> Property {
     let mut next = held.clone();
     next.set_animation(Animation::Expression(text.to_owned()));
-    let seed = Slot::read(&next.extra).seed;
+    let seed = *shared.get_or_insert(Slot::read(&next.extra).seed);
     Slot::new(values, axis, seed)
         .in_language(Language::JavaScript)
         .write(&mut next.extra);

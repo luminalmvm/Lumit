@@ -17,11 +17,11 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../main.dart';
 import '../state/account.dart';
 import '../state/external_links.dart';
 import '../state/library.dart' show LibraryStatus;
 import '../state/profiles.dart';
-import '../state/ui_state.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -359,8 +359,9 @@ class _ProfileCard extends StatelessWidget {
                     MenuRow(
                       key: const ValueKey('profile-manage'),
                       onPressed: () {
+                        final app = context.read<LumitState>();
                         close();
-                        unawaited(openSubscriptionPage(ui.account));
+                        unawaited(openSubscriptionPage(app, ui.account));
                       },
                       child: Text(l10n.proManage),
                     ),
@@ -420,11 +421,12 @@ class _ProfileCard extends StatelessWidget {
       );
 }
 
-Future<void> openSubscriptionPage(AccountState account) async {
+Future<void> openSubscriptionPage(LumitState app, AccountState account) async {
   try {
-    await openExternalLink(await account.portalUrl());
-  } on CloudError {
-    // Nothing to open. The Lumit Pro window says why when it is asked.
+    if (await openExternalLink(await account.portalUrl())) return;
+    app.postNotice(l10n.signInErrorBrowser, error: true);
+  } on CloudError catch (e) {
+    app.postNotice(cloudErrorText(e), error: true);
   }
 }
 

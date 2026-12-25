@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::group::retime::{GroupClocks, Moment, On};
-use lumit_core::model::{Composition, Document, EffectInstance};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer};
 use uuid::Uuid;
 
 use super::{below_draws_cloned, comp_walk, Probe, Walk};
@@ -257,6 +257,13 @@ pub(super) fn model_pass(
     LayerInputDraw::Layer(input)
 }
 
+pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
+    let first = |of: &dyn Fn(Uuid) -> bool| seen.effects.iter().position(|e| of(e.id));
+    first(&|e| e == id)
+        .or_else(|| first(&|e| stored.effects.iter().any(|s| s.id == e)))
+        .unwrap_or(seen.effects.len())
+}
+
 /// Effect `e` on layer `owner`'s pictures at the moments its stack names at
 /// comp time `t`, first first, each made by walking the comp again at that
 /// moment. Absent unless `e` is the effect in its stack that shows them.
@@ -274,7 +281,8 @@ pub(super) fn own_moments_pictures(
     };
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t);
-    let Some((upto, moments)) = lumit_core::fx::moments::stack_own_moments(
+    let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
         owner,
         &layer.effects,
         layer.switches.fx,
@@ -294,7 +302,7 @@ pub(super) fn own_moments_pictures(
         };
         let mut probe = Probe::Own {
             owner,
-            upto,
+            upto: e.id,
             found: None,
         };
         comp_walk(

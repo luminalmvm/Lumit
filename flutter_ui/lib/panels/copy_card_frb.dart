@@ -411,7 +411,10 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
   void _setAsDefault(BridgeCopyControl control) {
     _resync.add(control.id);
     try {
-      _first.layer.setCopyAsDefault(control: control.id, clip: _first.clip);
+      _first.layer.setCopyAsDefault(
+          control: control.id,
+          clip: _first.clip,
+          atFrame: widget.playheadFrame);
     } catch (_) {
       // The control went from the template under the menu.
     }
@@ -696,13 +699,17 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
         for (final v in first.rows.values)
           if (v.value case BridgeEffectValue_Float(
               field0: BridgeScalar_Keyframed(:final field0)))
-            ...field0,
+            ...field0
+          else if (v.value case BridgeEffectValue_Colour(:final field0))
+            for (final channel in [field0.r, field0.g, field0.b, field0.a])
+              if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       actions: [
         if (copy.dataRows > 0)
           _RowStepper(
             key: ValueKey<String>('copy-row-$id'),
             row: copy.row,
+            mixed: widget.targets.any((t) => t.copy.row != copy.row),
             count: copy.dataRows,
             onFollow: (row) => _toEach(
                 (t) => t.layer.followDataRow(row: row, clip: t.clip)),
@@ -1395,12 +1402,14 @@ class _RowStepper extends StatefulWidget {
   const _RowStepper({
     super.key,
     required this.row,
+    required this.mixed,
     required this.count,
     required this.onFollow,
   });
 
   /// The row followed, counting from 0, and how many there are.
   final int? row;
+  final bool mixed;
   final int count;
   final ValueChanged<int?> onFollow;
 
@@ -1436,7 +1445,7 @@ class _RowStepperState extends State<_RowStepper> {
 
   String get _shown => widget.row == null ? '' : '${widget.row! + 1}';
 
-  void _commit(String text) {
+  void _commit(String text, {bool entered = false}) {
     final typed = text.trim();
     final number = int.tryParse(typed);
     if (typed.isNotEmpty && number == null) {
@@ -1445,13 +1454,13 @@ class _RowStepperState extends State<_RowStepper> {
     }
     final row = number == null ? null : number.clamp(1, widget.count) - 1;
     _box.text = row == null ? '' : '${row + 1}';
-    if (row != widget.row) widget.onFollow(row);
+    if (row != widget.row || entered && widget.mixed) widget.onFollow(row);
   }
 
   void _step(int by) {
     final from = widget.row ?? (by > 0 ? -1 : widget.count);
     final row = (from + by).clamp(0, widget.count - 1);
-    if (row != widget.row) widget.onFollow(row);
+    if (row != widget.row || widget.mixed) widget.onFollow(row);
   }
 
   @override
@@ -1479,7 +1488,7 @@ class _RowStepperState extends State<_RowStepper> {
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted)),
         const SizedBox(width: 2),
         arrow('copy-row-previous', l10n.templateCopyPreviousRow,
-            LumitIcons.previousFrame, row == null || row > 0, () => _step(-1)),
+            LumitIcons.previousFrame, widget.mixed || row == null || row > 0, () => _step(-1)),
         SizedBox(
           height: 18,
           child: HouseTextField(
@@ -1490,11 +1499,11 @@ class _RowStepperState extends State<_RowStepper> {
             padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
             textAlign: TextAlign.right,
             style: t.mono.copyWith(fontSize: 10, color: t.textPrimary),
-            onSubmitted: _commit,
+            onSubmitted: (text) => _commit(text, entered: true),
           ),
         ),
         arrow('copy-row-next', l10n.templateCopyNextRow, LumitIcons.nextFrame,
-            row == null || row < widget.count - 1, () => _step(1)),
+            widget.mixed || row == null || row < widget.count - 1, () => _step(1)),
         const SizedBox(width: 6),
       ],
     );

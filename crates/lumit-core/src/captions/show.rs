@@ -415,25 +415,14 @@ fn place(
                     ClipSource::Footage(id) if id == item => (s, 1.),
                     ClipSource::Comp(_) if depth < DEPTH => {
                         let nested = crate::multicam::nested_for(doc, clip)?;
-                        let near = clip.source_time(t - offset);
-                        let best = crate::sequence::spoken::heard_layers(&nested)
-                            .filter_map(|(_, l)| place(doc, l, item, s, near, depth + 1, search))
-                            .min_by(|a, b| (a.0 - near).abs().total_cmp(&(b.0 - near).abs()));
-                        best?
+                        let local = (t - offset).max(clip.place_start.to_f64()).min(clip.place_start.to_f64() + clip.place_duration.to_f64());
+                        let layers = crate::sequence::spoken::heard_layers(&nested).map(|(_, l)|l);
+                        nearest(doc, layers, item, s, clip.source_time(local), depth, search)?
                     }
                     _ => return None,
                 };
                 let place_start = clip.place_start.to_f64();
                 let length = clip.place_duration.to_f64();
-                let (s, inside) = match clip.source {
-                    ClipSource::Footage(own) if own == item => (s, 1.0),
-                    ClipSource::Comp(_) => {
-                        let local = (t - offset).max(place_start).min(place_start + length);
-                        let layers = crate::multicam::heard_layers(doc, clip);
-                        nearest(doc, layers, item, s, clip.source_time(local), depth, search)?
-                    }
-                    _ => return None,
-                };
                 let local = match &clip.retime {
                     None => {
                         let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
@@ -441,7 +430,7 @@ fn place(
                     }
                     Some(map) => inverse(map, 0.0, length, s, t - offset - place_start)?,
                 };
-                let speed = inside * crate::retime::property_speed_at(clip.retime.as_ref(), local);
+                let speed = crate::retime::property_speed_at(clip.retime.as_ref(), local);
                 let at = offset + place_start + local;
                 (near(at) && local >= 0. && local <= length).then_some((at, speed * inner_speed))
             };
@@ -644,13 +633,15 @@ fn compose(index: usize, cue: &Cue, when: impl Fn(f64, f64) -> Option<(f64, f64)
                     if cue.dashes {
                         push(&mut text, "- ");
                     }
-                } else if super::cues::spaced(&cue.words[p].text, &cue.words[i].text) {
+                } else if cue.words[p].text.ends_with(' ')
+                    || super::cues::spaced(&cue.words[p].text, &cue.words[i].text)
+                {
                     push(&mut text, " ");
                 }
             }
         }
         let from = push(&mut text, "");
-        let to = push(&mut text, &cue.words[i].text);
+        let to = push(&mut text, cue.words[i].text.trim_end());
         words.push(SpokenWord {
             chars: from..to,
             start,
@@ -780,6 +771,13 @@ fn cue_in_comp_time(
         let speaker = (shown.places.get(i))
             .and_then(|&k| original.words.get(k))
             .and_then(|w| w.speaker);
+        if let Some(last) = words.last_mut().filter(|_| breaks.last() != Some(&i)) {
+            let last: &mut super::cues::CueWord = last;
+            let apart = chars.get(word.chars.start.wrapping_sub(1)) == Some(&' ');
+            if apart && !super::cues::spaced(&last.text, &text) {
+                last.text.push(' ');
+            }
+        }
         let at = on_grid(word.start + offset)?.clamp(start, end);
         let until = on_grid(word.end + offset)?.clamp(at, end);
         words.push(super::cues::CueWord {
@@ -892,8 +890,10 @@ fn first_intervals(
     };
     match &source.kind {
         LayerKind::Footage { item } => {
+            let (low, high) = source.source_reach();
             for (index, cue) in intervals.iter().enumerate() {
-                if cue.item != Some(*item) {
+                let (s0, s1) = (cue.start.to_f64().max(low), cue.end.to_f64().min(high));
+                if cue.item != Some(*item) || s0 >= s1 {
                     continue;
                 }
                 let map = |s: f64| match &source.retime {
@@ -902,7 +902,7 @@ fn first_intervals(
                         inverse(retime, from - so, to - so, s, from - so).map(|lt| so + lt)
                     }
                 };
-                if let (Some(start), Some(end)) = (map(cue.start.to_f64()), map(cue.end.to_f64())) {
+                if let (Some(start), Some(end)) = (map(s0), map(s1)) {
                     keep(index, start.min(end), start.max(end));
                 }
             }

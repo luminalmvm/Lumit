@@ -154,7 +154,26 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('preset-search')), 'zzz-nothing');
       await tester.pump();
-      expect(find.byKey(const ValueKey('preset-item-Soft glow')), findsNothing);
+      expect(find.byKey(ValueKey('preset-item-$path')), findsNothing);
+    });
+
+    testWidgets('two presets of one name both stay in the list',
+        (tester) async {
+      Workspace.storeOverride =
+          '${Directory.systemTemp.createTempSync('lumit-fav').path}'
+          '${Platform.pathSeparator}workspace.json';
+      addTearDown(() => Workspace.storeOverride = null);
+      final p = withLayer();
+      await mount(tester, p,
+          presetsLister: () => [
+                for (final path in ['/a/Same.lumfx', '/a/Same copy.lumfx'])
+                  BridgePresetInfo(
+                      name: 'Same', path: path, group: '', keyed: false),
+              ]);
+      await tester.tap(find.byKey(const ValueKey('fx-star-blur')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Same'), findsNWidgets(2));
     });
 
     /// **Favourites** (owner, desk test). The star was drawn and did nothing.

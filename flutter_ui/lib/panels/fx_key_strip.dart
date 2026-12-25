@@ -22,7 +22,6 @@
 
 import '../state/comp_time.dart' show markersOf;
 import 'timeline_snap.dart';
-import 'animation_lanes.dart';
 import 'dart:collection' show UnmodifiableSetView;
 
 import 'package:flutter/foundation.dart';
@@ -385,6 +384,18 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
   void _register(String rowKey, _LaneEntry entry) => _lanes[rowKey] = entry;
   void _unregister(String rowKey, _LaneEntry entry) {
     if (_lanes[rowKey] == entry) _lanes.remove(rowKey);
+  }
+
+  void _carryPicks(
+      String rowKey, List<BridgeScalar> was, List<BridgeScalar> now) {
+    final before = rowKeysOf(was), after = rowKeysOf(now);
+    final picked = _byRow(_selection)[rowKey];
+    if (picked == null || before.length == after.length) return;
+    _selection.removeAll([for (final i in picked) '$rowKey#$i']);
+    for (final i in picked.where((i) => i < before.length)) {
+      final at = after.indexWhere((k) => k.time == before[i].time);
+      if (at >= 0) _selection.add('$rowKey#$at');
+    }
   }
 
   /// One key picked: alone, or toggled in and out when [additive], as the
@@ -1224,15 +1235,11 @@ class _FxKeyLaneState extends State<FxKeyLane> {
 
   void _tell(FxKeyStripScope scope) {
     final old = _entry;
-    if (old != null) _host?._unregister(widget.rowKey, old);
-    final axes = widget.scalars;
-    final write = widget.onWrite;
-    _entry = axes.any((s) => s is BridgeScalar_Layered)
-        ? (scalars: [for (final s in axes) s.baseCurve],
-            onWrite: (values) => write([
-              for (final (i, value) in values.indexed) axes[i].replaceBase(value),
-            ]))
-        : (scalars: axes, onWrite: write);
+    if (old != null) {
+      _host?._carryPicks(widget.rowKey, old.scalars, widget.scalars);
+      _host?._unregister(widget.rowKey, old);
+    }
+    _entry = (scalars: widget.scalars, onWrite: widget.onWrite);
     _host = scope._host;
     _host!._register(widget.rowKey, _entry!);
   }

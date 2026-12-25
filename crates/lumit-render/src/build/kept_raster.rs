@@ -43,6 +43,7 @@ pub(super) fn depth(deep: bool) -> PixelFormat {
 
 pub(crate) const RASTER_BYTES: usize = (256 << 20) - crate::gpufx::word::WORD_BYTES;
 
+
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept

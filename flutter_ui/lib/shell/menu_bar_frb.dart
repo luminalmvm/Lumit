@@ -103,7 +103,7 @@ import '../state/usage_data.dart' show UsageData;
 import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
-import '../state/workspace.dart' show UserWorkspace, Workspace;
+import '../state/workspace.dart' show UserWorkspace, Workspace, autosavePath;
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -147,7 +147,6 @@ import 'pro_window.dart';
 import 'profile_chip.dart' show ProBadge;
 import 'project_history_window.dart';
 import 'export_dialog_frb.dart';
-import 'lottie_import_frb.dart';
 import 'vector_export_frb.dart';
 import '../state/export_session.dart';
 import 'library_window.dart';
@@ -1420,7 +1419,7 @@ List<MenuSection> lumitMenus(
               else ...[
                 for (final path in ui.workspace.recentProjects)
                   MenuEntry(projectDisplayName(path),
-                      () => app.openProject(path),
+                      () => app.openOrStay(path),
                       tip: kIsWeb ? null : path),
                 MenuEntry.divider(),
                 MenuEntry(l10n.menuClearRecentProjects,
@@ -1676,7 +1675,11 @@ List<MenuSection> lumitMenus(
             // Interface). An effect always lands with its first keyframe at the
             // playhead, whichever way that setting is: what is being placed is an
             // animation rather than a position.
-            MenuEntry(l10n.menuPaste, _pasteAction(app, ui, comp, layer),
+            MenuEntry(
+                l10n.menuPaste,
+                _pasteAction(app, ui, comp, layer) == null
+                    ? null
+                    : () => pasteSelectionFrb(app, ui, comp, layer),
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
@@ -1706,7 +1709,11 @@ List<MenuSection> lumitMenus(
                 onComp((c) => splitSelectionAtPlayhead(ui, app.project)),
                 action: 'layer.split'),
             MenuEntry(l10n.menuSelectAll,
-                comp == null ? null : () => ui.setSelection(comp.getLayers()),
+                () {
+                  if (!ui.requestSelectAll() && comp != null) {
+                    ui.setSelection(comp.getLayers());
+                  }
+                },
                 action: 'edit.select.all'),
             MenuEntry(l10n.menuDeselectAll, ui.clearSelection,
                 action: 'edit.deselect.all'),
@@ -1755,7 +1762,7 @@ List<MenuSection> lumitMenus(
             // no work area is already its own work area, and with no region there
             // is no rectangle to crop to.
             if (!ui.isCutEditing)
-              MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, comp),
+              MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, ui, comp),
                   action: 'comp.trim.workarea'),
             MenuEntry(
                 l10n.menuCropCompToRegion,
@@ -1890,7 +1897,7 @@ List<MenuSection> lumitMenus(
             MenuEntry.submenu(
                 l10n.shapeExpandAllCopies, expandAllCopiesRows(app, ui)),
             MenuEntry.submenu(l10n.menuTransform, transformRows(app, ui)),
-            ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+            ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
             // Audio ▸ — what to do with the *sound* of a layer that has some.
             // Detach puts it on a row of its own, muting the picture's row, so it
             // can be cut and ridden in the audio surfaces without the picture
@@ -3022,7 +3029,7 @@ Future<void> openProjectFrb(LumitState app,
     {Future<String?> Function()? picker}) async {
   final path = await (picker ?? pickProjectToOpen)();
   if (path == null) return;
-  await app.openProject(path);
+  await app.openOrStay(path);
 }
 
 /// Import what was picked, and say whether anything came in. Footage comes
@@ -3045,7 +3052,6 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
         if (!templates.contains(path)) path,
     ];
   }
-  picked = await importLottieFrb(context, app, picked);
   final projects = [
     for (final path in picked)
       if (path.toLowerCase().endsWith('.lum')) path,
@@ -3221,11 +3227,15 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   return true;
 }
 
+bool _inLayerGraph(LumitUiState ui) =>
+    ui.activePanel == Panel.graph && !ui.model.isNodeGraph;
+
 /// What Duplicate takes, finest selection first as Copy does: the picked
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   if (ui.inShaderGraph) return false;
+  if (ui.duplicateClaim?.call() ?? false) return true;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3288,7 +3298,7 @@ bool copySelectionFrb(LumitUiState ui) {
     }
   }
   final layers = [for (final e in selectedEntries(ui)) e.layer];
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
   return true;
@@ -3338,7 +3348,7 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
 /// (the same claim Delete uses), else the clipboard's layer or effects go in.
 /// Returns whether anything was pasted.
 ///
-/// The Edit menu's own row stays on [_pasteAction]: keyframes have never been
+/// The Edit menu's own row greys on [_pasteAction]: keyframes have never been
 /// one of its cases, and a row that greys on the clipboard being empty must not
 /// ungrey merely because the Timeline is open.
 ///
@@ -3366,7 +3376,7 @@ Future<bool> pasteSelectionFrb(
   // Nothing in the tray: something may have been copied in another Lumit
   // window, or in this one before something else on the machine overwrote the
   // tray's mirror.
-  if (ui.clipboard.isEmpty) await ui.adoptSystemClipboard();
+  if (ui.clipboard.isEmpty || triedPictures) await ui.adoptSystemClipboard();
   final paste = _pasteAction(app, ui, comp, layer);
   if (paste == null) return !triedPictures && await pictures();
   paste();
@@ -3429,7 +3439,8 @@ VoidCallback? _pasteAction(
 /// a deliberate press rather than one per rebuild of the bar — and it is
 /// guarded, like the bar's other engine reads, so a reference that has just
 /// gone dead greys the row instead of taking the menu down with it.
-VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
+VoidCallback? trimCompAction(
+    LumitState app, LumitUiState ui, CompositionReference? comp) {
   if (comp == null) return null;
   try {
     if (comp.getWorkArea() == null) return null;
@@ -3437,7 +3448,13 @@ VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
     return null;
   }
   return () {
+    final start = comp.getWorkArea()?.inPoint;
+    final by = start == null ? 0 : frameAtTime(comp, start);
     comp.trimToWorkArea();
+    if (ui.selectedComp?.internalid == comp.internalid) {
+      ui.playheadFrame.value = (ui.playheadFrame.value - by)
+          .clamp(0, math.max(0, comp.durationFrames() - 1));
+    }
     app.notifyDocumentChanged();
   };
 }
@@ -3561,9 +3578,6 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-final RegExp _autosavePath =
-    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
-
 /// Save the project, asking for a location only when there is not one already,
 /// or it is an autosave, or always, for Save as.
 ///
@@ -3594,7 +3608,7 @@ Future<void> saveProjectFrb(
 
   var target = '';
   final at = project.path();
-  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  final autosave = at == null ? null : autosavePath.firstMatch(at);
   if (forcePicker || at == null || autosave != null) {
     final picked = await (picker ??
         () => autosave == null
@@ -3642,6 +3656,7 @@ Future<void> saveProjectFrb(
     ui.workspace.rememberProject(written);
     // Save as gives the project a new path, and the session is filed by path —
     // and the title bar carries the name.
+    ui.workspace.rememberProject(written);
     ui.rememberSession();
     app.refreshWindowTitle();
     ui.pushDiscordStatus();
@@ -3724,6 +3739,26 @@ List<PlatformMenuItem> platformMenusFor(
       ? null
       : () {
           if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
+          final field = FocusManager.instance.primaryFocus?.context;
+          final typing = switch (action) {
+            _ when field?.findAncestorWidgetOfExactType<EditableText>() == null =>
+              null,
+            'edit.undo' => const UndoTextIntent(SelectionChangedCause.toolbar),
+            'edit.redo' => const RedoTextIntent(SelectionChangedCause.toolbar),
+            'edit.cut' =>
+              const CopySelectionTextIntent.cut(SelectionChangedCause.toolbar),
+            'edit.copy' => CopySelectionTextIntent.copy,
+            'edit.paste' => const PasteTextIntent(SelectionChangedCause.toolbar),
+            'edit.delete.selection' =>
+              const DeleteCharacterIntent(forward: false),
+            'edit.select.all' =>
+              const SelectAllTextIntent(SelectionChangedCause.toolbar),
+            _ => null,
+          };
+          if (typing != null) {
+            Actions.maybeInvoke(field!, typing);
             return;
           }
           if (action != null) UsageData.note('command', action);
@@ -3822,7 +3857,8 @@ List<PlatformMenuItem> platformMenusFor(
         label: menu.title,
         menus: rows([
           for (final item in menu.items())
-            if (!identical(item, settings) && !identical(item, about)) item,
+            if (item.label != settings?.label && item.label != about?.label)
+              item,
         ]),
       ),
   ];
@@ -3872,9 +3908,33 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     // The selection, the updater and the account each speak for themselves,
     // and none tells the shell state. The account is whether Pro's rows say
     // so.
-    for (final each in [_ui, _ui.selectedLayers, _ui.cutClip, _ui.timelineClipIds, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.addListener(_markStale);
     }
+    _ui.playheadFrame.addListener(_onPlayhead);
+  }
+
+  late final List<Listenable> _sources = [
+    _ui,
+    _ui.selectedLayers,
+    _ui.selectedEffects,
+    _ui.selectedProperties,
+    _ui.selectedGroupHeader,
+    _ui.cutClips,
+    _ui.cutClip,
+    _ui.timelineClipIds,
+    _ui.cutOverlap,
+    _ui.keymap,
+    _ui.updates,
+    _ui.account,
+  ];
+
+  /// Counting down since the playhead last moved.
+  Timer? _rest;
+
+  void _onPlayhead() {
+    _rest?.cancel();
+    _rest = Timer(const Duration(milliseconds: 100), _markStale);
   }
 
   /// An edit made elsewhere comes down the change stream and one made here is
@@ -3909,9 +3969,11 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
   @override
   void dispose() {
     _unwatch(widget.bar.app);
-    for (final each in [_ui, _ui.selectedLayers, _ui.cutClip, _ui.timelineClipIds, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.removeListener(_markStale);
     }
+    _ui.playheadFrame.removeListener(_onPlayhead);
+    _rest?.cancel();
     _back.dispose();
     super.dispose();
   }

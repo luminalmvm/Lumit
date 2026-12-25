@@ -706,6 +706,10 @@
       }
     }
   },
+  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "@projectTooNew": {
+    "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
+  },
   "blenderNotFound": "No 3D app found",
   "@blenderNotFound": {
     "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
@@ -1942,6 +1946,15 @@
   "unpackingProject": "Unpacking the project file",
   "@unpackingProject": {
     "description": "Card shown over the interface while packed footage is being written back out as files."
+  },
+  "autosaveFailed": "Autosave could not write to {folder}",
+  "@autosaveFailed": {
+    "description": "Bottom-strip notice, shown once, when the spare copies of the project cannot be written. {folder} is a folder's path.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
   },
   "couldNotSaveProject": "Could not save the project",
   "@couldNotSaveProject": {
@@ -8878,6 +8891,10 @@
   "@settingsAfterEffectsPresets": {
     "description": "Settings window, Workspace group: the name of the row whose button picks a folder of Adobe After Effects animation presets (.ffx) and turns them into Lumit presets. After Effects is a product name."
   },
+  "settingsAfterEffectsPresetsFailed": "Those presets could not be imported.",
+  "@settingsAfterEffectsPresetsFailed": {
+    "description": "Shown under the After Effects presets row in Settings when the import stopped before any preset was read."
+  },
   "settingsAfterEffectsPresetsImported": "{imported} imported, {skipped} skipped",
   "@settingsAfterEffectsPresetsImported": {
     "description": "Shown under the After Effects presets row in Settings once a folder has been read. {imported} is how many presets were added to the Effects & presets panel, {skipped} how many were left out because they could not be read, held no effects, or had the name of a preset already there.",
@@ -12283,6 +12300,14 @@
   "ramTier": "RAM",
   "@ramTier": {
     "description": "Bottom strip: the name of the memory cache tier, beside VRAM and Disk. An abbreviation most languages keep."
+  },
+  "recoveryFailed": "The changes couldn't be restored.",
+  "@recoveryFailed": {
+    "description": "Status-line notice when Restore all changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
+  },
+  "recoveryPartial": "Some of the last changes couldn't be restored.",
+  "@recoveryPartial": {
+    "description": "Status-line notice after Restore all changes when the later edits no longer fit the saved project."
   },
   "recoveryQuestion": "Lumit crashed with unsaved changes. Restore them?",
   "@recoveryQuestion": {
@@ -18051,6 +18076,18 @@
   "@aeExpressionCarried": {
     "description": "Import report row reason. An expression is a small script that computes a property's value."
   },
+  "aeExpressionFromAnotherOrigin": "Add [{x}, {y}] to the expression to match After Effects",
+  "@aeExpressionFromAnotherOrigin": {
+    "description": "Import report row reason. Lumit measures a text or shape layer from its top left corner, so an imported Anchor Point or Position expression needs this many pixels added to its x and y.",
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
   "aeExpressionDisabledCarried": "The expression was imported switched off",
   "@aeExpressionDisabledCarried": {
     "description": "Import report row reason. After Effects keeps a disabled expression's text, and so does the import."
@@ -19833,6 +19870,10 @@
   "graphUngroup": "Ungroup",
   "@graphUngroup": {
     "description": "Graph panel: a row of the menu on a group's bar. Takes the frame away and leaves its boxes where they are."
+  },
+  "graphGroupNotSaved": "The group could not be saved",
+  "@graphGroupNotSaved": {
+    "description": "Notice: a node group's file could not be written to the library."
   },
   "graphSaveGroupTitle": "Save group",
   "@graphSaveGroupTitle": {
@@ -21647,6 +21688,24 @@
       }
     }
   },
+  "workspaceShortcutTaken": "{chord} switches to {workspace}. {command} has no shortcut now.",
+  "@workspaceShortcutTaken": {
+    "description": "Status-line notice after a workspace shortcut is assigned that another command had. {chord} is the key combination as it reads on this platform, {workspace} the arrangement's name, {command} the command that lost it.",
+    "placeholders": {
+      "chord": {
+        "type": "String",
+        "example": "Alt+Shift+3"
+      },
+      "workspace": {
+        "type": "String",
+        "example": "Grading"
+      },
+      "command": {
+        "type": "String",
+        "example": "Save"
+      }
+    }
+  },
   "workspaceSaved": "{name} saved.",
   "@workspaceSaved": {
     "description": "Status-line notice after saving a workspace. {name} is its name.",
@@ -23164,6 +23223,10 @@
   "@histCompBackground": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "histMoveKeyframes": "Move keyframes",
+  "@histMoveKeyframes": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
   "histEditText": "Edit text",
   "@histEditText": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
@@ -23363,6 +23426,18 @@
   "groupDuplicateRefused": "The group could not be duplicated.",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
+  },
+  "layerIsLocked": "The layer is locked. Unlock it first.",
+  "@layerIsLocked": {
+    "description": "Status line: effects were pasted onto, or cut from, a layer that is locked."
+  },
+  "layerIsHidden": "The layer is hidden. Show it first.",
+  "@layerIsHidden": {
+    "description": "Status line: a drawing tool was used with a hidden layer selected."
+  },
+  "penLayerGone": "The path wasn't added, because its layer is gone or hidden.",
+  "@penLayerGone": {
+    "description": "Status line: the layer a Pen path was being drawn on was deleted or hidden before the path was finished."
   },
   "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
   "@groupHoldsLockedLayer": {
@@ -27138,6 +27213,42 @@
       }
     }
   },
+  "libraryNotMoved": "Couldn't move {name}",
+  "@libraryNotMoved": {
+    "description": "Notice when a preset or template could not be moved to another group of the library.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotMade": "Couldn't make {name}",
+  "@libraryNotMade": {
+    "description": "Notice when a preset group could not be made.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotDeleted": "Couldn't delete {name}",
+  "@libraryNotDeleted": {
+    "description": "Notice when a preset group could not be deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotRenamed": "Couldn't rename {name}",
+  "@libraryNotRenamed": {
+    "description": "Notice when a Library item's file could not be renamed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "libraryRenamed": "Renamed to {name}",
   "@libraryRenamed": {
     "description": "Notice after a Library item is renamed, with Undo beside it.",
@@ -28694,6 +28805,10 @@
   "reviewErrorExportFailed": "The export failed.",
   "@reviewErrorExportFailed": {
     "description": "Error in the Previews window when exporting the composition stopped part way."
+  },
+  "reviewErrorOtherAccount": "The account changed, so nothing was sent.",
+  "@reviewErrorOtherAccount": {
+    "description": "Error in the Previews window when the person switches account while a composition is being exported or sent."
   },
   "reviewErrorComments": "This link is full of comments.",
   "@reviewErrorComments": {
@@ -38794,6 +38909,10 @@
   "particleImport": "Import…",
   "@particleImport": {
     "description": "Particle designer: button that reads a preset file and uses it for the effect."
+  },
+  "particleSaveFailed": "The preset could not be saved.",
+  "@particleSaveFailed": {
+    "description": "Notice: Save or Export in the Particle designer could not write the preset file."
   },
   "particleExport": "Export…",
   "@particleExport": {

@@ -428,15 +428,14 @@ impl Realiser<'_> {
                 GraphStep::Dissolve {
                     input,
                     output,
+                    mode,
+                    mix,
                     matte,
                     channel,
                     invert,
                 } => {
-                    let pictures = [
-                        held(&made, input),
-                        held(&made, output),
-                        held(&made, &Some(*matte)),
-                    ];
+                    let masked = matte.is_some();
+                    let pictures = [held(&made, input), held(&made, output), held(&made, matte)];
                     let room = pictures
                         .iter()
                         .flatten()
@@ -445,6 +444,12 @@ impl Realiser<'_> {
                         Some(p) => place(p, room),
                         None => self.transparent(room.w, room.h),
                     });
+                    let output = if *mode == 0 && *mix >= 1.0 {
+                        output
+                    } else {
+                        self.fx
+                            .blend_mix(&self.ctx, &input, &output, room.w, room.h, *mode, *mix)
+                    };
                     let matte = match channel {
                         Some(c) if lumit_core::fx::cpu::matte_needs_prepare(*c, *invert) => self
                             .fx
@@ -452,11 +457,14 @@ impl Realiser<'_> {
                         _ => matte,
                     };
                     let invert = channel.is_none() && *invert;
-                    Some((
-                        self.fx
-                            .matte_mix(&self.ctx, &input, &output, &matte, room.w, room.h, invert),
-                        room,
-                    ))
+                    let (w, h) = (room.w, room.h);
+                    let fx = self.fx;
+                    let laid = if masked {
+                        fx.matte_mix(&self.ctx, &input, &output, &matte, w, h, invert)
+                    } else {
+                        output
+                    };
+                    Some((laid, room))
                 }
                 GraphStep::Merge {
                     a,

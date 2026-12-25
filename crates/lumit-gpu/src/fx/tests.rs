@@ -2715,7 +2715,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     let tp = upload_linear_f32(&ctx, &processed, w, h);
     let tc = upload_linear_f32(&ctx, &cov, w, h);
     for opacity in [1.0f32, 0.35] {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity,[0.0;4]);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let want: Vec<f32> = below
             .iter()
@@ -2730,13 +2730,13 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         eprintln!("adjust blend opacity={opacity}: worst {worst} ulp");
         assert!(worst <= 1, "opacity {opacity}: worst {worst} fp16 ULP");
 
-        let out2 = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity);
+        let out2 = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity,[0.0;4]);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU adjust blend must be bit-stable");
     }
     let clear = vec![0.0f32; (w * h * 4) as usize];
     let t0 = upload_linear_f32(&ctx, &clear, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&t0), w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&t0), w, h, 1.0,[0.0;4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         below,
@@ -2744,7 +2744,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     );
     let t1 = upload_linear_f32(&ctx, &vec![1.0; clear.len()], w, h);
     let read = |mask, opacity| {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, mask, w, h, opacity);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, mask, w, h, opacity,[0.0;4]);
         readback_linear_f32(&ctx, &out, w, h).unwrap()
     };
     assert_eq!(read(None, 0.35), read(Some(&t1), 0.35));
@@ -4244,7 +4244,7 @@ fn flare_op(
         ghost_softness: p.ghost_softness,
         grid,
         flare_div,
-        screen_transform: lf::spectral::screen_transform(w, p.extras.sensor_w_mm),
+        frame: [w as f32, h as f32],
         sensor_w_mm: p.extras.sensor_w_mm,
         starburst_intensity: p.starburst_intensity,
         scale: p.scale,
@@ -11702,13 +11702,11 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         m.mix = mix;
         m
     };
-    let op_of = |m: Mosaic| {
-        let p = m.packed();
-        MosaicOp {
-            blocks: p.blocks,
-            sharp: f32::from(u8::from(p.sharp)),
-            mix: p.mix,
-        }
+    let op_of = |p: lumit_core::fx::cpu::MosaicParams| super::mosaic::MosaicOp {
+        blocks: p.blocks,
+        sharp: p.sharp,
+        mix: p.mix,
+        frame: p.frame,
     };
     for (name, m) in [
         ("coarse", of(4, 3, false, 100.0)),
@@ -11722,7 +11720,7 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         let p = m.packed();
         let mut cpu = img.clone();
         lumit_core::fx::cpu::mosaic(&mut cpu, w, h, &p);
-        let op = op_of(m);
+        let op = op_of(m.packed());
         let out = fx.mosaic(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 

@@ -15,6 +15,7 @@ web-time = "1"
 # format its default features bring.
 argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
 lumit-core = { path = "../lumit-core" }
+lumit-ingress = { path = "../lumit-ingress" }
 # Finding this machine's own copy of footage a peer names.
 lumit-project = { path = "../lumit-project" }
 # What a host and a guest say to a relay, and the relay itself for the tests.

@@ -485,11 +485,8 @@ pub struct BridgeRotoStatus {
 #[frb(sync)]
 pub fn roto_status(layer: LayerReference, effect: Uuid) -> Result<BridgeRotoStatus, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     status_of(fx)
 }
 
@@ -575,13 +572,19 @@ pub(crate) fn status_of(
 pub fn roto_source_frame(layer: LayerReference, frame: i64) -> Result<i64, BridgeError> {
     let comp = layer.composition()?;
     let item = layer.item()?;
-    let source = layer_source(&layer)?;
     let t_comp = comp
         .frame_rate
         .time_of_frame(frame)
         .map_err(|_| BridgeError::InvalidParam)?;
     let lt = lumit_core::time::layer_time(t_comp.0.to_f64(), item.start_offset.0);
-    source_frame_at(source, item.source_time_at(lt))
+    if let LayerKind::Sequence { clips } = &item.kind {
+        let shown = lumit_core::sequence::resolve(clips, lt);
+        let Some((_, lumit_core::sequence::ClipSource::Footage(media), at)) = shown else {
+            return Err(BridgeError::NotFootage);
+        };
+        return source_frame_at((layer.project_id, media), at);
+    }
+    source_frame_at(layer_source(&layer)?, item.source_time_at(lt))
 }
 
 /// The frames of `source`, first and last, the Frames row's `span` of source
@@ -618,9 +621,16 @@ pub(crate) type Source = (Uuid, Uuid);
 /// What a layer's analysis reads: a footage layer's file, a Precomp layer's
 /// nested comp, or `NotFootage` for any other kind, which has neither.
 pub(crate) fn layer_source(layer: &LayerReference) -> Result<Source, BridgeError> {
-    match layer.item()?.kind {
-        LayerKind::Footage { item } => Ok((layer.project_id, item)),
-        LayerKind::Precomp { comp } => Ok((layer.project_id, comp)),
+    source_of(layer.project_id, Some(&layer.item()?))
+}
+
+pub(crate) fn source_of(
+    project: Uuid,
+    layer: Option<&lumit_core::model::Layer>,
+) -> Result<Source, BridgeError> {
+    match layer.map(|l| &l.kind) {
+        Some(LayerKind::Footage { item }) => Ok((project, *item)),
+        Some(LayerKind::Precomp { comp }) => Ok((project, *comp)),
         _ => Err(BridgeError::NotFootage),
     }
 }
@@ -858,12 +868,10 @@ pub fn roto_solve_frame(
     frame: i64,
 ) -> Result<bool, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
-    solve_frame(layer_source(&layer)?, fx, frame)
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
+    let shown = lumit_core::planes::sources::behind(&item, effect);
+    solve_frame(source_of(layer.project_id, shown.as_deref())?, fx, frame)
 }
 
 /// [`roto_solve_frame`]'s body, over whichever file the brush reads.

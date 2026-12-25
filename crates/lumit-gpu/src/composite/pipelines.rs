@@ -41,6 +41,18 @@ impl Compositor {
                 dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
                 operation: wgpu::BlendOperation::Add,
             },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let blend_uncovered = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
             alpha: OVER,
         };
         let plus = wgpu::BlendComponent {
@@ -120,6 +132,7 @@ impl Compositor {
             normal: make(entry, Some(blend), "composite-normal"),
             add: make(entry, Some(blend_add), "composite-add"),
             multiply: make(entry, Some(blend_multiply), "composite-multiply"),
+            uncovered: make(entry, Some(blend_uncovered), "composite-uncovered"),
             plus: make(entry, Some(blend_plus), "composite-plus"),
             erase: make(entry, Some(join::ERASE), "composite-erase"),
             // Snapshot blends: no fixed-function blending — the fragment

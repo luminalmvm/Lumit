@@ -19,25 +19,6 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
   /// its effects change.
   final Map<String, (String, List<UuidValue>)> _worn = {};
 
-  /// The comp's shots, read once per document revision.
-  (int?, List<BridgeShot>)? _shotsRead;
-
-  List<BridgeShot> get _shots {
-    final comp = ui.selectedComp;
-    if (comp == null) return const [];
-    final revision = ui.model.revision;
-    final held = _shotsRead;
-    if (held != null && held.$1 == revision) return held.$2;
-    List<BridgeShot> read;
-    try {
-      read = comp.shots();
-    } catch (_) {
-      read = const [];
-    }
-    _shotsRead = (revision, read);
-    return read;
-  }
-
   /// Run [solve] and write the rows it answers into the node as one step,
   /// the node it needs added in the same step.
   Future<void> _solveInto(
@@ -53,10 +34,12 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
       _touchCancel();
       return;
     }
+    final list = _scopeOn(shot) ?? _sharedList;
     setState(() => _solving = true);
     GradeRows? rows;
+    final frame = ui.playheadFrame.value;
     try {
-      rows = await solve(comp, shot, ui.playheadFrame.value, node);
+      rows = await solve(comp, shot, frame, node);
     } catch (_) {
       rows = null;
     }
@@ -66,8 +49,11 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
       _touchCancel();
       return;
     }
-    _writeMany({for (final e in rows.entries) e.key: (_) => e.value},
-        all: false);
+    _writeMany({
+      for (final e in rows.entries)
+        e.key: (on) => valueAtFrame(
+            ui, on == null ? null : _value(e.key, on), e.value, frame),
+    }, onto: (shot, node, list));
   }
 
   Widget _matchPage(LumitTheme t, bool enabled) {
@@ -76,7 +62,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
     final viewer = ui.grade.reference.value;
     final options = <GradeReference>[
       if (viewer != null) viewer,
-      for (final s in _shots)
+      for (final s in compShots(ui))
         if (shot == null || !GradeShot(s.layer, s.clip).same(shot))
           GradeReference.shot(GradeShot(s.layer, s.clip),
               frame: s.startFrame, name: s.name),

@@ -205,7 +205,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         _openable.add(id);
         _groupIds.add(id);
         rows.add(_HierarchyRow(
-          key: ValueKey<String>('hierarchy-group-$id'),
+          key: ValueKey<String>('hierarchy-group-$parentPath$id'),
           name: group.name,
           label: group.label,
           depth: (depth + group.depth).clamp(0, _maxDepth).toInt(),

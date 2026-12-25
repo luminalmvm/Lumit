@@ -43,7 +43,7 @@ import '../panels/light_rows_frb.dart'
     show LayerSetting, layerSettings, orientChoices, orientLabel;
 import '../panels/shape_entries.dart';
 import '../panels/timeline_mask_rows_frb.dart'
-    show maskModeLabel, maskWith, selectedMaskGroups;
+    show sayIfLocked, maskModeLabel, maskWith, selectedMaskGroups;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, hasThreeDSwitch, read, transformGroups,
         writeTransforms;
@@ -104,6 +104,7 @@ VoidCallback? onSelection(
   void Function(BridgeLayerEntry) body, {
   bool Function(BridgeLayerEntry)? when,
   String? name,
+  bool parentsFirst = false,
   List<BridgeLayerEntry>? selected,
 }) {
   final entries = [
@@ -111,6 +112,9 @@ VoidCallback? onSelection(
       if (when == null || when(entry)) entry,
   ];
   if (entries.isEmpty) return null;
+  if (parentsFirst && entries.length > 1) {
+    return _inParentOrder(app, ui, entries, body);
+  }
   return () {
     asOneUndoStep(app.project, () {
       for (final entry in entries) {
@@ -122,6 +126,37 @@ VoidCallback? onSelection(
         }
       }
     }, name: name);
+    app.notifyDocumentChanged();
+  };
+}
+
+VoidCallback _inParentOrder(LumitState app, LumitUiState ui,
+    List<BridgeLayerEntry> entries, void Function(BridgeLayerEntry) body) {
+  return () {
+    final parentOf = {
+      for (final entry in ui.model.heldLayers)
+        entry.layer.internallayerId: entry.info.parent
+    };
+    int depth(BridgeLayerEntry entry) {
+      final seen = {entry.layer.internallayerId};
+      for (var up = entry.info.parent; up != null && seen.add(up);) {
+        up = parentOf[up];
+      }
+      return seen.length;
+    }
+
+    asOneUndoStep(app.project, () {
+      for (final held in [...entries]
+        ..sort((a, b) => depth(a).compareTo(depth(b)))) {
+        try {
+          ui.model.refresh();
+          body(ui.model.heldLayers.firstWhere((entry) =>
+              entry.layer.internallayerId == held.layer.internallayerId));
+        } catch (_) {
+          // The layer went away or refused. The rest still run.
+        }
+      }
+    });
     app.notifyDocumentChanged();
   };
 }
@@ -183,19 +218,21 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
 
   void writeAll(BridgeMask? Function(BridgeMask) change) {
     final writes = [
-      for (final p in picked)
+      for (final p in pickedMaskSet(ui))
         if (change(p.mask) case final next?) (p.layer, next),
     ];
     if (writes.isEmpty) return;
+    final refused = <LayerReference>[];
     asOneUndoStep(app.project, () {
       for (final (layer, next) in writes) {
         try {
           layer.setMask(mask: next);
         } catch (_) {
-          // The mask or its layer went away under the open menu.
+          refused.add(layer);
         }
       }
     });
+    sayIfLocked(app, ui, refused);
     app.notifyDocumentChanged();
   }
 
@@ -219,7 +256,6 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
     writeAll((m) => put(m, scalarWithValueAt(current(m), asked, comp, frame)));
   }
 
-  final inverted = !none && picked.every((p) => p.mask.inverted);
   return [
     MenuEntry.submenu(l10n.menuMaskMode, [
       for (final mode in BridgeMaskMode.values)
@@ -241,9 +277,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
       l10n.tipInverted,
       none
           ? null
-          : () => writeAll((m) => m.inverted == !inverted
-              ? null
-              : maskWith(m, inverted: !inverted)),
+          : () {
+              final to = !pickedMaskSet(ui).every((p) => p.mask.inverted);
+              writeAll(
+                  (m) => m.inverted == to ? null : maskWith(m, inverted: to));
+            },
       action: 'mask.invert',
       checked: () {
         final now = pickedMaskSet(ui);
@@ -260,9 +298,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
           ? null
           : () => ask(
                 title: l10n.maskFeather,
-                current: (m) => m.feather,
-                max: 10000,
-                put: (m, v) => maskWith(m, feather: v),
+                current: (m) => m.vertexFeather.firstOrNull ?? m.feather,
+                max: 5000,
+                put: (m, v) => maskWith(m,
+                    feather: v,
+                    vertexFeather: [for (final _ in m.vertexFeather) v]),
               ),
       action: 'mask.feather',
     ),
@@ -295,13 +335,17 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback eachMask(
           void Function(LayerReference layer, BridgeMask mask) run) =>
       () {
+        final refused = <LayerReference>[];
         asOneUndoStep(app.project, () {
           for (final m in masks) {
             try {
               run(m.layer, m.mask);
-            } catch (_) {}
+            } catch (_) {
+              refused.add(m.layer);
+            }
           }
         });
+        sayIfLocked(app, ui, refused);
         app.notifyDocumentChanged();
       };
 
@@ -312,8 +356,17 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback? toggle() {
     if (comp == null) return null;
     if (masks.isNotEmpty) {
-      return eachMask((layer, mask) => layer.toggleMaskPathKey(
-          id: mask.id, time: comp.timeOfFrame(frame: ui.playheadFrame.value)));
+      return () {
+        final time = comp.timeOfFrame(frame: ui.playheadFrame.value);
+        bool keyed(BridgeMask mask) =>
+            mask.pathKeys.any((k) => k.time.num * time.den == time.num * k.time.den);
+        final all = masks.every((m) => keyed(m.mask));
+        eachMask((layer, mask) {
+          if (all || !keyed(mask)) {
+            layer.toggleMaskPathKey(id: mask.id, time: time);
+          }
+        })();
+      };
     }
     if (shape != null) {
       return () {
@@ -331,31 +384,33 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   // A drawn path can be opened and closed; a rectangle or a star is made
   // from its numbers and is always closed.
   final drawn = shape?.item.primitive == null ? shape : null;
-  final closed = masks.isNotEmpty
-      ? masks.every((m) => m.mask.closed)
-      : drawn?.item.closed ?? true;
+  bool closed() {
+    final now = pickedMaskSet(ui);
+    return now.isNotEmpty
+        ? now.every((m) => m.mask.closed)
+        : pickedShape(ui)?.item.closed ?? false;
+  }
+
   return [
     MenuEntry(l10n.menuTogglePathKey, toggle()),
     MenuEntry.toggle(
       l10n.menuPathClosed,
       masks.isNotEmpty
-          ? eachMask((layer, mask) =>
-              layer.setPathClosed(id: mask.id, closed: !closed))
+          ? () {
+              final to = !closed();
+              eachMask((layer, mask) =>
+                  layer.setPathClosed(id: mask.id, closed: to))();
+            }
           : drawn == null
               ? null
               : () {
                   try {
                     drawn.layer
-                        .setPathClosed(id: drawn.item.id, closed: !closed);
+                        .setPathClosed(id: drawn.item.id, closed: !closed());
                     app.notifyDocumentChanged();
                   } catch (_) {}
                 },
-      checked: () {
-        final now = pickedMaskSet(ui);
-        return now.isNotEmpty
-            ? now.every((m) => m.mask.closed)
-            : pickedShape(ui)?.item.closed ?? false;
-      },
+      checked: closed,
     ),
   ];
 }
@@ -411,6 +466,13 @@ double _transformDefault(BridgeTransformProp prop) => switch (prop) {
         100,
       _ => 0,
     };
+
+({Offset shown, Offset stored}) _pictureMiddle(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final (:size, :shift) = pictureBox(entry, ui, comp);
+  final middle = size.center(Offset.zero);
+  return (shown: middle, stored: middle + shift);
+}
 
 /// What Reset writes to [entry], property by property. Shared with each
 /// transform row's own Reset.
@@ -532,7 +594,7 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                       middle.dy, comp, frame),
                 ],
               );
-            }, when: _placeable),
+            }, when: _placeable, parentsFirst: true),
       action: 'layer.centre',
     ),
     MenuEntry(
@@ -546,13 +608,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 // The pivot moves to the middle of the content and Position
                 // makes up the difference, so the picture stays put.
                 final tf = entry.info.transform;
-                final anchor = ui.layerBounds
-                    .boundsOf(entry,
-                        compSize: comp.getSize(),
-                        revision: ui.model.heldRevision,
-                        t: frame / ui.model.heldFps,
-                        frame: frame)
-                    .center(Offset.zero);
+                final (shown: anchor, :stored) =
+                    _pictureMiddle(entry, ui, comp);
                 final map = mapInComp(entry, ui, comp);
                 final (x, y, z) = map.inParent(anchor.dx, anchor.dy);
                 writeTransforms(entry.layer, tf,
@@ -564,8 +621,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                     if (map.tilted) BridgeTransformProp.positionZ,
                   ],
                   values: [
-                    BridgeScalar.static_(anchor.dx),
-                    BridgeScalar.static_(anchor.dy),
+                    BridgeScalar.static_(stored.dx),
+                    BridgeScalar.static_(stored.dy),
                     BridgeScalar.static_(x),
                     BridgeScalar.static_(y),
                     if (map.tilted) BridgeScalar.static_(z),

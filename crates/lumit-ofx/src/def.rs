@@ -115,6 +115,10 @@ pub trait PluginHost: Send + Sync {
     ) -> Result<Settled, String> {
         Err("this host does not settle".to_owned())
     }
+
+    fn switched_off(&self) -> bool {
+        false
+    }
 }
 
 thread_local! {
@@ -130,6 +134,7 @@ thread_local! {
     };
 }
 
+mod files;
 mod fit;
 pub mod settling;
 
@@ -209,6 +214,7 @@ impl OfxEffectDef {
 
     fn snapshot(&self, p: Params<'_>) -> ParamSnapshot {
         let mut snapshot = self.assemble(|route| p.get(route.id));
+        files::out_of_bag(&self.routes, p, &mut snapshot);
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
@@ -242,6 +248,7 @@ impl OfxEffectDef {
                 _ => return None,
             })
         });
+        files::of_instance(&self.routes, inst, lt, &mut snapshot);
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
             recall(&mut snapshot, &kept.memory);
         }
@@ -471,6 +478,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 /// one the CPU drew are two frames to the cache.
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
+const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.
 fn frame_in_bag(p: Params<'_>, lt: f64) -> f64 {
@@ -613,6 +622,7 @@ fn moves(value: &EffectValue) -> bool {
         EffectValue::Float(property) => moving(property),
         EffectValue::Point(x, y) => moving(x) || moving(y),
         EffectValue::Colour(channels) => channels.iter().any(moving),
+        EffectValue::File(file) => moving(&file.index),
         _ => false,
     }
 }

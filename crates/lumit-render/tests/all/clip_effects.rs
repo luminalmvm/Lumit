@@ -638,3 +638,131 @@ fn a_time_effect_on_a_clip_is_drawn_once() {
     );
     assert!(draws.iter().any(|d| d.layer == comp.layers[0].id));
 }
+
+#[test]
+fn a_clips_effects_are_seen_by_whatever_reads_its_layer() {
+    use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let read = |invert: bool, by_effect: bool| {
+        let (doc, comp) = two_clips(|c| {
+            if invert {
+                c.effects
+                    .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+            }
+        });
+        let mut doc = (*doc).clone();
+        for item in &mut doc.items {
+            let ProjectItem::Composition(c) = item else {
+                continue;
+            };
+            if c.id != comp {
+                continue;
+            }
+            let mut c2 = (**c).clone();
+            let row = c2.layers[0].id;
+            c2.layers[0].switches.visible = false;
+            if by_effect {
+                let mut e = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+                for p in &mut e.params {
+                    match (p.id.as_str(), &mut p.value) {
+                        ("matte", v) => *v = EffectValue::Layer(Some(row)),
+                        ("channel", EffectValue::Choice(v)) => *v = 0,
+                        _ => {}
+                    }
+                }
+                c2.layers[1].effects.push(e);
+            } else {
+                c2.layers[1].matte = Some(MatteRef {
+                    layer: row,
+                    channel: MatteChannel::Luma,
+                    inverted: false,
+                    source: LayerInputSource::EffectsAndMasks,
+                });
+            }
+            *c = c2.into();
+        }
+        (Arc::new(doc), comp)
+    };
+    for by_effect in [false, true] {
+        let (plain, plain_comp) = read(false, by_effect);
+        let (inverted, comp) = read(true, by_effect);
+        let bypassed = {
+            let mut doc = (*inverted).clone();
+            for item in &mut doc.items {
+                if let ProjectItem::Composition(c) = item {
+                    let mut c2 = (**c).clone();
+                    for l in &mut c2.layers {
+                        if let LayerKind::Sequence { clips } = &mut l.kind {
+                            clips.iter_mut().for_each(|c| c.fx = false);
+                        }
+                    }
+                    *c = c2.into();
+                }
+            }
+            Arc::new(doc)
+        };
+        let mut centre = |doc: &Arc<Document>, comp: Uuid, frame: u64| {
+            let (px, w, _) = r.render_rgba(doc, comp, frame, 1.0).unwrap();
+            rgb(&px, w, COMP / 2, COMP / 2)
+        };
+        let (red, cyan) = (centre(&plain, plain_comp, 30), centre(&inverted, comp, 30));
+        assert!(
+            cyan[0] > red[0] + 30,
+            "by an effect {by_effect}: red gates {red:?}, cyan {cyan:?}"
+        );
+        assert_eq!(centre(&inverted, comp, 90), red);
+        let names = |t: f64| (key_of(&inverted, comp, t), key_of(&bypassed, comp, t));
+        let (on, off) = names(0.5);
+        assert_ne!(on, off, "the clip's effect names the frame it gates");
+        let (on, off) = names(1.5);
+        assert_eq!(on, off, "and leaves the next clip's alone");
+    }
+}
+
+#[test]
+fn a_time_loop_on_a_clip_shows_the_moment_it_loops_to() {
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let shown = |looped: bool| {
+        let (doc, comp) = two_clips(|c| {
+            if looped {
+                let mut e = lumit_core::fx::builtins::instantiate("time_loop").unwrap();
+                for p in e.params.iter_mut().filter(|p| p.id == "duration") {
+                    p.value = lumit_core::model::EffectValue::Float(
+                        lumit_core::anim::Property::fixed(0.25),
+                    );
+                }
+                c.effects.push(e);
+            }
+        });
+        let mut doc = (*doc).clone();
+        for item in &mut doc.items {
+            let ProjectItem::Composition(c) = item else {
+                continue;
+            };
+            if c.name == "Inner" {
+                let mut inner = (**c).clone();
+                inner.layers[0].out_point = CompTime(Rational::new(2, 5).unwrap());
+                *c = inner.into();
+            }
+        }
+        (Arc::new(doc), comp)
+    };
+    let mut centre = |(doc, comp): &(Arc<Document>, Uuid)| {
+        let (px, w, _) = r.render_rgba(doc, *comp, 54, 1.0).unwrap();
+        rgb(&px, w, COMP / 2, COMP / 2)
+    };
+    let (plain, looped) = (shown(false), shown(true));
+    let over = centre(&plain);
+    assert!(over[1] > 100, "the picture has gone by then: {over:?}");
+    let back = centre(&looped);
+    assert!(
+        back[0] > 200 && back[1] < 30,
+        "the loop shows it again: {back:?}"
+    );
+}

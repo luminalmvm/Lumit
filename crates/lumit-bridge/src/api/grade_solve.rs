@@ -125,12 +125,21 @@ pub(crate) fn node_input_picture(
     // A patched copy, never the document: the shot alone, shown, cut.
     let mut alone = Document::clone(doc);
     let c = alone.comp_mut(comp).ok_or(BridgeError::InvalidComp)?;
+    if cut != StackCut::Whole {
+        for g in &mut c.groups {
+            g.effects.clear();
+        }
+    }
     for l in &mut c.layers {
         l.switches.solo = l.id == layer;
         if l.id != layer {
             continue;
         }
         l.switches.visible = true;
+        if cut != StackCut::Whole {
+            l.styles.clear();
+            l.matte = None;
+        }
         match (clip, &mut l.kind) {
             (Some(clip), LayerKind::Sequence { clips }) => {
                 clips.retain(|c| c.id == clip);

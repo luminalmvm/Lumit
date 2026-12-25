@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -247,6 +248,15 @@ _Runs _runsAmong(Map<String, FootageReference> footage) {
   }
   return runs;
 }
+
+FootageReference? runInProject(ProjectReference project, String path) =>
+    _runHolding(
+        path,
+        _runsAmong({
+          for (final item in _items(project.getItems()))
+            if (item case ItemReference_Footage(:final field0))
+              _pathKey(field0.filePath()): field0,
+        }));
 
 FootageReference? _runHolding(String path, _Runs runs) {
   final still = _numbered(path);

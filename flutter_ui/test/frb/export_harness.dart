@@ -13,6 +13,7 @@ Future<void> showExportDialogFrb({
   required CompositionReference comp,
   Future<String?> Function()? picker,
   List<double>? region,
+  int? queued,
 }) {
   final ui = context.read<LumitUiState?>();
   final project = context.read<LumitState?>()?.project;
@@ -25,6 +26,7 @@ Future<void> showExportDialogFrb({
       colour: ui?.colourSummary ?? noColourConfig,
       picker: picker,
       region: region,
+      queued: queued,
       cut: false,
       selection: null,
       onClose: () => close(null),

@@ -544,7 +544,7 @@ impl CloneToPoints {
         let owner = comp
             .layers
             .iter()
-            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .find(|l| crate::grade::groups::holds(l, e.id))
             .map_or(Uuid::nil(), |l| l.id);
         (0..of.len())
             .map(|k| {

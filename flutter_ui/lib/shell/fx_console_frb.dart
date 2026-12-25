@@ -262,6 +262,7 @@ class _FxConsoleState extends State<_FxConsole> {
   String? _category;
 
   final ScrollController _strip = ScrollController();
+  final ScrollController _rows = ScrollController();
 
   @override
   void initState() {
@@ -276,6 +277,7 @@ class _FxConsoleState extends State<_FxConsole> {
       });
     }, onError: (Object _) {});
     _query.addListener(() => setState(() => _highlighted = 0));
+    _query.addListener(_toTop);
     if (widget.exhibit) return;
     // Escape has to work with focus anywhere. A handler on the search field's
     // node covers only the field, so this claims the ladder's dialogue rung
@@ -309,6 +311,7 @@ class _FxConsoleState extends State<_FxConsole> {
       ..dispose();
     _query.dispose();
     _strip.dispose();
+    _rows.dispose();
     super.dispose();
   }
 
@@ -358,6 +361,31 @@ class _FxConsoleState extends State<_FxConsole> {
       if (group != null && !seen.contains(group)) seen.add(group);
     }
     return seen;
+  }
+
+  void _toTop() {
+    if (_rows.hasClients) _rows.jumpTo(0);
+    setState(() => _highlighted = 0);
+  }
+
+  void _step(int by, List<FxConsoleEntry> matches) {
+    if (matches.isEmpty) return;
+    final to = (_highlighted + by) % matches.length;
+    setState(() => _highlighted = to);
+    if (!_rows.hasClients) return;
+    var top = 0.0;
+    var above = 0.0;
+    for (var i = 0; i <= to; i++) {
+      final heading = _headingOf(matches[i]);
+      final headed = heading != null &&
+          (i == 0 || heading != _headingOf(matches[i - 1]));
+      above = headed ? _headingHeight : 0;
+      if (i < to) top += above + _rowHeight;
+    }
+    final position = _rows.position;
+    final bottom = top + above + _rowHeight - position.viewportDimension;
+    if (position.pixels > top) _rows.jumpTo(top);
+    if (position.pixels < bottom) _rows.jumpTo(bottom);
   }
 
   void _runHighlighted(List<FxConsoleEntry> matches) {
@@ -418,13 +446,10 @@ class _FxConsoleState extends State<_FxConsole> {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.arrowDown:
-            setState(() => _highlighted =
-                matches.isEmpty ? 0 : (_highlighted + 1) % matches.length);
+            _step(1, matches);
             return KeyEventResult.handled;
           case LogicalKeyboardKey.arrowUp:
-            setState(() => _highlighted = matches.isEmpty
-                ? 0
-                : (_highlighted - 1 + matches.length) % matches.length);
+            _step(-1, matches);
             return KeyEventResult.handled;
           case LogicalKeyboardKey.enter:
           case LogicalKeyboardKey.numpadEnter:
@@ -624,10 +649,10 @@ class _FxConsoleState extends State<_FxConsole> {
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('fx-console-cat-${category ?? '*all'}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() {
+        onTap: () {
           _category = category;
-          _highlighted = 0;
-        }),
+          _toTop();
+        },
         child: Text(label,
             style: _kickerStyle(t).copyWith(
                 color: chosen
@@ -672,10 +697,8 @@ class _FxConsoleState extends State<_FxConsole> {
                 MenuRow(
                   onPressed: () {
                     close(null);
-                    setState(() {
-                      _category = group;
-                      _highlighted = 0;
-                    });
+                    _category = group;
+                    _toTop();
                   },
                   child: MenuLabel(word, ticked: _category == group),
                 ),
@@ -695,7 +718,7 @@ class _FxConsoleState extends State<_FxConsole> {
     }
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: room.clamp(48.0, _listMax)),
-      child: ListView(shrinkWrap: true, children: rows),
+      child: ListView(controller: _rows, shrinkWrap: true, children: rows),
     );
   }
 

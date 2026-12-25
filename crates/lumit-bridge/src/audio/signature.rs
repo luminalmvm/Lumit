@@ -63,6 +63,9 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
         // like the rest of this hash, and a graph is a handful of nodes.
         if let Some(d) = &j.driven {
             format!("{:?}", d.graph).hash(&mut h);
+            if lumit_render::mix::jobs::expressed(&d.graph.nodes) {
+                hash_unseen(&mut h);
+            }
         }
         // A clip's fade: its two lengths and its two shapes. A shape edit
         // moves no clip, so without this a fade the user has just drawn would

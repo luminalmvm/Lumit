@@ -1318,6 +1318,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
+    final hit = widget.penArmed ? null : _curveAt(local, range, height, within: 6);
+    if (ctrlHeld() && hit != null && _dashed(hit)) {
+      widget.onPick?.call(hit.path);
+      return;
+    }
     if (ctrlHeld() || widget.penArmed) {
       _addKeyAt(local, range, height);
       return;
@@ -1333,7 +1338,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _addKeyAt(local, range, height);
       return;
     }
-    final hit = _curveAt(local, range, height, within: 6);
     if (hit != null && _dashed(hit)) {
       widget.onPick?.call(hit.path);
       return;
@@ -1392,8 +1396,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _plantAtFrame(GraphChannel channel, double frame) {
     final seconds = frame / (widget.fps <= 0 ? 1 : widget.fps);
     final keys = channel.keys;
-    final taken = {for (final k in keys) keyFrame(k, widget.fps).round()};
-    if (taken.contains(frame.round())) return;
+    final taken = {for (final k in keys) keyHeldFrame(k, widget.fps)};
+    if (taken.contains((frame + 1e-6).floor())) return;
     final time = timeOfSubframe(frame, widget.fpsNum, widget.fpsDen);
 
     // An envelope keeps its shape by construction: give the new point the
@@ -1452,7 +1456,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.selectedKeys.removeWhere(
         (id) => row.contains(id.substring(0, id.lastIndexOf('#'))));
     deleteKeysFromChannels(
-        channels: widget.channels, selectedKeys: {'${channel.id}#$index'});
+        channels: widget.channels,
+        selectedKeys: {'${channel.id}#$index'},
+        isEnvelope: isEnvelope);
     widget.onSelectionChanged();
   }
 
@@ -1587,6 +1593,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.selectedKeys
       ..clear()
       ..addAll(newSelection);
+    widget.onSelectionChanged();
+  }
+
+  void _keepPicked(GraphChannel channel, List<BridgeKeyframe> now,
+      BridgeRational from, BridgeRational to) {
+    final picked = [
+      for (final (i, key) in channel.keys.indexed)
+        if (widget.selectedKeys.remove('${channel.id}#$i'))
+          key.time == from ? to : key.time,
+    ];
+    if (picked.isEmpty) return;
+    widget.selectedKeys.addAll([
+      for (final (i, key) in now.indexed)
+        if (picked.contains(key.time)) '${channel.id}#$i',
+    ]);
     widget.onSelectionChanged();
   }
 
@@ -2334,6 +2355,13 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       }
       commitChannelEdits(
           {drag.channel: BridgeScalar.keyframed(moved), ...mates});
+      if (to != null) {
+        final from = shown[drag.index].time;
+        _keepPicked(drag.channel, moved, from, to);
+        for (final MapEntry(key: mate, :value) in mates.entries) {
+          _keepPicked(mate, keysOf(value), from, to);
+        }
+      }
       return;
     }
     commitChannelEdits({
@@ -3054,7 +3082,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         if (id.lastIndexOf('#') case final hash
             when hash > 0 && shown.contains(id.substring(0, hash)))
           id,
-    });
+    }, isEnvelope: isEnvelope);
     if (!wrote) return;
     widget.selectedKeys.clear();
     widget.onSelectionChanged();
@@ -3654,12 +3682,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           child: HintPill(
             text: widget.lens == GraphLens.value
                 ? l10n.graphKeyHint(
-                    keyFrame(key, widget.fps).round(),
+                    keyHeldFrame(key, widget.fps),
                     graphNumberText(value),
                     (sideInfluence(key.interpIn) * 100).round(),
                     (sideInfluence(key.interpOut) * 100).round(),
                   )
-                : l10n.graphKeyFrame(keyFrame(key, widget.fps).round()),
+                : l10n.graphKeyFrame(keyHeldFrame(key, widget.fps)),
             onTap: (at) => widget.lens == GraphLens.acceleration
                 ? _openKeyFields(channel, index, at)
                 : _openKeyEaseAt(channel, index, at),

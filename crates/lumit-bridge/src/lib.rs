@@ -102,6 +102,7 @@ mod color_index;
 mod cursor;
 mod editorial_placement;
 mod export;
+mod expr_notes;
 mod extension_edit;
 mod faults;
 mod footage;

@@ -602,7 +602,7 @@ impl<'a> Edit<'a> {
             } else if let Some(before) = clips.iter().find(|other| other.place_end() == moving.place_start) {
                 self.check_trim(before, Rational::ZERO, delta)?;
             }
-            self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, id, delta)
+            self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, &[id], delta)
                 .ok_or(BridgeCutResult::Limit)?
                 .into();
         }

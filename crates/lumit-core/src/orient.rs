@@ -57,12 +57,27 @@ pub(crate) fn set(
 /// under a frame at any rate, and the same for preview and export.
 const STEP: f64 = 1.0 / 1000.0;
 
+const STOPPED_FOR: i32 = 14;
+
 /// Which way Position is heading at layer time `lt`, or `None` on a layer that
 /// never moves. A layer stopped on its path keeps pointing the way it last
 /// went, and one yet to start points the way it is about to go.
 #[must_use]
-pub fn direction(tr: &TransformGroup, lt: f64, flat: bool) -> Option<(f64, f64, f64)> {
-    let at = |t: f64| crate::motion_path::position(tr, t, flat, &|p| p.value_at(t));
+pub fn direction(
+    tr: &TransformGroup,
+    lt: f64,
+    flat: bool,
+    read: &dyn Fn(&Property) -> f64,
+) -> Option<(f64, f64, f64)> {
+    let by_expression = |p: &Property| matches!(p.animation, Animation::Expression(_));
+    let value = |p: &Property, t: f64| {
+        if by_expression(p) {
+            crate::expression::ahead::ahead(t - lt, || read(p))
+        } else {
+            p.value_at(t)
+        }
+    };
+    let at = |t: f64| crate::motion_path::position(tr, t, flat, &|p| value(p, t));
     let heading = |a: f64, b: f64| {
         let (p, q) = (at(a), at(b));
         let d = (q.0 - p.0, q.1 - p.1, q.2 - p.2);
@@ -71,7 +86,12 @@ pub fn direction(tr: &TransformGroup, lt: f64, flat: bool) -> Option<(f64, f64, 
     if let Some(d) = heading(lt - STEP, lt + STEP) {
         return Some(d);
     }
-    let mut times: Vec<f64> = [&tr.position_x, &tr.position_y, &tr.position_z]
+    let axes = [&tr.position_x, &tr.position_y, &tr.position_z];
+    if axes.into_iter().any(by_expression) {
+        let back = |n: i32| heading(lt - STEP * 2f64.powi(n), lt);
+        return (2..STOPPED_FOR).find_map(back);
+    }
+    let mut times: Vec<f64> = axes
         .into_iter()
         .filter_map(|p: &Property| match &p.animation {
             Animation::Keyframed(keys) => Some(keys),
@@ -92,11 +112,11 @@ pub fn direction(tr: &TransformGroup, lt: f64, flat: bool) -> Option<(f64, f64, 
 /// The turn Along path makes a flat layer at `lt`, in degrees. Nought with any
 /// other Orient, and on a layer that never moves.
 #[must_use]
-pub fn flat_turn(tr: &TransformGroup, lt: f64) -> f64 {
+pub fn flat_turn(tr: &TransformGroup, lt: f64, read: &dyn Fn(&Property) -> f64) -> f64 {
     if tr.orient != Orient::AlongPath {
         return 0.0;
     }
-    direction(tr, lt, true).map_or(0.0, |d| d.1.atan2(d.0).to_degrees())
+    direction(tr, lt, true, read).map_or(0.0, |d| d.1.atan2(d.0).to_degrees())
 }
 
 /// The Orientation that lays a 3D layer's x axis along `d`, keeping it upright
@@ -128,8 +148,8 @@ pub fn placed_at(layer: &Layer, lt: f64, flat: bool, read: &dyn Fn(&Property) ->
         return p;
     }
     if flat {
-        p.rotation_deg.2 += flat_turn(tr, lt);
-    } else if let Some(d) = direction(tr, lt, false) {
+        p.rotation_deg.2 += flat_turn(tr, lt, read);
+    } else if let Some(d) = direction(tr, lt, false, read) {
         p.rotation_deg = if is_eye(layer) {
             let ahead = (p.position.0 + d.0, p.position.1 + d.1, p.position.2 + d.2);
             camera::look_at(p.position, ahead, p.rotation_deg).unwrap_or(p.rotation_deg)
@@ -229,11 +249,12 @@ pub fn turn_at(
     let lt = crate::time::layer_time(t, layer.start_offset.0);
     let eye = is_eye(layer);
     let flat = !layer.switches.three_d && !eye;
+    let own = |p: &Property| read(layer, p);
     match tr.orient {
         Orient::Off => None,
-        Orient::AlongPath if flat => Some(Turn::Flat(flat_turn(tr, lt))),
+        Orient::AlongPath if flat => Some(Turn::Flat(flat_turn(tr, lt, &own))),
         Orient::AlongPath => {
-            let d = direction(tr, lt, false)?;
+            let d = direction(tr, lt, false, &own)?;
             Some(Turn::Rows(if eye {
                 let look = camera::look_at((0.0, 0.0, 0.0), d, (0.0, 0.0, 0.0))?;
                 camera::rotation(look)
@@ -296,12 +317,36 @@ mod tests {
             position_y: ramp(0.0, 100.0),
             ..TransformGroup::default()
         };
-        close(flat_turn(&tr, 1.0), 45.0);
-        close(flat_turn(&tr, 5.0), 45.0);
-        close(flat_turn(&tr, -5.0), 45.0);
+        let turn = |tr: &TransformGroup, t: f64| flat_turn(tr, t, &|p| p.value_at(t));
+        close(turn(&tr, 1.0), 45.0);
+        close(turn(&tr, 5.0), 45.0);
+        close(turn(&tr, -5.0), 45.0);
         tr.position_x = ramp(100.0, 0.0);
         tr.position_y = Property::fixed(0.0);
-        close(flat_turn(&tr, 1.0).abs(), 180.0);
+        close(turn(&tr, 1.0).abs(), 180.0);
+    }
+
+    #[test]
+    fn a_layer_an_expression_moves_turns_along_its_path() {
+        let turned = |x: &str, y: &str, comp_time: f64| {
+            let mut tr = TransformGroup {
+                orient: Orient::AlongPath,
+                ..TransformGroup::default()
+            };
+            tr.position_x.animation = Animation::Expression(x.into());
+            tr.position_y.animation = Animation::Expression(y.into());
+            let context = std::sync::Arc::new(crate::expression::ExpressionContext {
+                comp_time,
+                ..crate::expression::ExpressionContext::detached()
+            });
+            let lt = comp_time - 10.0;
+            flat_turn(&tr, lt, &|p| p.value_at_with_context(lt, context.clone()))
+        };
+        close(turned("time * 100.0", "50.0", 12.0), 0.0);
+        close(turned("50.0", "time * -100.0", 12.0), -90.0);
+        let stops = "if time < 11.0 { time * 100.0 } else { 1100.0 }";
+        close(turned(stops, stops, 12.0), 45.0);
+        close(turned("50.0", "50.0", 12.0), 0.0);
     }
 
     #[test]

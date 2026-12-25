@@ -31,7 +31,10 @@ class TranscriptFind extends ChangeNotifier {
   /// outlives the token indices an edit shifts.
   final Set<Object> kept = {};
 
-  int speaker = 0;
+  String? speaker;
+
+  int speakerIndex(TranscriptModel model) =>
+      model.speakers.indexWhere((s) => s.id == speaker);
 
   bool replaceOpen = false;
   bool matchCase = false;
@@ -57,6 +60,13 @@ class TranscriptFind extends ChangeNotifier {
     _currentKey = t.identity;
     _currentStart = t.startFrame;
     _currentOffset = mode == TranscriptFindMode.search ? hits[current].start : null;
+  }
+
+  void passCurrent(TranscriptModel model) {
+    final range = currentRange;
+    if (range == null) return;
+    _currentKey = null;
+    _currentStart = model.tokens[range.$2 - 1].endFrame;
   }
 
   bool get isOpen => mode != null;
@@ -113,7 +123,7 @@ class TranscriptFind extends ChangeNotifier {
           for (final i in model.pauses(s.transcriptLongerThanMs))
             if (!kept.contains(model.tokens[i].identity)) (i, i + 1),
         ],
-      TranscriptFindMode.speakers => _runs(model.saidBy(speaker)),
+      TranscriptFindMode.speakers => _runs(model.saidBy(speakerIndex(model))),
     };
     if (results.isEmpty) {
       current = -1;
@@ -127,7 +137,7 @@ class TranscriptFind extends ChangeNotifier {
       if (current < 0) {
         current = results
             .indexWhere((r) => model.tokens[r.$1].startFrame >= start);
-        if (current < 0) current = results.length - 1;
+        if (current < 0) current = _currentKey == null ? 0 : results.length - 1;
       }
     } else {
       current = current.clamp(-1, results.length - 1);
@@ -335,13 +345,11 @@ class TranscriptFindBar extends StatelessWidget {
               width: 140,
               child: BareDropdown<int>(
                 key: const ValueKey('transcript-speaker-pick'),
-                value: model.speakers.isEmpty
-                    ? 0
-                    : find.speaker.clamp(0, model.speakers.length - 1),
+                value: find.speakerIndex(model),
                 options: model.speakers.isEmpty
                     ? const [0]
                     : [for (var i = 0; i < model.speakers.length; i++) i],
-                label: (i) => i < model.speakers.length
+                label: (i) => i >= 0 && i < model.speakers.length
                     ? model.speakers[i].name
                     : '',
                 dense: true,

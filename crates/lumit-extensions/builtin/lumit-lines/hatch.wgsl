@@ -134,7 +134,7 @@ fn ht_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     if (p.direction == 0u) {
         return vec4<f32>(0.0);
     }
-    let sigma = max(p.map_softness, 0.0);
+    let sigma = max(p.map_softness * lumit.comp_scale, 0.0);
     let gap = select(sigma * 3.0 / 64.0, 1.0, sigma < 42.0);
     let reach = min(i32(ceil(sigma * 3.0 / gap)), 128);
     let at = ht_at(uv);
@@ -207,7 +207,7 @@ fn ht_rule(phase: f32, span: f32, weight: f32) -> f32 {
 }
 
 fn ht_lines(xy: vec2<f32>, a: f32, weight: f32, aa: f32) -> f32 {
-    let spacing = max(p.spacing, 1.0);
+    let spacing = max(p.spacing * lumit.comp_scale, 1.0);
     let phase = dot(xy, vec2<f32>(-sin(a), cos(a))) / spacing;
     return ht_rule(phase, aa / spacing, weight);
 }
@@ -219,7 +219,7 @@ fn ht_comb(f: mat3x3<f32>, a: f32, weight: f32, aa: f32) -> f32 {
     if (fw <= 1e-9) {
         return 0.0;
     }
-    let l = log2(max(p.spacing, 1.0) * 1.41421356 * fw);
+    let l = log2(max(p.spacing * lumit.comp_scale, 1.0) * 1.41421356 * fw);
     let k = floor(l);
     let gap = exp2(k);
     let near = ht_rule(u / gap, aa * fw / gap, weight);
@@ -257,7 +257,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         placed = ht_raw(at).a > 1e-4 && abs(a.x * b.y - a.y * b.x) > 1e-12;
     }
     let xy = uv * lumit_size();
-    let aa = 1.0 + max(p.softness, 0.0);
+    let aa = 1.0 + max(p.softness * lumit.comp_scale, 0.0);
     let count = clamp(p.passes, 1, 4);
     let step_angle = HT_PI / HT_SETS;
     let sector = theta / step_angle;

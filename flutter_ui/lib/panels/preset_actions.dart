@@ -228,7 +228,7 @@ class PresetDrag extends EffectDragData {
 
   @override
   Future<void> landOn(LayerReference layer,
-      {UuidValue? clip, required int atFrame}) async {
+      {UuidValue? clip, UuidValue? group, required int atFrame}) async {
     await applyLibraryPreset(app, ui, item,
         target: (layer: layer, clip: clip), frame: atFrame);
   }

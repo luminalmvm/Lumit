@@ -4,8 +4,10 @@
 
 use super::*;
 use crate::api::{
-    captions::{BridgeCaptionFormat, BridgeCaptionOptions},
-    transcript::{BridgeTranscript, BridgeWord},
+    captions::{
+        BridgeCaptionFormat, BridgeCaptionLimits, BridgeCaptionOptions, BridgeSpeakerLabels,
+    },
+    transcript::{BridgeSpeaker, BridgeTranscript, BridgeWord},
 };
 
 fn word(text: &str, from: i64, to: i64) -> BridgeWord {
@@ -247,6 +249,36 @@ fn a_caption_timed_to_a_frame_stays_on_it() {
 }
 
 #[test]
+fn a_caption_cut_short_by_the_edit_keeps_the_words_out_of_sight() {
+    let layer = captioned(
+        "en",
+        vec![
+            word("one", 500, 900),
+            word("two", 950, 1400),
+            word("three", 1450, 1900),
+            word("four", 1950, 2400),
+        ],
+    );
+    let read = || layer.captions().unwrap().unwrap();
+    let source = crate::api::composition::CompositionReference::new(layer.project_id,layer.comp_id)
+        .get_layers().expect("layers").into_iter().find(|r| r.id()!=layer.id() && !r.get_clips().unwrap_or_default().is_empty()).expect("footage");
+    let whole = source.get_span().expect("span");
+    let at = |num| BridgeRational { num, den: 10 };
+    let short = crate::api::layer::BridgeSpan {
+        out_point: at(16),
+        ..whole
+    };
+    source.set_span(short).expect("trimmed");
+    let end = read().cues[0].end.expect("shown");
+    layer.set_cue_span(0, at(6), end).expect("timed");
+    source.set_span(whole).expect("let out again");
+    let cue = &read().cues[0];
+    assert!((seconds(cue.start) - 0.6).abs() < 1e-6);
+    assert!((seconds(cue.words[3].start) - 1.95).abs() < 1e-6);
+    assert!(seconds(cue.end) >= 2.4);
+}
+
+#[test]
 fn japanese_captions_keep_their_words_when_replaced() {
     let layer = captioned(
         "ja",
@@ -311,4 +343,131 @@ fn captions_follow_a_clip_made_into_a_composition() {
         .expect("a composition");
     assert_eq!(starts(&before), was);
     assert_eq!(starts(&made()), was);
+}
+
+#[test]
+fn a_word_put_right_keeps_its_speaker_and_its_time() {
+    let layer = captioned("en", vec![word("Hi.", 0, 300)]);
+    let [ann, ben] = [Uuid::now_v7(), Uuid::now_v7()].map(|id| id.to_string());
+    let said = |who: &str, text: &str, from, to| BridgeWord {
+        speaker: Some(who.into()),
+        ..word(text, from, to)
+    };
+    let comp = CompositionReference {
+        project: layer.project_id,
+        id: layer.comp_id,
+    };
+    let source = comp.get_layers().expect("layers").remove(1);
+    source.heard_items().expect("heard")[0]
+        .set_transcript(BridgeTranscript {
+            language: "en".into(),
+            stream: 0,
+            model: "test".into(),
+            speakers: [&ann, &ben]
+                .map(|id| BridgeSpeaker {
+                    id: id.clone(),
+                    name: "Someone".into(),
+                })
+                .into(),
+            words: vec![
+                said(&ann, "Hi.", 0, 300),
+                said(&ben, "Oh", 400, 500),
+                said(&ben, "helo", 900, 1100),
+                said(&ben, "you.", 1200, 1400),
+            ],
+        })
+        .expect("transcribed");
+    let limits = BridgeCaptionLimits {
+        split_on_speaker: false,
+        speaker_labels: BridgeSpeakerLabels::Dashes,
+        ..comp.caption_limits_for("en".into()).expect("limits")
+    };
+    let layer = comp
+        .create_captions(
+            source,
+            BridgeCaptionOptions {
+                limits,
+                name: "Captions".into(),
+                fillers: false,
+            },
+            layer.get_text().expect("read").expect("a text layer"),
+        )
+        .expect("captions made");
+    assert_eq!(texts(&layer), ["- Hi.\n- Oh helo you."]);
+
+    layer
+        .set_cue_text(0, "Hi.\nOh hello you.".into())
+        .expect("retyped");
+    let hello = &layer.captions().unwrap().unwrap().cues[0].words[2];
+    assert!((seconds(hello.start) - 0.9).abs() < 1e-3);
+    layer.split_cue(0, 1).expect("split");
+    assert_eq!(texts(&layer), ["Hi.", "Oh hello you."]);
+    layer.merge_cues(0, 2).expect("joined");
+    assert_eq!(texts(&layer), ["- Hi.\n- Oh hello you."]);
+}
+
+#[test]
+fn a_rebuild_keeps_imported_names_and_raised_captions() {
+    let made = captioned("en", vec![word("Hi.", 0, 300)]);
+    let comp = CompositionReference {
+        project: made.project_id,
+        id: made.comp_id,
+    };
+    let file = std::env::temp_dir().join(format!("lumit-captions-{}.vtt", Uuid::now_v7()));
+    std::fs::write(
+        &file,
+        "WEBVTT\n\n00:01.000 --> 00:02.000\n<v Ann>Good morning.\n\n\
+         00:05.000 --> 00:06.000\n<v Ben>Hello.\n",
+    )
+    .expect("written");
+    let layer = comp
+        .import_captions(
+            file.to_string_lossy().into_owned(),
+            "Captions".into(),
+            made.get_text().expect("read").expect("a text layer"),
+        )
+        .expect("imported");
+    let _ = std::fs::remove_file(&file);
+    let said = ["Ann: Good morning.", "Ben: Hello."];
+    assert_eq!(texts(&layer), said);
+
+    layer.set_cue_offset(1, 0.0, -80.0).expect("raised");
+    let limits = layer.captions().unwrap().unwrap().limits;
+    layer.set_caption_limits(limits, true).expect("rebuilt");
+    assert_eq!(texts(&layer), said);
+    let cues = layer.captions().unwrap().unwrap().cues;
+    assert_eq!((cues[0].offset_y, cues[1].offset_y), (0.0, -80.0));
+}
+
+#[test]
+fn a_caption_after_a_files_last_goes_before_the_next_files() {
+    let (project, comp, row, first) = audio_row();
+    let second = project
+        .import_footage("C:/clips/second.wav".into())
+        .expect("imported");
+    for (footage, text) in [(&first, "one"), (&second, "two")] {
+        footage
+            .set_transcript(BridgeTranscript {
+                language: "en".into(),
+                stream: 0,
+                model: "test".into(),
+                speakers: Vec::new(),
+                words: vec![word(text, 500, 900)],
+            })
+            .expect("transcribed");
+    }
+    row.add_clip(&second, 150, false).expect("dropped");
+    let look = comp.add_text_layer(None).expect("text");
+    let options = BridgeCaptionOptions {
+        limits: comp.caption_limits_for("en".into()).expect("limits"),
+        name: "Captions".into(),
+        fillers: false,
+    };
+    let layer = comp
+        .create_captions(row, options, look.get_text().unwrap().unwrap())
+        .expect("captions made");
+    assert_eq!(texts(&layer), ["one", "two"]);
+    let index = layer.add_cue(BridgeRational { num: 2, den: 1 }, "added".into());
+    assert_eq!(index.expect("added"), 1);
+    assert_eq!(texts(&layer), ["one", "added", "two"]);
 }

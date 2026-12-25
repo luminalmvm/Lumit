@@ -5811,7 +5811,7 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         ..ExpressionContext::detached()
     });
     let mut declaring = 0;
-    for def in BUILTIN_DEFS.iter() {
+    for def in BUILTIN_DEFS.builtins() {
         let name = def.schema().match_name;
         let spatial = def.derived_spatial();
         for p in def.schema().params {
@@ -5860,9 +5860,9 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         }
     }
     assert_eq!(
-        declaring, 7,
-        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum and Depth \
-         points are the seven today"
+        declaring, 8,
+        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum, Depth \
+         points and Custom shader are the eight today"
     );
 }
 

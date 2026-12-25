@@ -132,10 +132,15 @@ fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
 }
 
 /// The rows for `f` on a `w` by `h` raster, posed as `m` says.
-pub(crate) fn blocks(f: &HolographicFoil, w: u32, h: u32, m: &Motion) -> Blocks {
+pub(crate) fn blocks(
+    f: &HolographicFoil,
+    w: u32,
+    h: u32,
+    [fw, fh]: [f32; 2],
+    m: &Motion,
+) -> Blocks {
     let mut b: Blocks = [[0.0; 4]; BLOCKS];
-    let w = w.max(1);
-    let px_mm = f64::from(f.sheet_width.max(1.0)) / f64::from(w);
+    let px_mm = f64::from(f.sheet_width.max(1.0)) / f64::from(fw.max(1.0));
     let view = f64::from(f.view_distance.max(0.05));
     put(&mut b, SIZE, [f64::from(w), f64::from(h), px_mm, view]);
 
@@ -166,8 +171,8 @@ pub(crate) fn blocks(f: &HolographicFoil, w: u32, h: u32, m: &Motion) -> Blocks 
         GRATING,
         [ga_s, -ga_c, f64::from(f.pattern), coverage],
     );
-    let wmm = f64::from(w) * px_mm;
-    let hmm = f64::from(h) * px_mm;
+    let wmm = f64::from(fw) * px_mm;
+    let hmm = f64::from(fh) * px_mm;
     put(
         &mut b,
         CENTRE,

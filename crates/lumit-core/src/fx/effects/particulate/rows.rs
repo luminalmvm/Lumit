@@ -499,6 +499,25 @@ pub fn set_three_d(comp: uuid::Uuid, layer: &crate::model::Layer, three_d: bool)
     }
 }
 
+const MADE_3D: &str = "made_3d";
+
+pub fn take_extra(
+    to: &mut crate::model::EffectInstance,
+    mut extra: serde_json::Map<String, serde_json::Value>,
+) {
+    use crate::fx::effects::stabilise::{DROPPED_FOR_KEY, DROPPED_KEY};
+    for key in [
+        MADE_3D,
+        super::systems::PART_OF,
+        DROPPED_KEY,
+        DROPPED_FOR_KEY,
+    ] {
+        extra.remove(key);
+        extra.extend(to.extra.remove_entry(key));
+    }
+    to.extra = extra;
+}
+
 /// The op that gives `layer` in `comp` the effect stack `effects`. An effect
 /// arriving that draws in the scene, by any route, puts a 2D layer in 3D in the
 /// same step, so its switch, gizmo and views agree with where it draws.
@@ -509,7 +528,6 @@ pub fn set_effects(
     mut effects: Vec<crate::model::EffectInstance>,
 ) -> crate::ops::Op {
     use crate::ops::Op;
-    const MADE_3D: &str = "made_3d";
     let before: Vec<_> = layer
         .effects
         .iter()

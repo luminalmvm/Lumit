@@ -40,6 +40,16 @@ void main() {
     for (var t = 1.0; t <= 6; t += 0.25) {
       expect(evaluateKeys(back, 7 - t), closeTo(evaluateKeys(keys, t), 1e-9));
     }
+    final trimmed = reversedKeys(keys, (s) => rat((s * 1000).round(), 1000),
+        endsSum: 5);
+    for (var t = 1.0; t <= 4; t += 0.25) {
+      expect(evaluateKeys(trimmed, 5 - t), closeTo(evaluateKeys(keys, t), 1e-9));
+    }
+  });
+
+  test('Reset after Reverse plays the same source forwards', () {
+    final out = resetEnvelope([key(0, 1, 9), key(4, 1, 5)]);
+    expect(out.map((k) => k.value), [closeTo(5, 1e-9), closeTo(9, 1e-9)]);
   });
 
   test('keys filled in from the other axes leave the curve where it was', () {
@@ -430,6 +440,13 @@ void tangentModeTests() {
 
 void envelopeTests() {
   group('the Vegas speed envelope', () {
+    test('a backwards line laid on another clip ends where its footage starts',
+        () {
+      final laid = envelopeStretchedOnto([key(0, 1, 9), key(2, 1, 7)], 4, 3,
+          (s) => rat((s * 1000).round(), 1000));
+      expect(laid.map((k) => k.value), [closeTo(7, 1e-9), closeTo(3, 1e-9)]);
+    });
+
     test('setting a speed re-integrates the frames after it, start pinned', () {
       final keys = [key(0, 1, 0.0), key(2, 1, 2.0), key(4, 1, 4.0)];
       final out = setEnvelopeSpeed(keys, 0, 300);
@@ -437,6 +454,21 @@ void envelopeTests() {
       expect(out[1].value, closeTo(4.0, 1e-9));
       expect(out[2].value, closeTo(6.0, 1e-9));
       expect([for (final k in out) rationalSeconds(k.time)], [0.0, 2.0, 4.0]);
+    });
+
+    test('a speed set after a freeze leaves the freeze as it was', () {
+      final keys = [
+        key(0, 1, 0.0),
+        key(4, 1, 4.0, interpOut: const BridgeSideInterp.hold()),
+        key(6, 1, 4.0),
+        key(10, 1, 8.0),
+      ];
+      final out =
+          envelopeWithSpeedAt(keys, 8, 200, (s) => rat((s * 1000).round(), 1000));
+      expect(evaluateKeys(out, 2), closeTo(2, 1e-9));
+      expect(evaluateKeys(out, 4), closeTo(4, 1e-9));
+      expect(evaluateKeys(out, 5), closeTo(4, 1e-9));
+      expect(evaluateKeys(out, 6), closeTo(4, 1e-9));
     });
 
     // The claim the whole envelope rests on: it is not a simplified view of
@@ -532,6 +564,12 @@ void envelopeTests() {
       expect(thin.last.value, closeTo(out.last.value, 1e-9));
       final gentle = envelopeToKeys(keys, [100, 100.0135, 100.009, 100]);
       expect(thinEnvelope(gentle), hasLength(3));
+
+      final dipped = setEnvelopeSpeed(keys, 1, 25);
+      final lifted = envelopeWithout(dipped, 1);
+      expect(lifted, hasLength(3));
+      expect(evaluateKeysSpeed(lifted, 1), closeTo(1, 1e-6));
+      expect(envelopeWithout(dipped, 0), dipped);
       final ride = [for (var i = 0; i <= 200; i++) key(i, 30, 0.0005 * i * i)];
       final thinned = thinnedKeys(ride, 0.05);
       expect(thinned.length, lessThan(30));

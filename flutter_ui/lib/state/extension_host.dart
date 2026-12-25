@@ -232,6 +232,7 @@ class ExtensionHost with WidgetsBindingObserver {
     }
     if (_allowed(BridgeExtensionPermission.export_)) {
       _exportWas = exportPoll();
+      _exportsEnded();
       _exportTimer = Timer.periodic(_exportBeat, (_) => _pollExport());
     }
   }
@@ -347,6 +348,28 @@ class ExtensionHost with WidgetsBindingObserver {
           },
       };
 
+  Set<int> _ended = {};
+
+  List<BridgeExportQueueItem> _exportsEnded() {
+    final List<BridgeExportQueueItem> ended;
+    try {
+      ended = [
+        for (final item in exportQueueList())
+          if (item.state is BridgeExportQueueState_Done ||
+              item.state is BridgeExportQueueState_Failed)
+            item,
+      ];
+    } catch (_) {
+      return [];
+    }
+    final before = _ended;
+    _ended = {for (final item in ended) item.id};
+    return [
+      for (final item in ended)
+        if (!before.contains(item.id)) item,
+    ];
+  }
+
   void _pollExport() {
     final BridgeExportState now;
     try {
@@ -357,10 +380,23 @@ class ExtensionHost with WidgetsBindingObserver {
     final was = _exportWas;
     if (now == was) return;
     _exportWas = now;
+    final missed = _exportsEnded();
+    if (now is! BridgeExportState_Running && missed.isNotEmpty) {
+      missed.removeLast();
+    }
+    for (final item in missed) {
+      if (item.state case BridgeExportQueueState_Failed(:final error)) {
+        _emit('export.failed',
+            _exportInfo(BridgeExportState.failed(error: error)));
+      } else {
+        _emit('export.finished',
+            _exportInfo(BridgeExportState.done(path: item.path)));
+      }
+    }
     switch (now) {
       case BridgeExportState_Running():
         _emit(
-            was is BridgeExportState_Running
+            was is BridgeExportState_Running && missed.isEmpty
                 ? 'export.progress'
                 : 'export.started',
             _exportInfo(now));

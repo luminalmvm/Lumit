@@ -21,13 +21,14 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::check::{Place, Report};
+use crate::driven::Driven;
 use crate::settings::{Format, Settings};
 use crate::time::Timebase;
 use crate::{walk, Exported, Host, LottieError};
 
 mod assets;
 mod dotlottie;
-mod effects;
+pub(crate) mod effects;
 mod layers;
 pub(crate) mod morph;
 mod shapes;
@@ -146,7 +147,11 @@ pub(crate) fn layers(
     tb: &Timebase,
     at: &Place,
 ) -> Result<Vec<Value>, LottieError> {
+    let times = tb.grid(tb.start, tb.end).into_iter();
+    let driven = Driven::keyed(cx.doc, comp, times.map(|f| tb.seconds(f)).collect());
+    let comp = &*driven.comp;
     let plan = walk::walk(cx.doc, comp, at, tb, &mut cx.report);
+    driven.report(&plan, &mut cx.report);
     let mut out = Vec::with_capacity(plan.len());
     let total = plan.len().max(1);
     for (n, layer) in plan.iter().enumerate() {

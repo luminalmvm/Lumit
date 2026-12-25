@@ -17,6 +17,7 @@ import '../l10n/strings.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart' show curveMaxPoints, curveSample;
+import '../widgets/drag_escape.dart';
 import 'timeline_extras_frb.dart' show DoubleTap;
 
 /// The hue the engine reads off a value in its grading space, 0 to 1 from
@@ -116,6 +117,7 @@ class GradeHueCurve extends StatefulWidget {
 
   final List<List<double>> rest;
 
+  final VoidCallback onCancel;
   final List<Widget> Function(VoidCallback close)? moreRows;
 
   const GradeHueCurve({
@@ -128,6 +130,7 @@ class GradeHueCurve extends StatefulWidget {
     required this.keyed,
     required this.onLive,
     required this.onCommit,
+    required this.onCancel,
     required this.rest,
     this.moreRows,
   });
@@ -142,6 +145,13 @@ class GradeHueCurveState extends State<GradeHueCurve> {
   List<List<double>>? _dragging;
   int _held = -1;
   Offset? _last;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   static const double _grab = 7;
   static const double _gap = 0.01;
@@ -247,6 +257,10 @@ class GradeHueCurveState extends State<GradeHueCurve> {
       i = points.indexWhere((p) => p[0] == x);
       if (i < 0) return;
     }
+    _escape.begin(() {
+      _letGo();
+      widget.onCancel();
+    });
     setState(() {
       _held = i;
       _dragging = points;
@@ -255,7 +269,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
 
   void _update(DragUpdateDetails d) {
     final points = _dragging;
-    if (points == null || _held < 0) return;
+    if (points == null || _held < 0 || !_escape.running) return;
     _last = d.localPosition;
     final at = _toCurve(d.localPosition);
     // A point keeps its place among the others; a tone curve's ends stay at
@@ -291,19 +305,21 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     ];
   }
 
-  void _end(bool cancelled) {
+  void _end() {
     final points = _dragging;
     final last = _last;
-    if (points != null && _held >= 0 && !cancelled) {
+    if (_escape.end() && points != null && _held >= 0) {
       widget.onCommit(
           _out(last == null ? points : (_dropped(last) ?? points)));
     }
-    setState(() {
-      _dragging = null;
-      _held = -1;
-      _last = null;
-    });
+    _letGo();
   }
+
+  void _letGo() => setState(() {
+        _dragging = null;
+        _held = -1;
+        _last = null;
+      });
 
   void _menu(Offset local, Offset global) {
     final near = _nearest(local);
@@ -401,12 +417,12 @@ class GradeHueCurveState extends State<GradeHueCurve> {
       // every upward drag (the curve editor's reasoning).
       onVerticalDragStart: _start,
       onVerticalDragUpdate: _update,
-      onVerticalDragEnd: (_) => _end(false),
-      onVerticalDragCancel: () => _end(true),
+      onVerticalDragEnd: (_) => _end(),
+      onVerticalDragCancel: _escape.revert,
       onHorizontalDragStart: _start,
       onHorizontalDragUpdate: _update,
-      onHorizontalDragEnd: (_) => _end(false),
-      onHorizontalDragCancel: () => _end(true),
+      onHorizontalDragEnd: (_) => _end(),
+      onHorizontalDragCancel: _escape.revert,
       child: MouseRegion(cursor: SystemMouseCursors.precise, child: plot),
     );
   }

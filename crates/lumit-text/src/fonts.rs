@@ -599,7 +599,13 @@ pub fn register_file(path: &Path) -> Vec<String> {
     registry.files.push(path.to_path_buf());
     let named = |family: &str| added.iter().any(|a| a.eq_ignore_ascii_case(family));
     registry.loaded.retain(|(family, _), _| !named(family));
+    registry.generation = registry.generation.wrapping_add(1);
     EPOCH.fetch_add(1, Ordering::AcqRel);
+    drop(registry);
+    postscript_seen()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|_, found| found.is_some());
     added
 }
 

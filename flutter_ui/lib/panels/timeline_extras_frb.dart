@@ -933,7 +933,7 @@ Future<void> showCompTabMenuFrb({
 }) async {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final trim = trimCompAction(app, comp);
+  final trim = trimCompAction(app, ui, comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: position,
@@ -980,7 +980,7 @@ Future<void> showCompTabMenuFrb({
     case 'trim':
       trim?.call();
     case 'flowchart':
-      openFlowchartFrb(context, ui);
+      openFlowchartFrb(context, ui, comp: comp);
     case 'close':
       onClose?.call();
     case 'close-others':
@@ -1467,42 +1467,50 @@ class _MarkerEditorState extends State<_MarkerEditor> {
             padding: const EdgeInsets.all(8),
             child: Text(l10n.menuMarkers, style: t.bodyPrimary),
           ),
-          for (final marker in markers)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${frameAtTime(widget.comp, marker.time)}',
-                      style: t.mono,
-                    ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: markers.length,
+              itemBuilder: (context, i) {
+                final marker = markers[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          '${frameAtTime(widget.comp, marker.time)}',
+                          style: t.mono,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
+                          style: t.body,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      HouseButton(
+                        key: ValueKey<String>('marker-remove-${marker.id}'),
+                        small: true,
+                        frameless: true,
+                        onPressed: () {
+                          writeMarkers(widget.comp, [
+                            for (final m in markers)
+                              if (m.id != marker.id) m,
+                          ]);
+                          setState(() {});
+                        },
+                        child:
+                            Text('×', style: t.small.copyWith(color: t.textMuted)),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: Text(
-                      marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
-                      style: t.body,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  HouseButton(
-                    key: ValueKey<String>('marker-remove-${marker.id}'),
-                    small: true,
-                    frameless: true,
-                    onPressed: () {
-                      writeMarkers(widget.comp, [
-                        for (final m in markers)
-                          if (m.id != marker.id) m,
-                      ]);
-                      setState(() {});
-                    },
-                    child:
-                        Text('×', style: t.small.copyWith(color: t.textMuted)),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
+          ),
           if (markers.isEmpty)
             Padding(
               padding: const EdgeInsets.all(8),
@@ -2333,7 +2341,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       _dragMarkerFrame = null;
       _caught = null;
     });
-    if (to != null) {
+    if (to != null && to != frameAtTime(widget.comp, marker.time)) {
       // The same placement rule adding a marker follows, so a flag dropped
       // onto another behaves exactly as `Ctrl`+digit aimed at an occupied
       // frame does.
@@ -3966,7 +3974,8 @@ Future<void> showRulerMenu(
   if (setWork == null && addMarker == null) return;
   final trim = setWork == null
       ? null
-      : trimCompAction(Provider.of<LumitState>(context, listen: false), comp);
+      : trimCompAction(Provider.of<LumitState>(context, listen: false),
+          Provider.of<LumitUiState>(context, listen: false), comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: at,
@@ -4059,7 +4068,7 @@ List<BridgeMarker> markersWithFrb(
     for (final m in markersOf(comp))
       if (m.id != id &&
           frameAtTime(comp, m.time) != frame &&
-          (label.isEmpty || m.label != label))
+          (id != null || label.isEmpty || m.label != label))
         m,
     BridgeMarker(
       id: id ?? UuidValue.fromString(const Uuid().v4()),

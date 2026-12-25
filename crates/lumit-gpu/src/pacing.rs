@@ -167,6 +167,7 @@ impl crate::GpuContext {
     /// the card ran out. Waiting for the oldest batch here holds at most a few
     /// Precomps' worth; a card that keeps up never waits.
     pub fn flush_paced(&self) {
+        self.unsent.set(0);
         let held = self.frame.borrow_mut().take();
         let Some(enc) = held else {
             return;
@@ -202,5 +203,15 @@ impl crate::GpuContext {
             BATCHES_IN_FLIGHT,
             "batch waits",
         );
+    }
+}
+
+impl crate::GpuContext {
+pub fn flush_if_heavy(&self) {
+        let most = (self.ledger.budget(lumit_budget::Tier::Vram) / 16).max(256 << 20);
+        if self.in_frame() && self.unsent.get() > most {
+            self.pool.borrow_mut().clear();
+            self.flush_paced();
+        }
     }
 }

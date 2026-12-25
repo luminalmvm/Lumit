@@ -253,6 +253,7 @@ pub struct WorkerState {
     /// — and a landing is the moment the picture on screen stops being the
     /// right one, because the frame showing was drawn with the lens before it.
     bakes_seen: u64,
+    black: Option<(u32, web_time::Instant)>,
     /// The one soloed-layer render the dropper is reading, against the
     /// `(comp, frame, layer, generation)` it was made for — see
     /// [`sample_layer_alone`]. One entry, because the dropper only ever reads

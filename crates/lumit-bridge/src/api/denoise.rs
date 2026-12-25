@@ -733,17 +733,7 @@ fn write(
 
 /// The instance `effect` on `layer`: its own stack, or one of its clips'.
 fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance> {
-    if let Some(fx) = layer.effects.iter().find(|e| e.id == effect) {
-        return Some(fx.clone());
-    }
-    match &layer.kind {
-        lumit_core::model::LayerKind::Sequence { clips } => clips
-            .iter()
-            .flat_map(|c| c.effects.iter())
-            .find(|e| e.id == effect)
-            .cloned(),
-        _ => None,
-    }
+    lumit_core::planes::sources::instance(layer, effect).cloned()
 }
 
 /// The picture `effect` is handed at `frame`, in the layer's own pixels,

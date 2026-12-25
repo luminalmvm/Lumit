@@ -75,6 +75,9 @@ pub(crate) fn worn_for_picture(
     picture: Shown<'_>,
     lt: f64,
 ) -> Option<Layer> {
+    worn_mixed(doc,layer,picture,lt,false)
+}
+pub(crate) fn worn_mixed(doc: &crate::model::Document, layer:&Layer,picture:Shown<'_>,lt:f64,mixed:bool) -> Option<Layer> {
     let (shares, lead) = match picture {
         Shown::Nothing => return None,
         Shown::One { clip, .. } => ([Some((clip, 1.0)), None], clip),
@@ -84,7 +87,7 @@ pub(crate) fn worn_for_picture(
             gain,
             ..
         } => (
-            if transition::drawn_apart(doc, layer, outgoing, incoming) {
+            if !mixed && transition::drawn_apart(doc, layer, outgoing, incoming) {
                 [None, None]
             } else {
                 [Some((outgoing, 1.0 - gain)), Some((incoming, gain))]

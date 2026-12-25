@@ -98,17 +98,22 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
     case RecoveryChoice.journal:
       final project = state.project;
       if (project == null) break;
-      final restored = await state.withBusyCard(
-        l10n.recoveryRestoring,
-        (progress) => project.restoreJournal(
-            projectPath: projectPath, onProgress: progress),
-        cancel: cancelImport,
-        after: const Duration(milliseconds: 300),
-      );
+      BridgeRecovery? restored;
+      try {
+        restored = await state.withBusyCard(
+          l10n.recoveryRestoring,
+          (progress) => project.restoreJournal(
+              projectPath: projectPath, onProgress: progress),
+          cancel: cancelImport,
+          after: const Duration(milliseconds: 300),
+        );
+      } catch (_) {
+        state.postNotice(l10n.recoveryFailed, error: true);
+      }
       // Stopped, so the edits are still in the journal. The question is put
       // again now: left there under an open project, the next edit would
       // land on top of them.
-      if (restored.cancelled) {
+      if (restored == null || restored.cancelled) {
         if (!context.mounted) return null;
         return showRecoveryDialogFrb(
             context: context,
@@ -117,6 +122,9 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
             crashed: crashed);
       }
       if (!identical(state.project, project)) return null;
+      if (restored.replayed < restored.found) {
+        state.postNotice(l10n.recoveryPartial, error: true);
+      }
       state.sharingLetGo();
       state.handleChange(ScopedChange(project: project, items: true, local: false));
       ui.restoreRecoveredSession();

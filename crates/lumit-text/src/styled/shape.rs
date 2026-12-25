@@ -133,6 +133,7 @@ impl Setting<'_, '_> {
                     ch: k,
                     line: 0,
                     x: pen + dx,
+                    dx,
                     dy: -self.lift - dy,
                     advance,
                     scale,

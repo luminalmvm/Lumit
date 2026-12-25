@@ -194,11 +194,14 @@ fn annotations(doc: &str) -> (Vec<Ann>, String) {
         }
         if chars.get(k) == Some(&'(') {
             let mut depth = 1i32;
+            let mut quoted = false;
             let mut arg = String::new();
             k += 1;
             while k < chars.len() && depth > 0 {
                 let c = chars[k];
+                quoted ^= c == '"';
                 match c {
+                    _ if quoted => arg.push(c),
                     '(' => {
                         depth += 1;
                         arg.push(c);
@@ -242,18 +245,34 @@ pub(super) fn num(args: &[String], i: usize) -> Option<f64> {
 }
 
 #[allow(clippy::type_complexity)]
+fn split_fields(code: &str) -> Vec<&str> {
+    let mut depth = 0i32;
+    code.split(|c| {
+        depth += i32::from(c == '<') - i32::from(c == '>');
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
+    .collect()
+}
+
+#[allow(clippy::type_complexity)]
 pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefusal> {
     let mut fields = Vec::new();
     let mut notes = Vec::new();
     let mut doc = String::new();
-    for line in body.lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("///") {
+    let blanked = blank_comments(body);
+    let lines = body.lines().zip(blanked.lines()).flat_map(|(line, code)| {
+        let doc = line.trim().strip_prefix("///");
+        let fields = split_fields(if doc.is_some() { "" } else { code });
+        std::iter::once((doc, "")).chain(fields.into_iter().map(|f| (None, f)))
+    });
+    for (note, t) in lines {
+        if let Some(rest) = note {
             doc.push(' ');
             doc.push_str(rest);
             continue;
         }
-        if t.is_empty() || t.starts_with("//") {
+        if t.is_empty() {
             continue;
         }
         let Some((name, ty_text)) = t.split_once(':') else {
@@ -282,7 +301,6 @@ pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>),
         } else {
             label
         };
-
         let mut rules: Vec<&'static [RowTerm]> = Vec::new();
         for ann in anns.iter().filter(|a| a.name == "enabled_if") {
             match ann
@@ -311,7 +329,6 @@ pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>),
                 default,
                 enabled_if,
             }),
-
             Err(why) => {
                 notes.push(format!("`{name}` was skipped: {why}"));
                 fields.push(ShaderField {

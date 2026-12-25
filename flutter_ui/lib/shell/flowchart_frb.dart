@@ -22,12 +22,13 @@ BridgeCompFlow? _engineFlow(CompositionReference comp) {
   }
 }
 
-bool openFlowchartFrb(BuildContext context, LumitUiState ui) {
-  final comp = ui.selectedComp;
-  if (comp == null) return false;
+bool openFlowchartFrb(BuildContext context, LumitUiState ui,
+    {CompositionReference? comp}) {
+  final centre = comp ?? ui.selectedComp;
+  if (centre == null) return false;
   return showFlowchartFrb(
     context: context,
-    comp: comp,
+    comp: centre,
     anchor: lastKnownPointerPosition,
     onOpen: ui.setSelectedComp,
   );

@@ -31,7 +31,7 @@ import '../state/grade_target.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
-import 'grade_actions.dart' show gradeListOf, gradeScopeOf;
+import 'grade_actions.dart' show gradeListOf, gradeScopeOf, valueAtFrame;
 import 'grade_controls.dart' show GradeIconButton;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
@@ -155,17 +155,26 @@ class _ReferencePicture {
   static ui.Image? image;
   static final ValueNotifier<int> loaded = ValueNotifier(0);
 
+  static String? _shows;
+
   static String _keyOf(GradeReference r) =>
       r.stillPicture ?? '${r.shot?.key}@${r.frame}';
 
-  static Future<void> load(CompositionReference comp, GradeReference? r) async {
-    final key = r == null ? null : _keyOf(r);
-    if (key == _key) return;
-    _key = key;
+  static void _show(ui.Image? next) {
     final old = image;
-    image = null;
+    image = next;
     loaded.value++;
     WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
+  }
+
+  static Future<void> load(
+      CompositionReference comp, GradeReference? r, int? revision) async {
+    final shows = r == null ? null : _keyOf(r);
+    final key = r?.shot == null ? shows : '$shows#$revision';
+    if (key == _key) return;
+    _key = key;
+    if (shows != _shows) _show(null);
+    _shows = shows;
     if (r == null) return;
     ui.Image? got;
     try {
@@ -193,8 +202,7 @@ class _ReferencePicture {
       got?.dispose();
       return;
     }
-    image = got;
-    loaded.value++;
+    _show(got);
   }
 }
 
@@ -232,12 +240,14 @@ class ViewerReferenceLayer extends StatelessWidget {
           g.compareStyle,
           g.compareSwapped,
           g.compareAt,
+          uiState.model,
           _ReferencePicture.loaded,
         ]),
         builder: (context, _) {
           final r = g.reference.value;
+          final revision = uiState.model.heldRevision;
           // After the build: loading tells the builder it has started.
-          scheduleMicrotask(() => _ReferencePicture.load(comp, r));
+          scheduleMicrotask(() => _ReferencePicture.load(comp, r, revision));
           final image = _ReferencePicture.image;
           // The active view of the comp being graded, and nowhere else.
           if (r == null ||
@@ -847,7 +857,19 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
     final shot = _pickShot, node = _pickNode, rows = _pickRows;
     final project = context.read<LumitState>().project;
     if (shot != null && node != null && rows != null && rows.isNotEmpty) {
-      _writer.write(context.read<LumitState>(), _ui, shot, node, rows);
+      final list = gradeListOn(_ui, shot);
+      final stack = list == null
+          ? gradeStackOf(_ui, shot)
+          : _listOf(_ui, shot, list);
+      final held = {
+        for (final e in stack)
+          if (e.id == node)
+            for (final v in e.values) v.id: v.value,
+      };
+      _writer.write(context.read<LumitState>(), _ui, shot, node, {
+        for (final r in rows.entries)
+          r.key: valueAtFrame(_ui, held[r.key], r.value),
+      });
       project?.endUndoGroup();
       if (_stroke case final stroke?) {
         final mode = _g.pick.value ?? GradePick.pick;
@@ -859,11 +881,11 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
       }
     } else {
       _writer.clear();
-      project?.endUndoGroup();
-      final app = context.read<LumitState>();
-      if (_pickAdded && !app.historyHeld) {
-        project?.undo();
-        app.notifyDocumentChanged();
+      if (!_pickAdded) {
+        project?.endUndoGroup();
+      } else {
+        project?.abandonUndoGroup();
+        context.read<LumitState>().notifyDocumentChanged();
         _ui.model.refresh();
       }
       _ui.requestFrame();

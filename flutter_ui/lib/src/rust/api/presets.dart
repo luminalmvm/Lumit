@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'template/library.dart';
 
-// These functions are ignored because they are not marked as `pub`: `folder_of`, `folders_under`, `group_folder`, `group_of`, `import_ffx_into`, `is_plain_name`, `move_to`, `same_effects`, `shipped_dir`, `write_ffx_as_lumfx`, `write_shipped`
+// These functions are ignored because they are not marked as `pub`: `folder_of`, `folders_under`, `group_folder`, `group_of`, `import_ffx_into`, `is_plain_name`, `is_stills`, `move_to`, `same_effects`, `same_file`, `shipped_dir`, `write_ffx_as_lumfx`, `write_shipped`
 
 /// Every group in the preset library, with `/` between nested folders, sorted
 /// by name. An empty folder is a group too.

@@ -77,10 +77,11 @@ impl Realiser<'_> {
         l: &CompLayerDraw,
         below: &wgpu::Texture,
         processed: wgpu::Texture,
+        background:[f64;4],
     ) -> wgpu::Texture {
         let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
         let full = l.mask_cov.is_none() && l.matte.is_none() && fills_canvas(l, width, height);
-        if full && opacity == 1.0 {
+        if full && opacity == 1.0 && background==[0.0;4] {
             return processed;
         }
         let coverage = (!full).then(|| self.adjustment_coverage(camera, width, height, l));
@@ -91,7 +92,7 @@ impl Realiser<'_> {
             coverage.as_ref(),
             processed.width(),
             processed.height(),
-            opacity,
+            opacity,background,
         );
         if let Some(texture) = coverage {
             self.ctx.recycle(texture);
@@ -165,6 +166,9 @@ impl Realiser<'_> {
         h: u32,
     ) -> wgpu::Texture {
         let uploaded = upload_roto_matte(&self.ctx, m);
+        if let Some(place) = &m.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         if (m.width, m.height) == (w, h) {
             return uploaded;
         }
@@ -183,12 +187,13 @@ impl Realiser<'_> {
     }
 
     /// A Precomp layer read as another's input: its comp with the strokes on
-    /// the layer itself over it, as the layer's own picture has them.
+    /// the layer itself over it and its masks cutting it.
     pub(super) fn painted_input(&self, n: &crate::draw::NestedInputDraw) -> wgpu::Texture {
         let nested =
             self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws);
         let (w, h) = (f64::from(n.width), f64::from(n.height));
-        self.paint_over(nested, w, h, &n.paint, n.paint_time)
+        let painted = self.paint_over(nested, w, h, &n.paint, n.paint_time);
+        self.cut(painted, n.mask_cov.as_ref())
     }
 
     fn flow_between(

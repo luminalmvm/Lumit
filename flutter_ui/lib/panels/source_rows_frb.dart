@@ -102,9 +102,15 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       ValueChanged<List<BridgeScalar>> write) => widget.artwork == null
       ? FxKeyLane(rowKey: key, scalars: scalars, onWrite: write)
       : widget.artwork!.lane(key, scalars, write);
+  final FocusNode _textFocus = FocusNode();
+  final FocusNode _prefixFocus = FocusNode();
+  final FocusNode _suffixFocus = FocusNode();
 
   @override
   void dispose() {
+    _textFocus.dispose();
+    _prefixFocus.dispose();
+    _suffixFocus.dispose();
     _text?.dispose();
     _prefix?.dispose();
     _suffix?.dispose();
@@ -153,7 +159,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         document: BridgeTextDocument(
           // Keyed words and a number leave `text` alone, as an expression does.
           text: body ??
-              (document.keys == null && document.number == null
+              (document.keys == null &&
+                      document.number == null &&
+                      _textFocus.hasFocus
                   ? _text!.text
                   : document.text),
           // An empty box is no expression at all, which the engine settles —
@@ -352,7 +360,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       // Rebuilt only when the words changed underneath us, otherwise typing
       // would fight the rebuild its own commit triggers.
       if (_text == null ||
-          (_text!.text != shown && !_text!.selection.isValid)) {
+          (_text!.text != shown && !_textFocus.hasFocus)) {
         _text?.dispose();
         _text = TextEditingController(text: shown);
       }
@@ -380,7 +388,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           child: HouseTextField(
             key: const ValueKey('src-text'),
             controller: _text!,
+            focusNode: _textFocus,
             width: _cellWidth + 60,
+            keepsLines: true,
             submitOnLostFocus: true,
             onSubmitted: (value) {
               if (keys == null) {
@@ -427,9 +437,10 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           ),
         );
     final clock = number.format == BridgeNumberFormat.timecode;
-    _prefix = _held(_prefix, number.prefix);
-    _suffix = _held(_suffix, number.suffix);
-    final playhead = _playhead;
+    _prefix = _held(_prefix, _prefixFocus, number.prefix);
+    _suffix = _held(_suffix, _suffixFocus, number.suffix);
+    final playhead =
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     final scalars = [number.value];
     final path = '${textSourcePath(widget.layer.internallayerId.toString())}/words';
     void writeValue(List<BridgeScalar> next) => put(value: next.first);
@@ -534,9 +545,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         HouseTextField(
           key: const ValueKey('src-number-prefix'),
           controller: _prefix!,
+          focusNode: _prefixFocus,
           width: _cellWidth + 60,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(prefix: value),
+          onSubmitted: (value) {
+            if (value != number.prefix) put(prefix: value);
+          },
         ),
       ),
       _row(
@@ -545,9 +559,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         HouseTextField(
           key: const ValueKey('src-number-suffix'),
           controller: _suffix!,
+          focusNode: _suffixFocus,
           width: _cellWidth + 60,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(suffix: value),
+          onSubmitted: (value) {
+            if (value != number.suffix) put(suffix: value);
+          },
         ),
       ),
       if (!clock)
@@ -569,8 +586,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  TextEditingController _held(TextEditingController? held, String text) {
-    if (held != null && (held.text == text || held.selection.isValid)) {
+  TextEditingController _held(
+      TextEditingController? held, FocusNode focus, String text) {
+    if (held != null && (held.text == text || focus.hasFocus)) {
       return held;
     }
     held?.dispose();

@@ -34,7 +34,8 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/viewer_views.dart' show ViewLayout;
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -1467,6 +1468,7 @@ void main() {
       // A window centred on a raster smaller than itself, so it answers for
       // anywhere the pointer can go and no read is due on any of the moves
       // below. The pixels do not matter; the covering does.
+      p.uiState.dropperRevision = p.uiState.model.heldRevision;
       p.uiState.dropperPatch.value = BridgeSampledPixels(
         window: dropperWindow,
         rgba: Uint8List(dropperWindow * dropperWindow * 4),
@@ -1692,6 +1694,29 @@ void main() {
         lessThanOrEqualTo(2),
         reason: 'fronting asked for the frame twice:\n${counter.ranking()}',
       );
+    });
+
+    testWidgets('two views of one comp share its exposure', (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'A')..addSolidLayer();
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState.views.setLayout(Panel.viewer.pane(), ViewLayout.twoAcross);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      p.uiState.setViewerStops(1);
+      await tester.pump();
+      counter.counting = false;
+      expect(counter.calls['composition_reference_set_viewer_look'], 2,
+          reason: counter.ranking());
     });
 
     /// **A path drag shows the picture it is making.**

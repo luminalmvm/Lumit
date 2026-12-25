@@ -1,3 +1,4 @@
+import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'animation_lane_controls.dart';
 import 'animation_lanes.dart';
 // A layer's Transform properties as editable rows — the one implementation of
@@ -52,6 +53,7 @@ import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, transformControlRow;
 import 'drive_chain.dart' show wiggleExpression;
 import 'graph_editor_frb.dart';
+import 'graph_maths.dart' show keysWithKeyOnCurve;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -747,6 +749,21 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     return value * ratio;
   }
 
+  BridgeScalar _linkedScalar(BridgeTransformProp lead,
+      BridgeTransformProp partner, BridgeScalar next, double value, int frame) {
+    final was = read(widget.transform, lead);
+    final own = read(widget.transform, partner);
+    if (was is BridgeScalar_Keyframed != own is BridgeScalar_Keyframed &&
+        was is! BridgeScalar_Expression &&
+        own is! BridgeScalar_Expression) {
+      return linkedPartnerScalar(was, own, next);
+    }
+    final follows = _linked(lead, partner, value, frame);
+    return next is BridgeScalar_Static
+        ? BridgeScalar.static_(follows)
+        : scalarWithValueAt(own, follows, widget.comp, frame);
+  }
+
   /// Held rather than read through the context on the way past, because
   /// [dispose] needs it after the context is no longer a place to look things
   /// up — and the notifier itself outlives every row.
@@ -859,6 +876,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// sits still until the drag is let go (see [LumitUiState.liveTransforms]).
   void _publishLive(BridgeTransform staged) {
     _ui.liveTransforms.value = {widget.placement?.id ?? widget.layer.internallayerId: staged};
+  }
+
+  void _dropLive() {
+    _clearLive();
+    _linkRatios.clear();
+    setState(() => _staged = null);
   }
 
   void _clearLive() {
@@ -1140,7 +1163,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           },
           setLive: (value) {
             _liveExpression(
-                axis.prop, (value as BridgeEffectValue_Float).field0);
+                group.isLinked ? [for(final a in group.axes) a.prop] : [axis.prop], (value as BridgeEffectValue_Float).field0);
           },
           comp: widget.comp,
           frame: frame,
@@ -1227,6 +1250,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _keyMates(group, axis)),
         onStage: (v) => _writeKeyed(axis.prop, scalar, v, frame, partners,
             _keyMates(group, axis)),
+        onCancel: _dropLive,
       );
     }
     return SizedBox(
@@ -1358,10 +1382,41 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         continue;
       }
       props.add(mate);
-      values.add(
-          scalarWithValueAt(s, sampledScalar(s, time), widget.comp, frame));
+      final shown = _shownAt(mate, time);
+      values.add(BridgeScalar.keyframed([
+        for (final k in keysWithKeyOnCurve(s.field0, time))
+          k.time == time
+              ? BridgeKeyframe(
+                  time: time,
+                  value: shown,
+                  interpIn: k.interpIn,
+                  interpOut: k.interpOut)
+              : k,
+      ]));
     }
     return (props, values);
+  }
+
+  /// The number [prop]'s row shows at [time]: the three angles of an
+  /// Orientation turn together between keys, so each is read off that turn.
+  double _shownAt(BridgeTransformProp prop, BridgeRational time) {
+    final d = widget.transform.depth;
+    final turn = switch (prop) {
+      BridgeTransformProp.orientationX ||
+      BridgeTransformProp.orientationY ||
+      BridgeTransformProp.orientationZ =>
+        d == null
+            ? null
+            : sampledOrientation(
+                d.orientationX, d.orientationY, d.orientationZ, time),
+      _ => null,
+    };
+    if (turn == null) return sampledScalar(read(widget.transform, prop), time);
+    return switch (prop) {
+      BridgeTransformProp.orientationX => turn.$1,
+      BridgeTransformProp.orientationY => turn.$2,
+      _ => turn.$3,
+    };
   }
 
   /// A tick of a drag on an *animated* property: render the curve the release
@@ -1387,8 +1442,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       staged = writeScalar(
         staged,
         partner,
-        scalarWithValueAt(read(widget.transform, partner),
-            _linked(prop, partner, value, frame), widget.comp, frame),
+        _linkedScalar(prop, partner, written, value, frame),
       );
     }
     // The provisional truth, for anything drawing this layer. A keyed property
@@ -1434,8 +1488,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       ], values: [
         written,
         for (final partner in partners)
-          scalarWithValueAt(read(widget.transform, partner),
-              _linked(prop, partner, value, frame), widget.comp, frame),
+          _linkedScalar(prop, partner, written, value, frame),
       ]);
     }
   }
@@ -1444,7 +1497,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       [List<BridgeTransformProp> partners = const [], int frame = 0]) {
     var staged = write(_staged ?? widget.transform, prop, value);
     for (final partner in partners) {
-      staged = write(staged, partner, _linked(prop, partner, value, frame));
+      staged = writeScalar(staged, partner,
+          _linkedScalar(prop, partner, BridgeScalar.static_(value), value, frame));
     }
     setState(() => _staged = staged);
     // The wireframe follows the picture: both are drawn from this value until
@@ -1454,8 +1508,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     _preview(_staged ?? staged);
   }
 
-  void _liveExpression(BridgeTransformProp prop, BridgeScalar value) {
-    final staged = writeScalar(_staged ?? widget.transform, prop, value);
+  void _liveExpression(List<BridgeTransformProp> props, BridgeScalar value) {
+    var staged = _staged ?? widget.transform;
+    for (final prop in props) {
+      staged = writeScalar(staged, prop, value);
+    }
     setState(() => _staged = staged);
     _publishLive(staged);
 
@@ -1485,7 +1542,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       ], values: [
         BridgeScalar.static_(value),
         for (final partner in partners)
-          BridgeScalar.static_(_linked(prop, partner, value, frame)),
+          _linkedScalar(
+              prop, partner, BridgeScalar.static_(value), value, frame),
       ]);
     }
   }
@@ -1678,7 +1736,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                 layer: widget.layer,
                 row: _expressionRow(prop),
                 decimals: cells.firstWhere((c) => c.prop == prop).decimals,
-                onLive: (draft) => _liveExpression(prop, draft),
+                onLive: (draft) => _liveExpression(group.isLinked?[for(final a in group.axes)a.prop]:[prop], draft),
                 // Removed in the editor, it leaves what the menu's Remove does.
                 onRemove: () => unexpress(prop),
                 onCommit: (next) => _commitExpressions(along(prop), next),
@@ -1738,15 +1796,26 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         BridgeTransformProp.scaleX ||
         BridgeTransformProp.scaleY ||
         BridgeTransformProp.scaleZ ||
-        BridgeTransformProp.opacity =>
+        BridgeTransformProp.opacity ||
+        BridgeTransformProp.ambient ||
+        BridgeTransformProp.metal =>
           100,
+        BridgeTransformProp.diffuse || BridgeTransformProp.specular => 50,
+        BridgeTransformProp.shininess => 5,
+        BridgeTransformProp.grazingColourR ||
+        BridgeTransformProp.grazingColourG ||
+        BridgeTransformProp.grazingColourB =>
+          1,
         BridgeTransformProp.rotation ||
         BridgeTransformProp.rotationX ||
         BridgeTransformProp.rotationY ||
         BridgeTransformProp.positionZ ||
         BridgeTransformProp.orientationX ||
         BridgeTransformProp.orientationY ||
-        BridgeTransformProp.orientationZ =>
+        BridgeTransformProp.orientationZ ||
+        BridgeTransformProp.lightTransmission ||
+        BridgeTransformProp.reflection ||
+        BridgeTransformProp.grazing =>
           0,
         _ => null,
       };
@@ -1863,7 +1932,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         row: _expressionRow(prop),
         decimals: axis.decimals,
         // A new one is not previewed: a cancel would write it back.
-        onLive: fresh ? null : (draft) => _liveExpression(prop, draft),
+        onLive: fresh ? null : (draft) => _liveExpression(group.isLinked?[for(final a in group.axes)a.prop]:[prop], draft),
         onCommit: (next) {
           final targets = group.isLinked
               ? [for (final a in group.axes) a.prop]
@@ -1937,7 +2006,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 }
 
-Map<BridgeTransformProp, BridgeScalar>? _copiedTransform;
+({
+  Map<BridgeTransformProp, BridgeScalar> values,
+  BridgeOrient orient,
+  bool curved,
+  bool? aeOrder,
+})? _copiedTransform;
 
 double? placementDefault(BridgeClip? clip, BridgeTransformProp prop) {
   final content = clip?.placementTransform;
@@ -2006,25 +2080,59 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
     ...transformRows(app, ui),
     MenuEntry.divider(),
     MenuEntry(l10n.menuCopy, () {
-      _copiedTransform = {
-        for (final group in groups)
-          for (final axis in group.axes)
-            axis.prop: read(entry.info.transform, axis.prop),
-      };
+      _copiedTransform = (
+        values: {
+          for (final group in groups)
+            for (final axis in group.axes)
+              axis.prop: read(entry.info.transform, axis.prop),
+        },
+        orient: entry.info.transform.orient,
+        curved: entry.info.transform.curvedPath,
+        aeOrder: entry.info.switches.threeD
+            ? entry.info.transform.depth?.afterEffectsOrder
+            : null,
+      );
     }),
     MenuEntry(
         l10n.menuPaste,
         copied == null
             ? null
             : onSelection(app, ui, (target) {
+                final info = target.info;
+                if (info.switches.locked) {
+                  app.postNotice(l10n.layerIsLocked);
+                  return;
+                }
                 final props = [
                   for (final group in groupsOf(target))
                     for (final axis in group.axes)
-                      if (copied.containsKey(axis.prop)) axis.prop,
+                      if (copied.values.containsKey(axis.prop)) axis.prop,
                 ];
-                writeTransforms(target.layer, target.info.transform,
+                final order = copied.aeOrder;
+                if (order != null &&
+                    info.switches.threeD &&
+                    order != info.transform.depth?.afterEffectsOrder) {
+                  const turns = [
+                    BridgeTransformProp.rotationX,
+                    BridgeTransformProp.rotationY,
+                    BridgeTransformProp.rotation,
+                  ];
+                  target.layer.setTransforms(
+                      props: turns,
+                      values: [for (final _ in turns) _noChannel]);
+                  target.layer.setAfterEffectsOrder(on_: order);
+                }
+                if (copied.orient != info.transform.orient &&
+                    orientChoices(threeD: info.switches.threeD, kind: info.kind)
+                        .contains(copied.orient)) {
+                  target.layer.setOrient(orient: copied.orient);
+                }
+                if (copied.curved != info.transform.curvedPath) {
+                  target.layer.setCurvedPath(curved: copied.curved);
+                }
+                writeTransforms(target.layer, target.layer.getTransform(),
                   props: props,
-                  values: [for (final p in props) copied[p]!],
+                  values: [for (final p in props) copied.values[p]!],
                 );
                 onChanged();
               })),

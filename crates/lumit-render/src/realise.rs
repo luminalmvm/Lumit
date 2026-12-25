@@ -480,7 +480,7 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let adjusted = self.blend_adjustment(camera, (width, height), l, &below, processed);
+            let adjusted = self.blend_adjustment(camera, (width, height), l, &below, processed, background);
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,

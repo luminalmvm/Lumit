@@ -359,18 +359,22 @@ pub(crate) fn replace(
     let mut next = (*held.captions).clone();
     let mut count = 0u32;
     for cue in &mut next.cues {
-        let text = cue.lines().join("\n");
+        let bare = Cue {
+            label: None,
+            dashes: false,
+            ..cue.clone()
+        };
+        let text = bare.lines().join("\n");
         let (changed, n) = replaced(&text, &find, &with, match_case, whole_word);
         if n == 0 {
             continue;
         }
         count += n;
-        let label = cue.label.clone();
-        let dashes = cue.dashes;
-        let mut fresh = retimed(cue, &strip_marks(&changed, label.as_deref(), dashes));
-        fresh.label = label;
-        fresh.dashes = dashes;
-        *cue = fresh;
+        *cue = Cue {
+            label: cue.label.clone(),
+            dashes: cue.dashes,
+            ..retimed(&bare, &changed)
+        };
     }
     next.cues.retain(|c| !c.words.is_empty());
     if count > 0 {
@@ -405,7 +409,9 @@ fn replaced(
 ) -> (String, u32) {
     let hay: Vec<char> = text.chars().collect();
     let needle: Vec<char> = find.chars().collect();
+    let plain = |c: char| if c == '\n' { ' ' } else { c };
     let same = |a: char, b: char| {
+        let (a, b) = (plain(a), plain(b));
         if match_case {
             a == b
         } else {

@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
+use super::effects::custom_shader::COMP_SCALE;
 use super::params::{ParamId, Params, Unit};
 use super::schema::{ParamKind, ParamSchema};
 
@@ -674,6 +675,7 @@ impl ShaderProgram {
     #[must_use]
     pub fn pack(&self, p: Params<'_>) -> Vec<u8> {
         let mut out = vec![0u8; self.params_size as usize];
+        let comp_scale = p.float(COMP_SCALE, 1.0).max(1e-6);
         for f in self.fields {
             let at = f.offset as usize;
             let mut put = |i: usize, bytes: [u8; 4]| {
@@ -682,9 +684,18 @@ impl ShaderProgram {
                 }
             };
             let id = |n: usize| ParamId::new(self.field_id(f, n));
+            let length = |n: usize| {
+                let v = p.float(id(n), f.default[n] as f32);
+                let scaled = f.params.get(n).is_some_and(|r| r.unit == Unit::Px);
+                if scaled && p.get(id(n)).is_some() {
+                    v / comp_scale
+                } else {
+                    v
+                }
+            };
             match f.ty {
                 WgslTy::F32 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
                 }
                 WgslTy::I32 => {
                     put(0, p.int(id(0), f.default[0] as i32).to_le_bytes());
@@ -703,8 +714,8 @@ impl ShaderProgram {
                     put(0, v.to_le_bytes());
                 }
                 WgslTy::Vec2 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
-                    put(1, p.float(id(1), f.default[1] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
+                    put(1, length(1).to_le_bytes());
                 }
                 WgslTy::Vec4 => {
                     let d = [

@@ -57,6 +57,7 @@ import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
 import '../shell/menu_layer_frb.dart' show transformRows;
@@ -247,6 +248,8 @@ class LayerBox {
   /// edit is written back to: masks one at a time, art via `setShapeContents`.
   final List<BridgeShapeEntry> shapeContents;
 
+  final bool isShape;
+
   /// The shape item picked in the Timeline, or null. While one is picked its
   /// points are the only ones offered, so one piece of the art can be worked
   /// on without the rest getting in the way.
@@ -267,6 +270,7 @@ class LayerBox {
   /// sat a whole bounding box away from the art they belong to — which is what
   /// [shapePoint] exists to stop anyone forgetting.
   final Offset artOrigin;
+  final Offset anchorShift;
 
   /// The layer's rotation in degrees, as the document holds it.
   ///
@@ -308,6 +312,8 @@ class LayerBox {
   final List<UuidValue> cubeOwners;
   final Set<UuidValue> litOwners;
 
+  final bool shown;
+
   const LayerBox({
     required this.layer,
     required this.id,
@@ -324,8 +330,10 @@ class LayerBox {
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
+    this.isShape = false,
     this.pickedItem,
     this.artOrigin = Offset.zero,
+    this.anchorShift = Offset.zero,
     this.puppet,
     this.motionPath,
     this.marker = false,
@@ -335,6 +343,7 @@ class LayerBox {
     this.cubeFrame = 0,
     this.cubeOwners = const [],
     this.litOwners = const {},
+    this.shown = true,
   });
 
   CompositionReference compositionIn(CompositionReference comp) =>
@@ -435,8 +444,10 @@ class LayerBox {
         orientDegrees: orientDegrees,
         masks: masks,
         shapeContents: shapeContents,
+        isShape: isShape,
         pickedItem: pickedItem,
         artOrigin: artOrigin,
+        anchorShift: anchorShift,
         puppet: puppet,
         motionPath: motionPath ?? this.motionPath,
         marker: marker,
@@ -446,6 +457,7 @@ class LayerBox {
         cubeFrame: cubeFrame,
         cubeOwners: cubeOwners,
         litOwners: litOwners,
+        shown: shown,
       );
 
   /// The same box with the layer scaled to [sxPercent] / [syPercent] — the
@@ -741,6 +753,20 @@ LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
   if (selectedIds.isEmpty) return null;
   for (final box in boxes) {
     if (box.isClip || selectedIds.contains(box.id)) return box;
+  }
+  return null;
+}
+
+String? whyNotDrawnOn(LumitUiState ui) {
+  for (final BridgeLayerEntry(:layer, :info) in ui.model.layers) {
+    if (!ui.selectedLayerIds.contains(layer.internallayerId) ||
+        info.kind == BridgeLayerKind.camera ||
+        info.kind == BridgeLayerKind.audio ||
+        info.kind == BridgeLayerKind.bus) {
+      continue;
+    }
+    if (info.switches.locked) return l10n.layerIsLocked;
+    if (!info.switches.visible) return l10n.layerIsHidden;
   }
   return null;
 }
@@ -1769,7 +1795,7 @@ BridgeMask? maskEdited(LayerBox box, BridgeMask mask, VertexEdit edit) {
       (i) => box.pointKey(mask.id, i), mask.vertices, mask.closed);
   if (vertices == null) return null;
   return maskWith(mask,
-      vertices: vertices, vertexFeather: _featherFollowing(mask, vertices));
+      vertices: vertices, vertexFeather: featherFollowing(mask, vertices));
 }
 
 BridgeMask maskWith(
@@ -1798,7 +1824,7 @@ BridgeMask maskWith(
 /// [mask]'s per-point widths for the path [to]. A width belongs to its point
 /// by position, so when points are added or removed each width follows its
 /// point, found where it sits, and a new point takes the width before it.
-List<BridgeScalar> _featherFollowing(BridgeMask mask, List<BridgeVertex> to) {
+List<BridgeScalar> featherFollowing(BridgeMask mask, List<BridgeVertex> to) {
   final from = mask.vertices;
   final widths = mask.vertexFeather;
   if (widths.isEmpty || to.length == from.length) return widths;
@@ -1945,6 +1971,7 @@ LayerBox? layerAtPoint(List<LayerBox> boxes, Offset point,
   LayerBox? nearest;
   var nearestDepth = double.infinity;
   for (final box in boxes) {
+    if (!box.shown) continue;
     if (!box.map.projected) {
       if (nearest != null) return (box: nearest, depth: nearestDepth);
       if (box.contains(point)) return (box: box, depth: double.infinity);
@@ -1981,7 +2008,9 @@ LayerBox? layerToDragAt(
   Set<UuidValue> selectedIds,
 ) {
   for (final box in boxes) {
-    if (selectedIds.contains(box.id) && box.contains(point)) return box;
+    if (box.shown && selectedIds.contains(box.id) && box.contains(point)) {
+      return box;
+    }
   }
   return layerAtPoint(boxes, point, exact: true);
 }
@@ -2086,10 +2115,11 @@ List<LayerBox> layersInRect(
         List<LayerBox> boxes, Rect rect, BoxSelect how) =>
     [
       for (final box in boxes)
-        if (switch (how) {
-          BoxSelect.window => box.insideRect(rect),
-          BoxSelect.crossing => box.touchesRect(rect),
-        })
+        if (box.shown &&
+            switch (how) {
+              BoxSelect.window => box.insideRect(rect),
+              BoxSelect.crossing => box.touchesRect(rect),
+            })
           box
     ];
 
@@ -2156,19 +2186,26 @@ bool _segmentMeets(Offset a, Offset b, Rect rect) {
   return (currentX * factor, currentY * factor);
 }
 
-/// The rotation, in degrees, that dragging the knob from [from] to [to] implies
-/// about [anchor] — the angle swept, added to where the layer already was.
+/// How far a drag has turned about [anchor] in degrees: the turn nearest [last].
+double sweptAbout(
+  Offset anchor, {
+  required Offset from,
+  required Offset to,
+  required double last,
+}) {
+  final turn =
+      ((to - anchor).direction - (from - anchor).direction) * 180.0 / math.pi;
+  return turn + 360.0 * ((last - turn) / 360.0).roundToDouble();
+}
+
+/// The rotation, in degrees, a drag of [swept] gives a layer at [current].
 ///
 /// [uniform] is Shift again, snapping to 45° steps as After Effects does.
 double rotationForDrag({
-  required Offset anchor,
-  required Offset from,
-  required Offset to,
+  required double swept,
   required double current,
   required bool uniform,
 }) {
-  double angle(Offset p) => math.atan2(p.dy - anchor.dy, p.dx - anchor.dx);
-  final swept = (angle(to) - angle(from)) * 180.0 / math.pi;
   final result = current + swept;
   if (!uniform) return result;
   return (result / 45.0).roundToDouble() * 45.0;
@@ -2455,11 +2492,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// ends — so a drag that began on a handle keeps scaling even once the
   /// pointer has left the handle's slop.
   _GizmoDrag _drag = _GizmoDrag.none;
+  final DragEscape _escape = DragEscape();
 
   /// The drag so far, in screen pixels (a move), or the pointer's current
   /// position (a scale, a rotation, a marquee).
   Offset _delta = Offset.zero;
   Offset _origin = Offset.zero;
+  double _swept = 0;
   Offset _pointer = Offset.zero;
 
   GizmoHandle? _handle;
@@ -2563,6 +2602,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       if (_sweepHeld) setState(() => _sweepHeld = false);
     });
     maskColourInHand.addListener(_changedLook);
+    _history = Provider.of<LumitState>(context, listen: false).historyMoving
+      ..addListener(_onHistory);
     widget.uiState.alignRequest.addListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.addListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.addListener(_onArrangeRequest);
@@ -2573,6 +2614,33 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     widget.menus.openPicture = _openMenu;
     widget.menus.motionGrip = _motionHooks;
   }
+
+  late final Listenable _history;
+
+  void _onHistory() {
+    if (_points.isEmpty) return;
+    final had = _pathSizes();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final has = _pathSizes();
+      final gone = [
+        for (final key in _points)
+          if (key.substring(0, key.lastIndexOf('#')) case final path
+              when had[path] != has[path])
+            key,
+      ];
+      if (gone.isNotEmpty) setState(() => _points.removeAll(gone));
+    });
+  }
+
+  Map<String, int> _pathSizes() => {
+        for (final box in _editablePointBoxes) ...{
+          for (final mask in box.masks)
+            '${box.id}#${mask.id}': mask.vertices.length,
+          for (final item in box.shapeContents.visibleDrawnPaths)
+            'shape#${box.id}#${item.id}': item.vertices.length,
+        },
+      };
 
   late final MotionGripHooks _motionHooks = (
     claims: _claimsMotion,
@@ -2627,6 +2695,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
+    if (_drag == _GizmoDrag.none) {
+      _escape.dispose();
+    } else if (!_escape.running) {
+      _escape.begin(_onPanCancel);
+    }
     final rows = _rowsOf(_drag);
     if (rows.isNotEmpty &&
         !rows.every(valuesInHand.value.contains) &&
@@ -2640,12 +2713,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void dispose() {
     _marquee.dispose();
     _rest?.cancel();
+    _escape.dispose();
     widget.menus.openPicture = null;
     if (widget.menus.motionGrip == _motionHooks) widget.menus.motionGrip = null;
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     maskColourInHand.removeListener(_changedLook);
+    _history.removeListener(_onHistory);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.removeListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.removeListener(_onArrangeRequest);
@@ -2857,9 +2932,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return false;
     }
     final by = step * (keys.isShiftPressed ? 10.0 : 1.0);
+    final riders = ridingAlong(ui.selectedLayerIds, ui.model.heldLayers);
     final moves = [
       for (final box in _selected)
-        if (box.draggable && _canMove(box))
+        if (box.draggable && !riders.contains(box.id) && _canMove(box))
           if (nudgeStep(box, by) case final step?)
             (
               box,
@@ -3449,7 +3525,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     final under = [
       for (final box in widget.boxes)
-        if (box.contains(at)) box
+        if (box.shown && box.contains(at)) box
     ];
     // The layer on top is the one the click is about, and the menu acts on the
     // selection, so it joins it unless it's in it already.
@@ -3788,14 +3864,21 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
     try {
       final tf = box.currentTransform;
+final z = switch (tf.positionZ) {
+        BridgeScalar_Keyframed(:final field0) when box.map.depth != null =>
+          field0.indexWhere((k) => k.time == key.time),
+        _ => -1,
+      };
       _editLayer(box, (layer) => box.writeTransform(layer,
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
+          if (z >= 0) BridgeTransformProp.positionZ,
         ],
         values: [
           if (key.xIndex != null) without(tf.positionX, key.xIndex, key.x),
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
+          if (z >= 0) without(tf.positionZ, z, key.z),
         ],
       ));
       _changed();
@@ -4337,6 +4420,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The press, not the point the pan was recognised at (see [_downAt]).
     final at = _downAt ?? details.localPosition;
     _origin = at;
+    _swept = 0;
     _pointer = details.localPosition;
     // The travel already spent recognising the drag counts: without it a move
     // lags the pointer by the slop for the whole gesture.
@@ -4969,10 +5053,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return Offset((p.dx - map.ax) * map.sx, (p.dy - map.ay) * map.sy);
     }
 
-    return rotationForDrag(
-      anchor: map.projected ? Offset.zero : box.anchorScreen,
+    _swept = sweptAbout(
+      map.projected ? Offset.zero : box.anchorScreen,
       from: map.projected ? onPlane(_origin) : _origin,
       to: map.projected ? onPlane(_pointer) : _pointer,
+      last: _swept,
+    );
+    return rotationForDrag(
+      swept: map.mirrored ? -_swept : _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
@@ -4984,7 +5072,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final by = degrees - acting.rotationDegrees;
     return [
       if (!_handlesRide) (acting, degrees),
-      for (final box in _carried) (box, box.rotationDegrees + by),
+      for (final box in _carried)
+        (
+          box,
+          box.rotationDegrees +
+              (box.map.mirrored == acting.map.mirrored ? by : -by)
+        ),
     ];
   }
 
@@ -5162,13 +5255,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         !_activeView) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    var deleted = false;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () => deleted = _deletePoints());
-    return deleted || (_priorDeleteClaim?.call() ?? false);
+    return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }
 
-  /// The selected path points go. True when any did.
+  /// The selected path points go, as one undo step. True when any did.
   bool _deletePoints() {
     var claimed = false;
     final landed = _commitEdit((_) => (keyOf, vertices, _) {

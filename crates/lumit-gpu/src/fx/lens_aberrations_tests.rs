@@ -3,7 +3,7 @@ use super::lens_aberrations::LensAberrationsOp;
 use super::tests::{corpus, worst_diff};
 use lumit_core::fx::optics::seidel::{self, Seidel};
 
-fn op(s: &Seidel) -> LensAberrationsOp {
+fn op(s: &Seidel, w: u32, h: u32) -> LensAberrationsOp {
     LensAberrationsOp {
         spherical: s.spherical,
         split: s.split,
@@ -15,6 +15,7 @@ fn op(s: &Seidel) -> LensAberrationsOp {
         pupil: s.pupil,
         count: s.count,
         mix: s.mix,
+        half: 0.5 * (w as f32).hypot(h as f32),
     }
 }
 
@@ -100,7 +101,7 @@ fn wgsl_lens_aberrations_matches_the_cpu_oracle() {
         let mut cpu = img.clone();
         seidel::apply_cpu(&mut cpu, w, h, &s);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let out = fx.lens_aberrations(&ctx, &tex, w, h, &op(&s));
+        let out = fx.lens_aberrations(&ctx, &tex, w, h, &op(&s, w, h));
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         note!("lens aberrations {name}: worst {worst}");

@@ -12,6 +12,7 @@ tempfile = "3"
 lumit-budget = { path = "../lumit-budget" }
 # The addons folder, and nothing else from it. One answer about where a pack
 # lives, shared by the engine and the bridge (docs/impl/addons.md §4).
+lumit-ingress = { path = "../lumit-ingress" }
 lumit-project = { path = "../lumit-project" }
 # The manifest is read from JSON and written back unchanged, so it derives
 # both ways rather than being parsed by hand.

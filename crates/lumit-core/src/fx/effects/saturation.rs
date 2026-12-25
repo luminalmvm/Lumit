@@ -69,4 +69,8 @@ impl EffectDef for SaturationDef {
         let (saturation, mix) = Saturation::read(p).packed();
         cpu::saturate(rgba, saturation, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

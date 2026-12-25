@@ -779,9 +779,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
 
     /// Gradient's Paint under a Blend that reads the layer: particles drawn
     /// on nothing, then a Gradient in Colour. Whole frame paints the clear
-    /// part too, opaque, and Colour takes its lightness from that clear
-    /// (black) part, so the layer turns black over a white comp; Inside layer
-    /// paints only where the layer has pixels and the white comp shows.
+    /// part too, opaque, and with nothing there to blend with it shows as
+    /// itself; Inside layer paints only where the layer has pixels and the
+    /// white comp shows.
     /// Guards a background that should stay clear.
     #[test]
     fn a_gradient_inside_its_layer_keeps_the_clear_part_clear() {
@@ -818,7 +818,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             let i = ((16 * 32 + 16) * 4) as usize;
             [rgba[i], rgba[i + 1], rgba[i + 2]]
         };
-        assert_eq!(render(1), [0, 0, 0], "Whole frame: opaque, and black");
+        assert_eq!(render(1), [250; 3], "Whole frame: the gradient itself");
         assert_eq!(render(0), [255, 255, 255], "Inside layer: the comp shows");
     }
 }

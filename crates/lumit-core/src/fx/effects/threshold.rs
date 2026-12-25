@@ -101,4 +101,8 @@ impl EffectDef for ThresholdDef {
         let (level, hw, mix) = Threshold::read(p).packed();
         cpu::threshold(rgba, level, hw, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

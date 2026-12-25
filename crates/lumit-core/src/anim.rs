@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod dynamic;
 pub mod lanes;
+mod run;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SideInterp {
@@ -669,6 +670,16 @@ impl Property {
         keys_kept_in(&self.extra)
     }
 
+    #[must_use]
+    pub fn underneath(&self, t: f64) -> Option<f64> {
+        match &self.animation {
+            Animation::Expression(_) => keys_kept_in(&self.extra)
+                .and_then(|keys| evaluate(&keys, t))
+                .or_else(|| crate::expression::script::Slot::read(&self.extra).own()),
+            _ => Some(self.value_at(t)),
+        }
+    }
+
     /// Replace the keys under this property's expression; an empty list takes
     /// them away. Nothing happens to a property with no expression.
     pub fn set_keys_under_expression(&mut self, keys: &[Keyframe]) {
@@ -714,11 +725,6 @@ impl Property {
         matches!(self.animation, Animation::Layered(_)) || matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
     }
 
-    #[must_use]
-    pub fn moves(&self) -> bool {
-        self.is_animated() || matches!(self.animation, Animation::Expression(_))
-    }
-
     /// Get the curve ready to be cut at `t`: a key there, with nothing about it
     /// that depends on the keys the cut takes away.
     pub fn cut_preserving_shape(&mut self, t: Rational) {
@@ -730,6 +736,11 @@ impl Property {
                 write_down_auto(keys, i);
             }
         }
+    }
+
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.is_animated() || matches!(self.animation, Animation::Expression(_))
     }
 
     /// Put a keyframe at `t` **without changing the curve**.

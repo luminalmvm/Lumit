@@ -120,6 +120,7 @@ impl Op {
             | Self::SetMaterialSettings { comp, layer, .. }
             | Self::SetLayerGeometry { comp, layer, .. }
             | Self::SetCameraSolveLink { comp, layer, .. }
+            | Self::MoveLayerKeys { comp,layer,.. }
             | Self::SetLayerVolume { comp, layer, .. }
             | Self::SetLayerPan { comp, layer, .. }
             | Self::SetLayerRoutes { comp, layer, .. }

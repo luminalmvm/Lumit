@@ -59,7 +59,21 @@ pub fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::rename(from, to)
+    let mut wait = std::time::Duration::from_millis(5);
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if held_open(&e) && wait.as_millis() <= 640 => std::thread::sleep(wait),
+            done => return done,
+        }
+        wait *= 2;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn held_open(e: &io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -440,4 +454,76 @@ pub fn list(path: &Path) -> io::Result<Vec<(String, bool)>> {
 #[must_use]
 pub fn process_id() -> u32 {
     0
+}
+
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let part = path.with_extension("part");
+    let written = create(&part)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| rename(&part, path));
+    if written.is_err() {
+        let _ = remove_file(&part);
+    }
+    written
+}
+
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    #[test]
+    fn a_file_is_only_replaced_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("presets.json");
+        super::write_whole(&file, b"one").unwrap();
+        super::write_whole(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        let folder = dir.path().join("taken.json");
+        std::fs::create_dir_all(folder.join("inside")).unwrap();
+        assert!(super::write_whole(&folder, b"three").is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    const FILE_SHARE_READ: u32 = 1;
+
+    #[test]
+    fn a_file_a_scanner_has_open_is_replaced_once_it_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, old) = (dir.path().join("new"), dir.path().join("old"));
+        std::fs::write(&new, "new").unwrap();
+        std::fs::write(&old, "old").unwrap();
+        let scanner = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&old)
+            .unwrap();
+        assert!(std::fs::rename(&new, &old).is_err());
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(scanner);
+        });
+        super::rename(&new, &old).unwrap();
+        held.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_folder_with_a_file_open_in_it_moves_once_it_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (made, home) = (dir.path().join("made"), dir.path().join("home"));
+        std::fs::create_dir(&made).unwrap();
+        std::fs::write(made.join("library.dll"), "code").unwrap();
+        let scanner = std::fs::File::open(made.join("library.dll")).unwrap();
+        assert!(std::fs::rename(&made, &home).is_err());
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(scanner);
+        });
+        super::rename(&made, &home).unwrap();
+        held.join().unwrap();
+        assert!(home.join("library.dll").is_file());
+    }
 }

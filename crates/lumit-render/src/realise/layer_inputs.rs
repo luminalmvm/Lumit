@@ -26,13 +26,13 @@ fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
         matte.sources.is_empty()
             && matte.nested.is_none()
             && matte.resident.is_none()
-            && matte.colour_tables.iter().all(Option::is_none)
-            && matte.flare_lens_files.iter().all(Option::is_none)
-            && matte.roto_mattes.is_empty()
-            && matte.planes.is_empty()
-            && matte.graph_fx.is_empty()
-            && matte.mask_paths.is_empty()
-            && matte.points_schedules.is_empty(),
+            && matte.own.colour_tables.iter().all(Option::is_none)
+            && matte.own.flare_lens_files.iter().all(Option::is_none)
+            && matte.own.roto_mattes.is_empty()
+            && matte.own.planes.is_empty()
+            && matte.own.graph_fx.is_empty()
+            && matte.own.mask_paths.is_empty()
+            && matte.own.points_schedules.is_empty(),
     )
     .map(|key| key.full)
 }
@@ -354,13 +354,13 @@ impl Realiser<'_> {
                 (lw, lh),
                 premultiplied,
                 m.nested.is_none()
-                    && m.colour_tables.iter().all(Option::is_none)
-                    && m.flare_lens_files.iter().all(Option::is_none)
-                    && m.roto_mattes.is_empty()
-                    && m.planes.is_empty()
-                    && m.graph_fx.is_empty()
-                    && m.mask_paths.is_empty()
-                    && m.points_schedules.is_empty(),
+                    && m.own.colour_tables.iter().all(Option::is_none)
+                    && m.own.flare_lens_files.iter().all(Option::is_none)
+                    && m.own.roto_mattes.is_empty()
+                    && m.own.planes.is_empty()
+                    && m.own.graph_fx.is_empty()
+                    && m.own.mask_paths.is_empty()
+                    && m.own.points_schedules.is_empty(),
             );
             self.fold_auxiliary(key, linear, |linear, auxiliary| {
                 let linear = if premultiplied {
@@ -368,13 +368,13 @@ impl Realiser<'_> {
                 } else {
                     self.fx.premultiply(&self.ctx, &linear)
                 };
-                let tables = self.load_tables(&m.colour_tables);
-                let roto: Vec<Option<wgpu::Texture>> = m
+                let tables = self.load_tables(&m.own.colour_tables);
+                let roto: Vec<Option<wgpu::Texture>> = m.own
                     .roto_mattes
                     .iter()
                     .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                     .collect();
-                let planes: Vec<Option<wgpu::Texture>> = m
+                let planes: Vec<Option<wgpu::Texture>> = m.own
                     .planes
                     .iter()
                     .map(|slot| {
@@ -395,7 +395,7 @@ impl Realiser<'_> {
                 } else {
                     1.0
                 };
-                let plans: Vec<GraphClosure<'_>> = m
+                let plans: Vec<GraphClosure<'_>> = m.own
                     .graph_fx
                     .iter()
                     .map(|plan| {
@@ -422,10 +422,10 @@ impl Realiser<'_> {
                     &[],
                     &tables,
                     &[],
-                    &self.load_flare_lens(&m.flare_lens_files),
+                    &self.load_flare_lens(&m.own.flare_lens_files),
                     &[],
-                    &m.mask_paths,
-                    &m.points_schedules,
+                    &m.own.mask_paths,
+                    &m.own.points_schedules,
                     &side,
                     &graphs,
                     None,

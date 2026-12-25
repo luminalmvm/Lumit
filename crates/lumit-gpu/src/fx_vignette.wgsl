@@ -28,6 +28,7 @@ struct Params {
     power: f32,
     _pad1: f32,
     _pad2: f32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -80,16 +81,16 @@ fn vignette(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(dst, xy, o);
         return;
     }
-    let fsize = vec2<f32>(size);
+    let fsize = p.frame.zw;
+    let centre = p.frame.xy + fsize * 0.5;
     if (p.model == 1u) {
-        let keep = lens_keep(vec2<f32>(xy) + vec2<f32>(0.5) - fsize * 0.5, fsize.x * 0.5);
+        let keep = lens_keep(vec2<f32>(xy) + vec2<f32>(0.5) - centre, fsize.x * 0.5);
         textureStore(dst, xy, vec4<f32>(o.rgb * (1.0 - p.mix_amt) + o.rgb * keep * p.mix_amt, o.a));
         return;
     }
     let half = min(fsize.x, fsize.y) * 0.5;
     let rx = (fsize.x * 0.5) * (1.0 - p.roundness) + half * p.roundness;
     let ry = (fsize.y * 0.5) * (1.0 - p.roundness) + half * p.roundness;
-    let centre = fsize * 0.5;
     let pos = vec2<f32>(xy) + vec2<f32>(0.5) - centre;
     let nx = pos.x / rx;
     let ny = pos.y / ry;

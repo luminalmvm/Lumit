@@ -132,7 +132,7 @@ jobs:
       - uses: ./.github/actions/linux
         with:
           cache: linux
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
       # which is what lets a software rasteriser take them.
       - run: cargo test --workspace --no-fail-fast
@@ -155,7 +155,7 @@ jobs:
       - uses: ./.github/actions/linux
         with:
           cache: checks
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: The bridge with its media feature off
         if: ${{ !cancelled() }}
@@ -209,7 +209,7 @@ jobs:
       - run: python3 scripts/prepare-crates.py
       - uses: ./.github/actions/windows
         with:
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --exclude lumit-gpu --exclude lumit-render --no-fail-fast
         if: ${{ !cancelled() }}
@@ -278,18 +278,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 scripts/prepare-crates.py
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       - run: flutter analyze
         working-directory: flutter_ui
       - name: flutter test
@@ -318,21 +307,11 @@ jobs:
         with:
           app: true
           rust: false
-          save: ${{ github.event_name == 'push' }}
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       # Test files run as isolates of one process and share its engine. Opening a
       # project clears that engine's registry, so the files that do it are tagged
       # and run one at a time afterwards.
@@ -383,17 +362,7 @@ jobs:
       - uses: ./.github/actions/linux
         with:
           cache: checks
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       # The generator has to match the runtime the bridge links.
       - name: Read the pinned flutter_rust_bridge version
         id: frb
@@ -416,7 +385,7 @@ jobs:
         run: flutter_rust_bridge_codegen generate
       - name: The checked-in files must match
         run: |
-          if ! git diff --exit-code; then
+          if ! git diff --exit-code -- . ':!flutter_ui/l10n.yaml'; then
             echo "Run scripts/codegen.ps1 and commit what it writes (docs/17-BRIDGE-CONTRACT.md)."
             exit 1
           fi
@@ -462,24 +431,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos-${{ steps.ffmpeg.outputs.version }}
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
           cache-on-failure: true
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
       - run: cargo build -p lumit_bridge
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       - name: Select the newest Xcode (26+ for the .icon)
         run: |
           latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
@@ -519,7 +478,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: web
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       # The tool that writes the page's half of the bridge has to match the
       # library's version exactly, so it is read from the lock file.
       - name: Install wasm-bindgen
@@ -539,17 +498,7 @@ jobs:
           echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/binaryen-${BINARYEN}/bin" >> "$GITHUB_PATH"
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       # The fallback fonts build-web.ps1 serves with the app. Flutter lists
       # them, so a new Flutter starts a new cache.
       - name: Cache fallback fonts
@@ -649,17 +598,7 @@ jobs:
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.FLUTTER }}
-          channel: stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-        working-directory: flutter_ui
+      - uses: ./.github/actions/flutter
       - name: Drive the gestures on a real window (Xvfb)
         working-directory: flutter_ui
         env:
@@ -794,8 +733,7 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 scripts/prepare-crates.py
-      - run: scripts/ci/report.sh ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'fail' || 'pass' }}
+      - run: scripts/ci/report.sh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

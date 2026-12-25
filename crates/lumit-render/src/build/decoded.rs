@@ -1,4 +1,7 @@
+use rayon::prelude::*;
 use std::sync::Arc;
+
+const SHUTTER_RUN: usize = 16384;
 
 use lumit_core::model::Layer;
 use uuid::Uuid;
@@ -129,22 +132,53 @@ pub(super) fn shutter_average(
         return wide_average(lp, rgba, &offsets, mix);
     }
     let n = rgba.len();
-    let mut sum = vec![0u32; n];
+    let mut moments: Vec<(&[u8], u32)> = Vec::new();
     for bits in offsets.iter().map(|off| off.to_bits()) {
         let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
             Some((_, None)) => continue,
-            Some((_, Some(m))) => m.source.host().filter(|bytes| bytes.len() == n),
-            _ => None,
+            Some((_, Some(m))) if m.format == lp.format => m
+                .source
+                .host()
+                .filter(|v| v.len() == n)
+                .unwrap_or(rgba)
+                .as_slice(),
+            _ => rgba.as_slice(),
         };
-        for (s, &b) in sum.iter_mut().zip(moment.unwrap_or(rgba).iter()) {
-            *s += u32::from(b);
+        match moments.iter_mut().find(|(m, _)| std::ptr::eq(*m, moment)) {
+            Some((_, times)) => *times += 1,
+            None => moments.push((moment, 1)),
         }
     }
     let count = offsets.len() as u32;
-    let average: Vec<u8> = sum
-        .iter()
-        .map(|&s| ((s + count / 2) / count) as u8)
+    let solid = |m: &[u8]| {
+        m.par_chunks(SHUTTER_RUN)
+            .all(|m| m[3..].iter().step_by(4).all(|a| *a == u8::MAX))
+    };
+    if moments.iter().map(|(_, times)| times).sum::<u32>() != count
+        || !solid(rgba)
+        || !moments.iter().all(|(m, _)| solid(m))
+    {
+        return wide_average(lp, rgba, &offsets, mix);
+    }
+    let mean: Vec<u8> = (0..=255 * count)
+        .map(|s| ((s + count / 2) / count) as u8)
         .collect();
+    let mut average = vec![0u8; n];
+    average
+        .par_chunks_mut(SHUTTER_RUN)
+        .enumerate()
+        .for_each(|(k, out)| {
+            let from = k * SHUTTER_RUN;
+            let mut sum = [0u32; SHUTTER_RUN];
+            for (moment, times) in &moments {
+                for (s, &b) in sum.iter_mut().zip(&moment[from..from + out.len()]) {
+                    *s += u32::from(b) * times;
+                }
+            }
+            for (out, s) in out.iter_mut().zip(sum) {
+                *out = mean.get(s as usize).copied().unwrap_or(u8::MAX);
+            }
+        });
     Arc::new(if mix >= 1.0 {
         average
     } else {
@@ -158,16 +192,22 @@ fn wide_average(
     offsets: &[f64],
     mix: f64,
 ) -> Arc<Vec<u8>> {
-    let deep = lp.format == lumit_media::decode::PixelFormat::Srgb16;
-    let bytes = if deep { 2 } else { 4 };
-    let read = |v: &[u8]| {
-        if deep {
-            f32::from(u16::from_le_bytes([v[0], v[1]]))
-        } else {
-            f32::from_le_bytes([v[0], v[1], v[2], v[3]])
-        }
+    use lumit_media::decode::PixelFormat;
+    let format = lp.format;
+    let bytes = format.bytes_per_px() / 4;
+    let read = |v: &[u8]| match format {
+        PixelFormat::Srgb8 => f32::from(v[0]),
+        PixelFormat::Srgb16 => f32::from(u16::from_le_bytes([v[0], v[1]])),
+        PixelFormat::LinearF32 => f32::from_le_bytes([v[0], v[1], v[2], v[3]]),
     };
-    let moments: Vec<_> = offsets
+    let write = |v: &mut [u8], value: f32| match format {
+        PixelFormat::Srgb8 => v[0] = value.round() as u8,
+        PixelFormat::Srgb16 => v.copy_from_slice(&(value.round() as u16).to_le_bytes()),
+        PixelFormat::LinearF32 => v.copy_from_slice(&value.to_le_bytes()),
+    };
+    let mix = mix.clamp(0.0, 1.0) as f32;
+    let count = offsets.len() as f32;
+    let mut moments: Vec<(&[u8], f32)> = offsets
         .iter()
         .filter_map(|off| {
             match lp
@@ -176,43 +216,48 @@ fn wide_average(
                 .find(|(o, _)| o.to_bits() == off.to_bits())
             {
                 Some((_, None)) => None,
-                Some((_, Some(m))) if m.format == lp.format => Some(
+                Some((_, Some(m))) if m.format == format => Some((
                     m.source
                         .host()
                         .filter(|v| v.len() == rgba.len())
                         .unwrap_or(rgba)
                         .as_slice(),
-                ),
-                _ => Some(rgba.as_slice()),
+                    mix,
+                )),
+                _ => Some((rgba.as_slice(), mix)),
             }
         })
         .collect();
-    let count = offsets.len() as f32;
-    let mix = mix.clamp(0.0, 1.0) as f32;
-    let mut out = rgba.as_ref().clone();
-    let mut sum = [0.0f32; 4096];
-    for (i, dst) in out.chunks_mut(bytes * sum.len()).enumerate() {
-        let start = i * bytes * sum.len();
-        sum.fill(0.0);
-        for moment in &moments {
-            let src = &moment[start..start + dst.len()];
-            for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
-                *s += read(v);
-            }
-        }
-        for (v, s) in dst.chunks_exact_mut(bytes).zip(&sum) {
-            let average = *s / count;
-            let value = if mix >= 1.0 {
-                average
-            } else {
-                read(v) * (1.0 - mix) + average * mix
-            };
-            if deep {
-                v.copy_from_slice(&(value.round() as u16).to_le_bytes());
-            } else {
-                v.copy_from_slice(&value.to_le_bytes());
-            }
-        }
+    if mix < 1.0 {
+        moments.push((rgba.as_slice(), (1.0 - mix) * count));
     }
+    const RUN: usize = 1024;
+    let mut out = vec![0u8; rgba.len()];
+    let run = |(i, dst): (usize, &mut [u8])| {
+        let start = i * bytes * 4 * RUN;
+        let mut sum = [[0.0f32; 4]; RUN];
+        for (moment, weight) in &moments {
+            let src = &moment[start..start + dst.len()];
+            for (sum, px) in sum.iter_mut().zip(src.chunks_exact(bytes * 4)) {
+                let alpha = read(&px[bytes * 3..]) * weight;
+                for (s, v) in sum.iter_mut().zip(px.chunks_exact(bytes).take(3)) {
+                    *s += read(v) * alpha;
+                }
+                sum[3] += alpha;
+            }
+        }
+        for (px, sum) in dst.chunks_exact_mut(bytes * 4).zip(&sum) {
+            let [colour @ .., alpha] = sum;
+            if *alpha > 0.0 {
+                for (v, c) in px.chunks_exact_mut(bytes).zip(colour) {
+                    write(v, c / alpha);
+                }
+                write(&mut px[bytes * 3..], alpha / count);
+            }
+        }
+    };
+    out.par_chunks_mut(bytes * 4 * RUN)
+        .enumerate()
+        .for_each(run);
     Arc::new(out)
 }

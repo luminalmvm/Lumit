@@ -100,8 +100,8 @@ import 'easing_curve.dart';
 import 'key_block.dart';
 import 'easing_editor.dart';
 import 'graph_editor_frb.dart';
-import 'graph_lens_guides.dart' show GraphLensSwitch;
 import 'graph_maths.dart';
+import 'graph_lens_guides.dart' show GraphLensSwitch;
 import 'comp_graph_panel.dart' show CompGraphPanel;
 import 'graph_box_lanes.dart';
 import 'retime_commands.dart';
@@ -126,7 +126,7 @@ import 'place_items.dart';
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
-import 'shape_entries.dart';
+import 'timeline_shape_rows_frb.dart' show deleteShapeEntriesAt;
 import 'template_place.dart' show placeTemplateInTimeline;
 import '../widgets/row_marquee.dart' show RowMarquee;
 import '../widgets/share_marks.dart';
@@ -1902,14 +1902,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     };
     final atIn = action == 'layer.move.in' || action == 'layer.trim.in';
     final frame = ui.playheadFrame.value;
-    final (fpsNum, fpsDen) = ui.model.fpsExact;
 
     var changed = false;
     for (final entry in ui.model.layers) {
-      if (!selected.contains(entry.layer.internallayerId)) continue;
+      if (!selected.contains(entry.layer.internallayerId) ||
+          entry.info.switches.locked) {
+        continue;
+      }
       final span = entry.info.span;
-      final inFrame = frameOfTime(span.inPoint, fpsNum, fpsDen);
-      final outFrame = frameOfTime(span.outPoint, fpsNum, fpsDen);
+      final inFrame = entry.info.inFrame;
+      final outFrame = entry.info.outFrame;
       final delta = clampBarDelta(
         grab: grab,
         // The out point is the frame after the last one shown, so the end
@@ -1925,16 +1927,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       final newIn = inFrame + (grab == BarGrab.trimOut ? 0 : delta);
       final newOut = outFrame + (grab == BarGrab.trimIn ? 0 : delta);
       if (newOut <= newIn) continue;
+      final to = comp.timeOfFrame(frame: atIn ? newIn : newOut);
       entry.layer.setSpan(
-        span: BridgeSpan(
-          inPoint: comp.timeOfFrame(frame: newIn),
-          outPoint: comp.timeOfFrame(frame: newOut),
-          // Moving carries the content with the bar, so time zero travels too.
-          startOffset: grab == BarGrab.move
-              ? comp.timeOfFrame(
-                  frame: frameOfTime(span.startOffset, fpsNum, fpsDen) + delta)
-              : span.startOffset,
-        ),
+        span: grab == BarGrab.move
+            ? spanMoved(span,
+                from: atIn ? span.inPoint : span.outPoint, to: to)
+            : BridgeSpan(
+                inPoint: atIn ? to : span.inPoint,
+                outPoint: atIn ? span.outPoint : to,
+                startOffset: span.startOffset,
+              ),
       );
       changed = true;
     }
@@ -2210,6 +2212,22 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   /// The lane view's selected keyframes, as `rowId#index` (docs/07 §4.3) —
   /// what the marquee gathered. Session state, like the twirl set.
+  Map<String, List<BridgeKeyframe>> _visibleKeys = const {};
+  bool _picksAhead = false;
+
+  Map<String, List<BridgeKeyframe>> _graphKeys = const {};
+
+  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> lanes,
+      Map<String, List<BridgeKeyframe>> graph) {
+    final ahead = _picksAhead;
+    _picksAhead = false;
+    if (!ahead) {
+      carryPicks(_laneKeySelection, _visibleKeys, lanes);
+      carryPicks(_graphKeySelection, _graphKeys, graph);
+    }
+    _visibleKeys = lanes;
+    _graphKeys = graph;
+  }
   final Set<String> _laneKeySelection = {};
 
   /// The same set, published for the lanes to listen to — the lane half's
@@ -3048,35 +3066,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final wanted = <String, Set<String>>{};
-    for (final path in _selectedProperties) {
-      final layerId = layerIdOfPath(path);
-      if (layerId == null) continue;
-      final stem = '${contentsPath(layerId)}/';
-      if (!path.startsWith(stem)) continue;
-      final id = path.substring(stem.length);
-      if (id.isEmpty || id.contains('/')) continue;
-      (wanted[layerId] ??= {}).add(id);
-    }
-    if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
-      final ids = wanted[entry.layer.internallayerId.toString()];
-      if (ids == null) continue;
-      try {
-        var contents = entry.layer.getShapeContents();
-        final before = contents.length;
-        for (final id in ids) {
-          contents = contents.without(UuidValue.fromString(id));
-        }
-        if (contents.length == before) continue;
-        entry.layer.setShapeContents(contents: contents, at: null);
-        deleted = true;
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
-    }
-    if (!deleted) return false;
+    if (!deleteShapeEntriesAt(ui, _selectedProperties)) return false;
     setState(() => _selectedProperties.removeWhere((path) {
           final owner = layerIdOfPath(path);
           return owner != null && isUnderPath(contentsPath(owner), path);
@@ -3493,7 +3483,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           next = KeyEaseClaim(
             channelId: channelId,
             index: index,
-            frame: keyFrame(channel.keys[index], ui.model.fps).round(),
+            frame: keyHeldFrame(channel.keys[index], ui.model.fps),
             unit: graphChannelUnit(channel),
             ease: keyEaseOf(channel.keys, index),
             apply: _applyKeyEase,
@@ -3886,6 +3876,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (!mounted || pasted.isEmpty) return;
     if (!_graph) {
       _onLaneKeysSelected({for (final k in pasted) '${k.path}#${k.index}'});
+      _picksAhead = true;
       _publishLaneKeys();
       return;
     }
@@ -3893,6 +3884,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _graphKeySelection
         ..clear()
         ..addAll({for (final k in pasted) '${k.id}#${k.index}'});
+      _picksAhead = true;
       _selectedProperties
         ..clear()
         ..addAll({for (final k in pasted) k.path});
@@ -4712,14 +4704,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final run = !HardwareKeyboard.instance.isShiftPressed &&
         data is FootageDragData &&
         data.footage.length > 1;
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || LumitUiState.framesOf(facts) <= 1) {
-        return run ? still : frames;
-      }
-      final seconds = facts.duration.num / max(1, facts.duration.den);
-      return max(1, (seconds * fps).round());
-    }
+    int footageFrames(FootageReference f) =>
+        ui.footageFramesHere(f) ?? (run ? still : frames);
 
     final (length, label) = switch (data) {
       FootageDragData(:final footage, :final label) => (
@@ -4729,7 +4715,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           label,
         ),
       CompDragData(:final comp, :final label) => (
-          _dropCompFrames ??= comp.durationFrames().toInt(),
+          _dropCompFrames ??= ui.framesHere(comp),
           label,
         ),
       SolidDragData(:final label) => (frames, label),
@@ -5139,6 +5125,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _properties._shownClips = {for (final layer in rows) ...layer.openClips};
     _indexSharedLanes(rows);
     final channels = _channelsFor(ui, _selectedProperties);
+    _carryKeyPicks({
+      for (final layer in rows)
+        for (final row in layer.laneRows)
+          if (row is! FoldWaveformRow) layer.pathOf(row): layer.keysOf(row),
+    }, {for (final c in channels) c.id: c.keys});
     _publishKeyEase(ui, channels);
     final work = _workPreview.value ?? ui.model.heldWorkArea;
     // The block heights, as a plain list. Still needed even though the rows
@@ -6049,6 +6040,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                     selectedKeys: _graphKeySelection,
                                     otherKeys: _otherGraphKeys(shown),
                                     onSelectionChanged: () {
+                                      _picksAhead = true;
                                       _pickKeyRows(shown);
                                       _shareKeys();
                                       setState(() {});

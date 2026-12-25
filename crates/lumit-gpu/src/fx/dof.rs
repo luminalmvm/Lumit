@@ -139,6 +139,7 @@ struct AdjustParams {
     opacity: f32,
     masked: u32,
     _pad: [f32; 2],
+    background:[f32;4],
 }
 
 /// The generic Matte dissolve's one number: 1 to invert the matte.
@@ -465,6 +466,7 @@ impl FxEngine {
         w: u32,
         h: u32,
         opacity: f32,
+        background: [f64; 4],
     ) -> wgpu::Texture {
         self.three_input_pass(
             ctx,
@@ -478,6 +480,7 @@ impl FxEngine {
             bytemuck::bytes_of(&AdjustParams {
                 opacity,
                 masked: u32::from(coverage.is_some()),
+                background:background.map(|v|v as f32),
                 _pad: [0.0; 2],
             }),
         )

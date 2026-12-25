@@ -687,11 +687,13 @@ fn open_video(
 ) -> Result<VideoTrack, MediaError> {
     // The ladder: prove each rung with a test encode, then open the real
     // context; a rung that proves but won't re-open also falls through.
-    let mut opened: Option<AVCodecContext> = None;
+    let mut opened: Option<(AVCodecContext, Option<Vec<u8>>)> = None;
     let picked = pick_first_working(encoder_candidates(video.codec), |name| {
-        match test_encode(name, video).and_then(|()| build_video_ctx(name, video, global_header)) {
-            Ok(ctx) => {
-                opened = Some(ctx);
+        let ready = test_encode(name, video)
+            .and_then(|headers| Ok((build_video_ctx(name, video, global_header)?, headers)));
+        match ready {
+            Ok(ready) => {
+                opened = Some(ready);
                 true
             }
             Err(e) => {
@@ -704,7 +706,7 @@ fn open_video(
             }
         }
     });
-    let (ctx, encoder) = match (opened, picked) {
+    let ((ctx,headers), encoder) = match (opened, picked) {
         (Some(ctx), Some(name)) => (ctx, name),
         _ => {
             return Err(MediaError::Ffmpeg(format!(
@@ -714,7 +716,7 @@ fn open_video(
         }
     };
 
-    video_track(output, video, encoder, ctx, None)
+    video_track(output, video, encoder, ctx, None, headers.filter(|_|global_header))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -724,6 +726,7 @@ fn video_track(
     encoder: &'static str,
     ctx: AVCodecContext,
     input: Option<VideoInput>,
+    driver_headers:Option<Vec<u8>>,
 ) -> Result<VideoTrack, MediaError> {
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
@@ -731,6 +734,9 @@ fn video_track(
         && matches!(output.oformat().name().to_bytes(), b"mp4" | b"mov");
     {
         let mut par = ctx.extract_codecpar();
+        if let Some(headers) = driver_headers {
+            crate::vaapi::set_headers(&mut par, &headers)?;
+        }
         if apple_hevc {
             // SAFETY: `par` is a fresh copy this function owns, and the tag is
             // a plain field the muxer reads when the header is written.

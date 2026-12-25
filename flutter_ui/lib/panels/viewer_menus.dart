@@ -364,7 +364,8 @@ List<Widget> viewerClockRows(
     viewerRow(
         l10n.viewerMenuCopyTime,
         () => Clipboard.setData(ClipboardData(
-            text: timecodeOfRate(frame, settings.fpsNum, settings.fpsDen))),
+            text: timecodeOfRate(frame + ui.model.startFrame, settings.fpsNum,
+                settings.fpsDen))),
         close,
         id: 'viewer-menu-copy-time'),
     viewerRow(
@@ -482,7 +483,8 @@ Future<void> saveViewerFrame(
   final frame = ui.playheadFrame.value;
   final settings = host.comp.getSettings();
   final name = _frameFileName(settings.name,
-      timecodeOfRate(frame, settings.fpsNum, settings.fpsDen));
+      timecodeOfRate(
+          frame + ui.model.startFrame, settings.fpsNum, settings.fpsDen));
   final path = await pickFrameSaveLocation(name);
   if (path == null) return;
   try {

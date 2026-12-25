@@ -1,3 +1,4 @@
+use super::kept_raster::moved_art;
 use lumit_core::model::Layer;
 use lumit_media::decode::PixelFormat;
 use std::sync::Arc;
@@ -7,14 +8,24 @@ pub(super) fn stamp(
     lt: f64,
     origin: Option<(f32, f32)>,
     rgba: &mut Arc<Vec<u8>>,
+    sizes: (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) {
+    let (masks, paint) = moved_art(layer, origin);
+    stamp_art((&masks, &paint), lt, rgba, sizes, format);
+}
+
+fn stamp_art(
+    (masks, paint): (&[lumit_core::mask::Mask], &[lumit_core::paint::PaintStroke]),
+    lt: f64,
+    rgba: &mut Arc<Vec<u8>>,
     (w, h, natural): (u32, u32, (f32, f32)),
     format: PixelFormat,
 ) {
-    let (masks, paint) = super::kept_raster::moved_art(layer, origin);
     let rgba = Arc::make_mut(rgba);
     let paint_at = |rgba: &mut [u8], strokes: fn(&mut [u8], u32, u32, f64, f64, &[_], f64)| {
         let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
-        strokes(rgba, w, h, nw, nh, &paint, lt);
+        strokes(rgba, w, h, nw, nh, paint, lt);
     };
     match format {
         PixelFormat::LinearF32 => paint_at(rgba, lumit_core::paint::apply_strokes_f32),
@@ -37,7 +48,7 @@ pub(super) fn stamp(
         h,
         f64::from(natural.0),
         f64::from(natural.1),
-        &masks,
+        masks,
         lt,
     );
 }

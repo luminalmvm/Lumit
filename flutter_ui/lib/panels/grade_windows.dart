@@ -132,16 +132,27 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
                       ? null
                       : () {
                           final shot = _shot;
-                          final placed = shape == 0 &&
-                                  shot != null &&
-                                  !_anyChanged(['x', 'y', 'w', 'h']
-                                      .map((r) => 'win${n}_$r'))
-                              ? gradeWindowStart(ui, shot, n)
-                              : const <String, BridgeEffectValue>{};
-                          _set({
-                            ...placed,
-                            'win${n}_shape':
-                                BridgeEffectValue.choice(shape == i + 1 ? 0 : i + 1)
+                          final next = shape == i + 1 ? 0 : i + 1;
+                          final start = next == 0 || shot == null
+                              ? const <String, BridgeEffectValue>{}
+                              : gradeWindowStart(ui, shot, n);
+                          bool rests(BridgeEffectInstanceInfo? on) =>
+                              switch (_value('win${n}_shape', on)) {
+                                BridgeEffectValue_Choice(:final field0) =>
+                                  field0 == 0,
+                                _ => true,
+                              } &&
+                              start.keys.every((id) =>
+                                  _GradeModel._near(
+                                      _float(id, on), _defaultFloat(id)));
+                          if (_touches == 0) _touchStart();
+                          _writeMany({
+                            for (final e in start.entries)
+                              e.key: (on) => rests(on)
+                                  ? e.value
+                                  : _value(e.key, on) ?? e.value,
+                            'win${n}_shape': (_) =>
+                                BridgeEffectValue.choice(next),
                           });
                           ui.grade.window.value = shape == i + 1 ? 0 : n;
                         },

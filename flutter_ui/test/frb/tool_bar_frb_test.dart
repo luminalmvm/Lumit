@@ -1,5 +1,6 @@
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -260,10 +261,11 @@ void main() {
       await tester.pump();
       BridgeShapeItem art() => layer.getShapeContents().items.single;
 
-      await tester.tap(find.byWidgetPredicate((w) =>
+      final off = find.byWidgetPredicate((w) =>
           w is Container &&
           w.constraints?.maxWidth == 20 &&
-          w.child is CustomPaint));
+          w.child is CustomPaint);
+      await tester.tap(off);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('colour-picker-cancel')));
       await tester.pumpAndSettle();
@@ -287,6 +289,20 @@ void main() {
       p.state.project!.undo();
       expect((art().strokeWidth as BridgeScalar_Keyframed).field0,
           hasLength(2));
+
+      p.uiState.setSelection(const []);
+      p.uiState.tools.setPaint(ToolGroup.shape, fillOn: false);
+      await tester.pump();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? <String, Object?>{'text': '#336699'}
+              : null);
+      await tester.tap(off.first, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste colour'));
+      await tester.pumpAndSettle();
+      expect(p.uiState.tools.fillOn, isTrue);
     });
 
     testWidgets('the shipped keymap lists all tools and leaves Razor unbound',

@@ -306,6 +306,18 @@ pub(super) fn replacement(
         let sizes = (size_of(file.as_deref(), doc, comp, &layer.kind), new_size);
         if let (Some((from_w, from_h)), Some((to_w, to_h))) = sizes {
             let tr = &layer.transform;
+            let still = |p: &lumit_core::anim::Property, k: f64| match p.animation {
+                lumit_core::anim::Animation::Static(v) => v * (1.0 - k),
+                _ => 0.0,
+            };
+            ops.extend(lumit_core::ops::reshape::children_moved_back(
+                comp,
+                layer.id,
+                (
+                    still(&tr.anchor_x, to_w / from_w),
+                    still(&tr.anchor_y, to_h / from_h),
+                ),
+            ));
             for (prop, property, k) in [
                 (TransformProp::AnchorX, &tr.anchor_x, to_w / from_w),
                 (TransformProp::AnchorY, &tr.anchor_y, to_h / from_h),

@@ -95,6 +95,7 @@ pub struct GpuContext {
     /// sample — so the batch is closed by the *outermost* caller, not the first
     /// one to finish.
     frame_depth: std::cell::Cell<u32>,
+    unsent: std::cell::Cell<u64>,
     pool: std::cell::RefCell<Vec<wgpu::Texture>>,
     scratch: std::sync::Arc<scratch::ScratchTextures>,
     work_made: std::cell::Cell<u64>,
@@ -429,6 +430,17 @@ pub fn diagnostics_to(record: fn(&str)) {
     let _ = DIAGNOSTICS.set(record);
 }
 
+fn report(error: &str) {
+    let said = format!("lumit-gpu: uncaptured wgpu error: {error}");
+    note!("{said}");
+    let seen = ERRORS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if seen < ERRORS_RECORDED {
+        diagnose(&said);
+    } else if seen == ERRORS_RECORDED {
+        diagnose("lumit-gpu: further wgpu errors this session are not recorded");
+    }
+}
+
 fn diagnose(line: &str) {
     if let Some(record) = DIAGNOSTICS.get() {
         record(line);
@@ -701,6 +713,7 @@ impl GpuContext {
             uniform_pool: Default::default(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
+            unsent: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),
@@ -829,6 +842,7 @@ impl GpuContext {
             uniform_pool: self.uniform_pool.clone(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
+            unsent: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: std::sync::Arc::clone(&self.scratch),
             work_made: std::cell::Cell::new(0),
@@ -1112,6 +1126,7 @@ impl GpuContext {
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
     pub fn charge_vram(&self, bytes: u64) {
+        self.unsent.set(self.unsent.get().saturating_add(bytes));
         let credit = self.frame_credit.get();
         let covered = credit.min(bytes);
         self.frame_credit.set(credit - covered);
@@ -1199,6 +1214,7 @@ impl GpuContext {
     /// flare recycles its scratch buffers between batches. Outside a batch this
     /// does nothing, because there is nothing being held back.
     pub fn flush(&self) {
+        self.unsent.set(0);
         let held = self.frame.borrow_mut().take();
         if let Some(enc) = held {
             self.submit([enc.finish()]);
@@ -1378,14 +1394,7 @@ impl GpuContext {
         // report and carry on, in the same shape as the rest of the workspace's
         // diagnostics, rather than to take the process down mid-edit.
         device.on_uncaptured_error(Box::new(|e| {
-            let said = format!("lumit-gpu: uncaptured wgpu error: {}", error_chain(&e));
-            note!("{said}");
-            let seen = ERRORS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if seen < ERRORS_RECORDED {
-                diagnose(&said);
-            } else if seen == ERRORS_RECORDED {
-                diagnose("lumit-gpu: further wgpu errors this session are not recorded");
-            }
+            report(&error_chain(&e));
         }));
         // A lost device is survivable, but only if somebody hears about it. The
         // driver calls this on a thread and at a moment of its own choosing, so
@@ -1470,6 +1479,7 @@ impl GpuContext {
             uniform_pool: Default::default(),
             image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
+            unsent: Default::default(),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),

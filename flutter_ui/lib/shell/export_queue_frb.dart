@@ -895,8 +895,11 @@ class _ExportQueueState extends State<ExportQueueBody> {
               waiting.isEmpty
                   ? null
                   : () {
-                      for (final id in waiting) {
-                        exportQueueRemove(id: id);
+                      for (final item in exportQueueList()) {
+                        if (waiting.contains(item.id) &&
+                            item.state is BridgeExportQueueState_Waiting) {
+                          exportQueueRemove(id: item.id);
+                        }
                       }
                     }),
           row(
@@ -1631,6 +1634,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
       return failed ? LumitTooltip(message: text, child: line) : line;
     }
 
+    if (job.stage != BridgeRemoteStage.exporting) _jobRunning.remove(job.job);
     final amount = remoteSizeOf(job.bytes, job.size);
     return switch (job.stage) {
       BridgeRemoteStage.away => words(l10n.remoteWaitingFor(name)),

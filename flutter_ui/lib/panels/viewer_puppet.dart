@@ -1,3 +1,4 @@
+import 'effect_param_row_frb.dart' show scalarValueAt;
 // The Puppet tools over the picture: the mesh ghost, the pins, and the gestures
 // that place and move them (docs/impl/puppet.md §5, docs/07 §1.7).
 //
@@ -445,7 +446,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _onTapUp(TapUpDetails details) {
     final box = _target;
     if (box == null) {
-      widget.state.postNotice(l10n.selectALayerToPin);
+      widget.state.postNotice(
+          whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPin);
       return;
     }
     // A click on a pin takes hold of it rather than stacking a second one on
@@ -576,6 +578,10 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     // turn for a size (docs/impl/puppet.md §5).
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
+      double now(BridgeScalar s, double none) =>
+          scalarValueAt(s, widget.comp, widget.uiState.playheadFrame.value) ??
+          none;
+      final held = pin;
       final at = box.map.layerOf(details.localPosition);
       final was = box.map.layerOf(details.localPosition - details.delta);
       if (HardwareKeyboard.instance.isAltPressed) {
@@ -583,7 +589,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         final nowR = (at - centre).distance;
         if (wasR > 1e-6) {
           setState(() => _dragScale =
-              ((_dragScale ?? 100) * nowR / wasR).clamp(1.0, 1000.0));
+              ((_dragScale ?? now(held.scale, 100)) * nowR / wasR)
+                  .clamp(1.0, 1000.0));
         }
         return;
       }
@@ -591,7 +598,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
               math.atan2(was.dy - centre.dy, was.dx - centre.dx)) *
           180 /
           math.pi;
-      setState(() => _dragRotation = (_dragRotation ?? 0) + turn);
+      setState(() => _dragRotation =
+          (_dragRotation ?? now(held.rotation, 0)) +
+          turn - 360 * (turn / 360).roundToDouble());
       return;
     }
     setState(() => _dragTo = box.map.layerOf(details.localPosition));

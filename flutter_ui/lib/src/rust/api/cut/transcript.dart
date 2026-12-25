@@ -465,9 +465,8 @@ class BridgeTranscriptExport {
   /// Keep the filler words.
   final bool fillers;
 
-  /// The frames to write, the end exclusive.
-  final int startFrame;
-  final int endFrame;
+  /// The frames to write, each end exclusive.
+  final List<BridgeFrameSpan> spans;
 
   /// For subtitles: the most characters on a line, and lines on screen.
   final int charsPerLine;
@@ -478,8 +477,7 @@ class BridgeTranscriptExport {
     required this.speakers,
     required this.timecodes,
     required this.fillers,
-    required this.startFrame,
-    required this.endFrame,
+    required this.spans,
     required this.charsPerLine,
     required this.lines,
   });
@@ -490,8 +488,7 @@ class BridgeTranscriptExport {
       speakers.hashCode ^
       timecodes.hashCode ^
       fillers.hashCode ^
-      startFrame.hashCode ^
-      endFrame.hashCode ^
+      spans.hashCode ^
       charsPerLine.hashCode ^
       lines.hashCode;
 
@@ -504,8 +501,7 @@ class BridgeTranscriptExport {
           speakers == other.speakers &&
           timecodes == other.timecodes &&
           fillers == other.fillers &&
-          startFrame == other.startFrame &&
-          endFrame == other.endFrame &&
+          spans == other.spans &&
           charsPerLine == other.charsPerLine &&
           lines == other.lines;
 }

@@ -268,6 +268,7 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             comp,
             layer,
             animation: next.volume_db.animation,
+            slot: next.volume_db.extra.get(crate::expression::script::SLOT_KEY).cloned(),
         });
     }
     if before.pan.animation != next.pan.animation {
@@ -275,6 +276,7 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             comp,
             layer,
             animation: next.pan.animation,
+            slot: next.pan.extra.get(crate::expression::script::SLOT_KEY).cloned(),
         });
     }
     if before.audio_routes != next.audio_routes {

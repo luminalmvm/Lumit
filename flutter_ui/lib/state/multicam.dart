@@ -245,11 +245,15 @@ class MulticamState {
         from);
   }
 
-  /// Show the next page of angles, or the one before.
-  /// [angles] is how many the angle viewer shows when it stands on its own,
-  /// with no clip under the playhead to count.
-  void turnPage(int by, {int? angles}) {
-    final count = angles ?? under.value?.multicam.angles.length ?? 0;
+  int angleCount = 0;
+
+  /// Show the next page of angles, or the one before. [angleCount] is how many
+  /// the angle viewer shows, which can stand on its own with no clip under the
+  /// playhead to count.
+  void turnPage(int by) {
+    final count = angleCount > 0
+        ? angleCount
+        : under.value?.multicam.angles.length ?? 0;
     final pages = angleGrid(angles: count, page: 0).pages;
     page.value = (page.value + by).clamp(0, pages - 1);
   }

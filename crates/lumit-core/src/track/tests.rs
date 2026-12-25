@@ -416,6 +416,7 @@ fn the_correction_base_follows_the_link() {
         comp: comp_id,
         layer: cam_id,
         solve_link: to,
+        base: None,
     };
     let undo = apply(&mut doc, &link(Some(footage_id))).expect("linked");
     let base = base_of(&doc, comp_id, cam_id);
@@ -440,9 +441,13 @@ fn the_correction_base_follows_the_link() {
     );
     assert!(has_correction(layer_of(&doc, comp_id, cam_id)));
 
-    apply(&mut doc, &link(None)).expect("unlinked");
+    let before = doc.clone();
+    let relink = apply(&mut doc, &link(None)).expect("unlinked");
     assert!(base_opt(&doc, comp_id, cam_id).is_none());
     assert!(!has_correction(layer_of(&doc, comp_id, cam_id)));
+    apply(&mut doc, &relink).expect("undone");
+    assert_eq!(doc, before);
+    apply(&mut doc, &link(None)).expect("unlinked");
 
     let mut fresh = doc.clone();
     apply(&mut fresh, &link(Some(footage_id))).expect("relinked");

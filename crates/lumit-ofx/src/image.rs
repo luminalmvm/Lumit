@@ -271,6 +271,16 @@ impl Image {
         Ok(image)
     }
 
+    pub(crate) fn multiply_by_alpha(&mut self) {
+        for pixel in self.floats_mut().chunks_exact_mut(CHANNELS) {
+            if let [r, g, b, a] = pixel {
+                *r *= *a;
+                *g *= *a;
+                *b *= *a;
+            }
+        }
+    }
+
     /// The picture, narrowed back to Lumit's working format with row nought at
     /// the top.
     ///

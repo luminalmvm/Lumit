@@ -356,7 +356,8 @@ impl Desk<'_> {
         let full = path.canonicalize().map_err(|_| {
             ScriptError::NotFound(format!("{} could not be found.", path.display()))
         })?;
-        lumit_ingress::read_to_string_capped(&full, MAX_READ_BYTES)
+        lumit_ingress::read_capped(&full, MAX_READ_BYTES)
+            .map(|bytes| lumit_core::text_file::text_of(&bytes))
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 

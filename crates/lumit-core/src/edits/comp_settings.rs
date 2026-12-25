@@ -94,7 +94,7 @@ impl FrameChange {
                 continue;
             }
             let canvas = canvas_layers.contains(&l.id);
-            let outer = l.parent.is_none_or(|id| canvas_layers.contains(&id));
+            let outer = c.parent_of(l).is_none_or(|parent| canvas_layers.contains(&parent.id));
             if !outer && !canvas {
                 continue;
             }
@@ -103,7 +103,7 @@ impl FrameChange {
                 if gain == 1. && shift == 0. {
                     return;
                 }
-                let Some(value) = l.transform.get(prop) else {
+                let Some(value) = l.prop(prop) else {
                     return;
                 };
                 if let Some(animation) = crate::anim::remapped(&value.animation, gain, shift) {

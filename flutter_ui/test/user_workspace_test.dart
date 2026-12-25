@@ -281,6 +281,23 @@ void main() {
       expect(filed(), isNot(before));
     });
 
+    test('another display\'s arrangement leaves a named workspace alone', () {
+      final w = _workspace('display-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Desk');
+      final desk = w.ownSetupDock;
+      final before = jsonEncode(w.userWorkspaces.single.dock);
+
+      w.showDock(without(Panel.notes), user: '');
+      expect(w.activeUserWorkspace, isNull);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock), before);
+
+      w.showDock(DockNode.fromJson(bareSetupDock(desk))! as DockSplit,
+          user: desk[setupWorkspace]);
+      expect((w.activeUserWorkspace, w.activePreset), ('Desk', null));
+    });
+
     test('a workspace renamed under another\'s keeps its own changes', () {
       final w = _workspace('renamed-dock');
       setPanelVisible(w.dock, Panel.align, false);
@@ -304,6 +321,21 @@ void main() {
     });
   });
 
+  test('every display setup knows a workspace by its new name', () {
+    final w = _workspace('renamed-setups');
+    w.saveWorkspaceAs('Mine');
+    w.setupDocks['two'] = w.ownSetupDock;
+    w.renameUserWorkspace('Mine', 'Ours');
+    expect(w.setupDocks['two']![setupWorkspace], 'Ours');
+
+    w.borrowDock(presetLayout(WorkspacePreset.edit), saved: 'edit');
+    w.showOwnDock(presetLayout(WorkspacePreset.colour), user: 'Ours');
+    expect(w.ownSetupDock[setupWorkspace], 'Ours');
+    expect(w.activeUserWorkspace, isNull);
+    w.deleteUserWorkspace('Ours');
+    expect(w.setupDocks['two']![setupWorkspace], '');
+  });
+
   group('the file a workspace travels in', () {
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// refusal rather than as an exception or a workspace that does nothing.
@@ -319,6 +351,14 @@ void main() {
           }),
           isNull,
           reason: 'a theme renamed .lumworkspace is not a workspace');
+    });
+
+    test('a long name in Japanese or Cyrillic is kept, and renames', () {
+      final long = '編集用の広い画面' * 5;
+      final w = _workspace('user-workspace-long')..saveWorkspaceAs(long);
+      w.saveWorkspaceAs('Short');
+      expect(w.renameUserWorkspace('Short', '$long二'), '$long二');
+      expect(_reopened().userWorkspaces.map((s) => s.name), [long, '$long二']);
     });
 
     test('a corrupt file is skipped rather than fatal', () {

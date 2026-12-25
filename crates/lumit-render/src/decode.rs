@@ -793,6 +793,10 @@ pub(crate) fn note_synthesis(layer: Uuid, what: Option<SynthesisRefusal>) {
     let Ok(mut held) = SYNTHESIS_REFUSAL.get_or_init(Default::default).lock() else {
         return;
     };
+    let failing = |held: &Option<(u64, Uuid, SynthesisRefusal)>| {
+        matches!(held, Some((_, _, SynthesisRefusal::Failed(_))))
+    };
+    let was = failing(&held);
     match what {
         Some(why) => *held = Some((lumit_ml::store::generation(), layer, why)),
         // A frame painted proves the machine can paint, so a refusal about the
@@ -806,6 +810,27 @@ pub(crate) fn note_synthesis(layer: Uuid, what: Option<SynthesisRefusal>) {
                 *held = None;
             }
         }
+    }
+    if failing(&held) != was {
+        MODEL_TURNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+static MODEL_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[must_use]
+pub fn model_turns() -> u64 {
+    MODEL_TURNS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn synthesis_identity() -> Option<[u8; 32]> {
+    lumit_ml::synthesis::installed_identity().map(named_for)
+}
+
+fn named_for(pack: [u8; 32]) -> [u8; 32] {
+    match refusal_held() {
+        Some((_, SynthesisRefusal::Failed(_))) => blake3::keyed_hash(&pack, b"failing").into(),
+        _ => pack,
     }
 }
 

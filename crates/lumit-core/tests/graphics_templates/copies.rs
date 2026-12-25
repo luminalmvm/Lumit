@@ -10,8 +10,10 @@ use lumit_core::model::{EffectInstance, EffectValue, LayerKind, TransformProp};
 use lumit_core::ops::{self, Op};
 use lumit_core::template::time::{copy_map, Ends, Timing};
 use lumit_core::template::{
-    author, placed, rows, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO, PLAY_OUTRO,
+    author, placed, rows, ControlKind, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO,
+    PLAY_OUTRO,
 };
+use lumit_core::text::keys::TextKeys;
 use uuid::Uuid;
 
 use crate::kit::{self, control, secs, Kit};
@@ -337,6 +339,21 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
     assert!(def.derived(&inst).iter().any(|r| r.id == "bar_shown"));
     assert!(!def.derived(&inst).iter().any(|r| r.id == PLAY_OUTRO));
 
+    let mut menu = grown.controls.last().unwrap().clone();
+    (menu.id, menu.kind) = ("mood".into(), ControlKind::Menu);
+    menu.options = ["Calm", "Warm", "Wild"].map(String::from).to_vec();
+    grown.controls.push(menu.clone());
+    kit::install(&mut kit, &grown);
+    values::refresh(&mut inst, &kit.doc);
+    assert!(values::set_value(&mut inst, &menu, &Value::Choice(2)));
+    menu.options.remove(1);
+    let chosen = |inst: &_| values::value_of(inst, &menu, 0.0, None);
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+    *grown.controls.last_mut().unwrap() = menu.clone();
+    kit::install(&mut kit, &grown);
+    assert!(values::refresh(&mut inst, &kit.doc));
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+
     values::rebind(&mut inst, kit.logo_comp);
     assert_eq!(values::comp_of(&inst), Some(kit.logo_comp));
     assert!(
@@ -358,6 +375,12 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
 fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
     let (mut kit, template) = kit::kit_with_template();
     let title = Target::Text { layer: kit.title };
+    let layers = &mut kit.doc.comp_mut(kit.tpl).unwrap().layers;
+    let layer = layers.iter_mut().find(|l| l.id == kit.title).unwrap();
+    if let LayerKind::Text { document } = &mut layer.kind {
+        document.keys = Some(Box::new(TextKeys::start("Keyed", secs(0))));
+        document.number = serde_json::from_str("{}").ok();
+    }
     let mut looked = template.clone();
     let style = looked
         .controls
@@ -408,6 +431,9 @@ fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
         rows::read(&made, c, &title),
         Some(Value::Text("Own".into()))
     );
+    let layer = c.layers.iter().find(|l| l.id == kit.title).unwrap();
+    assert!(matches!(&layer.kind, LayerKind::Text { document }
+        if document.keys.is_none() && document.number.is_none()));
     assert_eq!(
         rows::read(&made, c, &opacity(&kit)),
         Some(Value::Number(30.0))

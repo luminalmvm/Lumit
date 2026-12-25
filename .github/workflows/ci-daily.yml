@@ -1,5 +1,6 @@
-# The measurements, once a day on each branch, ahead of the nightly build. Jobs
-# whose files passed the last time are skipped, so a quiet day costs a minute.
+# The measurements, once a day on each branch, ahead of the nightly build. The
+# pull request jobs run again too, which finds tests that only fail sometimes and
+# saves the build caches when merges have skipped the jobs that save them.
 name: ci-daily
 
 on:

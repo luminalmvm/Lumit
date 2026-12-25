@@ -32,7 +32,8 @@ impl GpuEffect for CloneDeformer {
         let inst = D::read(p);
         let k = D::px_scale_of(p);
         let sched = aux.schedule();
-        let grow = sched.map_or([0.0; 2], |s| [s.grow[0] as f32, s.grow[1] as f32]);
+        let [x, y, ..] = lumit_core::fx::schema::frame_rect(p).unwrap_or_default();
+        let grow = sched.map_or([x, y], |s| [s.grow[0] as f32 + x, s.grow[1] as f32 + y]);
         let shapes = sched.and_then(|s| s.clone_shapes.as_deref());
         let reads = Reads {
             copies: shapes.map(|c| &c.copies[..]),

@@ -303,6 +303,10 @@ impl PluginHost for Gated {
         }
         self.inner.settle(inst, made_with, handed)
     }
+
+    fn switched_off(&self) -> bool {
+        is_disabled(&self.identifier)
+    }
 }
 
 /// What a switched-off plugin files under its instance. Read as a **key** by

@@ -18,6 +18,8 @@ use uuid::Uuid;
 use crate::settings::{Format, Settings};
 use crate::{Host, Picture, Still};
 
+mod masks;
+
 struct Stills;
 
 impl Host for Stills {
@@ -747,4 +749,234 @@ fn a_morph_exports_as_shape_keys_a_player_blends_as_lumit_does() {
             }
         }
     }
+}
+
+#[test]
+fn an_svg_keeps_all_of_blurred_text_set_on_a_path() {
+    let line = BezierPath {
+        vertices: vec![vertex(300.0, 300.0), vertex(700.0, 300.0)],
+        closed: false,
+    };
+    let mut guide = Mask::rectangle(0.0, 0.0, 1.0, 1.0);
+    guide.path = line;
+    let words = TextDocument {
+        text: "Lumit".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 40.0,
+        fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        path: Some(guide.id),
+        path_offset: Property::zero(),
+        animators: Vec::new(),
+        captions: None,
+        style: Box::default(),
+        paragraph: Default::default(),
+        extra: serde_json::Map::new(),
+    };
+    let mut title = base_layer(
+        "Title".into(),
+        LayerKind::Text { document: words },
+        r(1.0),
+        TransformGroup::default(),
+    );
+    title.masks = vec![guide];
+    title.effects = vec![effect("blur", &[("radius", 4.0)])];
+    let main = comp("Main", 800, 400, 1, vec![title]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let settings = Settings {
+        format: Format::Svg,
+        ..Settings::default()
+    };
+    let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+    let svg = String::from_utf8(out.bytes).unwrap();
+    let filter = svg.split("<filter ").nth(1).unwrap();
+    let read = |name: &str| -> f64 {
+        let from = filter.split(&format!(" {name}=\"")).nth(1).unwrap();
+        from.split('"').next().unwrap().parse().unwrap()
+    };
+    assert!(read("x") + read("width") > 420.0, "{filter:.200}");
+    assert!(read("y") + read("height") > 300.0, "{filter:.200}");
+}
+
+#[test]
+fn a_curved_path_is_exported_curved() {
+    use lumit_core::motion_path::{position, MotionPath};
+    let linear = |t: f64, v: f64| key(t, v, SideInterp::Linear, SideInterp::Linear);
+    let tr = TransformGroup {
+        motion_path: MotionPath::Curved,
+        position_x: keyed(vec![
+            linear(0.0, 100.0),
+            linear(1.0, 300.0),
+            linear(2.0, 300.0),
+        ]),
+        position_y: keyed(vec![
+            linear(0.0, 100.0),
+            linear(1.0, 100.0),
+            linear(2.0, 300.0),
+        ]),
+        ..TransformGroup::default()
+    };
+    let square = BezierPath {
+        vertices: vec![vertex(0.0, 0.0), vertex(20.0, 0.0), vertex(20.0, 20.0)],
+        closed: true,
+    };
+    let fill = LinearColour([1.0, 1.0, 1.0, 1.0]);
+    let kind = LayerKind::Shape {
+        contents: vec![ShapeEntry::Item(ShapeItem::filled("Square", square, fill))],
+    };
+    let dot = base_layer("Dot".into(), kind, r(2.0), tr.clone());
+    let main = comp("Main", 400, 400, 2, vec![dot]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let doc = Arc::new(doc);
+    let out = crate::export(&doc, id, &Settings::default(), &Stills).unwrap();
+    let json: Value = serde_json::from_slice(&out.bytes).unwrap();
+    let p = &layer(&json["layers"], "Dot")["ks"]["p"];
+    let mut bends = false;
+    for f in 0..60 {
+        let t = f64::from(f) / 30.0;
+        let (x, y, _) = position(&tr, t, true, &|p| p.value_at(t));
+        let read = (
+            play(&p["x"], f64::from(f))[0],
+            play(&p["y"], f64::from(f))[0],
+        );
+        assert!(
+            (read.0 - x).abs() < 0.1 && (read.1 - y).abs() < 0.1,
+            "{f}: {read:?} {x} {y}"
+        );
+        bends |= (x - tr.position_x.value_at(t)).abs() > 5.0;
+    }
+    assert!(bends);
+
+    let settings = Settings {
+        format: Format::Svg,
+        ..Settings::default()
+    };
+    let svg = crate::export(&doc, id, &settings, &Stills).unwrap();
+    let svg = String::from_utf8(svg.bytes).unwrap();
+    let moved = svg.split("type=\"translate\"").nth(1).expect("a move");
+    let places = moved.split("values=\"").nth(1).expect("places");
+    let places = places.split('"').next().unwrap_or_default();
+    let off = places.split(';').any(|place| {
+        let at: Vec<f64> = place
+            .split([',', ' '])
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        matches!(at[..], [x, y] if (y - 100.0).abs() > 5.0 && (x - 300.0).abs() > 5.0)
+    });
+    assert!(off, "{places}");
+}
+
+#[test]
+fn what_has_no_equal_is_listed_as_left_out() {
+    let square = BezierPath {
+        vertices: vec![vertex(0.0, 0.0), vertex(20.0, 0.0), vertex(20.0, 20.0)],
+        closed: true,
+    };
+    let fill = LinearColour([1.0, 1.0, 1.0, 1.0]);
+    let kind = LayerKind::Shape {
+        contents: vec![ShapeEntry::Item(ShapeItem::filled("Square", square, fill))],
+    };
+    let mut dot = base_layer("Dot".into(), kind, r(2.0), at(50.0, 50.0));
+    let mut shadow = effect("drop_shadow", &[]);
+    let blend = shadow.params.iter_mut().find(|p| p.id == "blend").unwrap();
+    blend.value = lumit_core::model::EffectValue::Choice(2);
+    dot.effects = vec![shadow];
+    let mut main = comp("Main", 400, 400, 2, vec![dot]);
+    let mut group: lumit_core::group::LayerGroup = serde_json::from_value(serde_json::json!({
+        "id": Uuid::now_v7(), "name": "Pair", "members": [main.layers[0].id],
+    }))
+    .unwrap();
+    group.effects = vec![effect("glow", &[])];
+    main.groups = vec![group];
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let doc = Arc::new(doc);
+    for format in [Settings::default().format, Format::Svg] {
+        let settings = Settings {
+            format,
+            ..Settings::default()
+        };
+        let out = crate::export(&doc, id, &settings, &Stills).unwrap();
+        let said = |at: &str| out.issues.iter().any(|i| i.place.join("/") == at);
+        assert!(said("Main/Pair/Glow"), "{:?}", out.issues);
+        assert!(said("Main/Dot/Drop shadow/Blend"), "{:?}", out.issues);
+    }
+}
+
+#[test]
+fn a_shape_sized_from_another_layer_is_written_at_that_size() {
+    let mut card = ShapeItem::filled(
+        "Card",
+        Mask::rectangle(0.0, 0.0, 1.0, 1.0).path,
+        LinearColour([1.0; 4]),
+    );
+    let mut size = ball_layer_primitive();
+    size.width.animation =
+        Animation::Expression("thisComp.layer(\"Guide\").transform.position[0]".into());
+    size.width
+        .set_expression_language(lumit_core::expression::script::Language::JavaScript);
+    size.height = Property::fixed(50.0);
+    card.primitive = Some(size);
+    let half = ShapeModifier {
+        id: Uuid::now_v7(),
+        name: "Trim".into(),
+        hidden: false,
+        own: true,
+        kind: ModifierKind::Trim(Trim {
+            start: Property::zero(),
+            end: Property::fixed(50.0),
+            offset: Property::zero(),
+            extra: serde_json::Map::new(),
+        }),
+    };
+    let written = |format, contents| {
+        let card = base_layer(
+            "Card".into(),
+            LayerKind::Shape { contents },
+            r(1.0),
+            at(200.0, 200.0),
+        );
+        let guide = base_layer("Guide".into(), LayerKind::Null, r(1.0), at(120.0, 0.0));
+        let main = comp("Main", 400, 400, 1, vec![card, guide]);
+        let id = main.id;
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Composition(main.into()));
+        let settings = Settings {
+            format,
+            ..Settings::default()
+        };
+        let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+        assert!(out.issues.iter().any(|i| i.reason == "expression_baked"));
+        String::from_utf8(out.bytes).unwrap()
+    };
+    let art = ShapeEntry::Item(card);
+    let cut = vec![art.clone(), ShapeEntry::Modifier(half)];
+    let lottie: Value = serde_json::from_str(&written(Format::Lottie, cut)).unwrap();
+    let path = &layer(&lottie["layers"], "Card")["shapes"][0]["it"][0]["ks"]["k"]["v"];
+    let wide = |xs: Vec<f64>| {
+        xs.iter().copied().fold(f64::MIN, f64::max) - xs.iter().copied().fold(f64::MAX, f64::min)
+    };
+    let across = |v: &Value| v[0].as_f64().unwrap();
+    let xs = path.as_array().unwrap().iter().map(across).collect();
+    assert_eq!(wide(xs), 120.0);
+
+    let svg = written(Format::Svg, vec![art]);
+    let d = svg
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let xs = d
+        .split(['M', 'L', 'C', 'Z', ' '])
+        .filter_map(|p| p.split(',').next()?.parse().ok())
+        .collect();
+    assert_eq!(wide(xs), 120.0, "{d}");
 }

@@ -51,6 +51,15 @@ pub(crate) struct Gate {
     yielded_at: AtomicU64,
     wanted: AtomicU64,
     unmade: std::sync::Mutex<Option<String>>,
+    starved: AtomicU64,
+}
+
+impl Gate {
+    pub(crate) fn note_error(&self, error: &str) {
+        if error.contains(crate::device::NO_ROOM) {
+            self.starved.fetch_add(1, Ordering::Relaxed);
+        }
+    }
 }
 
 impl crate::GpuContext {
@@ -186,6 +195,16 @@ impl crate::GpuContext {
         if !self.refuses_frames_over_budget() {
             self.refuse_frame(wanted, most);
         }
+    }
+
+    #[must_use]
+    pub fn starved(&self) -> u64 {
+        self.over_budget.starved.load(Ordering::Relaxed)
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn starve(&self) {
+        self.over_budget.note_error(crate::device::NO_ROOM);
     }
 
     #[must_use]

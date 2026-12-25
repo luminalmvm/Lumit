@@ -49,10 +49,7 @@ pub(crate) fn write(
     }
     Ok(Some(Box::new(TextKeys {
         words: keys.words,
-        index: lumit_core::anim::Property {
-            animation,
-            extra: serde_json::Map::new(),
-        },
+        index: keys.index.property(animation, offset)?,
     })))
 }
 
@@ -104,10 +101,7 @@ pub(crate) fn write_number(
         return Ok(None);
     };
     Ok(Some(Box::new(TextNumber {
-        value: lumit_core::anim::Property {
-            animation: n.value.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
+        value: n.value.property_at(offset)?,
         decimals: n.decimals.min(10),
         prefix: n.prefix,
         suffix: n.suffix,
@@ -166,13 +160,8 @@ impl LayerReference {
     #[frb(sync)]
     pub fn text_at(&self, frame: i64) -> Result<String, BridgeError> {
         let (document, lt) = self.text_at_frame(frame)?;
-        let rate = self
-            .document()?
-            .comp(self.comp_id)
-            .ok_or(BridgeError::InvalidComp)?
-            .frame_rate;
         Ok(match (&document.number, &document.keys) {
-            (Some(number), _) => number.text_at(lt.to_f64(), rate),
+            (Some(_), _) => self.shown_text_at(frame)?.words,
             (None, Some(keys)) => keys.word_at(lt.to_f64()).to_owned(),
             (None, None) => document.text,
         })
@@ -184,7 +173,13 @@ impl LayerReference {
     pub fn set_text_key_at(&self, frame: i64, text: String) -> Result<(), BridgeError> {
         let (mut document, lt) = self.text_at_frame(frame)?;
         match document.keys.take() {
-            Some(keys) => document.keys = Some(Box::new(keys.with_word_at(lt, &text))),
+            Some(keys) => {
+                document.keys = Some(Box::new(keys.with_word_at(lt, &text)));
+                document.expression = None;
+                document
+                    .extra
+                    .remove(lumit_core::expression::script::SLOT_KEY);
+            }
             None => document.text = text,
         }
         self.put_text_document(document)

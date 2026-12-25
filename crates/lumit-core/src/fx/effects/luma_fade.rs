@@ -143,6 +143,14 @@ impl LumaFade {
             reach: 2.0 / w.hypot(h),
         }
     }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> LumaFadeParams {
+        let [left, top, w, h] = super::vignette::frame_in(p, w, h);
+        let mut packed = Self::read(p).packed(p.bool(MATTE_INVERT_ID, false), w as u32, h as u32);
+        packed.centre = [packed.centre[0] + left, packed.centre[1] + top];
+        packed
+    }
 }
 
 /// How bright a premultiplied pixel reads to the fade, 0..1: its Rec. 709
@@ -260,7 +268,6 @@ impl EffectDef for LumaFadeDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let invert = p.bool(MATTE_INVERT_ID, false);
-        luma_fade(rgba, w, &LumaFade::read(p).packed(invert, w, h), &[]);
+        luma_fade(rgba, w, &LumaFade::packed_in(p, w, h), &[]);
     }
 }

@@ -28,6 +28,7 @@ pub struct LensBlurOp {
     pub near_m: f32,
     pub far_m: f32,
     pub sensor_w_mm: f32,
+    pub frame: [f32; 2],
     pub size: f32,
     pub blades: u32,
     pub rotation_deg: f32,
@@ -105,7 +106,8 @@ struct Params {
     flat_middle: f32,
     tilt: f32,
     swing: f32,
-    pad: [u32; 3],
+    corner_sq: f32,
+    pad: [u32; 2],
 }
 
 pub(super) const TILE: u32 = 16;
@@ -444,7 +446,7 @@ impl FxEngine {
             focal_mm: b.focal_mm,
             dz_max_mm: b.dz_max_mm,
             field_max_mm: b.field_max_mm,
-            px_per_mm: w as f32 / op.sensor_w_mm.max(1.0),
+            px_per_mm: op.frame[0] / op.sensor_w_mm.max(1.0),
             focus_m: op.focus_m,
             near_m: op.near_m,
             far_m: op.far_m,
@@ -466,7 +468,8 @@ impl FxEngine {
             flat_middle: op.prep.flat_middle,
             tilt: op.prep.tilt_deg.to_radians().tan(),
             swing: op.prep.swing_deg.to_radians().tan(),
-            pad: [0; 3],
+            corner_sq: 0.25 * (op.frame[0] * op.frame[0] + op.frame[1] * op.frame[1]),
+            pad: [0; 2],
         };
         let uniform = |params: &Params| {
             ctx.device
@@ -699,6 +702,7 @@ impl FxEngine {
                 tiles_h: hh.div_ceil(TILE),
                 max_span: op.max_span_px * 0.5,
                 px_per_mm: params.px_per_mm * 0.5,
+                corner_sq: params.corner_sq * 0.25,
                 ..params
             });
             super::lens_blur_half::gather(

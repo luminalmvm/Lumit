@@ -88,12 +88,14 @@ void main() {
     w.setScheme(LumitColorScheme.light);
     w.setAutosave(3, 5);
     w.setAudioDevice('speakers');
+    w.interface.uiScale = 1.5;
 
     await profiles.switchTo(mine);
     expect(w.colorScheme, LumitColorScheme.darkBlue);
     expect(w.autosaveMinutes, 7);
     expect(w.shareName, 'Mack');
     expect(w.audioDevice, 'speakers');
+    expect(w.interface.uiScale, 1.5);
 
     await profiles.switchTo(theirs);
     expect(w.colorScheme, LumitColorScheme.light);

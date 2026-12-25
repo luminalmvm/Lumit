@@ -196,7 +196,11 @@ A pull request that touches what a later job is about, such as `Cargo.lock` for 
 `cfg(windows)` for `windows`, runs it early.
 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
-pull requests merged since they last passed. It closes the issue when they pass again.
+pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub
+finds no machine for, a Mac most often, is started again by `ci-retry.yml`.
+
+The daily run repeats the pull request jobs even if they passed. That finds tests that only fail
+sometimes, and saves the build caches when merges have skipped the jobs that save them.
 
 To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 

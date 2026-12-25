@@ -560,6 +560,15 @@ Widget proEndedStrip(BuildContext context, LumitTheme t,
   );
 }
 
+String versionCopyPath(String project, String name) {
+  final start = '${File(project).parent.path}${Platform.pathSeparator}$name';
+  var path = '$start.lum';
+  for (var n = 2; File(path).existsSync(); n++) {
+    path = '$start ($n).lum';
+  }
+  return path;
+}
+
 /// Make [version] the open project again. True when it was.
 ///
 /// Nothing is written over until the server holds the project as it stands.
@@ -568,11 +577,11 @@ Widget proEndedStrip(BuildContext context, LumitTheme t,
 /// is always a version to go back to. A file the server already holds as a
 /// version makes no new one on the way.
 ///
-/// [onReplaced] is called once the file has been written over, just before
-/// it is opened again.
+/// [onReplaced] is called once the file has been written over. It isn't when
+/// [wanted] says no once the version has come, or the project has moved on.
 Future<bool> putBackVersion(
     LumitState app, LumitUiState ui, BackupVersion version,
-    {VoidCallback? onReplaced}) async {
+    {VoidCallback? onReplaced, bool Function()? wanted}) async {
   final backup = ui.backup;
   final project = app.project;
   final id = backup.id;
@@ -587,10 +596,24 @@ Future<bool> putBackVersion(
     app.postNotice(l10n.backupPutBackUnsent, error: true);
     return false;
   }
+  final file = File(path);
+  final was = file.statSync().modified;
+  final fetched = File('$path.earlier');
   try {
-    await backup.fetch(id, version, path);
+    await backup.fetch(id, version, fetched.path);
+    if (!(wanted?.call() ?? true) ||
+        !identical(app.project, project) ||
+        project.isDirty() ||
+        file.statSync().modified != was) {
+      fetched.deleteSync();
+      return false;
+    }
+    fetched.renameSync(path);
   } on CloudError catch (e) {
     app.postNotice(backupErrorText(e), error: true);
+    return false;
+  } on FileSystemException {
+    app.postNotice(l10n.keymapFileUnwritable, error: true);
     return false;
   }
   // The file is the old version's bytes now. Saying so is what records that
@@ -1153,17 +1176,18 @@ class _HistoryState extends State<_History> {
   /// such file the person says where.
   Future<void> _copy(BackupVersion version) async {
     final path = _path;
-    final file = '$_name '
-        '(${DateFormat('yyyy-MM-dd HH.mm').format(version.created)}).lum';
+    final name = '$_name '
+        '(${DateFormat('yyyy-MM-dd HH.mm').format(version.created)})';
     var target = path == null
         ? await pickProjectSaveLocation(
-            suggestedName: file, initialDirectory: _backup.folder)
-        : '${File(path).parent.path}${Platform.pathSeparator}$file';
+            suggestedName: '$name.lum', initialDirectory: _backup.folder)
+        : versionCopyPath(path, name);
     if (target == null) return;
     if (!target.toLowerCase().endsWith('.lum')) target = '$target.lum';
     final to = target;
     await _run(() async {
       await _backup.fetch(_id!, version, to);
+      if (!mounted) return;
       final (app, ui) = (widget.app, widget.ui);
       widget.close();
       await app.openProject(to);
@@ -1211,7 +1235,7 @@ class _HistoryState extends State<_History> {
     if (!sure) return;
     await _run(() async {
       await putBackVersion(widget.app, widget.ui, version,
-          onReplaced: widget.close);
+          onReplaced: widget.close, wanted: () => mounted);
     }, saying: l10n.backupFetching);
   }
 
@@ -1234,7 +1258,7 @@ class _HistoryState extends State<_History> {
     if (!sure) return;
     await _run(() async {
       await putBackVersion(widget.app, widget.ui, version,
-          onReplaced: widget.close);
+          onReplaced: widget.close, wanted: () => mounted);
     }, saying: l10n.backupFetching);
   }
 

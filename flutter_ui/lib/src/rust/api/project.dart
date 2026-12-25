@@ -329,6 +329,11 @@ class ProjectReference {
     required this.internalid,
   });
 
+  void abandonUndoGroup() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceAbandonUndoGroup(
+        that: this,
+      );
+
   /// How hard the renderer works at the edges of transformed layers, as the
   /// number of coverage samples per pixel: 1, 2, 4 or 8, where 1 is off
   /// (docs/impl/anti-aliasing.md).

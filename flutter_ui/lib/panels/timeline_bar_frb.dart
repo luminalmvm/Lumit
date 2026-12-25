@@ -208,7 +208,9 @@ BarBounds barBounds({
 /// there is nothing to run out of and both ends drag freely, the way a Solid's
 /// do.
 int? footageSourceFrames(BridgeMediaInfo info, int fpsNum, int fpsDen) =>
-    info.isStill ? null : frameOfTime(info.duration, fpsNum, fpsDen);
+    info.isStill
+        ? null
+        : (info.duration.num / info.duration.den * fpsNum / fpsDen).round();
 
 const unseenLayerKinds = {
   BridgeLayerKind.camera,
@@ -661,7 +663,7 @@ class _BarState extends State<Bar> {
     // it is: the part of a frame its in point stands past the whole one.
     final past = info.kind == BridgeLayerKind.audio && widget.fps > 0
         ? (info.span.inPoint.num / info.span.inPoint.den * widget.fps - inFrame)
-            .clamp(0.0, 1.0)
+            .clamp(-1.0, 1.0)
         : 0.0;
     final left = widget.axis.xOf(drawIn + past);
     final width = (widget.axis.xOf(drawOut + past) - left).clamp(2.0, 1e6);
@@ -1366,36 +1368,46 @@ class _BarState extends State<Bar> {
     }
 
     final span = widget.entry.info.span;
-    var newIn = inFrame;
-    var newOut = outFrame;
-    var offsetShift = 0;
-    switch (grab) {
-      case BarGrab.move:
-        newIn += delta;
-        newOut += delta;
-        offsetShift = delta;
-      case BarGrab.trimIn:
-        newIn += delta;
-      case BarGrab.trimOut:
-        newOut += delta;
+    if (grab == BarGrab.move) {
+      return () => widget.entry.layer.setSpan(
+            span: spanMoved(span,
+                from: widget.comp.timeOfFrame(frame: 0),
+                to: widget.comp.timeOfFrame(frame: delta)),
+          );
     }
+    final newIn = inFrame + (grab == BarGrab.trimIn ? delta : 0);
+    final newOut = outFrame + (grab == BarGrab.trimOut ? delta : 0);
     // A bar cannot be trimmed past itself; the op refuses it, and refusing here
     // first means the gesture simply stops rather than raising.
     if (newOut <= newIn) return null;
 
     return () => widget.entry.layer.setSpan(
           span: BridgeSpan(
-            inPoint: widget.comp.timeOfFrame(frame: newIn),
-            outPoint: widget.comp.timeOfFrame(frame: newOut),
-            startOffset: offsetShift == 0
-                ? span.startOffset
-                : widget.comp.timeOfFrame(
-                    frame: widget.comp.frameAtTime(time: span.startOffset) +
-                        offsetShift,
-                  ),
+            inPoint: grab == BarGrab.trimIn
+                ? widget.comp.timeOfFrame(frame: newIn)
+                : span.inPoint,
+            outPoint: grab == BarGrab.trimOut
+                ? widget.comp.timeOfFrame(frame: newOut)
+                : span.outPoint,
+            startOffset: span.startOffset,
           ),
         );
   }
+}
+
+BridgeSpan spanMoved(BridgeSpan span,
+    {required BridgeRational from, required BridgeRational to}) {
+  final common = [span.inPoint, span.outPoint, span.startOffset, from, to]
+      .map((t) => t.den.toInt())
+      .fold(1, (a, b) => a ~/ a.gcd(b) * b);
+  int on(BridgeRational t) => t.num.toInt() * (common ~/ t.den.toInt());
+  BridgeRational moved(BridgeRational t) =>
+      BridgeRational(num: on(t) + on(to) - on(from), den: common);
+  return BridgeSpan(
+    inPoint: moved(span.inPoint),
+    outPoint: moved(span.outPoint),
+    startOffset: moved(span.startOffset),
+  );
 }
 
 enum BarGrab { move, trimIn, trimOut }

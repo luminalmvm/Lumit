@@ -982,7 +982,9 @@ class _FxRenameFieldState extends State<FxRenameField> {
         width: widget.width ?? fxNameColumnWidth - 40,
         autofocus: true,
         submitOnLostFocus: true,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }

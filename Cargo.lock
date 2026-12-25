@@ -2615,6 +2615,7 @@ dependencies = [
  "getrandom 0.4.3",
  "lumit-core",
  "lumit-gpu",
+ "lumit-ingress",
  "lumit-project",
  "serde",
  "serde_json",
@@ -2696,6 +2697,7 @@ dependencies = [
 name = "lumit-ingress"
 version = "0.12.1"
 dependencies = [
+ "tempfile",
  "thiserror 2.0.18",
  "web-time",
 ]
@@ -2773,6 +2775,7 @@ dependencies = [
  "half",
  "icu_segmenter",
  "lumit-budget",
+ "lumit-ingress",
  "lumit-project",
  "ort",
  "realfft",
@@ -2854,6 +2857,7 @@ dependencies = [
  "directories",
  "lumit-core",
  "lumit-ingress",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -2964,6 +2968,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "lumit-core",
+ "lumit-ingress",
  "lumit-project",
  "lumit-relay",
  "miniz_oxide",

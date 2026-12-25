@@ -159,7 +159,6 @@ impl CompositionReference {
             state.store.snapshot()
         };
 
-        let phase_ms = options.phase_ms;
         let beats_per_bar = match options.beats_per_bar {
             0 => composition.beat_grid.map(|g| g.beats_per_bar),
             n => Some(n),
@@ -219,7 +218,7 @@ impl CompositionReference {
         // be the panel making the tempo up.
         let grid = (held.is_none() && found.bpm > 0.0 && placed > 0)
             .then(|| {
-                lumit_core::time::Rational::from_f64_on_grid(phase_ms / 1000.0, 1000)
+                lumit_core::time::Rational::from_f64_on_grid(found.phase_seconds, 1000)
                     .ok()
                     .map(|phase| {
                         let grid = lumit_core::markers::BeatGrid::new(found.bpm, phase);

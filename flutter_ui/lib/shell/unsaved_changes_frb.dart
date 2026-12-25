@@ -41,7 +41,7 @@ void installUnsavedQuestion(BuildContext context) {
         .where((j) => !j.sent && !remoteEnded(j.stage))
         .firstOrNull;
     if (job != null) {
-      if (ui.workspace.keepRunning) await showWindow();
+      await showWindow();
       if (!context.mounted) return true;
       final keep = await showLumitModal<bool>(
         context: context,
@@ -65,18 +65,19 @@ void installUnsavedQuestion(BuildContext context) {
       return false;
     }
     if (exportPoll() is! BridgeExportState_Running) return true;
-    if (ui.workspace.keepRunning) await showWindow();
+    await showWindow();
     if (!context.mounted) return true;
-    if (!await askBefore(context, l10n.exportQuitAsk, l10n.exportQuit)) {
-      return false;
-    }
+    return askBefore(context, l10n.exportQuitAsk, l10n.exportQuit);
+  };
+  app.stopExporting = () async {
+    if (exportPoll() is! BridgeExportState_Running) return;
+    exportQueueStopAfter();
     exportCancel();
     final until = DateTime.now().add(const Duration(seconds: 5));
     while (exportPoll() is BridgeExportState_Running &&
         DateTime.now().isBefore(until)) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    return true;
   };
   app.offerRecovery = (path) => showRecoveryDialogFrb(
       context: context, state: app, projectPath: path, crashed: true);

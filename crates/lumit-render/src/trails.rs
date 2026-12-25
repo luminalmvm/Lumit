@@ -450,7 +450,7 @@ pub(crate) fn draw(
     if t.is_nan() || t < 0.0 {
         return input.clone();
     }
-    let target = (t / dt + 1e-6).floor() as i64;
+    let (target, _) = lumit_core::fx::points::schedule::frame_at(t, dt);
     let from = target
         .saturating_sub(lumit_core::fx::points::schedule::MAX_SCAN_FRAMES)
         .max(0);

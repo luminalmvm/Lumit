@@ -1160,11 +1160,13 @@ class _EasingEditorState extends State<EasingEditor>
         final keys = HardwareKeyboard.instance;
         _applyCurve(
             curve,
-            keys.isShiftPressed
-                ? EaseSides.into
-                : ctrlHeld()
-                    ? EaseSides.outOf
-                    : EaseSides.both);
+            curve is DynamicEasingCurve
+                ? EaseSides.both
+                : keys.isShiftPressed
+                    ? EaseSides.into
+                    : ctrlHeld()
+                        ? EaseSides.outOf
+                        : EaseSides.both);
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,

@@ -12,11 +12,17 @@ part of 'cut_timeline_panel_frb.dart';
 void openClipInSource(LumitUiState ui, CompositionReference comp,
     LayerReference layer, BridgeClip clip) {
   if (clip.solid != null || clip.sourceIsComp || clip.sourceIsAdjustment) return;
-  final at = ui.playheadFrame.value;
+  var at = ui.playheadFrame.value;
   final start = clip.startFrame.toInt();
   final inside = at >= start && at < clip.endFrame.toInt();
   BridgeMatchFrame? hit;
   try {
+    for (final other in layer.getClips()) {
+      final from = other.startFrame.toInt();
+      if (from > start && from <= at && at < other.endFrame.toInt()) {
+        at = from - 1;
+      }
+    }
     hit = comp.cutMatchFrame(frame: inside ? at : start, layer: layer);
   } catch (_) {
     hit = null;

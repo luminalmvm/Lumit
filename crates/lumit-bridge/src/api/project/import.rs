@@ -67,20 +67,30 @@ impl ProjectReference {
         let left_out = placed.try_fold(0_u32, |left_out, (at, (path, item))| {
             #[cfg(feature = "media")]
             if let Some(Some(layered)) = read.get(at) {
-                return Ok(left_out + self.place_layers(path.into(), layered)?);
+                let (missed, folders) = self.place_layers(path.into(), layered)?;
+                let into=match bins.get(at).filter(|b|!b.is_empty()){
+                    Some(bin)=>Some(self.bin_folder(parent,bin,&mut made)?),None=>parent,
+                };
+                if let Some(bin)=into {
+                    for folder in folders {
+                        self.file_into(folder, bin)?;
+                    }
+                }
+                return Ok(left_out + missed);
             }
             #[cfg(not(feature = "media"))]
             let _ = (at, path);
             let Some(item) = item else {
                 return Ok(left_out);
             };
-            let footage = self.file_footage(item?)?;
-            let folder = match bins.get(at).filter(|b| !b.is_empty()) {
-                Some(bin) => Some(self.bin_folder(parent, bin, &mut made)?),
-                None => parent,
-            };
-            if let Some(folder) = folder {
-                self.file_into(footage.id, folder)?;
+            let item = item?;
+            let made_now = item.id;
+            let footage = self.file_footage(item)?;
+            if footage.id==made_now {
+                let into=match bins.get(at).filter(|b|!b.is_empty()){
+                    Some(bin)=>Some(self.bin_folder(parent,bin,&mut made)?),None=>parent,
+                };
+                if let Some(folder)=into {self.file_into(footage.id,folder)?;}
             }
             Ok(left_out)
         });

@@ -68,6 +68,12 @@ pub(super) struct Ae<'a> {
     seed: u64,
     timeless: bool,
     draws: u64,
+    point: std::cell::OnceCell<Option<Point<'a>>>,
+}
+
+struct Point<'a> {
+    layer: &'a Layer,
+    rows: Vec<&'a Property>,
 }
 
 /// One round of SplitMix64: a number in, an unrelated number out, the same on
@@ -98,6 +104,7 @@ impl<'a> Ae<'a> {
             seed: 0,
             timeless: false,
             draws: 0,
+            point: std::cell::OnceCell::new(),
         };
         ae.seed = ae.own_seed();
         ae
@@ -138,6 +145,36 @@ impl<'a> Ae<'a> {
         crate::model_material::instance(self.layer(comp, layer)?, effect)
     }
 
+    fn point(&self) -> Option<&Point<'a>> {
+        self.point
+            .get_or_init(|| {
+                if self.slot.values().len() < 2 || self.slot.seed == 0 {
+                    return None;
+                }
+                let comp = self.comp(self.context.comp?)?;
+                let layer = self.layer(comp.id, self.context.layer?)?;
+                let kept = super::own_keys();
+                let keys = kept.as_deref().map(|kept| kept.keys.as_slice());
+                let rows = crate::expression::point_row::rows_of(comp, layer, &self.slot, keys)?;
+                Some(Point { layer, rows })
+            })
+            .as_ref()
+    }
+
+    fn is_half(&self, property: &Property) -> bool {
+        let same = |row: &&Property| std::ptr::eq(*row, property);
+        self.point()
+            .is_some_and(|point| point.rows.iter().any(same))
+    }
+
+    fn same_text(&self, property: &Property) -> bool {
+        super::FOR_ITS_HALF.get()
+            || self.point().is_none_or(|point| {
+                let own = point.rows.get(usize::from(self.slot.axis));
+                own.is_none_or(|own| own.animation == property.animation)
+            })
+    }
+
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
         let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
@@ -150,15 +187,17 @@ impl<'a> Ae<'a> {
                 // property is told from the rest of its layer's by its seed,
                 // which the two halves of a point share.
                 let kept = super::Slot::read(&property.extra);
-                if self.context.layer == Some(layer.id)
-                    && kept.seed != 0
-                    && kept.seed == self.slot.seed
-                {
-                    if let Some(own) = kept.own() {
-                        return own;
-                    }
+                let own = self.context.layer == Some(layer.id)
+                    && (kept.seed != 0 && kept.seed == self.slot.seed || self.is_half(property))
+                    && self.same_text(property);
+                if let Some(own) = own.then(|| property.underneath(local)).flatten() {
+                    return own;
                 }
-                self.sample_driven(comp, layer, property, local, t)
+                let half = self.context.layer == Some(layer.id) && self.is_half(property);
+                let was = super::FOR_ITS_HALF.replace(half);
+                let value = self.sample_driven(comp, layer, property, local, t);
+                super::FOR_ITS_HALF.set(was);
+                value
             }
             _ => property.value_at(local),
         }
@@ -279,17 +318,21 @@ impl<'a> Ae<'a> {
     fn read(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
-            if let Some(kept) = super::own_keys() {
-                if let Some(v) = kept.at(t) {
-                    let slot = self.slot.with_own(v);
-                    return Ok(slot.values().to_vec());
-                }
-            }
-            let own = self.slot.values();
+            let kept = super::own_keys().and_then(|kept| kept.at(t));
+            let slot = kept.map_or(self.slot, |v| self.slot.with_own(v));
+            let mut own = slot.values().to_vec();
             if own.is_empty() {
                 return fail("this property's own value is not known here");
             }
-            return Ok(own.to_vec());
+            if let Some(point) = self.point().filter(|p| p.rows.len() == own.len()) {
+                let local = layer_time(t, point.layer.start_offset.0);
+                for (axis, (own, row)) in own.iter_mut().zip(&point.rows).enumerate() {
+                    if axis != usize::from(self.slot.axis) {
+                        *own = row.underneath(local).unwrap_or(*own);
+                    }
+                }
+            }
+            return Ok(own);
         }
         let Some((comp, layer, parts)) = self.parts(prop) else {
             return fail("a property that is no longer there");
@@ -320,7 +363,7 @@ impl<'a> Ae<'a> {
             } else {
                 crate::oklab::RGB
             };
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             crate::oklab::mix_keys(channels, &mut values, local, mode);
         }
         Ok(values)
@@ -346,10 +389,10 @@ impl<'a> Ae<'a> {
             .iter()
             .flatten()
             .filter_map(|p| match &p.animation {
-                Animation::Keyframed(keys) => Some(keys),
-                _ => None,
+                Animation::Keyframed(keys) => Some(keys.clone()),
+                _ => p.keys_under_expression(),
             })
-            .max_by_key(|keys| keys.len())
+            .max_by_key(Vec::len)
             .map(|keys| keys.iter().map(|k| k.time.to_f64() + offset).collect())
             .unwrap_or_default()
     }
@@ -520,9 +563,9 @@ impl<'a> Interp<'a> {
                         let (w, h) = crate::fx::drivers::measure::source_frame(doc, comp, layer);
                         Value::Num(f64::from(if name == "width" { w } else { h }))
                     }
-                    "hasParent" => Value::Bool(layer.parent.is_some()),
-                    "parent" => match layer.parent {
-                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
+                    "hasParent" => Value::Bool(comp.parent_of(layer).is_some()),
+                    "parent" => match comp.parent_of(layer) {
+                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent.id)),
                         None => Value::Null,
                     },
                     "enabled" => Value::Bool(layer.switches.visible),

@@ -763,8 +763,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
     final name = await askThemeName(context,
         title: l10n.presetNewGroup, suggested: '', confirm: l10n.create);
     if (name == null || !mounted) return;
-    _changeLibrary(() =>
-        makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'));
+    _changeLibrary(
+        () => makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'));
     // Open where it went, so the new group shows.
     setState(() => _shut
       ..remove(_presetsKey)

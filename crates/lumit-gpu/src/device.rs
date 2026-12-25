@@ -444,6 +444,8 @@ pub(crate) fn widest_texture(adapter: &wgpu::Adapter) -> wgpu::Limits {
     }
 }
 
+pub(crate) const NO_ROOM: &str = "Not enough memory";
+
 /// What went wrong on the card while it was watched ([`crate::GpuContext::faults`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
@@ -493,7 +495,7 @@ impl crate::GpuContext {
         // wgpu files a descriptor heap that is full as a validation error.
         refused.map(|e| {
             let said = crate::error_chain(&e);
-            if said.contains("Not enough memory") {
+            if said.contains(NO_ROOM) {
                 Fault::Starved(said)
             } else {
                 Fault::Refused(said)

@@ -31,6 +31,8 @@
 //! Threads: one reads and reconnects, each connection has a writer, and a
 //! new snapshot is stored from a thread of its own.
 
+mod patience;
+
 use crate::activity::{self, Activity, By, Note, Sitting, NOTES_A_BATCH, NOTE_LENGTH};
 use crate::guest::{keep, left, resolve, token, Left, LONGEST_WAIT};
 use crate::host::VERSION;
@@ -50,6 +52,7 @@ use lumit_core::store::{Moved, RemoteTag, Tap};
 use lumit_core::{model::Document, ops::Op, store::DocumentStore, time::CompTime};
 use lumit_project::{semver_triple, SCHEMA_VERSION};
 use parking_lot::Mutex;
+use patience::patience;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File};
@@ -128,8 +131,6 @@ const MESSAGE_LIMIT: usize = 512 << 10;
 /// Longer than the door gives Lumit's server, so that what the door says of
 /// a server that never answered is heard.
 const ANSWER: Duration = Duration::from_secs(45);
-
-const PATIENCE: Duration = Duration::from_secs(120);
 
 const BEAT: Duration = Duration::from_millis(50);
 
@@ -310,7 +311,7 @@ fn beside(
         write(&mut file)?;
         file.flush()?;
         drop(file);
-        Ok(fs::rename(&making, to)?)
+        Ok(lumit_ingress::files::rename(&making, to)?)
     })();
     if made.is_err() {
         let _ = fs::remove_file(&making);
@@ -1377,8 +1378,8 @@ impl Flight {
     }
 
     fn lost(&self) -> bool {
-        let patience = if self.slow() { PATIENCE } else { ANSWER };
-        self.since.elapsed() > patience
+        let patience = self.slow().then(|| patience(self.bytes));
+        self.since.elapsed() > patience.unwrap_or(ANSWER)
     }
 }
 
@@ -2207,7 +2208,7 @@ impl Inner {
         // timeout of its own, and one that kept the answer's would drop a
         // project every time nobody did anything for that long.
         door.reader.get_ref().set_read_timeout(None).ok()?;
-        door.socket.set_write_timeout(Some(PATIENCE)).ok()?;
+        door.socket.set_write_timeout(Some(patience(0))).ok()?;
         let writing = door.socket.try_clone().ok()?;
         let (link, told) = {
             let mut line = self.line.lock();

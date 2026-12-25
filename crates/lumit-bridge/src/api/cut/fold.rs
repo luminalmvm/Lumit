@@ -82,6 +82,9 @@ fn neutral_picture(layer: &Layer) -> bool {
         && layer.masks.is_empty()
         && layer.blend == lumit_core::model::BlendMode::Normal
         && !layer.switches.three_d
+        && layer.volume_db == lumit_core::anim::Property::zero()
+        && layer.pan == lumit_core::anim::Property::zero()
+        && layer.audio_gain_db == 0.0
 }
 
 impl Edit<'_> {

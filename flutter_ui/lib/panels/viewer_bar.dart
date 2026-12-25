@@ -757,8 +757,9 @@ class _ExposureFieldState extends State<_ExposureField> {
         },
         onChangeEnd: (v) => _commit(_snap(v)),
         onDragCancel: () {
-          final live = _live;
-          if (live != null) _commit(live);
+          if (_live == null) return;
+          setState(() => _live = null);
+          widget.onLive(widget.stops);
         },
       );
 }
@@ -948,7 +949,7 @@ class _ViewPicker extends StatelessWidget {
       // Asked as the menu opens, never on a rebuild.
       final models = ui.holdsModels(viewId);
       final camera =
-          activeCameraAt(ui, ui.playheadFrame.value / ui.model.fps)?.info.name;
+          activeCameraAt(ui, ui.playheadFrame.value)?.info.name;
       String title(ViewerView v) =>
           v == ViewerView.activeCamera && camera != null
               ? l10n.viewerViewActiveCameraNamed(camera)

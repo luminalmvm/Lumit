@@ -156,7 +156,11 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 ),
                 EffectValue::Bool(on) => ("bool", json!(on)),
                 EffectValue::Choice(n) => ("choice", json!(n)),
-                EffectValue::Seed(n) => ("seed", json!(n)),
+                EffectValue::Seed(n) => (
+                    "seed",
+                    p.keyed_seed()
+                        .map_or(json!(n), |keys| animation_json(keys, offset)),
+                ),
                 EffectValue::Shape(points) => ("shape", json!(points)),
                 EffectValue::Text(text) => ("text", json!(text)),
                 EffectValue::File(file) => ("file", json!(file.path_at(0.0))),
@@ -770,8 +774,9 @@ fn set_own(
         }
         Change::Expression(text) => {
             let values: Vec<f64> = channels.iter().map(|p| underneath(p)).collect();
+            let mut seed = None;
             for (axis, p) in channels.into_iter().enumerate() {
-                *p = expressed(p, &text, &values, axis);
+                *p = expressed(p, &text, &values, axis, &mut seed);
             }
         }
     }

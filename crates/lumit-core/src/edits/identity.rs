@@ -101,6 +101,10 @@ impl Pass<'_> {
                 ids.insert(offered_id(old), offered_id(clip.id));
             }
         }
+        self.clip_contents(clip);
+    }
+
+    fn clip_contents(&mut self, clip: &mut ClipData) {
         self.reference(&mut clip.angle);
         for fx in clip.stored_effects_mut() {
             self.effect(fx);
@@ -262,6 +266,10 @@ fn derived(layer: &Layer, copy: Uuid, ids: &mut Remap) {
     for slot in 0..slots {
         ids.insert(material_id(owner, slot), material_id(copy, slot));
     }
+}
+
+pub(crate) fn renew_clip_contents(clip: &mut ClipData) {
+    renew(|pass| pass.clip_contents(clip));
 }
 
 pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {

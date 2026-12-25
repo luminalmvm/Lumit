@@ -163,8 +163,20 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
     let source_layer = &mut doc.comp_mut(comp).unwrap().layers[1];
     source_layer.parent = Some(ids[0]);
     source_layer.switches.locked = true;
+    let link = Uuid::now_v7();
+    let clips = [0, 1].map(|at| {
+        let time = |t| lumit_core::time::Rational::new(t, 1).unwrap();
+        let source = lumit_core::sequence::ClipSource::Footage(Uuid::now_v7());
+        let mut clip = lumit_core::sequence::Clip::new(source, time(0), time(1), time(at), time(1));
+        clip.link = Some(link);
+        clip
+    });
+    source_layer.kind = LayerKind::Sequence {
+        clips: clips.to_vec().into(),
+    };
     let before = doc.clone();
-    let (copy_id, mut copy) = GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id).unwrap();
+    let (copy_id, mut copy) =
+        GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id, |_, _| {}).unwrap();
     let size = serde_json::to_vec(&copy).unwrap().len();
     for _ in 0..100 {
         let inverse = apply(&mut doc, &copy).unwrap();
@@ -180,6 +192,12 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
         let layer_copy = c.layers.iter().find(|l| l.id == children[0]).unwrap();
         assert_eq!(layer_copy.parent, Some(ids[0]));
         assert!(layer_copy.switches.locked);
+        assert_eq!(layer_copy.name, "b 2");
+        let LayerKind::Sequence { clips } = &layer_copy.kind else {
+            panic!("a row of clips");
+        };
+        assert_eq!(clips[0].link, clips[1].link);
+        assert!(clips[0].link.is_some_and(|copied| copied != link));
         copy = apply(&mut doc, &inverse).unwrap();
         assert_eq!(doc, before);
         assert_eq!(serde_json::to_vec(&copy).unwrap().len(), size);

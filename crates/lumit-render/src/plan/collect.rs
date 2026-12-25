@@ -52,11 +52,6 @@ pub(super) fn walk(
     // same question the draw builder, the frame key and the occlusion cull all
     // ask, asked here too, on the rule the occlusion comment above states: a
     // layer that cannot be seen is a layer that is never decoded.
-    //
-    // Without it a comp with one soloed row still decoded every other visible
-    // row behind it. On a sixty-four-layer edit at full resolution that is
-    // dozens of simultaneous 4K decodes feeding a composite that draws one
-    // layer, which is the shape of a session that ends without a message.
     let any_solo = lumit_core::model::any_picture_solo(comp);
     let drawn = |idx: usize, l: &lumit_core::model::Layer| {
         !occluder.is_some_and(|o| idx > o)
@@ -89,6 +84,8 @@ pub(super) fn walk(
         && !comp.groups.iter().any(lumit_core::group::header_live);
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
+        let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
+        let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
         // And the moments a Clone to points shows this layer at, and the ones
         // an effect on it shows its own input at, which on an adjustment
@@ -99,7 +96,9 @@ pub(super) fn walk(
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
             std::iter::once(Moment::plain(t))
                 .chain(rebuilt.iter().copied())
-                .flat_map(|at| lumit_core::fx::moments::own_moments_at(comp, &clocks, l, &at, t))
+                .flat_map(|at| {
+                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
+                })
                 .collect()
         } else {
             Vec::new()
@@ -113,7 +112,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, l, t, t)
+                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -138,7 +137,7 @@ pub(super) fn walk(
                 )
             };
             rebuilt.extend(
-                rebuild_offsets(l, lt, comp_dt, crosses)
+                rebuild_offsets(dressed, lt, comp_dt, crosses)
                     .into_iter()
                     .map(|(o, _)| Moment::plain(lumit_core::time::frames_on(t, o, comp_dt))),
             );

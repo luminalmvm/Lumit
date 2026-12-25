@@ -17,6 +17,7 @@ pub struct LensAberrationsOp {
     pub pupil: [[f32; 4]; 48],
     pub count: u32,
     pub mix: f32,
+    pub half: f32,
 }
 
 #[repr(C)]
@@ -32,7 +33,8 @@ struct Params {
     squeeze: f32,
     mix_amt: f32,
     count: u32,
-    _pad: [u32; 3],
+    half: f32,
+    _pad: [u32; 2],
 }
 
 pub(super) type LazyLensAberrations = OnceLock<(wgpu::ComputePipeline, wgpu::Sampler)>;
@@ -88,7 +90,8 @@ impl FxEngine {
             squeeze: op.squeeze,
             mix_amt: op.mix,
             count: op.count,
-            _pad: [0; 3],
+            half: op.half,
+            _pad: [0; 2],
         };
         let ubuf = ctx
             .device

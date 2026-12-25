@@ -446,14 +446,26 @@ void main() {
 
     test('it carries on past a full turn rather than wrapping', () {
       final result = rotationForDrag(
-        anchor: anchor,
-        from: const Offset(300, 100),
-        to: const Offset(400, 200),
+        swept: sweptAbout(anchor,
+            from: const Offset(300, 100), to: const Offset(400, 200), last: 0),
         current: 350,
         uniform: false,
       );
       expect(result, closeTo(440, 0.001),
           reason: 'a layer wound twice round keeps its winding');
+    });
+
+    test('it carries on past nine o\'clock, either way and twice round', () {
+      Offset at(double degrees) =>
+          anchor + Offset.fromDirection(degrees * math.pi / 180, 100);
+      for (final way in [1, -1]) {
+        var swept = 0.0;
+        for (var d = 0; d <= 720; d += 20) {
+          swept = sweptAbout(anchor,
+              from: at(90), to: at(90.0 + way * d), last: swept);
+          expect(swept, closeTo(way * d, 1e-6));
+        }
+      }
     });
   });
 

@@ -383,7 +383,7 @@ struct Copier<'a> {
     /// Every item copied so far, so a folder that holds itself stops.
     seen: Vec<Uuid>,
     made: Vec<ProjectItem>,
-    /// The tags and proxies, set once the copies exist.
+    /// What the project keeps beside each item, set once the copies exist.
     after: Vec<lumit_core::ops::Op>,
 }
 
@@ -431,18 +431,8 @@ impl Copier<'_> {
             self.names.push(name.clone());
             item.set_name(name);
         }
-        if let Some(label) = self.doc.item_labels.get(&id) {
-            self.after.push(lumit_core::ops::Op::SetItemLabel {
-                id: copy,
-                label: *label,
-            });
-        }
-        if let Some(proxy) = self.doc.proxies.get(&id) {
-            self.after.push(lumit_core::ops::Op::SetItemProxy {
-                id: copy,
-                proxy: Some(Box::new(proxy.clone())),
-            });
-        }
+        self.after
+            .extend(crate::edits::item_notes(self.doc, id, copy));
         self.made.push(item);
         Some(copy)
     }

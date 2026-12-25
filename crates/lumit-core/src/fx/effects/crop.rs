@@ -100,6 +100,22 @@ impl Crop {
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> CropParams {
+        let mut packed = Self::read(p).packed();
+        if let Some([x, y, fw, fh]) = crate::fx::schema::frame_rect(p) {
+            let [w, h] = [w as f32, h as f32];
+            let before = [x, y, w - x - fw, h - y - fh];
+            for (i, edge) in packed.edges.iter_mut().enumerate() {
+                let (size, whole) = if i % 2 == 0 { (fw, w) } else { (fh, h) };
+                if *edge > 0.0 {
+                    *edge = (before[i] + *edge * size) / whole;
+                }
+            }
+        }
+        packed
+    }
 }
 
 /// How much of the pixel centred at (`x`, `y`) the crop keeps, 0 to 1, on a
@@ -145,6 +161,6 @@ impl EffectDef for CropDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        crop(rgba, w, h, &Crop::read(p).packed());
+        crop(rgba, w, h, &Crop::packed_in(p, w, h));
     }
 }

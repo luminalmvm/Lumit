@@ -120,6 +120,10 @@ class CustomEasings {
   static void reload() {
     _loaded = true;
     _list = [];
+    _readAgain();
+  }
+
+  static void _readAgain() {
     try {
       final f = storeFile();
       if (!f.existsSync()) return;
@@ -133,6 +137,7 @@ class CustomEasings {
   /// shapes cannot share a name, because the name is all there is to tell them
   /// apart in the row. Returns null when [wanted] is blank.
   static String? add(String wanted, EasingCurve curve) {
+    _readAgain();
     final name = _free(wanted.trim());
     if (name == null) return null;
     _list = [..._list, SavedEasing(name, curve)];
@@ -143,6 +148,7 @@ class CustomEasings {
   /// Rename one, keeping its place in the row. Returns the name it now has, or
   /// null when [from] is not a saved shape or [to] is blank.
   static String? rename(String from, String to) {
+    _readAgain();
     final at = _list.indexWhere((e) => e.name == from);
     if (at < 0) return null;
     final wanted = to.trim();
@@ -156,6 +162,7 @@ class CustomEasings {
   }
 
   static void delete(String name) {
+    _readAgain();
     _list = [..._list.where((e) => e.name != name)];
     _write();
   }
@@ -178,7 +185,7 @@ class CustomEasings {
   /// clashing name numbered. Returns how many came in, none for a file that
   /// is not a collection.
   static int importFrom(String path) {
-    if (!_loaded) reload();
+    _readAgain();
     List<SavedEasing> found;
     try {
       found = _parse(File(path).readAsStringSync());

@@ -167,6 +167,11 @@ List<MenuEntry> layerMenuEntries(
     for (final e in entries)
       if (!e.info.switches.locked) e,
   ];
+  final leaving = [
+    for (final e in unlocked)
+      if (containingGroup?.members.contains(e.layer.internallayerId) ?? false)
+        e.layer.internallayerId,
+  ];
 
   // A locked layer holds its place and its contents: the rows that would
   // change it grey out, and copying stays, since copying is not editing.
@@ -233,7 +238,7 @@ List<MenuEntry> layerMenuEntries(
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
     if (canReplaceSource(entry))
-      ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+      ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
     if (creates.isNotEmpty) MenuEntry.submenu(l10n.menuCreate, creates),
     // Not inside a node graph, whose rows the engine cannot name.
     if (ui.templateControls.offers(comp))
@@ -341,9 +346,9 @@ List<MenuEntry> layerMenuEntries(
       MenuEntry.submenu(l10n.moveToGroup, moveToGroupEntries(context, comp,
           [for (final entry in unlocked) entry.layer.internallayerId])),
     if (containingGroup != null)
-      MenuEntry(l10n.moveOutOfGroup, info.switches.locked ? null : () =>
-        moveTimelineEntries(context, comp, [layer.internallayerId],
-            layer.internallayerId, BridgeGroupDrop.outside)),
+      MenuEntry(l10n.moveOutOfGroup, leaving.isEmpty ? null : () =>
+        moveTimelineEntries(
+            context, comp, leaving, leaving.first, BridgeGroupDrop.outside)),
     if (ui.model.groups.any((g) => g.members.any(ui.selectedLayerIds.contains)))
       MenuEntry(l10n.menuUngroup, () {
         if (ungroupSelection(comp: comp, layerIds: ui.selectedLayerIds)) {
@@ -643,9 +648,13 @@ List<MenuEntry> _createRows(
   }
   Future<void> shapes(Set<BridgeLayerKind> kinds, {bool apart = false}) async {
     final frame = ui.playheadFrame.value;
-    final project = app.project?..beginUndoGroup();
-    for (final e in selectedEntries(ui)) {
-      if (e.info.switches.locked || !kinds.contains(e.info.kind)) continue;
+    final picked = [
+      for (final e in selectedEntries(ui))
+        if (!e.info.switches.locked && kinds.contains(e.info.kind)) e,
+    ];
+    final project = picked.length > 1 ? app.project : null;
+    project?.beginUndoGroup();
+    for (final e in picked) {
       try {
         await e.layer.createShapes(frame: frame, apart: apart);
       } catch (_) {}

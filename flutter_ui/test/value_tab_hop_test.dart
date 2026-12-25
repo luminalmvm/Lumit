@@ -39,6 +39,7 @@ Widget _harness() => MaterialApp(
                               value: row * 10 + col,
                               min: 0,
                               max: 100,
+                              suffix: (row, col) == (1, 1) ? ' px' : null,
                               onChanged: _written.add,
                             ),
                         ],
@@ -88,5 +89,12 @@ void main() {
     expect(_editing(tester), 'r0c1');
 
     expect(_written, [7]);
+
+    await tester.tap(find.byKey(const ValueKey('r1c1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), '12px');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(_written, [7, 12]);
   });
 }

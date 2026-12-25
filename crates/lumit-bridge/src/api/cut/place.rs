@@ -287,7 +287,15 @@ impl Edit<'_> {
         let doc = self.base.clone().ok_or(BridgeError::InvalidComp)?;
         let source = self.footage_source(&doc, file.as_deref(), footage)?;
         let source_in = Rational::new(source_in.num, source_in.den)?;
-        let source_out = Rational::new(source_out.num, source_out.den)?;
+        let mut source_out = Rational::new(source_out.num, source_out.den)?;
+        let mut length = source_out.checked_sub(source_in)?;
+        if source_in.is_negative() || length <= Rational::ZERO {
+            return Err(BridgeError::InvalidTime.into());
+        }
+        if span.is_none() {
+            length = self.nearest_frames(length)?;
+            source_out = source_in.checked_add(length)?;
+        }
         let (at, end) = match span {
             Some(span) => span,
             None => {

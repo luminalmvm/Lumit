@@ -177,16 +177,21 @@ void exportQueueUpdate(
         .crateApiExportExportQueueUpdate(id: id, spec: spec, path: path);
 
 /// Whether an export in format `codec` to `path` would write over a file
-/// already there, or over one still waiting in the queue. For an image
-/// sequence the file asked about is frame one. The caption files `captions`
-/// writes beside it count too, and so do the files `also` writes.
+/// already there, or over one still waiting in the queue but for `except`. For
+/// an image sequence the file asked about is frame one. The caption files
+/// `captions` writes beside it count too, and so do the files `also` writes.
 bool exportPathTaken(
         {required String path,
         required String codec,
         required BridgeCaptionsOut captions,
-        required List<BridgeExportAlso> also}) =>
+        required List<BridgeExportAlso> also,
+        int? except}) =>
     BridgeLib.instance.api.crateApiExportExportPathTaken(
-        path: path, codec: codec, captions: captions, also: also);
+        path: path,
+        codec: codec,
+        captions: captions,
+        also: also,
+        except: except);
 
 /// Queue an item that has run, or failed, again exactly as it was: the same
 /// snapshot, and for a row of a graphics template the same row. Answers the

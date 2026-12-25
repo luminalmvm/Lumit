@@ -63,6 +63,18 @@ void editPickedKeys(Set<int> picked, bool typed, VoidCallback edit) =>
         ? edit()
         : runZoned(edit, zoneValues: {_picked: (keys: picked, typed: typed)});
 
+class RowPlayhead extends InheritedWidget {
+  final ValueNotifier<int> frame;
+  const RowPlayhead({super.key, required this.frame, required super.child});
+
+  @override
+  bool updateShouldNotify(RowPlayhead old) => false;
+}
+
+ValueNotifier<int> rowPlayhead(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
+    Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+
 /// The scalar with `value` written at `frame`: the key already there is
 /// updated, or a new linear key is inserted in order. This is what typing or
 /// dragging an *animated* value in the outline means (docs/07 §4.3) — on a
@@ -85,6 +97,7 @@ BridgeScalar scalarWithValueAt(
     return withKeys(
         scalar, under is BridgeScalar_Keyframed ? under.field0 : const [], value);
   }
+  if (scalar is BridgeScalar_Expression) return scalar;
   if (scalar is! BridgeScalar_Keyframed) return BridgeScalar.static_(value);
   if (Zone.current[_picked] case (keys: Set<int> picked, typed: bool typed)) {
     final keys = scalar.field0;

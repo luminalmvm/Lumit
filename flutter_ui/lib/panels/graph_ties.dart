@@ -33,6 +33,7 @@ import 'package:lumit_flutter/src/rust/api/wire_tie.dart' show BridgeWireTie;
 import '../theme/motion.dart' show MotionSpec;
 import '../theme/theme.dart';
 import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/drag_escape.dart';
 import 'node_menus.dart' show showGraphTieMenu;
 import 'graph_panel.dart'
     show
@@ -474,8 +475,38 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
   MotionSpec _tieSpec = MotionSpec.still;
   Ticker? _tieTicker;
 
+  final DragEscape _canvasDrag = DragEscape();
+  bool canvasDropped = false;
+
+  bool get tieHeld => _tieDrag != null || _stroke != null;
+
+  void canvasDragBegins(VoidCallback restore) => _canvasDrag.begin(() {
+        canvasDropped = true;
+        setState(() {
+          _tieDrag = null;
+          _stroke = null;
+          _crossed = const {};
+          _landing = const [];
+          _growing = null;
+          restore();
+        });
+      });
+
+  bool canvasDragEnds() {
+    _canvasDrag.end();
+    final dropped = canvasDropped;
+    canvasDropped = false;
+    return dropped;
+  }
+
+  void canvasDragCancelled() {
+    _canvasDrag.revert();
+    canvasDropped = false;
+  }
+
   @override
   void dispose() {
+    _canvasDrag.dispose();
     _tieTicker?.dispose();
     super.dispose();
   }
@@ -514,11 +545,14 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
         },
       );
 
+  void tieUnpick() {
+    if (_tiePicked != null) setState(() => _tiePicked = null);
+  }
+
   /// A press on empty canvas. The right button starts a stroke, with Shift a
   /// reroute, and the left takes hold of a tie under it. True when the press
   /// was the ties'.
   bool tieDown(PointerDownEvent event, Offset at, List<TieWire> wires) {
-    if (_tiePicked != null) setState(() => _tiePicked = null);
     if (event.buttons == kSecondaryMouseButton) {
       setState(() {
         _stroke = (at, at);

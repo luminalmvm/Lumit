@@ -596,6 +596,93 @@ fn an_after_effects_expression_reads_its_layer() {
 }
 
 #[test]
+fn the_halves_of_a_point_run_one_expression() {
+    use crate::anim::{Animation, Keyframe, SideInterp};
+    use crate::model::TransformProp::{PositionX, PositionY, ScaleX, ScaleY};
+    use crate::time::Rational;
+
+    let halves = |props: [crate::model::TransformProp; 2], keyed: bool, text: &str, time: f64| {
+        let mut layer = driven_layer("Pair", "0");
+        layer.transform.position_x = crate::anim::Property::fixed(960.0);
+        layer.transform.position_y = crate::anim::Property::fixed(540.0);
+        let key = |seconds: i64, value: f64| Keyframe {
+            time: Rational::new(seconds, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        if keyed {
+            layer.prop_mut(props[0]).unwrap().animation =
+                Animation::Keyframed(vec![key(0, 0.0), key(2, 100.0)]);
+        }
+        for prop in props {
+            let mut next = layer.prop(prop).unwrap().clone();
+            next.set_animation(Animation::Expression(text.into()));
+            next.set_expression_language(Language::JavaScript);
+            note_transform_point(&layer, prop, &mut next);
+            *layer.prop_mut(prop).unwrap() = next;
+        }
+        let id = layer.id;
+        let (document, comp) = doc_with(vec![layer.clone()]);
+        let rig = (document, comp, id);
+        props.map(|prop| {
+            layer
+                .prop(prop)
+                .unwrap()
+                .value_at_with_context(time, on_rig(&rig, time))
+        })
+    };
+
+    let [x, y] = halves(
+        [ScaleX, ScaleY],
+        false,
+        "var w = wiggle(5, 20); [w[0], w[0]]",
+        0.3,
+    );
+    assert_eq!(x, y);
+    assert_ne!(x, 100.0);
+    let below = "[transform.position[0], transform.position[1] + 10]";
+    assert_eq!(
+        halves([PositionX, PositionY], false, below, 0.0),
+        [960.0, 550.0]
+    );
+    assert_eq!(
+        halves([ScaleX, ScaleY], true, "[value[0], value[0]]", 1.0),
+        [50.0, 50.0]
+    );
+    assert_eq!(
+        halves(
+            [PositionX, PositionY],
+            true,
+            "[position[0], position[1]]",
+            1.0
+        ),
+        [50.0, 540.0]
+    );
+
+    let mut layer = driven_layer("Pair", "0");
+    for (prop, value, text) in [
+        (PositionX, 960.0, "position[1] + position[1]"),
+        (PositionY, 540.0, "position[0] + position[0]"),
+    ] {
+        let mut next = crate::anim::Property::fixed(value);
+        next.set_animation(Animation::Expression(text.into()));
+        next.set_expression_language(Language::JavaScript);
+        note_transform_point(&layer, prop, &mut next);
+        *layer.prop_mut(prop).unwrap() = next;
+    }
+    let (document, comp) = doc_with(vec![layer.clone()]);
+    let rig = (document, comp, layer.id);
+    assert_eq!(
+        [PositionX, PositionY].map(|prop| {
+            let property = layer.prop(prop).unwrap();
+            property.value_at_with_context(0.0, on_rig(&rig, 0.0))
+        }),
+        [3840.0, 2160.0]
+    );
+}
+
+#[test]
 fn value_is_what_the_property_held_before_its_expression() {
     use crate::anim::{Animation, Property};
 

@@ -26,6 +26,7 @@ impl DocumentStore {
         was: Option<&Op>,
         journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Result<Arc<Document>, OpError> {
+        let op=crate::finite::finite(op)?;
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
@@ -145,6 +146,7 @@ impl PendingEdit {
         self.view.clone()
     }
     pub fn stage(mut self, op: Op) -> Result<Self, OpError> {
+        let op=crate::finite::finite(op)?;
         let inverse = apply(Arc::make_mut(&mut self.view), &op)?;
         self.changes.push((op, inverse));
         Ok(self)

@@ -134,6 +134,7 @@ String reviewErrorText(String code) => switch (code) {
       'too_many_comments' => l10n.reviewErrorComments,
       'export_refused' => l10n.reviewErrorExportRefused,
       'export_failed' => l10n.reviewErrorExportFailed,
+      'other_account' => l10n.reviewErrorOtherAccount,
       _ => cloudErrorText(CloudError(code)),
     };
 

@@ -765,10 +765,14 @@ pub struct ExportSpec {
 }
 
 /// A chosen output rate as the exact rational the encoder is stamped with:
-/// thousandths, reduced — 29.97 → 2997/100, 60 → 60/1. Millihertz is finer
-/// than any delivery rate needs and keeps the arithmetic in integers.
+/// 29.97 → 30000/1001, 60 → 60/1, and any other in thousandths, reduced.
 pub fn fps_rational(fps: f64) -> (i32, i32) {
     let clamped = fps.clamp(1.0, 1000.0);
+    if let Some(ntsc) =
+        lumit_core::time::FrameRate::from_decimal(clamped).filter(|rate| rate.den() == 1001)
+    {
+        return (ntsc.num() as i32, 1001);
+    }
     let mut num = (clamped * 1000.0).round() as i64;
     let mut den = 1000i64;
     let gcd = {

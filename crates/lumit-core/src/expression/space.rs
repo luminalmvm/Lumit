@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
 use crate::camera::{self, Place};
-use crate::expression::{ExpressionContext, Slot};
+use crate::expression::ExpressionContext;
 use crate::group::retime::GroupClocks;
 use crate::model::{CameraPose, Composition, Document, Layer};
 
@@ -99,10 +99,7 @@ pub(crate) fn space(
 /// What a property holds under any expression on it: the number the
 /// expression was put on, or its keys at layer time `lt`.
 fn underneath(property: &Property, lt: f64) -> f64 {
-    match &property.animation {
-        Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
-        _ => property.value_at(lt),
-    }
+    property.underneath(lt).unwrap_or(0.0)
 }
 
 /// Reads a property as the renderer does: at its layer's own time, with any

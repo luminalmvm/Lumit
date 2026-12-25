@@ -23,6 +23,7 @@ import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
+import '../state/animated_mask_paths.dart';
 import '../state/comp_time.dart'
     show sampledExpression, sampledOrientation, sampledScalar, timeOfFrame;
 import '../state/layer_bounds.dart'
@@ -210,11 +211,14 @@ class ViewerStage extends StatelessWidget {
   /// The tracked layer whose solved point cloud is drawn, and whether it is
   /// also the one taking clicks (docs/07 §2.3.6).
   ///
-  /// Found in the read model the panel already holds: the first layer
-  /// carrying an **enabled** Camera track whose Show points is on. No bridge
-  /// call, and no per-paint walk of anything the engine owns.
+  /// Found in the read model the panel already holds: of the layers carrying
+  /// an **enabled** Camera track whose Show points is on, the first selected
+  /// one, else the first at the playhead. No bridge call, and no per-paint
+  /// walk of anything the engine owns.
   ({LayerReference layer, bool selecting})? _cloud() {
     final picked = uiState.selectedLayerIds;
+    final frame = uiState.playheadFrame.value;
+    ({LayerReference layer, bool selecting})? first;
     for (final entry in uiState.model.heldLayers) {
       for (final fx in entry.info.effects) {
         if (fx.name != 'camera_track' || !fx.enabled) continue;
@@ -224,13 +228,14 @@ class ViewerStage extends StatelessWidget {
           if (v.value case BridgeEffectValue_Bool(:final field0)) show = field0;
         }
         if (!show) continue;
-        return (
-          layer: entry.layer,
-          selecting: picked.contains(entry.layer.internallayerId),
-        );
+        if (picked.contains(entry.layer.internallayerId)) {
+          return (layer: entry.layer, selecting: true);
+        }
+        if (frame < entry.info.inFrame || frame >= entry.info.outFrame) continue;
+        first ??= (layer: entry.layer, selecting: false);
       }
     }
-    return null;
+    return first;
   }
 
   /// The Stabilise whose points are drawn, and whether its layer is the one
@@ -403,8 +408,7 @@ class ViewerStage extends StatelessWidget {
       revision: revision,
       anyAnimated: (clipMasks?.any((mask) => mask.pathKeys.isNotEmpty) ?? false) || entries.any((entry) =>
           outlined.contains(entry.layer.internallayerId.toString()) &&
-          (entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty) ||
-              entry.info.shapeContents.items.any(shapeMoves))),
+              entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty)),
     );
     final viewScale = compSize.width == 0 ? 1.0 : fitted.width / compSize.width;
     // Where the playhead is in seconds, which is the clock a shape item's keys
@@ -441,17 +445,24 @@ class ViewerStage extends StatelessWidget {
       return i < path.depths.length ? path.depths[i] : null;
     }
 
+    final solo = model.heldLayers.any((e) =>
+        e.info.switches.solo &&
+        e.info.kind != BridgeLayerKind.audio &&
+        e.info.kind != BridgeLayerKind.bus);
+
     double read(BridgeScalar s, LayerReference layer,
             BridgeTransformProp prop) =>
-        onCurve(layer, prop) ??
-        switch (s) {
-          BridgeScalar_Static(:final field0) => field0,
-          // An expression needs the layer and the row it runs on, or the box
-          // stays behind while the picture moves.
-          BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
-              row: BridgeExpressionRow.transform(prop)),
-          _ => sampledScalar(s, at),
-        };
+        (onCurve(layer, prop) ??
+            switch (s) {
+              BridgeScalar_Static(:final field0) => field0,
+              // An expression needs the layer and the row it runs on, or the
+              // box stays behind while the picture moves.
+              BridgeScalar_Expression() => sampledExpression(
+                  s, at, layer, revision,
+                  row: BridgeExpressionRow.transform(prop)),
+              _ => sampledScalar(s, at),
+            }) -
+        uiState.animatedMaskPaths.shiftIn(layer.internallayerId, prop);
 
     // How the picture sees the comp's 3D space. Asked of the engine only once
     // a 3D box is drawn or aimed at, and held until the frame, the document
@@ -600,6 +611,9 @@ class ViewerStage extends StatelessWidget {
         litOwners: uiState.pickedEffects.value.layer == id.toString()
             ? {...uiState.pickedEffects.value.effects}
             : const {},
+        shown: frame >= entry.info.inFrame &&
+            frame < entry.info.outFrame &&
+            (!solo || entry.info.switches.solo || light),
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
         // drawn: asked once per layer per document revision and held. A 3D
@@ -1393,11 +1407,13 @@ class ViewerStage extends StatelessWidget {
             // solve arrived, in both cases until the frame happened to change.
             Positioned.fill(
               child: ListenableBuilder(
-                listenable: Listenable.merge(
-                  [uiState.model, uiState.solveLanded],
-                ),
+                listenable: Listenable.merge([
+                  uiState.model,
+                  uiState.solveLanded,
+                  uiState.playheadFrame,
+                ]),
                 builder: (context, _) {
-                  final cloud = _cloud();
+                  final cloud = _viewPose() == null ? _cloud() : null;
                   // An empty box takes no hit of its own, so the picture under
                   // it stays clickable.
                   if (cloud == null) return const SizedBox.shrink();
@@ -1763,6 +1779,33 @@ bool _seenInDepth(BridgeLayerEntry entry) =>
 /// [view], the engine's rows for whatever the picture is looked at through,
 /// asked for only when the map is first used. A 2D one is flat. [time] gives
 /// the comp time [read] reads at, which only a keyed Orientation asks for.
+double Function(BridgeScalar, LayerReference, BridgeTransformProp) readInComp(
+        AnimatedMaskPaths paths, BridgeRational at, int? revision) =>
+    (s, layer, prop) =>
+        switch (s) {
+          BridgeScalar_Static(:final field0) => field0,
+          BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
+              row: BridgeExpressionRow.transform(prop)),
+          _ => sampledScalar(s, at),
+        } -
+        paths.shiftIn(layer.internallayerId, prop);
+
+/// A caption raised off the layer's place is drawn moved, so its box and its
+/// click follow it there.
+Offset wordsMoved(LumitUiState ui, BridgeLayerEntry entry, int frame,
+    {bool keyed = true}) {
+  if (entry.info.kind != BridgeLayerKind.text) return Offset.zero;
+  final id = entry.layer.internallayerId;
+  return
+      (keyed ? ui.layerBounds.textShiftOf(id) : Offset.zero);
+}
+
+ViewerLayerMap mapMoved(ViewerLayerMap placed, Offset moved) =>
+    moved == Offset.zero
+        ? placed
+        : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
+            position: Offset(placed.px, placed.py));
+
 ViewerLayerMap layerMapOf(
   BridgeLayerEntry entry,
   Map<UuidValue, BridgeLayerEntry> byId,
@@ -2124,13 +2167,16 @@ class _MissingBadgeState extends State<_MissingBadge> {
   @override
   void didUpdateWidget(_MissingBadge old) {
     super.didUpdateWidget(old);
-    if (old.footage.length != widget.footage.length) _probe();
+    Set<UuidValue> ids(_MissingBadge of) =>
+        {for (final f in of.footage) f.internalid};
+    if (!setEquals(ids(old), ids(widget))) _probe();
   }
 
   Future<void> _probe() async {
     final round = ++_round;
     var count = 0;
-    for (final f in widget.footage) {
+    final each = {for (final f in widget.footage) f.internalid: f};
+    for (final f in each.values) {
       // A probe outlives the document it was started for: opening a project
       // clears the engine's registry, and every reference held from the
       // outgoing one throws from here on. There is no missing media in a

@@ -510,12 +510,12 @@ class VolumeBandState extends State<VolumeBand> {
 
   List<BridgeKeyframe> _dragged(
       List<BridgeKeyframe> keys, int i, double value) {
-    final by = value - _grabbedAt;
+    final by = value == _grabbedAt ? 0.0 : value - _clamped(_grabbedAt);
     return [
       for (var k = 0; k < keys.length; k++)
         if (k == i)
           _key(keys[k], value: value, time: _timed ? _movedTime(keys, i) : null)
-        else if (_span && k == i + 1)
+        else if (_span && by != 0 && k == i + 1)
           _key(keys[k], value: _clamped(keys[k].value + by))
         else
           keys[k],
@@ -625,7 +625,10 @@ class VolumeBandState extends State<VolumeBand> {
     // Off every key, the line between two takes the span, as Vegas does;
     // past the ends it moves the nearer end's level.
     final span = key == null ? _spanAt(local.dx) : null;
-    final index = keys.isEmpty ? null : key ?? span ?? _nearestByX(local);
+    bool drawn(int i) => keys[i].value == _clamped(keys[i].value);
+    final whole = span != null && drawn(span) == drawn(span + 1);
+    final end = span == null || whole || drawn(span) ? span : span + 1;
+    final index = keys.isEmpty ? null : key ?? end ?? _nearestByX(local);
     final at = index == null ? _staticValue : keys[index].value;
     _snappedTime = null;
     _keySnap.begin(key == null ? null : laneKeyFrame(keys[key], widget.fps) + widget.barShift);
@@ -635,7 +638,7 @@ class VolumeBandState extends State<VolumeBand> {
       _travelled = 0;
       _dx = 0;
       _timed = key != null;
-      _span = span != null;
+      _span = whole;
       _drag = (index: index, value: at);
     });
   }
@@ -991,7 +994,7 @@ class VolumeBandState extends State<VolumeBand> {
         _write(keys.isEmpty
             ? BridgeScalar.static_(_clamped(-_staticValue))
             : BridgeScalar.keyframed(
-                [for (final k in keys) _key(k, value: _clamped(-k.value))]));
+                [for (final k in keys) _flipped(k, _clamped(-k.value))]));
       case 'reset-all':
         if (keys.isNotEmpty || _staticValue != 0) {
           _write(const BridgeScalar.static_(0));
@@ -1362,4 +1365,15 @@ class VolumeBandPainter extends CustomPainter {
       old.grabbable != grabbable ||
       old.keyed != keyed ||
       old.hover != hover;
+}
+
+BridgeKeyframe _flipped(BridgeKeyframe k, double value) {
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: -field0.speed, influence: field0.influence)),
+        _ => s,
+      };
+  return _key(k,
+      value: value, interpIn: side(k.interpIn), interpOut: side(k.interpOut));
 }

@@ -1409,8 +1409,22 @@ SpeedCurve speedCurveOf(BridgeSideInterp side) {
 }
 
 List<SpeedCurve> envelopeCurves(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i + 1 < keys.length; i++) speedCurveOf(keys[i].interpOut),
+      for (var i = 0; i + 1 < keys.length; i++)
+        keys[i].interpOut is BridgeSideInterp_Hold ||
+                i + 2 < keys.length &&
+                    keys[i + 1].interpOut is BridgeSideInterp_Hold &&
+                    _steady(keys, i)
+            ? SpeedCurve.hold
+            : speedCurveOf(keys[i].interpOut),
     ];
+
+bool _steady(List<BridgeKeyframe> keys, int i) {
+  final (a, b) = (keys[i], keys[i + 1]);
+  final chord = (b.value - a.value) /
+      (rationalSeconds(b.time) - rationalSeconds(a.time));
+  return (sideSpeedAtKey(keys, i, isOut: true) - chord).abs() < 1e-6 &&
+      (sideSpeedAtKey(keys, i + 1, isOut: false) - chord).abs() < 1e-6;
+}
 
 /// How much of the step from one speed to the next a curve's span plays at,
 /// on average: the area under it. Fast is 2u − u², Slow u², Hold none of it.
@@ -1532,14 +1546,14 @@ List<BridgeKeyframe> envelopeToKeys(
   ];
 }
 
-/// [source]'s speed line laid onto a clip [seconds] long whose map starts at
-/// [startValue]: every point at the same share of the length, keeping its
+/// [source]'s speed line laid onto a clip [seconds] long that plays from
+/// [lowest] on, or back to it: every point at the same share of the length, keeping its
 /// speed and the curve after it. [timeAt] rounds a clip time the way the
 /// clip's keys are written. Empty when there is nothing to lay down.
 List<BridgeKeyframe> envelopeStretchedOnto(
   List<BridgeKeyframe> source,
   double seconds,
-  double startValue,
+  double lowest,
   BridgeRational Function(double seconds) timeAt,
 ) {
   if (source.length < 2 || seconds <= 0) return const [];
@@ -1566,14 +1580,25 @@ List<BridgeKeyframe> envelopeStretchedOnto(
     if (keys.isNotEmpty) shapes.add(curves[i - 1]);
     keys.add(BridgeKeyframe(
       time: time,
-      value: startValue,
+      value: lowest,
       interpIn: const BridgeSideInterp.linear(),
       interpOut: const BridgeSideInterp.linear(),
     ));
     kept.add(speeds[i]);
   }
   if (keys.length < 2) return const [];
-  return envelopeToKeys(keys, kept, curves: shapes);
+  final laid = envelopeToKeys(keys, kept, curves: shapes);
+  final back = laid.first.value - laid.last.value;
+  if (back <= 0) return laid;
+  return [
+    for (final key in laid)
+      BridgeKeyframe(
+        time: key.time,
+        value: key.value + back,
+        interpIn: key.interpIn,
+        interpOut: key.interpOut,
+      ),
+  ];
 }
 
 /// [keys] without the points that change nothing: an inner point between two
@@ -1608,6 +1633,15 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
     curves: [for (var k = 0; k + 1 < keep.length; k++) curves[keep[k + 1] - 1]],
   );
 }
+
+List<BridgeKeyframe> envelopeWithout(List<BridgeKeyframe> keys, int index) =>
+    index <= 0 || index >= keys.length - 1
+        ? keys
+        : envelopeToKeys(
+            [...keys]..removeAt(index),
+            [...envelopeSpeeds(keys)]..removeAt(index),
+            curves: [...envelopeCurves(keys)]..removeAt(index),
+          );
 
 /// The speed of [keys] at [seconds], in per cent. Read just inside the two end
 /// keys, since a curve has no speed outside itself and its ends would read as
@@ -1648,9 +1682,10 @@ BridgeSideInterp turnedSide(BridgeSideInterp side) => switch (side) {
 /// end to end, each key's value and eases coming the other way round. [timeOf]
 /// puts a moment in seconds on the composition's grid.
 List<BridgeKeyframe> reversedKeys(
-    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf) {
+    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf,
+    {double? endsSum}) {
   if (keys.length < 2) return keys;
-  final sum =
+  final sum = endsSum ??
       rationalSeconds(keys.first.time) + rationalSeconds(keys.last.time);
   return [
     for (var i = keys.length - 1; i >= 0; i--)
@@ -1734,10 +1769,17 @@ List<BridgeKeyframe> rampEnvelope(
 
 /// [keys] back to one straight run at 100%, from the first key's moment to the
 /// last key's time.
-List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) => keys.length < 2
-    ? keys
-    : envelopeToKeys([keys.first, keys.last], const [100.0, 100.0],
-        curves: const [SpeedCurve.linear]);
+List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) {
+  if (keys.length < 2) return keys;
+  final first = keys.first, last = keys.last;
+  final from = BridgeKeyframe(
+      time: first.time,
+      value: math.min(first.value, last.value),
+      interpIn: first.interpIn,
+      interpOut: first.interpOut);
+  return envelopeToKeys([from, last], const [100.0, 100.0],
+      curves: const [SpeedCurve.linear]);
+}
 
 List<BridgeKeyframe> setEnvelopeCurve(
     List<BridgeKeyframe> keys, int span, SpeedCurve curve) {

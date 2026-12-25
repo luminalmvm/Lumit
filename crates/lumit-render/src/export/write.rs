@@ -725,6 +725,7 @@ pub(super) enum Sink {
     Images {
         encoder: lumit_media::encode::ImageSequenceEncoder,
         size: (u32, u32),
+        path: PathBuf,
         /// Frames written so far — exactly the files a cancel removes.
         written: usize,
     },
@@ -754,9 +755,19 @@ impl Sink {
             Sink::Gif { encoder, .. } => encoder.write_rgba(rgba).map_err(|e| e.to_string()),
             Sink::Webp { encoder, .. } => encoder.write_rgba(rgba).map_err(|e| e.to_string()),
             Sink::Images {
-                encoder, written, ..
+                encoder,
+                path,
+                written,
+                ..
             } => {
-                encoder.write_rgba(rgba).map_err(|e| e.to_string())?;
+                let file = lumit_media::encode::sequence_frame_path(path, *written + 1);
+                let there = file.exists();
+                encoder.write_rgba(rgba).map_err(|e| {
+                    if !there {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                    e.to_string()
+                })?;
                 *written += 1;
                 Ok(())
             }

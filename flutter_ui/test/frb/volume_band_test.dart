@@ -6,14 +6,118 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/volume_band_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'frb_test_support.dart';
 
 void main() {
   setUpAll(initEngineForTests);
+
+  testWidgets('a Volume with an expression shows it, and taking it off holds',
+      (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Cut');
+    p.uiState.setSelectedComp(comp);
+    final music = p.state.project!.importFootage(path: _toneWavFile());
+    comp.addFootageLayer(footage: music);
+    final layer = comp.getLayers().first;
+    layer.setVolumeDb(
+        value: const BridgeScalar.expression(
+            'transform.opacity / -10', BridgeExpressionLanguage.javaScript));
+    p.uiState.model.refresh();
+    tester.view.physicalSize = const Size(1280, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1280, 600),
+    ));
+    await tester.pump();
+    await settleFrb(tester, minRounds: 8);
+    await tester.tap(
+        find.byKey(ValueKey<String>('tl-twirl-${layer.internallayerId}')));
+    await tester.pump();
+    await tester.tap(find.text('Audio'));
+    await tester.pump();
+
+    expect(find.byType(EffectParamRowExpression), findsOneWidget);
+    await tester.tap(find.text('Volume'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove expression'));
+    await tester.pumpAndSettle();
+    expect(layer.getVolumeDb(), const BridgeScalar.static_(-10));
+  });
+
+  testWidgets('a key below the band stays put when its line is dragged',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Cut');
+    p.uiState.setSelectedComp(comp);
+    comp.addFootageLayer(
+        footage: p.state.project!.importFootage(path: _toneWavFile()));
+    final layer = comp.getLayers().first;
+    layer.setSpan(
+        span: const BridgeSpan(
+      inPoint: BridgeRational(num: 0, den: 1),
+      outPoint: BridgeRational(num: 5, den: 1),
+      startOffset: BridgeRational(num: 0, den: 1),
+    ));
+    BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+        time: BridgeRational(num: second, den: 1),
+        value: value,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear());
+    layer.setVolumeDb(value: BridgeScalar.keyframed([key(1, 0), key(4, -80)]));
+    p.uiState.model.refresh();
+    tester.view.physicalSize = const Size(1280, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1280, 600),
+    ));
+    await tester.pump();
+    await settleFrb(tester, minRounds: 8);
+    final id = layer.internallayerId;
+    await tester.tap(find.byKey(ValueKey<String>('tl-twirl-$id')));
+    await tester.pump();
+    await tester.tap(find.text('Audio'));
+    await tester.pump();
+    await tester.tap(find.text('Waveform'));
+    await tester.pump();
+    final band = find.byKey(ValueKey<String>('tl-volume-band-$id'));
+    final at = tester.getRect(band).topLeft;
+    final points = (tester
+            .widget<CustomPaint>(find.descendant(
+                of: band, matching: find.byType(CustomPaint)))
+            .painter! as VolumeBandPainter)
+        .points;
+    final middle = Offset.lerp(points.first, points.last, 0.5)!;
+    final press = await tester.startGesture(at + middle,
+        kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 60));
+    for (var i = 0; i < 6; i++) {
+      await press.moveBy(const Offset(0, 3));
+      await tester.pump();
+    }
+    await press.up();
+    await tester.pump();
+    final keys = (layer.getVolumeDb() as BridgeScalar_Keyframed).field0;
+    expect(keys.first.value, lessThan(-1));
+    expect(keys.last.value, -80);
+  });
 
   testWidgets('the rubber band writes volume keyframes and drags their level',
       (tester) async {
@@ -106,6 +210,32 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     keys = (volume() as BridgeScalar_Keyframed).field0;
     expect(keys, hasLength(1), reason: 'the clicked key went');
+
+    layer.setVolumeDb(
+        value: BridgeScalar.keyframed([
+      BridgeKeyframe(
+        time: keys.single.time,
+        value: -100,
+        interpIn: keys.single.interpIn,
+        interpOut: keys.single.interpOut,
+      ),
+    ]));
+    p.uiState.model.refresh();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    final along = await tester.startGesture(Offset(xAt(0.6), yOf(volumeBandFloorDb)),
+        kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 60));
+    for (var i = 0; i < 6; i++) {
+      await along.moveBy(const Offset(-10, 0));
+      await tester.pump();
+    }
+    await along.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final moved = (volume() as BridgeScalar_Keyframed).field0.single;
+    expect(moved.time, isNot(keys.single.time));
+    expect(moved.value, -100);
   });
 }
 

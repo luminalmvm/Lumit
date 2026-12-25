@@ -491,6 +491,7 @@ struct PipelineSet {
     normal: crate::DeferredRenderPipeline,
     add: crate::DeferredRenderPipeline,
     multiply: crate::DeferredRenderPipeline,
+    uncovered: crate::DeferredRenderPipeline,
     plus: crate::DeferredRenderPipeline,
     erase: crate::DeferredRenderPipeline,
     snapshot: crate::DeferredRenderPipeline,

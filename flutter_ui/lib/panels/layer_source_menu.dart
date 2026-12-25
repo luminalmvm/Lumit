@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -51,7 +52,8 @@ Iterable<ItemReference> _sources(List<ItemReference> roots) sync* {
   }
 }
 
-List<MenuEntry> replaceSourceRows(LumitState app, LumitUiState ui) {
+List<MenuEntry> replaceSourceRows(
+    BuildContext context, LumitState app, LumitUiState ui) {
   final project = app.project;
   final comp = ui.selectedComp;
   if (project == null || comp == null) return const [];

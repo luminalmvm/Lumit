@@ -60,6 +60,12 @@ pub(crate) fn described(info: &lumit_media::probe::MediaProbe) -> Vec<Stream> {
         .collect()
 }
 
+pub(crate) fn kept(chosen: &AudioStreams, count: usize) -> AudioStreams {
+    let there = |place: &u32| count == 0 || (*place as usize) < count;
+    let kept: Vec<u32> = chosen.places().iter().copied().filter(there).collect();
+    AudioStreams::of(&kept)
+}
+
 pub(crate) fn all(count: usize) -> AudioStreams {
     AudioStreams::of(&(0..count as u32).collect::<Vec<_>>())
 }

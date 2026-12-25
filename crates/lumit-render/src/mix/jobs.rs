@@ -300,6 +300,23 @@ impl PartialEq for AudioChain {
     }
 }
 
+impl AudioJob {
+    #[must_use]
+    pub fn expressed(&self) -> bool {
+        use lumit_core::anim::{Animation, Property};
+        let worked_out = |p: &Property| matches!(p.animation, Animation::Expression(_));
+        let clip = |fade: &Option<ClipFade>| fade.as_ref().is_some_and(|f| worked_out(&f.gain));
+        let wired = self.driven.as_ref().map(|d| &d.graph.nodes[..]);
+        [&self.volume, &self.pan].into_iter().any(worked_out)
+            || clip(&self.fade)
+            || self
+                .carriers
+                .iter()
+                .any(|c| worked_out(&c.volume) || worked_out(&c.pan) || clip(&c.fade))
+            || wired.is_some_and(expressed)
+    }
+}
+
 #[must_use]
 pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
     use lumit_core::{anim::Animation, model::EffectValue};

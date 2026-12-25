@@ -232,12 +232,14 @@ pub fn reset_level(
             comp,
             layer,
             animation,
+            slot: old.extra.get(crate::expression::script::SLOT_KEY).cloned(),
         }
     } else {
         Op::SetLayerVolume {
             comp,
             layer,
             animation,
+            slot: old.extra.get(crate::expression::script::SLOT_KEY).cloned(),
         }
     }))
 }

@@ -13,6 +13,7 @@
 
 import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
+import '../src/rust/api/solid.dart';
 import 'timeline_captions_row_frb.dart';
 import 'dart:math';
 
@@ -34,13 +35,12 @@ import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeKeyframe, BridgeScalar, BridgeScalar_Keyframed, BridgeScalar_Static;
+    show BridgeKeyframe, BridgeScalar, BridgeScalar_Expression, BridgeScalar_Keyframed, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import '../shell/run_script_frb.dart' show isScriptFile;
 import 'project_panel_frb.dart' show importDroppedPaths;
@@ -1385,7 +1385,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final ids = pickedClipIds();
     if (ids.isEmpty) return;
     final rows = _candidateTracks();
-    final row = tracks > 0 ? rows.last : rows.first;
+    final row = tracks > 0
+        ? rows.lastWhere((row) => row.kind == rows.first.kind)
+        : rows.first;
     final at = _tracks.indexOf(row);
     final grabbed = row.clips.firstWhere(
         (clip) => _selected.contains(clip.id.toString()));
@@ -1448,10 +1450,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (ui.deleteClaim != _deleteClaim) _heldDelete = ui.deleteClaim;
     if (ui.copyClaim != _copyClaim) _heldCopy = ui.copyClaim;
     if (ui.cutClaim != _cutClaim) _heldCut = ui.cutClaim;
+    if (ui.duplicateClaim != _duplicateClaim) {
+      _heldDuplicate = ui.duplicateClaim;
+    }
     if (ui.pasteClaim != _pasteClaim) _heldPaste = ui.pasteClaim;
     ui.deleteClaim = _deleteClaim;
     ui.copyClaim = _copyClaim;
     ui.cutClaim = _cutClaim;
+    ui.duplicateClaim = _duplicateClaim;
     ui.pasteClaim = _pasteClaim;
   }
 
@@ -1463,6 +1469,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (ui.deleteClaim == _deleteClaim) ui.deleteClaim = _heldDelete;
     if (ui.copyClaim == _copyClaim) ui.copyClaim = _heldCopy;
     if (ui.cutClaim == _cutClaim) ui.cutClaim = _heldCut;
+    if (ui.duplicateClaim == _duplicateClaim) {
+      ui.duplicateClaim = _heldDuplicate;
+    }
     if (ui.pasteClaim == _pasteClaim) ui.pasteClaim = _heldPaste;
   }
 
@@ -1506,6 +1515,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return false;
     }
     return _copyPicked(ui, comp);
+  }
+
+  bool Function()? _heldDuplicate;
+
+  bool _duplicateClaim() {
+    if (!_keysAreOurs) return _pass(_heldDuplicate);
+    final comp = _ui?.selectedComp;
+    if (comp == null || _selected.isEmpty) return false;
+    _duplicatePicked();
+    return true;
   }
 
   /// Cut: a copy, then the picked clips go and leave their room.
@@ -2238,15 +2257,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return;
     }
     // Ctrl on an edge with Select or Ripple stretches the clip.
+    final vegas = ui.workspace.interface.cutVegasDrags;
     final stretch = keys.isControlPressed &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive = !stretch && marqueeAdds;
-    final altCopy = keys.isAltPressed && !keys.isControlPressed &&
+    final altCopy = !vegas && keys.isAltPressed && !keys.isControlPressed &&
         tool == CutTool.select && fade == null && hit?.grab == BarGrab.move;
-    final isolated = keys.isAltPressed && !additive && !altCopy;
+    final isolated = !vegas && keys.isAltPressed && !additive && !altCopy;
     if (pair == null && hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
@@ -2271,7 +2291,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           _toggleOnUp = id;
         } else if (additive) {
           _selected = {..._selected};
-          if (!_selected.remove(id)) _selected.addAll(these);
+          _selected.contains(id)
+              ? _selected.removeAll(these)
+              : _selected.addAll(these);
         } else if (!_selected.contains(id)) {
           _selected = these;
         }
@@ -2307,7 +2329,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (track != null) _lastTrack = track.id;
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
     _duplicating = altCopy || (body && keys.isControlPressed && !keys.isAltPressed);
-    if (body && keys.isAltPressed && keys.isControlPressed) tool = CutTool.slide;
+    if (body && keys.isAltPressed) {
+      if (keys.isControlPressed) {
+        tool = CutTool.slide;
+      } else if (vegas) {
+        tool = CutTool.slip;
+      }
+    }
     final usable = switch (tool) {
       CutTool.roll => grab != BarGrab.move,
       CutTool.slip || CutTool.slide => grab == BarGrab.move,
@@ -2727,6 +2755,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     if (!held.moved && held.tool == CutTool.select && held.marquee) {
       ui.cutTimeSelection.value = null;
+    }
+    if (ui.workspace.interface.cutVegasDrags && !held.moved && held.tool == CutTool.select && !_ranging) {
+      ui.scrubTo(_razorFrameAt(held.from.dx).round().clamp(0, max(0, ui.model.durationFrames - 1)));
     }
     if (held.marquee && !held.moved && _selected.isNotEmpty) {
       _changePick(() => _selected = {});
@@ -3391,12 +3422,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             try {
               layer.setTransform(
                   prop: BridgeTransformProp.opacity,
-                  value: scalarWithValueAt(opacity, 100, comp, frame));
+                  value: opacity is BridgeScalar_Expression
+                      ? const BridgeScalar.static_(100)
+                      : scalarWithValueAt(opacity, 100, comp, frame));
             } catch (_) {
               // A locked layer refuses, and quietly.
             }
             _afterWrite();
-          }, enabled: level != 100, ticked: false),
+          },
+              enabled:
+                  opacity is BridgeScalar_Expression || level != 100,
+              ticked: false),
         const MenuDivider(),
         if (own) ...[
           _row(close, 'ctl-head-select', l10n.cutSelectTrack,
@@ -4509,7 +4545,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                   TimeReadout(
                     key: const ValueKey('ctl-timecode'),
                     frame: frame,
-                    format: (f) => timecodeOfRate(f, fpsNum, fpsDen),
+                    format: (f) =>
+                        timecodeOfRate(f + ui.model.startFrame, fpsNum, fpsDen),
                     widthChars: timecodeChars(fpsNum, fpsDen),
                     style: clockFace,
                     parse: (text) => framesOfTimecode(text, fpsNum, fpsDen),
@@ -4910,6 +4947,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     setState(() => _reorderFrom = _tracks.indexOf(track));
     _reorderTravel = 0;
     _reorderTo.value = _reorderFrom;
+    _escape.begin(_reorderDrop);
+  }
+
+  void _reorderDrop() {
+    _reorderFrom = null;
+    _reorderTo.value = null;
   }
 
   /// The track the one in hand would land on: one on its own side of the

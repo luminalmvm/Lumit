@@ -350,6 +350,7 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
         );
         null.in_point = owner.in_point;
         null.start_offset = owner.start_offset;
+        null.switches.visible = owner.switches.visible;
         null.parent = Some(parent);
         parent = null.id;
         nulls.push(null);
@@ -374,6 +375,7 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
     );
     art.in_point = owner.in_point;
     art.start_offset = owner.start_offset;
+    art.switches.visible = owner.switches.visible;
     art.parent = Some(parent);
     let art_id = art.id;
     let mut inner = Vec::new();

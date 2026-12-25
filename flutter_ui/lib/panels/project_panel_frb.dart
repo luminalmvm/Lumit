@@ -86,7 +86,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 import '../l10n/strings.dart';
 import '../shell/interpret_footage_frb.dart';
 import '../shell/lottie_import_frb.dart';
-import '../shell/menu_bar_frb.dart' show importFootageFrb;
+import '../shell/menu_bar_frb.dart' show importFootageFrb, pasteSelectionFrb;
 import '../shell/run_script_frb.dart' show isScriptFile, runDroppedScripts;
 import '../state/drag_payloads.dart' show TemplateDragData, droppedProjectItems, LibraryDragData;
 import '../state/file_dialogs.dart';
@@ -193,6 +193,8 @@ Future<bool> importDroppedPaths(LumitState state, List<String> dropped, {FolderR
       case 'lfx':
       case 'lumstyle':
       case 'lumt':
+      case 'lumfx':
+      case 'lumtheme':
         break;
       default:
         media.add(path);
@@ -385,6 +387,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   bool Function()? _priorDelete, _priorCopy, _priorCut, _priorPaste;
 
   List<ItemReference> _copied = const [];
+  String _copiedNames = '';
+  UuidValue? _copiedFrom;
 
   bool get _keysAreOurs => mounted && !_library && _boundUi?.activePanel == Panel.project;
 
@@ -423,8 +427,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _copied = const [];
       return _priorCopy?.call() ?? false;
     }
-    _copied = _picked;
+    _copyItems(_picked);
     return true;
+  }
+
+  void _copyItems(List<ItemReference> items) {
+    _copied = items;
+    _copiedNames = _copied.map(_nameOf).join('\n');
+    _copiedFrom = Provider.of<LumitState>(context, listen: false)
+        .project
+        ?.internalid;
+    if (_copied.isNotEmpty) {
+      unawaited(Clipboard.setData(ClipboardData(text: _copiedNames)));
+    }
   }
 
   /// Taken and dropped: items do not move by cut and paste, and a layer in
@@ -436,8 +451,28 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (!_keysAreOurs) {
       return _priorPaste?.call() ?? false;
     }
-    if(_copied.isNotEmpty)_duplicate(_copied);
+    unawaited(_pasteCopied());
     return true;
+  }
+
+  Future<void> _pasteCopied() async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final items = _copied, names = _copiedNames, ui = _boundUi;
+    String? held;
+    try {
+      held = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {
+      held = names;
+    }
+    if (!mounted) return;
+    if (held == names && app.project?.internalid == _copiedFrom) {
+      await _duplicate(items);
+      return;
+    }
+    _copied = const [];
+    if (ui != null) {
+      await pasteSelectionFrb(app, ui, ui.selectedComp, ui.selectedLayer.value);
+    }
   }
 
   Future<void> _duplicate(List<ItemReference> items,
@@ -597,6 +632,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final action = ui.keymap.actionFor(BridgeKeyContext.project, event);
     if (action == 'item.rename') {
       if (_selectedIds.length != 1 || _renamingId != null) return false;
+      if (!_visibleIds.contains(_selectedIds.first)) return false;
       setState(() => _renamingId = _selectedIds.first);
       return true;
     }
@@ -776,7 +812,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// Whether the tree is being narrowed at all — by a search term or by a
   /// held colour. A narrowed tree opens every folder, because what is being
   /// looked for is usually inside one.
-  bool get _filtering => _search.isNotEmpty || _labelFilter != null;
+  bool get _filtering =>
+      _search.isNotEmpty || _labelFilter != null || _onMissing;
+
+  bool _onMissing = false;
 
   /// Decoded poster frames by footage id, held in RAM for the session so the
   /// preview card never re-decodes for a selection change. A null entry claims
@@ -959,7 +998,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final runs = <(int, int)>[];
     for (var i = from; i < to;) {
       var end = i + 1;
-      while (end < to && rows[end].depth > rows[i].depth) {
+      while (end < to && rows[end].shownDepth > rows[i].shownDepth) {
         end++;
       }
       runs.add((i, end));
@@ -1169,10 +1208,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   Future<void> _dropped(List<String> paths) async {
     final state = Provider.of<LumitState>(context, listen: false);
-    final rest = await importLottieFrb(context, state, paths);
+    final imported = await asOneImport(state, () async {
+      final rest = await importLottieFrb(context, state, paths);
+      return mounted &&
+          await importDroppedPaths(
+              state, rest.where((path) => !isScriptFile(path)).toList(),parent:_bin);
+    });
     if (!mounted) return;
-    final footage = rest.where((path) => !isScriptFile(path)).toList();
-    if (await importDroppedPaths(state, footage, parent: _bin)) _documentChanged();
+    if (imported) _documentChanged();
     if (mounted) await runDroppedScripts(context, paths);
   }
 
@@ -1225,6 +1268,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final missingCount = _missing.values.where((m) => m).length;
     if(_missingOnly&&missingCount==0)_browse.filter=_Filter.all;
     final missingOnly = _missingOnly;
+    _onMissing=missingOnly;
 
     final rows = <_TreeRow>[];
     _parents.clear();
@@ -1243,7 +1287,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // the effective colour, which makes the nearest tagged ancestor the one
     // that wins without the walk having to look up the tree.
     void walk(
-        ItemReference item, int depth, bool ancestorMatched, int inherited,[String parent=""]) {
+        ItemReference item, int depth, bool ancestorMatched, int inherited,[String parent="", int shownDepth=0]) {
       final id = projectItemId(item);
       _itemById[id] = item;
       _parents[id]=parent;
@@ -1300,7 +1344,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       if (item is ItemReference_Folder) _childCounts[id] = children.length;
       if (show) {
         _visibleIds.add(id);
-        final row = _TreeRow(item, depth, inherited);
+        final row = _TreeRow(item, depth, shownDepth, inherited);
         rows.add(row);
         _rowById[id] = row;
       }
@@ -1314,7 +1358,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // what was asked for.
       if (_browse.folder==id||missingOnly||_browse.filter!=_Filter.all||_filtering || !_closedFolders.contains(id)) {
         for (final child in children) {
-          walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,id);
+          walk(child, depth + 1, selfMatched, label != 0 ? label : inherited,id, shownDepth + (show?1:0));
         }
       }
     }
@@ -1671,7 +1715,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           .every((t) => (_rowById[projectItemId(t)]?.depth ?? 0) == 0),
       // Until it is probed, a file might have sound.
       hasAudio: info == null || info.audioCodec != null,
-      onCopy: () => _copied = targets,
+      onCopy: () => _copyItems(targets),
       onPaste: _pasteAction(folder: folder),
       onOpenFolder: folder == null ? null : () => _enterFolder(id, 0),
       onNewFolder: _newFolder,
@@ -1894,13 +1938,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (_mediaInfo.containsKey(id)) return;
     // Claim the slot first, so a rebuild mid-probe does not probe twice.
     _mediaInfo[id] = null;
+    final epoch = _epoch;
     footage.mediaInfo().then((info) {
-      if (!mounted || info == null) return;
+      if (!mounted || info == null || epoch != _epoch) return;
       _mediaInfo[id] = info;
       _bookRebuild();
     });
     footage.modified().then((seconds) {
-      if (!mounted || seconds == null || _modified[id] == seconds) return;
+      if (!mounted ||
+          seconds == null ||
+          epoch != _epoch ||
+          _modified[id] == seconds) {
+        return;
+      }
       _modified[id] = seconds;
       _bookRebuild();
     }, onError: (_) {});
@@ -2009,7 +2059,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// A refusal is calm and silent: the engine turns down a folder dropped into
   /// its own descendant (and anything whose item has since been deleted), and
   /// the rest of the drop still lands.
-  void _fileInto(ItemReference folder, List<ItemReference> items) {
+  void _fileInto(ItemReference folder, List<ItemReference> picked) {
+    final items = outermostItems(picked);
     if (folder is! ItemReference_Folder) return;
     final id = folder.field0.internalid;
     // What's in there already stays where it is, rather than being shuffled.
@@ -2045,7 +2096,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       if (trail.length > 1) {
         _fileInto(trail[trail.length - 2], items);
       } else if (trail.isNotEmpty) {
-        eachInOneUndo(state, items, (item) => item.moveToRoot());
+        eachInOneUndo(
+            state, outermostItems(items), (item) => item.moveToRoot());
         _documentChanged();
       }
       return;
@@ -2076,7 +2128,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     return out;
   }
 
-  Future<void> _newFolder() async {
+  Future<void> _newFolder([ItemReference? on]) async {
     final state = Provider.of<LumitState>(context, listen: false);
     // Filed inside the picked folder when one is picked, at the root
     // otherwise — the folder you are looking at is the one a new folder
@@ -2266,10 +2318,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 /// viewport are worth building, so the walk collects these and the list turns
 /// the ones it reaches into rows.
 class _TreeRow {
-  const _TreeRow(this.item, this.depth, this.inherited);
+  const _TreeRow(this.item, this.depth, this.shownDepth, this.inherited);
 
   final ItemReference item;
   final int depth;
+  final int shownDepth;
 
   /// The colour the containing folders hand down, which only the walk knows:
   /// everything else about a row can be read off the panel's caches.

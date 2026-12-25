@@ -444,3 +444,38 @@ fn clamp_animation(animation: Animation, bounds: (Option<f64>, Option<f64>)) -> 
         expression => expression,
     }
 }
+
+impl BridgeScalar {
+pub(crate) fn property(
+        &self,
+        animation: Animation,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        use lumit_core::{anim::KEYS_UNDER_EXPRESSION, expression::script::SLOT_KEY};
+        let mut property = Property::fixed(0.0);
+        self.put(&mut property, animation, offset);
+        if let Some(keys) = self.keys_under_at(offset) {
+            let keys = serde_json::to_value(keys).map_err(|_| BridgeError::InvalidKeyframes)?;
+            if let Some(note) = property
+                .extra
+                .get_mut(SLOT_KEY)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                note.insert(KEYS_UNDER_EXPRESSION.into(), keys);
+            }
+        }
+        Ok(property)
+    }
+pub(crate) fn property_at(&self, offset: Rational) -> Result<Property, BridgeError> {
+        self.property(self.animation_at(offset)?, offset)
+    }
+pub(crate) fn written_on(
+        &self,
+        held: &Property,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        let mut next = held.clone();
+        self.put(&mut next, self.animation_at(offset)?, offset);
+        Ok(next)
+    }
+}

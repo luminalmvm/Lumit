@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/shell/workspace_shortcut_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -80,6 +82,42 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    test('a command with no key is found by its name', () async {
+      final keymap = KeymapState();
+      final all = [for (final g in keymap.groups) ...g.bindings];
+      final bare = all.firstWhere((b) => b.chord.isEmpty);
+      keymap.query = bare.description;
+      expect([
+        for (final g in keymap.visibleGroups)
+          for (final b in g.bindings) b.action
+      ], contains(bare.action));
+    });
+
+    test('resetting a shortcut brings back every key it had', () async {
+      const context = BridgeKeyContext.global;
+      const action = 'edit.delete.selection';
+      await keymapRebind(context: context, action: action, chord: 'F6');
+      await keymapResetBinding(context: context, action: action);
+      for (final key in ['Delete', 'Backspace']) {
+        expect(keymapLookup(context: context, chord: key), action);
+      }
+    });
+
+    testWidgets('Reset page takes the Vegas drags back too', (tester) async {
+      final p = await openKeymapPage(tester);
+      p.uiState.workspace.interface.cutVegasDrags = true;
+      await tester.tap(find.byKey(const ValueKey('settings-page-timeline')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-page-shortcuts')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(tester,
+          until: () => !p.uiState.workspace.interface.cutVegasDrags);
+      expect(p.uiState.workspace.interface.cutVegasDrags, isFalse);
+    });
+
     /// The load-bearing one: clicking a chord and pressing keys changes what
     /// the *keyboard* does, not just what the table says.
     testWidgets('rebinding a row rebinds the key itself', (tester) async {
@@ -124,6 +162,17 @@ void main() {
         findsOneWidget,
         reason: 'the table redrew with the chord the engine took',
       );
+
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(
+        keymapLookup(context: BridgeKeyContext.global, chord: 'Shift+Delete'),
+        'file.save',
+      );
     });
 
     /// **A keymap saved by an older build must not take a new key away**.
@@ -132,6 +181,51 @@ void main() {
     /// start-up, so `edit.copy` — added after that file was written — had no
     /// chord at all. Tests start from the shipped defaults; only a real session
     /// has a file.
+    testWidgets('one shortcut box waits at a time', (tester) async {
+      await openKeymapPage(tester);
+      final cell = find.byKey(const ValueKey('keymap-chord-global-file.save'));
+      await reveal(tester, cell);
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      final other = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('keymap-chord-') &&
+          w.key != const ValueKey('keymap-chord-global-file.save'));
+      await tester.tap(other.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(find.text('Press a shortcut…'), findsOneWidget);
+    });
+
+    testWidgets('Change shortcut hands back the shortcut it opened with',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        final p = freshProject();
+        late BuildContext inside;
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: Builder(builder: (context) {
+            inside = context;
+            return const SizedBox();
+          }),
+        ));
+        final km = p.uiState.keymap;
+        final was = km.rawChordFor('workspace.switch.1');
+        expect(was, isNotNull);
+        assignWorkspaceShortcutAction(inside, p.state, p.uiState,
+            slot: 1, name: 'Edit')!();
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('workspace-shortcut-confirm')));
+        await tester.pumpAndSettle();
+        await settleFrb(tester, minRounds: 4);
+        expect(km.rawChordFor('workspace.switch.1'), was);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('a stored keymap without Copy in it still copies',
         (tester) async {
       final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;
@@ -177,6 +271,15 @@ void main() {
       );
 
       expect(keymapBreakHandles(), BridgeHandleModifier.ctrl);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(
+        tester,
+        until: () => keymapBreakHandles() == BridgeHandleModifier.alt,
+      );
+      expect(keymapBreakHandles(), BridgeHandleModifier.alt);
     });
   });
 
@@ -314,7 +417,11 @@ void main() {
       await keymapLoadPreset(preset: BridgeKeymapPreset.lumit);
       final keymap =
           KeymapState(workspace: Workspace()..keymapJson = jsonEncode(map));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      var waits = 0;
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      } while (
+          keymap.rawChordFor('file.save') != 'Mod+Alt+F9' && ++waits < 250);
       expect(keymap.rawChordFor('file.save'), 'Mod+Alt+F9');
     }
   }, skip: !engineAvailable);

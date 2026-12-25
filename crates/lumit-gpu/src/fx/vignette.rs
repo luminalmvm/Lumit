@@ -53,6 +53,7 @@ struct VignetteParams {
     plateau: f32,
     power: f32,
     _pad: [f32; 2],
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -66,6 +67,19 @@ impl FxEngine {
         src: &wgpu::Texture,
         w: u32,
         h: u32,
+        op: &VignetteOp,
+    ) -> wgpu::Texture {
+        self.vignette_in(ctx, src, w, h, [0.0, 0.0, w as f32, h as f32], op)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn vignette_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        frame: [f32; 4],
         op: &VignetteOp,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-vignette-out");
@@ -101,6 +115,7 @@ impl FxEngine {
                 plateau: lens.plateau,
                 power: f32::from(op.power),
                 _pad: [0.0; 2],
+                frame,
             }),
         );
         out

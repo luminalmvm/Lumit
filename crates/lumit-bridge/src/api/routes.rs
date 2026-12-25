@@ -258,11 +258,12 @@ impl LayerReference {
         let sends = sends
             .into_iter()
             .map(|s| {
-                let mut level_db = lumit_core::anim::Property::zero();
-                level_db.animation = s.level.animation_at(offset)?;
+                let zero = lumit_core::anim::Property::zero();
+                let held = layer.audio_routes.sends.iter().find(|h| h.bus == s.bus);
+                let held = held.map_or(&zero, |h| &h.level_db);
                 Ok(AudioSend {
                     bus: s.bus,
-                    level_db,
+                    level_db: s.level.written_on(held, offset)?,
                     pre: s.pre,
                     muted: s.muted,
                 })

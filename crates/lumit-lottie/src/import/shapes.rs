@@ -390,7 +390,8 @@ fn shape(
     let m = chain.0;
     let fits =
         m[1].abs() < 1e-12 && m[2].abs() < 1e-12 && (m[0] - m[3]).abs() < 1e-12 && m[0] > 0.0;
-    if fits {
+    let reversed = num(node.get("d")) == Some(3.0);
+    if fits && !reversed {
         // A move and an even scale keep it the shape it is, with its numbers.
         let s = m[0];
         affine(&mut prim.position_x, s, m[4]);
@@ -409,8 +410,19 @@ fn shape(
     }
     // Turned or stretched, it is a path: still, or keyed a frame at a time
     // across the keys that move it.
-    let mut still = prim.path_at(0.0);
-    carry(&mut still, &chain);
+    let path_at = |t: f64| {
+        let mut path = prim.path_at(t);
+        carry(&mut path, &chain);
+        if reversed {
+            path.vertices.reverse();
+            path.vertices.rotate_right(1);
+            for v in &mut path.vertices {
+                std::mem::swap(&mut v.tan_in, &mut v.tan_out);
+            }
+        }
+        path
+    };
+    let still = path_at(0.0);
     let times: Vec<f64> = [
         &prim.position_x,
         &prim.position_y,
@@ -443,11 +455,9 @@ fn shape(
     let keys = (0..count.min(crate::time::MAX_SAMPLES))
         .map(|n| {
             let frame = a + n as f64;
-            let mut path = prim.path_at(clock.seconds(frame));
-            carry(&mut path, &chain);
             PathKeyframe {
                 time: clock.time(frame),
-                path,
+                path: path_at(clock.seconds(frame)),
                 interp_in: SideInterp::Linear,
                 interp_out: SideInterp::Linear,
             }
@@ -503,19 +513,22 @@ fn modifier(
             }
             let [anchor_x, anchor_y] = keys::pair(anchor.as_ref(), &clock, [0.0, 0.0]);
             let [position_x, position_y] = keys::pair(position.as_ref(), &clock, [100.0, 0.0]);
-            ModifierKind::Repeat(Repeater {
-                copies: cx.one(here, "Copies", node.get("c"), 3.0)?,
-                offset: cx.one(here, "Offset", node.get("o"), 0.0)?,
-                anchor_x,
-                anchor_y,
-                position_x,
-                position_y,
-                rotation: cx.one(here, "Rotation", field("r"), 0.0)?,
-                scale: keys::one(scale.as_ref(), 0, &clock, 100.0),
-                start_opacity: cx.one(here, "Start opacity", field("so"), 100.0)?,
-                end_opacity: cx.one(here, "End opacity", field("eo"), 100.0)?,
-                extra: serde_json::Map::new(),
-            })
+            ModifierKind::Repeat(
+                Repeater {
+                    copies: cx.one(here, "Copies", node.get("c"), 3.0)?,
+                    offset: cx.one(here, "Offset", node.get("o"), 0.0)?,
+                    anchor_x,
+                    anchor_y,
+                    position_x,
+                    position_y,
+                    rotation: cx.one(here, "Rotation", field("r"), 0.0)?,
+                    scale: keys::one(scale.as_ref(), 0, &clock, 100.0),
+                    start_opacity: cx.one(here, "Start opacity", field("so"), 100.0)?,
+                    end_opacity: cx.one(here, "End opacity", field("eo"), 100.0)?,
+                    extra: serde_json::Map::new(),
+                }
+                .carried(chain),
+            )
         }
     }))
 }

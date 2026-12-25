@@ -127,6 +127,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     _ui
       ?..multicam.under.removeListener(_onUnder)
       ..multicam.mode.removeListener(_rebuild)
+      ..multicam.angleCount = 0
       ..multicam.page.removeListener(_onPage)
       ..multicam.lastCut.removeListener(_onCut)
       ..playing.removeListener(_onPlaying)
@@ -191,6 +192,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
   void _layOut(BridgeMulticam? info, int page) {
     final grid =
         info == null ? null : angleGrid(angles: info.angles.length, page: page);
+    _ui?.multicam.angleCount = info?.angles.length ?? 0;
     if (info == _info && grid == _grid) return;
     if (!mounted) return;
     setState(() {
@@ -362,7 +364,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                 colour: page > 0 ? t.textMuted : t.textDisabled,
                 onPressed: page > 0
                     ? () =>
-                        ui.multicam.turnPage(-1, angles: info.angles.length)
+                        ui.multicam.turnPage(-1)
                     : null,
                 tip: l10n.anglesPrevious,
                 action: 'multicam.page.prev',
@@ -384,7 +386,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                 colour:
                     page < grid.pages - 1 ? t.textMuted : t.textDisabled,
                 onPressed: page < grid.pages - 1
-                    ? () => ui.multicam.turnPage(1, angles: info.angles.length)
+                    ? () => ui.multicam.turnPage(1)
                     : null,
                 tip: l10n.anglesNext,
                 action: 'multicam.page.next',

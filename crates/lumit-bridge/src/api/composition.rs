@@ -472,7 +472,8 @@ pub enum BridgePlaybackMode {
 
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
-/// its id in `mask`.
+/// its id in `mask`. Art that moves with no keyed shape has a nil `mask` and
+/// no points.
 ///
 /// `art_shift` is how far a shape layer's picture has moved from where it is
 /// at the head of the layer, px, which the points are drawn with. Nought for a
@@ -805,6 +806,18 @@ impl CompositionReference {
         crate::comp_view::CompView::of(proj.store.snapshot(), self.id)
             .ok_or(BridgeError::InvalidComp)
     }
+}
+
+#[frb(ignore)]
+fn held_at_zero(
+    travel: lumit_core::time::Rational,
+    from: lumit_core::time::Rational,
+) -> Result<lumit_core::time::Rational, BridgeError> {
+    let zero = lumit_core::time::Rational::ZERO;
+    let back = zero
+        .checked_sub(from.max(zero))
+        .map_err(|_| BridgeError::InvalidFrameRate)?;
+    Ok(travel.max(back))
 }
 
 /// The layer-group half of this surface, and the selection twins that share its

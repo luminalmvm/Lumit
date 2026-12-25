@@ -30,7 +30,9 @@ mod damaged;
 mod ffmpeg;
 mod sound;
 #[cfg(not(target_arch = "wasm32"))]
-use ffmpeg::{byte_to_f32, continuous_from, convert_samples, is_lossless, plane_slice, resampler};
+use ffmpeg::{
+    byte_to_f32, convert_samples, is_lossless, continuous_from, plane_slice, resampler, Layout,
+};
 
 /// Interleaved stereo f32 PCM at `rate` Hz — the hand-off format for cpal.
 pub struct AudioBuffer {
@@ -201,6 +203,7 @@ pub struct AudioReader {
     input: AVFormatContextInput,
     decoder: AVCodecContext,
     swr: SwrContext,
+    fed: Layout,
     /// Which of the file's audio streams this is, counted from nought.
     stream: u32,
     stream_index: i32,
@@ -308,7 +311,8 @@ impl AudioReader {
         decoder.apply_codecpar(&par)?;
         decoder.set_pkt_timebase(time_base);
         decoder.open(None)?;
-        let swr = resampler(&decoder, target_rate)?;
+        let fed = Layout::of_decoder(&decoder);
+        let swr = resampler(&fed, target_rate)?;
         let in_rate = u64::try_from(decoder.sample_rate).unwrap_or(0);
 
         Ok(Self {
@@ -317,6 +321,7 @@ impl AudioReader {
             input,
             decoder,
             swr,
+            fed,
             stream: ordinal,
             stream_index,
             in_rate,
@@ -569,10 +574,11 @@ impl AudioReader {
         }
         self.decoder.flush_buffers();
         self.damage.jumped();
-        let Ok(swr) = resampler(&self.decoder, self.rate) else {
+        let fed = Layout::of_decoder(&self.decoder);
+        let Ok(swr) = resampler(&fed, self.rate) else {
             return false;
         };
-        self.swr = swr;
+        (self.swr, self.fed) = (swr, fed);
         self.produced = (sec - 1) * u64::from(self.rate);
         self.ended = false;
         self.landing = Some(Landing {

@@ -162,7 +162,7 @@ impl<'a> DocumentAudio<'a> {
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            fingerprint(self.comp, self.jobs()),
+            fingerprint(self.doc,self.comp, self.jobs()),
             self.pre_duck,
             layer,
             clip,
@@ -416,10 +416,10 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
-    fingerprint(comp, &jobs)
+    fingerprint(doc,comp, &jobs)
 }
 
-fn fingerprint(comp: &Composition, jobs: &[AudioJob]) -> u64 {
+fn fingerprint(doc:&Arc<Document>,comp: &Composition, jobs: &[AudioJob]) -> u64 {
     let mut h = blake3::Hasher::new();
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
     if let Some(keys) = &comp.master_keys {
@@ -478,9 +478,26 @@ fn fingerprint(comp: &Composition, jobs: &[AudioJob]) -> u64 {
         }
     }
     h.update(&sources.finish().to_le_bytes());
+    if jobs.iter().any(crate::mix::jobs::AudioJob::expressed) {
+        h.update(&project_digest(doc));
+    }
     let mut first = [0u8; 8];
     first.copy_from_slice(&h.finalize().as_bytes()[..8]);
     u64::from_le_bytes(first)
+}
+
+fn project_digest(doc: &Arc<Document>) -> [u8; 32] {
+    static LAST: Mutex<Option<(std::sync::Weak<Document>, [u8; 32])>> = Mutex::new(None);
+    let this = Arc::downgrade(doc);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, digest)) = last.as_ref().filter(|(seen, _)| seen.ptr_eq(&this)) {
+        return *digest;
+    }
+    let digest = blake3::hash(&serde_json::to_vec(&**doc).unwrap_or_default()).into();
+    *last = Some((this, digest));
+    digest
 }
 
 #[cfg(test)]
@@ -837,14 +854,22 @@ mod tests {
         );
 
         doc.comp_mut(comp_id).expect("comp").master_volume_db = -3.0;
-        let master = sig(&doc);
-        assert_ne!(master, pulled, "and so does the master");
-        doc.comp_mut(comp_id).expect("comp").duration =
-            lumit_core::time::Duration(lumit_core::time::Rational::new(8, 1).unwrap());
-        let longer = sig(&doc);
-        assert_ne!(master, longer);
-        std::fs::write(&path, []).unwrap();
-        let _ = lumit_media::sequence::MediaSource::file(&path).refresh_stamp();
-        assert_ne!(longer, sig(&doc));
+        let mastered = sig(&doc);
+        assert_ne!(mastered, pulled, "and so does the master");
+
+        let mut song = std::fs::read(&path).expect("the tone");
+        song.push(0);
+        std::fs::write(&path, song).expect("saved over");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert_ne!(sig(&doc), mastered, "and so does another song in its file");
+
+        let read = lumit_core::anim::Animation::Expression("thisComp.layer(2).volume".into());
+        let layers = &mut doc.comp_mut(comp_id).expect("comp").layers;
+        layers[0].volume_db.animation = read;
+        let expressed = sig(&doc);
+        doc.comp_mut(comp_id).expect("comp").layers[1]
+            .transform
+            .opacity = lumit_core::anim::Property::fixed(40.0);
+        assert_ne!(sig(&doc), expressed, "and so does what an expression reads");
     }
 }

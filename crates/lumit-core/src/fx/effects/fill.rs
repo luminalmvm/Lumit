@@ -62,4 +62,8 @@ impl EffectDef for FillDef {
         let (colour, mix) = Fill::read(p).packed();
         cpu::fill(rgba, colour, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

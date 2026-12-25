@@ -68,6 +68,7 @@ void main() {
     final kept = (Workspace()..load()).sessionFor(path)!;
     expect(kept.preset, 'edit');
     expect(kept.folds?['folded_groups'], ['a-group']);
+    ui.playheadFrame.value = 19;
 
     state.newProject();
     expect(ui.openComps, isEmpty, reason: 'a new project starts on nothing');
@@ -97,7 +98,7 @@ void main() {
     expect(ui.folds.foldedGroups, {'a-group'});
     expect(ui.openComps, hasLength(2));
     expect(ui.selectedComp?.internalid, scene.internalid);
-    expect(ui.playheadFrame.value, 12);
+    expect(ui.playheadFrame.value, 19);
     expect(ui.selectedLayer.value?.internallayerId, layer.internallayerId,
         reason: 'the selected layer came back with the comp');
     expect(workspace.recentProjects, contains(path));
@@ -176,6 +177,16 @@ void main() {
       await ui.refreshDisplays();
     }
 
+    await plug([1920, 2560, 1280]);
+    final third = ui.displays.value.last.bounds;
+    ui.setVideoMonitor(third);
+    await ui.toggleVideoMonitor();
+    await ui.refreshDisplays();
+    expect(ui.videoMonitor.value, isNull);
+    await ui.toggleVideoMonitor();
+    expect(ui.videoMonitor.value, third);
+    ui.setVideoMonitor(null);
+
     await plug([1920, 2560]);
     setPanelVisible(workspace.dock, Panel.notes, true);
     floatPane(workspace.dock, Panel.notes.pane());
@@ -219,6 +230,7 @@ void main() {
         reason: 'their layout for these displays went with the choice');
 
     state.newProject();
+    workspace.sessions.remove(path);
     await open();
     expect(workspace.borrowed, isTrue);
     ui.saveLayout();
@@ -292,6 +304,7 @@ void main() {
     var saved = false;
     state.project!.save(path: path).then((_) => saved = true);
     await settleFrb(tester, until: () => saved);
+    state.newProject();
 
     workspace.rememberSession(
       path,

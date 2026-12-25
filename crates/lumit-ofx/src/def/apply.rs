@@ -111,6 +111,7 @@ impl EffectDef for OfxEffectDef {
         self.transition.then_some(self)
     }
 
+    fn switched_off(&self) -> bool { self.host.switched_off() }
     fn schema(&self) -> &'static EffectSchema {
         self.schema
     }
@@ -233,6 +234,8 @@ impl EffectDef for OfxEffectDef {
     /// The layer's frame rides in beside it, because this is also the one hook
     /// that can see the comp's rate.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
+        if self.switched_off(){push(DERIVED_OFF, Value::Bool(true));}
+        files::into_bag(&self.routes,cx.inst,cx.lt,push);
         push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);

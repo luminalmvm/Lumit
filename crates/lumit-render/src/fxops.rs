@@ -12,8 +12,10 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
+use framed::{frame_of, framed_in, places_moved, slides, spread_room};
 
 mod combine;
+mod framed;
 pub mod layer_input;
 mod named;
 mod nested;
@@ -684,85 +686,6 @@ pub fn take_watched_points() -> Option<lumit_core::fx::points::PointsStream> {
 /// where a dispatch would have been and then takes the same road any op takes,
 /// the Mix seam and the matte dissolve included. An op with no closure in the
 /// list passes its picture through, exactly as a missing LUT does.
-/// The room an op that spreads past its picture is given, in texels on each
-/// side across and down, kept inside the widest texture there is.
-fn spread_room(
-    def: &dyn lumit_core::fx::registry::EffectDef,
-    p: lumit_core::fx::params::Params<'_>,
-    w: u32,
-    h: u32,
-    moved: [u32; 2],
-) -> [u32; 2] {
-    let (left, top) = (-(moved[0] as f32), -(moved[1] as f32));
-    let picture = [left, top, left + w as f32, top + h as f32];
-    let [across, down] = def.spread_px_within(p, picture);
-    let texels = |px: f32, n: u32| lumit_core::largest_picture::room(px.ceil() as u32, n);
-    [texels(across, w), texels(down, h)]
-}
-
-fn places_moved(
-    schema: &lumit_core::fx::schema::EffectSchema,
-    p: lumit_core::fx::params::Params<'_>,
-    by: [u32; 2],
-) -> Vec<(
-    lumit_core::fx::params::ParamId,
-    lumit_core::fx::params::Value,
-)> {
-    use lumit_core::fx::{params::ParamId, params::Value};
-    let slides: Vec<(ParamId, f32)> = schema
-        .place_pairs()
-        .flat_map(|pair| {
-            [
-                (ParamId::new(pair.x), by[0] as f32),
-                (ParamId::new(pair.y), by[1] as f32),
-            ]
-        })
-        .collect();
-    p.iter()
-        .map(
-            |(id, value)| match (value, slides.iter().find(|(place, _)| *place == id)) {
-                (Value::Float(v), Some((_, by))) => (id, Value::Float(v + by)),
-                _ => (id, value),
-            },
-        )
-        .collect()
-}
-
-/// Tell an op that lays something over the layer's own frame where that frame
-/// now sits, when an op before it grew the picture to spread into.
-///
-/// Mesh warp's grid, Cinematic bars, Turbiniu's noise and a sensor's dust are
-/// laid over the layer. On a picture a blur has grown by `by` on every side, the
-/// layer is the middle of it, so they go over that, not the room around it. An
-/// op that was already told a frame keeps it.
-fn framed_in(
-    schema: &lumit_core::fx::schema::EffectSchema,
-    entries: &mut Vec<(
-        lumit_core::fx::params::ParamId,
-        lumit_core::fx::params::Value,
-    )>,
-    by: [u32; 2],
-    w: u32,
-    h: u32,
-) {
-    use lumit_core::fx::{params::Value, schema::FRAME_RECT};
-    if !matches!(
-        schema.match_name,
-        "mesh_warp" | "cinematic_bars" | "turbiniu" | "camera_sensor"
-    ) || entries.iter().any(|(id, _)| *id == FRAME_RECT)
-    {
-        return;
-    }
-    let (fw, fh) = (
-        w.saturating_sub(by[0] * 2).max(1),
-        h.saturating_sub(by[1] * 2).max(1),
-    );
-    entries.push((
-        FRAME_RECT,
-        Value::Vec4([by[0] as f32, by[1] as f32, fw as f32, fh as f32]),
-    ));
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn run_ops(
     fx: &FxEngine,
@@ -799,6 +722,7 @@ pub fn run_ops(
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
     let mut moved = moved_by;
+    let mut tiled = [0, 0];
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output: the input's name, the raster, the flare
     // substitution count, then op after op. `None` from the first op that binds
@@ -1144,15 +1068,22 @@ pub fn run_ops(
                 into.held();
             }
             // What a held op spread or grew into is in its picture; later ops are that far in.
-            let [across, down] =
-                spread_room(resolved.def, resolved.params, spread_w, spread_h, moved);
-            let slid = places_moved(resolved.def.schema(), resolved.params, moved);
+            let [across, down] = spread_room(
+                resolved.def,
+                resolved.params,
+                spread_w,
+                spread_h,
+                moved,
+                tiled,
+            );
+            let slid = places_moved(resolved.def, resolved.params, moved);
             let [gw, gh] = resolved.def.grows(
                 lumit_core::fx::params::Params::new(&slid),
                 spread_w,
                 spread_h,
             );
             moved = [moved[0] + across + gw / 2, moved[1] + down + gh / 2];
+            tiled = [tiled[0] + gw / 2, tiled[1] + gh / 2];
             spread_w += across * 2 + gw;
             spread_h += down * 2 + gh;
             // A picture held from inside a run was made with its room.
@@ -1191,10 +1122,10 @@ pub fn run_ops(
         let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
             Some([0, 0]) => [0, 0],
             Some(most) => {
-                let room = spread_room(resolved.def, resolved.params, w, h, moved);
+                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled);
                 [0, 1].map(|k| room[k].min(most[k].saturating_sub(moved[k])))
             }
-            None => spread_room(resolved.def, resolved.params, w, h, moved),
+            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
@@ -1255,10 +1186,10 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let own_places = slot.is_none() || resolved.def.schema().match_name == "audio_spectrum";
-        let moved_places = (moved != [0, 0] && own_places).then(|| {
-            let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
-            framed_in(resolved.def.schema(), &mut entries, moved, w, h);
+        let moved_places = (moved != [0, 0] && slides(resolved.def, slot.is_none())).then(|| {
+            let mut entries = places_moved(resolved.def, resolved.params, moved);
+            let frame = frame_of(resolved.def.schema(), moved, tiled, w, h);
+            framed_in(&mut entries, frame);
             entries
         });
         let op_params = moved_places.as_ref().map_or(resolved.params, |entries| {
@@ -1472,6 +1403,7 @@ pub fn run_ops(
                 let (gw, gh) = (tex.width().max(w) - w, tex.height().max(h) - h);
                 if !crate::realise::scene::is_scene_op(&resolved) {
                     moved = [moved[0] + gw / 2, moved[1] + gh / 2];
+                    tiled = [tiled[0] + gw / 2, tiled[1] + gh / 2];
                 }
                 (spread_w, spread_h) = (spread_w + gw, spread_h + gh);
                 (w, h) = (tex.width(), tex.height());

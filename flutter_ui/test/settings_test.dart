@@ -1,9 +1,12 @@
 
+import 'dart:convert';
 import 'dart:io' hide Platform;
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/icons/icon_style.dart';
+import 'package:lumit_flutter/panels/easing_curve.dart';
+import 'package:lumit_flutter/state/custom_easings.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -72,6 +75,7 @@ void main() {
       layerNamesOnBars: true,
       markerLines: false,
       cutAutoRipple: true,
+      cutVegasDrags: true,
       cutAutoCrossfade: true,
       cutSpeedLines: true,
       cutDefaultTransition: 'iris_wipe',
@@ -142,6 +146,7 @@ void main() {
     expect(back.layerNamesOnBars, isTrue);
     expect(back.markerLines, isFalse);
     expect(back.cutAutoRipple, isTrue);
+    expect(back.cutVegasDrags, isTrue);
     expect(back.cutAutoCrossfade, isTrue);
     expect(back.cutSpeedLines, isTrue);
     expect(back.cutDefaultTransition, 'iris_wipe');
@@ -195,7 +200,7 @@ void main() {
     expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 75);
+    expect(all.toJson().keys.length, 76);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -219,6 +224,81 @@ void main() {
         reason: 'a corrupt file belongs to somebody who already uses Lumit');
 
     Workspace.storeOverride = null;
+  });
+
+  test('two windows keep each other\'s settings', () {
+    Workspace.storeOverride = _scratchStore('two-windows');
+    addTearDown(() => Workspace.storeOverride = null);
+    final store = File(Workspace.storeOverride!);
+    if (store.existsSync()) store.deleteSync();
+    Workspace()
+      ..load()
+      ..save();
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one
+      ..shareUsage = false
+      ..interface.showTooltips = false
+      ..interface.language = 'de'
+      ..save();
+    other
+      ..tourDone = true
+      ..interface.wheelZoomAtPlayhead = true
+      ..save()
+      ..save();
+    one.save();
+    final read = Workspace()..load();
+    expect(read.shareUsage, isFalse);
+    expect(read.interface.showTooltips, isFalse);
+    expect(read.interface.language, 'de');
+    expect(read.tourDone, isTrue);
+    expect(read.interface.wheelZoomAtPlayhead, isTrue);
+  });
+
+  test('two windows keep each other\'s saved items', () {
+    Workspace.storeOverride = _scratchStore('two-windows-items');
+    addTearDown(() => Workspace.storeOverride = null);
+    final store = File(Workspace.storeOverride!);
+    if (store.existsSync()) store.deleteSync();
+    CustomEasings.reload();
+    final start = Workspace()..load();
+    start.savedExpressions.addAll({'Both': 'time', 'Gone': 'time'});
+    start.favouriteEffects.addAll({'blur', 'glow'});
+    start.rememberProject('/both.lum');
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one.savedExpressions
+      ..['Mine'] = 'wiggle(1, 2)'
+      ..remove('Gone');
+    one.favouriteEffects
+      ..add('flow')
+      ..remove('blur');
+    one.rememberProject('/mine.lum');
+    other.savedExpressions
+      ..['Theirs'] = 'random()'
+      ..['Both'] = 'time * 2';
+    other.favouriteEffects.add('levels');
+    other.rememberProject('/projects/autosaves/theirs.autosave-1.lum');
+    other.rememberProject('/theirs.lum');
+    one.save();
+    final read = Workspace()..load();
+    expect(read.savedExpressions,
+        {'Both': 'time * 2', 'Mine': 'wiggle(1, 2)', 'Theirs': 'random()'});
+    expect(read.favouriteEffects, {'flow', 'glow', 'levels'});
+    expect(read.recentProjects,
+        unorderedEquals(['/mine.lum', '/theirs.lum', '/both.lum']));
+
+    final curve = EasingCurve(0.1, 0.2, 0.3, 0.4);
+    CustomEasings.add('First', curve);
+    final file = CustomEasings.storeFile();
+    file.writeAsStringSync(jsonEncode([
+      SavedEasing('First', curve).toJson(),
+      SavedEasing('Second', curve).toJson(),
+    ]));
+    CustomEasings.add('Third', curve);
+    CustomEasings.reload();
+    expect([for (final e in CustomEasings.all) e.name],
+        ['First', 'Second', 'Third']);
   });
 
   test('an answered first run survives a restart', () {

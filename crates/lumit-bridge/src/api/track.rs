@@ -661,6 +661,7 @@ pub fn set_camera_solve_link(
         comp: camera.comp_id,
         layer: camera.layer_id,
         solve_link: tracked,
+        base: None,
     })
 }
 
@@ -826,11 +827,10 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
     // Track points files its progress under its own id too, so the one status
     // answers for both.
     use lumit_core::fx::effects::track_points;
-    let Some(inst) = item.effects.iter().find(|e| {
-        e.id == effect
-            && (e.effect.match_name == lumit_core::track::PLANAR_TRACK
-                || e.effect.match_name == track_points::MATCH_NAME
-                || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
+    let Some(inst) = lumit_core::planes::sources::instance(&item, effect).filter(|e| {
+        (e.effect.match_name == lumit_core::track::PLANAR_TRACK
+            || e.effect.match_name == track_points::MATCH_NAME
+            || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
     }) else {
         return status;
     };

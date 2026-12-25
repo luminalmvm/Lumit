@@ -65,12 +65,28 @@ Widget muteSendRow(LayerReference layer, BridgeSend send,
 
 /// A picture layer's sound moved on to an Audio layer of its own, and the
 /// picture layer muted. A layer with no sound to move says so in the status line.
-Future<void> detachLayerAudio(LumitState app, BridgeLayerEntry entry) async {
+Future<void> detachLayerAudio(
+    LumitState app, List<BridgeLayerEntry> entries) async {
+  var refused = false;
+  final project = entries.length > 1 ? app.project : null;
+  project?.beginUndoGroup();
   try {
-    await entry.layer.detachAudio();
-  } catch (_) {
-    app.postNotice(l10n.detachAudioNoSound);
+    for (final e in entries) {
+      if (e.info.switches.locked ||
+          e.info.kind == BridgeLayerKind.audio ||
+          e.info.kind == BridgeLayerKind.bus) {
+        continue;
+      }
+      try {
+        await e.layer.detachAudio();
+      } catch (_) {
+        refused = true;
+      }
+    }
+  } finally {
+    project?.endUndoGroup();
   }
+  if (refused) app.postNotice(l10n.detachAudioNoSound);
 }
 
 /// The layers a menu opened on [clicked] acts on: everything picked when it is
@@ -192,7 +208,10 @@ List<Widget> audioLayerRows({
     key: const ValueKey<String>('audio-menu-detach'),
     onPressed: () async {
       closeParent();
-      await detachLayerAudio(app, entry);
+      await detachLayerAudio(app, [
+        for (final t in targets)
+          if (t.info.switches.audible) t,
+      ]);
       onChanged();
     },
     child: MenuLabel(l10n.menuDetachAudio, ticked: false),

@@ -92,24 +92,8 @@ impl FootageReference {
 
                 #[cfg(feature = "media")]
                 if let Some(name) = span_name.as_ref().filter(|_| is_target) {
-                    let was = Self::stored_path(&p, other).map(|first| {
-                        lumit_media::sequence::Run {
-                            pattern: PathBuf::new(),
-                            start: 0,
-                            count: 1,
-                            first,
-                        }
-                        .display_name()
-                    });
-                    let automatic = was.is_some_and(|was| {
-                        was.len() == other.name.len()
-                            && was.contains('[')
-                            && was
-                                .bytes()
-                                .zip(other.name.bytes())
-                                .all(|(a, b)| a == b || (a.is_ascii_digit() && b.is_ascii_digit()))
-                    });
-                    if automatic && *name != other.name {
+                    let automatic=Self::stored_path(&p,other).is_some_and(|first|lumit_media::sequence::is_named_for(&other.name,&first));
+                if automatic && *name != other.name {
                         ops.push(lumit_core::ops::Op::RenameItem {
                             id: other.id,
                             name: name.clone(),

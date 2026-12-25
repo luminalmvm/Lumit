@@ -352,6 +352,7 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        black: None,
         layer_sample: None,
         pending_measure: None,
         sharpen: None,
@@ -547,6 +548,7 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
+                republish_once_there_is_room(state,stream);
                 if state.last_request.elapsed() >= sharpen::fill_lull(state) {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
@@ -607,12 +609,14 @@ fn one_turn(
         state.ahead_done = false;
         handle_requests(request, receiver, state, stream);
         state.last_request = web_time::Instant::now();
+        state.black = None;
     }
 
     let was_playing = state.playback.is_some();
     play_one_frame(state, stream);
     if was_playing && state.playback.is_none() {
         state.last_request = web_time::Instant::now();
+        state.black = None;
     }
     // A trace asked for as playback stopped is still owed.
     if state.playback.is_none() {

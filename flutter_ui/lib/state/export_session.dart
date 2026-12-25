@@ -92,7 +92,7 @@ class ExportSession extends ChangeNotifier {
   void refresh() {
     if (_closed || kIsWeb) return;
     final items = exportQueueList();
-    _observeQueue(items);
+    observeQueue(items);
     rows.value = items;
     _scheduleQueue();
   }
@@ -172,7 +172,7 @@ class ExportSession extends ChangeNotifier {
   int? _job;
   bool _paused = false;
 
-  void _observeQueue(List<BridgeExportQueueItem> items) {
+  void observeQueue(List<BridgeExportQueueItem> items) {
     final job = items
         .where((r) => r.state is BridgeExportQueueState_Running)
         .firstOrNull;

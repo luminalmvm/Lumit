@@ -1051,6 +1051,11 @@ DockTabs? _firstTabs(DockNode node, {bool stacked = false, Panel? containing}) {
 
 /// The group holding [pane], or null when it sits alone or is absent. What a
 /// group's own menu and a stack's headers act on.
+bool shownMaximised(DockNode root, PaneId? maximised, PaneId pane) =>
+    maximised != null &&
+    (maximised == pane ||
+        (groupOf(root, pane)?.children.any((c) => c.id == maximised) ?? false));
+
 DockTabs? groupOf(DockNode node, PaneId pane) {
   switch (node) {
     case DockPane():
@@ -1166,8 +1171,8 @@ enum DropPosition { left, right, above, below, stack }
 
 /// Move `dragged` so it lands relative to `target`'s pane per `pos`, then
 /// simplify (dock.rs::dock_simplification_options). A panel dropped onto
-/// itself is a no-op. After the move every panel still appears exactly once,
-/// each shares list matches its children length, and all shares are positive.
+/// itself is a no-op, unless it lands on an edge of the group it is in. After
+/// the move every panel still appears exactly once, each shares list matches its children length, and all shares are positive.
 ///
 /// The two may be in different windows. The main window's last pane stays
 /// where it is, and a pane leaving the main window remembers where it was.
@@ -1177,7 +1182,13 @@ void movePanel(
   PaneId target,
   DropPosition pos, {bool? afterTab}
 ) {
-  if (dragged == target) return;
+  if (dragged == target) {
+    final beside = pos == DropPosition.stack
+        ? null
+        : groupOf(root, dragged)?.children.where((c) => c.id != dragged);
+    if (beside == null || beside.isEmpty) return;
+    target = beside.first.id;
+  }
   final present = panesIn(root).toSet();
   if (!present.contains(dragged) || !present.contains(target)) return;
   final from = windowOf(root, dragged);

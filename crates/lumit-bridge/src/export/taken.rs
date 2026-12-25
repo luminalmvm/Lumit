@@ -26,6 +26,16 @@ pub(crate) fn path_taken(
     captions: BridgeCaptionsOut,
     also: &[BridgeExportAlso],
 ) -> bool {
+    taken_by_another(out_path, codec, captions, also, None)
+}
+
+pub(crate) fn taken_by_another(
+    out_path: &str,
+    codec: &str,
+    captions: BridgeCaptionsOut,
+    also: &[BridgeExportAlso],
+    except: Option<u32>,
+) -> bool {
     let path = with_format_extension(out_path, codec);
     let files: Vec<_> = std::iter::once((path.clone(), codec.to_owned()))
         .chain(super::also::paths(&path, also))
@@ -33,12 +43,14 @@ pub(crate) fn path_taken(
     files.iter().any(|(p, c)| first_file(p, c).exists())
         || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
         || queue_list().iter().any(|row| {
-            files.iter().any(|(p, _)| {
-                same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p))
-            }) && matches!(
-                row.state,
-                QueueRowState::Waiting | QueueRowState::Running { .. }
-            )
+            Some(row.id) != except
+                && files
+                    .iter()
+                    .any(|(p, _)| same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p)))
+                && matches!(
+                    row.state,
+                    QueueRowState::Waiting | QueueRowState::Running { .. }
+                )
         })
 }
 

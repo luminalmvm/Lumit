@@ -368,6 +368,42 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
 }
 
 #[test]
+fn a_clip_keeps_its_lookup_table_through_a_wipe() {
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let cube = dir.path().join("green.cube");
+    let rows = "0 1 0\n".repeat(8);
+    std::fs::write(&cube, format!("LUT_3D_SIZE 2\n{rows}")).unwrap();
+    let mut doc = Document::new();
+    let (a, b) = (
+        footage(&mut doc, &png(dir.path(), "red.png", RED)),
+        footage(&mut doc, &png(dir.path(), "blue.png", BLUE)),
+    );
+    let (doc, comp) = overlap(doc, a, b, Some("linear_wipe"));
+    let mut graded = (*doc).clone();
+    if let LayerKind::Sequence { clips } = &mut graded.comp_mut(comp).unwrap().layers[0].kind {
+        let mut lut = lumit_core::fx::builtins::instantiate("lut").unwrap();
+        let file = lut.params.iter_mut().find(|p| p.id == "file").unwrap();
+        file.value = lumit_core::model::EffectValue::File(lumit_core::model::FileParam::single(
+            cube.to_string_lossy().into_owned(),
+        ));
+        clips[0].effects.push(lut);
+    }
+    let doc = Arc::new(graded);
+    for frame in [30, 90] {
+        let (px, _, _) = r.render_rgba(&doc, comp, frame, 1.0).unwrap();
+        assert!(
+            near(at(&px, 56, 32), [0, 255, 0]),
+            "frame {frame}: {:?}",
+            at(&px, 56, 32)
+        );
+    }
+}
+
+#[test]
 fn a_comp_clip_goes_on_being_a_matte_while_its_picture_is_kept() {
     let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();

@@ -152,6 +152,7 @@ class GraphChannel {
   final bool retime;
   final PropertyScope? scope;
   final (CompositionReference, UuidValue)? groupRetime;
+  final (CompositionReference, UuidValue)? group;
 
   bool get volume => property is FoldVolumeRow || property is FoldSendRow;
   final LayerFoldRow? property;
@@ -244,6 +245,7 @@ class GraphChannel {
     this.scope,
     this.property,
     this.groupRetime,
+    this.group,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,
@@ -385,6 +387,8 @@ List<GraphChannel> currentGraphChannels(
   LumitUiState ui,
   List<String> paths, {
   bool stillPaths = false,
+  CompositionReference? comp,
+  List<BridgeLayerGroup> groups=const [],
   ArtworkEditTarget? Function(String clipId)? artworkOf,
 }) {
   final layers = ui.model.layers;
@@ -407,17 +411,19 @@ List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
+  CompositionReference? comp,
+  List<BridgeLayerGroup> groups=const [],
   ArtworkEditTarget? Function(String clipId)? artworkOf,
   PropertyScope? scope,
 }) {
   if(!selected.any((path)=>path.contains('/lane/'))) {
-    return _graphChannels(stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
+    return _graphChannels(comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
   }
   final out=<GraphChannel>[];
   for(final path in selected) {
     final split=path.lastIndexOf('/lane/');
     final base=split<0?path:path.substring(0,split);
-    final parents=_graphChannels(stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
+    final parents=_graphChannels(comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
     if(split<0){out.addAll(parents);continue;}
     final parts=path.substring(split+6).split('/');
     if(parts.length!=2)continue;
@@ -455,6 +461,8 @@ List<GraphChannel> _graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
+  CompositionReference? comp,
+  List<BridgeLayerGroup> groups=const [],
   ArtworkEditTarget? Function(String clipId)? artworkOf,
   PropertyScope? scope,
 }) {
@@ -489,6 +497,17 @@ List<GraphChannel> _graphChannels({
         entry = e;
         break;
       }
+    }
+    final group = comp == null
+        ? null
+        : groups.where((g) => groupFoldPrefix(g.id) == layerId).firstOrNull;
+    if (group != null) {
+      entry = layers
+          .where((e) =>
+              !e.info.switches.locked &&
+              (group.members.isEmpty ||
+                  group.members.contains(e.layer.internallayerId)))
+          .firstOrNull;
     }
     if (entry == null) continue;
     final tools = placement?.placementTransform;
@@ -675,6 +694,8 @@ List<GraphChannel> _graphChannels({
               ? [if (part != null) part]
               : materials
                   ? entry.info.materials ?? const <BridgeEffectInstanceInfo>[]
+              : group != null
+                  ? group.effects
               : driver
                   ? entry.info.drivers
               : styles
@@ -752,6 +773,7 @@ List<GraphChannel> _graphChannels({
                 raw: identical(shown, displayed[i]) ? null : displayed[i],
                 clip: placement,
                 entry: entry,
+                group: group == null ? null : (comp!, group.id),
                 rowKeys: rowKeys,
                 effect: fx,
                 param: param,
@@ -772,6 +794,7 @@ List<GraphChannel> _graphChannels({
             scalar: placement == null ? scalar : clipCurveClock(scalar, entry, placement),
             clip: placement,
             entry: entry,
+            group: group == null ? null : (comp!, group.id),
             effect: fx,
             param: param,
             linkedParam: linkedParam,
@@ -994,6 +1017,9 @@ List<BridgeKeyframe> withKeyAt(
 /// frames with the magnet off).
 double keyFrame(BridgeKeyframe key, double fps) =>
     laneKeyFrame(key, fps);
+
+int keyHeldFrame(BridgeKeyframe key, double fps) =>
+    (keyFrame(key, fps) + 1e-6).floor();
 
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.

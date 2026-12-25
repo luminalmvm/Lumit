@@ -77,4 +77,8 @@ impl EffectDef for ColourBalanceDef {
         let (lift, gamma, gain, mix) = ColourBalance::read(p).packed();
         cpu::colour_balance(rgba, lift, gamma, gain, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

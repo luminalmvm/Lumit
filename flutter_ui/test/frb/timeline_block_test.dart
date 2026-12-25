@@ -236,6 +236,40 @@ void main() {
           reason: 'the layer the keys sat on is untouched');
     });
 
+    testWidgets('a picked key is the one deleted after an earlier one goes',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      void key(List<int> frames) {
+        layer.setTransform(
+            prop: BridgeTransformProp.opacity,
+            value: BridgeScalar.keyframed([
+              for (final f in frames)
+                BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: f),
+                  value: 50,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear(),
+                ),
+            ]));
+        p.uiState.model.refresh();
+      }
+
+      key([300, 900, 1500, 1800]);
+      await mount(tester, p);
+      await openTransform(tester, layer);
+      await tester
+          .tap(find.byKey(ValueKey<String>('tl-key-${opacityPath(layer)}#2')));
+      await tester.pumpAndSettle();
+      key([900, 1500, 1800]);
+      await tester.pumpAndSettle();
+      p.uiState.activePane.value = Panel.timeline.pane();
+      expect(p.uiState.deleteClaim?.call(), isTrue);
+      expect([
+        for (final k in opacityKeys(layer)) p.comp.frameAtTime(time: k.time)
+      ], [900, 1800]);
+    });
+
     testWidgets('a key on one axis of a row shows, and moves and goes alone',
         (tester) async {
       final p = withComp();

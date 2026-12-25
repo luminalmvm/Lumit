@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -67,6 +68,49 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(text.getText()!.size, 96);
+
+      text.setText(document: text.getText()!.copyWith(text: 'Goodbye'));
+      p.state.notifyDocumentChanged();
+      await tester.pump();
+      expect(
+          tester
+              .widget<EditableText>(find.descendant(
+                  of: find.byKey(const ValueKey('src-text')),
+                  matching: find.byType(EditableText)))
+              .controller
+              .text,
+          'Goodbye');
+    });
+
+    testWidgets('typing into words on two lines keeps the lines',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      text.setText(document: text.getText()!.copyWith(text: 'One\nTwo'));
+      p.uiState.selectedLayer.value = text;
+      await mount(tester, p);
+      await tester.enterText(
+          find.byKey(const ValueKey('src-text')), 'One\nTwos');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(text.getText()!.text, 'One\nTwos');
+    });
+
+    testWidgets('words typed before a press on the ruler key the frame left',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      p.uiState.selectedLayer.value = text;
+      text.startTextKeys(frame: 0);
+      final before = text.textAt(frame: 30);
+      text.setTextKeyAt(frame: 30, text: before);
+      await mount(tester, p);
+      await tester.enterText(find.byKey(const ValueKey('src-text')), 'Hello');
+      p.uiState.scrubTo(30);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(text.textAt(frame: 0), 'Hello');
+      expect(text.textAt(frame: 30), before);
     });
 
     testWidgets('a text layer runs its words along one of its masks',

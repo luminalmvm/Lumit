@@ -686,12 +686,18 @@ impl WheelKeys {
     /// takes the old one, so the two swap and the wheel never means two things.
     pub fn set(&mut self, action: WheelAction, modifier: WheelModifier) {
         let old = self.modifier(action);
+        *self.slot(action) = modifier;
         for other in WheelAction::ALL {
             if action.shares_a_panel_with(other) && self.modifier(other) == modifier {
-                *self.slot(other) = old;
+                let taken = |m: &WheelModifier| {
+                    let mut beside = WheelAction::ALL.into_iter();
+                    beside.any(|a| a.shares_a_panel_with(other) && self.modifier(a) == *m)
+                };
+                let keys = [old, WheelModifier::Ctrl, WheelModifier::Alt];
+                let free = keys.into_iter().find(|m| !taken(m));
+                *self.slot(other) = free.unwrap_or(WheelModifier::Shift);
             }
         }
-        *self.slot(action) = modifier;
     }
 }
 

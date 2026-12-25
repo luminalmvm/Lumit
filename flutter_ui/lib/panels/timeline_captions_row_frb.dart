@@ -260,8 +260,11 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     if (widget.razor) {
       if (_locked) return;
       final frame = widget.razorFrameAt?.call(x) ?? widget.axis.frameAtExact(x);
-      _edit(() => widget.entry.layer
-          .splitCueAt(at: _timeOf(frame, widget.fpsNum, widget.fpsDen)));
+      if (_edit(() => widget.entry.layer.splitCueAt(
+              at: _timeOf(frame, widget.fpsNum, widget.fpsDen))) &&
+          at != null) {
+        _splitAt(widget.track.cues[at].index);
+      }
       return;
     }
     final twice = _taps.tap(at: details.localPosition, slop: kDoubleTapSlop);
@@ -426,6 +429,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     }
   }
 
+  void _splitAt(int cue) => _selection.choose(
+      _layerId, {for (final i in _picked) i > cue ? i + 1 : i});
+
   bool _edit(void Function() call) {
     try {
       call();
@@ -501,8 +507,10 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       case 'timing':
         if (widget.track == track && timingWord != null) await _timeWord(at, timingWord!);
       case 'split':
-        _edit(() => layer.splitCueAt(
-            at: _timeOf(playhead, widget.fpsNum, widget.fpsDen)));
+        if (_edit(() => layer.splitCueAt(
+            at: _timeOf(playhead, widget.fpsNum, widget.fpsDen)))) {
+          _splitAt(cue.index);
+        }
       case 'join':
         _edit(() => layer.mergeCues(first: cue.index, count: 2));
         _selection.choose(_layerId, {cue.index});

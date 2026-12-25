@@ -249,12 +249,23 @@ impl Interp<'_> {
             }
             "indexOf" | "includes" => {
                 let first = self.plain(first)?;
-                let at = list().iter().position(|item| strict_equal(item, &first));
+                let list = list();
+                let (from, _) = self.range(args.get(1..2).unwrap_or_default(), list.len())?;
+                let at = list
+                    .iter()
+                    .skip(from)
+                    .position(|item| strict_equal(item, &first))
+                    .map(|i| i + from);
                 if name == "includes" {
                     Value::Bool(at.is_some())
                 } else {
                     Value::Num(at.map_or(-1.0, |i| i as f64))
                 }
+            }
+            "lastIndexOf" => {
+                let first = self.plain(first)?;
+                let at = list().iter().rposition(|item| strict_equal(item, &first));
+                Value::Num(at.map_or(-1.0, |i| i as f64))
             }
             "join" => {
                 let glue = match &first {
@@ -328,7 +339,6 @@ impl Interp<'_> {
             }
             "sort" => {
                 let mut list = list();
-
                 for i in 1..list.len() {
                     let mut j = i;
                     while j > 0 {
@@ -393,16 +403,29 @@ impl Interp<'_> {
                 text.get(..byte).map_or(0, |s| s.chars().count()) as f64
             })
         };
+        let from = match args.get(1) {
+            Some(from) if matches!(name, "indexOf" | "includes" | "startsWith" | "endsWith") => {
+                Some(self.number(from)?).filter(|n| !n.is_nan())
+            }
+            _ => None,
+        }
+        .map(|n| n.clamp(0.0, chars.len() as f64) as usize);
+        let byte = |i: usize| chars.iter().take(i).map(|c| c.len_utf8()).sum::<usize>();
+        let start = byte(from.unwrap_or(0));
+        let rest = text.get(start..).unwrap_or_default();
         Ok(match name {
             "toUpperCase" => self.string(text.to_uppercase())?,
             "toLowerCase" => self.string(text.to_lowercase())?,
             "trim" => self.string(text.trim().to_string())?,
             "toString" => Value::Str(text.clone()),
-            "indexOf" => Value::Num(char_index(text.find(&needle))),
+            "indexOf" => Value::Num(char_index(rest.find(&needle).map(|i| i + start))),
             "lastIndexOf" => Value::Num(char_index(text.rfind(&needle))),
-            "includes" => Value::Bool(text.contains(&needle)),
-            "startsWith" => Value::Bool(text.starts_with(&needle)),
-            "endsWith" => Value::Bool(text.ends_with(&needle)),
+            "includes" => Value::Bool(rest.contains(&needle)),
+            "startsWith" => Value::Bool(rest.starts_with(&needle)),
+            "endsWith" => {
+                let end = byte(from.unwrap_or(chars.len()));
+                Value::Bool(text.get(..end).unwrap_or_default().ends_with(&needle))
+            }
             "charAt" => {
                 let i = self.arg(&args, 0)?;
                 let c = if i <= -1.0 {
@@ -444,7 +467,11 @@ impl Interp<'_> {
                 self.string(chars.iter().skip(from).take(count).collect())?
             }
             "split" => {
-                let parts: Vec<Value> = match &first {
+                let limit = match args.get(1) {
+                    None | Some(Value::Undefined) => MAX_ITEMS + 1,
+                    Some(limit) => self.number(limit)?.max(0.0) as usize,
+                };
+                let mut parts: Vec<Value> = match &first {
                     None => vec![Value::Str(text.clone())],
                     Some(glue) if glue.is_empty() => chars
                         .iter()
@@ -455,6 +482,7 @@ impl Interp<'_> {
                         .map(|part| Value::Str(Rc::from(part)))
                         .collect(),
                 };
+                parts.truncate(limit);
                 self.array(parts)?
             }
             "replace" => {

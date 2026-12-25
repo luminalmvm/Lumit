@@ -715,6 +715,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (!ui.selectAllRequestIsFor(Panel.effectControls) || !_editsLayers(ui)) {
       return;
     }
+    final comp = ui.selectedComp?.internalid;
+    if (ui.model.groups.any((g) => g.id == ui.selectedGroupHeader.value) ||
+        ui.cutClip.value?.layer.internalcompId == comp ||
+        ui.cutOverlap.value?.layer.internalcompId == comp) {
+      return;
+    }
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (layer == null) return;
     final target = selectedEffectTargets(ui, [layer]).singleOrNull;
@@ -1614,7 +1620,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             Expanded(
               child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
-                onAcceptWithDetails: (details) => addToGroup(details.data.name),
+                onAcceptWithDetails: (details) async {
+                  if (details.data.presetPath == null || layer == null) {
+                    return addToGroup(details.data.name);
+                  }
+                  await details.data.landOn(layer,
+                      group: gid, atFrame: ui.playheadFrame.value);
+                  ui.model.refreshIfMoved();
+                },
                 builder: (context, candidate, _) => DropZone(
                   weight: 1,
                   wash: 0.06,
@@ -3520,7 +3533,10 @@ class _EffectSection extends StatelessWidget {
                     field0: BridgeScalar_Keyframed(:final field0)) ||
                   BridgeEffectValue_Seed(
                     field0: BridgeScalar_Keyframed(:final field0)))
-            ...field0,
+            ...field0
+          else if (v.value case BridgeEffectValue_Colour(:final field0))
+            for (final channel in [field0.r, field0.g, field0.b, field0.a])
+              if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       // **A target you can hit** (owner, desk test). The checkbox's own 14px
       // box is what a settings page wants; here it is the control reached
@@ -3750,7 +3766,12 @@ class _EffectSection extends StatelessWidget {
     };
     final write = onWritePair;
     if (values.isEmpty || write == null) return null;
-    return () => write(id, values);
+    return () {
+      for (final v in layer.seededDefaults(effect: id)) {
+        if (values.containsKey(v.id)) values[v.id] = v.value;
+      }
+      write(id, values);
+    };
   }
 
   String? _rowPathBase(UuidValue id) {
@@ -4767,6 +4788,7 @@ Widget? customEffectDisplay(
         ),
       final name when repairEffects.contains(name) => RepairDisplayFrb(
           key: ValueKey<String>('fx-repair-display-$effectId'),
+          comp: comp,
           layer: layer,
           effectId: effectId,
           matchName: name,

@@ -1,3 +1,4 @@
+import '../widgets/drag_escape.dart';
 // The Anchor point tool — After Effects calls it Pan Behind
 // (docs/07 §1.7): drag a layer's anchor without the picture moving.
 //
@@ -140,6 +141,7 @@ bool panBehindHitsKeys(LayerBox box) {
 BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
       viewerValue(ui, box.animationOwner, was, v, comp, frame);
@@ -151,8 +153,8 @@ BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     if (z != null) BridgeTransformProp.positionZ,
   ];
   final values = [
-    at(tf.anchorX, anchor.dx),
-    at(tf.anchorY, anchor.dy),
+    at(tf.anchorX, stored.dx),
+    at(tf.anchorY, stored.dy),
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
@@ -167,10 +169,11 @@ BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
 BridgeTransform transformPannedBehind(
     LayerBox box, BridgeTransform tf, Offset anchor) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   return transformWith(
     tf,
-    anchorX: anchor.dx,
-    anchorY: anchor.dy,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
     positionX: position.dx,
     positionY: position.dy,
     positionZ: z,
@@ -221,10 +224,13 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   /// relative to where it started rather than to a document it is changing.
   LayerBox? _acting;
 
+  final _escape=DragEscape();
+  void _drop(){_throttle.cancel();}
   final PreviewThrottle _throttle = PreviewThrottle();
 
   @override
   void dispose() {
+    _escape.dispose();
     _throttle.cancel();
     super.dispose();
   }
@@ -261,7 +267,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
-            onPanCancel: _onPanEnd,
+            onPanCancel: () {
+              _escape.end();
+              _drop();
+            },
             child: CustomPaint(
               painter: _AnchorCursorPainter(
                 at: at,
@@ -340,6 +349,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       widget.uiState.setSelection([target.layer]);
     }
     if (target != null && _refusedFor(target)) return;
+    _escape.begin(_drop);
     setState(() {
       _acting = target;
       _pointer = details.localPosition;
@@ -385,6 +395,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   }
 
   void _onPanEnd() {
+    _escape.end();
     final box = _acting;
     final at = _pointer;
     // One op for all four properties, so one drag is one undo step: the anchor

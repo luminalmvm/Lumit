@@ -707,7 +707,7 @@ fn layer_record<R: Read + Seek>(
             b"vmsk" | b"vsms" => {
                 vector_mask = true;
                 // A mask that will not read is left off, never the document.
-                if let Ok((shape, disabled)) = vector_outline(r, end, mask.map(|m| m.soft)) {
+                if let Ok((shape, disabled)) = vector_outline(r, end, mask.map(|m| m.vector)) {
                     let knots: usize = shape.paths.iter().map(|path| path.knots.len()).sum();
                     budget.take_bytes((knots * std::mem::size_of::<[(f64, f64); 3]>()) as u64)?;
                     // A drawn copy of a mask that is switched off is off too.

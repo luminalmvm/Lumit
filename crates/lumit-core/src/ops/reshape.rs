@@ -116,10 +116,11 @@ fn comp_clock_moved_back(
             keys: Some(keys_back(keys)?),
         });
     }
-    if let Some(grid) = c.beat_grid {
+    if let Some(mut grid) = c.beat_grid {
+        grid.phase = shift(grid.phase)?;
         ops.push(Op::SetBeatGrid {
             comp,
-            grid: Some(grid.moved_back(back).map_err(|_| OpError::InvalidSpan)?),
+            grid: Some(grid),
         });
     }
     for group in &c.groups {
@@ -129,6 +130,18 @@ fn comp_clock_moved_back(
                 group: group.id,
                 effects,
             });
+        }
+        if let Some(mut retime) = group.retime.clone() {
+            if let Some(shown) =
+                crate::anim::remapped(&keys_back(&retime.animation)?, 1.0, -back.to_f64())
+            {
+                retime.animation = shown;
+                ops.push(Op::SetGroupRetime {
+                    comp,
+                    group: group.id,
+                    retime: Some(retime),
+                });
+            }
         }
     }
     if let Some(mut graph) = c.graph.clone() {
@@ -212,20 +225,58 @@ pub(super) fn crop_comp_to_region(
         gain: 1.0,
     }
     .apply(c, &mut ops);
+    let corner = (x,y);
+    ops.extend(pictures_moved_back(c, corner, Layer::is_adjustment));
+    for group in &c.groups {
+        if let Some(effects) = effect_points_moved_back(&group.effects, corner) {
+            ops.push(Op::SetGroupEffects {
+                comp,
+                group: group.id,
+                effects,
+            });
+        }
+    }
+    if let Some(mut graph) = c.graph.clone() {
+        let mut moved = false;
+        for node in &mut graph.nodes {
+            if let GraphNode::Fx(effect) = node {
+                let shifted = effect_points_moved_back(std::slice::from_ref(effect), corner);
+                if let Some(shifted) = shifted.and_then(|e| e.into_iter().next()) {
+                    *effect = shifted;
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            ops.push(Op::SetCompGraph {
+                comp,
+                graph: Box::new(graph),
+            });
+        }
+    }
     for parent in doc.comps() {
-        ops.extend(layers_placing_moved_back(parent, comp, (x, y)));
+        ops.extend(pictures_moved_back(parent, corner, |l| !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)));
     }
     Ok(Op::Batch { ops })
 }
 
-const POSITION: [TransformProp; 2] = [TransformProp::PositionX, TransformProp::PositionY];
+const POSITION: [TransformProp; 4] = [
+    TransformProp::PositionX,
+    TransformProp::PositionY,
+    TransformProp::PoiX,
+    TransformProp::PoiY,
+];
 const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
 
-fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f64)) -> Vec<Op> {
+fn pictures_moved_back(
+    parent: &Composition,
+    corner: (f64, f64),
+    moves: impl Fn(&Layer) -> bool,
+) -> Vec<Op> {
     let comp = parent.id;
     let mut ops = Vec::new();
     for l in &parent.layers {
-        if !matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == placed) {
+        if !moves(l) {
             continue;
         }
         let mut moves = moved_back(comp, l, ANCHOR, corner);
@@ -236,6 +287,20 @@ fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f
                 masks,
             });
         }
+        if let Some(strokes) = crate::shape::paint_on_art(&l.paint, corner) {
+            moves.push(Op::SetLayerPaint {
+                comp,
+                layer: l.id,
+                strokes,
+            });
+        }
+        if let Some(puppet) = crate::shape::puppet_on_art(l.puppet.as_ref(), corner) {
+            moves.push(Op::SetLayerPuppet {
+                comp,
+                layer: l.id,
+                puppet: Some(puppet),
+            });
+        }
         if let Some(effects) = effect_points_moved_back(&l.effects, corner) {
             moves.push(Op::SetLayerEffects {
                 comp,
@@ -244,20 +309,30 @@ fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f
             });
         }
         ops.extend(through_lock(comp, l, moves));
-        for child in parent.layers.iter().filter(|c| c.parent == Some(l.id)) {
-            let moves = moved_back(comp, child, POSITION, corner);
-            ops.extend(through_lock(comp, child, moves));
-        }
+        ops.extend(children_moved_back(parent, l.id, corner));
     }
     ops
 }
 
-fn moved_back(comp: Uuid, layer: &Layer, props: [TransformProp; 2], corner: (f64, f64)) -> Vec<Op> {
+#[must_use]
+pub fn children_moved_back(comp: &Composition, parent: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let children = comp.layers.iter().filter(|c| c.parent == Some(parent));
+    children
+        .flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
+        .collect()
+}
+
+fn moved_back<const N: usize>(
+    comp: Uuid,
+    layer: &Layer,
+    props: [TransformProp; N],
+    corner: (f64, f64),
+) -> Vec<Op> {
     props
         .into_iter()
-        .zip([corner.0, corner.1])
+        .zip([corner.0, corner.1].into_iter().cycle())
         .filter_map(|(prop, delta)| {
-            let animation = shifted(&layer.transform.get(prop)?.animation, -delta)?;
+            let animation = shifted(&layer.prop(prop)?.animation, -delta)?;
             Some(Op::SetTransformProperty {
                 comp,
                 layer: layer.id,

@@ -397,7 +397,9 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     let path = dir.path().join("badge.psd");
     let mut text = Layer::solid("Text", [0, 0, 8, 8], [255, 255, 255, 255]);
     text.clipped = true;
-    let layers = [Layer::solid("Shape", [4, 4, 8, 8], [0, 0, 255, 255]), text];
+    let mut base = Layer::solid("Shape", [4, 4, 8, 8], [0, 0, 255, 255]);
+    base.visible = false;
+    let layers = [base, text];
     std::fs::write(&path, document(8, 8, 8, &layers)).expect("the fixture writes");
 
     let project = LumitBridgeState::new_project(None).expect("a new project");
@@ -418,6 +420,7 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
         panic!("two layers");
     };
     assert_eq!(text.matte.map(|m| m.layer), Some(shape.id));
+    assert!(!text.switches.visible, "its base is hidden");
     let Some(ProjectItem::Footage(item)) = (match text.kind {
         LayerKind::Footage { item } => doc.item(item),
         _ => None,
@@ -915,6 +918,12 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
         )
         .expect("the files import");
     assert!(!ended.cancelled);
+    let filed = snapshot();
+    let folder = filed.items.iter().find_map(|item| match item {
+        ProjectItem::Folder(folder) if folder.name == "Art" => Some(&folder.children),
+        _ => None,
+    });
+    assert_eq!(folder.map(Vec::len), Some(1), "its layers' folder");
     project.undo().expect("one import, one step");
     assert_eq!(snapshot().items.len(), before.items.len());
     assert!(!project.history().expect("history").can_undo);

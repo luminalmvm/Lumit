@@ -150,4 +150,8 @@ impl EffectDef for CdlDef {
             px.copy_from_slice(&out);
         }
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

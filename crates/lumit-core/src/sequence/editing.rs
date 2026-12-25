@@ -257,7 +257,7 @@ impl Clip {
     }
 
     pub fn source_time(&self, lt: f64) -> f64 {
-        let clip_time = lt - self.place_start.to_f64();
+        let clip_time = crate::time::layer_time(lt, self.place_start);
         match &self.retime {
             Some(map) => placement::mapped_time(map, clip_time),
             None => self.source_in.to_f64() + clip_time,
@@ -265,7 +265,7 @@ impl Clip {
     }
 
     pub fn trim_window(&self) -> Option<(Rational, Rational)> {
-        if self.retime.as_ref().is_some_and(placement::uses_source_clock) {
+        if self.retime.as_ref().is_some_and(|p| placement::uses_source_clock(p) || matches!(p.animation, Animation::Keyframed(_) | Animation::Layered(_))) {
             return None;
         }
         let (a,b)=(self.source_in,self.source_out);
@@ -297,8 +297,7 @@ impl Clip {
                 time
             }
         };
-        let (a, b) = (self.source_in, self.source_out);
-        Some(shown.max(a.min(b)).min(a.max(b)))
+        Some(self.trim_window().map_or(shown, |(a,b)| shown.max(a).min(b)))
     }
 
     pub(super) fn spare(
@@ -444,7 +443,7 @@ impl Clip {
 
     pub fn cut(&self, at: Rational) -> Option<(Clip, Clip)> {
         let (mut left, mut right) = self.halves(at)?;
-        left.renew();
+        crate::edits::identity::renew_clip_contents(&mut left);
         right.renew();
         Some((left, right))
     }

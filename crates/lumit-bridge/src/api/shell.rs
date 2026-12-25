@@ -398,14 +398,15 @@ impl ProjectReference {
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeRecovery, BridgeError> {
         crate::packing::begin();
-        let path = std::path::PathBuf::from(project_path);
+        let path = lumit_project::behind_link(std::path::PathBuf::from(project_path));
         let (mut doc, _manifest) =
             lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
 
         let journal = crate::api::state::journal_file(doc.id, Some(&path));
-        let read = journal.as_ref().and_then(|journal| journal.read().ok());
-        let readable = read.is_some();
-        let ops = read.unwrap_or_default();
+        let ops = match &journal {
+            Some(journal) => journal.read().map_err(|_| BridgeError::ReadFailed)?,
+            None => Vec::new(),
+        };
         let found = ops.len() as u32;
         let mut replayed = 0_u32;
         let mut report = crate::packing::progress(|fraction| {
@@ -454,7 +455,7 @@ impl ProjectReference {
         // The document's identity changed, so the observer's shared handle now
         // points at the wrong file — and every edit from here is journalled
         // against the recovered document or not at all.
-        if let Some(journal) = journal.as_ref().filter(|_| readable) {
+        if let Some(journal) = &journal {
             let _ = journal.keep_first_edits(replayed as usize);
         }
         if let Ok(mut armed) = state.journal.lock() {

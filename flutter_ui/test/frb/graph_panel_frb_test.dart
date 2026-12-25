@@ -22,7 +22,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart'
+    show cutSelectionFrb, duplicateSelectionFrb;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
@@ -40,8 +43,12 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Graph panel (frb)', () {
-    ({LumitState state, LumitUiState uiState, LayerReference layer})
-        withBlur({bool open = true}) {
+    ({
+      LumitState state,
+      LumitUiState uiState,
+      LayerReference layer,
+      CompositionReference comp,
+    }) withBlur({bool open = true}) {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       comp.addSolidLayer();
@@ -65,7 +72,7 @@ void main() {
       }
       p.uiState.selectedLayer.value = layer;
       p.uiState.model.refresh();
-      return (state: p.state, uiState: p.uiState, layer: layer);
+      return (state: p.state, uiState: p.uiState, layer: layer, comp: comp);
     }
 
     UuidValue seedDriver(LayerReference layer, String name, Offset at) {
@@ -372,6 +379,24 @@ void main() {
       expect(p.layer.getEffects(), isEmpty,
           reason: 'and the box is the thing '
               'that went — not the layer it was drawn for');
+    });
+
+    testWidgets('a picked driver keeps Cut and Duplicate off its layer',
+        (tester) async {
+      final p = withBlur();
+      final wiggle = seedDriver(p.layer, 'wiggle', const Offset(40, 300));
+      p.uiState.setSelectedComp(p.comp);
+      p.uiState.setSelection([p.layer]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.tap(
+          find.byKey(ValueKey<String>('graph-node-header-driver:$wiggle')));
+      await tester.pump(const Duration(seconds: 1));
+      p.uiState.activePane.value = Panel.graph.pane();
+      expect(duplicateSelectionFrb(p.state, p.uiState), isFalse);
+      cutSelectionFrb(p.state, p.uiState);
+      p.uiState.model.refresh();
+      expect(p.uiState.model.layers, hasLength(1));
     });
 
     testWidgets('deleting a wired driver takes its wire with it, in one step',

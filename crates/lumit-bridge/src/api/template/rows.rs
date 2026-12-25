@@ -303,6 +303,9 @@ impl CompositionReference {
         let (controls, data) = template.template_and_data(&doc)?;
         let outer = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let inner = doc.comp(template.id).ok_or(BridgeError::InvalidComp)?;
+        if doc.would_nest_itself(self.id,inner.id) {
+            return Err(BridgeError::InvalidComp);
+        }
         let mut at = outer
             .frame_rate
             .time_of_frame(at_frame.max(0))

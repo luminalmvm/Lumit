@@ -175,14 +175,19 @@ fn animator_selection(
     }
     let mut out: Vec<f32> = Vec::new();
     for (k, selector) in animator.all_selectors().enumerate() {
-        let mut w = selector_weights(selector, text, count, lt, spoken, near);
         if k == 0 {
-            out = w;
+            out = selector_weights(selector, text, count, lt, spoken, near);
             continue;
         }
-        // A selector reaching nothing (spoken words with no words) is all
-        // nought.
-        w.resize(count, if selector.invert { 1.0 } else { 0.0 });
+        // The selector's own weight, not turned over. One reaching nothing
+        // (spoken words with no words) is all nought.
+        let plain = selector.invert.then(|| RangeSelector {
+            invert: false,
+            ..selector.clone()
+        });
+        let own = plain.as_ref().unwrap_or(selector);
+        let mut w = selector_weights(own, text, count, lt, spoken, near);
+        w.resize(count, 0.0);
         if out.is_empty() {
             out = vec![0.0; count];
         }
@@ -201,7 +206,7 @@ fn animator_selection(
         }
         for (i, (acc, w)) in out.iter_mut().zip(&w).enumerate() {
             // The selector's own weight, not turned over.
-            let own = if selector.invert { 1.0 - w } else { *w };
+            let own = *w;
             let combined = combine(*acc, own, selector.invert, selector.combine);
             if own_pivot && combined != *acc {
                 if let Some(delta) = pivots.get_mut(i) {

@@ -13,7 +13,8 @@ pub(super) fn boundary(
         let moving = moves(layer.id);
         let routes = &layer.audio_routes;
         if routes.sidechains.iter().any(|r| moving != moves(r.source))
-            || layer.duck.is_some_and(|duck| moving != moves(duck.behind))
+            || (moving && !leave && layer.duck.is_some_and(|duck| !moves(duck.behind))
+                && !packed.iter().all(|other| other.duck == layer.duck))
         {
             return Err(RouteError::CompositionBoundary);
         }

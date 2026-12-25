@@ -3,6 +3,28 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
+fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
+    let animators = match &layer.kind {
+        LayerKind::Text { document } => document.animators.as_slice(),
+        _ => &[],
+    };
+    layer
+        .parent
+        .into_iter()
+        .chain(layer.matte.iter().map(|m| m.layer))
+        .chain(
+            picture_rows(&mut layer.clone())
+                .map(|id| *id)
+                .collect::<Vec<_>>(),
+        )
+        .chain(
+            (animators.iter())
+                .flat_map(lumit_core::text::TextAnimator::all_selectors)
+                .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
+                .filter_map(|s| s.target),
+        )
+}
+
 impl LinkCopies {
     pub fn is_empty(&self) -> bool {
         self.inside.is_empty() && self.outside.is_empty()
@@ -14,18 +36,13 @@ impl LinkCopies {
         let side = |inside: bool| {
             let here = |id: &Uuid| moving.contains(id) == inside;
             let mut required = HashSet::new();
-            for layer in layers.iter().filter(|l| here(&l.id)) {
-                for target in layer
-                    .parent
-                    .into_iter()
-                    .chain(layer.matte.iter().map(|m| m.layer))
-                {
-                    let mut next = Some(target);
-                    while let Some(id) = next {
-                        if here(&id) || !required.insert(id) {
-                            break;
+            let mut pending = layers.iter().filter(|l| here(&l.id)).collect::<Vec<_>>();
+            while let Some(layer) = pending.pop() {
+                for id in links(layer) {
+                    if !here(&id) && required.insert(id) {
+                        if let Some(target) = live.get(&id) {
+                            pending.push(*target);
                         }
-                        next = live.get(&id).and_then(|l| l.parent);
                     }
                 }
             }

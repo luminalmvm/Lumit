@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../widgets/marquee.dart';
 import '../widgets/controls.dart' show dragDevices;
+import 'package:lumit_flutter/widgets/drag_escape.dart';
 
 /// The Viewer's **region of interest** (docs/07 §2.2 item 7): the
 /// sub-rectangle of the composition the engine composites, so working on one
@@ -44,6 +45,18 @@ class ViewerRegionLayer extends StatefulWidget {
 class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
   Offset? _from;
   Offset? _to;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
+
+  void _drop() => setState(() {
+        _from = null;
+        _to = null;
+      });
 
   Rect? get _dragged {
     final (from, to) = (_from, _to);
@@ -86,17 +99,19 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
         child: GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
-          onPanStart: (d) => setState(() {
-            _from = d.localPosition;
-            _to = d.localPosition;
-          }),
+          onPanStart: (d) {
+            _escape.begin(_drop);
+            setState(() {
+              _from = d.localPosition;
+              _to = d.localPosition;
+            });
+          },
           onPanUpdate: (d) => setState(() => _to = d.localPosition),
           onPanEnd: (_) {
             final box = _dragged;
-            setState(() {
-              _from = null;
-              _to = null;
-            });
+            final kept = _escape.end();
+            _drop();
+            if (!kept) return;
             // A drag of a few pixels is a click that wobbled. Reading it as a
             // region would leave someone looking at a postage stamp and
             // wondering where their shot went, so it clears instead.
@@ -106,10 +121,10 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
             }
             widget.onRegion(_fractions(box));
           },
-          onPanCancel: () => setState(() {
-            _from = null;
-            _to = null;
-          }),
+          onPanCancel: () {
+            _escape.end();
+            _drop();
+          },
           child: Stack(children: [painter]),
         ),
       ),

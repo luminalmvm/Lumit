@@ -1,3 +1,4 @@
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 
 import 'dart:io';
 import 'package:flutter/gestures.dart';
@@ -97,6 +98,46 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedComp, isNull);
       expect(find.text('No composition'), findsOneWidget);
+    });
+
+    testWidgets("a tab's Flowchart is the composition on the tab",
+        (tester) async {
+      final p = withComp();
+      final second = p.state.project!.newComposition(name: 'Titles');
+      p.uiState.setSelectedComp(second);
+      await mount(tester, p);
+
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-tab-${p.comp.internalid}')),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-tab-menu-flowchart')));
+      await tester.pumpAndSettle();
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('flowchart-centre')),
+              matching: find.text('Scene')),
+          findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the Markers window keeps its buttons with many markers',
+        (tester) async {
+      final p = withComp();
+      for (var i = 0; i < 60; i++) {
+        addMarkerFrb(p.comp, frame: i);
+      }
+      await mount(tester, p);
+      showMarkerEditorFrb(
+          context: tester.element(find.byType(TimelinePanelFrb)),
+          comp: p.comp,
+          playheadFrame: 0);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('marker-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('marker-close')), findsNothing);
     });
 
     /// **The bridge error where the Timeline should be.** Pre-compose, step
@@ -306,6 +347,23 @@ void main() {
       expect(p.uiState.playheadFrame.value, greaterThan(0));
     });
 
+    testWidgets('dragging a marker keeps others with its label',
+        (tester) async {
+      final p = withComp();
+      p.comp.addAdjustmentLayer();
+      addMarkerFrb(p.comp, frame: 10);
+      addMarkerFrb(p.comp, frame: 60);
+      writeMarkers(p.comp,
+          [for (final m in p.comp.getMarkers()) m.withLabel('Hit')]);
+      await mount(tester, p);
+
+      final id = p.comp.getMarkers().first.id;
+      await tester.drag(
+          find.byKey(ValueKey<String>('tl-marker-$id')), const Offset(80, 0));
+      await tester.pumpAndSettle();
+      expect(p.comp.getMarkers(), hasLength(2));
+    });
+
     testWidgets('a marker flag drags along the ruler', (tester) async {
       final p = withComp();
       p.comp.addAdjustmentLayer();
@@ -445,6 +503,70 @@ void main() {
       await toggleEnvelope();
       expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
       expect(layer.getClips().single.retime, after.retime);
+    });
+
+    testWidgets('Escape leaves a speed line as it was', (tester) async {
+      final p = withComp();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name =
+          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+
+      final before = layer.getClips().single;
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      final clipBox =
+          tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
+      final gesture = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3));
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final pan = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3),
+          kind: PointerDeviceKind.mouse,
+          buttons: kMiddleMouseButton);
+      await pan.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await pan.up();
+      await tester.pumpAndSettle();
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final frames = (before.endFrame - before.startFrame).toInt();
+      p.uiState.writeClipCurves([BridgeClipCurve(
+          clip: before.id,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, frames ~/ 2, frames])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: frame / p.comp.fps(),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear())
+          ]))]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      int points() => switch (layer.getClips().single.retime) {
+            BridgeScalar_Keyframed(:final field0) => field0.length,
+            _ => 0,
+          };
+      expect(points(), 3);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tapAt(Offset(clipBox.left + clipBox.width * 0.4,
+          strip.bottom - strip.height * 0.1));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(points(), 3);
     });
 
     testWidgets('the razor cuts a sequence clip at its latched marker',

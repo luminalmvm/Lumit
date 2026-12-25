@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -9,6 +10,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/widgets/colour_picker.dart';
 
 import 'frb_test_support.dart';
 
@@ -93,6 +95,15 @@ void main() {
       expect(text.getText()!.style.strokeOn, isFalse);
       expect(text.getText()!.style.kerning, BridgeKerning.metrics,
           reason: 'one undo took back one change');
+
+      await tester.tapAt(tester.getCenter(find.text('Text').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      final reset = text.getText()!;
+      expect((reset.size, reset.fill.g, reset.style.kerning),
+          (plainTextSize, 1.0, BridgeKerning.metrics));
     });
 
     testWidgets('More shows the rest, and the capitals are one choice',
@@ -140,6 +151,45 @@ void main() {
       p.state.project!.undo();
       expect(first.getText()!.style.tracking, 0);
       expect(second.getText()!.style.tracking, 0);
+    });
+
+    testWidgets('mixed text layers take one style and keep their own numbers',
+        (tester) async {
+      final p = withComp();
+      final first = p.comp.addTextLayer();
+      final second = p.comp.addTextLayer();
+      void set(LayerReference layer, double size, double alpha, bool bold) {
+        final d = layer.getText()!;
+        layer.setText(
+            document: d.copyWith(
+                size: size,
+                fill: BridgeColourRgba(r: 1, g: 1, b: 1, a: alpha),
+                style: d.style.copyWith(fauxBold: bold)));
+      }
+
+      set(first, 72, 1, false);
+      set(second, 100, 0.5, true);
+      p.uiState.setSelection([first, second]);
+      await mount(tester, p, const TextPanelFrb());
+      await tester.tap(find.byKey(const ValueKey('text-more')));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('text-faux-bold')));
+      await tester.pump();
+      expect(first.getText()!.style.fauxBold, second.getText()!.style.fauxBold);
+
+      await tester.tap(find.byKey(const ValueKey('text-leading-auto')));
+      await tester.pump();
+      expect(first.getText()!.style.leading, closeTo(72 * 1.2, 1e-4));
+      expect(second.getText()!.style.leading, closeTo(100 * 1.2, 1e-4));
+
+      tester
+          .widget<ColourSwatchButton>(find.byKey(const ValueKey('text-fill')))
+          .onPicked(const PickedColour(1, 0, 0));
+      await tester.pump();
+      expect(second.getText()!.fill,
+          const BridgeColourRgba(r: 1, g: 0, b: 0, a: 0.5));
+      expect(first.getText()!.fill.a, 1);
     });
 
     testWidgets('with no text layer selected it sets what new text is made in',

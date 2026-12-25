@@ -1193,8 +1193,10 @@ class _Swatch extends StatelessWidget {
             current: PickedColour(colour.r, colour.g, colour.b),
             resetTo: PickedColour(resetTo.r, resetTo.g, resetTo.b),
             linear: true,
-            onPicked: (picked) =>
-                onPicked!(ToolColour(picked.r, picked.g, picked.b)),
+            onPicked: (picked) {
+              onPicked!(ToolColour(picked.r, picked.g, picked.b));
+              onToggle?.call(true);
+            },
           ),
           onTapUp: (details) => _pick(context, details.globalPosition),
           child: split ? well(lit) : row(lit),

@@ -249,10 +249,15 @@ pub(super) fn expression_fault(
         current_depth: 0,
         inputs: None,
     });
+    let keys = match &held {
+        Some(BridgeScalar::Expression(_, _, keys)) => keys_of(keys.as_deref()),
+        Some(BridgeScalar::Keyframed(keys)) => keys_of(Some(keys)),
+        _ => None,
+    };
     let slot = own_slot(&context, &expression, held, seconds_of(time), row.as_ref());
     // On the interface's thread, as the sampler above is.
     lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
-        lumit_core::expression::fault_in(language.read(), &expression, Some(context), slot)
+        lumit_core::expression::fault_in(language.read(), &expression, Some(context), slot, row.as_ref().map(BridgeExpressionRow::core),keys)
     })
 }
 

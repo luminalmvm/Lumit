@@ -334,23 +334,49 @@ pub(super) fn comp_frame(
     if !out.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
         return Err(bad(format!("This frame needs a .{ext} file.")));
     }
-    let (width, height) =
-        if a.format == crate::FrameFormat::Png && a.colour_space.is_none() && !a.overwrite {
-            host.render_frame(comp.id, frame, scale, &out)?
+    let (width, height) = if a.format == crate::FrameFormat::Png && a.colour_space.is_none() {
+        if a.overwrite {
+            replace_frame(host, comp.id, frame, scale, &out)?
         } else {
-            host.export_frame(
-                comp.id,
-                frame,
-                &out,
-                crate::FrameOptions {
-                    format: a.format,
-                    scale,
-                    colour_space: a.colour_space,
-                    overwrite: a.overwrite,
-                },
-            )?
-        };
+            host.render_frame(comp.id, frame, scale, &out)?
+        }
+    } else {
+        host.export_frame(
+            comp.id,
+            frame,
+            &out,
+            crate::FrameOptions {
+                format: a.format,
+                scale,
+                colour_space: a.colour_space,
+                overwrite: a.overwrite,
+            },
+        )?
+    };
     Ok(json!({ "path": out, "width": width, "height": height }))
+}
+
+fn replace_frame(
+    host: &dyn Host,
+    comp: uuid::Uuid,
+    frame: u64,
+    scale: f32,
+    out: &Path,
+) -> Result<(u32, u32), ScriptError> {
+    let temporary = out.with_file_name(format!(".{}.png", uuid::Uuid::now_v7()));
+    let written = host
+        .render_frame(comp, frame, scale, &temporary)
+        .and_then(|size| {
+            std::fs::rename(&temporary, out)
+                .map(|()| size)
+                .map_err(|e| {
+                    ScriptError::Failed(format!("{} could not be written: {e}.", out.display()))
+                })
+        });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// A new file for frame `frame` of comp `name`, numbered, beside the project

@@ -93,11 +93,14 @@ Set<String> _importReasonKeys() {
   expect(body, isNotNull, reason: 'the Reason enum has moved or been renamed');
 
   final keys = <String>{};
-  for (final m
-      in RegExp(r'^    ([A-Z]\w*)\s*[,{]', multiLine: true).allMatches(body!)) {
+  for (final m in RegExp(
+          r'^    (?:#\[serde\(rename = "(\w+)"\)\]\n    )?([A-Z]\w*)\s*[,{]',
+          multiLine: true)
+      .allMatches(body!)) {
     // serde's `rename_all = "snake_case"`, which is what the engine sends.
-    keys.add(m.group(1)!.replaceAllMapped(
-        RegExp(r'(?<=.)([A-Z])'), (c) => '_${c.group(1)}').toLowerCase());
+    keys.add(m.group(1) ??
+        m.group(2)!.replaceAllMapped(
+            RegExp(r'(?<=.)([A-Z])'), (c) => '_${c.group(1)}').toLowerCase());
   }
   expect(keys.length, greaterThan(30),
       reason: 'the enum declares far more reasons than this — the scrape has '

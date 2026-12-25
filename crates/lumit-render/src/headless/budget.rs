@@ -105,6 +105,11 @@ impl HeadlessRenderer {
         self.gpu.frames_yielded()
     }
 
+    #[must_use]
+    pub fn frames_starved(&self) -> u64 {
+        self.gpu.starved()
+    }
+
     /// Why the frame just made was not drawn, if it could never fit and was
     /// skipped, or was refused outright. `before` is both counts from before it.
     pub(super) fn skipped_over_budget(&self, before: (u64, u64)) -> Option<String> {

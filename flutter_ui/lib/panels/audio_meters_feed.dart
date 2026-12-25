@@ -336,10 +336,10 @@ class AudioMeterFeed {
     var anyClipped = false;
     Set<String>? lamps;
     for (final meter in read()) {
-      anyClipped = anyClipped || meter.clipped;
       final reduction = meter.gainReductionDb;
-      if (meter.kind == BridgeMeterKind.master && reduction > 0.1) {
-        _limited = true;
+      if (meter.kind == BridgeMeterKind.master) {
+        anyClipped = anyClipped || meter.clipped;
+        if (reduction > 0.1) _limited = true;
       }
       if (meter.layer.isNotEmpty &&
           math.max(meter.peakLeft, meter.peakRight) >= 1 &&

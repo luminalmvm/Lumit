@@ -53,10 +53,13 @@ impl Abi {
 
     #[must_use]
     pub fn of(path: &Path) -> Option<Self> {
-        match path.extension().and_then(|ext| ext.to_str()) {
-            Some("clap") => Some(Self::Clap),
-            Some(BUNDLE_EXTENSION) => Some(Self::Vst3),
-            _ => None,
+        let ending = path.extension()?;
+        if ending.eq_ignore_ascii_case("clap") {
+            Some(Self::Clap)
+        } else if ending.eq_ignore_ascii_case(BUNDLE_EXTENSION) {
+            Some(Self::Vst3)
+        } else {
+            None
         }
     }
 }

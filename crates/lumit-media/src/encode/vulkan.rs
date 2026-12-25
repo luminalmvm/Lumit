@@ -267,7 +267,7 @@ impl Encoder {
                         v,
                         name,
                         ctx,
-                        Some(super::VideoInput::Vulkan(graph)),
+                        Some(super::VideoInput::Vulkan(graph)),None,
                     ),
                     Err(e) => {
                         use std::io::Write;

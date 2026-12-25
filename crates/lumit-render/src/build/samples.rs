@@ -318,3 +318,55 @@ pub(super) fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_media::decode::PixelFormat;
+
+    fn shown(px: [u8; 4]) -> CompLayerPixels {
+        CompLayerPixels {
+            layer: uuid::Uuid::nil(),
+            at: 0.0,
+            elsewhere: Vec::new(),
+            width: 1,
+            height: 1,
+            source:crate::decode::source::DecodedSource::Host(Arc::new(px.to_vec())),
+            format: PixelFormat::Srgb8,
+            natural_w: 1,
+            natural_h: 1,
+            temporal: Vec::new(),
+            flow_fields: Vec::new(),
+            shutter: Vec::new(),
+            source_key: 0,
+            source_frame: 0,
+            blend: None,
+        }
+    }
+
+    #[test]
+    fn a_clear_moment_thins_a_cut_out_without_darkening_it() {
+        let red = [255, 0, 0, 255];
+        let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
+        mb.params
+            .iter_mut()
+            .find(|p| p.id == "samples")
+            .unwrap()
+            .value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(2.0));
+        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        layer.effects = vec![mb];
+        let offsets = lumit_core::fx::temporal::stack_accumulation_mb(&layer.effects, true, 0.0)
+            .unwrap()
+            .sample_offsets();
+        assert_eq!(offsets.len(), 2);
+        for clear in [Some(Box::new(shown([0; 4]))), None] {
+            let mut lp = shown(red);
+            lp.shutter = vec![
+                (offsets[0], Some(Box::new(shown(red)))),
+                (offsets[1], clear),
+            ];
+            assert_eq!(*super::super::decoded::shutter_average(&layer,&lp,&Arc::new(red.to_vec()),0.0), [255, 0, 0, 128]);
+        }
+    }
+}

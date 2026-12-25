@@ -37,6 +37,8 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
+import 'package:lumit_flutter/panels/viewer_shapes.dart'
+    show maskWithVertices;
 import 'package:lumit_flutter/panels/viewer_camera.dart' show CameraPose;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_paint.dart';
@@ -748,6 +750,44 @@ void main() {
           reason: 'one undo puts back the whole drag, both axes at once');
     });
 
+    testWidgets('a click picks a layer the picture shows', (tester) async {
+      final p = withLayer();
+      final late = p.comp.addSolidLayer();
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 1, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      p.uiState.clearSelection();
+      await mount(tester, p);
+      final middle = tester.getCenter(find.byType(ViewerPanelFrb));
+
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {late.internallayerId});
+
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.solo, on_: true);
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+    });
+
     testWidgets('a parent and its child both line up', (tester) async {
       final p = withLayer();
       final child = p.comp.addSolidLayer();
@@ -1107,6 +1147,13 @@ void main() {
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
       solid.setTransform(
           prop: BridgeTransformProp.scaleY, value: BridgeScalar.static_(10));
+      final hidden = solid.duplicate()
+        ..setSpan(
+            span: const BridgeSpan(
+          inPoint: BridgeRational(num: 1, den: 1),
+          outPoint: BridgeRational(num: 2, den: 1),
+          startOffset: BridgeRational(num: 0, den: 1),
+        ));
       p.uiState.clearSelection();
       p.uiState.model.refresh();
       await mount(tester, p);
@@ -1133,6 +1180,8 @@ void main() {
               .any((l) => l.internallayerId == solid.internallayerId),
           isTrue,
           reason: 'the small solid is wholly inside the sweep');
+      expect(p.uiState.selectedLayerIds,
+          isNot(contains(hidden.internallayerId)));
     });
 
     Rect fittedRect(WidgetTester tester, CompositionReference comp) {
@@ -1716,6 +1765,45 @@ void main() {
           reason: 'a key away from the anchor still drags');
     });
 
+    testWidgets("deleting a 3D layer's path key takes its depth key too",
+        (tester) async {
+      final p = withLayer();
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      BridgeScalar keyed(double from, double to) => BridgeScalar.keyframed([
+            for (final (frame, value) in [(0, from), (30, to)])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear()),
+          ]);
+      p.layer.setTransforms(props: const [
+        BridgeTransformProp.positionX,
+        BridgeTransformProp.positionZ,
+      ], values: [
+        keyed(500, 1300),
+        keyed(0, 200),
+      ]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+      final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
+      final box = ((tester.widget<CustomPaint>(gizmo).painter as dynamic)
+              .motionPaths as List<LayerBox>)
+          .single;
+      await tester.tapAt(
+          tester.getTopLeft(gizmo) +
+              motionKeyScreen(box, box.motionPath!.keys[1]),
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('viewer-key-delete')));
+      await tester.pumpAndSettle();
+      final tf = p.layer.getTransform();
+      expect((tf.positionX as BridgeScalar_Keyframed).field0, hasLength(1));
+      expect((tf.positionZ as BridgeScalar_Keyframed).field0, hasLength(1));
+    });
+
     /// **Every tool's edit, not just the anchor's.** A drag with the Selection
     /// tool and a turn with the Rotation tool go the same way: the Viewer
     /// commits, and the read model the Timeline's rows and the Effect controls
@@ -1786,6 +1874,61 @@ void main() {
       final xs = [for (final v in masks.single.vertices) v.x];
       expect(xs.reduce((a, b) => a < b ? a : b), greaterThan(0));
       expect(xs.reduce((a, b) => a > b ? a : b), lessThan(1920));
+    });
+
+    testWidgets('the Pen closes on a press that slips, drops a point let go '
+        'late, and draws nothing for a locked layer', (tester) async {
+      final p = withLayer();
+      p.uiState.tools.select(ToolMode.pen);
+      await mount(tester, p);
+      final centre = fittedRect(tester, p.comp).center;
+      final corners = [
+        centre - const Offset(80, 60),
+        centre + const Offset(80, -60),
+        centre + const Offset(0, 70),
+      ];
+      Future<void> place(int points) async {
+        for (final at in corners.take(points)) {
+          await tester.tapAt(at);
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await place(3);
+      final slip = await tester.startGesture(corners.first,
+          kind: PointerDeviceKind.mouse);
+      await slip.moveBy(const Offset(2, 2));
+      await slip.moveBy(const Offset(2, 0));
+      await slip.up();
+      await tester.pumpAndSettle();
+      expect(p.layer.getMasks().single.vertices, hasLength(3));
+      expect(p.layer.getMasks().single.closed, isTrue);
+
+      await place(2);
+      final late = await tester.startGesture(corners.last,
+          kind: PointerDeviceKind.mouse);
+      await late.moveBy(const Offset(20, 20));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await late.up();
+      await tester.pumpAndSettle();
+      expect(p.layer.getMasks(), hasLength(2));
+      expect(p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
+          physicalKey: PhysicalKeyboardKey.backspace,
+          logicalKey: LogicalKeyboardKey.backspace,
+          timeStamp: Duration.zero))), isFalse);
+
+      await place(2);
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await place(2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(p.comp.getLayers(), hasLength(1));
+      expect(p.layer.getMasks(), hasLength(2));
     });
 
     testWidgets('the Pen closes on the first point, and Enter leaves a path open',
@@ -1922,6 +2065,27 @@ void main() {
           reason: 'and so did the other one the sweep caught');
       expect(after[3].x, closeTo(before[3].x, 0.001),
           reason: 'the points the sweep missed stayed put');
+
+      final mask = p.layer.getMasks().single;
+      p.layer.setMask(
+          mask: maskWithVertices(mask, [mask.vertices[3], ...mask.vertices]));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      p.state.settleHistory();
+      p.state.project!.undo();
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final again = await tester.startGesture(onScreen(after[0].x, 440));
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await again.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await again.up();
+      await tester.pumpAndSettle();
+      final last = p.layer.getMasks().single.vertices;
+      expect(last[0].x, greaterThan(after[0].x));
+      expect(last[1].x, after[1].x);
     });
 
     testWidgets("a shape layer's points can be swept up and dragged",

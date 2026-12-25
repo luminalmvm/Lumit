@@ -56,6 +56,7 @@ struct Placed {
     line: usize,
     /// The pen position along the line, from the block's left edge.
     x: f32,
+    dx: f32,
     /// How far below the line's baseline the glyph's own baseline sits.
     dy: f32,
     advance: f32,
@@ -592,7 +593,7 @@ impl Run<'_> {
                 let o = path.point_at(s);
                 let tan = path.tangent_at(s);
                 Some(columns::after(
-                    &Transform::translation(0.0, glyph.dy),
+                    &Transform::translation(glyph.dx, glyph.dy),
                     &Transform::new(tan[0], tan[1], -tan[1], tan[0], o[0], o[1]),
                 ))
             }
