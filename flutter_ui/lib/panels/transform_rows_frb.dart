@@ -1,12 +1,6 @@
 // A layer's Transform properties as editable rows — the one implementation of
 // them, used by both panels that show them.
 //
-// The Effect controls panel wraps these in its Transform card; the Timeline
-// twirls them open under a layer. They were the Effect controls card's private
-// business first, and the Timeline's fold-out would have been a second copy of
-// the same eleven properties, the same staging, and the same preview throttle —
-// which is exactly the kind of copy that drifts. So they moved here whole.
-//
 // **What a row is.** Keyframe controls (the stopwatch and the ◄ ◆ ► navigator),
 // a label, and one draggable value per axis. A property group that has more than
 // one axis — Position is x and y — is *one* row with one stopwatch, because a
@@ -492,7 +486,6 @@ class TransformRowsFrb extends StatelessWidget {
   final BridgeMaterialSettings? material;
 
   final BridgeAxisModes axisModes;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -520,7 +513,6 @@ class TransformRowsFrb extends StatelessWidget {
     this.acceptsLights = true,
     this.material,
     required this.axisModes,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -595,7 +587,6 @@ class TransformRowsFrb extends StatelessWidget {
         layer: layer,
         transform: transform,
         group: group,
-        playheadFrame: playheadFrame,
         onSeek: onSeek,
         onChanged: onChanged,
         keyPrefix: keyPrefix,
@@ -645,7 +636,6 @@ class TransformRowFrb extends StatefulWidget {
   /// the rows, rather than one crossing per row.
   final BridgeTransform transform;
   final TransformGroup group;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final String keyPrefix;
@@ -684,7 +674,6 @@ class TransformRowFrb extends StatefulWidget {
     required this.layer,
     required this.transform,
     required this.group,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -824,11 +813,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   Widget _row(BridgeTransform transform, TransformGroup group, int frame) {
     final t = ThemeScope.of(context).theme;
-    // A linked row draws one box for two axes: the second follows the
-    // first through [_ratio], so a box for it would be a box that can only ever
-    // be told what it already knows. The stopwatch above still covers both. A
-    // 3D layer's linked Scale shows all three, as After Effects does, so a z
-    // off the others' ratio can be seen and typed.
+    // A linked row draws one box for two axes: the second follows the first, so
+    // a box for it would be a box that can only ever be told what it already
+    // knows. The stopwatch above still covers both. A 3D layer's linked Scale
+    // shows all three, as After Effects does, so a z off the others' ratio can
+    // be seen and typed.
     final cells = (group.isLinked && group.axes.length < 3) || group.colour
         ? group.axes.sublist(0, 1)
         : group.axes;
@@ -1007,15 +996,13 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// How much room the row's value boxes take in the Timeline's fold-out.
   ///
-  /// **The Modes column is a minimum, not a cage** (owner, desk test). One box
-  /// fills the column exactly, as it always has. Two — an unlinked Scale, a
-  /// Position — were being squeezed into half of it each, which is narrower
-  /// than a value well can hold `100.0%`: the unit dropped to a second line
-  /// inside a lane one line tall. A row of more than one box therefore asks
-  /// for the width those same boxes are drawn at in the Effect controls panel,
-  /// [transformCellWidth] each, and **runs on to the right** rather than
-  /// squeezing — into room a property row has going spare anyway, since it
-  /// draws no matte, no blend and no parent under those columns.
+  /// **The Modes column is a minimum, not a cage.** One box fills the column
+  /// exactly. A row of more than one asks for [transformCellWidth] each, and
+  /// **runs on to the right** rather than squeezing — into room a property row
+  /// has going spare anyway, since it draws no matte, no blend and no parent
+  /// under those columns. Half the column each is narrower than a value well
+  /// can hold `100.0%`, and the unit drops to a second line inside a lane one
+  /// line tall.
   ///
   /// Capped at what the outline actually holds ([ValueColumn.rightInset] is
   /// everything to the right of the Modes column), so a narrow outline gives
@@ -1040,10 +1027,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // value under the playhead, and a change writes it into the key sitting
     // there — or plants a new one — never flattening the curve.
 
-    // No Flexible of its own: two of the three call sites place the cell
-    // straight into a Row and wrap it themselves, and the third wraps it in
-    // Expanded — a Flexible here fought that Expanded over the same slot and
-    // took the whole Reveal fold down with a ParentDataWidget error.
+    // No Flexible of its own: the caller wraps the cell, and a Flexible here
+    // fights an Expanded over the same slot (a ParentDataWidget error).
     if (scalar case BridgeScalar_Expression scalar) {
       return EffectParamRowExpression(
           value: scalar,
@@ -1056,7 +1041,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           setLive: (value) => _liveExpression(_along(group, axis.prop),
               (value as BridgeEffectValue_Float).field0),
           comp: widget.comp,
-          frame: frame,
           layer: widget.layer);
     }
 
@@ -1323,10 +1307,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         _linkedScalar(prop, partner, written, value, frame),
       );
     }
-    // The provisional truth, for anything drawing this layer. A keyed property
-    // draws no box today — the boxes want a static value and this one is a
-    // curve — so this changes nothing on screen yet; it is published because
-    // the contract is "what the drag is doing", not "what the box can use".
+    // The provisional truth, for anything drawing this layer. It is published
+    // because the contract is "what the drag is doing", not "what the box can
+    // use".
     _publishLive(staged);
   }
 
@@ -2103,8 +2086,7 @@ void writeTransforms(LayerReference layer, BridgeTransform tf,
 
 /// A copy of `tf` with one property replaced — what the preview renders.
 ///
-/// Rebuilt field by field because the generated type has no `copyWith`: it is a
-/// plain data class across the seam, which is the point of it.
+/// Rebuilt field by field because the generated type has no `copyWith`.
 BridgeTransform write(
         BridgeTransform tf, BridgeTransformProp prop, double value) =>
     writeScalar(tf, prop, BridgeScalar.static_(value));

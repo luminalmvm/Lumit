@@ -5,8 +5,7 @@ import setupShot from "../../assets/shots/story-setup.png";
 import textShot from "../../assets/shots/story-text.png";
 import shortcutsShot from "../../assets/shots/story-shortcuts.png";
 // A card's clip: the same box as its picture, recorded from the application,
-// and the picture is the clip's first frame. A card with no clip is its
-// picture and nothing else.
+// and the picture is the clip's first frame.
 import setupClip from "../../assets/clips/story-setup.mp4";
 import textClip from "../../assets/clips/story-text.mp4";
 import shortcutsClip from "../../assets/clips/story-shortcuts.mp4";
@@ -82,9 +81,7 @@ const stories = [
               loading="lazy"
               quality={90}
             />
-            {s.clip && (
-              <video class="clip" data-clip src={s.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
-            )}
+            <video class="clip" data-clip src={s.clip} muted loop playsinline preload="none" tabindex="-1" aria-hidden="true" />
           </button>
           <figcaption class="flex flex-col gap-3 p-7">
             <span class="tag"><i class="dot" />{s.tag}</span>

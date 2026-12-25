@@ -269,7 +269,6 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                   width: width,
                   height: h,
                   enabled: enabled,
-                  keyed: false,
                   rest: _curveRest(id),
                   onLive: (p) => _curveLive(id, p),
                   onCommit: (p) => _curveCommit(id, p),
@@ -322,7 +321,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
     final node = _node;
     if (shot == null || comp == null) return;
     (double, double)? found;
-    if (_GradeModel._engine.solversReady && node != null) {
+    if (node != null) {
       final size = comp.getSize();
       found = await _GradeModel._engine.hueCurvePick(
           comp,

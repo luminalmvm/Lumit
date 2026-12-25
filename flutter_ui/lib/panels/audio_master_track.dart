@@ -162,7 +162,6 @@ class MasterTrack {
             fps: fps,
             fpsNum: fpsExact.$1,
             fpsDen: fpsExact.$2,
-            height: lane.height,
             peaks: null,
             style: style,
             selected: laneSelection(selected, lane.id),

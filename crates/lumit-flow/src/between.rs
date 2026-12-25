@@ -582,6 +582,8 @@ impl crate::gpu::GpuFlow {
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
             .map_err(|e| FlowError::Readback(e.to_string()))?;
+        ctx.readable()
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
         let pixels = slice.get_mapped_range().to_vec();
         canvas.staging.unmap();
         Ok(pixels)

@@ -30,7 +30,7 @@ Rect? portfolioBoxOf(BuildContext context) {
 
 class PortfolioPageHooks {
   final void Function(int? at) choose;
-  final void Function(int at, BuildContext tile) open;
+  final void Function(int at) open;
   final void Function(String? field) edit;
   final void Function(String field, String text) keep;
   final void Function(int? link, BuildContext at) link;
@@ -570,7 +570,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
       editable: widget.editable,
       accepting: widget.hooks.accepting,
       onPress: () => widget.hooks.choose(at),
-      onOpen: () => _open(at),
+      onOpen: () => widget.hooks.open(at),
       onFeature: () => widget.hooks.feature(at),
       onRemove: () => widget.hooks.remove(at),
       onDrop: (carry, _) => widget.hooks.dropLead(carry),
@@ -664,11 +664,6 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
         ),
       ],
     );
-  }
-
-  void _open(int at) {
-    final context = widget.keys[at]?.currentContext;
-    if (context != null) widget.hooks.open(at, context);
   }
 
   Widget _carryable(int at, double aspect, Widget child) {
@@ -824,7 +819,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
             accepting: widget.hooks.accepting,
             onHover: (after) => _hoverAt(after ? i + 1 : i),
             onPress: () => widget.hooks.choose(i),
-            onOpen: () => _open(i),
+            onOpen: () => widget.hooks.open(i),
             onFeature: () => widget.hooks.feature(i),
             onRemove: () => widget.hooks.remove(i),
             onDrop: (carry, after) => _dropped(carry, after ? i + 1 : i),

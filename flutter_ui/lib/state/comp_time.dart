@@ -5,8 +5,7 @@
 // The conversion belongs to the engine (docs/17 §, `CompositionReference::
 // time_of_frame` exists so no frontend does frame-rate arithmetic itself), but
 // asking for it is a bridge call, and *every* animated row asks on *every*
-// rebuild. A single click on the timeline ruler moved twenty of them, which is
-// twenty crossings of the boundary for twenty copies of the same answer.
+// rebuild.
 //
 // So the answers are remembered here. The engine still works out all but plain
 // curves, each of them once. The memory is thrown away whenever the engine
@@ -50,11 +49,9 @@ const _page = 1 << _pageBits;
 ///
 /// **A miss warms the whole page the frame sits in, in one call.** Remembering
 /// answers only helps a rebuild that asks twice; a scrub asks about a frame
-/// nobody has asked about before, so it missed on every frame and paid ~0.6 ms
-/// for each — a sweep across an unvisited span cost 88–308 ms of it
-/// (docs/impl/ui-performance.md §3.4). A page of 512 is one crossing per ~8
-/// seconds of 60 fps scrubbing instead of one per frame, and it is the same
-/// arithmetic the engine was doing either way (§4.5).
+/// nobody has asked about before. A page of 512 is one crossing per ~8 seconds
+/// of 60 fps scrubbing instead of one per frame (docs/impl/ui-performance.md
+/// §4.5).
 BridgeRational timeOfFrame(CompositionReference comp, int frame) {
   if (comp is ClockedComp) return comp.timeOfFrame(frame: frame);
   final times = _times[comp] ??= {};
@@ -93,10 +90,8 @@ int frameAtTime(CompositionReference comp, BridgeRational time) {
 
 /// A comp's markers, remembered until the document changes.
 ///
-/// Same bargain as the two above, and the one that made it worth having: the
-/// time ruler draws markers on every rebuild — sixty times a second while
-/// playback runs — and `get_markers` walks the whole list across the boundary
-/// each time. What it answers can only change when the document changes.
+/// The time ruler draws markers on every rebuild, and `get_markers` walks the
+/// whole list across the boundary each time.
 final _markers = <CompositionReference, List<BridgeMarker>>{};
 
 /// The comp's markers, from memory when they are there.
@@ -155,13 +150,9 @@ final Map<(BridgeScalar, BridgeRational), double> _scalarSamples = {};
 /// The scalars the engine was asked for at [_hotTime] — which is to say the
 /// expressions and dynamic eases on screen, as of the last frame anything drew.
 ///
-/// **What makes the sampling one call a frame rather than one call a row.**
-/// Remembering an answer helps a rebuild that asks the same question twice; it
-/// cannot help a scrub, where every frame is a new time and so a new question
-/// for every row at once. Playback with a `U` open therefore crossed the
-/// boundary once per animated row per frame, and the crossings grew with the
-/// number of lanes open — which is why frames the cache already held could
-/// still arrive late.
+/// **One call a frame rather than one call a row.** Remembering an answer helps
+/// a rebuild that asks the same question twice; it cannot help a scrub, where
+/// every frame is a new time and so a new question for every row at once.
 ///
 /// So the *first* row to miss at a new time samples the whole set the previous
 /// frame used, in one crossing, and every row after it reads its answer out of
@@ -290,17 +281,12 @@ void _markHot(BridgeScalar? scalar, BridgeRational time, {_Turn? turn}) {
   if (turn != null) _hotTurns.add(turn);
 }
 
-/// Forget everything. Called on every committed engine change.
 /// Forget what the document has made stale.
 ///
 /// **Frame ↔ time only when the item tree moved**. The two maps above
-/// hold a *frame rate's* arithmetic, and the header of this file has always
-/// said what can make one wrong: comp settings, or an undo of one — which is
-/// an item-scoped change (`op_scope` sets the flag for it, because the name
-/// travels with it). Emptying them on every committed change meant every
-/// switch, every keyframe, every nudge threw away the whole rate table, and
-/// the rows rebuilding behind that edit re-asked the engine for every key's
-/// frame — the wave WP-5 exists to remove (docs/impl/ui-performance.md §4.5).
+/// hold a *frame rate's* arithmetic, and only comp settings, or an undo of one,
+/// can make one wrong, which is an item-scoped change (`op_scope` sets the flag
+/// for it, because the name travels with it).
 ///
 /// The other two are values, not arithmetic: markers and sampled curves change
 /// with any edit at all, so they go every time.

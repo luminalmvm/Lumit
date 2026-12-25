@@ -227,7 +227,8 @@ pub fn hit_layers<'a>(
 
 /// Everything a layer's place is read from, and nothing else about it, so a
 /// rename or a label colour keeps the walk.
-pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) {
+#[must_use]
+pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) -> bool {
     h.update(&[u8::from(l.switches.three_d), u8::from(l.switches.visible)]);
     crate::feed_json::feed_json(h, &l.transform);
     crate::feed_json::feed_json(h, &l.start_offset);
@@ -246,9 +247,11 @@ pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) 
             crate::feed_json::feed_json(h, &parent.start_offset);
         }
     }
+    stays::expressed(comp, l)
 }
 
-pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
+#[must_use]
+pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) -> bool {
     crate::feed_json::feed_json(h, &l.masks);
     let geometry = crate::extrude::kept(l);
     if !geometry.is_empty() {
@@ -278,6 +281,7 @@ pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
             crate::feed_json::feed_json(h, other);
         }
     }
+    crate::expression::content::expressed(&(&l.masks, geometry, &l.kind))
 }
 
 /// Whether a row of `e` not in `skip` is an expression, or `e` is the
@@ -313,9 +317,10 @@ pub(crate) fn feed_beats(comp: &Composition, h: &mut blake3::Hasher) {
 /// effects, the rest whole. They are read at each frame, so a key moved on
 /// another layer changes every frame after it.
 pub(crate) fn feed_expressed(
-    comp: &Composition,
+    (doc, comp): (&Document, &Composition),
     layer: &Layer,
     inst: &EffectInstance,
+    (look, placed): (&[&str], bool),
     h: &mut blake3::Hasher,
 ) {
     feed_beats(comp, h);
@@ -325,7 +330,8 @@ pub(crate) fn feed_expressed(
             .iter()
             .any(|p| matches!(p.value, EffectValue::Layer(Some(_))))
     };
-    let reads = has_expression(inst, LOOK_ROWS)
+    let reads = placed
+        || has_expression(inst, look)
         || layer.graph.nodes.iter().any(names_layer)
         || layer
             .graph
@@ -339,9 +345,17 @@ pub(crate) fn feed_expressed(
     for l in comp.layers.iter().filter(|l| l.id != layer.id) {
         crate::feed_json::feed_json(h, l);
     }
-    feed_place(comp, layer, h);
+    let _ = feed_place(comp, layer, h);
     for e in layer.effects.iter().filter(|e| e.id != inst.id) {
         crate::feed_json::feed_json(h, e);
+    }
+    let text = serde_json::to_vec(&comp.layers).unwrap_or_default();
+    if text.windows(5).any(|w| w == b"comp(") {
+        for item in &doc.items {
+            if let crate::model::ProjectItem::Composition(other) = item {
+                crate::feed_json::feed_json(h, &other.layers);
+            }
+        }
     }
 }
 
@@ -366,31 +380,30 @@ pub fn fills_room(layer: &Layer, inst: &EffectInstance) -> bool {
     fills_view(inst) && !follows_camera(layer, inst) && crate::fx::room::wanted(layer)
 }
 
-fn feed_view(comp: &Composition, layer: &Layer, inst: &EffectInstance, h: &mut blake3::Hasher) {
+fn feed_view(
+    comp: &Composition,
+    layer: &Layer,
+    inst: &EffectInstance,
+    h: &mut blake3::Hasher,
+) -> bool {
     let through_camera = follows_camera(layer, inst);
     let in_room = fills_room(layer, inst);
     h.update(b"view 2/");
     h.update(&[u8::from(in_room)]);
     if !through_camera && !in_room {
-        return;
+        return false;
     }
-    feed_place(comp, layer, h);
-    let mut expressed = stays::expressed(comp, layer);
+    let mut expressed = feed_place(comp, layer, h);
     for l in comp.layers.iter().filter(|_| through_camera) {
         let LayerKind::Camera { zoom, options, .. } = &l.kind else {
             continue;
         };
         crate::feed_json::feed_json(h, l);
-        feed_place(comp, l, h);
         let mut rows = options.point_of_interest.iter().chain([zoom]);
-        expressed |= stays::expressed(comp, l)
+        expressed |= feed_place(comp, l, h)
             || rows.any(|p| matches!(p.animation, crate::anim::Animation::Expression(_)));
     }
-    if expressed {
-        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
-            crate::feed_json::feed_json(h, l);
-        }
-    }
+    expressed
 }
 
 /// Everything a simulation reads, as one name: its kept states and its bake are
@@ -435,48 +448,37 @@ pub fn definition(
             crate::feed_json::feed_json(&mut h, above);
         }
     }
-    feed_expressed(comp, layer, inst, &mut h);
-    if fills_view(inst) {
-        feed_view(comp, layer, inst, &mut h);
-    }
-    feed_shape(doc, layer, &mut h);
+    let mut placed = fills_view(inst) && feed_view(comp, layer, inst, &mut h);
+    placed |= feed_shape(doc, layer, &mut h);
     crate::feed_json::feed_json(&mut h, &layer.start_offset);
     let hits_any = on(inst, "floor_on")
         || on(inst, "physical_collide_all")
         || inst.layer_ref("physical_collide_with").is_some();
-    let path = inst
-        .layer_ref("motion_path_layer")
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id));
+    let named = |id| {
+        let id = inst.layer_ref(id)?;
+        comp.layers.iter().find(|l| l.id == id)
+    };
+    let path = named("motion_path_layer");
     if let Some(source) = path {
-        feed_place(comp, source, &mut h);
+        placed |= feed_place(comp, source, &mut h);
     }
-    if let Some(surface) = inst
-        .layer_ref("hug_surface")
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id))
-    {
-        feed_shape(doc, surface, &mut h);
-        feed_place(comp, surface, &mut h);
-    }
-    if stays && stays::expressed(comp, layer) {
-        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
-            crate::feed_json::feed_json(&mut h, l);
-        }
+    if let Some(surface) = named("hug_surface") {
+        placed |= feed_shape(doc, surface, &mut h);
+        placed |= feed_place(comp, surface, &mut h);
     }
     if hits_any || path.is_some() || stays {
-        feed_place(comp, layer, &mut h);
+        placed |= feed_place(comp, layer, &mut h);
     }
     for l in hit_layers(comp, inst, layer.id) {
-        feed_shape(doc, l, &mut h);
-        feed_place(comp, l, &mut h);
+        placed |= feed_shape(doc, l, &mut h);
+        placed |= feed_place(comp, l, &mut h);
     }
-    crate::fx::effects::force::feed(comp, inst, &mut h);
-    let emitter = inst
-        .layer_ref("physical_emitter_layer")
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id));
-    if let Some(l) = emitter {
-        feed_shape(doc, l, &mut h);
-        feed_place(comp, l, &mut h);
+    placed |= crate::fx::effects::force::feed(comp, inst, &mut h);
+    if let Some(l) = named("physical_emitter_layer") {
+        placed |= feed_shape(doc, l, &mut h);
+        placed |= feed_place(comp, l, &mut h);
     }
+    feed_expressed((doc, comp), layer, inst, (LOOK_ROWS, placed), &mut h);
     *h.finalize().as_bytes()
 }
 

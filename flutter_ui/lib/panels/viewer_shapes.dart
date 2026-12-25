@@ -420,22 +420,21 @@ class PathDraft {
 
   /// With a vertex at [at] whose leaving handle reaches [handle].
   ///
-  /// [independent] is `Alt`: the entering handle keeps whatever it had (nothing,
-  /// for a vertex being born) instead of mirroring the leaving one. Mirrored is
-  /// the default because a smooth curve is what a dragged vertex is *for*.
+  /// [independent] is `Alt`: the entering handle stays at nothing instead of
+  /// mirroring the leaving one. Mirrored is the default because a smooth curve
+  /// is what a dragged vertex is *for*.
   PathDraft withBezier(
     (double, double) at,
     (double, double) handle, {
     bool independent = false,
-    BridgeVertex? previous,
   }) {
     final outX = handle.$1 - at.$1;
     final outY = handle.$2 - at.$2;
     final vertex = BridgeVertex(
       x: at.$1,
       y: at.$2,
-      tanInX: independent ? (previous?.tanInX ?? 0) : -outX,
-      tanInY: independent ? (previous?.tanInY ?? 0) : -outY,
+      tanInX: independent ? 0 : -outX,
+      tanInY: independent ? 0 : -outY,
       tanOutX: outX,
       tanOutY: outY,
     );
@@ -481,9 +480,8 @@ bool withinClosingDistance(
   (double, double) at,
   (double, double) target, {
   required double screenScale,
-  double screenPixels = 10,
 }) {
   final dx = (at.$1 - target.$1) * screenScale;
   final dy = (at.$2 - target.$2) * screenScale;
-  return math.sqrt(dx * dx + dy * dy) <= screenPixels;
+  return math.sqrt(dx * dx + dy * dy) <= 10;
 }

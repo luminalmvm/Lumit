@@ -629,7 +629,7 @@ impl FxEngine {
             let _ = tx.send(r);
         });
         ctx.device.poll(wgpu::Maintain::Wait);
-        if rx.recv().map(|r| r.is_err()).unwrap_or(true) {
+        if rx.recv().map(|r| r.is_err()).unwrap_or(true) || ctx.device_lost() {
             return Vec::new();
         }
         let data = slice.get_mapped_range();
