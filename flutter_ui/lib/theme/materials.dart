@@ -64,7 +64,7 @@ class Materials {
 
   final LumitTheme t;
 
-  final Color ground, sunk, panel, raised, overlay, surround;
+  final Color ground, sunk, panel, raised, overlay;
   final Color ink, line, lineStrong, wash, fill, press;
   final Color accentLine;
   final Color wellLine, separator;
@@ -107,7 +107,6 @@ class Materials {
         panel = t.surface1,
         raised = t.surface2,
         overlay = t.surface3,
-        surround = t.viewerSurround,
         ink = t.textPrimary,
         line = t.hairline,
         lineStrong = t.hairlineStrong,

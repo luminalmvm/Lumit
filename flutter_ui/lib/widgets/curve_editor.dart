@@ -229,6 +229,7 @@ class _CurveEditorState extends State<CurveEditor> {
   /// Which point the drag has hold of, and whether it has been dropped out of
   /// the square (so the release commits the shorter list).
   int _held = -1;
+  Offset _grip = Offset.zero;
 
   final DragEscape _escape = DragEscape();
 
@@ -425,6 +426,8 @@ class _CurveEditorState extends State<CurveEditor> {
     });
     setState(() {
       _held = added?.$2 ?? i;
+      _grip =
+          added == null ? _toPlot(_points[i]) - d.localPosition : Offset.zero;
       _dragging = added?.$1 ??
           [
             for (final p in _points) [p[0], p[1]]
@@ -436,7 +439,7 @@ class _CurveEditorState extends State<CurveEditor> {
     if (_held < 0 || !_escape.running) return;
     final points = _dragging;
     if (points == null) return;
-    final at = _toCurve(d.localPosition);
+    final at = _toCurve(d.localPosition + _grip);
     // An endpoint stays an endpoint but is not pinned to the corner: the black
     // and white points slide along their edge, which is the move that crushes
     // or lifts an end (After Effects allows it, and the engine's evaluation

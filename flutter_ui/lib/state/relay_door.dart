@@ -48,8 +48,6 @@ class RelayDoor {
 
   ServerSocket? _server;
 
-  int? get port => _server?.port;
-
   /// For each room this machine hosts, the key its guests are taken with.
   final Map<String, String> _takeKeys = {};
 

@@ -514,6 +514,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
         supportedDevices: dragDevices,
         onTapUp: _tap,
         onSecondaryTapDown: _menu,
+        dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragDown: (d) => _downX = d.localPosition.dx,
         onHorizontalDragStart: _dragStart,
         onHorizontalDragUpdate: _dragUpdate,

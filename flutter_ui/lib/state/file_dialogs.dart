@@ -434,13 +434,6 @@ Future<String?> pickBlenderScene() async =>
     ]))
         ?.path;
 
-/// Pick a Lumit Bridge bundle **folder** (docs/11 §2.1), because a folder is
-/// what the Bridge's script writes: ExtendScript has no zip. The quieter of the
-/// two import routes — a zipped bundle goes through [pickAeProject]. Null when
-/// cancelled.
-Future<String?> pickAeBundle() =>
-    _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
-
 Future<String?> pickFolder() =>
     _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
 
