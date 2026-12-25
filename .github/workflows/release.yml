@@ -15,8 +15,8 @@
 # scripts/sign-release.ps1 signs it and publishes it.
 #
 # Toolchain steps mirror ci.yml's `windows` job and its Linux action exactly
-# (same FFmpeg 8.1 shared build, same LLVM 18 pin, same Flutter 3.47.1); when
-# one changes, change the other.
+# (same LLVM 18 pin, same Vulkan SDK, FFmpeg and Flutter from
+# scripts/desktop-runtime.json); when one changes, change the other.
 #
 # The macOS artefacts are Developer ID signed, notarised and stapled
 # when the six signing secrets are present; without them make-dmg.sh falls back
@@ -134,7 +134,7 @@ jobs:
   shell-release:
     needs: plan
     if: needs.plan.outputs.version != ''
-    uses: ./.github/workflows/linux-shell.yml
+    uses: ./.github/workflows/vulkan-shell.yml
     with:
       ref: ${{ needs.plan.outputs.sha }}
       mode: release

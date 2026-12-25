@@ -26,6 +26,10 @@
       "source": {
         "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/b19b76de55",
         "sha256": "b30715de98b108997445a9b8e44c86150b5f41234b160bd529ea6cceb9494845"
+      },
+      "nvidia": {
+        "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.0.19.1/nv-codec-headers-13.0.19.1.tar.gz",
+        "sha256": "eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb"
       }
     },
     "abi": {

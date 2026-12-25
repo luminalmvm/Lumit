@@ -32,7 +32,7 @@ Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the r
 
 1. Follow [Windows build setup](../README.md#building-from-source) for the paired media SDK and LLVM 18. Install Rust with `winget install Rustlang.Rustup`.
 2. From the repository root, run `. .\scripts\win-dev-env.ps1`. The leading dot sets the environment for this shell. Use `-Persist` to keep it in new shells.
-3. Build the [debug Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package) once. Run `.\scripts\check.ps1`, then `cd flutter_ui` and `flutter run -d windows`.
+3. Get the [debug Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package) once with `python flutter_ui/native/vulkan/desktop_shell.py build --mode debug`, which downloads it. Run `.\scripts\check.ps1`, then `cd flutter_ui` and `flutter run -d windows`.
 
 For Windows validation use the Vulkan SDK 1.4.363.1 or later. In 1.4.357.0 the
 validation layer can crash when the thread that loaded it exits before the next

@@ -14,7 +14,7 @@ runs:
       id: sdk
       with:
         path: ${{ runner.temp }}/lumit-vulkan-sdk
-        key: lumit-vulkan-sdk-${{ steps.version.outputs.sdk }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.sha }}
+        key: lumit-vulkan-tools-${{ steps.version.outputs.sdk }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.sha }}
     - if: runner.os == 'Windows'
       shell: pwsh
       run: |
@@ -22,10 +22,16 @@ runs:
         if (!(Test-Path "$root/Bin/glslc.exe")) {
           $name = 'vulkansdk-windows-X64-${{ steps.version.outputs.sdk }}.exe'
           $installer = Join-Path $env:RUNNER_TEMP $name
-          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/${{ steps.version.outputs.sdk }}/windows/$name" -OutFile $installer
+          $whole = Join-Path $env:RUNNER_TEMP 'vulkan-sdk-whole'
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 "https://sdk.lunarg.com/sdk/download/${{ steps.version.outputs.sdk }}/windows/$name" -OutFile $installer
           if ((Get-FileHash $installer).Hash -ne '${{ steps.version.outputs.sha }}') { throw 'Vulkan SDK checksum mismatch' }
-          $process = Start-Process $installer -ArgumentList @('--root', $root, '--accept-licenses', '--default-answer', '--confirm-command', 'install') -Wait -PassThru -WindowStyle Hidden
+          $process = Start-Process $installer -ArgumentList @('--root', $whole, '--accept-licenses', '--default-answer', '--confirm-command', 'install') -Wait -PassThru -WindowStyle Hidden
           if ($process.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($process.ExitCode)" }
+          # The parts a build reads. The whole SDK is over a gigabyte to keep.
+          New-Item -ItemType Directory -Force "$root/Bin", "$root/Lib" | Out-Null
+          Copy-Item "$whole/Bin/glslc.exe", "$whole/Bin/VkLayer_khronos_validation.*" "$root/Bin"
+          Copy-Item "$whole/Lib/vulkan-1.lib" "$root/Lib"
+          Copy-Item "$whole/Include" "$root/Include" -Recurse
         }
         foreach ($file in 'glslc.exe','VkLayer_khronos_validation.json','VkLayer_khronos_validation.dll') {
           if (!(Test-Path -LiteralPath "$root/Bin/$file" -PathType Leaf)) { throw "Missing Vulkan SDK file $file" }
@@ -39,10 +45,12 @@ runs:
         root="$RUNNER_TEMP/lumit-vulkan-sdk"
         if [[ ! -x "$root/x86_64/bin/glslc" ]]; then
           name=vulkansdk-linux-x86_64-${{ steps.version.outputs.sdk }}.tar.xz
-          curl -fsSL --retry 3 "https://sdk.lunarg.com/sdk/download/${{ steps.version.outputs.sdk }}/linux/$name" -o "$RUNNER_TEMP/$name"
+          curl -fsSL --retry 5 --retry-all-errors "https://sdk.lunarg.com/sdk/download/${{ steps.version.outputs.sdk }}/linux/$name" -o "$RUNNER_TEMP/$name"
           echo "${{ steps.version.outputs.sha }}  $RUNNER_TEMP/$name" | sha256sum -c
           mkdir -p "$root"
-          tar -xf "$RUNNER_TEMP/$name" -C "$root" --strip-components=1 --wildcards '*/x86_64/*'
+          tar -xf "$RUNNER_TEMP/$name" -C "$root" --strip-components=1 --wildcards \
+            '*/x86_64/bin/glslc' '*/x86_64/include/*' '*/x86_64/lib/libvulkan.so*' \
+            '*/x86_64/lib/libVkLayer_khronos_validation.so' '*/x86_64/share/vulkan/*'
         fi
         test -x "$root/x86_64/bin/glslc"
         test -f "$root/x86_64/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"
