@@ -106,6 +106,7 @@ pub(crate) const VR_RESIDUAL_FLOOR: f32 = 0.12;
 /// right.
 pub(crate) const VR_RESIDUAL_REL: f32 = 3.0;
 pub(crate) const PICK_NEAR: f32 = 0.25;
+pub(crate) const PICK_NEAR_FAR: f32 = 1.0;
 pub(crate) const PICK_SIGMA2: f32 = 0.0025;
 pub(crate) const PICK_CAP: f32 = 0.03;
 pub(crate) const PICK_GAIN: f32 = 0.9;
