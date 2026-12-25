@@ -144,6 +144,7 @@ class GradeHueCurve extends StatefulWidget {
 class GradeHueCurveState extends State<GradeHueCurve> {
   List<List<double>>? _dragging;
   int _held = -1;
+  Offset _grip = Offset.zero;
   Offset? _last;
   final DragEscape _escape = DragEscape();
 
@@ -250,6 +251,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     var points = [
       for (final p in _points) [p[0], p[1]]
     ];
+    _grip = i < 0 ? Offset.zero : _toPlot(points[i]) - d.localPosition;
     if (i < 0) {
       if (points.length >= curveMaxPoints) return;
       final x = _toCurve(d.localPosition)[0];
@@ -271,7 +273,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     final points = _dragging;
     if (points == null || _held < 0 || !_escape.running) return;
     _last = d.localPosition;
-    final at = _toCurve(d.localPosition);
+    final at = _toCurve(d.localPosition + _grip);
     // A point keeps its place among the others; a tone curve's ends stay at
     // the edges, a hue curve's go where they are taken.
     final ends = !widget.periodic &&
