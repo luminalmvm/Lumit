@@ -2017,6 +2017,23 @@ fn two_independent_points_give_a_turn_and_a_growth() {
 }
 
 #[test]
+fn one_point_carries_its_box_along() {
+    let paths: Vec<Vec<[f64; 2]>> = (0..8)
+        .map(|i| vec![[P1[0] + 1.2 * i as f64, P1[1] + 0.4 * i as f64]])
+        .collect();
+    let track = run_points(&paths, 40.0).expect("a textured patch is followable");
+    assert_eq!(track.frames.len(), paths.len(), "every frame was followed");
+    for f in &track.frames {
+        let now = paths[f.frame as usize][0];
+        for (got, corner) in f.corners.iter().zip(track.reference_quad) {
+            let want = [corner[0] + now[0] - P1[0], corner[1] + now[1] - P1[1]];
+            let err = (got[0] - want[0]).hypot(got[1] - want[1]);
+            assert!(err < 1.5, "frame {} corner off by {err} px", f.frame);
+        }
+    }
+}
+
+#[test]
 fn a_point_on_nothing_is_refused() {
     let blank: Vec<Vec<[f64; 2]>> = (0..6).map(|_| vec![[16.0, 16.0]]).collect();
     let masks = vec![ExclusionMask::from_contours(

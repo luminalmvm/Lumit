@@ -261,6 +261,28 @@ fn retime_keys_the_source_frame_not_the_local_frame() {
 }
 
 #[test]
+fn an_effect_that_reads_the_frame_before_names_it() {
+    let doc = Document::new();
+    let item = Uuid::now_v7();
+    let held = |enabled: bool| {
+        let mut l = text_layer("", 0.0, 10.0, 0.0);
+        let mut datamosh = lumit_core::fx::builtins::instantiate("datamosh").unwrap();
+        datamosh.enabled = enabled;
+        l.effects.push(datamosh);
+        l.kind = LayerKind::Footage { item };
+        l.retime = Some(linear_retime(&[(0.0, 0.0), (1.0, 1.0), (3.0, 1.0)]));
+        comp_with(vec![l])
+    };
+    let (on, off) = (held(true), held(false));
+    assert_eq!(key(&doc, &off, 1.0), key(&doc, &off, 2.0), "one held frame");
+    assert_ne!(
+        key(&doc, &on, 1.0),
+        key(&doc, &on, 2.0),
+        "a new frame before"
+    );
+}
+
+#[test]
 fn interpolation_policy_keys_only_when_it_synthesises() {
     use lumit_core::retime::{FlowParams, Interpolation};
     let doc = Document::new();

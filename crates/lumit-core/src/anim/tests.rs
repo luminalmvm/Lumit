@@ -217,6 +217,33 @@ fn inserting_a_key_preserves_the_curve() {
 }
 
 #[test]
+fn a_key_between_two_full_handles_stays_finite_and_inside_them() {
+    let full = SideInterp::Bezier {
+        speed: 0.0,
+        influence: 1.0,
+    };
+    let mut p = Property {
+        animation: Animation::Keyframed(vec![
+            key(rat(0, 1), 0.0, full),
+            key(rat(2, 1), 10.0, full),
+        ]),
+        extra: serde_json::Map::new(),
+    };
+    assert!(p.insert_key_preserving_shape(rat(1, 1)));
+    for i in 0..=200 {
+        let v = p.value_at(f64::from(i) / 100.0);
+        assert!((-1e-9..=10.0 + 1e-9).contains(&v), "frame {i} reads {v}");
+    }
+}
+
+#[test]
+fn an_automatic_side_starts_from_a_third_of_the_span() {
+    for (mode, clamped) in [(TangentMode::Auto, false), (TangentMode::Clamp, true)] {
+        assert_eq!(SideInterp::Linear.with_tangent_mode(mode), auto(clamped));
+    }
+}
+
+#[test]
 fn automatic_tangents_keep_their_curve_when_a_key_goes_in() {
     let whole = Property {
         animation: Animation::Keyframed(vec![

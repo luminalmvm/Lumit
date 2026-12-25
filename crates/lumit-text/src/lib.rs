@@ -865,6 +865,8 @@ mit",
             (x0 as i64 - 10).abs() <= 6,
             "the line did not start at the path (x0 {x0}, path starts at 10)"
         );
+        let past = ink_box(&on_path("Lu", &path, 395.0, (420, 200)));
+        assert_eq!(past, None, "letters past the end of the path are dropped");
     }
 
     fn plain_items(text: &str, size: f32) -> Vec<lumit_core::shape::ShapeItem> {

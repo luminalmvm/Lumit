@@ -266,4 +266,25 @@ mod tests {
         choose(&mut inst, 0, 9);
         assert_eq!(selection(&inst), None);
     }
+
+    #[test]
+    fn a_menu_offers_none_and_then_the_channels_the_pick_reads() {
+        let names = ["R", "N.X", "N.Y"];
+        let mut inst = instance(&names);
+        let rows = ExtractChannelsDef.derived(&inst);
+        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), SLOT_IDS);
+        for (slot, row) in rows.iter().enumerate() {
+            let ParamKind::Choice { options, .. } = row.kind else {
+                panic!("{} is a menu", row.id);
+            };
+            assert_eq!(options[0], NONE_OPTION);
+            assert_eq!(options[1..], names);
+            let picked = slot % names.len() + 1;
+            choose(&mut inst, slot, picked as u32);
+            let read = selection(&inst).unwrap()[slot].clone();
+            assert_eq!(read.as_deref(), Some(options[picked]));
+        }
+        let again = ExtractChannelsDef.derived(&inst);
+        assert!(std::ptr::eq(rows, again), "a second look builds nothing");
+    }
 }

@@ -1145,8 +1145,70 @@ fn shake_with_mb(amount: f64) -> crate::model::EffectInstance {
     e
 }
 
+fn shake_stack(
+    wobble: ShakeSample,
+    edge: u32,
+    mix_pct: f32,
+    mb: Option<[ShakeSample; SHAKE_MB_SAMPLES]>,
+) -> ResolvedStack {
+    let noise = |s: ShakeSample| {
+        Value::Vec4([s.offset_px[0], s.offset_px[1], s.rotation_deg, s.zoom - 1.0])
+    };
+    let mut ops = ResolvedStack::new();
+    ops.begin(&effects::shake::ShakeDef, Uuid::now_v7());
+    for (id, v) in [
+        (effects::shake::Shake::AMPLITUDE, 1.0),
+        (effects::shake::Shake::X_AMP, 1.0),
+        (effects::shake::Shake::Y_AMP, 1.0),
+        (effects::shake::Shake::ROTATION, 1.0),
+        (effects::shake::Shake::MIX, mix_pct),
+    ] {
+        ops.push(id, Value::Float(v));
+    }
+    ops.push(effects::shake::Shake::DERIVED_Z_AMP, Value::Float(1.0));
+    ops.push(effects::shake::Shake::DERIVED_EDGE, Value::Choice(edge));
+    ops.push(effects::shake::Shake::DERIVED_NOISE, noise(wobble));
+    if let Some(samples) = mb {
+        for (id, s) in effects::shake::Shake::DERIVED_MB_NOISE
+            .iter()
+            .zip(samples.iter())
+        {
+            ops.push(*id, noise(*s));
+        }
+    }
+    ops
+}
+
+fn transform_card(w: u32, h: u32) -> Vec<f32> {
+    let mut img = vec![0.0f32; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let g = (x + y) as f32 / (w + h) as f32;
+            let a = if y < h / 2 { 1.0 } else { 0.5 };
+            img[i] = g * a;
+            img[i + 1] = (1.0 - g) * a;
+            img[i + 2] = 0.25 * a;
+            img[i + 3] = a;
+        }
+    }
+    let spike = ((3 * w + 4) * 4) as usize;
+    img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
+    img
+}
+
+#[test]
+fn a_shove_moves_the_frame_about_its_centre() {
+    assert_eq!(
+        shake_affine(100, 50, [6.0, 3.0], 5.0, 1.02),
+        ([50.0, 25.0], [56.0, 28.0], [1.02, 1.02], 5.0)
+    );
+}
+
 #[test]
 fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
+    let (w, h) = (24u32, 16u32);
+    let img = transform_card(w, h);
     let base = shake_with_mb(0.0);
     assert!(
         matches!(
@@ -1163,6 +1225,83 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
         ),
         "motion blur on carries sub-frames"
     );
+
+    let one = ShakeSample {
+        offset_px: [3.0, -2.0],
+        rotation_deg: 5.0,
+        zoom: 1.02,
+    };
+    let mut avg = img.clone();
+    cpu::apply_stack(
+        &mut avg,
+        w,
+        h,
+        &shake_stack(one, 1, 100.0, Some([one; SHAKE_MB_SAMPLES])),
+    );
+    let mut one_shot = img.clone();
+    cpu::apply_stack(&mut one_shot, w, h, &shake_stack(one, 1, 100.0, None));
+    let worst = avg
+        .iter()
+        .zip(&one_shot)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        worst < 1e-4,
+        "averaging identical sub-frames is the single resample (worst {worst})"
+    );
+}
+
+#[test]
+fn cpu_vector_blur_streaks_along_the_map() {
+    use super::effects::vector_blur::VectorBlur;
+    let (w, h) = (16u32, 16u32);
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    let mut dot = vec![0.0f32; (w * h * 4) as usize];
+    dot[at(8, 8)..at(8, 8) + 4].copy_from_slice(&[1.0; 4]);
+    let lit = |img: &[f32]| -> Vec<(u32, u32)> {
+        (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| img[at(x, y)] > 1e-4)
+            .collect()
+    };
+
+    let right: Vec<f32> = (0..w * h).flat_map(|_| [1.0, 0.5, 0.5, 1.0]).collect();
+    let mut v = VectorBlur::read(Params::EMPTY);
+    v.vectors_from = 1;
+    v.length = 6.0;
+    for (follow, direction) in [(false, 0), (true, 0), (true, 1)] {
+        v.follow_vectors = follow;
+        v.direction = direction;
+        let mut out = dot.clone();
+        cpu::vector_blur(&mut out, w, h, &v.packed(), &right, false);
+        let px = lit(&out);
+        assert!(
+            px.len() > 1,
+            "follow {follow} direction {direction}: {px:?}"
+        );
+        assert!(px.iter().all(|&(_, y)| y == 8), "stays on its row: {px:?}");
+        if direction == 1 {
+            assert!(px.iter().all(|&(x, _)| x >= 8), "trails forwards: {px:?}");
+        }
+    }
+
+    let edge: Vec<f32> = (0..h)
+        .flat_map(|_| {
+            (0..w).flat_map(|x| {
+                let k = if x < 8 { 0.0 } else { 1.0 };
+                [k, k, k, 1.0]
+            })
+        })
+        .collect();
+    let mut s = VectorBlur::read(Params::EMPTY);
+    s.length = 6.0;
+    s.map_softness = 2.0;
+    s.falloff = 50.0;
+    let mut out = dot.clone();
+    cpu::vector_blur(&mut out, w, h, &s.packed(), &edge, false);
+    let px = lit(&out);
+    assert!(px.len() > 1, "{px:?}");
+    assert!(px.iter().all(|&(x, _)| x == 8), "stays on the edge: {px:?}");
 }
 
 #[test]
@@ -4951,6 +5090,14 @@ fn each_effect_renders_its_packed_numbers_through_the_registry() {
         &|p| cpu::hue_shift(p, hue_matrix(120.0), 1.0),
     );
     both(
+        &effects::temperature::TemperatureDef,
+        &[(
+            effects::temperature::Temperature::TEMPERATURE,
+            Value::Float(60.0),
+        )],
+        &|p| cpu::temperature(p, 1.0 + 0.75 * 0.6, 1.0 - 0.75 * 0.6, 1.0),
+    );
+    both(
         &effects::tint::TintDef,
         &[
             (
@@ -7300,6 +7447,20 @@ fn an_ellipse_outline_emitter_puts_every_particle_on_the_ring() {
 /// so every shape a saved document can name emits exactly what it always did.
 #[test]
 fn adding_the_outline_shapes_moved_no_existing_code() {
+    for (code, shape) in [
+        (0, EmitterShape::Point),
+        (1, EmitterShape::Line),
+        (2, EmitterShape::Ellipse),
+        (3, EmitterShape::Rectangle),
+        (4, EmitterShape::MaskPath),
+        (5, EmitterShape::EllipseOutline),
+        (6, EmitterShape::RectangleOutline),
+        (7, EmitterShape::Box),
+        (8, EmitterShape::Sphere),
+        (9, EmitterShape::Layer),
+    ] {
+        assert_eq!(EmitterShape::from_code(code), shape, "code {code}");
+    }
     let inside = outline_stream(2);
     let on_ring = inside
         .position
