@@ -257,6 +257,7 @@ pub(crate) fn valid(curve: &Property) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
