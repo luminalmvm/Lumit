@@ -1663,7 +1663,9 @@ fn run(
     // A Stabilise drawn before its analysis lands would go out unsteadied.
     // No progress is sent until it has, so the queue reads Preparing and the
     // strip stays at nought meanwhile.
-    crate::stabilise::hold_export(doc, comp_id, cancel);
+    if !matches!(spec.format, ExportFormat::Audio(_)) {
+        crate::stabilise::hold_export(doc, comp_id, cancel);
+    }
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
