@@ -320,7 +320,10 @@ mod tests {
         ] {
             sp.alpha = alpha;
             let pack = Pack::new(&sp, comp, (2, 1));
-            let near = |got: f64, want: f64| assert!((got - want).abs() <= 2.0, "{got} {want}");
+            let share = if alpha == AlphaMode::Straight { a } else { 1.0 };
+            let near = |got: f64, want: f64| {
+                assert!((got - want).abs() * share <= 1.0, "{got} {want}");
+            };
             let out = pack.frame(eight.clone());
             assert_eq!(out[3..], [64, 10, 200, 30, 255]);
             for (got, want) in out.iter().zip(rgb) {

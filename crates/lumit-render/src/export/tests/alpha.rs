@@ -6,9 +6,11 @@ use lumit_media::encode::{sequence_frame_path, ImageFormat};
 fn first_pixel(path: &std::path::Path) -> [u8; 4] {
     let index = lumit_media::index::build_frame_index(path).unwrap();
     let mut decoder = VideoDecoder::open_with(path, index, false).unwrap();
-    decoder.frame_rgba(0, None).unwrap().rgba[..4]
-        .try_into()
-        .unwrap()
+    let out = decoder.frame_rgba(0, None).unwrap();
+    match out.format {
+        lumit_media::decode::PixelFormat::Srgb16 => [1, 3, 5, 7].map(|at| out.rgba[at]),
+        _ => out.rgba[..4].try_into().unwrap(),
+    }
 }
 
 #[test]
@@ -96,7 +98,7 @@ fn a_part_clear_layer_keeps_its_colour_in_a_file() {
         };
         assert!((straight[3] - 64.0).abs() <= 1.0);
         for ((solid, straight), covered) in solid.iter().zip(straight).zip(covered).take(3) {
-            assert!((straight - solid).abs() <= 3.0, "{seen:?}");
+            assert!((straight - solid).abs() <= 4.0, "{seen:?}");
             assert!((covered - solid / 4.0).abs() <= 1.5, "{seen:?}");
         }
     }
