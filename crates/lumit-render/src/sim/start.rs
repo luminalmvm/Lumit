@@ -64,7 +64,7 @@ fn bursts_of(
         e.burst_mode,
         e.burst_size(),
         e.emit_burst_interval,
-        clock.frame - (f64::from(e.begin_at.max(0.0)) / dt).ceil() as i64,
+        clock.frame - (f64::from(e.begin_at.max(0.0)) / dt - 1e-3).ceil() as i64,
         e.emit_trigger > 0.5 && !high,
     );
     (count > 0)
