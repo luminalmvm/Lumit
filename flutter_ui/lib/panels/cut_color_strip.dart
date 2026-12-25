@@ -14,6 +14,7 @@ import '../src/rust/api/layer.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_assets.dart';
 import 'timeline_extras_frb.dart' show ShownTime;
+import 'timeline_memory.dart';
 import '../src/rust/api/footage/analysis.dart';
 
 const _frames = 64;
@@ -135,14 +136,30 @@ class CutFrameColors {
   }
 }
 
-class CutColorStore {
+class CutColorStore implements TimelinePool {
   static final _sessions = Expando<CutColorStore>();
   static CutColorStore of(Object session) =>
-      _sessions[session] ??= CutColorStore();
+      _sessions[session] ??= CutColorStore(TimelineMemory.of(session));
+  final TimelineMemory _memory;
+  CutColorStore([TimelineMemory? memory])
+      : _memory = memory ?? TimelineMemory() {
+    _memory.add(this);
+  }
   final _assets = <String, CutFrameColors>{};
   final _requests = <(CutFrameColors, int, int, bool), Future<CutColorLoad>>{};
   final _resident = <(CutFrameColors, int), int>{};
-  int _bytes = 0;
+  @override
+  int bytes = 0;
+
+  @override
+  bool evict() {
+    if (_resident.length < 2) return false;
+    final first = _resident.keys.first;
+    bytes -= _resident.remove(first)!;
+    first.$1._evict(first.$2);
+    return true;
+  }
+
   CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
     final asset =
         _assets.putIfAbsent(key, () => CutFrameColors(key, fps, frames, read));
@@ -172,14 +189,10 @@ class CutColorStore {
           final data = _ColorPage(frames);
           source._insert(index, data);
           final size = (frames.length + 1) * 8 + frames.lengthInBytes;
-          _bytes += size;
+          bytes += size;
           _resident[(source, index)] = size;
         }
-        while (_bytes > 96 * 1024 * 1024 && _resident.length > 1) {
-          final first = _resident.keys.first;
-          _bytes -= _resident.remove(first)!;
-          first.$1._evict(first.$2);
-        }
+        _memory.trim();
         return (pages: count, built: built);
       } finally {
         _requests.remove(key);

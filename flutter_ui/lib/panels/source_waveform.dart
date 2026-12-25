@@ -10,6 +10,7 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/footage/analysis.dart';
 import '../theme/theme.dart' show WaveformColours;
 import 'timeline_extras_frb.dart' show ShownTime;
+import 'timeline_memory.dart';
 import 'waveform_reveal.dart';
 import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
@@ -64,10 +65,15 @@ Future<SourceWavePage> mappedWavePage(int page, bool samples, double duration,
 
 typedef _Key = (Object, int, bool);
 
-class SourceWaveStore {
+class SourceWaveStore implements TimelinePool {
   static final _sessions = Expando<SourceWaveStore>();
   static SourceWaveStore of(Object owner) =>
-      _sessions[owner] ??= SourceWaveStore();
+      _sessions[owner] ??= SourceWaveStore(TimelineMemory.of(owner));
+  final TimelineMemory _memory;
+  SourceWaveStore([TimelineMemory? memory])
+      : _memory = memory ?? TimelineMemory() {
+    _memory.add(this);
+  }
   final _pages = <_Key, _Page>{};
   final _reads = <_Key, Future<(BridgeAnalysisStatus, bool)>>{};
   final _silent = <Object>{};
@@ -114,8 +120,8 @@ class SourceWaveStore {
         }
       });
 
-  int _bytes = 0;
-  static const _budget = 240 * 1024 * 1024;
+  @override
+  int bytes = 0;
 
   bool hasSound(Object source) => _loaded.containsKey(source);
   bool _has(_Key key) => _silent.contains(key.$1) || _pages.containsKey(key);
@@ -123,18 +129,23 @@ class SourceWaveStore {
   void _insert(_Key key, _Page page) {
     if (_pages.containsKey(key)) return;
     _pages[key] = page;
-    _bytes += page.bytes;
+    bytes += page.bytes;
     _loaded[key.$1] = ((_loaded[key.$1]?.$1 ?? 0) + 1, page.planes);
-    while (_bytes > _budget && _pages.length > 1) {
-      final first = _pages.keys.first;
-      _bytes -= _pages.remove(first)!.bytes;
-      final (count, planes) = _loaded[first.$1]!;
-      if (count == 1) {
-        _loaded.remove(first.$1);
-      } else {
-        _loaded[first.$1] = (count - 1, planes);
-      }
+    _memory.trim();
+  }
+
+  @override
+  bool evict() {
+    if (_pages.length < 2) return false;
+    final first = _pages.keys.first;
+    bytes -= _pages.remove(first)!.bytes;
+    final (count, planes) = _loaded[first.$1]!;
+    if (count == 1) {
+      _loaded.remove(first.$1);
+    } else {
+      _loaded[first.$1] = (count - 1, planes);
     }
+    return true;
   }
 
   Future<(BridgeAnalysisStatus, bool)> _read(
