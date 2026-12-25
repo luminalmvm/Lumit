@@ -10,7 +10,7 @@ pub(crate) fn feed_painted(h: &mut blake3::Hasher, paint: &[PaintStroke], lt: f6
 }
 
 pub(crate) fn feed(h: &mut blake3::Hasher, paint: &[PaintStroke], lt: f64) {
-    let _ = serde_json::to_writer(&mut *h, paint);
+    lumit_core::feed_json::feed_json(h, paint);
     for p in paint.iter().flat_map(|stroke| [&stroke.start, &stroke.end]) {
         if !matches!(p.animation, Animation::Static(_)) {
             feed_f64(h, p.value_at(lt));

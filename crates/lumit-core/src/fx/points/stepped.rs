@@ -201,14 +201,14 @@ pub fn definition(
     }
     // Named afresh when the walk itself moves particles differently.
     let mut h = blake3::Hasher::new_derive_key("lumit walk 2");
-    let _ = serde_json::to_writer(&mut h, &inst.params);
+    crate::feed_json::feed_json(&mut h, &inst.params);
     for above in layer.effects.iter().take_while(|e| e.id != inst.id) {
-        let _ = serde_json::to_writer(&mut h, above);
+        crate::feed_json::feed_json(&mut h, above);
     }
-    let _ = serde_json::to_writer(&mut h, &layer.graph);
-    let _ = serde_json::to_writer(&mut h, &layer.masks);
-    let _ = serde_json::to_writer(&mut h, &layer.kind);
-    let _ = serde_json::to_writer(&mut h, &target);
+    crate::feed_json::feed_json(&mut h, &layer.graph);
+    crate::feed_json::feed_json(&mut h, &layer.masks);
+    crate::feed_json::feed_json(&mut h, &layer.kind);
+    crate::feed_json::feed_json(&mut h, &target);
     sim::feed_expressed(comp, layer, inst, &mut h);
     for one in std::iter::once(layer).chain(target) {
         // A solid's size is the frame Edge acts at, and the rectangle a
@@ -220,8 +220,8 @@ pub fn definition(
             }
         }
         h.update(&[u8::from(one.switches.three_d)]);
-        let _ = serde_json::to_writer(&mut h, &one.transform);
-        let _ = serde_json::to_writer(&mut h, &one.start_offset);
+        crate::feed_json::feed_json(&mut h, &one.transform);
+        crate::feed_json::feed_json(&mut h, &one.start_offset);
         for id in crate::model::layer_parent_chain(comp, one.id) {
             if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
                 // A parent is placed in 3D by its switch, and a camera or a
@@ -231,14 +231,14 @@ pub fn definition(
                     parent.kind,
                     LayerKind::Camera { .. } | LayerKind::Light { .. }
                 ) {
-                    let _ = serde_json::to_writer(&mut h, &parent.kind);
+                    crate::feed_json::feed_json(&mut h, &parent.kind);
                 }
-                let _ = serde_json::to_writer(&mut h, &parent.transform);
-                let _ = serde_json::to_writer(&mut h, &parent.start_offset);
+                crate::feed_json::feed_json(&mut h, &parent.transform);
+                crate::feed_json::feed_json(&mut h, &parent.start_offset);
             }
         }
     }
-    let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
+    crate::feed_json::feed_json(&mut h, &comp.frame_rate);
     *h.finalize().as_bytes()
 }
 
