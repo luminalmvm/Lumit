@@ -20,6 +20,8 @@
 //! Nothing here is clever, and nothing here recovers. Recovery is Lumit's job,
 //! and it does it by starting this program again and replaying what it holds.
 
+mod events;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -108,6 +110,7 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
     // only just said hello has not yet
     // told us which plugins the user switched off. It opens on the first
     // question that needs it, which is the describe that carries that list.
+    events::start();
     let mut session = Session {
         module_path,
         module: None,
@@ -154,6 +157,7 @@ impl Session {
                 HostMessage::Shutdown => return Ok(()),
                 other => self.handle(other)?,
             }
+            events::deliver();
         }
     }
 
@@ -249,6 +253,7 @@ impl Session {
         };
         match LocalHost::open(&module, &setup) {
             Ok(host) => {
+                events::deliver();
                 let latency = host.latency();
                 let warning = host.warning().map(str::to_owned);
                 if !self.instances.insert(handle, host) {

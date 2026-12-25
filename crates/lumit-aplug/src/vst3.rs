@@ -61,10 +61,9 @@ use std::sync::Arc;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentHandlerTrait, IComponentTrait, IEditController,
-    IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParamValueQueue,
-    IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_, ParamID,
-    ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
-    ProcessSetup, String128, SymbolicSampleSizes_, TChar,
+    IEditControllerTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
+    IParameterChangesTrait, MediaTypes_, ParamID, ParamValue, ParameterInfo, ProcessData,
+    ProcessModes_, ProcessSetup, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream, IBStreamTrait,
@@ -79,7 +78,8 @@ use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::vst3_buses::Buses;
 use crate::vst3_handle::Handle;
-use crate::vst3_units::Units;
+use crate::vst3_link::{HostContext, Link};
+use crate::vst3_units::{clap_flags_of, Units};
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -309,10 +309,8 @@ fn exit_symbols() -> &'static [&'static [u8]] {
 }
 
 pub struct Vst3Instance {
-    /// Kept so the module outlives the plugin.
-    module: Arc<Vst3Module>,
-    component: ComPtr<IComponent>,
     processor: ComPtr<IAudioProcessor>,
+    component: ComPtr<IComponent>,
     /// The parameter half. `None` for a plugin that offers no controller at
     /// all, which is a plugin with no rows — not a failure.
     controller: Option<ComPtr<IEditController>>,
@@ -320,6 +318,7 @@ pub struct Vst3Instance {
     /// wearing a second face. It decides one thing, and it decides it twice: a
     /// single-object plugin is initialised once and terminated once.
     split: bool,
+    link: Option<Link>,
     /// The handler the controller was given, kept alive for as long as it holds
     /// the pointer.
     handler: ComWrapper<Handler>,
@@ -336,6 +335,8 @@ pub struct Vst3Instance {
     offline: bool,
     activated: bool,
     processing: bool,
+    /// Last, so the module outlives the plugin.
+    module: Arc<Vst3Module>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -400,6 +401,8 @@ impl Vst3Instance {
                 unsafe { controller.setComponentHandler(pointer.as_ptr()) };
             }
         }
+        let halves = controller.as_ref().filter(|_| split);
+        let link = halves.and_then(|controller| Link::between(&component, controller));
 
         Ok(Self {
             module,
@@ -407,6 +410,7 @@ impl Vst3Instance {
             processor,
             controller,
             split,
+            link,
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
@@ -521,12 +525,26 @@ impl Vst3Instance {
         params
     }
 
-    /// Whether the plugin can report latency. Every VST3 processor can, so this
-    /// is always true — the number is still read off the live instance, because
-    /// latency changes with the parameters (§4).
-    #[must_use]
-    pub const fn reports_latency(&self) -> bool {
-        true
+    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+        let controller = self.controller.as_ref()?;
+        // SAFETY: the controller's own functions, on a live controller.
+        Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
+    }
+
+    pub(crate) fn settle(&self) {
+        let state = ComWrapper::new(Stream::default());
+        let (Some(controller), Some(pointer)) = (&self.controller, state.to_com_ptr::<IBStream>())
+        else {
+            return;
+        };
+        // SAFETY: the plugin's own functions, on its two live halves, with a
+        // stream that outlives both calls, outside a block.
+        unsafe {
+            if self.component.getState(pointer.as_ptr()) == kResultOk {
+                state.rewind();
+                controller.setComponentState(pointer.as_ptr());
+            }
+        }
     }
 
     /// The latency the plugin reports, in samples.
@@ -840,6 +858,7 @@ impl Vst3Instance {
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
         self.deactivate();
+        drop(self.link.take());
         if let Some(controller) = self.controller.as_ref() {
             // SAFETY: the controller's own functions — the handler is dropped
             // after this, so it is still alive while the controller lets go of
@@ -858,38 +877,6 @@ impl Drop for Vst3Instance {
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
         let _ = (&self.context, &self.handler, &self.changes);
-    }
-}
-
-/// The host, as the plugin sees it.
-///
-/// It answers its name and refuses to build anything, which is a complete and
-/// honest answer: the objects a plugin asks a host to create — messages,
-/// attribute lists — belong to the connection between the two halves, and v1
-/// does not wire one (see [`Vst3Instance::create`]).
-struct HostContext;
-
-impl Class for HostContext {
-    type Interfaces = (IHostApplication,);
-}
-
-impl IHostApplicationTrait for HostContext {
-    unsafe fn getName(&self, name: *mut String128) -> tresult {
-        if name.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees a writable `String128`.
-        unsafe { write_wide(&mut *name, "Lumit") };
-        kResultOk
-    }
-
-    unsafe fn createInstance(
-        &self,
-        _cid: *mut TUID,
-        _iid: *mut TUID,
-        _obj: *mut *mut c_void,
-    ) -> tresult {
-        kNotImplemented
     }
 }
 
@@ -1202,36 +1189,6 @@ impl IParameterChangesTrait for Changes {
     }
 }
 
-/// One VST3 parameter's flags, in CLAP's word.
-///
-/// The two standards ask the same four questions with different spellings, so
-/// the answer is translated once, here, and
-/// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
-/// stays one rule for both.
-fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
-    use clap_sys::ext::params::{
-        CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
-        CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
-    };
-    let mut flags = 0;
-    if info.flags & ParameterFlags_::kCanAutomate != 0 {
-        flags |= CLAP_PARAM_IS_AUTOMATABLE;
-    }
-    if info.flags & ParameterFlags_::kIsHidden != 0 {
-        flags |= CLAP_PARAM_IS_HIDDEN;
-    }
-    if info.flags & ParameterFlags_::kIsReadOnly != 0 {
-        flags |= CLAP_PARAM_IS_READONLY;
-    }
-    if info.flags & ParameterFlags_::kIsBypass != 0 {
-        flags |= CLAP_PARAM_IS_BYPASS;
-    }
-    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
-        flags |= CLAP_PARAM_IS_STEPPED;
-    }
-    flags
-}
-
 const PROCESSOR_LENGTH: usize = 4;
 
 /// The two halves of a VST3 state, as one blob.
@@ -1316,7 +1273,7 @@ pub(crate) fn wide_text(field: &[TChar]) -> String {
 }
 
 /// One of ours into a `String128`, nul-terminated and never overrun.
-fn write_wide(field: &mut [TChar], text: &str) {
+pub(crate) fn write_wide(field: &mut [TChar], text: &str) {
     let mut written = 0;
     for (slot, unit) in field.iter_mut().zip(text.encode_utf16()) {
         *slot = unit;

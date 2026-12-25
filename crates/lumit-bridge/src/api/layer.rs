@@ -3892,8 +3892,7 @@ impl LayerReference {
         before: &[lumit_core::shape::modifier::ShapeEntry],
         items: Vec<lumit_core::shape::modifier::ShapeEntry>,
     ) -> Vec<lumit_core::ops::Op> {
-        // Both boxes on the same clock, the head of the layer, so the delta
-        // is the edit's own, not the repeater's animation moving underneath it.
+        let _on = self.at_head(layer);
         let shift = lumit_core::shape::corner_shift(before, &items);
         self.shape_ops_by(layer, shift, items)
     }
@@ -3976,6 +3975,7 @@ impl LayerReference {
         if lumit_core::shape::contents_bounds(before, 0.0).is_none() {
             let offset = layer.start_offset.0;
             let items = crate::api::shape::write_entries(&contents, before, offset, None)?;
+            let _on = self.at_head(&layer);
             if let Some((x, y, ..)) = lumit_core::shape::contents_bounds(&items, 0.0) {
                 let ops = self.shape_ops_by(&layer, (x, y), items);
                 return self.commit(lumit_core::ops::Op::Batch { ops });

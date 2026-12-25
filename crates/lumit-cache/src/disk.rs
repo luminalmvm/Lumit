@@ -21,15 +21,17 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use twox_hash::XxHash3_64;
 
 const MAGIC: [u8; 4] = *b"KFR1";
 /// Pixel format tag: 8-bit RGBA, display-referred sRGB.
 const FORMAT_RGBA8: u32 = 1;
-const FORMAT_PACKED_RGBA8: u32 = 2;
-const FORMAT_PACKED_BGRA8: u32 = 3;
+const FORMAT_PACKED_RGBA8: u32 = 4;
+const FORMAT_PACKED_BGRA8: u32 = 5;
 const COLOURSPACE_SRGB: u32 = 1;
 /// Header: magic + format + colourspace + width + height (5 × 4 bytes).
 const HEADER_LEN: usize = 20;
+const SUM_LEN: usize = 8;
 
 pub struct Parked<'a> {
     pub hash: u128,
@@ -202,7 +204,7 @@ impl DiskCache {
         if fs::create_dir_all(dir).is_err() {
             return Vec::new();
         }
-        let mut buf = Vec::with_capacity(HEADER_LEN + packed.len());
+        let mut buf = Vec::with_capacity(HEADER_LEN + packed.len() + SUM_LEN);
         buf.extend_from_slice(&MAGIC);
         let format = if bgra {
             FORMAT_PACKED_BGRA8
@@ -214,6 +216,7 @@ impl DiskCache {
         buf.extend_from_slice(&width.to_le_bytes());
         buf.extend_from_slice(&height.to_le_bytes());
         buf.extend_from_slice(&packed);
+        buf.extend_from_slice(&XxHash3_64::oneshot(&buf).to_le_bytes());
         // Write to a sibling temp name then rename, so a torn write can never
         // look like a valid entry.
         let tmp = path.with_extension("kfr.tmp");
@@ -407,8 +410,13 @@ pub fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
             let plain = lz4_flex::decompress_size_prepended(body).ok()?;
             pack::is_plain(&plain, width, height).then_some((plain, false))?
         }
-        format @ (FORMAT_PACKED_RGBA8 | FORMAT_PACKED_BGRA8) => pack::is_whole(body, width, height)
-            .then(|| (body.to_vec(), format == FORMAT_PACKED_BGRA8))?,
+        format @ (FORMAT_PACKED_RGBA8 | FORMAT_PACKED_BGRA8) => {
+            let (body, _) = body.split_last_chunk::<SUM_LEN>()?;
+            let (held, sum) = bytes.split_last_chunk()?;
+            let whole = XxHash3_64::oneshot(held) == u64::from_le_bytes(*sum)
+                && pack::is_whole(body, width, height);
+            whole.then(|| (body.to_vec(), format == FORMAT_PACKED_BGRA8))?
+        }
         _ => return None,
     };
     Some(DiskFrame {
@@ -498,6 +506,20 @@ mod tests {
         fs::write(&path, b"KFR1 garbage").unwrap();
         assert!(c.load(7).is_none());
         assert!(!path.exists(), "corrupt entry must be deleted");
+        c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
+        let mut torn = fs::read(&path).unwrap();
+        let end = torn.len();
+        torn[end - SUM_LEN - 6..].fill(0);
+        fs::write(&path, &torn).unwrap();
+        assert!(
+            c.load(7).is_none(),
+            "its last pixels never reached the disk"
+        );
+        c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
+        torn[end - SUM_LEN - 6..].copy_from_slice(&fs::read(&path).unwrap()[end - SUM_LEN - 6..]);
+        torn[HEADER_LEN + 40] ^= 1;
+        fs::write(&path, &torn).unwrap();
+        assert!(c.load(7).is_none(), "one wrong bit");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut future = Vec::new();
         future.extend_from_slice(b"KFR1");

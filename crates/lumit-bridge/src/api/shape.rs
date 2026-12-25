@@ -691,11 +691,13 @@ impl LayerReference {
             .to_f64();
         let t = lumit_core::group::retime::GroupClocks::new(&comp).comp_time(layer.id, t);
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let mut on = None;
         let (contents, origin) = match &layer.kind {
             LayerKind::Text { document } => {
                 crate::outlines::text_art(self, &layer, document, t, lt)?
             }
             LayerKind::Shape { contents } => {
+                on = self.at_head(&layer);
                 let corner = lumit_core::shape::contents_bounds(contents, 0.0);
                 let (x0, y0, ..) = corner.ok_or(BridgeError::NothingToConvert)?;
                 (contents.clone(), (x0, y0))
@@ -722,7 +724,9 @@ impl LayerReference {
         if contents.is_empty() {
             return Err(BridgeError::NothingToConvert);
         }
-        crate::outlines::add_above(self, contents, origin, apart)
+        let made = crate::outlines::add_above(self, contents, origin, apart);
+        drop(on);
+        made
     }
 
     /// Whether this layer reads an Illustrator file, so Shapes from vector
