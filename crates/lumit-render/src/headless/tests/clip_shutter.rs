@@ -372,3 +372,50 @@ fn a_row_of_compositions_read_as_a_matte_keeps_to_its_slowed_group() {
     assert_eq!((lit(false, 10), lit(false, 25)), (0, all));
     assert_eq!((lit(true, 20), lit(true, 50)), (0, all));
 }
+
+#[test]
+fn a_shutter_inside_a_shutter_draws_each_moment_once() {
+    use crate::build::shared_moments::testing::{APART, REUSED};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (96u32, 32u32);
+    let (mut doc, moving, solid) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let key = |time, value| lumit_core::anim::Keyframe {
+        time: seconds(time),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, w, h);
+    mover.transform.position_x.animation =
+        lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 600.0)]);
+    mover.transform.rotation.animation =
+        lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 300.0)]);
+    let shutter = || {
+        let mut l = matrix_layer("Shutter", LayerKind::Adjustment, w, h);
+        l.effects.push(blur(100.0));
+        l
+    };
+    doc.comp_mut(moving).unwrap().layers = vec![shutter(), mover];
+    let outer = push_comp(&mut doc, "Outer", w, h);
+    let nested = || matrix_layer("Inner", LayerKind::Precomp { comp: moving }, w, h);
+    doc.comp_mut(outer).unwrap().layers = vec![shutter(), nested(), nested()];
+    let doc = std::sync::Arc::new(doc);
+    let mut draw = |frame, apart| {
+        APART.set(apart);
+        REUSED.set(0);
+        let drawn = r.render_preview(&doc, outer, frame, Quality::default(), 1.0);
+        APART.set(false);
+        (drawn.expect("render").0, REUSED.get())
+    };
+    for frame in [0, 2, 9] {
+        let (want, none) = draw(frame, true);
+        let (got, reused) = draw(frame, false);
+        assert_eq!(none, 0);
+        assert!(reused > 70, "{reused} moments were found again");
+        let apart = want.iter().zip(&got).map(|(a, b)| a.abs_diff(*b)).max();
+        assert_eq!(apart, Some(0), "frame {frame}");
+    }
+}

@@ -239,6 +239,7 @@ impl DecodePool {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.forget_video();
+            self.try_painting_again();
             self.planes.clear();
         }
         self.flow_cache.clear();

@@ -54,7 +54,7 @@ impl<T: Send + 'static> Compiling<T> {
     }
 }
 
-pub(crate) fn kernels<const N: usize>(
+pub fn kernels<const N: usize>(
     ctx: &crate::GpuContext,
     options: &wgpu::PipelineCompilationOptions<'_>,
     of: [(&str, &wgpu::ShaderModule, &wgpu::PipelineLayout); N],
