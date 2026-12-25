@@ -253,6 +253,28 @@ pub enum BridgeGroupDrop {
     Outside,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BridgePrecomposeGroup {
+    pub id: Uuid,
+    pub whole: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupDelete {
+    Deleted,
+    Locked,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupPrecompose {
+    GroupOrLayers,
+    GroupOnly,
+    Locked,
+}
+
 /// The comp read model: what one `get_model` crossing carries. Dart
 /// holds this and refreshes it when the engine reports a change; panels draw
 /// from it with no bridge calls at all.

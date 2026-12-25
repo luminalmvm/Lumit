@@ -42,6 +42,7 @@ enum LayerSetting {
   lightType,
   lightSource,
   lightBackground,
+  lightBackgroundSource,
   lightFalloff,
   lightCastsShadows,
   castsShadows,
@@ -54,6 +55,7 @@ enum LayerSetting {
         lightType ||
         lightSource ||
         lightBackground ||
+        lightBackgroundSource ||
         lightFalloff ||
         lightCastsShadows =>
           TransformSection.light,
@@ -66,6 +68,7 @@ enum LayerSetting {
         lightType => l10n.lightType,
         lightSource => l10n.lightSource,
         lightBackground => l10n.lightShowInBackground,
+        lightBackgroundSource => l10n.lightBackgroundSource,
         lightFalloff => l10n.lightFalloff,
         lightCastsShadows || castsShadows => l10n.castsShadows,
         acceptsShadows => l10n.acceptsShadows,
@@ -85,6 +88,7 @@ const BridgeLightSettings plainLight = BridgeLightSettings(
   noisy: false,
   source: null,
   background: false,
+  backgroundSource: null,
 );
 
 /// The same for a material, on After Effects' defaults.
@@ -124,7 +128,11 @@ List<LayerSetting> layerSettings({
   final surround = s.kind == BridgeLightKind.environment;
   return [
     LayerSetting.lightType,
-    if (surround) ...[LayerSetting.lightSource, LayerSetting.lightBackground],
+    if (surround) ...[
+      LayerSetting.lightSource,
+      LayerSetting.lightBackground,
+      if (s.background) LayerSetting.lightBackgroundSource,
+    ],
     if (lightFallsOff(s.kind)) LayerSetting.lightFalloff,
     // Ambient and environment light come from no one place, so they have
     // nowhere to cast from.
@@ -148,7 +156,7 @@ bool canSurround(LumitUiState ui, BridgeLayerEntry l) => switch (l.info.kind) {
 bool feedsEnvironment(List<BridgeLayerEntry> stack, UuidValue id) =>
     stack.any((e) =>
         e.info.light?.kind == BridgeLightKind.environment &&
-        e.info.light?.source == id);
+        (e.info.light?.source == id || e.info.light?.backgroundSource == id));
 
 bool lightFallsOff(BridgeLightKind kind) =>
     kind == BridgeLightKind.point ||
@@ -193,6 +201,7 @@ BridgeLightSettings lightSettingsWith(
   bool? castsShadows,
   (UuidValue?,)? source,
   bool? background,
+  (UuidValue?,)? backgroundSource,
 }) =>
     BridgeLightSettings(
       kind: kind ?? s.kind,
@@ -203,6 +212,8 @@ BridgeLightSettings lightSettingsWith(
       noisy: s.noisy,
       source: source == null ? s.source : source.$1,
       background: background ?? s.background,
+      backgroundSource:
+          backgroundSource == null ? s.backgroundSource : backgroundSource.$1,
     );
 
 /// One choice row. Each pick is one op, so one undo step.
@@ -308,6 +319,10 @@ class LayerSettingRowFrb extends StatelessWidget {
           const [true], s.background, (_) => setting.label,
           (_) => write(lightSettingsWith(s, background: !s.background)),
           plainLight.background),
+      LayerSetting.lightBackgroundSource => ParamMenu(
+          reset: () =>
+              write(lightSettingsWith(s, backgroundSource: (null,))),
+          canReset: s.backgroundSource != null),
       LayerSetting.lightFalloff => menuOf(
           BridgeLightFalloff.values,
           s.falloff,
@@ -365,6 +380,19 @@ class LayerSettingRowFrb extends StatelessWidget {
             value: s.background,
             onChanged: (on) => write(lightSettingsWith(s, background: on)),
           ),
+        ),
+      LayerSetting.lightBackgroundSource => LayerPicker(
+          key: key,
+          dense: valueColumn != null,
+          layers: Provider.of<LumitUiState>(context, listen: false)
+              .model
+              .layers,
+          value: s.backgroundSource,
+          empty: l10n.none,
+          missing: l10n.missingLayer,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
+          onChanged: (id) =>
+              write(lightSettingsWith(s, backgroundSource: (id,))),
         ),
       LayerSetting.lightFalloff => BareDropdown<BridgeLightFalloff>(
           key: key,

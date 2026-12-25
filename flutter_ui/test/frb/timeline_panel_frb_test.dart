@@ -2259,12 +2259,15 @@ void main() {
       layer.addEffect(name: 'blur');
       layer.addEffect(name: 'blur');
       layer.addEffect(name: 'blur');
+      layer.addStyle(name: 'style_stroke');
       p.uiState.setSelection([layer]);
       await mount(tester, p);
       final [first, second, kept] = layer.getEffects();
+      final style = layer.getStyles().single;
 
       p.uiState.activePane.value = Panel.timeline.pane();
-      p.uiState.setEffectSelection(layer, [first.id(), second.id()]);
+      p.uiState
+          .setEffectSelection(layer, [first.id(), second.id(), style.id()]);
       await tester.pump();
       await settleFrb(tester, minRounds: 4);
 
@@ -2274,9 +2277,13 @@ void main() {
 
       expect([for (final e in layer.getEffects()) e.id()], [kept.id()],
           reason: 'both picked effects are gone, the other stays');
+      expect(layer.getStyles(), isEmpty, reason: 'and so is the style');
       expect(p.comp.getLayers(), hasLength(1),
           reason: 'and the layer is still there');
       expect(p.uiState.selectedEffects.value, isEmpty);
+      p.state.project!.undo();
+      expect((layer.getEffects().length, layer.getStyles().length), (3, 1),
+          reason: 'one undo brings the whole pick back');
     });
 
     testWidgets('Enter renames the selected layer', (tester) async {

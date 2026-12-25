@@ -327,8 +327,16 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         expansion: 0.0,
         corners: Vec::new(),
     };
-    let r = rasterise_on_path(&b, &path, 0.0, 420, 200, &[], 1.0);
-    assert_eq!((r.width, r.height), (420, 200));
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (420, 200),
+    };
+    let r = RasterText {
+        width: 420,
+        height: 200,
+        rgba: crate::window::rasterise(&b, &[], Some((&path, 0.0)), [0; 4], &window, false),
+    };
     assert!(ink(&r) > 10_000);
     let top: u64 = r.rgba[..420 * 40 * 4]
         .chunks_exact(4)
@@ -521,17 +529,21 @@ fn text_shown_larger_is_drawn_larger_in_the_same_place() {
     let paragraph = ParagraphStyle::default();
     for style in [TextStyle::default(), kerned()] {
         let b = block("Lumit", &style, &paragraph);
-        let (small, size) = crate::rasterise_at(&b, &[], 1.0, [0; 4]);
-        let (large, own) = crate::rasterise_at(&b, &[], 4.0, [0; 4]);
-        assert_eq!(size, own, "the layer keeps its own size");
-        assert_eq!((small.width, small.height), size);
-        assert!(
-            large.width.abs_diff(size.0 * 4) <= 1,
-            "{} vs {:?}",
-            large.width,
-            size
-        );
-        assert!(large.height.abs_diff(size.1 * 4) <= 1);
+        let own = crate::layout(&b, false);
+        let drawn = |k: u32| {
+            let size = (own.width * k, own.height * k);
+            let window = crate::window::Window {
+                scale: f64::from(k),
+                corner: (0.0, 0.0),
+                size,
+            };
+            RasterText {
+                width: size.0,
+                height: size.1,
+                rgba: crate::window::rasterise(&b, &[], None, [0; 4], &window, false),
+            }
+        };
+        let (small, large) = (drawn(1), drawn(4));
         let ratio = ink(&large) as f64 / ink(&small) as f64;
         assert!((14.0..18.0).contains(&ratio), "{ratio}");
         let (a, b) = (ink_middle(&small), ink_middle(&large));
@@ -667,4 +679,26 @@ fn emoji_ink_and_clusters() {
     if let Some(apple) = colours.get(3) {
         assert_ne!(&colours[0], apple);
     }
+}
+
+#[test]
+fn a_letter_on_a_rising_path_leans_with_it() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 180.0], [180.0, 20.0]],
+        arc: vec![0.0, 160.0 * std::f32::consts::SQRT_2],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let one = block("l", &style, &paragraph);
+    let along = Some((&path, 90.0));
+    let rgba = crate::window::rasterise(&one, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some(((i % 200) as i32, i / 200));
+    let ink: Vec<(i32, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
+    assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
 }

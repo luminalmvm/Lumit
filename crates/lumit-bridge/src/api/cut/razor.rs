@@ -175,7 +175,7 @@ impl CompositionReference {
     pub(crate) fn split_layer_ops(
         &self,
         doc: &lumit_core::model::Document,
-        index: usize,
+        _index: usize,
         layer: &Layer,
         t: CompTime,
     ) -> Result<(LayerReference, Vec<Op>), BridgeError> {
@@ -215,12 +215,8 @@ impl CompositionReference {
                 retime: head.retime.clone(),
             });
         }
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: self.id(),
-            index,
-            layer: Box::new(tail),
-        });
-
+        let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidLayer)?;
+        ops.push(lumit_core::group::order::GroupOrder::add_above(comp,layer.id,tail).map_err(BridgeError::OpError)?);
         Ok((
             LayerReference::new(self.project_id(), self.id(), tail_id),
             ops,

@@ -101,14 +101,7 @@ String? keyName(LogicalKeyboardKey key) {
 /// translation, so a keymap written on a Mac still reads on Windows.
 String? chordText(KeyEvent event) {
   keyLayout.follow();
-  final logical = event.logicalKey;
-  final label = logical.keyLabel;
-  final name = _namedKeys[logical] ??
-      (label.length == 1 && RegExp('[A-Za-z]').hasMatch(label)
-          ? label.toUpperCase()
-          : null) ??
-      keyLayout.nameAt(event.physicalKey) ??
-      keyName(logical);
+  final name = _chordKeyName(event.logicalKey, event.physicalKey);
   if (name == null) return null;
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
@@ -125,6 +118,35 @@ String? chordText(KeyEvent event) {
     if (shift) 'Shift',
     name,
   ].join('+');
+}
+
+String? _chordKeyName(
+    LogicalKeyboardKey logical, PhysicalKeyboardKey physical) {
+  final label = logical.keyLabel;
+  return _namedKeys[logical] ??
+      (label.length == 1 && RegExp('[A-Za-z]').hasMatch(label)
+          ? label.toUpperCase()
+          : null) ??
+      keyLayout.nameAt(physical) ??
+      keyName(logical);
+}
+
+bool _chordHeld(String chord) {
+  final key = _keyOf(chord);
+  final mods = chord.substring(0, chord.length - key.length).split('+');
+  final keys = HardwareKeyboard.instance;
+  final primary = defaultTargetPlatform == TargetPlatform.macOS
+      ? keys.isMetaPressed
+      : keys.isControlPressed;
+  if (mods.contains('Mod') != primary ||
+      mods.contains('Alt') != altActuallyHeld() ||
+      mods.contains('Shift') != keys.isShiftPressed) {
+    return false;
+  }
+  return keys.physicalKeysPressed.any((physical) {
+    final logical = keys.lookUpLayout(physical);
+    return logical != null && _chordKeyName(logical, physical) == key;
+  });
 }
 
 /// The logical key each keymap name stands for — [_namedKeys] read backwards.
@@ -316,6 +338,9 @@ class KeymapState extends ChangeNotifier {
 
   BridgeHandleModifier get breakHandles => _breakHandles;
 
+  bool actionHeld(String action) =>
+      _chordsByAction[action]?.any(_chordHeld) ?? false;
+
   bool get breakHandlesHeld => switch (_breakHandles) {
         BridgeHandleModifier.alt => altActuallyHeld(),
         BridgeHandleModifier.ctrl => HardwareKeyboard.instance.isControlPressed,
@@ -396,6 +421,7 @@ class KeymapState extends ChangeNotifier {
   }
 
   Map<String, List<BridgeKeyBinding>> _byChord = const {};
+  Map<String, List<String>> _chordsByAction = const {};
 
   /// Everything [chord] runs, in every context. The table shows one chord a
   /// row, so the keyboard picture reads this to light a key for an action's
@@ -406,10 +432,15 @@ class KeymapState extends ChangeNotifier {
   /// An empty search is every binding the engine holds.
   void _indexChords() {
     final byChord = <String, List<BridgeKeyBinding>>{};
+    final chordsByAction = <String, List<String>>{};
     for (final binding in keymapSearch(query: '')) {
       (byChord[binding.chord] ??= []).add(binding);
+      if (binding.chord.isNotEmpty) {
+        (chordsByAction[binding.action] ??= []).add(binding.chord);
+      }
     }
     _byChord = byChord;
+    _chordsByAction = chordsByAction;
   }
 
   void refresh() {

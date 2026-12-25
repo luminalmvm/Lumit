@@ -1,7 +1,7 @@
 struct Params {
     /// @slider(2, 40) @default(8) @unit(px) Spacing
     spacing: f32,
-    /// @choice("Angle", "Map slope", "Map channels") @default("Map slope") Direction
+    /// @choice("Angle", "Map slope", "Map channels", "Map position") @default("Map slope") Direction
     direction: u32,
     /// @dial @default(0) Angle
     angle: f32,
@@ -29,11 +29,61 @@ fn ht_split(v: f32) -> vec2<f32> {
     return vec2<f32>(hi, v - hi);
 }
 
-fn ht_map(uv: vec2<f32>) -> vec4<f32> {
-    var c = lumit_sample(uv);
+fn ht_raw(uv: vec2<f32>) -> vec4<f32> {
     if (lumit.input2_on > 0.5) {
-        c = lumit_sample2(uv);
+        return lumit_sample2(uv);
     }
+    return lumit_sample(uv);
+}
+
+fn ht_place(uv: vec2<f32>) -> vec4<f32> {
+    let c = ht_raw(uv);
+    if (c.a <= 1e-4) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(c.rgb / c.a, c.a);
+}
+
+fn ht_frame(uv: vec2<f32>) -> mat3x3<f32> {
+    let px = 1.0 / lumit_size();
+    let c = ht_place(uv);
+    let l = ht_place(uv - vec2<f32>(px.x, 0.0));
+    let r = ht_place(uv + vec2<f32>(px.x, 0.0));
+    let u = ht_place(uv - vec2<f32>(0.0, px.y));
+    let d = ht_place(uv + vec2<f32>(0.0, px.y));
+    let pl = select(c.xyz, l.xyz, l.w > 1e-4);
+    let pr = select(c.xyz, r.xyz, r.w > 1e-4);
+    let pu = select(c.xyz, u.xyz, u.w > 1e-4);
+    let pd = select(c.xyz, d.xyz, d.w > 1e-4);
+    let sx = select(0.5, 1.0, (l.w > 1e-4) != (r.w > 1e-4));
+    let sy = select(0.5, 1.0, (u.w > 1e-4) != (d.w > 1e-4));
+    return mat3x3<f32>((pr - pl) * sx, (pd - pu) * sy, c.xyz);
+}
+
+fn ht_fall(f: mat3x3<f32>) -> vec2<f32> {
+    let a = f[0];
+    let b = f[1];
+    let det = a.x * b.y - a.y * b.x;
+    if (abs(det) <= 1e-12) {
+        return vec2<f32>(0.0);
+    }
+    return vec2<f32>(b.y * a.z - a.y * b.z, a.x * b.z - b.x * a.z) / det;
+}
+
+fn fall(uv: vec2<f32>) -> vec4<f32> {
+    if (p.direction != 3u) {
+        return vec4<f32>(0.0);
+    }
+    let a = ht_raw(uv).a;
+    let g = ht_fall(ht_frame(uv));
+    return vec4<f32>(g / sqrt(1.0 + dot(g, g)) * a, a, 0.0);
+}
+
+fn ht_map(uv: vec2<f32>) -> vec4<f32> {
+    if (p.direction == 3u) {
+        return lumit_read(pass_fall, uv);
+    }
+    let c = ht_raw(uv);
     if (p.direction == 2u) {
         let s = lumit_unpremult(c);
         return vec4<f32>((s.r - 0.5) * c.a, (s.g - 0.5) * c.a, c.a, 0.0);
@@ -62,7 +112,7 @@ fn ht_blur(uv: vec2<f32>, step: vec2<f32>, first: bool) -> vec4<f32> {
         var s = vec4<f32>(0.0);
         if (first) {
             s = ht_map(at);
-        } else if (p.direction == 2u) {
+        } else if (p.direction >= 2u) {
             s = lumit_read(pass_across, at);
         } else {
             let q = lumit_read(pass_across, at);
@@ -72,7 +122,7 @@ fn ht_blur(uv: vec2<f32>, step: vec2<f32>, first: bool) -> vec4<f32> {
         total += w;
     }
     sum /= max(total, 1e-6);
-    if (p.direction == 2u) {
+    if (p.direction >= 2u) {
         return sum;
     }
     return vec4<f32>(ht_split(sum.x), ht_split(sum.y));
@@ -96,6 +146,10 @@ fn ht_level(uv: vec2<f32>) -> vec2<f32> {
 }
 
 fn ht_flow(uv: vec2<f32>) -> vec2<f32> {
+    if (p.direction == 3u) {
+        let g = lumit_read(pass_down, uv).xy;
+        return vec2<f32>(-g.y, g.x);
+    }
     if (p.direction == 2u) {
         return lumit_read(pass_down, uv).xy;
     }
@@ -119,12 +173,31 @@ fn ht_area(x: f32, weight: f32) -> f32 {
     return floor(x) * weight + min(fract(x), weight);
 }
 
+fn ht_rule(phase: f32, span: f32, weight: f32) -> f32 {
+    let x = fract(phase) + weight * 0.5;
+    let s = max(span, 1e-6);
+    return clamp((ht_area(x + s * 0.5, weight) - ht_area(x - s * 0.5, weight)) / s, 0.0, 1.0);
+}
+
 fn ht_lines(xy: vec2<f32>, a: f32, weight: f32, aa: f32) -> f32 {
     let spacing = max(p.spacing, 1.0);
     let phase = dot(xy, vec2<f32>(-sin(a), cos(a))) / spacing;
-    let x = fract(phase) + weight * 0.5;
-    let span = aa / spacing;
-    return clamp((ht_area(x + span * 0.5, weight) - ht_area(x - span * 0.5, weight)) / span, 0.0, 1.0);
+    return ht_rule(phase, aa / spacing, weight);
+}
+
+fn ht_comb(f: mat3x3<f32>, a: f32, weight: f32, aa: f32) -> f32 {
+    let n = vec2<f32>(-sin(a), cos(a));
+    let u = dot(f[2].xy, n);
+    let fw = length(vec2<f32>(dot(f[0].xy, n), dot(f[1].xy, n)));
+    if (fw <= 1e-9) {
+        return 0.0;
+    }
+    let l = log2(max(p.spacing, 1.0) * 1.41421356 * fw);
+    let k = floor(l);
+    let gap = exp2(k);
+    let near = ht_rule(u / gap, aa * fw / gap, weight);
+    let far = ht_rule(u / (2.0 * gap), aa * fw / (2.0 * gap), weight);
+    return mix(near, far, smoothstep(0.2, 0.8, l - k));
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
@@ -140,6 +213,14 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         if (length(v) > 1e-7) {
             theta = atan2(v.y, v.x);
         }
+    }
+    var placed = false;
+    var f = mat3x3<f32>(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
+    if (p.direction == 3u) {
+        f = ht_frame(uv);
+        let a = f[0];
+        let b = f[1];
+        placed = ht_raw(uv).a > 1e-4 && abs(a.x * b.y - a.y * b.x) > 1e-12;
     }
     let xy = uv * lumit_size();
     let aa = 1.0 + max(p.softness, 0.0);
@@ -162,7 +243,12 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             weight = 1.0 - pow(1.0 - dark, strength / total);
         }
         let a = angle + f32(j) * HT_PI / f32(count);
-        let cover = mix(ht_lines(xy, a, weight, aa), ht_lines(xy, a + step_angle, weight, aa), blend);
+        var cover = 0.0;
+        if (placed) {
+            cover = mix(ht_comb(f, a, weight, aa), ht_comb(f, a + step_angle, weight, aa), blend);
+        } else {
+            cover = mix(ht_lines(xy, a, weight, aa), ht_lines(xy, a + step_angle, weight, aa), blend);
+        }
         clear *= 1.0 - cover;
     }
     let c = mix(lumit_premult(p.paper), lumit_premult(p.ink), 1.0 - clear);

@@ -1,5 +1,7 @@
 use super::*;
 
+mod crop_reach;
+
 fn cube_text(size: usize, domain: Option<([f32; 3], [f32; 3])>) -> String {
     let mut s = format!("LUT_3D_SIZE {size}\n");
     if let Some((lo, hi)) = domain {

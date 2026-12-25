@@ -50,18 +50,31 @@ Text: layer_add with kind text takes text and size, and centres the words. After
 Shapes: one item holds its path, fill and stroke; later items draw over earlier ones. Trim is an item after the art: {modifier: "trim", start, end} in per cent."#;
 
 type Failure = (i64, String, Option<Value>);
+type Capture<'a> = &'a dyn Fn() -> Result<Vec<u8>, String>;
 
 /// The reply to one message, `line`, or `None` when it needs none, as a
 /// notification does. The reply is one line with no line break in it.
 pub fn answer(line: &str, host: &dyn Host) -> Option<String> {
-    reply_to(line, Ok(host))
+    reply_to(line, Ok(host), None)
 }
 
 pub fn answer_without(line: &str, why: &str) -> Option<String> {
-    reply_to(line, Err(why))
+    reply_to(line, Err(why), None)
 }
 
-fn reply_to(line: &str, host: Result<&dyn Host, &str>) -> Option<String> {
+pub fn answer_live(
+    line: &str,
+    host: Result<&dyn Host, &str>,
+    capture: Capture<'_>,
+) -> Option<String> {
+    reply_to(line, host, Some(capture))
+}
+
+fn reply_to(
+    line: &str,
+    host: Result<&dyn Host, &str>,
+    capture: Option<Capture<'_>>,
+) -> Option<String> {
     let message: Value = match serde_json::from_str(line) {
         Ok(message) => message,
         Err(e) => {
@@ -99,7 +112,7 @@ fn reply_to(line: &str, host: Result<&dyn Host, &str>) -> Option<String> {
             format!("The request's _meta needs {CAPABILITIES_KEY}."),
             None,
         )),
-        _ => outcome(method, &params, host),
+        _ => outcome(method, &params, host, capture),
     };
     // A request naming its version gets the fields that revision asks of
     // every result.
@@ -127,7 +140,12 @@ fn reply(id: Value, result: Result<Value, Failure>) -> String {
     message.to_string()
 }
 
-fn outcome(method: &str, params: &Value, host: Result<&dyn Host, &str>) -> Result<Value, Failure> {
+fn outcome(
+    method: &str,
+    params: &Value,
+    host: Result<&dyn Host, &str>,
+    capture: Option<Capture<'_>>,
+) -> Result<Value, Failure> {
     let capabilities = json!({ "tools": {} });
     match method {
         "initialize" => {
@@ -153,8 +171,18 @@ fn outcome(method: &str, params: &Value, host: Result<&dyn Host, &str>) -> Resul
             "cacheScope": "public",
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools(), "ttlMs": KEEP_MS, "cacheScope": "public" })),
-        "tools/call" => call(params, host),
+        "tools/list" => {
+            let mut tools = tools();
+            if capture.is_some() {
+                tools.push(json!({
+                    "name": "window_capture",
+                    "description": "Save the open Lumit window as a new PNG in the project's folder",
+                    "inputSchema": {"type":"object","properties":{"out":{"type":"string"}},"required":["out"],"additionalProperties":false}
+                }));
+            }
+            Ok(json!({ "tools": tools, "ttlMs": KEEP_MS, "cacheScope": "public" }))
+        }
+        "tools/call" => call(params, host, capture),
         _ => Err((-32601, format!("There is no method called {method}."), None)),
     }
 }
@@ -191,14 +219,19 @@ fn tools() -> Vec<Value> {
         .collect()
 }
 
-fn call(params: &Value, host: Result<&dyn Host, &str>) -> Result<Value, Failure> {
+fn call(
+    params: &Value,
+    host: Result<&dyn Host, &str>,
+    capture: Option<Capture<'_>>,
+) -> Result<Value, Failure> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
         .ok_or_else(|| (-32602, "tools/call needs a tool name.".to_owned(), None))?;
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
     let command = COMMANDS.iter().find(|c| tool_name(c.name) == name);
-    if command.is_none() && name != SCRIPT_TOOL {
+    let window = capture.filter(|_| name == "window_capture");
+    if command.is_none() && name != SCRIPT_TOOL && window.is_none() {
         return Err((-32602, format!("Unknown tool: {name}"), None));
     }
     let done = match (host, command) {
@@ -208,10 +241,13 @@ fn call(params: &Value, host: Result<&dyn Host, &str>) -> Result<Value, Failure>
             commands::run(host, Some(&Reach::project()), command.name, args)
                 .map_err(|e| e.to_string())
         }
-        (Ok(host), None) => script(host, &args),
+        (Ok(host), None) => match window {
+            Some(capture) => save_window(host, args, capture),
+            None => script(host, &args),
+        },
     };
-    let picture = match (&done, command) {
-        (Ok(value), Some(command)) if command.name == "comp.frame" => picture(value),
+    let picture = match &done {
+        Ok(value) if window.is_some() || name == "comp_frame" => picture(value),
         _ => None,
     };
     // A command that did nothing is the tool's answer, not the protocol's,
@@ -226,9 +262,40 @@ fn call(params: &Value, host: Result<&dyn Host, &str>) -> Result<Value, Failure>
     Ok(json!({ "content": content, "isError": failed }))
 }
 
+fn save_window(host: &dyn Host, args: Value, capture: Capture<'_>) -> Result<Value, String> {
+    use std::io::Write;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Args {
+        out: std::path::PathBuf,
+    }
+    let Args { out } = serde_json::from_value(args).map_err(|e| e.to_string())?;
+    let path = crate::reach::plain(&out).map_err(|e| e.to_string())?;
+    let path = Reach::project()
+        .frame(host, Some(path), "png")
+        .map_err(|e| e.to_string())?
+        .ok_or("Give a PNG file.")?;
+    if !path
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("png"))
+    {
+        return Err("A window capture needs a PNG file.".into());
+    }
+    let bytes = capture()?;
+    let mut file = std::fs::File::create_new(&path).map_err(|e| e.to_string())?;
+    if let Err(error) = file.write_all(&bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(error.to_string());
+    }
+    Ok(json!({"path":path}))
+}
+
 fn picture(answer: &Value) -> Option<Value> {
     let path = std::path::Path::new(answer.get("path")?.as_str()?);
-    if std::fs::metadata(path).ok()?.len() > MAX_PICTURE {
+    if !path.extension()?.eq_ignore_ascii_case("png")
+        || std::fs::metadata(path).ok()?.len() > MAX_PICTURE
+    {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;

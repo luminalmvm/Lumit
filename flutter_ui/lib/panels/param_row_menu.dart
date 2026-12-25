@@ -54,7 +54,10 @@ class ParamMenu {
     this.linkTo,
     this.linkFrom,
     this.control,
+    this.colourMixing,
   });
+
+  final (int? Function(), void Function(int))? colourMixing;
 
   /// This row as one a control of the composition's graphics template can
   /// name, for Add to controls. Null on a row the engine cannot name.
@@ -567,7 +570,8 @@ Future<void> showParamMenu(
       ? await ColourClipboard.read()
       : null;
   if (!context.mounted) return;
-  List<Widget> rows(VoidCallback close) => _rows(context, menu, close, clip);
+  final mixing = menu.colourMixing?.$1();
+  List<Widget> rows(VoidCallback close) => _rows(context, menu, close, clip, mixing);
   if (menu.host case final host?) {
     host(context, at, rows);
     return;
@@ -580,7 +584,7 @@ Future<void> showParamMenu(
 }
 
 List<Widget> _rows(
-    BuildContext context, ParamMenu menu, VoidCallback done, String? clip) {
+    BuildContext context, ParamMenu menu, VoidCallback done, String? clip, int? mixing) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final playhead = ui.playheadFrame;
   final keys = menu.keys;
@@ -628,6 +632,39 @@ List<Widget> _rows(
           ColourClipboard.copyHex(colour(), linear: true);
         }),
       ],
+      if (menu.colourMixing case (_, final set) when mixing != null)
+        SubmenuRow(
+          key: const ValueKey<String>('param-menu-colour-mixing'),
+          closeParent: done,
+          submenu: (dismiss) {
+            return FloatSurface(
+              child: IntrinsicWidth(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, label) in [
+                      l10n.fxProject,
+                      l10n.fxOklab,
+                      l10n.fxOklch,
+                      l10n.fxRgb,
+                      l10n.fxDisplay,
+                    ].indexed)
+                      MenuRow.option(
+                        key: ValueKey<String>('param-menu-colour-mixing-$i'),
+                        onPressed: () {
+                          dismiss();
+                          set(i);
+                        },
+                        child: MenuLabel(label, ticked: i == mixing),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+          child: MenuLabel(l10n.fxColourMixing),
+        ),
       if (menu.linkTo case final to?)
         _row('param-menu-copy-link', l10n.paramMenuCopyLink, () {
           done();

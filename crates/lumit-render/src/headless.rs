@@ -471,9 +471,9 @@ pub struct FrameProvenance {
 type FrameTextureKey = (u128, bool);
 
 /// How many demotion read-backs may be in flight at once. Each holds a staging
-/// buffer the size of one frame, so this is the ladder's memory ceiling (four
-/// 1080p frames ≈ 32 MB). A burst of evictions beyond it simply drops the extra
-/// frames, which costs a re-render and nothing else.
+/// buffer the size of one frame (four 1080p frames ≈ 32 MB). A burst of
+/// evictions beyond it drops the extra frames, which costs a re-render, except
+/// a shed's, which reads more back within the memory the ledger will reserve.
 ///
 /// **This cap, rather than a cost threshold, is what bounds the ladder's
 /// traffic — a deliberate deviation from docs/06 §5.3.** The spec says to demote
@@ -501,6 +501,7 @@ const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 const MAX_POOLED_TEXTURES: usize = 4;
 
 struct Demotion {
+    _room: Option<lumit_budget::Reservation>,
     transfer: crate::profile::viewer::Transfer,
     key: u128,
     bgra: bool,

@@ -194,6 +194,8 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                             lumit_core::shape::solid::outline_of(
                                 &lumit_core::extrude::flattened(&i.path),
                                 width,
+                                None,
+                                lt,
                             )
                         })
                         .collect()
@@ -202,7 +204,8 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                         .iter()
                         .map(|i| lumit_core::extrude::flattened(&i.path));
                     let outline = if style.stroke_on { stroke } else { 0.0 };
-                    lumit_core::shape::solid::with_stroke(&flat.collect::<Vec<_>>(), outline)
+                    let flat = flat.collect::<Vec<_>>();
+                    lumit_core::shape::solid::with_stroke(&flat, outline, None, lt)
                 };
                 // A caption moved off its place takes its solid letters along.
                 for p in contours.iter_mut().flatten() {

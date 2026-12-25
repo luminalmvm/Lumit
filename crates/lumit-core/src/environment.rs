@@ -16,6 +16,8 @@ pub struct LightEnvironment {
     pub source: Option<Uuid>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_source: Option<Uuid>,
     /// Percent: how soft it is there.
     #[serde(default = "Property::zero")]
     pub blur: Property,
@@ -26,6 +28,7 @@ impl Default for LightEnvironment {
         Self {
             source: None,
             background: false,
+            background_source: None,
             blur: Property::zero(),
         }
     }
@@ -37,6 +40,8 @@ pub struct EnvironmentSettings {
     pub source: Option<Uuid>,
     #[serde(default)]
     pub background: bool,
+    #[serde(default)]
+    pub background_source: Option<Uuid>,
 }
 
 impl LightEnvironment {
@@ -51,12 +56,14 @@ impl LightEnvironment {
         EnvironmentSettings {
             source: self.source,
             background: self.background,
+            background_source: self.background_source,
         }
     }
 
     pub fn set_settings(&mut self, s: EnvironmentSettings) {
         self.source = s.source;
         self.background = s.background;
+        self.background_source = s.background_source;
     }
 
     #[must_use]
@@ -78,6 +85,7 @@ pub struct ResolvedEnvironment {
     /// order, its parents and aim in it.
     pub rotation_deg: (f64, f64, f64),
     pub background: bool,
+    pub background_source: Option<Uuid>,
     /// How soft the background is, 0 to 1.
     pub blur: f32,
 }
@@ -103,13 +111,22 @@ impl Composition {
         self.environment_light(t).map(|(_, _, source)| source)
     }
 
+    #[must_use]
+    pub fn environment_backdrop(&self, t: f64) -> Option<Uuid> {
+        let (_, light, _) = self.environment_light(t)?;
+        let e = &light.environment;
+        e.background_source.filter(|_| e.background)
+    }
+
     /// Whether `layer` is any Environment light's picture, lit or not, and
     /// so never drawn itself.
     #[must_use]
     pub fn feeds_environment(&self, layer: Uuid) -> bool {
         self.layers.iter().any(|l| {
             matches!(&l.kind, LayerKind::Light { light }
-                if light.kind == LightKind::Environment && light.environment.source == Some(layer))
+                if light.kind == LightKind::Environment
+                    && (light.environment.source == Some(layer)
+                        || light.environment.background_source == Some(layer)))
         })
     }
 
@@ -146,6 +163,7 @@ impl Composition {
                 .map(|c| (c as f32).max(0.0) * gain),
             rotation_deg: eye.rotation_deg,
             background: light.environment.background,
+            background_source: light.environment.background_source,
             blur: (light.environment.blur.value_at(lt) / 100.0).clamp(0.0, 1.0) as f32,
         })
     }

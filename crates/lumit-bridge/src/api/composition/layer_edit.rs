@@ -184,11 +184,19 @@ impl Plan<'_> {
                 let originals: Vec<_> = selected.rows.iter().map(|(_, l)| *l).collect();
                 let copies = layers::copies(&originals, self.comp, true, None)
                     .map_err(BridgeError::OpError)?;
+                let mut placed = Vec::with_capacity(copies.len());
                 for (offset, ((index, original), mut copy)) in
                     selected.rows.into_iter().zip(copies).enumerate()
                 {
                     lumit_render::passes::follow_copy(self.doc, original, &mut copy);
+                    placed.push((original.id, copy.id));
                     self.insert(copy, index + offset);
+                }
+                if let Some(op) =
+                    lumit_core::group::order::GroupOrder::copies_above(self.comp, &placed)
+                        .map_err(BridgeError::OpError)?
+                {
+                    self.ops.push(op);
                 }
             }
             Remove => self.ops = selected.removal(),

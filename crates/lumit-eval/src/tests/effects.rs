@@ -81,6 +81,48 @@ fn effect_stacks_feed_the_key_only_while_live() {
 }
 
 #[test]
+fn a_matte_keys_on_its_sources_layer_styles() {
+    use lumit_core::model::{LayerInputSource, MatteChannel, MatteRef};
+    let doc = Document::new();
+    let mut source = text_layer("m", 0.0, 10.0, 0.0);
+    source.switches.visible = false;
+    let source_id = source.id;
+    let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+    consumer.matte = Some(MatteRef {
+        layer: source_id,
+        channel: MatteChannel::Luma,
+        inverted: false,
+        source: LayerInputSource::EffectsAndMasks,
+    });
+    let comp = comp_with(vec![consumer, source]);
+    let base = key(&doc, &comp, 1.0);
+    let stroke = |size: f64| {
+        let mut s = lumit_core::fx::builtins::instantiate("style_stroke").expect("stroke");
+        for p in &mut s.params {
+            if p.id == "size" {
+                p.value =
+                    lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(size));
+            }
+        }
+        s
+    };
+    let mut styled = comp.clone();
+    styled.layers[1].styles = vec![stroke(4.0)];
+    let styled_key = key(&doc, &styled, 1.0);
+    assert_ne!(base, styled_key, "a style on the matte layer is content");
+    let mut wider = comp.clone();
+    wider.layers[1].styles = vec![stroke(40.0)];
+    assert_ne!(styled_key, key(&doc, &wider, 1.0), "and so is its size");
+    let mut off = styled.clone();
+    off.layers[1].styles[0].enabled = false;
+    assert_eq!(
+        base,
+        key(&doc, &off, 1.0),
+        "a style turned off feeds nothing"
+    );
+}
+
+#[test]
 fn effects_and_masks_matte_keys_on_the_source_stack() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
     use lumit_core::model::{
@@ -235,6 +277,15 @@ fn effects_and_masks_depth_input_keys_on_the_source_stack() {
         c
     };
     assert_ne!(base, key(&doc, &after, 1.0));
+    let mut styled = after.clone();
+    styled.layers[1]
+        .styles
+        .push(lumit_core::fx::builtins::instantiate("style_stroke").unwrap());
+    assert_ne!(
+        key(&doc, &after, 1.0),
+        key(&doc, &styled, 1.0),
+        "and so are its layer styles"
+    );
 
     let masks = with_source(&comp, LayerInputSource::Masks);
     let flag_only = with_source(&comp, LayerInputSource::EffectsAndMasks);

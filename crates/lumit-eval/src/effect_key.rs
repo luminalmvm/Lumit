@@ -681,7 +681,8 @@ pub(super) fn feed_effect_stack(
                         Some(src) => {
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
-                            let slt = lumit_core::time::layer_time(t, src.start_offset.0);
+                            let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+                            let slt = clocks.local_time(src, t);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
                                 let _ = serde_json::to_writer(&mut *h, &src.paint);
@@ -886,18 +887,21 @@ pub(super) fn input(
     }
     let effective = lumit_core::sequence::transition::read_at(doc, src, lt);
     let source = effective.as_ref().unwrap_or(src);
-    super::feed_effect_stack(
-        h,
-        true,
-        &source.effects,
-        Some((source, t)),
-        comp,
-        doc,
-        t,
-        lt,
-        quality,
-        stamper,
-        visited,
-        false,
-    )
+    for stack in [&source.effects, &source.styles] {
+        super::feed_effect_stack(
+            h,
+            true,
+            stack,
+            Some((source, t)),
+            comp,
+            doc,
+            t,
+            lt,
+            quality,
+            stamper,
+            visited,
+            false,
+        )?;
+    }
+    Some(())
 }

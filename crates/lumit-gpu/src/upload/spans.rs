@@ -121,7 +121,7 @@ fn shape_spans_match_painted_pixels() {
     b.gradient_colour = Some(colour::still(LinearColour([1.0, 0.2, 0.2, 1.0])));
     b.gradient_end_x = Property::fixed(345.0);
     let entries = [ShapeEntry::Item(a), ShapeEntry::Item(b)];
-    let reference = shape::rasterise_contents_in(&entries, w, h, bounds, 0.0, blend);
+    let reference = shape::rasterise_contents_in(&entries, w, h, bounds, 0.0, blend, false);
     let image = surface::rasterise(&entries, (w, h), bounds, 0.0, blend);
     assert!(matches!(image, surface::Image::Spans(_)));
     if let surface::Image::Spans(s) = image {

@@ -1,6 +1,10 @@
+use i_overlay::core::fill_rule::FillRule;
+use i_overlay::core::overlay_rule::OverlayRule;
+use i_overlay::float::single::SingleFloatOverlay;
 use i_overlay::mesh::stroke::offset::StrokeOffset;
 use i_overlay::mesh::style::StrokeStyle;
 
+use super::ends::StrokeEnds;
 use super::raster::{runs, Art};
 use super::{colour, contents_bounds, modifier, Affine, ShapeEntry};
 
@@ -14,10 +18,22 @@ pub struct Solid {
 }
 
 #[must_use]
-pub fn outline_of(line: &[[f64; 2]], width: f64) -> Vec<Vec<[f64; 2]>> {
+pub fn outline_of(
+    line: &[[f64; 2]],
+    width: f64,
+    ends: Option<&StrokeEnds>,
+    t: f64,
+) -> Vec<Vec<[f64; 2]>> {
+    if let Some(ends) = ends {
+        let none: Vec<Vec<[f64; 2]>> = Vec::new();
+        return super::ends::outline_polygons(line, width.max(0.0), ends, t)
+            .overlay(&none, OverlayRule::Subject, FillRule::NonZero)
+            .into_iter()
+            .flatten()
+            .collect();
+    }
     let round = line.len() > 2 && line.first() == line.last();
-    let style = StrokeStyle::new(width.max(0.0));
-    let shapes = line.stroke(style, round);
+    let shapes = line.stroke(StrokeStyle::new(width.max(0.0)), round);
     shapes.into_iter().flatten().collect()
 }
 
@@ -25,10 +41,12 @@ pub fn outline_of(line: &[[f64; 2]], width: f64) -> Vec<Vec<[f64; 2]>> {
 /// a stroked fill keeps the silhouette it paints. Cleaned first, so each ring
 /// turns the way a brush's own shape does and the two add up rather than cancel.
 #[must_use]
-pub fn with_stroke(contours: &[Vec<[f64; 2]>], width: f64) -> Vec<Vec<[f64; 2]>> {
-    use i_overlay::core::fill_rule::FillRule;
-    use i_overlay::core::overlay_rule::OverlayRule;
-    use i_overlay::float::single::SingleFloatOverlay;
+pub fn with_stroke(
+    contours: &[Vec<[f64; 2]>],
+    width: f64,
+    ends: Option<&StrokeEnds>,
+    t: f64,
+) -> Vec<Vec<[f64; 2]>> {
     if width <= 0.0 {
         return contours.to_vec();
     }
@@ -42,7 +60,7 @@ pub fn with_stroke(contours: &[Vec<[f64; 2]>], width: f64) -> Vec<Vec<[f64; 2]>>
         if let (Some(first), true) = (c.first().copied(), c.first() != c.last()) {
             ring.push(first);
         }
-        out.extend(outline_of(&ring, width));
+        out.extend(outline_of(&ring, width, ends, t));
     }
     out
 }
@@ -86,14 +104,25 @@ pub fn solids(contents: &[ShapeEntry], t: f64) -> Vec<Solid> {
             let contours: Vec<Vec<[f64; 2]>> = match fill {
                 Some(_) => {
                     let flat: Vec<_> = placed.iter().map(crate::extrude::flattened).collect();
-                    with_stroke(&flat, stroke.map_or(0.0, |_| width * copy.scale()))
+                    let width = stroke.map_or(0.0, |_| width * copy.scale());
+                    with_stroke(
+                        &flat,
+                        width,
+                        item.stroke_ends.as_deref().filter(|e| !e.is_round()),
+                        t,
+                    )
                 }
                 None => art
                     .stroked(&placed, copy.scale(), t)
                     .into_iter()
                     .flat_map(|(line, _)| {
                         let points: Vec<[f64; 2]> = line.iter().map(|&(x, y)| [x, y]).collect();
-                        outline_of(&points, width * copy.scale())
+                        outline_of(
+                            &points,
+                            width * copy.scale(),
+                            item.stroke_ends.as_deref().filter(|e| !e.is_round()),
+                            t,
+                        )
                     })
                     .collect(),
             };

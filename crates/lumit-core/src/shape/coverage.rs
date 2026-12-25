@@ -2,7 +2,7 @@ use super::geometry::{cubic_point, segment_at, segment_steps};
 use crate::mask::BezierPath;
 
 pub(super) const ROWS: usize = 16;
-const TOLERANCE: f64 = 0.1;
+pub(super) const TOLERANCE: f64 = 0.1;
 const GUARD: f64 = 2.0;
 
 pub(super) fn reach((w, h): (u32, u32), pad: f64) -> [f64; 4] {
@@ -10,7 +10,7 @@ pub(super) fn reach((w, h): (u32, u32), pad: f64) -> [f64; 4] {
     [-pad, -pad, f64::from(w) + pad, f64::from(h) + pad]
 }
 
-fn outside(p: &[(f64, f64); 4], [x0, y0, x1, y1]: [f64; 4]) -> bool {
+pub(super) fn outside(p: &[(f64, f64); 4], [x0, y0, x1, y1]: [f64; 4]) -> bool {
     p.iter().all(|q| q.0 < x0)
         || p.iter().all(|q| q.0 > x1)
         || p.iter().all(|q| q.1 < y0)

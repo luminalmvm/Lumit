@@ -206,7 +206,7 @@ masks, paint, effects, switches, markers, and retime values.
 A picture copied outside Lumit pastes as a new layer at the playhead. See [Paste a
 picture](/use/importing/#paste-a-picture).
 
-**Edit ▸ Duplicate** (`Ctrl+D`) duplicates every selected layer.
+**Edit ▸ Duplicate** (`Ctrl+D`) duplicates every selected layer, or the selected group.
 
 A duplicated or pasted layer whose name is already in the composition takes a number:
 "Offset" becomes "Offset 2", then "Offset 3".
@@ -445,6 +445,9 @@ linearised.
   the background, and switches the view it was added from to **Final**.
 - **Show in background**, on an environment light: draws the picture behind everything, as
   the camera sees it. **Background blur** softens it there.
+- **Background source**, on an environment light: a layer of the composition seen in the
+  background in place of Source while Show in background is on. Source still lights the
+  scene. Left empty, the background is Source.
 - **Intensity**: how bright the light is, as a percentage. Below 0 it takes light away,
   except an environment light, which stops at 0.
 - **Colour**: the colour of the light.
@@ -504,11 +507,15 @@ The 3D layers and models in a collapsed precomp take the lights of the compositi
 - **Metal**: how much the highlight takes the layer's own colour rather than the light's.
 - **Reflection**: how much of an environment light it reflects, tinted by the layer, as sharp
   as **Specular shininess**. At the default shininess a full reflection is nearly matte.
+- **Grazing**: how much light the layer gives where it is seen edge on, whatever its own
+  colour: none face on, rising steeply to the full amount edge on.
+- **Grazing colour**: the colour of that light.
 
 Under an environment light, **Ambient** is how much of its light the layer takes.
 
 A Null layer has no Material options. A Model layer and a 3D shape have the four choice
-rows, and their materials in place of the percentages.
+rows, and their materials in place of the percentages. Extruded text and shapes take no
+Grazing.
 
 A layer in a project saved before materials existed has no highlight until its **Specular
 intensity** is raised.

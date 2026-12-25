@@ -210,3 +210,26 @@ fn curved_pieces_whose_boxes_overlap_still_come_apart() {
         .collect();
     assert_eq!(names, ["frame", "logo 1 3", "logo 1 2", "logo 1 1"]);
 }
+
+#[test]
+fn an_outline_keeps_its_line_cap_and_join() {
+    let imported = read(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <path d="M10 10 L90 10 L90 90" fill="red" stroke="black" stroke-width="4"
+                  stroke-linecap="square" stroke-linejoin="bevel"/>
+            <path d="M10 50 L90 50" fill="none" stroke="black" stroke-width="4"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>"##,
+    );
+    let ends: Vec<Option<(u32, u32)>> = comp(&imported)
+        .layers
+        .iter()
+        .flat_map(|l| {
+            items(contents(l))
+                .into_iter()
+                .map(|i| i.stroke_ends.as_deref().map(|e| (e.cap, e.join)))
+        })
+        .collect();
+    assert!(ends.contains(&Some((2, 2))), "square and bevel: {ends:?}");
+    assert!(ends.contains(&None), "round at both is no choice: {ends:?}");
+}

@@ -16,7 +16,7 @@ pub(super) fn collect<'a>(
     doc: &Document,
     comp: &'a Composition,
     times: &[f64],
-    environment: Option<Uuid>,
+    environment: [Option<Uuid>; 2],
     visible: impl Fn(usize, &Layer) -> bool,
     active: impl Fn(usize, &Layer) -> bool,
     mut graph: impl FnMut(usize, &Layer, &EffectInstance, f64),
@@ -26,7 +26,7 @@ pub(super) fn collect<'a>(
     for (index, layer) in comp.layers.iter().enumerate() {
         if !layer.audio_only
             && active(index, layer)
-            && (visible(index, layer) || Some(layer.id) == environment)
+            && (visible(index, layer) || environment.contains(&Some(layer.id)))
         {
             inputs[index].inspect = true;
             pending.push(index);

@@ -271,7 +271,10 @@ fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
             "Packed".into(),
             false,
             false,
-            Some(group),
+            Some(BridgePrecomposeGroup {
+                id: group,
+                whole: true,
+            }),
         )
         .expect("precomposed");
     let before = comp.composition().expect("converted parent");
@@ -307,7 +310,10 @@ fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
             "Packed".into(),
             false,
             false,
-            Some(Uuid::now_v7()),
+            Some(BridgePrecomposeGroup {
+                id: Uuid::now_v7(),
+                whole: true,
+            }),
         )
         .is_err());
 }

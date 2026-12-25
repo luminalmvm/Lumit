@@ -317,13 +317,9 @@ impl Reach {
         &self,
         host: &dyn Host,
         out: Option<&Path>,
+        extension: &str,
     ) -> Result<Option<PathBuf>, ScriptError> {
-        let full = self.new_file(host, out, "png", "Frames go", "a frame never writes")?;
-        let png = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
-        if full.as_ref().is_some_and(|p| !png(p)) {
-            return Err(ScriptError::BadArgs("A frame saves as a .png file.".into()));
-        }
-        Ok(full)
+        self.new_file(host, out, extension, "Frames go", "a frame never writes")
     }
 
     /// A new file at `out` in a folder in reach, with `extension` when it

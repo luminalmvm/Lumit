@@ -23,7 +23,7 @@ struct Params {
     arc: f32,
     /// @counter(1, 64) @default(1) Repetitions
     repetitions: i32,
-    /// @choice("Linear", "Smooth", "Ease in", "Ease out", "Bell") @default("Smooth") Curve
+    /// @choice("Linear", "Smooth", "Ease in", "Ease out", "Bell", "Gaussian") @default("Smooth") Curve
     curve: u32,
     /// @bounded(0, 100) @default(100) Strength
     strength: f32,
@@ -99,6 +99,10 @@ fn fo_curve(v: f32) -> f32 {
         case 2u: { return v * v; }
         case 3u: { return 1.0 - (1.0 - v) * (1.0 - v); }
         case 4u: { return sin(PI * v); }
+        case 5u: {
+            let d = 1.0 - v;
+            return (exp(-8.0 * d * d) - exp(-8.0)) / (1.0 - exp(-8.0));
+        }
         default: { return v; }
     }
 }

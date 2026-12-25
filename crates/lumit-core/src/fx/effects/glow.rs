@@ -245,6 +245,13 @@ impl Glow {
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
     }
+
+    #[must_use]
+    pub fn reach_px(self) -> f32 {
+        let (halo, ..) = self.packed();
+        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
+        halo.radius_px * (0.5 * cpu::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+    }
 }
 
 pub struct GlowDef;
@@ -277,13 +284,10 @@ impl EffectDef for GlowDef {
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let glow = Glow::read(p);
-        let (halo, _, _, intensity, _, mix) = glow.packed();
+        let (_, _, _, intensity, _, mix) = glow.packed();
         if glow.repeat_edge_pixels || intensity <= 0.0 || mix <= 0.0 {
             return [0.0, 0.0];
         }
-        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        let reach =
-            halo.radius_px * (0.5 * cpu::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px;
-        [reach, reach]
+        [glow.reach_px(); 2]
     }
 }

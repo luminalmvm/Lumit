@@ -37,6 +37,7 @@ struct Params {
     // x = how many casters, y = the side of their squares, z = 1 for a layer
     // that takes no light, only shadows, w = 1 for particles in the scene.
     casters_head: vec4<f32>,
+    grazing: vec4<f32>,
     lights: array<Light, 8>,
     casters: array<Caster, 16>,
 };
@@ -202,6 +203,8 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let lit = max(shine, vec3<f32>(0.0));
     let g = max(gain + metal * lit, vec3<f32>(0.0));
+    let facing = abs(dot(p.normal.xyz, normalise(p.eye.xyz - pos)));
+    let sheen = p.grazing.rgb * pow(max(1.0 - facing, 0.0), 3.0);
     if (encoded) {
         if (o.a <= 0.0) {
             textureStore(dst, xy, o);
@@ -209,9 +212,9 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         // Out of premultiplied linear and into what After Effects would have
         // lit, and back.
-        let v = encode(o.rgb / o.a) * g + (1.0 - metal) * lit;
+        let v = encode(o.rgb / o.a) * g + (1.0 - metal) * lit + sheen;
         textureStore(dst, xy, vec4<f32>(decode(v) * o.a, o.a));
         return;
     }
-    textureStore(dst, xy, vec4<f32>(o.rgb * g + (1.0 - metal) * lit * o.a, o.a));
+    textureStore(dst, xy, vec4<f32>(o.rgb * g + ((1.0 - metal) * lit + sheen) * o.a, o.a));
 }

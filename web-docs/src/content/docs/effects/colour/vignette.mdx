@@ -36,6 +36,7 @@ lens's own falloff and the cut of its barrel. Each model shows its own rows.
 | **Softness** | Slider | 0 to 2; higher | 0.5 | - |
 | **Roundness** | Slider | 0 to 1 | 1 | - |
 | **Ramp** | Slider | 0.2 to 4; down to 0.05 and higher | 1 | - |
+| **Curve** | Dropdown | Smooth · Power | Smooth | - |
 | **Natural** | Slider | 0 to 1; up to 2 | 1 | - |
 | **Falloff** | Slider | 0 to 2; up to 10 | 0.36 | - |
 | **Aspect** | Slider | 0.5 to 2; down to 0.1 and up to 4 | 1 | - |
@@ -63,6 +64,8 @@ In the Effect Controls panel:
 - **Roundness**: at zero it's an ellipse that reaches every edge equally.
   One is a circle.
 - **Ramp**: the shape of the falloff curve.
+- **Curve**: **Smooth** eases into and out of the fade. **Power** is the distance past
+  Radius, over Softness, raised to Ramp.
 
 The **Lens** model:
 

@@ -406,6 +406,7 @@ fn an_adjustment_layer_reads_the_depth_of_the_3d_layers_below() {
     let comp = doc.comp_mut(comp_id).unwrap();
     // The far card lands at x = 48 through the default camera.
     comp.layers = vec![adj, card(16.0, 0.0), card(66.0, 100.0)];
+    let mut moving = doc.clone();
     let doc = DocumentStore::new(doc).snapshot();
     let (rgba, w, _) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("a frame");
     let grey = |x: u32| i32::from(rgba[((h / 2 * w + x) * 4) as usize]);
@@ -414,6 +415,28 @@ fn an_adjustment_layer_reads_the_depth_of_the_3d_layers_below() {
         "the near card reads {} and the far one {}",
         grey(16),
         grey(48)
+    );
+
+    let key = |seconds: i64, value: f64| lumit_core::anim::Keyframe {
+        time: lumit_core::time::Rational::new(seconds, 1).unwrap(),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    let comp = moving.comp_mut(comp_id).unwrap();
+    comp.motion_blur.enabled = true;
+    comp.layers[1].switches.motion_blur = true;
+    comp.layers[1].transform.position_x = Property {
+        animation: lumit_core::anim::Animation::Keyframed(vec![key(0, 16.0), key(1, 316.0)]),
+        extra: serde_json::Map::new(),
+    };
+    let moving = DocumentStore::new(moving).snapshot();
+    let (blurred, _, _) = r.render_rgba(&moving, comp_id, 0, 1.0).expect("a frame");
+    let near = i32::from(blurred[((h / 2 * w + 16) * 4) as usize]);
+    assert!(
+        (near - grey(16)).abs() <= 2,
+        "the near card reads {near} blurred and {} still",
+        grey(16)
     );
 }
 

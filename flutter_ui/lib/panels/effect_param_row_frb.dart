@@ -896,6 +896,18 @@ class EffectParamRowFrb extends StatelessWidget {
                 a: scalars[3],
               )));
             },
+      colourMixing: numeric &&
+              !float &&
+              owner != null &&
+              scalars.any((s) => s is BridgeScalar_Keyframed)
+          ? (
+              () => ui.model.byId(ownerLayerId)?.info.effects.any((e) => e.id == effectId) == true
+                  ? owner.colourMixingOf(effect: effectId, param: param.id)
+                  : null,
+              (m) =>
+                  owner.setColourMixing(effect: effectId, param: param.id, mixing: m),
+            )
+          : null,
       setExpression: !numeric || _seed || currentLayer == null
           ? null
           : float

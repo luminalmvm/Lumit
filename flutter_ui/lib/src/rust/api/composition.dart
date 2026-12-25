@@ -76,7 +76,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `insert_row`, `project`, `read`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -385,11 +385,24 @@ class BridgeCompSize {
           height == other.height;
 }
 
+enum BridgeGroupDelete {
+  deleted,
+  locked,
+  ;
+}
+
 enum BridgeGroupDrop {
   before,
   inside,
   after,
   outside,
+  ;
+}
+
+enum BridgeGroupPrecompose {
+  groupOrLayers,
+  groupOnly,
+  locked,
   ;
 }
 
@@ -631,6 +644,27 @@ enum BridgePlaybackMode {
   /// slow-motion picture, never a drifting one.
   everyFrame,
   ;
+}
+
+class BridgePrecomposeGroup {
+  final UuidValue id;
+  final bool whole;
+
+  const BridgePrecomposeGroup({
+    required this.id,
+    required this.whole,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ whole.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgePrecomposeGroup &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          whole == other.whole;
 }
 
 enum BridgeShuttleAudio {
@@ -2015,6 +2049,11 @@ class CompositionReference {
           overlap: overlap,
           transition: transition);
 
+  BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDeleteLayerGroup(
+              that: this, group: group);
+
   /// Detect beats and replace this comp's beat markers.
   ///
   /// Returns how many markers were placed and the tempo used — zero placed
@@ -3045,7 +3084,7 @@ class CompositionReference {
           required String name,
           required bool leaveAttributes,
           required bool adjustDuration,
-          UuidValue? group}) =>
+          BridgePrecomposeGroup? group}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePrecompose(
           that: this,
           layerIds: layerIds,
@@ -3053,6 +3092,11 @@ class CompositionReference {
           leaveAttributes: leaveAttributes,
           adjustDuration: adjustDuration,
           group: group);
+
+  BridgeGroupPrecompose precomposeGroupChoice({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePrecomposeGroupChoice(
+              that: this, group: group);
 
   /// **Convert the mix to a precomp**: pack every Audio layer of this comp
   /// into a two-level nest, leave one Precomp layer where the topmost of
@@ -4302,16 +4346,6 @@ class CompositionReference {
         that: this,
       );
 
-  /// Fold the given layers into a new group and answer its id.
-  ///
-  /// Refused with [`BridgeError::OpError`] when they are not an unbroken run
-  /// of the stack, or when one of them is already in a group — see
-  /// [`lumit_core::group`] for why a scattered group cannot be drawn
-  /// honestly. The Timeline says so rather than rearranging the stack: a
-  /// group must never move a layer.
-  ///
-  /// The name is the caller's, so the one place that decides what an untitled
-  /// group is called is the interface, in the reader's own language.
   void ungroup({required UuidValue group}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceUngroup(that: this, group: group);
 

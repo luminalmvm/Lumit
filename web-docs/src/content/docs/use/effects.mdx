@@ -221,9 +221,10 @@ composition. If it is the same layer the effect is *on*, it reads that layer's o
 at that point in the stack.
 
 A layer named in a **Matte** row, or in another row that reads a layer's picture, is read
-with its own effects while they are [switched on](/use/layers/#switches). Those effects run
-there without their own mattes and layer rows. A **Set matte**, **Part matte** or **Scene
-pass** on the named layer does nothing in that reading.
+with its own effects and [layer styles](/use/layer-styles/) while they are
+[switched on](/use/layers/#switches), and with those of a **Pass through** group it is
+in. They run there without their own mattes and layer rows. A **Set matte**, **Part
+matte** or **Scene pass** on the named layer does nothing in that reading.
 
 ## The built-in roster
 

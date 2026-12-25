@@ -12,21 +12,29 @@ use std::sync::Arc;
 
 use lumit_cache::ByteSized;
 use lumit_core::expression::ExpressionContext;
-use lumit_core::mask::{BezierPath, Mask, MaskPolyline};
-use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
+use lumit_core::mask::{BezierPath, Mask};
+use lumit_core::model::{Composition, Layer, LinearColour};
 use lumit_core::paint::PaintStroke;
 use lumit_core::shape::modifier::ShapeEntry;
-use lumit_core::text::GlyphXform;
 use lumit_gpu::composite::MbSample;
+use lumit_media::decode::PixelFormat;
 
 use crate::draw::pixels::Raster;
 use crate::extrude::{name_of, Kept, Shelf};
-use crate::placement::world_placement;
 
 use super::raster_scale::Seen;
-use super::SHAPE_RASTER_PIXELS;
 
 pub(super) type LayerRaster = (crate::draw::PicturePixels, u32, u32, (f32, f32));
+
+pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat);
+
+pub(super) fn depth(deep: bool) -> PixelFormat {
+    if deep {
+        PixelFormat::Srgb16
+    } else {
+        PixelFormat::Srgb8
+    }
+}
 
 pub(crate) const RASTER_BYTES: usize = (256 << 20) - crate::gpufx::word::WORD_BYTES;
 
@@ -36,12 +44,6 @@ pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 /// bytes are never changed.
 pub(crate) struct KeptRaster {
     rgba: Raster,
-    w: u32,
-    h: u32,
-    natural: (f32, f32),
-    /// How far up and left of the layer's corner the raster starts, for
-    /// animated letters thrown further than their room.
-    origin: (f32, f32),
 }
 
 impl ByteSized for Kept<KeptRaster> {
@@ -50,8 +52,20 @@ impl ByteSized for Kept<KeptRaster> {
     }
 }
 
-fn widest_zoom(w: f64, h: f64) -> f64 {
-    f64::from(lumit_core::largest_picture::card()) / w.max(h).max(1.0)
+pub(super) fn generated(
+    name: u128,
+    make: impl FnOnce() -> Vec<u8> + Send + Sync + 'static,
+) -> crate::draw::PicturePixels {
+    crate::draw::PicturePixels::generated(
+        name,
+        Box::new(move || {
+            kept(name, || KeptRaster {
+                rgba: Raster::Bytes(Arc::new(make())),
+            })
+            .rgba
+            .clone()
+        }),
+    )
 }
 
 fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
@@ -86,73 +100,20 @@ pub(super) fn solid(
             lumit_core::mask::apply_masks(&mut px, tw, th, f64::from(tw), f64::from(th), masks, t);
             Raster::Bytes(Arc::new(px))
         },
-        w: tw,
-        h: th,
-        natural: (tw as f32, th as f32),
-        origin: (0.0, 0.0),
     });
     raster.rgba.bytes()
 }
 
-/// The name of a Text layer's raster: what the block holds, what each letter
-/// is asked to do, the path it runs along and how far along it, the zoom it
-/// is drawn at, the box it is drawn into and how far it grows, and the fonts
-/// in force.
-fn text_name(
-    block: &lumit_text::TextBlock<'_>,
-    xforms: &[GlyphXform],
-    spine: Option<&MaskPolyline>,
-    offset: f32,
-    (zoom, own, grow): (f32, (u32, u32), [u32; 4]),
-) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(b"text/1/");
-    h.update(&lumit_text::fonts::epoch().to_le_bytes());
-    h.update(&zoom.to_le_bytes());
-    h.update(&own.0.to_le_bytes());
-    h.update(&own.1.to_le_bytes());
-    // Only a grown box names it, so every other raster keeps its name.
-    if grow != [0; 4] {
-        h.update(b"grow/");
-        for g in grow {
-            h.update(&g.to_le_bytes());
-        }
-    }
-    h.update(&block.key_bytes());
-    h.update(&(xforms.len() as u64).to_le_bytes());
-    for x in xforms {
-        h.update(&x.key_bytes());
-    }
-    if let Some(path) = spine {
-        h.update(b"spine/");
-        h.update(&offset.to_le_bytes());
-        h.update(&[u8::from(path.closed)]);
-        h.update(&(path.points.len() as u64).to_le_bytes());
-        for p in &path.points {
-            h.update(&p[0].to_le_bytes());
-            h.update(&p[1].to_le_bytes());
-        }
-        for a in &path.arc {
-            h.update(&a.to_le_bytes());
-        }
-    }
-    name_of(&h)
-}
-
-/// The name of a Shape layer's raster: the art as it stands at this time, the
-/// raster size and the box it fills, the time `at` for art that still moves,
-/// and whether its gradients mix in display. `None` when the art will not
-/// serialise, and then nothing is kept.
 fn shape_name(
-    contents: &[ShapeEntry],
+    contents: &[u8],
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
     (display, project): (bool, u32),
-) -> Option<u128> {
+) -> u128 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"shape/1/");
-    hasher.update(&serde_json::to_vec(contents).ok()?);
+    hasher.update(contents);
     if let Some(lt) = at {
         hasher.update(&lt.to_le_bytes());
     }
@@ -167,225 +128,32 @@ fn shape_name(
     for b in bounds {
         hasher.update(&b.to_le_bytes());
     }
-    Some(name_of(&hasher))
+    name_of(&hasher)
 }
 
-pub(super) fn text(
-    doc: &Arc<Document>,
-    comp: &Composition,
-    layer: &Layer,
-    document: &TextDocument,
-    (lt, t_comp): (f64, f64),
-    context: &Arc<ExpressionContext>,
-    seen: &Seen,
-) -> ((LayerRaster, Option<u128>), (f32, f32)) {
-    // The words at *this* layer time — a plain document hands back
-    // what was typed; an expression-driven one is evaluated here,
-    // which is what makes a caption able to print a live value.
-
-    let (line, spoken, _) = lumit_core::captions::show::spoken(document, context.clone());
-    // **Text on a path**. The named mask's own flattened
-    // curve, read through the carriage every path-walking effect
-    // reads — so the glyphs and a Stroke on the same mask
-    // agree about where the curve is. A layer whose row names
-    // nothing, or a mask since deleted, flattens to an empty
-    // polyline and the line lays straight: refuse calmly, never
-    // an empty layer (docs/14 §4).
-    let spine = document
-        .path
-        .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
-        .filter(|p| !p.is_empty());
-    let offset = document.path_offset.value_at(lt) as f32;
-    // **Continuously rasterised**, as a shape layer is: the words
-    // are drawn as large as the layer and its parents show them,
-    // a collapsed precomp and the camera included, so a small text
-    // scaled up never blurs. The placement keeps the layer's own
-    // size, and a raster too big to hold is drawn at the most it
-    // can be.
-    let world = world_placement(comp, layer, t_comp, context.clone());
-    let spine = spine.as_ref();
-    let at = (doc, comp, layer, document, t_comp, spine, (seen, world));
-    let mut offset_words = None;
-    let words = laid(at, &line, &spoken, &mut offset_words);
-    let Some((other, w)) = document.resolved_blend(context) else {
-        let name = text_name(
-            &words.block,
-            &words.xforms,
-            spine,
-            offset,
-            (words.zoom, words.own, words.grow),
-        );
-        let r = kept(name, || {
-            let drawn = draw(&words, spine, offset, words.zoom, words.grow);
-            kept_of(drawn, words.grow)
-        });
-        let raster = (r.rgba.bytes().into(), r.w, r.h, r.natural);
-        return ((raster, Some(name)), r.origin);
-    };
-    // **A fade between keyed words**: each word laid out and drawn on its
-    // own, at the same zoom, padded on the left to sit on its own side, then
-    // mixed. The part pixel the padding misses rides on the fainter word.
-    // Named by both and the weight, so no frame of the fade serves another.
-    let mut offset_fade = None;
-    let fade = laid(at, &other, &[], &mut offset_fade);
-    let zoom = words.zoom.min(fade.zoom);
-    let wider = (words.own.0.max(fade.own.0), words.own.1.max(fade.own.1));
-    let most = std::array::from_fn(|i| words.grow[i].max(fade.grow[i]));
-    let grow = lumit_text::animated::trimmed(most, wider, zoom);
-    let side = |line: &str| lumit_core::captions::show::typed_side(document, line)[0];
-    let apart = side(&other) - side(&line);
-    let pad = |by: f64| {
-        let mut g = grow;
-        g[0] += by.round().max(0.0) as u32;
-        g
-    };
-    let grows = [pad(-apart), pad(apart)];
-    let mut h = blake3::Hasher::new();
-    h.update(b"text/fade/2/");
-    for (one, grow) in [&words, &fade].into_iter().zip(grows) {
-        let name = text_name(
-            &one.block,
-            &one.xforms,
-            spine,
-            offset,
-            (zoom, one.own, grow),
-        );
-        h.update(&name.to_le_bytes());
-    }
-    h.update(&w.to_le_bytes());
-    let name = name_of(&h);
-    let r = kept(name, || {
-        let (a, a_natural) = draw(&words, spine, offset, zoom, grows[0]);
-        let (b, b_natural) = draw(&fade, spine, offset, zoom, grows[1]);
-        let mixed = lumit_text::blend::crossfade(&a, &b, w);
-        let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
-        kept_of((mixed, natural), grows[0])
-    });
-    let raster = (r.rgba.bytes().into(), r.w, r.h, r.natural);
-    let miss = (apart.round() - apart) as f32 * w;
-    ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
-}
-
-/// What one set of words is laid out from: the document and layer, the comp
-/// time, the path, and where the layer is seen and placed.
-type LaidAt<'a> = (
-    &'a Arc<Document>,
-    &'a Composition,
-    &'a Layer,
-    &'a TextDocument,
-    f64,
-    Option<&'a MaskPolyline>,
-    (&'a Seen, [[f32; 4]; 4]),
-);
-
-/// One set of words laid out: the block, what each letter is asked to do, the
-/// zoom it can be drawn at, the box it is drawn into and how far it grows.
-struct Laid<'a> {
-    block: lumit_text::TextBlock<'a>,
-    xforms: Vec<GlyphXform>,
-    zoom: f32,
-    own: (u32, u32),
-    grow: [u32; 4],
-}
-
-/// `line` laid out as the layer's words.
-fn laid<'a>(
-    (doc, comp, layer, document, t_comp, spine, (seen, world)): LaidAt<'a>,
-    line: &'a str,
-    spoken: &[lumit_core::text::SpokenWord],
-    offset_line: &'a mut Option<String>,
-) -> Laid<'a> {
-    // **The letters move separately**. What each one is
-    // asked to do is worked out here, from the animators' own
-    // keyframed numbers at this layer time; a layer with none hands
-    // back an empty list and the rasteriser takes the path it
-    // always took, byte for byte.
-    let xforms = lumit_core::text::ports::layer_glyph_xforms(
-        doc, comp, layer, document, line, t_comp, spoken,
-    );
-    // Character offset sets a reached letter as another character.
-    let line: &'a str = match lumit_core::text::offset_text(line, &xforms) {
-        Some(other) => offset_line.insert(other).as_str(),
-        None => line,
-    };
-    let block = lumit_text::TextBlock::of(document, line);
-    let three_d = layer.switches.three_d;
-    let flat = seen.flat(world);
-    let room = |w: u32, h: u32| {
-        (SHAPE_RASTER_PIXELS / (f64::from(w.max(1)) * f64::from(h.max(1))))
-            .sqrt()
-            .max(1.0)
-    };
-    // Animated letters thrown further than the room round the words grow the
-    // box that far, so they are not clipped.
-    let reach = match spine {
-        Some(_) => [0; 4],
-        None => lumit_text::animated::overhang(&block, &xforms),
-    };
-    // The zoom it is drawn at, the box it is drawn into and how far it grows.
-    // Shown at its own size or smaller and not grown, the layer is drawn as it
-    // always was, without laying it out twice, and the box is the raster's own.
-    // What the camera magnifies depends on the box, so a layer it sees is
-    // always laid out.
-    let boxed = |(w, h): (u32, u32)| seen.scale(world, three_d, (f64::from(w), f64::from(h)));
-    let (zoom, own, grow) = match spine {
-        Some(path) => {
-            let (w, h) = lumit_text::path_box(path, document.size as f32);
-            let zoom = f64::from(boxed((w, h)))
-                .clamp(1.0, room(w, h))
-                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
-            (zoom, (w, h), reach)
+/// Whether art that `contents_at` handed back as it was still moves: a keyed
+/// path, or a number keyed or driven by an expression, which it leaves when
+/// the frozen art will not read back (an expression giving NaN).
+fn still_moves(contents: &[ShapeEntry]) -> bool {
+    use serde_json::Value;
+    fn moves(v: &Value) -> bool {
+        match v {
+            Value::Object(map) => map.iter().any(|(k, v)| match k.as_str() {
+                "animation" => v.as_object().is_some_and(|a| !a.contains_key("Static")),
+                _ => moves(v),
+            }),
+            Value::Array(list) => list.iter().any(moves),
+            _ => false,
         }
-        None if flat <= 1.0 && reach == [0; 4] && !seen.camera_sees(three_d) => {
-            (1.0, (0, 0), reach)
-        }
-        None => {
-            let laid = lumit_text::layout(&block, !xforms.is_empty());
-            let own = (laid.width, laid.height);
-            let [l, t, r, b] = reach;
-            let (w, h) = (own.0.saturating_add(l + r), own.1.saturating_add(t + b));
-            let zoom = f64::from(boxed(own))
-                .clamp(1.0, room(w, h))
-                .min(widest_zoom(f64::from(w), f64::from(h))) as f32;
-            (zoom, own, lumit_text::animated::trimmed(reach, own, zoom))
-        }
-    };
-    Laid {
-        block,
-        xforms,
-        zoom,
-        own,
-        grow,
     }
+    let items = lumit_core::shape::modifier::items(contents);
+    items.iter().any(|item| item.path_is_animated())
+        || serde_json::to_value(contents).map_or(true, |v| moves(&v))
 }
 
-/// Laid-out words drawn at `zoom`, grown by `grow`, and the layer's own size.
-fn draw(
-    words: &Laid<'_>,
-    spine: Option<&MaskPolyline>,
-    offset: f32,
-    zoom: f32,
-    grow: [u32; 4],
-) -> (lumit_text::RasterText, (u32, u32)) {
-    let (block, xforms) = (&words.block, &words.xforms);
-    match spine {
-        Some(path) => {
-            let (w, h) = words.own;
-            let r = lumit_text::rasterise_along_at(block, path, offset, w, h, xforms, zoom);
-            (r, (w.max(1), h.max(1)))
-        }
-        None => lumit_text::rasterise_at(block, xforms, zoom, grow),
-    }
-}
-
-fn kept_of((r, natural): (lumit_text::RasterText, (u32, u32)), grow: [u32; 4]) -> KeptRaster {
-    KeptRaster {
-        rgba: Raster::Bytes(Arc::new(r.rgba)),
-        w: r.width,
-        h: r.height,
-        natural: (natural.0 as f32, natural.1 as f32),
-        origin: (grow[0] as f32, grow[1] as f32),
-    }
+thread_local! {
+    static LIVE: std::cell::RefCell<std::collections::HashMap<u128, std::sync::Weak<Vec<u8>>>> =
+        std::cell::RefCell::default();
 }
 
 pub(super) fn shape(
@@ -396,8 +164,12 @@ pub(super) fn shape(
     (lt, t_comp): (f64, f64),
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-) -> Option<((LayerRaster, Option<u128>), (f32, f32))> {
-    let contents = lumit_core::shape::contents_at(contents, lt, context);
+) -> Option<Lifted> {
+    let json = lumit_core::shape::static_json(contents, context);
+    let contents = match &json {
+        Some(_) => Cow::Borrowed(contents),
+        None => lumit_core::shape::contents_at(contents, lt, context),
+    };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
@@ -410,19 +182,11 @@ pub(super) fn shape(
     // its parents show it, a collapsed precomp and the camera
     // included, so scaling it up never blurs it. The effects read
     // the raster factor off the texture, so they keep their size.
-    let (shown, part) =
-        super::region::seen_part((comp, layer), t_comp, context, seen, (natural_w, natural_h));
-    let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
-        .sqrt()
-        .max(1.0);
-    let scale = f64::from(crate::plan::draft_scale().unwrap_or_else(crate::plan::output_scale));
-    let want = f64::from(shown) * scale;
-    let k = want
-        .clamp(scale, most)
-        .min(widest_zoom(natural_w, natural_h));
-    let region = part
-        .filter(|_| want > k * (1.0 + 1e-6) && !super::region::whole_only(comp, layer))
-        .and_then(|part| super::region::pick(want, part, (natural_w, natural_h)));
+    let size = (natural_w, natural_h);
+    let sight = super::region::seen_part((comp, layer), t_comp, context, seen, size);
+    let region = super::region::reach((comp, layer), lt, context)
+        .and_then(|reach| super::region::frame(&sight, size, reach));
+    let k = super::region::whole_scale(sight.shown, size);
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
             let [u0, v0, u1, v1] = r.part;
@@ -444,24 +208,34 @@ pub(super) fn shape(
         ),
     };
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
-    let project = doc.colour_mixing;
-    let at = matches!(contents, Cow::Borrowed(_)).then_some(lt);
-    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
+    let mix = (display, doc.colour_mixing);
+    // Art that came back unfrozen draws differently at each time, so its
+    // name carries the time.
+    let at = (json.is_none() && matches!(contents, Cow::Borrowed(_)) && still_moves(&contents))
+        .then_some(lt);
+    let bytes = json
+        .as_deref()
+        .map(Cow::Borrowed)
+        .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let deep = lumit_core::shape::needs_depth(&contents, lt);
+    let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
     let contents = contents.into_owned();
     let make = move || {
         let raster = || KeptRaster {
-            rgba: lumit_core::shape::surface::rasterise(
-                &contents,
-                (w, h),
-                (x0, y0, x1, y1),
-                lt,
-                (display, project),
-            )
-            .into(),
-            w,
-            h,
-            natural,
-            origin,
+            rgba: if deep {
+                Raster::Bytes(Arc::new(lumit_core::shape::rasterise_contents_in(
+                    &contents,
+                    w,
+                    h,
+                    (x0, y0, x1, y1),
+                    lt,
+                    mix,
+                    true,
+                )))
+            } else {
+                lumit_core::shape::surface::rasterise(&contents, (w, h), (x0, y0, x1, y1), lt, mix)
+                    .into()
+            },
         };
         match name {
             Some(key) => kept(key, raster).rgba.clone(),
@@ -472,7 +246,7 @@ pub(super) fn shape(
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
         None => make().bytes().into(),
     };
-    Some((((rgba, w, h, natural), name), origin))
+    Some((((rgba, w, h, natural), name), origin, depth(deep)))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -547,7 +321,7 @@ pub(super) fn prepare(
 mod tests {
     use super::*;
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::model::{Document, LayerKind, ProjectItem, TextDocument};
     use lumit_core::text::keys::TextKeys;
     use lumit_core::time::{Duration, FrameRate, Rational};
 
@@ -596,8 +370,15 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), _) =
-            text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen);
+        let (((rgba, w, h, _), name), _, _) = super::super::text_raster::text(
+            &doc,
+            &comp,
+            &layer,
+            document,
+            (1.0, 1.0),
+            &context,
+            &seen,
+        );
         (rgba.to_vec(), w, h, name.unwrap())
     }
 

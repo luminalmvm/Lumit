@@ -347,24 +347,47 @@ impl Realiser<'_> {
             .iter()
             .zip(&comp_layers)
             .map(|(&i, c)| {
-                match sharp
-                    .get(i)
-                    .and_then(Option::as_ref)
-                    .filter(|_| layers[i].mb.is_empty())
-                {
-                    Some((texture, g)) => lumit_gpu::composite::CompositeLayer {
-                        texture,
-                        size: grow_size(layers[i].natural_size, *g),
-                        anchor: {
-                            let (dx, dy) = grow_offset(layers[i].natural_size, *g);
-                            (layers[i].anchor.0 + dx, layers[i].anchor.1 + dy)
+                let l = &layers[i];
+                let own = sharp.get(i).and_then(Option::as_ref);
+                if l.mb.is_empty() {
+                    return match own {
+                        Some((texture, g)) => lumit_gpu::composite::CompositeLayer {
+                            texture,
+                            size: grow_size(l.natural_size, *g),
+                            anchor: {
+                                let (dx, dy) = grow_offset(l.natural_size, *g);
+                                (l.anchor.0 + dx, l.anchor.1 + dy)
+                            },
+                            ..c.clone()
                         },
-                        ..c.clone()
-                    },
-                    None => c.clone(),
+                        None => c.clone(),
+                    };
+                }
+                if !l.three_d {
+                    return c.clone();
+                }
+                let (texture, g) = own.map_or((&linear_textures[i], grown[i]), |(t, g)| (t, *g));
+                let (dx, dy) = grow_offset(l.natural_size, g);
+                lumit_gpu::composite::CompositeLayer {
+                    texture,
+                    size: grow_size(l.natural_size, g),
+                    position: l.position,
+                    anchor: (l.anchor.0 + dx, l.anchor.1 + dy),
+                    scale: l.scale,
+                    rotation_deg: l.rotation_deg,
+                    z: l.z,
+                    rotation_x_deg: l.rotation_x_deg,
+                    rotation_y_deg: l.rotation_y_deg,
+                    three_d: true,
+                    pre: l.pre,
+                    premultiplied: l.picture_premultiplied(in_space),
+                    ..c.clone()
                 }
             })
             .collect();
+        let depth_runs = runs_of(layers, &order, &depth_layers);
+        let depth_runs: Vec<&[lumit_gpu::composite::CompositeLayer]> =
+            depth_runs.iter().map(Vec::as_slice).collect();
         // The depth of everything so far, for an adjustment layer above that
         // reads it, laid over what the segments below left.
         let _trace = self.ctx.trace_span("layer composite");
@@ -373,7 +396,7 @@ impl Realiser<'_> {
                 &self.ctx,
                 width,
                 height,
-                &runs_of(layers, &order, &depth_layers),
+                &depth_runs,
                 cam,
                 scene.metres_per_w,
                 0.0,
@@ -387,7 +410,7 @@ impl Realiser<'_> {
                 &self.ctx,
                 width,
                 height,
-                &runs_of(layers, &order, &depth_layers),
+                &depth_runs,
                 cam,
                 metres_per_w,
                 0.0,

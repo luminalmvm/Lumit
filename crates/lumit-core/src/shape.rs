@@ -29,8 +29,8 @@
 //! above it, and the run that makes is drawn once with the first item's paint.
 //! Files from before the entries read as they did; `modifier` says how.
 //!
-//! **What is deliberately not here.** Wiggle paths, and line joins other than
-//! round.
+//! **What is deliberately not here.** Wiggle paths, and a mitre clipped at its
+//! limit rather than bevelled (SVG's `miter-clip`).
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -208,6 +208,8 @@ pub struct ShapeItem {
     /// the full width all the way along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper: Option<Taper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_ends: Option<Box<ends::StrokeEnds>>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -323,6 +325,7 @@ impl ShapeItem {
             path_keys: Vec::new(),
             combine: 0,
             taper: None,
+            stroke_ends: None,
             primitive: None,
             hidden: false,
             fill_hidden: false,
@@ -331,7 +334,7 @@ impl ShapeItem {
         }
     }
 
-    fn has_keyed_colour(&self) -> bool {
+    fn has_keyed_colour(&self, project: u32) -> bool {
         let ramp = self
             .stroke_gradient
             .iter()
@@ -342,7 +345,10 @@ impl ShapeItem {
             .chain(&self.gradient_colour)
             .chain(self.gradient_stops.iter().map(|s| &s.colour))
             .chain(ramp)
-            .any(colour::is_animated)
+            .any(|c| {
+                colour::is_animated(c)
+                    && crate::oklab::keyed_mixing(c).unwrap_or(project) != crate::oklab::RGB
+            })
     }
 
     fn colours_mut(&mut self) -> impl Iterator<Item = &mut [Property; 4]> {
@@ -435,12 +441,13 @@ impl ShapeItem {
         let path = self.path_at(t);
         let own = box_of(control_points(&path))?;
         let ((x0, y0, x1, y1), margin) = modifier::grown(mods, own, &path, t);
-        // Half the stroke sits outside the path, so the box has to hold it.
-        // Inflating **before** the copies are placed is what makes a scaled
-        // copy's outline fit too: the copy's transform grows the margin with
-        // the art.
+        // Half the stroke, more at a mitre or a square end, sits outside the
+        // path, so the box has to hold it. Inflating **before** the copies are
+        // placed is what makes a scaled copy's outline fit too: the copy's
+        // transform grows the margin with the art.
         let half = if self.stroke_shown().is_some() {
-            self.stroke_width.value_at(t).max(0.0) / 2.0
+            let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
+            self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
         } else {
             0.0
         };
@@ -517,15 +524,18 @@ pub fn masks_on_art(
     let mut out = masks.to_vec();
     for mask in &mut out {
         let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
-        for vertex in std::iter::once(&mut mask.path)
-            .chain(keyed)
-            .flat_map(|path| &mut path.vertices)
-        {
-            vertex.pos.0 -= shift.0;
-            vertex.pos.1 -= shift.1;
+        for path in std::iter::once(&mut mask.path).chain(keyed) {
+            path_on_art(path, shift);
         }
     }
     Some(out)
+}
+
+pub fn path_on_art(path: &mut crate::mask::BezierPath, shift: (f64, f64)) {
+    for vertex in &mut path.vertices {
+        vertex.pos.0 -= shift.0;
+        vertex.pos.1 -= shift.1;
+    }
 }
 
 #[must_use]
@@ -565,10 +575,9 @@ pub fn static_json(
     if !std::ptr::eq(original.as_slice(), contents) {
         return None;
     }
-    let moving = modifier::items(contents).iter().any(|item| {
-        item.path_is_animated()
-            || (doc.colour_mixing < crate::oklab::RGB && item.has_keyed_colour())
-    });
+    let moving = modifier::items(contents)
+        .iter()
+        .any(|item| item.path_is_animated() || item.has_keyed_colour(doc.colour_mixing));
     let json = if moving {
         None
     } else {
@@ -616,7 +625,7 @@ pub fn contents_at<'a>(
             item.path = item.path_at(t).into_owned();
             item.path_keys.clear();
         }
-        if mixing < crate::oklab::RGB && item.has_keyed_colour() {
+        if item.has_keyed_colour(mixing) {
             for c in item.colours_mut() {
                 let mut v = c.each_ref().map(|p| p.value_at(t));
                 if crate::oklab::mix_keys(c, &mut v, t, mixing) {
@@ -704,6 +713,7 @@ pub fn rasterise_contents(
         (min_x, min_y, max_x, max_y),
         t,
         (false, crate::oklab::OKLAB),
+        false,
     )
 }
 
@@ -715,18 +725,20 @@ pub fn rasterise_contents_in(
     h: u32,
     (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    (display, project): (bool, u32),
+    mix: (bool, u32),
+    deep: bool,
 ) -> Vec<u8> {
-    let mut target = surface::Surface::dense(w, h);
-    draw::contents(
-        contents,
-        (w, h),
-        (min_x, min_y, max_x, max_y),
-        t,
-        (display, project),
-        &mut target,
-    );
-    target.into_bytes(w, h)
+    let bounds = (min_x, min_y, max_x, max_y);
+    if deep {
+        draw::contents::<ink::Sixteen, 8>(contents, (w, h), bounds, t, mix)
+    } else {
+        draw::contents::<ink::Eight, 4>(contents, (w, h), bounds, t, mix)
+    }
+}
+
+#[must_use]
+pub fn needs_depth(contents: &[ShapeEntry], t: f64) -> bool {
+    draw::deep(contents, t)
 }
 
 pub(crate) mod animation;
@@ -734,9 +746,12 @@ mod bend;
 pub mod colour;
 mod coverage;
 mod draw;
+pub mod ends;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;
+pub mod ink;
+pub mod letters;
 pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

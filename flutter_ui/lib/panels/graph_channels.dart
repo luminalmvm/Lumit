@@ -375,12 +375,14 @@ class GraphChannel {
 List<GraphChannel> currentGraphChannels(
   LumitUiState ui,
   List<String> paths, {
+  bool stillPaths = false,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
 }) {
   final layers = ui.model.layers;
   return graphChannels(
     layers: layers,
     scope: ui.propertyScope,
+    stillPaths: stillPaths,
     selected: paths,
     artworkOf: artworkOf ?? (id) => ui.artworkTargets.heldClip(ui.selectedComp,ui.model,id),
   );
@@ -395,17 +397,18 @@ List<GraphChannel> currentGraphChannels(
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  bool stillPaths = false,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
   PropertyScope? scope,
 }) {
   if(!selected.any((path)=>path.contains('/lane/'))) {
-    return _graphChannels(layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
+    return _graphChannels(stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
   }
   final out=<GraphChannel>[];
   for(final path in selected) {
     final split=path.lastIndexOf('/lane/');
     final base=split<0?path:path.substring(0,split);
-    final parents=_graphChannels(layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
+    final parents=_graphChannels(stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
     if(split<0){out.addAll(parents);continue;}
     final parts=path.substring(split+6).split('/');
     if(parts.length!=2)continue;
@@ -442,6 +445,7 @@ GraphChannel? laneChannel(GraphChannel parent,String id,bool weight,int index,Li
 List<GraphChannel> _graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  bool stillPaths = false,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
   PropertyScope? scope,
 }) {
@@ -453,7 +457,7 @@ List<GraphChannel> _graphChannels({
           target.owner.info.switches.locked || target.info.switches.locked) {
         continue;
       }
-      final native = graphChannels(scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
+      final native = graphChannels(stillPaths:stillPaths,scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
       for (final channel in native) {
         out.add(GraphChannel.forArtwork(target, channel, out.length));
       }
@@ -839,7 +843,9 @@ List<GraphChannel> _graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path && item.pathKeys.isEmpty) break;
+        if (value == ShapeValue.path && item.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(
@@ -899,7 +905,9 @@ List<GraphChannel> _graphChannels({
         if (value == null) break;
         // The shape's channel carries its keys as the counted-up interpolation
         // parameter; a still shape has none and draws nothing.
-        if (value == MaskValue.path && mask.pathKeys.isEmpty) break;
+        if (value == MaskValue.path && mask.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         out.add(GraphChannel(
           scope: scope,
           path: path,

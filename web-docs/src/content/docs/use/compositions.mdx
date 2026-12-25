@@ -102,8 +102,10 @@ asks whether to **Make separate copies** of them or **Share with the original**.
   right-click menu of a composition's tab and of the Timeline's ruler.
 - **Composition ▸ Crop comp to region of interest** makes the composition's frame the
   [region of interest](/panels/viewer/#region-of-interest). Every layer without a parent
-  moves until the picture is where it was, and the region is cleared. It is disabled while
-  no region is set, and a region under a pixel either way is refused.
+  moves until the picture is where it was, and the region is cleared. Where the composition
+  is nested in another, the layers that nest it keep its picture where it was, as they do
+  when its size changes. It is disabled while no region is set, and a region under a pixel
+  either way is refused.
 
 Neither deletes a layer. A layer left outside the shorter length or the smaller frame keeps
 everything it had.
@@ -142,9 +144,9 @@ When a parent or matte links the selected layers to layers left outside, Lumit a
 first, then duplicates the layer at the other end of each link, hidden, so both sides keep
 their links.
 
-**Precompose group**, on a [layer group](/use/layer-groups/)'s header menu in the
-Timeline, precomposes the group's layers. The group's effects move onto the new Precomp
-layer and the group is removed.
+**Precompose group** on a [layer group](/use/layer-groups/#duplicate-and-precompose)'s
+header menu in the Timeline, or `Ctrl+Shift+C` with its header selected, precomposes the
+group with its layers or only its layers.
 
 A Precomp layer supports [Retime](/use/retime/), so the speed of a nested
 composition can be ramped.

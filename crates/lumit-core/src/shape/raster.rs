@@ -1,11 +1,13 @@
 use super::geometry::{
     densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
 };
-use super::gradient::{ALONG, ANGLE, RADIAL};
+use super::gradient::{Field, ALONG, ANGLE, RADIAL};
+use super::ink::{encoded, shade, Ink, Shade};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
 use crate::mask::BezierPath;
+use crate::model::LinearColour;
 
 /// A line the outline's brush runs along, and how wide the brush is at each
 /// of its points, 0..1 of the full width. No widths is full width.
@@ -92,7 +94,6 @@ impl ShapeItem {
         to_box: &Affine,
         s: (f64, f64),
         (display, project): (bool, u32),
-        table: &std::cell::OnceCell<Colours>,
     ) -> Option<Ramp> {
         if self.gradient == 0 {
             return None;
@@ -114,7 +115,7 @@ impl ShapeItem {
             display,
             blend: crate::oklab::chosen(self.gradient_mixing, project),
         };
-        Some(source.ramp(t, to_box, s.0, s.1, table))
+        Some(source.ramp(t, to_box, s.0, s.1))
     }
 
     /// [`Self::ramp_at`] for the outline: `None` for the flat stroke colour.
@@ -124,7 +125,6 @@ impl ShapeItem {
         to_box: &Affine,
         s: (f64, f64),
         (display, project): (bool, u32),
-        table: &std::cell::OnceCell<Colours>,
     ) -> Option<Ramp> {
         let g = self.stroke_gradient.as_ref().filter(|g| g.kind != 0)?;
         let source = RampSource {
@@ -143,7 +143,7 @@ impl ShapeItem {
             display,
             blend: crate::oklab::chosen(g.mixing, project),
         };
-        Some(source.ramp(t, to_box, s.0, s.1, table))
+        Some(source.ramp(t, to_box, s.0, s.1))
     }
 
     /// The dash pattern at `t` in layer pixels, evened out — empty when the
@@ -368,18 +368,20 @@ impl<'a> Art<'a> {
             (Some(taper), true) => taper.applied(lines, t),
             _ => lines.into_iter().map(|l| (l, Vec::new())).collect(),
         };
+        let seamed = item.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
         lines
             .into_iter()
             .flat_map(|(points, pressures)| {
                 if pattern.is_empty() {
                     vec![(points, pressures)]
                 } else {
-                    dashed(
-                        &points,
-                        &pressures,
-                        &pattern,
-                        item.dash_offset.value_at(t) * scale,
-                    )
+                    let offset = item.dash_offset.value_at(t) * scale;
+                    let dashes = dashed(&points, &pressures, &pattern, offset);
+                    if seamed {
+                        joined_at_start(&points, dashes)
+                    } else {
+                        dashes
+                    }
                 }
             })
             .collect()
@@ -507,8 +509,20 @@ pub(super) struct RampSource<'a> {
 }
 
 impl RampSource<'_> {
-    fn colours(&self, t: f64) -> Colours {
+    /// The ramp at `t`, placed by `to_box` and scaled into the buffer's
+    /// pixels.
+    pub(super) fn ramp(&self, t: f64, to_box: &Affine, sx: f64, sy: f64) -> Ramp {
         let (from, to) = (self.from, self.to);
+        let place = |p: [&Property; 2]| {
+            let (x, y) = to_box.apply((p[0].value_at(t), p[1].value_at(t)));
+            (x * sx, y * sy)
+        };
+        let (start, end) = (place(self.start), place(self.end));
+        let axis = (end.0 - start.0, end.1 - start.1);
+        // One epsilon on the squared length, so the linear and the radial
+        // reading degenerate at exactly the same point — the Gradient effect's
+        // rule, and for the same reason.
+        let len2 = (axis.0 * axis.0 + axis.1 * axis.1).max(1e-6);
         // Each end's opacity goes into its colour's alpha, so the table fades
         // as it mixes.
         let faded = |p: &Property| (p.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
@@ -531,7 +545,7 @@ impl RampSource<'_> {
             points.push((at, [c[0], c[1], c[2], alpha]));
         }
         points.push((1.0, [to.0[0], to.0[1], to.0[2], to_alpha]));
-        let mut lut = [[0u8; 4]; RAMP_STEPS];
+        let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
         let mut piece = 0;
         for (i, cell) in lut.iter_mut().enumerate() {
             let u = i as f32 / (RAMP_STEPS - 1) as f32;
@@ -554,38 +568,13 @@ impl RampSource<'_> {
             *cell = if self.display && self.blend == crate::oklab::RGB {
                 let shown = |c: usize| {
                     let (from, to) = (encoded(a[c]), encoded(b[c]));
-                    ((from + (to - from) * v) * 255.0).round() as u8
+                    from + (to - from) * v
                 };
-                let alpha = (mix.0[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                [shown(0), shown(1), shown(2), alpha]
+                [shown(0), shown(1), shown(2), mix.0[3].clamp(0.0, 1.0)]
             } else {
-                crate::pixels::solid_rgba(mix)
+                shade(mix)
             };
         }
-        lut
-    }
-
-    /// The ramp at `t`, placed by `to_box` and scaled into the buffer's
-    /// pixels.
-    pub(super) fn ramp(
-        &self,
-        t: f64,
-        to_box: &Affine,
-        sx: f64,
-        sy: f64,
-        table: &std::cell::OnceCell<Colours>,
-    ) -> Ramp {
-        let place = |p: [&Property; 2]| {
-            let (x, y) = to_box.apply((p[0].value_at(t), p[1].value_at(t)));
-            (x * sx, y * sy)
-        };
-        let (start, end) = (place(self.start), place(self.end));
-        let axis = (end.0 - start.0, end.1 - start.1);
-        // One epsilon on the squared length, so the linear and the radial
-        // reading degenerate at exactly the same point — the Gradient effect's
-        // rule, and for the same reason.
-        let len2 = (axis.0 * axis.0 + axis.1 * axis.1).max(1e-6);
-        let lut = *table.get_or_init(|| self.colours(t));
         let shape = match self.kind {
             RADIAL => RampShape::Radial,
             ANGLE => RampShape::Angle,
@@ -633,7 +622,7 @@ pub(super) struct Ramp {
     /// The direction of the end point from the start, radians, where an
     /// angle ramp begins.
     turn: f64,
-    lut: Colours,
+    lut: Vec<Shade>,
 }
 
 /// How a pixel finds its place on a ramp.
@@ -649,21 +638,7 @@ enum RampShape {
     Along,
 }
 
-/// A linear value as display sRGB, 0..1 (`pixels::srgb_encode` before it
-/// rounds to a byte).
-fn encoded(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        12.92 * v
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// How many colours a gradient is worked out at. One per 8-bit level, so the
-/// table cannot be the thing you can see.
-const RAMP_STEPS: usize = 256;
-type Colours = [[u8; 4]; RAMP_STEPS];
+const RAMP_STEPS: usize = 4096;
 
 impl Ramp {
     /// Whether the ramp runs along the outline's line rather than across the
@@ -672,8 +647,8 @@ impl Ramp {
         self.shape == RampShape::Along
     }
 
-    #[inline]
-    pub(super) fn at(&self, x: f64, y: f64) -> [u8; 4] {
+    /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
+    pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
@@ -706,13 +681,65 @@ impl Ramp {
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
-    #[inline]
-    pub(super) fn at_place(&self, u: f64) -> [u8; 4] {
-        let v = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
-        let whole = v as u32;
-        let i = whole + u32::from(v - f64::from(whole) >= 0.5);
-        self.lut[(i as usize).min(RAMP_STEPS - 1)]
+    pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
+        let i = (u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64).round() as usize;
+        let c = self.lut[i.min(RAMP_STEPS - 1)];
+        ([c[0], c[1], c[2]], c[3])
     }
+}
+
+pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
+    colour: LinearColour,
+    ramp: Option<&'a Ramp>,
+    field: Option<&'a Field>,
+    opacity: f32,
+) -> impl Fn(&mut [u8], usize, usize, &[u8]) + Sync + 'a {
+    let [r, g, b, alpha] = shade(colour);
+    let flat = I::colour([r, g, b]);
+    let alpha = alpha * opacity;
+    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let pixels = dst.chunks_exact_mut(N).zip(row);
+        if let Some(ramp) = ramp {
+            for (i, (px, &c)) in pixels.enumerate() {
+                if c != 0 {
+                    let (colour, alpha) = match field {
+                        Some(field) => ramp.at_place(field.place(x + i, y)),
+                        None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
+                    };
+                    I::over(
+                        px,
+                        I::colour(colour),
+                        f32::from(c) / 255.0 * opacity * alpha,
+                    );
+                }
+            }
+        } else {
+            for (px, &c) in pixels {
+                if c != 0 {
+                    I::over(px, flat, f32::from(c) / 255.0 * alpha);
+                }
+            }
+        }
+    }
+}
+
+fn joined_at_start(points: &[(f64, f64)], mut dashes: Vec<Pressed>) -> Vec<Pressed> {
+    let near = |a: Option<&(f64, f64)>, b: Option<&(f64, f64)>| match (a, b) {
+        (Some(a), Some(b)) => dist(*a, *b) <= 1e-9,
+        _ => false,
+    };
+    let ring = points.len() > 2 && near(points.first(), points.last());
+    let from_start = near(dashes.first().and_then(|d| d.0.first()), points.first());
+    let to_end = near(dashes.last().and_then(|d| d.0.last()), points.last());
+    if !(ring && from_start && to_end && dashes.len() > 1) {
+        return dashes;
+    }
+    let (head, head_pressures) = dashes.remove(0);
+    if let Some((tail, tail_pressures)) = dashes.last_mut() {
+        tail.extend(head.into_iter().skip(1));
+        tail_pressures.extend(head_pressures.into_iter().skip(1));
+    }
+    dashes
 }
 
 /// The most pieces one dashed outline is cut into.

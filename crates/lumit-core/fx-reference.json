@@ -2827,6 +2827,18 @@
           "hard_min": 0.05
         },
         {
+          "id": "curve",
+          "label": "Curve",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Power"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "natural",
           "label": "Natural",
           "kind": "float",
@@ -2988,7 +3000,8 @@
             "radius",
             "softness",
             "roundness",
-            "ramp"
+            "ramp",
+            "curve"
           ],
           "collapsed": false,
           "visible_when": {
@@ -6654,6 +6667,18 @@
           "hard_min": 0.0
         },
         {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Weakest channel"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "knee",
           "label": "Knee",
           "kind": "float",
@@ -7112,6 +7137,7 @@
           "params": [
             "light_stops",
             "threshold",
+            "threshold_on",
             "knee",
             "response"
           ],
@@ -14942,6 +14968,18 @@
           "kind": "bool",
           "unit": "raw",
           "default": false
+        },
+        {
+          "id": "grain_on",
+          "label": "Grain on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Light",
+            "Display values"
+          ],
+          "dividers_after": []
         },
         {
           "id": "shadows",
@@ -40173,6 +40211,17 @@
               1.0
             ]
           ]
+        },
+        {
+          "id": "keep_hue",
+          "label": "Keep hue",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "mix",

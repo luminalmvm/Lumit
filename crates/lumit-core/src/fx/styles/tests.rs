@@ -299,7 +299,7 @@ fn stroke_outside_adds_nothing_inside_and_inside_nothing_outside() {
         s.opacity = 100.0;
         s.stroke_colour = [1.0, 0.0, 0.0, 1.0];
         let mut px = before.clone();
-        cpu::stroke_contour(&mut px, w, h, &s.packed());
+        stroke::stroke_contour(&mut px, w, h, &s.packed());
         px
     };
     let changed = |after: &[f32], want_inside: bool| {

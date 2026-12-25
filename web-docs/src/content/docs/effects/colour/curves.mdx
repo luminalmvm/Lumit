@@ -30,6 +30,7 @@ you set. Values outside 0 to 1 carry on along the ends of the curve.
 | **Green** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Blue** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Alpha** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
+| **Keep hue** | Slider | 0 to 100 | 0 | Per cent |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Matte** | Layer | Any layer in the composition | None | - |
@@ -57,6 +58,8 @@ The five curves share one graph. The buttons beside it pick which curve it shows
 - **Master** applies to red, green and blue together, after their own curves.
 - **Red**, **Green** and **Blue** apply to individual channels.
 - **Alpha** applies to the layer's transparency.
+- **Keep hue** at 100 applies Master to the brightest channel and scales the other two
+  by the same amount. At 0 Master applies to each channel separately.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

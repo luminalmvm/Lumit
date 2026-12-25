@@ -57,6 +57,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     TResult Function(BridgeLiveEvent_ScriptEnded value)? scriptEnded,
     TResult Function(BridgeLiveEvent_OpenComp value)? openComp,
     TResult Function(BridgeLiveEvent_Alert value)? alert,
+    TResult Function(BridgeLiveEvent_Capture value)? capture,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -73,6 +74,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that);
       case BridgeLiveEvent_Alert() when alert != null:
         return alert(_that);
+      case BridgeLiveEvent_Capture() when capture != null:
+        return capture(_that);
       case _:
         return orElse();
     }
@@ -100,6 +103,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     required TResult Function(BridgeLiveEvent_ScriptEnded value) scriptEnded,
     required TResult Function(BridgeLiveEvent_OpenComp value) openComp,
     required TResult Function(BridgeLiveEvent_Alert value) alert,
+    required TResult Function(BridgeLiveEvent_Capture value) capture,
   }) {
     final _that = this;
     switch (_that) {
@@ -115,6 +119,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that);
       case BridgeLiveEvent_Alert():
         return alert(_that);
+      case BridgeLiveEvent_Capture():
+        return capture(_that);
     }
   }
 
@@ -138,6 +144,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     TResult? Function(BridgeLiveEvent_ScriptEnded value)? scriptEnded,
     TResult? Function(BridgeLiveEvent_OpenComp value)? openComp,
     TResult? Function(BridgeLiveEvent_Alert value)? alert,
+    TResult? Function(BridgeLiveEvent_Capture value)? capture,
   }) {
     final _that = this;
     switch (_that) {
@@ -153,6 +160,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that);
       case BridgeLiveEvent_Alert() when alert != null:
         return alert(_that);
+      case BridgeLiveEvent_Capture() when capture != null:
+        return capture(_that);
       case _:
         return null;
     }
@@ -178,6 +187,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     TResult Function()? scriptEnded,
     TResult Function(CompositionReference comp)? openComp,
     TResult Function(String message)? alert,
+    TResult Function(int request)? capture,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -194,6 +204,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that.comp);
       case BridgeLiveEvent_Alert() when alert != null:
         return alert(_that.message);
+      case BridgeLiveEvent_Capture() when capture != null:
+        return capture(_that.request);
       case _:
         return orElse();
     }
@@ -220,6 +232,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     required TResult Function() scriptEnded,
     required TResult Function(CompositionReference comp) openComp,
     required TResult Function(String message) alert,
+    required TResult Function(int request) capture,
   }) {
     final _that = this;
     switch (_that) {
@@ -235,6 +248,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that.comp);
       case BridgeLiveEvent_Alert():
         return alert(_that.message);
+      case BridgeLiveEvent_Capture():
+        return capture(_that.request);
     }
   }
 
@@ -258,6 +273,7 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
     TResult? Function()? scriptEnded,
     TResult? Function(CompositionReference comp)? openComp,
     TResult? Function(String message)? alert,
+    TResult? Function(int request)? capture,
   }) {
     final _that = this;
     switch (_that) {
@@ -273,6 +289,8 @@ extension BridgeLiveEventPatterns on BridgeLiveEvent {
         return openComp(_that.comp);
       case BridgeLiveEvent_Alert() when alert != null:
         return alert(_that.message);
+      case BridgeLiveEvent_Capture() when capture != null:
+        return capture(_that.request);
       case _:
         return null;
     }
@@ -577,6 +595,71 @@ class _$BridgeLiveEvent_AlertCopyWithImpl<$Res>
           ? _self.message
           : message // ignore: cast_nullable_to_non_nullable
               as String,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLiveEvent_Capture extends BridgeLiveEvent {
+  const BridgeLiveEvent_Capture({required this.request}) : super._();
+
+  final int request;
+
+  /// Create a copy of BridgeLiveEvent
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLiveEvent_CaptureCopyWith<BridgeLiveEvent_Capture> get copyWith =>
+      _$BridgeLiveEvent_CaptureCopyWithImpl<BridgeLiveEvent_Capture>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLiveEvent_Capture &&
+            (identical(other.request, request) || other.request == request));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, request);
+
+  @override
+  String toString() {
+    return 'BridgeLiveEvent.capture(request: $request)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLiveEvent_CaptureCopyWith<$Res>
+    implements $BridgeLiveEventCopyWith<$Res> {
+  factory $BridgeLiveEvent_CaptureCopyWith(BridgeLiveEvent_Capture value,
+          $Res Function(BridgeLiveEvent_Capture) _then) =
+      _$BridgeLiveEvent_CaptureCopyWithImpl;
+  @useResult
+  $Res call({int request});
+}
+
+/// @nodoc
+class _$BridgeLiveEvent_CaptureCopyWithImpl<$Res>
+    implements $BridgeLiveEvent_CaptureCopyWith<$Res> {
+  _$BridgeLiveEvent_CaptureCopyWithImpl(this._self, this._then);
+
+  final BridgeLiveEvent_Capture _self;
+  final $Res Function(BridgeLiveEvent_Capture) _then;
+
+  /// Create a copy of BridgeLiveEvent
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? request = null,
+  }) {
+    return _then(BridgeLiveEvent_Capture(
+      request: null == request
+          ? _self.request
+          : request // ignore: cast_nullable_to_non_nullable
+              as int,
     ));
   }
 }

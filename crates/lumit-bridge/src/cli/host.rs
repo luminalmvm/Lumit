@@ -113,6 +113,7 @@ impl Headless {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         // Packed footage first, so the resolver finds those items placed.
         let read_out = read_out_packed(&mut doc, &path, &dir);
+        crate::script_collect::resolve(&mut doc, &dir);
         let (_, missing) = lumit_project::resolve_all_media(&mut doc, &dir, &[]);
         let host = Self::with(doc, Some(path), read_out);
         // What an open in Lumit reads back besides the document: the solves,
@@ -495,8 +496,40 @@ impl Host for Headless {
         self.path.borrow().clone()
     }
 
+    fn stopped(&self) -> bool {
+        super::interrupt::stop_flag().load(Ordering::Relaxed)
+    }
+
+    fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
+        lumit_scene::blender::to_jsx(path, &super::interrupt::stop_flag())
+            .map_err(|e| ScriptError::Failed(e.to_string()))
+    }
+
+    fn press(&self, action: lumit_script::Action) -> Result<(), ScriptError> {
+        crate::script_action::headless(self.bridge_state(), action, &super::interrupt::stop_flag())
+    }
+
     fn unsaved(&self) -> Option<bool> {
         Some(self.saved.get() != Some(self.store.revision()))
+    }
+
+    fn pack(
+        &self,
+        path: &Path,
+        collect: bool,
+        allowed: &dyn Fn(&Path) -> Result<(), ScriptError>,
+    ) -> Result<serde_json::Value, ScriptError> {
+        if !collect {
+            self.claim(path)?;
+        }
+        crate::packing::script_copy(
+            self,
+            path,
+            collect,
+            self.archive.as_deref(),
+            allowed,
+            &super::interrupt::stop_flag(),
+        )
     }
 
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
@@ -604,23 +637,45 @@ impl Host for Headless {
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
+        self.export_with(comp, out, lumit_script::ExportOptions::default())
+    }
+
+    fn save_export_preset(&self, name: &str, spec: serde_json::Value) -> Result<(), ScriptError> {
+        crate::script_export::save(name, spec)
+    }
+
+    fn export_with(
+        &self,
+        comp: Uuid,
+        out: Option<&Path>,
+        options: lumit_script::ExportOptions,
+    ) -> Result<u64, ScriptError> {
+        let spec = crate::script_export::settings(options)?;
         let name = self
             .store
             .snapshot()
             .comp(comp)
             .map(|c| c.name.clone())
             .ok_or_else(|| ScriptError::NotFound("There is no such comp.".into()))?;
-        let out = match out {
-            Some(out) => {
-                let mut out = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
-                if out.extension().is_none() {
-                    out.set_extension("mp4");
-                }
-                out
-            }
+        let mut path = match out {
+            Some(out) => std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()),
             None => self.export_path(&name),
         };
-        self.start_export(comp, out, ExportSpec::default())
+        if out.is_none() || path.extension().is_none() {
+            path.set_extension(spec.format.extension());
+        }
+        let settings = crate::export::from_export_spec(&spec)
+            .ok_or_else(|| ScriptError::Failed("This build of Lumit cannot export.".into()))?;
+        let file = crate::export::with_format_extension(&path.to_string_lossy(), &settings.codec);
+        if crate::export::taken::path_taken(
+            &file,
+            &settings.codec,
+            settings.captions,
+            &settings.also,
+        ) {
+            return Err(ScriptError::BadArgs(format!("{file} is already there.")));
+        }
+        self.start_export(comp, PathBuf::from(file), spec)
     }
 
     fn export_status(&self, job: u64) -> Result<ExportStatus, ScriptError> {
@@ -724,6 +779,31 @@ impl Host for Headless {
         Ok(file)
     }
 
+    #[cfg(feature = "media")]
+    fn export_frame(
+        &self,
+        comp: Uuid,
+        frame: u64,
+        out: &Path,
+        options: lumit_script::FrameOptions,
+    ) -> Result<(u32, u32), ScriptError> {
+        if self.exporting() {
+            return Err(ScriptError::Failed(
+                "Another export is still running.".into(),
+            ));
+        }
+        let doc = self.store.snapshot();
+        self.load_plugins(&doc);
+        crate::script_export::frame(
+            doc,
+            comp,
+            frame,
+            out,
+            options,
+            &super::interrupt::stop_flag(),
+        )
+    }
+
     fn render_frame(
         &self,
         comp: Uuid,
@@ -744,6 +824,35 @@ impl Host for Headless {
     #[cfg(feature = "media")]
     fn footage_info(&self, item: Uuid) -> Option<lumit_script::FootageInfo> {
         crate::script::footage_info(crate::script::footage_source(&self.bridge_state(), item)?)
+    }
+
+    fn model_file(&self, item: Uuid) -> Result<lumit_script::ModelFile, ScriptError> {
+        crate::script_models::model_file(&self.store().snapshot(), item)
+    }
+
+    fn model_rows(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+    ) -> Result<lumit_script::ModelRows, ScriptError> {
+        crate::script_models::model_rows(doc, layer)
+    }
+
+    fn model_kind(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+        rows: lumit_script::ModelRows,
+    ) -> Result<lumit_core::model::LayerKind, ScriptError> {
+        crate::script_models::model_kind(doc, layer, rows)
+    }
+
+    fn first_lights(&self, comp: &Composition) -> Vec<Layer> {
+        crate::script_models::first_lights(comp)
+    }
+
+    fn colour_config(&self, path: &Path) -> Result<lumit_core::model::MediaRef, ScriptError> {
+        crate::script_models::colour_config(self.path().as_deref(), path)
     }
 
     fn stop_flag(&self) -> Arc<AtomicBool> {

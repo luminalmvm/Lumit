@@ -64,7 +64,11 @@ class ViewerMenuHost {
   /// layer controls while they're up, because they know what's under the
   /// pointer. Every tool leaves a right click to them.
   void Function(TapUpDetails)? openPicture;
+
+  bool Function(PathEnd end)? carryPath;
 }
+
+typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
 
 /// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
 /// column, which every row in a Viewer menu keeps so the names share one edge.

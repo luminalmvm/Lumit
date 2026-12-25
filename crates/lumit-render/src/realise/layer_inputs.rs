@@ -340,7 +340,7 @@ impl Realiser<'_> {
         } else {
             let key = auxiliary_cache::key(
                 &m.fx,
-                (m.tex_w, m.tex_h),
+                (lw, lh),
                 premultiplied,
                 m.nested.is_none()
                     && m.colour_tables.iter().all(Option::is_none)
@@ -361,14 +361,14 @@ impl Realiser<'_> {
                 let roto: Vec<Option<wgpu::Texture>> = m
                     .roto_mattes
                     .iter()
-                    .map(|s| s.as_ref().map(|r| self.roto_texture(r, m.tex_w, m.tex_h)))
+                    .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                     .collect();
                 let planes: Vec<Option<wgpu::Texture>> = m
                     .planes
                     .iter()
                     .map(|slot| {
                         slot.as_ref()
-                            .map(|p| self.plane_texture(p, m.tex_w, m.tex_h))
+                            .map(|p| self.plane_texture(p, lw, lh))
                     })
                     .collect();
                 let side = crate::fxops::Side {
@@ -379,7 +379,7 @@ impl Realiser<'_> {
                     neighbour: None,
                 };
                 let px = if m.natural_size.0 > 0.0 {
-                    m.tex_w as f32 / m.natural_size.0
+                    lw as f32 / m.natural_size.0
                 } else {
                     1.0
                 };
@@ -394,13 +394,18 @@ impl Realiser<'_> {
                     .collect();
                 let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
                     plans.iter().map(|f| &**f).collect();
+                let rescaled = (m.nested.is_some() && lw != m.tex_w && m.tex_w > 0).then(|| {
+                    let mut ops = m.fx.clone();
+                    ops.rescale_spatial(lw as f32 / m.tex_w as f32);
+                    ops
+                });
                 crate::fxops::run_ops(
                     self.fx,
                     &self.ctx,
                     linear,
-                    m.tex_w,
-                    m.tex_h,
-                    &m.fx,
+                    lw,
+                    lh,
+                    rescaled.as_ref().unwrap_or(&m.fx),
                     &[],
                     &[],
                     &tables,

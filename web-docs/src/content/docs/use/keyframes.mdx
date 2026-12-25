@@ -104,11 +104,15 @@ first row selected.
 - A copied value replaces the value of a row with no keyframes, and sets a keyframe at the
   playhead on a row that has them.
 - With layers selected and no property rows, each layer takes the keyframes on its own
-  matching property. Masks and shape items are matched by name, then by position; effects
+  matching property. Masks and shape items are matched by the item itself, then by name,
+  then by position; effects
   by kind. A layer lacking the effect gets a copy of it, and anything else a layer lacks is
   skipped.
 - You can paste into a clip’s **Transform** before you’ve changed its values. Select the
   property row on the clip to keep the layer’s own keyframes untouched.
+- Keyframes of a **Path**, a mask's or a shape's, paste onto any **Path** row and start a
+  still one animating. A rectangle, ellipse, polygon or star takes none until
+  [**Convert to path**](/use/shapes/#rectangles-ellipses-polygons-and-stars).
 - One paste is one undo step.
 
 A copy also puts the keyframes on the system clipboard as text: a tab-separated table of
@@ -157,6 +161,10 @@ stops, a shape's fill, stroke and gradient colours, a light's **Colour** and **H
 and a 3D model's material colours. Alpha blends on its own. Where red, green and blue are
 not keyed at the same times, or one has an expression, each blends on its own. On a colour
 row, **Add keyframe** between two keyframes takes the colour showing.
+
+A keyed colour can take its own mixing instead: **Project**, **OKLab**, **OKLCh**, **RGB**
+or **Display**, which mixes the values the screen shows. On an effect's colour row it is
+**Colour mixing** on the row's menu, shown while the colour has keys.
 
 ### Set the interpolation
 

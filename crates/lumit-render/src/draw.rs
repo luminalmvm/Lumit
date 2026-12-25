@@ -53,8 +53,8 @@ pub struct MatteDraw {
     pub pre: Option<[[f32; 4]; 4]>,
     pub luma: bool,
     pub inverted: bool,
-    /// The matte source's own effect stack, resolved at the matte's layer time
-    /// (docs/impl/layer-input.md). Non-empty only when the consumer's
+    /// The stack the matte source's own picture runs, styles included, at its
+    /// layer time (docs/impl/layer-input.md). Non-empty only when the consumer's
     /// `MatteRef::source` is `EffectsAndMasks` — the effects then run on the matte
     /// texture (upload → linearise → `run_ops`) before it is composited alone, so
     /// a keyed or blurred matte gates by its processed pixels. Empty for None /
@@ -84,9 +84,9 @@ pub struct MatteDraw {
     /// comp's size. A comp has no pixels until it is rendered, so `pixels_for`
     /// answers None for one, and a track matte set to a precomp silently
     /// gated nothing at all until this field existed (the layer-input twin of
-    /// the same hole was `DofInputDraw::nested`). The source-mode
-    /// masks/effects toggles do not apply to a comp reference — the comp
-    /// renders as itself, its layers' own masks and effects included.
+    /// the same hole was `DofInputDraw::nested`). The masks toggle does not
+    /// apply to a comp reference, which renders as itself; Effects and masks
+    /// runs the Precomp layer's own stack on it.
     pub nested: Option<Box<NestedInputDraw>>,
     /// The matte source's own OCIO colour space, carried for the same
     /// reason and read the same way as [`DrawSource::Pixels::colour_space`]: a

@@ -102,12 +102,14 @@ pub(crate) fn expand(
     source: &str,
     script: Option<&Path>,
     folder: Option<&Path>,
+    anywhere: bool,
 ) -> Result<Source, (ScriptError, usize)> {
     let here = script
         .and_then(|s| std::path::absolute(s).ok())
         .and_then(|s| s.parent().map(Path::to_path_buf));
     let mut splicer = Splicer {
         folder,
+        anywhere,
         out: Source {
             text: String::with_capacity(source.len()),
             pieces: Vec::new(),
@@ -128,6 +130,7 @@ pub(crate) fn expand(
 
 struct Splicer<'a> {
     folder: Option<&'a Path>,
+    anywhere: bool,
     out: Source,
     seen: Vec<PathBuf>,
     paths: Vec<PathBuf>,
@@ -156,7 +159,7 @@ impl Splicer<'_> {
             };
             match directive(line) {
                 Some(("include", name)) => {
-                    let Some(here) = here.filter(|_| self.folder.is_some()) else {
+                    let Some(here) = here.filter(|_| self.folder.is_some() || self.anywhere) else {
                         return Err((
                             ScriptError::BadArgs(
                                 "This script has no folder of its own, so it cannot include files."
@@ -228,7 +231,8 @@ impl Splicer<'_> {
         }
         let mut reached = Vec::new();
         for place in places {
-            if reach.reads(reach::plain(&place)?) {
+            reach::plain(&place)?;
+            if self.anywhere || reach.reads(&place) {
                 reached.push(place);
             }
         }

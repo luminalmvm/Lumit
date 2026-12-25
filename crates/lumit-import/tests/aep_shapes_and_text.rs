@@ -35,9 +35,9 @@ fn shape_contents_arrive_where_after_effects_draws_them() {
         panic!("a shape layer");
     };
     assert_eq!(contents.len(), 2, "one fill and one stroke");
-    // Measured round the outside of the 8 px outline, so 4 px more each side.
+    // Room for the 8 px outline's mitres at After Effects' limit of 4: 16 px each side.
     let bounds = lumit_core::shape::contents_bounds(contents, 0.0).unwrap();
-    assert_eq!(bounds, (-204.0, -104.0, 204.0, 104.0));
+    assert_eq!(bounds, (-216.0, -116.0, 216.0, 116.0));
     let art = items(contents);
     assert!(art.iter().any(|item| item.fill.is_some()));
     assert!(art

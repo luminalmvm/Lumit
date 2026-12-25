@@ -493,3 +493,70 @@ fn centre_red(px: &[u8]) -> u8 {
 mod compositing;
 mod lighting;
 mod neighbours;
+
+#[test]
+fn a_shutter_sample_draws_a_shape_as_large_as_the_camera_above_shows_it() {
+    use lumit_core::mask::{BezierPath, Vertex};
+    let mut camera = accumulation_adjustment(1.0);
+    camera.effects.clear();
+    camera.transform.position_x = Property::fixed(160.0);
+    camera.transform.position_y = Property::fixed(90.0);
+    camera.transform.position_z = Property::fixed(-20.0);
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(400.0),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
+            400.0,
+            (160.0, 90.0, 0.0),
+        )),
+    };
+    let corner = |x: f64, y: f64| Vertex {
+        pos: (x, y),
+        tan_in: (0.0, 0.0),
+        tan_out: (0.0, 0.0),
+    };
+    let path = BezierPath {
+        vertices: vec![corner(0.0, 0.0), corner(100.0, 0.0), corner(100.0, 100.0)],
+        closed: true,
+    };
+    let contents = vec![lumit_core::shape::modifier::ShapeEntry::Item(
+        lumit_core::shape::ShapeItem::filled("Art", path, LinearColour([1.0; 4])),
+    )];
+    let mut art = accumulation_adjustment(1.0);
+    art.effects.clear();
+    art.kind = LayerKind::Shape { contents };
+    art.switches.three_d = true;
+    art.transform.anchor_x = Property::fixed(50.0);
+    art.transform.anchor_y = Property::fixed(50.0);
+    art.transform.position_x = Property::fixed(160.0);
+    art.transform.position_y = Property::fixed(90.0);
+    let comp = comp_with(30, vec![camera, accumulation_adjustment(8.0), art]);
+    let mut doc = Document::new();
+    doc.items.push(lumit_core::model::ProjectItem::Composition(
+        comp.clone().into(),
+    ));
+    let doc = Arc::new(doc);
+    let size = |draws: &[CompLayerDraw]| {
+        draws.iter().find_map(|d| match &d.source {
+            DrawSource::Pixels { tex_w, tex_h, .. } => Some((*tex_w, *tex_h)),
+            _ => None,
+        })
+    };
+    let frame = build_comp_draws(&doc, &comp, 1.0, &HashMap::new(), &mut vec![comp.id]);
+    let below = &comp.layers[2..];
+    let none = HashMap::new();
+    let (sample, _) = below_draws_at(
+        &doc,
+        &comp,
+        below,
+        1.0,
+        1.0,
+        None,
+        &none,
+        &mut vec![comp.id],
+    );
+    let drawn = size(&frame).unwrap();
+    assert!(drawn.0 > 1000, "drawn at the camera's zoom, {drawn:?}");
+    assert_eq!(size(&sample), Some(drawn));
+}

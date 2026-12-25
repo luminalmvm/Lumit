@@ -1441,7 +1441,7 @@
         numProperties: { get: function () { return this._list().length; } },
     });
     EffectGroup.prototype.addProperty = function (name) {
-        var made = command('effect.add', { comp: this._layer._comp._id, layer: this._layer._id, effect: String(name) });
+        var made = command('effect.add', { comp: this._layer._comp._id, layer: this._layer._id, effect: String(name), imported: true });
         return effectFor(this._layer, made);
     };
     EffectGroup.prototype.property = function (which) {

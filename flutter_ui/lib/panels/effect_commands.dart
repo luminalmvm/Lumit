@@ -652,7 +652,9 @@ class EffectCommands {
                     'remove',
                     material ? l10n.reset : l10n.delete,
                     () => remove(context),
-                    action: onStack ? 'edit.delete.selection' : null,
+                    action: onStack || style && !material
+                        ? 'edit.delete.selection'
+                        : null,
                     ticked: false,
                     enabled: !locked,
                   ),

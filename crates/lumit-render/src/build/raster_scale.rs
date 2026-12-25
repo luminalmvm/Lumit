@@ -4,6 +4,7 @@ use lumit_gpu::composite::concat_place;
 type Place = [[f32; 4]; 4];
 
 const NEAR: f64 = 1e-4;
+const OFF_GRID: f64 = 1.0 / 64.0;
 
 pub(crate) type Part = [f64; 4];
 
@@ -59,12 +60,6 @@ impl Seen {
             on_plane: self.on_plane || three_d,
             ..self
         }
-    }
-
-    /// How many frame pixels one of a layer's own pixels covers at most, the
-    /// camera left out: `world` places it in its own comp.
-    pub(super) fn flat(&self, world: Place) -> f32 {
-        self.placed(world) * self.gain
     }
 
     fn placed(&self, world: Place) -> f32 {
@@ -129,6 +124,45 @@ impl Seen {
             }
             None => (flat * self.gain, None),
         }
+    }
+
+    pub(super) fn still(
+        &self,
+        world: Place,
+        three_d: bool,
+        (w, h): (f64, f64),
+    ) -> Option<(f64, [f64; 2])> {
+        let placed = self.outer.map_or(world, |o| concat_place(o, world));
+        let (fw, fh) = self.frame;
+        let rows = if self.camera_sees(three_d) {
+            lumit_core::camera::projection(&self.camera, fw, fh)
+        } else {
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        };
+        let at = |u: f64, v: f64| {
+            let p: [f64; 4] = std::array::from_fn(|i| {
+                f64::from(placed[3][i]) + f64::from(placed[0][i]) * u + f64::from(placed[1][i]) * v
+            });
+            let [x, y, z] = rows.map(|r| (0..4).map(|i| r[i] * p[i]).sum::<f64>());
+            (z > NEAR).then(|| [x / z, y / z])
+        };
+        let (from, right, down, far) = (at(0.0, 0.0)?, at(w, 0.0)?, at(0.0, h)?, at(w, h)?);
+        let k = (right[0] - from[0]) / w;
+        let off = |p: [f64; 2], u: f64, v: f64| {
+            (p[0] - from[0] - k * u)
+                .abs()
+                .max((p[1] - from[1] - k * v).abs())
+        };
+        let gain = f64::from(self.gain);
+        let worst = off(right, w, 0.0)
+            .max(off(down, 0.0, h))
+            .max(off(far, w, h));
+        (k.is_finite() && k > 0.0 && worst * gain <= OFF_GRID)
+            .then(|| (k * gain, from.map(|c| c * gain)))
     }
 
     pub(crate) fn at_camera(self, camera: CameraPose) -> Self {

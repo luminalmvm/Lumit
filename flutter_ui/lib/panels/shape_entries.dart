@@ -45,6 +45,24 @@ extension ShapeEntries on List<BridgeShapeEntry> {
           if (e.kind case BridgeShapeEntryKind_Item(:final field0)) field0,
       ];
 
+  Iterable<BridgeShapeItem> get visibleDrawnPaths {
+    final out = <BridgeShapeItem>[];
+    int? hiddenGroupDepth;
+    for (final e in this) {
+      if (hiddenGroupDepth != null && e.depth > hiddenGroupDepth) continue;
+      hiddenGroupDepth = null;
+      if (e.kind case BridgeShapeEntryKind_Group(:final field0)
+          when field0.hidden) {
+        hiddenGroupDepth = e.depth;
+      }
+      if (e.kind case BridgeShapeEntryKind_Item(:final field0)
+          when !field0.hidden && field0.primitive == null) {
+        out.add(field0);
+      }
+    }
+    return out;
+  }
+
   /// The modifier entries, groups opened, in list order.
   Iterable<BridgeShapeModifier> get modifiers => [
         for (final e in this)

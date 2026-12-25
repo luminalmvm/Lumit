@@ -65,20 +65,60 @@ pub(super) fn draw_order(
     order
 }
 
-pub(super) fn runs_of<'a, 'b>(
+pub(super) fn runs_of<'a>(
     layers: &[CompLayerDraw],
     order: &[usize],
-    placed: &'b [lumit_gpu::composite::CompositeLayer<'a>],
-) -> Vec<&'b [lumit_gpu::composite::CompositeLayer<'a>]> {
+    placed: &[lumit_gpu::composite::CompositeLayer<'a>],
+) -> Vec<Vec<lumit_gpu::composite::CompositeLayer<'a>>> {
     let mut runs = Vec::new();
-    let mut start = 0;
-    for (k, &i) in order.iter().enumerate() {
-        if layers.get(i).is_some_and(|l| !l.three_d || l.ends_run) {
-            runs.push(&placed[start..k]);
-            runs.push(&placed[k..=k]);
-            start = k + 1;
+    let mut run = Vec::new();
+    for (&i, at) in order.iter().zip(placed) {
+        let Some(l) = layers.get(i) else {
+            run.push(at.clone());
+            continue;
+        };
+        let copies = copies(l, at);
+        if !l.three_d || l.ends_run {
+            runs.push(std::mem::take(&mut run));
+            runs.push(copies);
+        } else {
+            run.extend(copies);
         }
     }
-    runs.push(&placed[start..]);
+    runs.push(run);
     runs
+}
+
+const DEPTH_COPIES: usize = 16;
+
+fn copies<'a>(
+    l: &CompLayerDraw,
+    at: &lumit_gpu::composite::CompositeLayer<'a>,
+) -> Vec<lumit_gpu::composite::CompositeLayer<'a>> {
+    let n = l.mb.len();
+    if n == 0 || !l.three_d {
+        return vec![at.clone()];
+    }
+    let picks = n.min(DEPTH_COPIES);
+    let (dx, dy) = (at.anchor.0 - l.anchor.0, at.anchor.1 - l.anchor.1);
+    (0..picks)
+        .map(|k| {
+            let s = &l.mb[if picks == 1 {
+                0
+            } else {
+                k * (n - 1) / (picks - 1)
+            }];
+            lumit_gpu::composite::CompositeLayer {
+                position: s.position,
+                anchor: (s.anchor.0 + dx, s.anchor.1 + dy),
+                scale: s.scale,
+                rotation_deg: s.rotation_deg,
+                z: s.z,
+                rotation_x_deg: s.rotation_x_deg,
+                rotation_y_deg: s.rotation_y_deg,
+                pre: s.pre.or(l.pre),
+                ..at.clone()
+            }
+        })
+        .collect()
 }

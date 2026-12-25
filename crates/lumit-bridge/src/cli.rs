@@ -52,11 +52,13 @@ Lumit on the command line.
 
 Usage:
   lumit-cli export <project.lum|template.lumt> [--comp <name>]... [--all-comps]
-                   [--preset <name>] [--range <in>-<out>] [--captions <how>]
-                   [--out <file>] [--format lottie|dotlottie|svg] [--text shapes|text]
+                   [--preset <name> | --spec <file>] [--range <in>-<out>] [--captions <how>]
+                   [--out <file> [--overwrite]] [--format lottie|dotlottie|svg] [--text shapes|text]
                    [--minify] [--data <file>] [--rows <first>-<last>]
-  lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file>]
+  lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file> [--overwrite]]
                 [--arg <key>=<value>]...
+  lumit-cli pack <project.lum> --out <copy.lum>
+  lumit-cli pack <project.lum> --collect --out <folder>
   lumit-cli mcp [--project <project.lum>]
   lumit-cli --help
   lumit-cli --version
@@ -68,6 +70,7 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
                Repeat it for more comps, each to its own file.
   --all-comps  Every comp in the project.
   --preset     A saved export preset, by the name Lumit's Export window shows.
+  --spec       A JSON file holding the export settings of one preset.
   --range      The frames to export, first and last, such as 0-119. Without it,
                the work area, or the whole comp when there is none.
   --captions   What happens to caption layers: burn draws them into the picture,
@@ -88,11 +91,15 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
                which may hold {Column}, {row}, {comp} and {date}.
   --rows       With --data, the rows to export, first and last, counting from 1.
 
+pack       Write a new .lum with its footage inside it.
+  --collect  Write project.lum with media and fonts beside it in a new folder.
+
 run        Run a JavaScript or After Effects (.jsx) script on a project, or on a
            new empty one.
   --project  The project to open.
   --save     Save the project over its file when the script has finished.
   --save-as  Save it as this file instead.
+  --overwrite  Allow --save-as or an export's --out to replace a file.
   --arg      Text for the script, read as lumit.args. A file named this way
              can be read by the script.
 
@@ -116,6 +123,11 @@ enum Command {
     },
     Help,
     Version,
+    Pack {
+        project: PathBuf,
+        out: PathBuf,
+        collect: bool,
+    },
     Export {
         project: PathBuf,
         how: Export,
@@ -141,6 +153,8 @@ struct Export {
     comps: Vec<String>,
     all: bool,
     preset: Option<String>,
+    spec: Option<PathBuf>,
+    overwrite: bool,
     /// First and last frame, both exported.
     range: Option<(u64, u64)>,
     /// The file, or with several comps the folder.
@@ -160,6 +174,7 @@ enum Save {
     No,
     Over,
     As(PathBuf),
+    Replace(PathBuf),
 }
 
 /// The command line, as the `lumit-cli` launcher calls it. It reads the
@@ -201,6 +216,20 @@ fn main() -> i32 {
             Ok(())
         }
         Command::Export { project, how } => export(&project, how),
+        Command::Pack {
+            project,
+            out: path,
+            collect,
+        } => open(&project).and_then(|host| {
+            let answer = lumit_script::dispatch(
+                &host,
+                "project.pack",
+                serde_json::json!({"path": path, "collect":collect}),
+            )
+            .map_err(|e| e.to_string())?;
+            out!("{answer}");
+            Ok(())
+        }),
         Command::Run {
             script,
             project,
@@ -318,6 +347,7 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
     };
     let mut positional: Vec<PathBuf> = Vec::new();
     let mut how = Export::default();
+    let mut collect = false;
     let mut project = None;
     let mut save = Save::No;
     let mut script_args = BTreeMap::new();
@@ -325,9 +355,12 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
     while let Some(arg) = rest.pop() {
         let flag = arg.to_str().unwrap_or_default().to_owned();
         match (first.as_str(), flag.as_str()) {
+            ("pack", "--collect") => collect = true,
+            ("export" | "run", "--overwrite") => how.overwrite = true,
             ("export", "--comp") => how.comps.push(text(wants(&flag, rest.pop())?)?),
             ("export", "--all-comps") => how.all = true,
             ("export", "--preset") => how.preset = Some(text(wants(&flag, rest.pop())?)?),
+            ("export", "--spec") => how.spec = Some(PathBuf::from(wants(&flag, rest.pop())?)),
             ("export", "--range") => {
                 let range = text(wants(&flag, rest.pop())?)?;
                 let frames = range
@@ -339,7 +372,9 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
                     })?;
                 how.range = Some(frames);
             }
-            ("export", "--out") => how.out = Some(PathBuf::from(wants(&flag, rest.pop())?)),
+            ("export" | "pack", "--out") => {
+                how.out = Some(PathBuf::from(wants(&flag, rest.pop())?))
+            }
             ("export", "--data") => how.data = Some(PathBuf::from(wants(&flag, rest.pop())?)),
             ("export", "--rows") => {
                 let range = text(wants(&flag, rest.pop())?)?;
@@ -411,7 +446,20 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
         _ => Err(format!("{first} takes one {what}.")),
     };
     match first.as_str() {
+        "pack" => Ok(Command::Pack {
+            project: one("a project")?,
+            out: how.out.ok_or("pack needs --out.")?,
+            collect,
+        }),
         "export" => {
+            if how.overwrite
+                && (how.out.is_none() || how.data.is_some() || how.all || how.comps.len() > 1)
+            {
+                return Err("--overwrite needs one export with a named --out file.".into());
+            }
+            if how.spec.is_some() && how.preset.is_some() {
+                return Err("--spec and --preset go one at a time.".into());
+            }
             if how.all && !how.comps.is_empty() {
                 return Err("--all-comps and --comp go one at a time.".into());
             }
@@ -427,6 +475,12 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
             })
         }
         "run" => {
+            if how.overwrite {
+                let Save::As(path) = save else {
+                    return Err("--overwrite needs --save-as.".into());
+                };
+                save = Save::Replace(path);
+            }
             if save == Save::Over && project.is_none() {
                 return Err("--save needs --project. A new project saves with --save-as.".into());
             }
@@ -486,12 +540,15 @@ fn note_unreadable_frames() {
 
 fn export(project: &Path, how: Export) -> Result<(), String> {
     if let Some(format) = vector::format_of(&how) {
+        if how.spec.is_some() {
+            return Err("A vector export takes no --spec.".into());
+        }
         return vector::export(project, &how, format);
     }
     let stop = interrupt::stop_flag();
     // The preset first, so a misspelt name is heard before the project opens.
-    let mut settings = match &how.preset {
-        Some(name) => crate::export::preset_get(name).ok_or_else(|| {
+    let mut settings = match (&how.preset, &how.spec) {
+        (Some(name), _) => crate::export::preset_get(name).ok_or_else(|| {
             let names: Vec<String> = crate::export::preset_list()
                 .into_iter()
                 .map(|p| p.name)
@@ -501,7 +558,8 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
                 names.join(", ")
             )
         })?,
-        None => crate::export::from_export_spec(&ExportSpec::default())
+        (None, Some(path)) => crate::script_export::read(path)?,
+        (None, None) => crate::export::from_export_spec(&ExportSpec::default())
             .ok_or("This build of Lumit cannot export.")?,
     };
     settings.captions = how.captions.unwrap_or(settings.captions);
@@ -544,6 +602,21 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
             }
             _ => export_name(&folder, &settings, name),
         };
+        if !how.overwrite
+            && how.out.is_some()
+            && comps.len() == 1
+            && crate::export::taken::path_taken(
+                &file.to_string_lossy(),
+                &settings.codec,
+                settings.captions,
+                &settings.also,
+            )
+        {
+            return Err(format!(
+                "{} is taken. Give another name or use --overwrite.",
+                file.display()
+            ));
+        }
         match export_one(&host, &stop, *comp, &settings, how.range, file) {
             Ok(path) => out!("{}", path.display()),
             // One comp's failure is the program's.
@@ -690,10 +763,16 @@ fn run(
     let target = match &save {
         Save::No => None,
         Save::Over => Some(host.save_target(None)),
-        Save::As(path) => Some(host.save_target(Some(path))),
+        Save::As(path) | Save::Replace(path) => Some(host.save_target(Some(path))),
     };
     let target = target.transpose().map_err(|e| e.to_string())?;
     if let Some(target) = &target {
+        if matches!(save, Save::As(_)) && target.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is already there. Give another name or use --overwrite.",
+                target.display()
+            ));
+        }
         host.claim(target).map_err(|e| e.to_string())?;
     }
     // Files named on the command line are the ones the script may read.
@@ -708,7 +787,7 @@ fn run(
         .unwrap_or_else(|| "Script".into());
     note!("Running {name}");
     let alert = |message: &str| note!("{message}");
-    let report = lumit_script::script::run(
+    let report = lumit_script::script::run_with_log(
         &host,
         &source,
         RunOptions {
@@ -724,15 +803,19 @@ fn run(
             // The person running this is the one aiming it.
             limits: Limits::Off,
         },
+        Some(|line| note!("{line}")),
     );
-    for line in &report.log {
-        note!("{line}");
-    }
     let finished = finish_exports(&host, &stop, report.result.is_ok());
     note_unreadable_frames();
     let value = report.result.map_err(|e| format!("{name}: {e}"))?;
     finished?;
     if let Some(target) = target {
+        if matches!(save, Save::As(_)) && target.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is already there. Give another name or use --overwrite.",
+                target.display()
+            ));
+        }
         let saved = host.save(Some(&target)).map_err(|e| e.to_string())?;
         note!("Saved {}", saved.display());
     }

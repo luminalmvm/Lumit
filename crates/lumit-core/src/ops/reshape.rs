@@ -1,6 +1,10 @@
 use super::{Op, OpError};
+use crate::anim::Animation;
 use crate::edits::comp_settings::through_lock;
-use crate::model::Document;
+use crate::model::{
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
+};
+
 use crate::time::{CompTime, Duration};
 use uuid::Uuid;
 
@@ -123,5 +127,103 @@ pub(super) fn crop_comp_to_region(
         gain: 1.0,
     }
     .apply(c, &mut ops);
+    for parent in doc.comps() {
+        ops.extend(layers_placing_moved_back(parent, comp, (x, y)));
+    }
     Ok(Op::Batch { ops })
+}
+
+const POSITION: [TransformProp; 2] = [TransformProp::PositionX, TransformProp::PositionY];
+const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
+
+fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let comp = parent.id;
+    let mut ops = Vec::new();
+    for l in &parent.layers {
+        if !matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == placed) {
+            continue;
+        }
+        let mut moves = moved_back(comp, l, ANCHOR, corner);
+        if let Some(masks) = crate::shape::masks_on_art(&l.masks, corner) {
+            moves.push(Op::SetLayerMasks {
+                comp,
+                layer: l.id,
+                masks,
+            });
+        }
+        if let Some(effects) = effect_points_moved_back(&l.effects, corner) {
+            moves.push(Op::SetLayerEffects {
+                comp,
+                layer: l.id,
+                effects,
+            });
+        }
+        ops.extend(through_lock(comp, l, moves));
+        for child in parent.layers.iter().filter(|c| c.parent == Some(l.id)) {
+            let moves = moved_back(comp, child, POSITION, corner);
+            ops.extend(through_lock(comp, child, moves));
+        }
+    }
+    ops
+}
+
+fn moved_back(comp: Uuid, layer: &Layer, props: [TransformProp; 2], corner: (f64, f64)) -> Vec<Op> {
+    props
+        .into_iter()
+        .zip([corner.0, corner.1])
+        .filter_map(|(prop, delta)| {
+            let animation = shifted(&layer.transform.get(prop)?.animation, -delta)?;
+            Some(Op::SetTransformProperty {
+                comp,
+                layer: layer.id,
+                prop,
+                animation,
+            })
+        })
+        .collect()
+}
+
+fn effect_points_moved_back(
+    effects: &[EffectInstance],
+    corner: (f64, f64),
+) -> Option<Vec<EffectInstance>> {
+    let mut out = effects.to_vec();
+    let mut moved = false;
+    for effect in &mut out {
+        let Some(def) = crate::fx::builtins::def(&effect.effect.match_name) else {
+            continue;
+        };
+        for pair in def.schema().place_pairs() {
+            for (id, delta) in [(pair.x, corner.0), (pair.y, corner.1)] {
+                let param = effect.params.iter_mut().find(|p| p.id == id);
+                if let Some(EffectValue::Float(property)) = param.map(|p| &mut p.value) {
+                    if let Some(animation) = shifted(&property.animation, -delta) {
+                        property.animation = animation;
+                        moved = true;
+                    }
+                }
+            }
+        }
+    }
+    moved.then_some(out)
+}
+
+/// `ops` for one layer, with the lock lifted around them when the layer has one.
+///
+/// **A comp-level reshape moves the whole world, and a locked layer rides with
+/// it** — which is what After Effects does, and the only behaviour that keeps
+/// the picture together: a locked layer left where it was would sit at the
+/// wrong time, or in the wrong place, beside everything that moved. Without
+/// this the whole command would refuse, because the lock guard reads
+/// each member of the batch on its own way through [`apply`] and a span or a
+/// position is exactly what a lock protects.
+///
+/// The lock comes off and goes back on **inside the same batch**, so it is one
+/// undo step and the journal holds no unlocked moment anyone can stop at — and
+/// the batch's own reversal puts the switch back the same way.
+fn shifted(animation: &Animation, delta: f64) -> Option<Animation> {
+    if delta == 0.0 {
+        return None;
+    }
+    crate::anim::remapped(animation, 1.0, delta)
 }

@@ -414,6 +414,7 @@ pub struct Precompose<'a> {
     pub leave_attributes: bool,
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
+    pub keep_group: bool,
     /// How long a layer's source runs, where it can be known: a nested comp's
     /// length, or a footage file's once probed.
     pub source_length: &'a dyn Fn(&Layer) -> Option<lumit_core::time::Duration>,
@@ -453,6 +454,12 @@ pub fn precompose_ops(
     precompose::precompose_ops(doc, comp, asked)
 }
 
+pub fn can_precompose_group_contents(
+    comp: &lumit_core::model::Composition,
+    group: Uuid,
+) -> Result<bool, lumit_core::ops::OpError> {
+    precompose_group::GroupPack::new(comp, group).map(|pack| pack.without_root().is_ok())
+}
 
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
 /// clip's, a node graph Read box's (which may be any project item) and a Node

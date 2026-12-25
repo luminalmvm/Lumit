@@ -22,10 +22,19 @@ pub(super) fn precompose_ops(
         leave_attributes,
         adjust_duration,
         group,
+        keep_group,
         source_length,
     } = asked;
 
     let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
+    let (inner_groups, root_header) = match &group {
+        Some(pack) if !keep_group => {
+            let (groups, header) = pack.without_root()?;
+            (groups, Some(header))
+        }
+        Some(pack) => (pack.groups(), None),
+        None => (Vec::new(), None),
+    };
     let leave_attributes = leave_attributes && group.is_none();
     let adjust_duration = adjust_duration && group.is_none();
 
@@ -201,7 +210,7 @@ pub(super) fn precompose_ops(
             .as_ref()
             .map_or_else(Default::default, |_| comp.blending),
         sound_mix: false,
-        groups: group.as_ref().map_or_else(Vec::new, GroupPack::groups),
+        groups: inner_groups,
         beat_grid: None,
         id: Uuid::now_v7(),
         name: name.clone(),
@@ -320,6 +329,13 @@ pub(super) fn precompose_ops(
             .iter()
             .filter(|l| !packed.iter().any(|p| p.id == l.id)),
     );
+    if let Some(header) = root_header {
+        layer.effects = header.effects;
+        layer.styles = header.styles;
+        if header.label != 0 {
+            layer.label = header.label;
+        }
+    }
     let layer_id = layer.id;
     ops.push(Op::AddLayer {
         comp: comp.id,

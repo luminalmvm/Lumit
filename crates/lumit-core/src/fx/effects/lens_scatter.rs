@@ -10,7 +10,13 @@ use lumit_fx_macros::Effect;
 pub const LENS_SCATTER_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "Light",
-        params: &["light_stops", "threshold", "knee", "response"],
+        params: &[
+            "light_stops",
+            "threshold",
+            "threshold_on",
+            "knee",
+            "response",
+        ],
         collapsed: true,
         visible_when: None,
         visible_when_lens_elements: None,
@@ -155,6 +161,13 @@ pub struct LensScatter {
 
     #[slider(min = 0.0, max = 4.0, default = 1.0, hard_min = 0.0, unit = Raw)]
     pub threshold: f32,
+
+    #[choice(
+        label = "Threshold on",
+        options = ["Brightest channel", "Weakest channel"],
+        default = 0
+    )]
+    pub threshold_on: u32,
 
     #[slider(min = 0.0, max = 2.0, default = 0.5, hard_min = 0.0, unit = Raw)]
     pub knee: f32,
@@ -433,6 +446,7 @@ impl LensScatter {
                 threshold: self.threshold.max(0.0),
                 knee: self.knee.max(0.0),
                 response: self.response.clamp(0.0, 4.0),
+                weakest: self.threshold_on == 1,
             },
             glow: amount * self.glow.max(0.0),
             filter: (amount * self.filter.max(0.0)).min(1.0),

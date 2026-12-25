@@ -1056,6 +1056,7 @@ mod tests {
     use uuid::Uuid;
 
     mod change_observer;
+    mod reshape;
     mod shared_project;
     mod staged_edits;
 
@@ -2919,61 +2920,6 @@ mod tests {
             store.snapshot().comp(comp_id).unwrap().duration,
             Duration(Rational::new(10, 1).unwrap())
         );
-    }
-
-    /// **Crop comp to the region of interest**: the frame becomes the
-    /// rectangle and every unparented layer moves back by its corner, so the
-    /// picture inside it does not budge. A parented layer travels with its
-    /// parent and must not be moved twice.
-    #[test]
-    fn cropping_a_comp_to_a_region_round_trips() {
-        let store = DocumentStore::new(Document::new());
-        let mut comp = test_comp();
-        let comp_id = comp.id;
-        let mut free = test_layer(Uuid::now_v7());
-        free.transform.position_x = crate::anim::Property::fixed(960.0);
-        free.transform.position_y = crate::anim::Property::fixed(540.0);
-        let free_id = free.id;
-        let mut child = test_layer(Uuid::now_v7());
-        child.parent = Some(free_id);
-        child.transform.position_x = crate::anim::Property::fixed(100.0);
-        let child_id = child.id;
-        comp.layers = vec![free, child];
-        store
-            .commit(Op::AddItem {
-                index: 0,
-                item: Box::new(ProjectItem::Composition(comp.into())),
-            })
-            .unwrap();
-        let before = json(&store.snapshot());
-
-        store
-            .commit(Op::CropCompToRegion {
-                comp: comp_id,
-                x: 200.0,
-                y: 100.0,
-                width: 640,
-                height: 480,
-            })
-            .unwrap();
-
-        let doc = store.snapshot();
-        let c = doc.comp(comp_id).unwrap();
-        assert_eq!((c.width, c.height), (640, 480));
-        assert_eq!(c.duration, test_comp().duration, "cropping is not a trim");
-        let layer =
-            |c: &Composition, id: Uuid| c.layers.iter().find(|l| l.id == id).cloned().unwrap();
-        let free = layer(c, free_id);
-        assert_eq!(free.transform.position_x.value_at(0.0), 760.0);
-        assert_eq!(free.transform.position_y.value_at(0.0), 440.0);
-        assert_eq!(
-            layer(c, child_id).transform.position_x.value_at(0.0),
-            100.0,
-            "a parented layer moves with its parent, not on its own"
-        );
-
-        store.undo().unwrap();
-        assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
     }
 
     fn doc_with_node_graph() -> (DocumentStore, Uuid, crate::comp_graph::CompGraph) {

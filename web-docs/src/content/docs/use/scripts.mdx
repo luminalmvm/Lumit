@@ -98,6 +98,9 @@ and the save made before a project closes, run none.
   the project's folder or the script's.
 - A network path or a device is refused.
 - A script's values take at most 1 GB of memory.
+- `layer.place` returns at most 100,000 points per call. Each point counts once per time.
+- `project.pack` writes a new copy with the footage inside it. Its `left_out` list gives
+  the ids of footage items the copy could not carry.
 
 On the [command line](/use/command-line/#run-a-script), a script's saves, footage and
 exports go where it says.
@@ -122,6 +125,20 @@ In the browser, **File ▸ Scripts** has **Run script…** alone. A script runs 
 JavaScript, and the page waits until it ends. **Stop** does not reach it. A script there
 reads and writes no files, `File.openDialog()` answers null, and `show()` answers 2 at once.
 It reaches what the page does, such as the network.
+
+## Colours and materials
+
+`lumit.effect.set` takes `mixing` for a colour control, alone or with `keys`: `"Project"`,
+`"OKLab"`, `"OKLCh"`, `"RGB"` or `"Display"`. A keyed colour written with `layer.write`,
+such as a shape's fill or a light's colour, takes `"mixing": "display"` on each channel's
+property. A layer's `transform.material` takes `grazing` and `grazing_colour`, and an
+environment light's `environment` takes `background_source`, a layer's id.
+
+```js
+lumit.effect.set({
+  comp: "Main", layer: "Logo", effect: "Fill", param: "colour", mixing: "Display"
+});
+```
 
 ## After Effects scripts
 
@@ -188,8 +205,9 @@ Anything else stops the script with a message naming it.
 - `importFile()` imports as footage only. A file Lumit cannot read stops the script.
 - A numbered still always imports as the whole sequence.
 - A comp's or solid's pixel aspect is not kept.
-- `#target` lines are skipped. `#include`, `//@include` and `#includepath` read in files from
-  the script's own folder and the folders inside it, each once, 16 deep and 16 MB at most.
+- `#target` lines are skipped. `#include`, `//@include` and `#includepath` read in files
+  once each, 16 deep and 16 MB at most. With `lumit-cli run` they can come from any local folder.
+  In the app and over MCP they must be in the script's own folder or a folder inside it.
 - A file opens to read, write or append. What is written reaches the disk when the file is
   closed or the script ends. On Windows a path written `/c/folder` is read as `C:\folder`.
 - A script's window is drawn with Lumit's own controls. Fonts, colours and places are not

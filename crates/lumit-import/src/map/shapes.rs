@@ -17,6 +17,7 @@ use lumit_core::anim::{Animation, Property as LumProperty};
 use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
+use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::modifier::{
     Deform, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
@@ -350,6 +351,7 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
             "ADBE Vector Stroke Color",
             "ADBE Vector Stroke Opacity",
             "ADBE Vector Stroke Width",
+            "ADBE Vector Stroke Miter Limit",
         ];
         if moving.iter().any(|name| keyed(props, name)) {
             kept_still(conv, &here);
@@ -420,6 +422,14 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
         item.stroke_width = LumProperty::fixed(
             still_value(props, "ADBE Vector Stroke Width", 2.0) * chain_scale(&drawn.chain),
         );
+        let choice = |name: &str| still_value(props, name, 1.0) as u32;
+        let limit = still_value(props, "ADBE Vector Stroke Miter Limit", MITRE_LIMIT);
+        item.stroke_ends = StrokeEnds::from_lottie(
+            choice("ADBE Vector Stroke Line Cap"),
+            choice("ADBE Vector Stroke Line Join"),
+            LumProperty::fixed(limit),
+        )
+        .map(Box::new);
     }
     // A file leaves out a gradient at After Effects' own white to black.
     let ramp = child(props, "ADBE Vector Grad Colors")

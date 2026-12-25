@@ -1,5 +1,5 @@
 use super::modifier::ShapeEntry;
-use crate::paint::{PaintStroke, StrokeBuffer};
+use crate::mask::scan::Scratch;
 
 pub enum Image {
     Pixels(Vec<u8>),
@@ -40,24 +40,32 @@ pub fn rasterise(
 ) -> Image {
     if w.max(h) > u32::from(u16::MAX) || u64::from(w) * u64::from(h) < 512 * 1024 {
         return Image::Pixels(super::rasterise_contents_in(
-            contents, w, h, bounds, t, blend,
+            contents, w, h, bounds, t, blend, false,
         ));
     }
-    let mut surface = Surface {
-        rows: Some((0..h).map(|_| Row::default()).collect()),
-        bytes: Vec::new(),
-    };
-    super::draw::contents(contents, (w, h), bounds, t, blend, &mut surface);
-    if let Some(rows) = &surface.rows {
-        if let Some(runs) = encode(rows, w, h) {
-            return Image::Spans(Spans {
-                width: w,
-                height: h,
-                runs,
-            });
+    let mut rows: Vec<_> = (0..h).map(|_| Row::default()).collect();
+    let mut scratch = Scratch::new(w);
+    super::draw::batches(contents, (w, h), bounds, t, blend, |jobs| {
+        for job in jobs {
+            job.sparse(&mut rows, &mut scratch);
         }
+    });
+    if let Some(runs) = encode(&rows, w, h) {
+        return Image::Spans(Spans {
+            width: w,
+            height: h,
+            runs,
+        });
     }
-    Image::Pixels(surface.into_bytes(w, h))
+    let mut pixels = vec![0; w as usize * h as usize * 4];
+    for (row, dst) in rows.iter().zip(pixels.chunks_exact_mut(w as usize * 4)) {
+        row.runs(|first, end, colour| {
+            for px in dst[first * 4..end * 4].chunks_exact_mut(4) {
+                px.copy_from_slice(&colour);
+            }
+        });
+    }
+    Image::Pixels(pixels)
 }
 
 const BLOCK: usize = 64;
@@ -80,7 +88,7 @@ impl Block {
 }
 
 #[derive(Default)]
-struct Row(Vec<Block>);
+pub(super) struct Row(Vec<Block>);
 
 impl Row {
     fn block(&mut self, x: usize) -> &mut Block {
@@ -91,7 +99,7 @@ impl Row {
         &mut self.0[i]
     }
 
-    fn fill(
+    pub(super) fn fill(
         &mut self,
         mut x: usize,
         y: usize,
@@ -171,112 +179,4 @@ fn encode(rows: &[Row], w: u32, h: u32) -> Option<Vec<[u32; 4]>> {
     }
     runs.shrink_to_fit();
     Some(runs)
-}
-
-#[derive(Default)]
-pub(super) struct Surface {
-    rows: Option<Vec<Row>>,
-    bytes: Vec<u8>,
-}
-
-impl Surface {
-    pub(super) fn dense(w: u32, h: u32) -> Self {
-        Self {
-            rows: None,
-            bytes: vec![0; w as usize * h as usize * 4],
-        }
-    }
-
-    pub(super) fn bytes(&mut self, w: u32, h: u32) -> &mut [u8] {
-        if let Some(rows) = self.rows.take() {
-            self.bytes.resize(w as usize * h as usize * 4, 0);
-            for (row, dst) in rows.iter().zip(self.bytes.chunks_exact_mut(w as usize * 4)) {
-                row.runs(|start, end, colour| {
-                    for px in dst[start * 4..end * 4].chunks_exact_mut(4) {
-                        px.copy_from_slice(&colour);
-                    }
-                });
-            }
-        }
-        &mut self.bytes
-    }
-
-    pub(super) fn into_bytes(mut self, w: u32, h: u32) -> Vec<u8> {
-        self.bytes(w, h);
-        self.bytes
-    }
-
-    pub(super) fn fill(
-        &mut self,
-        contours: &[Vec<(f64, f64)>],
-        size: (u32, u32),
-        opaque: Option<Pixel>,
-        pixel: impl Fn(&mut [u8], usize, usize, u8) + Sync,
-    ) {
-        let sub = super::coverage::ROWS;
-        match &mut self.rows {
-            None => crate::mask::scan::contour_rows::<4>(
-                contours,
-                size,
-                true,
-                sub,
-                &mut self.bytes,
-                |dst, y, x, span| {
-                    for ((px, &c), j) in dst.chunks_exact_mut(4).zip(span).zip(x..) {
-                        if c != 0 {
-                            pixel(px, j, y, c);
-                        }
-                    }
-                },
-            ),
-            Some(rows) => {
-                crate::mask::scan::scan(contours, size, true, sub, (rows, 1), |r, y, x, c| {
-                    r[0].fill(x, y, c, opaque, &pixel);
-                })
-            }
-        }
-    }
-
-    pub(super) fn stroke(
-        &mut self,
-        buffer: &mut StrokeBuffer,
-        (w, h): (u32, u32),
-        natural: (f64, f64),
-        brushes: &[PaintStroke],
-    ) {
-        let Some(rows) = &mut self.rows else {
-            return buffer.paint(&mut self.bytes, (w, h), natural, brushes, 0.0);
-        };
-        let sx = f64::from(w) / natural.0.max(1.0);
-        let sy = f64::from(h) / natural.1.max(1.0);
-        for brush in brushes {
-            let Some((coverage, (x0, y0, x1, y1))) = buffer.coverage(brush, (w, h), (sx, sy))
-            else {
-                continue;
-            };
-            let [r, g, b, a] = crate::pixels::solid_rgba(brush.colour);
-            let opacity = (brush.opacity.clamp(0.0, 100.0) / 100.0) as f32;
-            for y in y0..=y1 {
-                let start = y as usize * w as usize;
-                let line = &coverage[start + x0 as usize..=start + x1 as usize];
-                let row = &mut rows[y as usize];
-                for (i, chunk) in line.chunks(BLOCK).enumerate() {
-                    if chunk == [0; BLOCK] {
-                        continue;
-                    }
-                    for (j, &cov) in chunk.iter().enumerate() {
-                        if cov != 0 {
-                            let alpha = f32::from(cov) / 255.0 * opacity * (f32::from(a) / 255.0);
-                            let x = x0 as usize + i * BLOCK + j;
-                            crate::pixels::over(
-                                &mut row.block(x).pixels()[x % BLOCK],
-                                [r, g, b],
-                                alpha,
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

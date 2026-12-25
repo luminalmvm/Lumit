@@ -1,16 +1,6 @@
 use super::*;
 
 impl CompositionReference {
-    /// Fold the given layers into a new group and answer its id.
-    ///
-    /// Refused with [`BridgeError::OpError`] when they are not an unbroken run
-    /// of the stack, or when one of them is already in a group — see
-    /// [`lumit_core::group`] for why a scattered group cannot be drawn
-    /// honestly. The Timeline says so rather than rearranging the stack: a
-    /// group must never move a layer.
-    ///
-    /// The name is the caller's, so the one place that decides what an untitled
-    /// group is called is the interface, in the reader's own language.
     #[frb(sync)]
     pub fn ungroup(&self, group: Uuid) -> Result<(), BridgeError> {
         let proj = self.project()?;
@@ -19,34 +9,6 @@ impl CompositionReference {
             .commit(lumit_core::ops::Op::UngroupLayers {
                 comp: self.id,
                 group,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    #[frb(sync)]
-    pub fn set_group_name(&self, group: Uuid, name: String) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetGroupName {
-                comp: self.id,
-                group,
-                name,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    #[frb(sync)]
-    pub fn set_group_label(&self, group: Uuid, label: u8) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetGroupLabel {
-                comp: self.id,
-                group,
-                label,
             })
             .map_err(BridgeError::OpError)?;
         Ok(())

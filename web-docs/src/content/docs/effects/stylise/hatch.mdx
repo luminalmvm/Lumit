@@ -12,8 +12,8 @@ Hatch is a **Stylise** effect.
 ## What it does
 
 Redraws the layer in parallel strokes that grow thicker as the picture darkens. The layer
-keeps its own transparency. The strokes stay fixed to the layer. As the map moves,
-Hatch blends between 16 directions.
+keeps its own transparency. The strokes stay fixed to the layer, and on **Map position**
+to the ground. As the map moves, Hatch blends between 16 directions.
 
 On a shading pass with a height pass picked in **Map** and **Direction** on **Map slope**,
 set **Angle** to 90° for strokes that run downhill. Their weight follows the shading.
@@ -24,7 +24,7 @@ set **Angle** to 90° for strokes that run downhill. Their weight follows the sh
 | --- | --- | --- | --- | --- |
 | **Map** | Layer | Any layer in the composition | None | - |
 | **Spacing** | Slider | 2 to 40; any value by typing | 8 | Pixels at composition size |
-| **Direction** | Dropdown | Angle · Map slope · Map channels | Map slope | - |
+| **Direction** | Dropdown | Angle · Map slope · Map channels · Map position | Map slope | - |
 | **Angle** | Dial | Any angle | 0° | Degrees |
 | **Slope channel** | Dropdown | Luminance · Red · Green · Blue · Alpha | Luminance | - |
 | **Map softness** | Slider | 0 to 50; any value by typing | 4 | Pixels at composition size |
@@ -38,13 +38,19 @@ set **Angle** to 90° for strokes that run downhill. Their weight follows the sh
 
 - **Map**: the picture the strokes follow. With none picked, this layer's own picture
   is the map.
-- **Spacing**: how far apart the strokes are, centre to centre.
+- **Spacing**: how far apart the strokes are, centre to centre. On **Map position** the
+  spacing on the ground doubles or halves with distance, so the strokes stay between about
+  0.7 and 1.4 times **Spacing** apart.
 - **Direction**: **Angle** runs all the strokes the same way. **Map slope** follows
   the contours of one channel. **Map channels** reads red and green as a direction,
   with 0.5 in both channels giving no direction. Red above 0.5 points right and green
-  above 0.5 points down.
+  above 0.5 points down. **Map position** reads red and green as a place on the ground and
+  blue as its height, as a 3D position pass holds them. Its strokes are ruled along the
+  ground and move with it. Positions in metres need a project at 32 bpc
+  [colour depth](/use/colour-management/#colour-depth) to stay smooth.
 - **Angle**: the direction of the strokes, or how far the direction read from the map
-  is turned. On **Map slope**, 0° runs along the contours and 90° down the slope.
+  is turned. On **Map slope** and **Map position**, 0° runs along the contours and 90° down
+  the slope.
 - **Slope channel**: the channel the slope is taken from.
 - **Map softness**: how much the map is blurred before the direction is read.
 - **Passes**: how many sets of strokes are drawn. Two sets cross at 90°, three at 60°

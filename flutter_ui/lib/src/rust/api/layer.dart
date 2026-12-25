@@ -1593,6 +1593,7 @@ class BridgeLightSettings {
   /// it shows behind everything.
   final UuidValue? source;
   final bool background;
+  final UuidValue? backgroundSource;
 
   const BridgeLightSettings({
     required this.kind,
@@ -1603,6 +1604,7 @@ class BridgeLightSettings {
     required this.noisy,
     this.source,
     required this.background,
+    this.backgroundSource,
   });
 
   @override
@@ -1614,7 +1616,8 @@ class BridgeLightSettings {
       inAir.hashCode ^
       noisy.hashCode ^
       source.hashCode ^
-      background.hashCode;
+      background.hashCode ^
+      backgroundSource.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1628,7 +1631,8 @@ class BridgeLightSettings {
           inAir == other.inAir &&
           noisy == other.noisy &&
           source == other.source &&
-          background == other.background;
+          background == other.background &&
+          backgroundSource == other.backgroundSource;
 }
 
 /// One mask on a layer: a bezier path that gates the layer's alpha before its
@@ -1764,6 +1768,10 @@ class BridgeMaterialChannels {
   final BridgeScalar metal;
   final BridgeScalar lightTransmission;
   final BridgeScalar reflection;
+  final BridgeScalar grazing;
+  final BridgeScalar grazingColourR;
+  final BridgeScalar grazingColourG;
+  final BridgeScalar grazingColourB;
 
   const BridgeMaterialChannels({
     required this.ambient,
@@ -1773,6 +1781,10 @@ class BridgeMaterialChannels {
     required this.metal,
     required this.lightTransmission,
     required this.reflection,
+    required this.grazing,
+    required this.grazingColourR,
+    required this.grazingColourG,
+    required this.grazingColourB,
   });
 
   @override
@@ -1783,7 +1795,11 @@ class BridgeMaterialChannels {
       shininess.hashCode ^
       metal.hashCode ^
       lightTransmission.hashCode ^
-      reflection.hashCode;
+      reflection.hashCode ^
+      grazing.hashCode ^
+      grazingColourR.hashCode ^
+      grazingColourG.hashCode ^
+      grazingColourB.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1796,7 +1812,11 @@ class BridgeMaterialChannels {
           shininess == other.shininess &&
           metal == other.metal &&
           lightTransmission == other.lightTransmission &&
-          reflection == other.reflection;
+          reflection == other.reflection &&
+          grazing == other.grazing &&
+          grazingColourR == other.grazingColourR &&
+          grazingColourG == other.grazingColourG &&
+          grazingColourB == other.grazingColourB;
 }
 
 /// Whether a layer casts and accepts shadows and is a holdout, one op
@@ -2274,10 +2294,9 @@ class BridgeShapeItem {
   /// 0..100.
   final BridgeScalar opacity;
 
-  /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-  /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-  /// `dash_offset` is how far along the path the pattern starts, in the same
-  /// pixels.
+  /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+  /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+  /// along the path the pattern starts, in the same pixels.
   final List<BridgeScalar> dashes;
   final BridgeScalar dashOffset;
 
@@ -2333,6 +2352,7 @@ class BridgeShapeItem {
 
   /// **Stroke taper**, or `None` for the full width all the way.
   final BridgeShapeTaper? taper;
+  final BridgeStrokeEnds? strokeEnds;
 
   /// **A parametric shape**, or `None` for a drawn path. While it is set
   /// the path is made from it, and `vertices` is that path at the head of
@@ -2369,6 +2389,7 @@ class BridgeShapeItem {
     required this.strokeHidden,
     required this.pathKeys,
     this.taper,
+    this.strokeEnds,
     this.primitive,
   });
 
@@ -2403,6 +2424,7 @@ class BridgeShapeItem {
       strokeHidden.hashCode ^
       pathKeys.hashCode ^
       taper.hashCode ^
+      strokeEnds.hashCode ^
       primitive.hashCode;
 
   @override
@@ -2439,6 +2461,7 @@ class BridgeShapeItem {
           strokeHidden == other.strokeHidden &&
           pathKeys == other.pathKeys &&
           taper == other.taper &&
+          strokeEnds == other.strokeEnds &&
           primitive == other.primitive;
 }
 
@@ -2943,6 +2966,10 @@ enum BridgeTransformProp {
   metal,
   lightTransmission,
   reflection,
+  grazing,
+  grazingColourR,
+  grazingColourG,
+  grazingColourB,
   ;
 }
 
@@ -3553,6 +3580,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipThumbnail(
           that: this, clip: clip, maxEdge: maxEdge, along: along);
 
+  int colourMixingOf({required UuidValue effect, required String param}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceColourMixingOf(
+          that: this, effect: effect, param: param);
+
   /// Turn a parametric shape into a drawn path, the shape it shows at
   /// `time` (composition time), so its points can be moved one by one.
   void convertShapeToPath(
@@ -3610,6 +3641,14 @@ class LayerReference {
   /// [`Self::paste_masks`]. Their keys keep the layer's own times.
   String copyMasks({required List<UuidValue> masks}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCopyMasks(that: this, masks: masks);
+
+  /// The Path keys of mask or shape item `id` at `times`, composition time,
+  /// as text for [`Self::paste_path_keys`]. Taken at copy time, so an edit
+  /// afterwards does not change what pastes.
+  String copyPathKeys(
+          {required UuidValue id, required List<BridgeRational> times}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyPathKeys(
+          that: this, id: id, times: times);
 
   /// The shape of this Sequence layer — where its cuts fall and how each
   /// piece is ramped — as text, for [`Self::paste_sequence_shape`].
@@ -4623,6 +4662,19 @@ class LayerReference {
   List<UuidValue> pasteMasks({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteMasks(that: this, text: text);
 
+  /// Put the keys [`Self::copy_path_keys`] gave as `copied` onto mask or
+  /// shape item `id`, where they were on the picture. `times` names the
+  /// copied keys and `to` where each lands, both composition time. A key on a
+  /// landing time is replaced, and `false` means nothing landed: a time
+  /// `copied` does not hold is passed over, and a parametric shape takes none.
+  bool pastePathKeys(
+          {required UuidValue id,
+          required String copied,
+          required List<BridgeRational> times,
+          required List<BridgeRational> to}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePastePathKeys(
+          that: this, id: id, copied: copied, times: times, to: to);
+
   /// Cut and ramp this Sequence layer to the shape in `text`, keeping its
   /// own media.
   ///
@@ -5073,6 +5125,13 @@ class LayerReference {
           {required UuidValue clip, required BridgePictureSizing sizing}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipSizing(
           that: this, clip: clip, sizing: sizing);
+
+  void setColourMixing(
+          {required UuidValue effect,
+          required String param,
+          required int mixing}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetColourMixing(
+          that: this, effect: effect, param: param, mixing: mixing);
 
   /// **Set as default**: write this copy's value for `control` into the
   /// template, for every copy that has not set its own, and let this copy

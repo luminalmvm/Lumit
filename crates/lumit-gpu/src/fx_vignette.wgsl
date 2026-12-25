@@ -25,7 +25,7 @@ struct Params {
     clip: f32,
     reach: f32,
     plateau: f32,
-    _pad0: f32,
+    power: f32,
     _pad1: f32,
     _pad2: f32,
 };
@@ -98,7 +98,7 @@ fn vignette(@builtin(global_invocation_id) gid: vec3<u32>) {
     let edge1 = p.radius + max(p.softness, 1e-6);
     let t = clamp((dist - edge0) / (edge1 - edge0), 0.0, 1.0);
     // Gamma on the smoothstep falloff (T16); 1 leaves it unchanged.
-    let s = pow(t * t * (3.0 - 2.0 * t), p.ramp);
+    let s = pow(select(t * t * (3.0 - 2.0 * t), t, p.power != 0.0), p.ramp);
     let vig = clamp(s * p.amount, 0.0, 1.0);
     let keep = 1.0 - vig;
     let darkened = o.rgb * keep;

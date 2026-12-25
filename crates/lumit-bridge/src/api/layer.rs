@@ -221,10 +221,9 @@ pub struct BridgeShapeItem {
     pub stroke_gradient: Option<crate::api::shape::BridgeStrokeGradient>,
     /// 0..100.
     pub opacity: BridgeScalar,
-    /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-    /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-    /// `dash_offset` is how far along the path the pattern starts, in the same
-    /// pixels.
+    /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+    /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+    /// along the path the pattern starts, in the same pixels.
     pub dashes: Vec<BridgeScalar>,
     pub dash_offset: BridgeScalar,
     /// **A gradient fill**: 0 is the flat [`fill`](Self::fill), 1 ramps
@@ -273,6 +272,7 @@ pub struct BridgeShapeItem {
     pub path_keys: Vec<BridgeKeyframe>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
+    pub stroke_ends: Option<crate::api::shape::BridgeStrokeEnds>,
     /// **A parametric shape**, or `None` for a drawn path. While it is set
     /// the path is made from it, and `vertices` is that path at the head of
     /// the layer.
@@ -1591,6 +1591,10 @@ pub struct BridgeMaterialChannels {
     pub metal: BridgeScalar,
     pub light_transmission: BridgeScalar,
     pub reflection: BridgeScalar,
+    pub grazing: BridgeScalar,
+    pub grazing_colour_r: BridgeScalar,
+    pub grazing_colour_g: BridgeScalar,
+    pub grazing_colour_b: BridgeScalar,
 }
 
 /// Casts shadows and Accepts shadows ([`lumit_core::model::ShadowMode`]).
@@ -1718,6 +1722,7 @@ pub struct BridgeLightSettings {
     /// it shows behind everything.
     pub source: Option<Uuid>,
     pub background: bool,
+    pub background_source: Option<Uuid>,
 }
 
 /// The seven animatable channels a Camera layer has beyond its transform.
@@ -1928,6 +1933,10 @@ pub enum BridgeTransformProp {
     Metal,
     LightTransmission,
     Reflection,
+    Grazing,
+    GrazingColourR,
+    GrazingColourG,
+    GrazingColourB,
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -2083,6 +2092,10 @@ impl BridgeTransformProp {
             BridgeTransformProp::BackgroundBlur => P::BackgroundBlur,
             BridgeTransformProp::LightTransmission => P::LightTransmission,
             BridgeTransformProp::Reflection => P::Reflection,
+            BridgeTransformProp::Grazing => P::Grazing,
+            BridgeTransformProp::GrazingColourR => P::GrazingColourR,
+            BridgeTransformProp::GrazingColourG => P::GrazingColourG,
+            BridgeTransformProp::GrazingColourB => P::GrazingColourB,
         }
     }
 }
@@ -2188,6 +2201,10 @@ impl BridgeTransform {
                 metal: read(&m.metal),
                 light_transmission: read(&m.light_transmission),
                 reflection: read(&m.reflection),
+                grazing: read(&m.grazing),
+                grazing_colour_r: read(&m.grazing_colour[0]),
+                grazing_colour_g: read(&m.grazing_colour[1]),
+                grazing_colour_b: read(&m.grazing_colour[2]),
             });
         }
         out
@@ -2345,6 +2362,7 @@ impl BridgeTransform {
         }
         if let Some(m) = &self.material {
             let to = &mut target.material;
+            let [red, green, blue] = &mut to.grazing_colour;
             for (to, from) in [
                 (&mut to.ambient, &m.ambient),
                 (&mut to.diffuse, &m.diffuse),
@@ -2353,6 +2371,10 @@ impl BridgeTransform {
                 (&mut to.metal, &m.metal),
                 (&mut to.light_transmission, &m.light_transmission),
                 (&mut to.reflection, &m.reflection),
+                (&mut to.grazing, &m.grazing),
+                (red, &m.grazing_colour_r),
+                (green, &m.grazing_colour_g),
+                (blue, &m.grazing_colour_b),
             ] {
                 to.animation = from.animation_at(offset)?;
             }

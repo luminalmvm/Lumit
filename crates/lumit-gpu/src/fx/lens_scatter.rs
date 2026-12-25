@@ -22,6 +22,7 @@ pub struct LensScatterOp {
     pub threshold: f32,
     pub knee: f32,
     pub response: f32,
+    pub weakest: bool,
     pub glow: f32,
     pub filter: f32,
     pub filter_tint: [f32; 3],
@@ -71,6 +72,7 @@ const NO_COARSE: u32 = 32;
 const NO_NEAR: u32 = 64;
 const STREAK: u32 = 128;
 const MAP: u32 = 256;
+const WEAKEST: u32 = 512;
 const MAX_RADIUS: f32 = 64.0;
 const LEVEL: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -286,6 +288,9 @@ impl FxEngine {
         }
         if op.scatter_only {
             bits |= SCATTER_ONLY;
+        }
+        if op.weakest {
+            bits |= WEAKEST;
         }
         let mut base: Params = bytemuck::Zeroable::zeroed();
         base.light = [op.stops, op.threshold, op.knee, op.response];

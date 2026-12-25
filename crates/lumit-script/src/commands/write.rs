@@ -40,7 +40,7 @@ fn merge(onto: &mut Value, patch: Value) {
     }
 }
 
-fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
+pub(super) fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
     value: &T,
     patch: Value,
     what: &str,
@@ -221,6 +221,9 @@ fn near(path: &[String], value: &Value) -> Option<String> {
         p.join(".")
     };
     match key.as_str() {
+        "font" | "font_family" | "fontFamily" if parent.last().is_some_and(|p| p == "document") => {
+            Some(format!("{} and {}", at("style.family"), at("style.face")))
+        }
         "font" | "font_family" | "fontFamily" => {
             Some(format!("{} and {}", at("family"), at("face")))
         }
@@ -405,20 +408,61 @@ pub(super) fn comp_write(host: &dyn Host, a: CompWriteArgs) -> Result<Value, Scr
                         .ok_or_else(|| bad("A comp's graph cannot be taken away here."))?,
                 ),
             },
+            "work_area" => Op::SetWorkArea {
+                comp: comp.id,
+                work_area: patched(&comp.work_area, patch, "work_area")?,
+            },
+            "master_volume_db" => Op::SetMasterVolume {
+                comp: comp.id,
+                db: patched(&comp.master_volume_db, patch, "master_volume_db")?,
+            },
+            "master_keys" => Op::SetMasterAutomation {
+                comp: comp.id,
+                keys: patched(&comp.master_keys, patch, "master_keys")?,
+            },
+            "loudness_target" => Op::SetLoudnessTarget {
+                comp: comp.id,
+                target: patched(&comp.loudness_target, patch, "loudness_target")?,
+            },
+            "start_timecode" => Op::SetCompStart {
+                comp: comp.id,
+                start: patched(&comp.start_timecode(), patch, "start_timecode")?,
+            },
             _ => {
                 return Err(bad(format!(
-                    "comp.write sets motion_blur, lighting, blending and graph, not {key}."
+                    "comp.write sets {}, not {key}.",
+                    COMP_FIELDS.join(", ")
                 )))
             }
         });
     }
     commit(store, ops)?;
     let doc = store.snapshot();
-    let comp = find_comp(&doc, &comp.id.to_string())?;
-    Ok(json!({
+    Ok(comp_fields(find_comp(&doc, &comp.id.to_string())?))
+}
+
+const COMP_FIELDS: &[&str] = &[
+    "motion_blur",
+    "lighting",
+    "blending",
+    "graph",
+    "work_area",
+    "master_volume_db",
+    "master_keys",
+    "loudness_target",
+    "start_timecode",
+];
+
+pub(super) fn comp_fields(comp: &Composition) -> Value {
+    json!({
         "motion_blur": comp.motion_blur,
         "lighting": comp.lighting,
         "blending": comp.blending,
         "graph": comp.graph,
-    }))
+        "work_area": comp.work_area,
+        "master_volume_db": comp.master_volume_db,
+        "master_keys": comp.master_keys,
+        "loudness_target": comp.loudness_target,
+        "start_timecode": comp.start_timecode(),
+    })
 }

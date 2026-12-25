@@ -2053,6 +2053,7 @@ impl GpuEffect for Curves {
             &lumit_gpu::fx::colour::CurvesOp {
                 t: c.t,
                 neutral: c.neutral,
+                keep_hue: c.keep_hue,
                 mix: c.mix,
             },
         )
@@ -5182,6 +5183,7 @@ impl GpuEffect for AddGrain {
                 softness: g.softness,
                 tonal: g.tonal,
                 monochrome: g.monochrome,
+                display: g.display,
                 seed: g.seed,
                 tick: g.tick,
                 mix: g.mix,

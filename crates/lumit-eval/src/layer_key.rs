@@ -488,20 +488,22 @@ pub(super) fn feed_layer_clocked(
             // false: the matte render runs the source's stack with no
             // layer-inputs (v1), so the source's own layer-input refs
             // are passthrough — don't fold them, matching the render.
-            feed_effect_stack(
-                h,
-                src.switches.fx,
-                &src.effects,
-                Some((src, t)),
-                comp,
-                doc,
-                t,
-                mlt,
-                quality,
-                stamper,
-                visited,
-                false,
-            )?;
+            for stack in [&src.effects, &src.styles] {
+                feed_effect_stack(
+                    h,
+                    src.switches.fx,
+                    stack,
+                    Some((src, t)),
+                    comp,
+                    doc,
+                    t,
+                    mlt,
+                    quality,
+                    stamper,
+                    visited,
+                    false,
+                )?;
+            }
         }
     }
     h.update(b"nomatte");

@@ -786,14 +786,14 @@ impl StrokeStyle {
     /// difference of the two copies, so those three lines are the whole of what
     /// "which side of the edge" means.
     #[must_use]
-    pub fn packed(self) -> cpu::StrokeContourParams {
+    pub fn packed(self) -> super::stroke::StrokeContourParams {
         let size = self.size.max(0.0);
         let (grow_px, shrink_px) = match self.position {
             1 => (0.0, size),
             2 => (size * 0.5, size * 0.5),
             _ => (size, 0.0),
         };
-        cpu::StrokeContourParams {
+        super::stroke::StrokeContourParams {
             colour: [
                 self.stroke_colour[0],
                 self.stroke_colour[1],
@@ -815,7 +815,7 @@ impl EffectDef for StrokeStyleDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::stroke_contour(rgba, w, h, &StrokeStyle::read(p).packed());
+        super::stroke::stroke_contour(rgba, w, h, &StrokeStyle::read(p).packed());
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {

@@ -388,7 +388,7 @@ fn prepare(directory: &Path) -> Result<Value> {
     super::run(
         &editor.join(RESOURCES).join("import.js"),
         None,
-        super::Save::As(source.clone()),
+        super::Save::Replace(source.clone()),
         BTreeMap::from([(
             "selection".into(),
             directory

@@ -479,6 +479,8 @@ enum ShapeValue {
   strokeColour,
   strokeGradientColour,
   strokeWidth,
+  capRoundness,
+  mitreLimit,
   opacity,
 }
 
@@ -526,6 +528,8 @@ bool isPaintValue(ShapeValue value) => switch (value) {
       ShapeValue.strokeColour ||
       ShapeValue.strokeGradientColour ||
       ShapeValue.strokeWidth ||
+      ShapeValue.capRoundness ||
+      ShapeValue.mitreLimit ||
       ShapeValue.opacity =>
         true,
       _ => false,
@@ -853,6 +857,10 @@ enum ShapePaint {
   deformMode,
 
   taperScope,
+
+  lineCap,
+
+  lineJoin,
 }
 
 final class FoldShapePaintRow extends LayerFoldRow {
@@ -875,6 +883,8 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
         l10n.fxColourMixing,
       ShapePaint.deformMode => l10n.shapeDeform,
       ShapePaint.taperScope => l10n.shapeTaperScope,
+      ShapePaint.lineCap => l10n.shapeLineCap,
+      ShapePaint.lineJoin => l10n.shapeLineJoin,
     };
 
 /// One of a shape item's numbers, or one of a modifier entry's, on a row of
@@ -1565,11 +1575,12 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.deformSeed ||
       ShapeValue.morphMix ||
       ShapeValue.morphOffset ||
-      ShapeValue.taperEase =>
+      ShapeValue.taperEase ||
+      ShapeValue.capRoundness =>
         0,
       ShapeValue.taperStartLength || ShapeValue.taperEndLength => 50,
       ShapeValue.repeatCopies => 3,
-      ShapeValue.deformDetail => 4,
+      ShapeValue.deformDetail || ShapeValue.mitreLimit => 4,
       ShapeValue.offsetPath ||
       ShapeValue.twistAngle ||
       ShapeValue.deformAmount ||
@@ -1608,7 +1619,10 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
       BridgeTransformProp.lightIntensity => 100,
       BridgeTransformProp.lightColourR ||
       BridgeTransformProp.lightColourG ||
-      BridgeTransformProp.lightColourB =>
+      BridgeTransformProp.lightColourB ||
+      BridgeTransformProp.grazingColourR ||
+      BridgeTransformProp.grazingColourG ||
+      BridgeTransformProp.grazingColourB =>
         1,
       BridgeTransformProp.coneAngle => 90,
       BridgeTransformProp.coneFeather => 50,
@@ -1632,7 +1646,8 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
         0,
       BridgeTransformProp.shadowDiffusion ||
       BridgeTransformProp.lightTransmission ||
-      BridgeTransformProp.reflection =>
+      BridgeTransformProp.reflection ||
+      BridgeTransformProp.grazing =>
         0,
       // After Effects' Material options defaults.
       BridgeTransformProp.ambient || BridgeTransformProp.metal => 100,
@@ -1942,6 +1957,8 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.taperStartLength => l10n.shapeTaperStartLength,
       ShapeValue.taperEndLength => l10n.shapeTaperEndLength,
       ShapeValue.taperEase => l10n.shapeTaperEase,
+      ShapeValue.capRoundness => l10n.shapeCapRoundness,
+      ShapeValue.mitreLimit => l10n.shapeMitreLimit,
       ShapeValue.repeatCopies => l10n.shapeRepeatCopies,
       ShapeValue.repeatOffset => l10n.shapeRepeatOffset,
       ShapeValue.repeatAnchorX => l10n.shapeRepeatAnchorX,
@@ -1955,6 +1972,7 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
     };
 
 const BridgeScalar _none = BridgeScalar.static_(0);
+const BridgeScalar _mitreLimit = BridgeScalar.static_(4);
 
 /// The far end of a ramp nobody has given a colour: black, which is what the
 /// engine draws.
@@ -2100,6 +2118,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.taperStartLength => item.taper?.startLength ?? _none,
       ShapeValue.taperEndLength => item.taper?.endLength ?? _none,
       ShapeValue.taperEase => item.taper?.ease ?? _none,
+      ShapeValue.capRoundness => item.strokeEnds?.capRoundness ?? _none,
+      ShapeValue.mitreLimit => item.strokeEnds?.mitreLimit ?? _mitreLimit,
       // A colour's row reads as its red, the channel a lane shows the keys
       // of; `stop` names the others.
       ShapeValue.fillColour => switch (item.fill) {
@@ -2147,6 +2167,8 @@ BridgeShapeItem shapeItemWith(
   int stop = 0,
   BridgeShapeTaper? taper,
   int? taperScope,
+  int? lineCap,
+  int? lineJoin,
   bool removeTaper = false,
   bool removeFill = false,
   bool removeStroke = false,
@@ -2158,6 +2180,7 @@ BridgeShapeItem shapeItemWith(
       value == which ? to! : was;
   final tapered = item.taper;
   final made = item.primitive;
+  final ends = item.strokeEnds;
   return BridgeShapeItem(
     id: id ?? item.id,
     name: name ?? item.name,
@@ -2271,6 +2294,19 @@ BridgeShapeItem shapeItemWith(
                     ease: at(ShapeValue.taperEase, tapered.ease),
                     scope: taperScope ?? tapered.scope,
                   )),
+    strokeEnds: lineCap == null &&
+            lineJoin == null &&
+            value != ShapeValue.capRoundness &&
+            value != ShapeValue.mitreLimit
+        ? ends
+        : BridgeStrokeEnds(
+            cap: lineCap ?? ends?.cap ?? 0,
+            join: lineJoin ?? ends?.join ?? 0,
+            capRoundness:
+                at(ShapeValue.capRoundness, ends?.capRoundness ?? _none),
+            mitreLimit:
+                at(ShapeValue.mitreLimit, ends?.mitreLimit ?? _mitreLimit),
+          ),
     primitive: made == null
         ? null
         : BridgeShapePrimitive(
@@ -3772,6 +3808,18 @@ List<LayerFoldRow> layerFoldRows({
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
                   depth: depth + 1));
+              rows.add(FoldShapePaintRow(item, ShapePaint.lineCap,
+                  depth: depth + 1));
+              if ((item.strokeEnds?.cap ?? 0) != 0) {
+                rows.add(FoldShapeValueRow(item, ShapeValue.capRoundness,
+                    depth: depth + 1));
+              }
+              rows.add(FoldShapePaintRow(item, ShapePaint.lineJoin,
+                  depth: depth + 1));
+              if (item.strokeEnds?.join == 1) {
+                rows.add(FoldShapeValueRow(item, ShapeValue.mitreLimit,
+                    depth: depth + 1));
+              }
             }
             rows.add(
                 FoldShapeValueRow(item, ShapeValue.opacity, depth: depth + 1));

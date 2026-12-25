@@ -17,7 +17,7 @@ impl HeadlessRenderer {
         let want = usize::try_from(bytes.saturating_sub(freed(self))).unwrap_or(usize::MAX);
         if self.frame_textures.shed(want) > 0 {
             self.frame_texture_version += 1;
-            self.discard_evictions();
+            self.shed_evictions();
         }
         if freed(self) < bytes {
             if let Some(parts) = self.parts.as_ref() {

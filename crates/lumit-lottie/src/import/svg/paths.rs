@@ -189,13 +189,6 @@ pub(super) fn path_shapes(
         }
         None => None,
     };
-    if stroke.is_some()
-        && p.stroke()
-            .is_some_and(|s| s.linecap() != usvg::LineCap::Round)
-        && pieces.iter().any(|piece| !piece.closed)
-    {
-        cx.approximated(place, "Line cap");
-    }
     if stroke.is_some() && !clips.is_empty() {
         cx.approximated(place, "Clip path");
     }
@@ -245,6 +238,7 @@ fn shape(
             item.dashes = s.dashes.clone();
             item.dash_offset = s.dash_offset.clone();
             item.stroke_gradient = s.stroke_gradient.clone();
+            item.stroke_ends = s.stroke_ends.clone();
             return vec![ShapeEntry::Item(item)];
         }
     }

@@ -9,8 +9,17 @@ import Shot from "../../../components/Shot.astro";
 
 A **Shape layer** holds vector shapes with fills, strokes, and path operations. Lumit draws
 the part in frame at the size shown, up to about 4096 × 4096 pixels and no wider or taller
-than the graphics card's largest texture. These limits apply to the whole layer if it has
-an enabled effect or layer style, has a puppet or is a source layer for another layer's effect.
+than the graphics card's largest texture.
+
+These limits apply to the whole layer, which softens when it is magnified past them, if:
+
+- it has a puppet
+- another layer's effect reads it
+- it is in a group with effects
+- it has an effect that needs the whole layer, such as a warp, a gradient, a wipe or noise.
+
+Colour effects, blurs, sharpening, glows, shadows, outlines and most layer styles draw only
+the part in frame, with the room they need around it.
 
 <Shot file="shape-layer.png" caption="The contents of a shape layer in the Timeline." eager/>
 
@@ -145,6 +154,10 @@ Under a shape, in order:
 | **Stroke gradient colour**, **Stroke gradient stops** | The colour the outline's ramp ends at, and that ramp's editor. With a ramp. |
 | **Colour mixing** | The same for the outline's ramp. |
 | **Stroke width** | The outline's width in pixels. |
+| **Line cap** | Butt, Round or Square: how an open path's outline ends. |
+| **Cap roundness** | How round a Butt or Square end's corners are, per cent. 100 on Square is a round end. With a Butt or Square cap. |
+| **Line join** | Mitre, Round or Bevel: how the outline turns at a corner. |
+| **Mitre limit** | How far a mitred corner reaches before it is cut as a bevel. With Mitre. |
 | **Opacity** | How opaque the shape is. |
 | **Gradient start opacity**, **Gradient end opacity** | How opaque each end of the ramp is. With a ramp. |
 | **Stop _n_ position**, **Stop _n_ colour**, **Stop _n_ opacity** | Three for each stop between the ends. |
@@ -171,10 +184,15 @@ box away until another row is selected.
 | **Drag** from empty picture | Selects the points inside the box. With a **Path** row selected, a drag from anywhere off a point does. `Shift` or `Ctrl` adds them to the selection. |
 | **Drag** a selected point | Moves every selected point. `Shift` keeps the move to one axis. The points [snap](/panels/viewer/#moving-a-layer) as a moved layer does. |
 | **Drag** a handle | Moves it. On a smooth point the other handle turns with it, and `Alt` leaves the other where it is. |
+| `Alt+V`-drag | Selects path points and nothing else, wherever the drag starts: on a layer, on its handles or inside the box round the selected points. They replace the selected points. With no **Path** row selected, the shape with the most points inside gets its **Path** row selected. |
+| `Alt+V`-click | Selects the point under the pointer, or lets every point go. |
 | `Ctrl+Alt`-click a point | Turns a smooth point into a corner, or a corner into a smooth point. |
 | `Ctrl+Alt`-drag a point | Pulls a pair of handles out of it. |
 | `Delete` | Removes the selected points. |
 | `Ctrl+Shift+T` | Puts a box round two or more selected points. A corner handle scales them both ways from the opposite corner and an edge handle one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past the far side to flip them. A drag inside the box moves them as a drag on a point does, and a drag outside it turns them about its middle, in 15° steps with `Shift`. The box follows the points, also after an undo. Each drag is one undo step, however many paths it changes. `Esc`, `Enter` or a click takes the box down. With a **Path** row selected and fewer than two points selected, the box goes round the whole path. |
+
+While `Alt+V` is held, the boxes and handles step aside and every shape's points show.
+Hidden shapes, and rectangles, ellipses, polygons and stars, show none.
 
 <Shot file="shapes-points-box.webp" caption="The Ctrl+Shift+T box round the four points of a path, each with its handles out." />
 
@@ -202,7 +220,8 @@ vertex**, **Convert vertex** and **Mask feather**. They edit a path that is alre
 See [what the keys do](/panels/toolbar/#what-the-keys-do).
 
 With the **Pen** itself and a **Path** row selected in the Timeline, a click on that path's
-line adds a point, and `Alt` on a point converts it.
+line adds a point, a click on either end of an open path carries it on, and `Alt` on a point
+converts it.
 
 ## Gradient fills
 
@@ -290,6 +309,8 @@ the playhead, drag a point, and the shape morphs between the two.
 
 **Layer ▸ Mask and shape path ▸ Add or remove keyframe at playhead** does the same for the
 shape whose row is selected in the Timeline.
+
+Its keyframes [copy and paste](/use/keyframes/#copy-and-paste) like any others.
 
 Points are paired by **order**, not by feature; where one path has fewer points, it is
 subdivided to match the denser one first. Whether a path is open or closed is held across

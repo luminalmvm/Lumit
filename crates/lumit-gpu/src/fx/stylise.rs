@@ -1362,9 +1362,9 @@ struct PixelSortParams {
 }
 
 /// One resolved Stroke **style**. Mirrors
-/// `lumit_core::fx::cpu::StrokeContourParams` field-for-field so the kernel and
-/// the CPU oracle consume the identical numbers; the Position choice was
-/// already spent into the two half-widths by `StrokeStyle::packed`.
+/// `lumit_core::fx::styles::stroke::StrokeContourParams` field-for-field so
+/// the kernel and the CPU oracle consume the identical numbers; the Position
+/// choice was already spent into the two half-widths by `StrokeStyle::packed`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StrokeOp {
     /// Scene-linear RGB; the band's coverage supplies the rest.

@@ -26,6 +26,7 @@ pub(super) enum AddKind {
     Text,
     Shape,
     Adjustment,
+    Sequence,
     Light,
 }
 
@@ -43,12 +44,35 @@ pub(super) struct AddArgs {
     text: Option<String>,
     size: Option<f64>,
     fields: Option<serde_json::Map<String, Value>>,
+    audio_only: Option<bool>,
 }
 
-pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
-    let store = host.store();
-    let doc = store.snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
+pub(super) fn holds(doc: &Document, comp: &Composition, id: Uuid, seen: &mut Vec<Uuid>) -> bool {
+    edits::nested_comps(doc, comp).into_iter().any(|inner| {
+        if inner == id {
+            return true;
+        }
+        if seen.contains(&inner) {
+            return false;
+        }
+        seen.push(inner);
+        doc.comp(inner)
+            .is_some_and(|inner| holds(doc, inner, id, seen))
+    })
+}
+
+struct Addition {
+    comp: Uuid,
+    id: Uuid,
+    ops: Vec<Op>,
+    warnings: Vec<String>,
+}
+
+fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, ScriptError> {
+    let comp = find_comp(doc, &a.comp)?;
+    if a.audio_only.is_some() && !matches!(a.kind, AddKind::Sequence) {
+        return Err(bad("Only a Sequence layer takes audio_only."));
+    }
     if !matches!(a.kind, AddKind::Solid)
         && (a.colour.is_some() || a.width.is_some() || a.height.is_some())
     {
@@ -62,6 +86,23 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
     }
     let (mut layers, mut ops) = match a.kind {
         AddKind::Null => (vec![edits::null_layer(comp)], Vec::new()),
+        AddKind::Sequence => {
+            let mut layer = edits::base_layer(
+                "Sequence".into(),
+                LayerKind::Sequence {
+                    clips: Default::default(),
+                },
+                comp.duration.0,
+                edits::centred_transform(
+                    f64::from(comp.width),
+                    f64::from(comp.height),
+                    comp.width,
+                    comp.height,
+                ),
+            );
+            layer.audio_only = a.audio_only.unwrap_or(false);
+            (vec![layer], Vec::new())
+        }
         AddKind::Camera => (
             vec![edits::fresh_camera(comp, "Camera".into(), None)],
             Vec::new(),
@@ -75,7 +116,7 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
             // Lumit's new solid, as white_solid_layer makes one, in the size
             // and colour asked for. Its item takes the layer's name, as in
             // After Effects.
-            let (def, name, mut ops) = edits::white_solid_ops(&doc, width, height);
+            let (def, name, mut ops) = edits::white_solid_ops(doc, width, height);
             for op in &mut ops {
                 if let Op::AddItem { item, .. } = op {
                     if let ProjectItem::Solid(solid) = item.as_mut() {
@@ -106,7 +147,7 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
                 .item
                 .as_deref()
                 .ok_or_else(|| bad("A precomp layer needs the comp it places."))?;
-            let inner = find_comp(&doc, key)?;
+            let inner = find_comp(doc, key)?;
             if inner.id == comp.id {
                 return Err(bad("A comp cannot go inside itself."));
             }
@@ -116,14 +157,14 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
                     comp.name, inner.name, inner.name
                 )));
             }
-            (vec![edits::precomp_layer(&doc, comp, inner)], Vec::new())
+            (vec![edits::precomp_layer(doc, comp, inner)], Vec::new())
         }
         AddKind::Footage => {
             let key = a
                 .item
                 .as_deref()
                 .ok_or_else(|| bad("A footage layer needs the footage item."))?;
-            let item = find_footage(&doc, key)?;
+            let item = find_footage(doc, key)?;
             (host.footage_layers(comp, item)?, Vec::new())
         }
         AddKind::Text | AddKind::Shape | AddKind::Adjustment | AddKind::Light => {
@@ -153,11 +194,34 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
         sound.out_point = first.out_point;
     }
     let index = a.index.unwrap_or(0).min(comp.layers.len());
-    ops.extend(placement(host, &doc, comp, layers, index)?);
-    commit(store, ops)?;
-    let mut answer = layer_now(store, comp.id, id)?;
-    if !warnings.is_empty() {
-        answer["warnings"] = json!(warnings);
+    let solid = layers
+        .iter()
+        .any(|l| matches!(l.kind, LayerKind::Model { .. } | LayerKind::Mesh { .. }));
+    ops.extend(placement(host, doc, comp, layers, index)?);
+    if solid {
+        for light in host.first_lights(comp) {
+            ops.push(Op::AddLayer {
+                comp: comp.id,
+                index: 0,
+                layer: Box::new(light),
+            });
+        }
+    }
+    Ok(Addition {
+        comp: comp.id,
+        id,
+        ops,
+        warnings,
+    })
+}
+
+pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
+    let store = host.store();
+    let added = prepare(host, &store.snapshot(), a)?;
+    commit(store, added.ops)?;
+    let mut answer = layer_now(store, added.comp, added.id)?;
+    if !added.warnings.is_empty() {
+        answer["warnings"] = json!(added.warnings);
     }
     Ok(answer)
 }
@@ -192,6 +256,36 @@ pub(super) fn placement(
             }
         })
         .collect())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ManyArgs {
+    layers: Vec<AddArgs>,
+}
+
+pub(super) fn layer_add_many(host: &dyn Host, a: ManyArgs) -> Result<Value, ScriptError> {
+    if !(1..=512).contains(&a.layers.len()) {
+        return Err(bad("Give 1 to 512 layers."));
+    }
+    let store = host.store();
+    let mut doc = Document::clone(&store.snapshot());
+    let mut ops = Vec::new();
+    let mut layers = Vec::with_capacity(a.layers.len());
+    for args in a.layers {
+        if host.stopped() {
+            return Err(ScriptError::Stopped);
+        }
+        let added = prepare(host, &doc, args)?;
+        for op in &added.ops {
+            lumit_core::ops::apply(&mut doc, op)?;
+        }
+        ops.extend(added.ops);
+        layers.push(json!({"id":added.id,"warnings":added.warnings}));
+    }
+    drop(doc);
+    commit(store, ops)?;
+    Ok(json!({"layers":layers}))
 }
 
 #[derive(Deserialize)]
@@ -398,6 +492,9 @@ pub(super) fn layer_get(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptEr
     let layer = find_layer(comp, &a.layer)?;
     let offset = layer.start_offset.0;
     let mut properties = serde_json::Map::new();
+    if let Some(retime) = &layer.retime {
+        properties.insert("retime".into(), animation_json(retime, offset));
+    }
     for (name, channels) in PROPERTIES {
         let values: Option<Vec<Value>> = channels
             .iter()

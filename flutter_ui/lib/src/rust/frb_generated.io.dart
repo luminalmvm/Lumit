@@ -905,6 +905,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgePrecompCamera dco_decode_box_autoadd_bridge_precomp_camera(dynamic raw);
 
   @protected
+  BridgePrecomposeGroup dco_decode_box_autoadd_bridge_precompose_group(
+      dynamic raw);
+
+  @protected
   BridgePrefixPoint dco_decode_box_autoadd_bridge_prefix_point(dynamic raw);
 
   @protected
@@ -1065,6 +1069,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStroke dco_decode_box_autoadd_bridge_stroke(dynamic raw);
+
+  @protected
+  BridgeStrokeEnds dco_decode_box_autoadd_bridge_stroke_ends(dynamic raw);
 
   @protected
   BridgeStrokeGradient dco_decode_box_autoadd_bridge_stroke_gradient(
@@ -1832,7 +1839,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphicPlacement dco_decode_bridge_graphic_placement(dynamic raw);
 
   @protected
+  BridgeGroupDelete dco_decode_bridge_group_delete(dynamic raw);
+
+  @protected
   BridgeGroupDrop dco_decode_bridge_group_drop(dynamic raw);
+
+  @protected
+  BridgeGroupPrecompose dco_decode_bridge_group_precompose(dynamic raw);
 
   @protected
   BridgeGroupSwitch dco_decode_bridge_group_switch(dynamic raw);
@@ -2268,6 +2281,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrecompCamera dco_decode_bridge_precomp_camera(dynamic raw);
+
+  @protected
+  BridgePrecomposeGroup dco_decode_bridge_precompose_group(dynamic raw);
 
   @protected
   BridgePrefixPoint dco_decode_bridge_prefix_point(dynamic raw);
@@ -2711,6 +2727,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStroke dco_decode_bridge_stroke(dynamic raw);
+
+  @protected
+  BridgeStrokeEnds dco_decode_bridge_stroke_ends(dynamic raw);
 
   @protected
   BridgeStrokeGradient dco_decode_bridge_stroke_gradient(dynamic raw);
@@ -3918,6 +3937,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgePrecomposeGroup? dco_decode_opt_box_autoadd_bridge_precompose_group(
+      dynamic raw);
+
+  @protected
   BridgePrefixPoint? dco_decode_opt_box_autoadd_bridge_prefix_point(
       dynamic raw);
 
@@ -4019,6 +4042,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeStreamsArrival? dco_decode_opt_box_autoadd_bridge_streams_arrival(
       dynamic raw);
+
+  @protected
+  BridgeStrokeEnds? dco_decode_opt_box_autoadd_bridge_stroke_ends(dynamic raw);
 
   @protected
   BridgeStrokeGradient? dco_decode_opt_box_autoadd_bridge_stroke_gradient(
@@ -5100,6 +5126,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgePrecomposeGroup sse_decode_box_autoadd_bridge_precompose_group(
+      SseDeserializer deserializer);
+
+  @protected
   BridgePrefixPoint sse_decode_box_autoadd_bridge_prefix_point(
       SseDeserializer deserializer);
 
@@ -5297,6 +5327,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStroke sse_decode_box_autoadd_bridge_stroke(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeStrokeEnds sse_decode_box_autoadd_bridge_stroke_ends(
       SseDeserializer deserializer);
 
   @protected
@@ -6195,7 +6229,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeGroupDelete sse_decode_bridge_group_delete(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeGroupDrop sse_decode_bridge_group_drop(SseDeserializer deserializer);
+
+  @protected
+  BridgeGroupPrecompose sse_decode_bridge_group_precompose(
+      SseDeserializer deserializer);
 
   @protected
   BridgeGroupSwitch sse_decode_bridge_group_switch(
@@ -6696,6 +6738,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrecompCamera sse_decode_bridge_precomp_camera(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePrecomposeGroup sse_decode_bridge_precompose_group(
       SseDeserializer deserializer);
 
   @protected
@@ -7221,6 +7267,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStroke sse_decode_bridge_stroke(SseDeserializer deserializer);
+
+  @protected
+  BridgeStrokeEnds sse_decode_bridge_stroke_ends(SseDeserializer deserializer);
 
   @protected
   BridgeStrokeGradient sse_decode_bridge_stroke_gradient(
@@ -8673,6 +8722,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgePrecomposeGroup? sse_decode_opt_box_autoadd_bridge_precompose_group(
+      SseDeserializer deserializer);
+
+  @protected
   BridgePrefixPoint? sse_decode_opt_box_autoadd_bridge_prefix_point(
       SseDeserializer deserializer);
 
@@ -8783,6 +8836,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStreamsArrival? sse_decode_opt_box_autoadd_bridge_streams_arrival(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeStrokeEnds? sse_decode_opt_box_autoadd_bridge_stroke_ends(
       SseDeserializer deserializer);
 
   @protected
@@ -9899,6 +9956,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgePrecompCamera self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_precompose_group(
+      BridgePrecomposeGroup self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_prefix_point(
       BridgePrefixPoint self, SseSerializer serializer);
 
@@ -10097,6 +10158,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_stroke(
       BridgeStroke self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_stroke_gradient(
@@ -11068,8 +11133,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeGraphicPlacement self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_group_delete(
+      BridgeGroupDelete self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_group_drop(
       BridgeGroupDrop self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_group_precompose(
+      BridgeGroupPrecompose self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_group_switch(
@@ -11637,6 +11710,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_precomp_camera(
       BridgePrecompCamera self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_precompose_group(
+      BridgePrecomposeGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_prefix_point(
@@ -12211,6 +12288,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_bridge_stroke(BridgeStroke self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_stroke_gradient(
@@ -13695,6 +13776,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgePrecompCamera? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_precompose_group(
+      BridgePrecomposeGroup? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_prefix_point(
       BridgePrefixPoint? self, SseSerializer serializer);
 
@@ -13805,6 +13890,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_streams_arrival(
       BridgeStreamsArrival? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_stroke_gradient(

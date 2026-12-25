@@ -16,6 +16,7 @@
 # more details.
 
 import datetime
+import json
 import os
 import sys
 from math import degrees, floor
@@ -241,6 +242,49 @@ def write_props(f, name, props):
     f.write('\n')
 
 
+def curves(owner):
+    anim = owner.animation_data
+    if not anim or not anim.action or anim.drivers or anim.nla_tracks:
+        return []
+    action = anim.action
+    if hasattr(action, 'fcurves'):
+        return action.fcurves
+    if len(action.layers) != 1 or len(action.layers[0].strips) != 1 or not anim.action_slot:
+        return []
+    strip = action.layers[0].strips[0]
+    bag = strip.channelbag(anim.action_slot) if hasattr(strip, 'channelbag') else None
+    return bag.fcurves if bag else []
+
+
+def write_curves(f, name, ob):
+    if ob.parent or ob.constraints:
+        return
+    channels = {}
+    for curve in curves(ob):
+        if curve.data_path == 'location':
+            channels[curve] = [('x', 100 / aspect, width / 2), ('z', 100, 0),
+                               ('y', -100, height / 2)][curve.array_index]
+        if curve.data_path == 'rotation_euler' and ob.rotation_mode == 'ZYX':
+            channels[curve] = [('rx', degrees(1), -90), ('ry', -degrees(1), 0),
+                               ('rz', -degrees(1), 0)][curve.array_index]
+    for curve in curves(ob.data):
+        if curve.data_path == 'lens' and ob.data.lens:
+            channels[curve] = ('zoom', convert_lens(ob, width, height, aspect) / ob.data.lens, 0)
+    for curve, (axis, scale, offset) in channels.items():
+        keys = curve.keyframe_points
+        if curve.mute or curve.modifiers or len(keys) < 2:
+            continue
+        if any(k.interpolation != 'BEZIER' for k in list(keys)[:-1]):
+            continue
+        if any(k.co.x != round(k.co.x) for k in keys):
+            continue
+        points = [[int(k.co.x) - data['start'], k.co.y * scale + offset,
+                   k.co.x - k.handle_left.x, (k.co.y - k.handle_left.y) * scale,
+                   k.handle_right.x - k.co.x, (k.handle_right.y - k.co.y) * scale]
+                  for k in keys]
+        f.write('var lumitCurve = %s;\n' % json.dumps([name, axis, points]))
+
+
 with open(out, 'w', encoding='utf-8') as f:
     f.write('#target AfterEffects\n\n')
     f.write('/**************************************\n')
@@ -293,6 +337,13 @@ with open(out, 'w', encoding='utf-8') as f:
                 % (name, name))
         f.write('%s.autoOrient = AutoOrientType.NO_AUTO_ORIENT;\n' % name)
         write_props(f, name, props)
+        if name == active_cam_name and len(cams) == 1:
+            write_curves(f, name, cams[0])
+        elif name != active_cam_name:
+            for ob in others:
+                if convert_name(ob.name) == name:
+                    write_curves(f, name, ob)
+                    break
     f.write('\n')
     f.write('\n}else{alert ("Exit Import Blender animation data \\nNo Comp name has been chosen","EXIT")};')
     f.write("}\n\n\n")

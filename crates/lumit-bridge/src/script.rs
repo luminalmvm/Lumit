@@ -454,8 +454,37 @@ impl Host for AppHost<'_> {
         self.project.path().ok().flatten().map(PathBuf::from)
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
+        lumit_scene::blender::to_jsx(path, &self.stop)
+            .map_err(|e| ScriptError::Failed(e.to_string()))
+    }
+
+    fn press(&self, action: lumit_script::Action) -> Result<(), ScriptError> {
+        crate::script_action::press(self.project.id, action, &self.stop)
+    }
+
     fn unsaved(&self) -> Option<bool> {
         self.project.is_dirty().ok()
+    }
+
+    fn pack(
+        &self,
+        path: &Path,
+        collect: bool,
+        allowed: &dyn Fn(&Path) -> Result<(), ScriptError>,
+    ) -> Result<serde_json::Value, ScriptError> {
+        crate::packing::script_copy(
+            self,
+            path,
+            collect,
+            self.path().as_deref(),
+            allowed,
+            &self.stop,
+        )
     }
 
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError> {
@@ -554,7 +583,21 @@ impl Host for AppHost<'_> {
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
-        let spec = crate::export::from_export_spec(&lumit_render::export::ExportSpec::default())
+        self.export_with(comp, out, lumit_script::ExportOptions::default())
+    }
+
+    fn save_export_preset(&self, name: &str, spec: serde_json::Value) -> Result<(), ScriptError> {
+        crate::script_export::save(name, spec)
+    }
+
+    fn export_with(
+        &self,
+        comp: Uuid,
+        out: Option<&Path>,
+        options: lumit_script::ExportOptions,
+    ) -> Result<u64, ScriptError> {
+        let settings = crate::script_export::settings(options)?;
+        let spec = crate::export::from_export_spec(&settings)
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let reference = CompositionReference::new(self.project.id, comp);
         let out = match out {
@@ -571,7 +614,11 @@ impl Host for AppHost<'_> {
                     .map_err(|_| failed("That comp has gone."))?;
                 let file = crate::api::export::export_preset(String::new(), name, "{comp}".into())
                     .default_name;
-                project.with_file_name(file).to_string_lossy().into_owned()
+                project
+                    .with_file_name(file)
+                    .with_extension(settings.format.extension())
+                    .to_string_lossy()
+                    .into_owned()
             }
         };
         // Never over a file that is there already.
@@ -747,6 +794,20 @@ impl Host for AppHost<'_> {
 
     // On the script's own thread, from a snapshot, so the project's lock is
     // not held while it renders.
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    fn export_frame(
+        &self,
+        comp: Uuid,
+        frame: u64,
+        out: &Path,
+        options: lumit_script::FrameOptions,
+    ) -> Result<(u32, u32), ScriptError> {
+        if crate::export::export_running() {
+            return Err(failed("Another export is still running."));
+        }
+        crate::script_export::frame(self.store.snapshot(), comp, frame, out, options, &self.stop)
+    }
+
     fn render_frame(
         &self,
         comp: Uuid,
@@ -782,6 +843,35 @@ impl Host for AppHost<'_> {
         let state = self.project.state().ok()?;
         let source = footage_source(&*state.read().ok()?, item)?;
         footage_info(source)
+    }
+
+    fn model_file(&self, item: Uuid) -> Result<lumit_script::ModelFile, ScriptError> {
+        crate::script_models::model_file(&self.store().snapshot(), item)
+    }
+
+    fn model_rows(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+    ) -> Result<lumit_script::ModelRows, ScriptError> {
+        crate::script_models::model_rows(doc, layer)
+    }
+
+    fn model_kind(
+        &self,
+        doc: &lumit_core::model::Document,
+        layer: &Layer,
+        rows: lumit_script::ModelRows,
+    ) -> Result<lumit_core::model::LayerKind, ScriptError> {
+        crate::script_models::model_kind(doc, layer, rows)
+    }
+
+    fn first_lights(&self, comp: &Composition) -> Vec<Layer> {
+        crate::script_models::first_lights(comp)
+    }
+
+    fn colour_config(&self, path: &Path) -> Result<lumit_core::model::MediaRef, ScriptError> {
+        crate::script_models::colour_config(self.path().as_deref(), path)
     }
 
     fn parent_ops(

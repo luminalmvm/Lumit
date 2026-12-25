@@ -163,7 +163,7 @@ fn mixed(p: &GradientParams, from: [f32; 4], to: [f32; 4], k: f32) -> [f32; 4] {
 }
 
 /// A linear value as a display (sRGB) one, open above 1.
-fn display_value(v: f32) -> f32 {
+pub(crate) fn display_value(v: f32) -> f32 {
     if v <= 0.003_130_8 {
         v * 12.92
     } else {
@@ -172,7 +172,7 @@ fn display_value(v: f32) -> f32 {
 }
 
 /// [`display_value`] undone.
-fn linear_value(v: f32) -> f32 {
+pub(crate) fn linear_value(v: f32) -> f32 {
     if v <= 0.040_45 {
         v / 12.92
     } else {

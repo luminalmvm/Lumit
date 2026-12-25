@@ -81,13 +81,33 @@ impl HeadlessRenderer {
             .any(|d| d.key == key && d.bgra == bgra)
     }
 
-    fn copy_to_ram(&mut self, key: FrameTextureKey, frame: &FrameTexture, backup: bool) -> bool {
+    fn copy_to_ram(
+        &mut self,
+        key: FrameTextureKey,
+        frame: &FrameTexture,
+        backup: bool,
+        shed: bool,
+    ) -> bool {
         if frame.from_lower_tier || self.copying_frame(key.0, key.1) {
             return true;
         }
-        if self.demotions_saturated() {
-            return false;
-        }
+        let room = if self.demotions_saturated() {
+            const SHED_DEMOTIONS: usize = 28;
+            if !shed || self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT + SHED_DEMOTIONS {
+                return false;
+            }
+            let row =
+                (frame.texture.width() * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let Some(room) = self.ledger().try_reserve(
+                lumit_budget::Tier::Ram,
+                u64::from(row) * u64::from(frame.texture.height()),
+            ) else {
+                return false;
+            };
+            Some(room)
+        } else {
+            None
+        };
         let Some(parts) = self.parts.as_ref() else {
             return false;
         };
@@ -109,6 +129,7 @@ impl HeadlessRenderer {
             )),
         };
         self.demotions.push(Demotion {
+            _room: room,
             transfer,
             key: key.0,
             bgra: key.1,
@@ -122,7 +143,7 @@ impl HeadlessRenderer {
 
     pub(super) fn start_demotions(&mut self) {
         for (key, evicted, _) in self.frame_textures.take_evicted() {
-            if !self.copy_to_ram(key, &evicted, false) {
+            if !self.copy_to_ram(key, &evicted, false, false) {
                 self.demotions_dropped += 1;
             }
             if self.upload_pool.len() >= MAX_POOLED_TEXTURES
@@ -156,7 +177,7 @@ impl HeadlessRenderer {
             (!frame.from_lower_tier && !parked(key.0) && !self.copying_frame(key.0, key.1))
                 .then(|| (key, frame.clone()))
         });
-        found.is_some_and(|(key, frame)| self.copy_to_ram(key, &frame, true))
+        found.is_some_and(|(key, frame)| self.copy_to_ram(key, &frame, true, false))
     }
 
     fn take_pooled(
@@ -245,14 +266,14 @@ impl HeadlessRenderer {
             self.release_preview_buffers();
             self.upload_pool.clear();
             self.spare_readback = None;
-            self.discard_evictions();
+            self.shed_evictions();
         }
         self.frame_texture_version += 1;
     }
 
-    pub(super) fn discard_evictions(&mut self) {
+    pub(super) fn shed_evictions(&mut self) {
         for (key, frame, _) in self.frame_textures.take_evicted() {
-            if !frame.from_lower_tier && !self.copying_frame(key.0, key.1) {
+            if !self.copy_to_ram(key, &frame, false, true) {
                 self.demotions_dropped += 1;
             }
         }
@@ -260,7 +281,7 @@ impl HeadlessRenderer {
 
     pub(super) fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
         let cost = if self.ram_preview() {
-            self.copy_to_ram(key, &frame, true);
+            self.copy_to_ram(key, &frame, true, false);
             if !self.frame_textures.contains_key(&key) {
                 self.trim_preview_window(1);
             }

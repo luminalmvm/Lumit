@@ -382,18 +382,6 @@ pub(crate) struct StrokeBuffer {
 }
 
 impl StrokeBuffer {
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn coverage(
-        &mut self,
-        stroke: &PaintStroke,
-        (w, h): (u32, u32),
-        (sx, sy): (f64, f64),
-    ) -> Option<(&[u8], (u32, u32, u32, u32))> {
-        self.coverage.resize(w as usize * h as usize, 0);
-        let rect = fill_coverage(&mut self.coverage, stroke, w, h, sx, sy, 0.0)?;
-        Some((&self.coverage, rect))
-    }
-
     pub(crate) fn paint(
         &mut self,
         rgba: &mut [u8],

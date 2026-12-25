@@ -74,6 +74,7 @@ pub mod particle_design;
 pub mod particle_systems;
 pub mod particle_wires;
 pub mod particles;
+pub mod path_key_clipboard;
 pub mod place;
 pub mod planes;
 pub mod plugin_questions;

@@ -79,7 +79,7 @@ impl CompositionReference {
         name: String,
         leave_attributes: bool,
         adjust_duration: bool,
-        group: Option<Uuid>,
+        group: Option<super::BridgePrecomposeGroup>,
     ) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let doc = self.document()?;
@@ -94,7 +94,8 @@ impl CompositionReference {
                 name,
                 leave_attributes,
                 adjust_duration,
-                group,
+                group: group.map(|g| g.id),
+                keep_group: group.is_none_or(|g| g.whole),
                 source_length: &length,
             },
         )

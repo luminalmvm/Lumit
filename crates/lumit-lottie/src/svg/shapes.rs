@@ -20,6 +20,7 @@ use std::fmt::Write;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::Layer;
+use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE, MITRE_LIMIT};
 use lumit_core::shape::modifier::{self, Lowered, ModifierKind, ShapeEntry, ShapeModifier};
 use lumit_core::shape::ShapeItem;
 
@@ -94,6 +95,18 @@ impl Svg<'_> {
                     &at,
                     "taper",
                     String::from("Stroke taper is left out"),
+                    Vec::new(),
+                );
+            }
+            let rounded = item
+                .stroke_ends
+                .as_deref()
+                .is_some_and(StrokeEnds::rounds_corners);
+            if rounded && item.stroke_shown().is_some() {
+                self.report.left_out(
+                    &at,
+                    "cap_roundness",
+                    String::from("Cap roundness is left out"),
                     Vec::new(),
                 );
             }
@@ -310,7 +323,15 @@ impl Svg<'_> {
         );
         let alpha = self.times(scope, layer, &ch[3], &opacity);
         self.opacity_attr("stroke-opacity", &alpha, tag, animations);
-        tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+        let ends = item.stroke_ends.as_deref();
+        tag.push_str(&line_ends(ends));
+        if let Some(limit) = mitre_limit(ends) {
+            let limit = self.value(scope, layer, &[limit], &[tolerance::PERCENT]);
+            let ratio = |v: &[f64]| self.px(v.first().copied().unwrap_or(MITRE_LIMIT).max(1.0));
+            self.attr(tag, "stroke-miterlimit", &limit, &ratio);
+            let tol = [tolerance::PERCENT];
+            self.animate(animations, "stroke-miterlimit", &limit, &tol, &ratio);
+        }
         if !item.dashes.is_empty() {
             let mut props: Vec<&Property> = item.dashes.iter().collect();
             if props.len() % 2 == 1 {
@@ -762,4 +783,14 @@ fn lines(poly: &lumit_core::mask::MaskPolyline, x0: f64, y0: f64) -> Vec<Vec<(f6
         out.push(current);
     }
     out
+}
+
+pub(super) fn line_ends(ends: Option<&StrokeEnds>) -> String {
+    let (cap, join) = ends.map_or(("round", "round"), StrokeEnds::svg);
+    format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\"")
+}
+
+pub(super) fn mitre_limit(ends: Option<&StrokeEnds>) -> Option<&Property> {
+    ends.filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
+        .map(|e| &e.mitre_limit)
 }

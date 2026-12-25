@@ -177,7 +177,7 @@ pub(super) fn walk(
         doc,
         comp,
         &sample_times,
-        comp.environment_source(t),
+        [comp.environment_source(t),comp.environment_backdrop(t)],
         |idx, l| {
             !occluder.is_some_and(|o| idx > o)
                 && l.switches.visible

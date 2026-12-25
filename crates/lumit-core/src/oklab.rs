@@ -5,6 +5,10 @@ use crate::anim::{Animation, Property};
 pub const OKLAB: u32 = 0;
 pub const OKLCH: u32 = 1;
 pub const RGB: u32 = 2;
+pub const DISPLAY: u32 = 3;
+
+const MIXING_KEY: &str = "mixing";
+pub const MIXING_NAMES: [&str; 4] = ["oklab", "oklch", "rgb", "display"];
 
 pub const PROJECT: u32 = 0;
 pub const CHOSEN_RGB: u32 = 3;
@@ -50,9 +54,32 @@ pub fn to_linear([l, a, b]: [f32; 3]) -> [f32; 3] {
 }
 
 #[must_use]
+pub fn keyed_mixing(channels: &[Property]) -> Option<u32> {
+    let name = channels.first()?.extra.get(MIXING_KEY)?.as_str()?;
+    MIXING_NAMES
+        .iter()
+        .position(|n| *n == name)
+        .map(|i| i as u32)
+}
+
+pub fn set_keyed_mixing(channels: &mut [Property], name: Option<&str>) {
+    for channel in channels {
+        if let Some(name) = name {
+            channel.extra.insert(MIXING_KEY.into(), name.into());
+        } else {
+            channel.extra.remove(MIXING_KEY);
+        }
+    }
+}
+
+#[must_use]
 pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
     let lerp = |a: [f32; 3], b: [f32; 3]| std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k);
     match blend {
+        DISPLAY => {
+            let shown = |c: [f32; 3]| c.map(crate::fx::cpu::gradient::display_value);
+            lerp(shown(from), shown(to)).map(crate::fx::cpu::gradient::linear_value)
+        }
         RGB.. => lerp(from, to),
         _ if k <= 0.0 => from,
         _ if k >= 1.0 => to,
@@ -79,7 +106,8 @@ pub fn mix(from: [f32; 3], to: [f32; 3], k: f32, blend: u32) -> [f32; 3] {
 
 #[allow(clippy::cast_possible_truncation)]
 pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) -> bool {
-    if mode >= RGB || channels.len() < 3 || values.len() < 3 {
+    let mode = keyed_mixing(channels).unwrap_or(mode);
+    if mode == RGB || mode > DISPLAY || channels.len() < 3 || values.len() < 3 {
         return false;
     }
     let (mut from, mut to, mut span) = ([0.0; 3], [0.0; 3], None);
@@ -185,6 +213,13 @@ mod tests {
         };
         assert_eq!(at(RGB), [0.5, 0.5, 0.0]);
         assert_eq!(at(OKLAB), mix([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.5, OKLAB));
+        let mut channels = red_to_green;
+        set_keyed_mixing(&mut channels, Some("display"));
+        let mut v = [0.5, 0.5, 0.0];
+        assert!(mix_keys(&channels, &mut v, 1.0, RGB));
+        assert!((v[0] - 0.214_041).abs() < 1e-6 && v[0] == v[1]);
+        set_keyed_mixing(&mut channels, None);
+        assert!(!mix_keys(&channels, &mut v, 1.0, RGB));
     }
 
     #[test]

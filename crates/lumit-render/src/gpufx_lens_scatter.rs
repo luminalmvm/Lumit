@@ -35,6 +35,7 @@ impl GpuEffect for LensScatterFx {
             threshold: s.light.threshold,
             knee: s.light.knee,
             response: s.light.response,
+            weakest: s.light.weakest,
             glow: s.glow,
             filter: s.filter,
             filter_tint: s.filter_tint,

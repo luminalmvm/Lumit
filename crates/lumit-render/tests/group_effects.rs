@@ -516,6 +516,7 @@ fn precompose_keeps_group_processing_mattes_and_history() {
             leave_attributes: true,
             adjust_duration: true,
             group: Some(group_id),
+            keep_group: true,
             source_length: &|_| None,
         },
     )
@@ -624,6 +625,7 @@ fn pass_through_multiply_and_mattes_match_the_export() {
                 leave_attributes: false,
                 adjust_duration: false,
                 group: Some(comp.groups[0].id),
+                keep_group: true,
                 source_length: &|_| None,
             },
         )

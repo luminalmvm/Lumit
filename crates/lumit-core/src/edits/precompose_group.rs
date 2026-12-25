@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use lumit_core::fx::styles::{normalise_styles, style_index};
 use lumit_core::group::{
     header_live,
     order::GroupOrder,
@@ -19,6 +20,12 @@ pub(super) struct GroupPack {
     order: GroupOrder,
 }
 
+pub(super) struct RootHeader {
+    pub(super) effects: Vec<EffectInstance>,
+    pub(super) styles: Vec<EffectInstance>,
+    pub(super) label: u8,
+}
+
 impl GroupPack {
     pub(super) fn new(comp: &Composition, group: Uuid) -> Result<Self, OpError> {
         let order = GroupOrder::read(comp)?;
@@ -32,6 +39,9 @@ impl GroupPack {
         let layers = &comp.layers[span.start..span.end];
         if layers.is_empty() {
             return Err(OpError::UnknownLayer);
+        }
+        if layers.iter().any(|layer| layer.switches.locked) {
+            return Err(OpError::LayerLocked);
         }
         let members: HashSet<_> = layers.iter().map(|layer| layer.id).collect();
         let groups = std::iter::once(&span)
@@ -141,6 +151,42 @@ impl GroupPack {
 
     pub(super) fn groups(&self) -> Vec<LayerGroup> {
         self.groups.clone()
+    }
+
+    pub(super) fn without_root(&self) -> Result<(Vec<LayerGroup>, RootHeader), OpError> {
+        let (root, children) = self.groups.split_first().ok_or(OpError::InvalidGroup)?;
+        if active(root)
+            || root.pass_through && header_live(root)
+            || crosses(&root.effects, |_| true)
+        {
+            return Err(OpError::InvalidGroup);
+        }
+        let groups = children
+            .iter()
+            .cloned()
+            .map(|mut group| {
+                if let Some(position) = &mut group.position {
+                    if position.parent == Some(root.id) {
+                        position.parent = None;
+                    }
+                }
+                group
+            })
+            .collect();
+        let (mut styles, effects): (Vec<_>, Vec<_>) = root
+            .effects
+            .iter()
+            .cloned()
+            .partition(|effect| style_index(&effect.effect.match_name).is_some());
+        normalise_styles(&mut styles);
+        Ok((
+            groups,
+            RootHeader {
+                effects,
+                styles,
+                label: root.label,
+            },
+        ))
     }
 
     pub(super) fn dissolve(&mut self, comp: Uuid, ops: &mut Vec<Op>) -> Result<(), OpError> {

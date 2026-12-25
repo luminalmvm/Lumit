@@ -17,6 +17,7 @@
 
 use lumit_core::anim::Property;
 use lumit_core::model::LinearColour;
+use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::{GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
 use lumit_import::report::{ItemPath, Outcome, Reason};
@@ -65,6 +66,12 @@ pub(super) fn paint(
         let scale = chain.scale();
         base.stroke_width = cx.one(here, "Stroke width", node.get("w"), 2.0)?;
         affine(&mut base.stroke_width, scale, 0.0);
+        let code = |key: &str| num(node.get(key)).map_or(2, |v| v as u32);
+        let limit = match node.get("ml2") {
+            Some(keyed) => cx.one(here, "Mitre limit", Some(keyed), MITRE_LIMIT)?,
+            None => Property::fixed(num(node.get("ml")).unwrap_or(MITRE_LIMIT)),
+        };
+        base.stroke_ends = StrokeEnds::from_lottie(code("lc"), code("lj"), limit).map(Box::new);
         for dash in read::list(node, "d") {
             let mut length = cx.one(here, "Dashes", dash.get("v"), 0.0)?;
             affine(&mut length, scale, 0.0);

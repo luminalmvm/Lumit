@@ -570,6 +570,82 @@ fn project_with_solid_sized(
 /// held in one tier or the other. Fails without the change: the loop
 /// below ends with thirty frames in neither.
 #[test]
+fn a_shed_reads_back_every_frame_it_lets_go_of() {
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_solid_of(16);
+    {
+        let layer = {
+            let state = project.state().expect("state");
+            let state = state.read().expect("read");
+            state.store.snapshot().comp(comp).expect("comp").layers[0].id
+        };
+        let state = project.state().expect("state");
+        let state = state.write().expect("write");
+        state
+            .store
+            .commit(lumit_core::ops::Op::SetTransformProperty {
+                comp,
+                layer,
+                prop: lumit_core::model::TransformProp::Rotation,
+                animation: lumit_core::anim::Animation::Expression("time * 90".into()),
+            })
+            .expect("animated");
+    }
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let frame_bytes = 64 * 32 * 4;
+    state
+        .renderer
+        .set_frame_texture_budget(frame_bytes * 20 + frame_bytes / 2);
+    let document = {
+        let document = state.project.state().expect("state");
+        let document = document.read().expect("read");
+        document.store.snapshot()
+    };
+    let quality = still_quality(1.0);
+    let bgra = super::zero_copy_wants_bgra();
+    for frame in 0..16 {
+        super::prepare_frame(&mut state, &document, comp, frame, quality, bgra, None)
+            .expect("a frame");
+    }
+    let dropped = state.renderer.demotions_dropped();
+    let gone = state.renderer.shed_vram(frame_bytes as u64 * 12);
+    assert!(
+        gone >= frame_bytes as u64 * 12,
+        "the shed gave back {gone} bytes"
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while state.renderer.demotions_in_flight() > 0 && std::time::Instant::now() < deadline {
+        super::drain_demotions(&mut state);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    super::drain_demotions(&mut state);
+    assert_eq!(
+        state.renderer.demotions_dropped(),
+        dropped,
+        "no frame the shed let go of was dropped"
+    );
+    let mut missing = Vec::new();
+    for frame in 0..16u64 {
+        let key = state
+            .renderer
+            .frame_key(&document, comp, frame, quality)
+            .expect("a solid is nameable");
+        if !(state.renderer.has_frame_texture(key, bgra)
+            || state.renderer.has_frame_texture(key, !bgra)
+            || crate::framecache::contains(key))
+        {
+            missing.push(frame);
+        }
+    }
+    assert!(
+        missing.len() as u64 <= state.renderer.demotions_failed(),
+        "held on the card or in memory: missing {missing:?}"
+    );
+}
+
+#[test]
 fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
     exercise_fill(None);
 }

@@ -32,7 +32,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use lumit_core::anim::SideInterp;
-use lumit_core::model::{Composition, Layer};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind, MediaRef};
 use lumit_core::time::{CompTime, Duration, FrameRate};
 use lumit_core::{ops::Op, store::DocumentStore};
 use serde::Serialize;
@@ -43,6 +43,22 @@ pub trait Host {
     fn store(&self) -> &DocumentStore;
 
     fn path(&self) -> Option<PathBuf>;
+
+    fn stopped(&self) -> bool {
+        false
+    }
+
+    fn press(&self, _action: Action) -> Result<(), ScriptError> {
+        Err(ScriptError::Failed(
+            "This host cannot run an effect action.".into(),
+        ))
+    }
+
+    fn blender_scene(&self, _path: &Path) -> Result<String, ScriptError> {
+        Err(ScriptError::Failed(
+            "This host cannot open Blender scenes.".into(),
+        ))
+    }
 
     fn unsaved(&self) -> Option<bool> {
         None
@@ -56,6 +72,17 @@ pub trait Host {
     /// `None`. Answers where it went.
     fn save(&self, path: Option<&Path>) -> Result<PathBuf, ScriptError>;
 
+    fn pack(
+        &self,
+        _path: &Path,
+        _collect: bool,
+        _allowed: &dyn Fn(&Path) -> Result<(), ScriptError>,
+    ) -> Result<Value, ScriptError> {
+        Err(ScriptError::Failed(
+            "This host cannot pack a project.".into(),
+        ))
+    }
+
     /// Bring `paths` in as footage items. Answers the new items' ids, in
     /// order.
     fn import_footage(&self, paths: &[PathBuf]) -> Result<Vec<Uuid>, ScriptError>;
@@ -68,6 +95,26 @@ pub trait Host {
     /// Start exporting `comp` to `out`, or wherever the host puts an export
     /// when that is `None`. Answers a number to ask after it with.
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError>;
+
+    fn export_with(
+        &self,
+        comp: Uuid,
+        out: Option<&Path>,
+        settings: ExportOptions,
+    ) -> Result<u64, ScriptError> {
+        if settings != ExportOptions::default() {
+            return Err(ScriptError::Failed(
+                "This host cannot choose export settings.".into(),
+            ));
+        }
+        self.export_start(comp, out)
+    }
+
+    fn save_export_preset(&self, _name: &str, _spec: Value) -> Result<(), ScriptError> {
+        Err(ScriptError::Failed(
+            "This host cannot save export presets.".into(),
+        ))
+    }
 
     fn export_status(&self, job: u64) -> Result<ExportStatus, ScriptError>;
 
@@ -214,6 +261,18 @@ pub trait Host {
         ))
     }
 
+    fn export_frame(
+        &self,
+        _comp: Uuid,
+        _frame: u64,
+        _out: &Path,
+        _settings: FrameOptions,
+    ) -> Result<(u32, u32), ScriptError> {
+        Err(ScriptError::Failed(
+            "This host cannot export a frame with those settings.".into(),
+        ))
+    }
+
     /// Show `comp` in the Viewer, and answer whether it is shown. Where there
     /// is no Viewer, as on the command line, this does nothing.
     fn open_comp(&self, comp: Uuid) -> Result<bool, ScriptError> {
@@ -257,6 +316,60 @@ pub trait Host {
         let _ = item;
         None
     }
+
+    fn model_file(&self, item: Uuid) -> Result<ModelFile, ScriptError> {
+        let _ = item;
+        Err(ScriptError::Failed("Models cannot be read here.".into()))
+    }
+
+    fn model_rows(&self, doc: &Document, layer: &Layer) -> Result<ModelRows, ScriptError> {
+        let _ = (doc, layer);
+        Err(ScriptError::Failed("Models cannot be read here.".into()))
+    }
+
+    fn model_kind(
+        &self,
+        doc: &Document,
+        layer: &Layer,
+        rows: ModelRows,
+    ) -> Result<LayerKind, ScriptError> {
+        let _ = (doc, layer, rows);
+        Err(ScriptError::Failed("Models cannot be read here.".into()))
+    }
+
+    fn first_lights(&self, comp: &Composition) -> Vec<Layer> {
+        let _ = comp;
+        Vec::new()
+    }
+
+    fn colour_config(&self, path: &Path) -> Result<MediaRef, ScriptError> {
+        let _ = path;
+        Err(ScriptError::Failed(
+            "A colour configuration cannot be set here.".into(),
+        ))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ModelFile {
+    pub materials: Vec<String>,
+    pub parts: Vec<ModelPart>,
+    pub takes: Vec<String>,
+    pub cameras: usize,
+    pub lights: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ModelPart {
+    pub name: String,
+    pub path: String,
+    pub depth: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelRows {
+    pub materials: Vec<EffectInstance>,
+    pub parts: Vec<EffectInstance>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -355,6 +468,37 @@ pub struct Command {
     pub name: &'static str,
     pub summary: &'static str,
     pub schema: &'static str,
+}
+
+#[derive(Default, PartialEq)]
+pub struct ExportOptions {
+    pub preset: Option<String>,
+    pub spec: Option<Value>,
+    pub range: Option<[usize; 2]>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameFormat {
+    #[default]
+    Png,
+    Png16,
+    Exr,
+}
+
+pub struct FrameOptions {
+    pub format: FrameFormat,
+    pub scale: f32,
+    pub colour_space: Option<String>,
+    pub overwrite: bool,
+}
+
+pub struct Action {
+    pub comp: Uuid,
+    pub layer: Uuid,
+    pub effect: Uuid,
+    pub param: String,
+    pub frame: u64,
 }
 
 /// Run command `name` with `args` (an object, or null for none) and answer

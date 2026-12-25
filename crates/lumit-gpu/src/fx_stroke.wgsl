@@ -1,7 +1,7 @@
 // Stroke (**style**, docs/impl/layer-styles.md §4): an alpha-contour
-// stroke. Mirrors lumit_core::fx::cpu::stroke_contour op-for-op (§1.6: the CPU
-// is the oracle), whose two morphological copies are `cpu::matte_morph` — so
-// this file's `stroke_morph` mirrors `matte_morph` twice over, once per copy.
+// stroke. Mirrors lumit_core::fx::styles::stroke::stroke_contour op-for-op
+// (§1.6: the CPU is the oracle), whose two morphological copies are
+// `cpu::matte_morph`, so `stroke_morph` mirrors `matte_morph` once per copy.
 //
 // Deliberately NOT the Stroke *effect*, which paints a mask's own path: this one
 // reads the layer's alpha and knows nothing about geometry.
@@ -12,9 +12,10 @@
 // taps, and one pass that does both is one pass rather than four. `stage` says
 // which of the two it is: the first reads the layer's alpha, the second reads
 // the pair the first wrote. `stroke_combine` then cuts the band between the two
-// copies, paints it and lays it over the layer.
+// copies and paints it, under the layer outside its edge and over it inside.
 //
-// Clamp-to-edge on both copies, the same edge policy `matte_morph` runs on.
+// Clamp-to-edge on the fat copy and clear past the picture's edge on the thin
+// one, as the CPU asks `matte_morph` for each (see `pair`).
 // Size 0 is the bit-exact identity (both copies are the alpha, so the band is
 // empty), and so is Mix 0.
 
@@ -39,16 +40,16 @@ struct Params {
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
-// The two copies at a pixel, clamped to the edge (== the CPU's `at`). On the
-// first pass both start as the layer's own alpha, which is what makes a zero
-// half-width the identity on either of them.
+// The two copies at a pixel (== the CPU's `at`): the fat one clamped to the
+// edge, the thin one clear past it. The first pass reads the layer's alpha.
 fn pair(xy: vec2<i32>, size: vec2<i32>) -> vec2<f32> {
     let c = clamp(xy, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     let t = textureLoad(src, c, 0);
+    let inside = all(xy == c);
     if (p.stage == 0u) {
-        return vec2<f32>(t.a, t.a);
+        return vec2<f32>(t.a, select(0.0, t.a, inside));
     }
-    return vec2<f32>(t.r, t.g);
+    return vec2<f32>(t.r, select(0.0, t.g, inside));
 }
 
 // One separable morphological pass, both copies at once: .x marches outward on
@@ -80,10 +81,10 @@ fn stroke_morph(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(dst, xy, vec4<f32>(grown, shrunk, 0.0, 0.0));
 }
 
-// The band between the two copies, painted and laid OVER the layer. Because the
-// fat copy is never smaller than the shape and the thin one never larger,
-// Outside cannot put a pixel inside the shape and Inside cannot put one outside
-// it — arithmetic, not a clip.
+// The band between the two copies, painted UNDER the layer outside its edge and
+// replacing its colour inside. The fat copy is never smaller than the shape and
+// the thin one never larger, so Outside cannot put a pixel inside the shape and
+// Inside cannot put one outside it — arithmetic, not a clip.
 //
 // binding 0 is the layer (which doubles as the unprocessed original for Mix,
 // this being one logical pass); binding 1 is the pair the morph passes wrote.
@@ -96,8 +97,9 @@ fn stroke_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let o = textureLoad(src, xy, 0);
     let m = textureLoad(orig, xy, 0);
-    let band = clamp(m.r - m.g, 0.0, 1.0);
-    let k = band * p.opacity;
-    let over = vec4<f32>(p.colour.rgb * k + o.rgb * (1.0 - k), k + o.a * (1.0 - k));
+    let outer = clamp(m.r - o.a, 0.0, 1.0) * p.opacity;
+    let inner = clamp(o.a - m.g, 0.0, 1.0) * p.opacity;
+    let kept = select(1.0, 1.0 - inner / o.a, o.a > 0.0);
+    let over = vec4<f32>(o.rgb * kept + p.colour.rgb * (inner + outer), o.a + outer);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + over * p.mix_amt);
 }

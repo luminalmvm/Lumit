@@ -66,6 +66,17 @@ pub struct Curves {
     pub alpha: CurvePoints,
 
     #[slider(
+        label = "Keep hue",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub keep_hue: f32,
+
+    #[slider(
         min = 0.0,
         max = 100.0,
         default = 100.0,
@@ -98,6 +109,7 @@ impl Curves {
             // dragged into a straight line by hand is a curve, not a
             // short-circuit.
             neutral: channels.iter().all(|c| *c == CurvePoints::IDENTITY),
+            keep_hue: (self.keep_hue / 100.0).clamp(0.0, 1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }

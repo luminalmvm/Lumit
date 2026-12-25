@@ -12,6 +12,8 @@ import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `mixing_of`
+
 Float64List sampleColourWithContext(
         {required BridgeColour colour,
         required BridgeRational time,

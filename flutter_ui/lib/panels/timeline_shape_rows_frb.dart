@@ -1209,6 +1209,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientStopColour =>
           (0, 0, ''),
         ShapeValue.strokeWidth => (0, 1000, ' px'),
+        ShapeValue.mitreLimit => (1, 100, ''),
         // A parametric shape's size and place in the art's own pixels, the
         // corners of a polygon or a star per cent of round.
         ShapeValue.shapeWidth ||
@@ -1282,7 +1283,8 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.taperEnd ||
         ShapeValue.taperStartLength ||
         ShapeValue.taperEndLength ||
-        ShapeValue.taperEase =>
+        ShapeValue.taperEase ||
+        ShapeValue.capRoundness =>
           (0, 100, '%'),
         // The repeater: the count and which copy the original is are whole
         // things, and the step is read in the units the layer's own transform
@@ -1828,6 +1830,36 @@ class ShapePaintRow extends StatelessWidget {
                         : l10n.shapeTaperScopeEach,
                     onChanged: (k) =>
                         _write((i) => shapeItemWith(i, taperScope: k)),
+                  ),
+                ),
+              ShapePaint.lineCap => SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: item.strokeEnds?.cap ?? 0,
+                    options: const [1, 0, 2],
+                    label: (k) => switch (k) {
+                      1 => l10n.shapeLineCapButt,
+                      2 => l10n.shapeLineCapSquare,
+                      _ => l10n.shapeLineRound,
+                    },
+                    onChanged: (k) =>
+                        _write((i) => shapeItemWith(i, lineCap: k)),
+                  ),
+                ),
+              ShapePaint.lineJoin => SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: item.strokeEnds?.join ?? 0,
+                    options: const [1, 0, 2],
+                    label: (k) => switch (k) {
+                      1 => l10n.shapeLineJoinMitre,
+                      2 => l10n.shapeLineJoinBevel,
+                      _ => l10n.shapeLineRound,
+                    },
+                    onChanged: (k) =>
+                        _write((i) => shapeItemWith(i, lineJoin: k)),
                   ),
                 ),
             },

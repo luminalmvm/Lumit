@@ -1570,14 +1570,38 @@ void main() {
       await tester.tapAt(fitted.center + const Offset(80, 60));
       await tester.pumpAndSettle();
       // Handed to the Pen the way the shell hands it, as there is no shell here.
-      p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
-          physicalKey: PhysicalKeyboardKey.enter,
-          logicalKey: LogicalKeyboardKey.enter,
-          timeStamp: Duration.zero)));
+      bool penKey(PhysicalKeyboardKey physical, LogicalKeyboardKey logical) =>
+          p.uiState.penKeys.any((takes) => takes(KeyDownEvent(
+              physicalKey: physical,
+              logicalKey: logical,
+              timeStamp: Duration.zero)));
+      penKey(PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       final open = p.layer.getMasks().last;
       expect(open.vertices, hasLength(2));
       expect(open.closed, isFalse);
+
+      p.uiState.clearSelection();
+      p.uiState.selectedProperties.value = [
+        '${p.layer.internallayerId}/masks/${open.id}/path'
+      ];
+      await tester.pumpAndSettle();
+      await tester.tapAt(fitted.center + const Offset(80, 60));
+      await tester.pumpAndSettle();
+      await tester.tapAt(fitted.center + const Offset(-80, 60));
+      await tester.pumpAndSettle();
+      await tester.tapAt(fitted.center + const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(
+          penKey(PhysicalKeyboardKey.backspace, LogicalKeyboardKey.backspace),
+          isTrue);
+      expect(penKey(PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter),
+          isTrue);
+      await tester.pumpAndSettle();
+      final carried = p.layer.getMasks();
+      expect(carried, hasLength(2));
+      expect(carried.last.vertices, hasLength(3));
+      expect(carried.last.closed, isFalse);
     });
 
     testWidgets('a mask\'s points can be swept up and dragged', (tester) async {

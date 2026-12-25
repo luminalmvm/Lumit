@@ -6,7 +6,8 @@
 // the picture was drawn into, so both follow the same rule: the **control
 // points** bound the curve, because a cubic never leaves its own control hull.
 
-import 'dart:ui' show Size;
+import 'dart:math' as math;
+import 'dart:ui' show Rect, Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -25,6 +26,8 @@ void main() {
     List<BridgeVertex> vertices, {
     double strokeWidth = 0,
     bool stroked = false,
+    bool closed = true,
+    BridgeStrokeEnds? strokeEnds,
   }) =>
       BridgeShapeEntry(
           depth: 0,
@@ -32,7 +35,7 @@ void main() {
         id: UuidValue.fromString(const Uuid().v4()),
         name: 'Rectangle',
         vertices: vertices,
-        closed: true,
+        closed: closed,
         fill: const BridgeColour(
             r: BridgeScalar.static_(1),
             g: BridgeScalar.static_(1),
@@ -67,6 +70,7 @@ void main() {
         strokeHidden: false,
         pathKeys: const [],
         taper: null,
+        strokeEnds: strokeEnds,
       )));
 
   BridgeShapeEntry repeater(double copies, double stepX, {bool own = false}) =>
@@ -148,5 +152,30 @@ void main() {
                   shapeItemWith(kind.field0, strokeHidden: true)))
         ]),
         const Size(10, 10));
+  });
+
+  test('a Square end and a Mitre corner reach as far as the engine has them',
+      () {
+    BridgeStrokeEnds ends(int cap, int join) => BridgeStrokeEnds(
+        cap: cap,
+        join: join,
+        capRoundness: const BridgeScalar.static_(0),
+        mitreLimit: const BridgeScalar.static_(4));
+    final reach = 20 * math.sqrt2;
+    expect(
+        shapeContentsRect([
+          item([corner(0, 0), corner(100, 0)],
+              stroked: true,
+              strokeWidth: 40,
+              closed: false,
+              strokeEnds: ends(2, 0)),
+        ]),
+        Rect.fromLTRB(-reach, -reach, 100 + reach, reach));
+    expect(
+        shapeContentsRect([
+          item([corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+              stroked: true, strokeWidth: 40, strokeEnds: ends(1, 1)),
+        ]),
+        const Rect.fromLTRB(-80, -80, 180, 180));
   });
 }

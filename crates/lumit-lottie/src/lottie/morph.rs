@@ -290,6 +290,11 @@ pub(crate) fn left_out(found: &Found<'_>, report: &mut Report, at: &Place) {
     {
         say("Stroke taper");
     }
+    if items.iter().any(|i| {
+        i.stroke_shown().is_some() && i.stroke_ends.as_deref().is_some_and(|e| e.rounds_corners())
+    }) {
+        say("Cap roundness");
+    }
     if items.iter().skip(1).any(|i| i.combine == 3) {
         say("Intersect");
     }
@@ -438,9 +443,8 @@ pub(super) fn group(
         st.insert("c".into(), colour(true));
         st.insert("o".into(), alpha(true));
         st.insert("w".into(), c.write(&width, Class::Px, false, &[]));
-        st.insert("lc".into(), Value::from(2));
-        st.insert("lj".into(), Value::from(2));
-        st.insert("ml".into(), Value::from(4));
+        let ends = items.first().and_then(|i| i.stroke_ends.as_deref());
+        super::shapes::line_ends(&mut st, c, ends);
         shapes.push(Value::Object(st));
     }
     if items.iter().any(|i| i.fill_shown().is_some()) {

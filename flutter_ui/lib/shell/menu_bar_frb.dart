@@ -1678,7 +1678,7 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && !emptyGroupSelected(ui) && !_timeSelected(ui)
+                layers.isEmpty && ui.selectedGroupHeader.value == null && !_timeSelected(ui)
                     ? null
                     : () {
                         if (ui.deleteClaim?.call() ?? false) return;
@@ -3140,21 +3140,14 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   }
 }
 
-bool emptyGroupSelected(LumitUiState ui) => ui.model.groups.any(
-    (g) => g.id == ui.selectedGroupHeader.value && g.members.isEmpty);
-
-/// Delete every layer in [layers] as one undo step, for the Edit menu and the
-/// Delete key alike.
 bool deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
   final comp = ui.selectedComp;
   if (comp == null) return false;
   final targets = layers.toList();
-  if (layers.isEmpty && emptyGroupSelected(ui)) {
-    ui.selectedComp?.ungroup(group: ui.selectedGroupHeader.value!);
-    ui.clearSelection();
-    ui.model.refresh();
-    app.notifyDocumentChanged();
+  if (ui.selectedGroupHeader.value case final id?
+      when ui.model.groups.any((g) => g.id == id)) {
+    deleteGroupFrb(app, ui, id);
     return true;
   }
   final names = [
@@ -3170,6 +3163,26 @@ bool deleteLayersFrb(
   ui.clearSelection();
   app.notifyDocumentChanged();
   return true;
+}
+
+void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
+  final comp = ui.selectedComp;
+  if (comp == null) return;
+  final name = ui.model.groups.where((g) => g.id == group).firstOrNull?.name;
+  late final BridgeGroupDelete done;
+  try {
+    asOneUndoStep(app.project, () => done = comp.deleteLayerGroup(group: group),
+        name: deleteStepName([if (name != null) name]));
+  } catch (_) {
+    return;
+  }
+  if (done == BridgeGroupDelete.locked) {
+    app.postNotice(l10n.groupHoldsLockedLayer);
+    return;
+  }
+  ui.clearSelection();
+  ui.model.refresh();
+  app.notifyDocumentChanged();
 }
 
 /// Duplicate every layer in [layers]. One function for the Edit menu, the

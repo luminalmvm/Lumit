@@ -136,6 +136,78 @@ impl GroupOrder {
             .collect()
     }
 
+    pub fn add_above(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, layer, 0)
+    }
+
+    pub fn add_below(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, layer, 1)
+    }
+
+    fn add_beside(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+        below: usize,
+    ) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let index = comp
+            .layers
+            .iter()
+            .position(|l| l.id == original)
+            .ok_or(OpError::UnknownLayer)?;
+        let id = layer.id;
+        let add = Op::AddLayer {
+            comp: comp.id,
+            index: index + below,
+            layer: Box::new(layer),
+        };
+        let mut order = Self::read(comp)?;
+        let Some(at) = order.position(original).filter(|at| at.parent.is_some()) else {
+            return Ok(add);
+        };
+        let beside = GroupPosition {
+            index: at.index + below,
+            ..at
+        };
+        order.insert(beside, &[id])?;
+        Ok(Op::Batch {
+            ops: vec![
+                add,
+                Op::SetGroupOrder {
+                    comp: comp.id,
+                    order: Box::new(order),
+                },
+            ],
+        })
+    }
+
+    pub fn copies_above(
+        comp: &Composition,
+        copies: &[(Uuid, Uuid)],
+    ) -> Result<Option<crate::ops::Op>, OpError> {
+        if comp.groups.is_empty() {
+            return Ok(None);
+        }
+        let mut order = Self::read(comp)?;
+        for &(original, id) in copies {
+            let at = order.position(original).ok_or(OpError::UnknownLayer)?;
+            order.insert(at, &[id])?;
+        }
+        Ok(Some(crate::ops::Op::SetGroupOrder {
+            comp: comp.id,
+            order: Box::new(order),
+        }))
+    }
+
     pub fn duplicate_group(
         comp: &Composition,
         id: Uuid,
@@ -220,6 +292,37 @@ impl GroupOrder {
             order: Box::new(order),
         });
         Ok((new_id, Op::Batch { ops }))
+    }
+
+    pub fn delete_group(comp: &Composition, id: Uuid) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let spans = Self::spans(comp)?;
+        let first = spans
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(OpError::UnknownGroup)?;
+        let root = spans[first];
+        let layers = comp
+            .layers
+            .get(root.start..root.end)
+            .ok_or(OpError::InvalidGroup)?;
+        let inside = spans[first + 1..]
+            .iter()
+            .take_while(|s| s.depth > root.depth)
+            .count();
+        let innermost_first = spans[first..=first + inside].iter().rev();
+        let ops = layers
+            .iter()
+            .map(|layer| Op::RemoveLayer {
+                comp: comp.id,
+                layer: layer.id,
+            })
+            .chain(innermost_first.map(|s| Op::UngroupLayers {
+                comp: comp.id,
+                group: s.id,
+            }))
+            .collect();
+        Ok(Op::Batch { ops })
     }
 
     pub fn layer_members(comp: &Composition, id: Uuid) -> Result<&[Layer], OpError> {

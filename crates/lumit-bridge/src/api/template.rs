@@ -279,6 +279,10 @@ const TRANSFORM_PROPS: &[BridgeTransformProp] = {
         P::Metal,
         P::LightTransmission,
         P::Reflection,
+        P::Grazing,
+        P::GrazingColourR,
+        P::GrazingColourG,
+        P::GrazingColourB,
     ]
 };
 

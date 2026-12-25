@@ -684,14 +684,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final picked = ui.selectedEffects.value.toSet();
     if (target == null || picked.isEmpty) return false;
     if (target.clip != ui.cutClip.value?.clip) return true;
+    final instances = [...target.instances(), if (target.clip == null) ...target.layer.getStyles()];
     final names = [
-      for (final fx in target.instances().map((fx) => fx.getInfo()))
+      for (final fx in instances.map((fx) => fx.getInfo()))
         if (picked.contains(fx.id)) fx.customName ?? effectLabelOf(fx.name),
     ];
     try {
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        for (final instance in target.instances()) {
+        for (final instance in instances) {
           if (picked.contains(instance.getInfo().id)) {
             target.layer.removeEffect(effect: instance);
           }

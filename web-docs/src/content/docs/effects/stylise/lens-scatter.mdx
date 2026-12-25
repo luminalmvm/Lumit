@@ -28,6 +28,7 @@ map** that stamps each light with a lens's response to a point of light.
 | **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Brightness** | Slider | 0 to 6; up to 16 | 0 | - |
 | **Threshold** | Slider | 0 to 4; higher | 1 | - |
+| **Threshold on** | Dropdown | Brightest channel · Weakest channel | Brightest channel | - |
 | **Knee** | Slider | 0 to 2; higher | 0.5 | - |
 | **Response** | Slider | 0.25 to 2; down to 0 and up to 4 | 1 | - |
 | **Glow** | Slider | 0 to 1; up to 10 | 0.25 | - |
@@ -69,7 +70,7 @@ map** that stamps each light with a lens's response to a point of light.
 
 In the Effect Controls panel:
 
-- **Light** groups **Brightness**, **Threshold**, **Knee**, **Response**, and starts closed.
+- **Light** groups **Brightness**, **Threshold**, **Threshold on**, **Knee**, **Response**, and starts closed.
 - **Glow** groups **Glow**, **Size**, **Falloff**, **Reach**, **Squeeze**, **Core**, **Wing**, **Spread**.
 - **Filter** groups **Filter**, **Size**, **Falloff**, **Tint**, and starts closed.
 - **Streaks** groups **Streak**, **Length**, **Falloff**, **Thickness**, **Count**, **Direction**, **Angle**, **Tint**, **Rainbow**, and starts closed.
@@ -94,6 +95,9 @@ The **Light** group picks the light that scatters:
 
 - **Brightness**: stops the light above the threshold is lifted by before it scatters.
 - **Threshold**: the brightness above which a pixel scatters.
+- **Threshold on** compares the threshold with the **Brightest channel** or the
+  **Weakest channel**. With Weakest channel all three channels have to reach it for
+  the full effect.
 - **Knee**: how far below the threshold pixels begin to scatter.
 - **Response**: below 1, lights brighter than white scatter less for their brightness.
   Above 1, more.

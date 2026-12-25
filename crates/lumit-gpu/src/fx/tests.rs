@@ -6263,6 +6263,8 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
         ("after effects", vec![spot, ambient]),
         ("after effects encoded", vec![spot, ambient]),
         ("shininess nought", vec![spot, ambient]),
+        ("grazing", vec![spot, ambient]),
+        ("grazing encoded", vec![spot, ambient]),
     ] {
         let eye = [16.0, 12.0, -200.0];
         let plain = ShadingMaterial {
@@ -6304,6 +6306,16 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
                 diffuse: 0.5,
                 specular: 0.5,
                 exponent: 0.0,
+                ..plain
+            },
+            "grazing" => ShadingMaterial {
+                grazing: [0.3, 0.4, 0.6],
+                ..plain
+            },
+            "grazing encoded" => ShadingMaterial {
+                base: 0.0,
+                encoded: true,
+                grazing: [0.3, 0.4, 0.6],
                 ..plain
             },
             _ => plain,
@@ -6365,6 +6377,7 @@ fn lighting_op(
                 ShadowMode::Only => S::Only,
             },
             unlit: m.unlit,
+            grazing: m.grazing,
             ..Default::default()
         },
         lights: lights
@@ -6727,9 +6740,12 @@ fn wgsl_curves_matches_the_cpu_oracle() {
             .collect::<Vec<_>>(),
     );
 
+    let mut hue = s_curve;
+    hue.keep_hue = 60.0;
     for (name, curves, mix) in [
         ("neutral", neutral, 1.0f32),
         ("s-curve", s_curve, 1.0),
+        ("keep-hue", hue, 1.0),
         ("crushed", crushed, 1.0),
         ("warm", warm, 1.0),
         ("alpha", alpha, 1.0),
@@ -6743,6 +6759,7 @@ fn wgsl_curves_matches_the_cpu_oracle() {
         let op = CurvesOp {
             t: packed.t,
             neutral: packed.neutral,
+            keep_hue: packed.keep_hue,
             mix: packed.mix,
         };
 
@@ -12582,6 +12599,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             softness: p.softness,
             tonal: p.tonal,
             monochrome: p.monochrome,
+            display: p.display,
             seed: p.seed,
             tick: p.tick,
             mix: p.mix,
@@ -12615,6 +12633,13 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
         ("coarse", coarse),
         ("hard", hard),
         ("mono", mono),
+        (
+            "display",
+            AddGrain {
+                grain_on: 1,
+                ..mono
+            },
+        ),
         ("shadows-only", shadows_only),
         ("strong", strong),
         ("intensity-zero", quiet),
@@ -12623,7 +12648,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
     ] {
         let p = g.packed(37);
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::add_grain(&mut cpu, w, h, &p);
+        lumit_core::fx::cpu::grain::add_grain(&mut cpu, w, h, &p);
         let gpu = run(g, 37);
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("add_grain {name}: worst {worst}");
@@ -14696,6 +14721,7 @@ fn the_matte_scales_the_add_grain_intensity() {
         softness: p.softness,
         tonal: p.tonal,
         monochrome: p.monochrome,
+        display: p.display,
         seed: p.seed,
         tick: p.tick,
         mix: p.mix,
@@ -14707,8 +14733,8 @@ fn the_matte_scales_the_add_grain_intensity() {
             w,
             h,
             img: &img,
-            cpu: &|px, m| lumit_core::fx::cpu::add_grain_matted(px, w, h, &p, m),
-            plain: &|px| lumit_core::fx::cpu::add_grain(px, w, h, &p),
+            cpu: &|px, m| lumit_core::fx::cpu::grain::add_grain_matted(px, w, h, &p, m),
+            plain: &|px| lumit_core::fx::cpu::grain::add_grain(px, w, h, &p),
             gpu: &|t, m| fx.add_grain(&ctx, t, w, h, m, &op),
             tol: 2e-2,
         },

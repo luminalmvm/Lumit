@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::ae_parts::{find_param, Parts};
+use super::ae_parts::{find_param, transform_name, Parts, Tr};
 use super::interp::{fail, to_number, Interp, Res, Value};
 use super::parse::Binary;
 use super::Slot;
@@ -21,7 +21,7 @@ use crate::expression::budget;
 use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
-use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind, ProjectItem};
+use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
 
 const VALUES: [&str; 32] = [
     "time",
@@ -144,20 +144,6 @@ const PROPERTY_METHODS: [&str; 12] = [
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tr {
-    Position,
-    Anchor,
-    Scale,
-    Rotation,
-    RotationX,
-    RotationY,
-    Opacity,
-    Orientation,
-    PointOfInterest,
-    Zoom,
 }
 
 pub(super) enum PropRef {
@@ -327,14 +313,11 @@ impl<'a> Ae<'a> {
             PropRef::Transform { comp, layer, which } => {
                 let found = self.layer(*comp, *layer)?;
                 let tr = &found.transform;
-                let camera = match &found.kind {
-                    LayerKind::Camera { zoom, options, .. } => Some((zoom, options)),
-                    _ => None,
-                };
                 let three_d = found.is_3d();
                 let three = |x, y, z| Parts {
                     props: [Some(x), Some(y), Some(z), None],
                     tail: [None; 3],
+                    colour: None,
                 };
                 let parts = match which {
                     Tr::Position if three_d => {
@@ -353,14 +336,25 @@ impl<'a> Ae<'a> {
                         let [x, y, z] = &tr.orientation;
                         three(x, y, z)
                     }
+                    Tr::Row(row) => Parts::one(found.prop(*row)?),
                     Tr::PointOfInterest => {
-                        let [x, y, z] = &camera?.1.point_of_interest;
-                        Parts {
-                            props: [Some(x), Some(y), Some(z), None],
-                            tail: [None; 3],
-                        }
+                        use crate::model::TransformProp as P;
+                        three(
+                            found.prop(P::PoiX)?,
+                            found.prop(P::PoiY)?,
+                            found.prop(P::PoiZ)?,
+                        )
                     }
-                    Tr::Zoom => Parts::one(camera?.0),
+                    Tr::Colour | Tr::HazeColour => {
+                        let crate::model::LayerKind::Light { light } = &found.kind else {
+                            return None;
+                        };
+                        Parts::colour(if *which == Tr::Colour {
+                            &light.colour
+                        } else {
+                            &light.haze.colour
+                        })
+                    }
                 };
                 Some((*comp, found, parts))
             }
@@ -384,10 +378,7 @@ impl<'a> Ae<'a> {
                         None => Parts::one(p),
                     },
                     EffectValue::Point(x, y) => Parts::two(x, y),
-                    EffectValue::Colour(c) => Parts {
-                        props: [c.first(), c.get(1), c.get(2), c.get(3)],
-                        tail: [None; 3],
-                    },
+                    EffectValue::Colour(c) => Parts::colour(c),
                     EffectValue::Bool(on) => Parts::fixed(f64::from(u8::from(*on))),
                     // A menu counts from one in After Effects, and an
                     // expression that reads one compares against that.
@@ -433,13 +424,23 @@ impl<'a> Ae<'a> {
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
         }
-        Ok(parts
+        let mut values: Vec<_> = parts
             .props
             .iter()
             .flatten()
             .map(|p| self.sample(comp, layer, p, t))
             .chain(parts.tail.iter().flatten().copied())
-            .collect())
+            .collect();
+        if let Some(channels) = parts.colour {
+            let mode = if channels.len() == 3 {
+                self.context.document.colour_mixing
+            } else {
+                crate::oklab::RGB
+            };
+            let local = t - layer.start_offset.0.to_f64();
+            crate::oklab::mix_keys(channels, &mut values, local, mode);
+        }
+        Ok(values)
     }
 
     /// When a property's keyframes fall, in comp time.
@@ -473,30 +474,13 @@ impl<'a> Ae<'a> {
     fn salt(&self, prop: &PropRef) -> u64 {
         match prop {
             PropRef::Own => 0,
-            PropRef::Transform { layer, which, .. } => mix(fold(*layer) ^ (*which as u64 + 1)),
+            PropRef::Transform { layer, which, .. } => mix(fold(*layer) ^ (which.key() + 1)),
             PropRef::Param { effect, param, .. } => mix(fold(*effect) ^ (*param as u64 + 101)),
         }
     }
 }
 
 /// The transform property After Effects calls `name`, where `layer` has it.
-fn transform_name(layer: &Layer, name: &str) -> Option<Tr> {
-    let camera = matches!(layer.kind, LayerKind::Camera { .. });
-    Some(match name {
-        "position" => Tr::Position,
-        "anchorPoint" => Tr::Anchor,
-        "scale" => Tr::Scale,
-        "rotation" | "zRotation" => Tr::Rotation,
-        "xRotation" => Tr::RotationX,
-        "yRotation" => Tr::RotationY,
-        "opacity" => Tr::Opacity,
-        "orientation" => Tr::Orientation,
-        "pointOfInterest" if camera => Tr::PointOfInterest,
-        "zoom" if camera => Tr::Zoom,
-        _ => return None,
-    })
-}
-
 fn smooth(u: f64) -> f64 {
     u * u * (3.0 - 2.0 * u)
 }
@@ -662,7 +646,7 @@ impl<'a> Interp<'a> {
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.
-                    "transform" | "cameraOption" => {
+                    "transform" | "cameraOption" | "lightOption" => {
                         Value::Host(Host::Transform(*comp_id, *layer_id))
                     }
                     _ => match transform_name(layer, name) {

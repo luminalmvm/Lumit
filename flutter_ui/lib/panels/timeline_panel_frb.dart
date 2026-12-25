@@ -55,6 +55,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart' as glyph_set;
 import '../icons/lumit_icons.dart';
+import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
@@ -89,6 +90,7 @@ import '../widgets/marquee.dart' show MarqueeSelect;
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_snap.dart' show HeldSnapTargets;
 import 'effect_controls_panel_frb.dart' show SameCard;
+import 'effect_param_row_frb.dart' show effectLabelOf;
 
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'ease_popover.dart';
@@ -2626,10 +2628,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     );
   }
 
-  List<GraphChannel> _channelsNow() {
+  List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return _channelsFor(ui, _selectedProperties);
+    return _channelsFor(ui, _selectedProperties, stillPaths: stillPaths);
   }
 
   (CompositionReference, int?, ClipSelection)? _artworkRead;
@@ -2696,10 +2698,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     return held?.$2;
   }
 
-  List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths) {
+  List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths, {bool stillPaths = false}) {
     return currentGraphChannels(
       ui,
       paths,
+      stillPaths: stillPaths,
       artworkOf: (id) {
         for (final binding in _clipBindings.values) {
           final target = binding.$2?.placement;
@@ -2792,11 +2795,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// The interpolation buttons, the tangent modes and the Ease popover have
   /// always resolved it this way ([_selectionChannels]); Copy and Paste
   /// now do too, which is why they behave the way the rest of the strip does.
-  List<GraphChannel> _commandChannels(LumitUiState ui) {
+  List<GraphChannel> _commandChannels(LumitUiState ui,
+      {bool stillPaths = false}) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
-    if (paths.isEmpty) return _channelsNow();
-    return _channelsFor(ui, paths);
+    if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
+    return _channelsFor(ui, paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -3058,27 +3062,44 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final wanted = {
       for (final path in _selectedProperties)
-        if (effectIdOfPath(path) != null) path
+        if (effectIdOfPath(path) != null || styleIdOfPath(path) != null) path
     };
     if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
+    bool picked(BridgeLayerEntry entry, String id) {
       final owner = entry.layer.internallayerId.toString();
-      if (!entry.info.effects
-          .any((e) => wanted.contains(effectPath(owner, '${e.id}')))) {
-        continue;
-      }
-      try {
-        for (final instance in entry.layer.getEffects()) {
-          if (wanted.contains(effectPath(owner, '${instance.id()}'))) {
-            entry.layer.removeEffect(effect: instance);
-            deleted = true;
-          }
-        }
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
+      return wanted.contains(effectPath(owner, id)) ||
+          wanted.contains(stylePath(owner, id));
     }
+
+    final names = [
+      for (final entry in ui.model.layers)
+        for (final fx in [...entry.info.effects, ...entry.info.styles])
+          if (picked(entry, '${fx.id}'))
+            fx.customName ?? effectLabelOf(fx.name),
+    ];
+    if (names.isEmpty) return false;
+    var deleted = false;
+    asOneUndoStep(_project, () {
+      for (final entry in ui.model.layers) {
+        if (![...entry.info.effects, ...entry.info.styles]
+            .any((e) => picked(entry, '${e.id}'))) {
+          continue;
+        }
+        try {
+          for (final instance in [
+            ...entry.layer.getEffects(),
+            ...entry.layer.getStyles(),
+          ]) {
+            if (picked(entry, '${instance.id()}')) {
+              entry.layer.removeEffect(effect: instance);
+              deleted = true;
+            }
+          }
+        } catch (_) {
+          // Gone between the draw and the press; nothing left to delete.
+        }
+      }
+    }, name: deleteStepName(names));
     if (!deleted) return false;
     setState(() => _selectedProperties.removeWhere(wanted.contains));
     ui.clearEffectSelection();
@@ -3706,7 +3727,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // The same channels Copy took them from, resolved the same way — so a
     // copy and the paste that follows it are looking at one list.
-    final channels = _commandChannels(ui);
+    final copiedPath = graphKeyClipboard.any((c) => c.source.isPath);
+    final channels = [
+      for (final c in _commandChannels(ui, stillPaths: copiedPath))
+        if (copiedPath || !c.isPath) c,
+    ];
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     if (channels.isEmpty) {
       final picked = ui.selectedLayerIds;

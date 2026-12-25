@@ -74,7 +74,7 @@ impl LayerReference {
 
         let doc = self.document()?;
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-        let (index, source) = comp
+        let (_, source) = comp
             .layers
             .iter()
             .enumerate()
@@ -107,11 +107,7 @@ impl LayerReference {
         };
         let new_id = sound.id;
         let mut ops = self.clip_ops_in(&doc, clips.into_vec(), picture.start_offset)?;
-        ops.push(Op::AddLayer {
-            comp: self.comp_id,
-            index: index + 1,
-            layer: Box::new(sound),
-        });
+        ops.push(lumit_core::group::order::GroupOrder::add_below(&comp,self.layer_id,sound).map_err(BridgeError::OpError)?);
         ops.push(Op::SetLayerAudible {
             comp: self.comp_id,
             layer: self.layer_id,

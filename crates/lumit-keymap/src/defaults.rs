@@ -298,6 +298,7 @@ pub fn default_keymap() -> Keymap {
         row(Viewer, "Mod+Alt+P", "viewer.preview.always"),
         row(Viewer, "Mod+Shift+H", "viewer.controls.toggle"),
         row(Viewer, "Mod+Shift+'", "viewer.snap.grid.toggle"),
+        row(Viewer, "Alt+V", "viewer.points.sweep"),
         // Escape goes back to the last 3D view, as in After Effects, and
         // only when nothing else on screen wanted it.
         row(Viewer, "Escape", "viewer.3d.last"),
