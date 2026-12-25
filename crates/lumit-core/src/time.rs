@@ -342,6 +342,13 @@ impl FrameRate {
         Self::new((fps * 1000.0).round() as u32, 1000).ok()
     }
 
+    pub fn typed(fps: f64) -> f64 {
+        match Self::from_decimal(fps) {
+            Some(rate) if rate.den == 1001 => rate.fps(),
+            _ => fps,
+        }
+    }
+
     pub fn frame_duration(self) -> Result<Duration, TimeError> {
         Ok(Duration(Rational::new(
             i64::from(self.den),
