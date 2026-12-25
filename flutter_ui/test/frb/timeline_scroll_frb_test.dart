@@ -185,5 +185,61 @@ void main() {
       expect(verticalPositions(tester).any((p) => p.pixels > 0), isTrue,
           reason: 'and dragging up takes it down the stack');
     });
+
+    testWidgets('a reveal key scrolls to what it opens when it is out of view',
+        (tester) async {
+      final p = withManyLayers();
+      await mount(tester, p);
+      final layers = [for (final e in p.uiState.model.layers) e.layer];
+      final view = verticalPositions(tester).first;
+      final row = view.maxScrollExtent + view.viewportDimension;
+      final pitch = row / layers.length;
+      Finder name(int i) => find
+          .byKey(ValueKey<String>('tl-name-${layers[i].internallayerId}'))
+          .hitTestable();
+      Future<void> press(int i, LogicalKeyboardKey key, double from) async {
+        p.uiState.setSelection([layers[i]]);
+        await tester.pumpAndSettle();
+        view.jumpTo(from);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(1, LogicalKeyboardKey.keyP, 0);
+      expect(find.text('Position').hitTestable(), findsOneWidget);
+      expect(view.pixels, 0, reason: 'it was in view already');
+      await press(1, LogicalKeyboardKey.keyP, 0);
+
+      await press(25, LogicalKeyboardKey.keyP, 0);
+      expect(name(25), findsOneWidget, reason: 'the layer was below');
+      expect(find.text('Position').hitTestable(), findsOneWidget);
+      final down = view.pixels;
+      expect(down, closeTo(29 * pitch - view.viewportDimension, 1));
+
+      await press(25, LogicalKeyboardKey.keyP, down);
+      expect(find.text('Position'), findsNothing);
+      expect(view.pixels, down, reason: 'shutting it leaves the view alone');
+
+      final edge = 21 * pitch - view.viewportDimension;
+      await press(20, LogicalKeyboardKey.keyS, edge);
+      expect(find.text('Scale').hitTestable(), findsOneWidget,
+          reason: 'the layer was at the bottom edge');
+      expect(view.pixels, closeTo(edge + 3 * pitch, 1));
+
+      await press(2, LogicalKeyboardKey.keyT, down);
+      expect(name(2), findsOneWidget, reason: 'the layer was above');
+      expect(find.text('Opacity').hitTestable(), findsOneWidget);
+      expect(view.pixels, closeTo(pitch, 1));
+
+      p.uiState.setSelection([layers[2], layers[25]]);
+      await tester.pumpAndSettle();
+      view.jumpTo(down);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pumpAndSettle();
+      expect(view.pixels, closeTo(pitch, 1),
+          reason: 'the first of several, with none of them in full view');
+    });
   });
 }

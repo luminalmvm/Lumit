@@ -76,6 +76,7 @@ pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
 pub mod phys_scratch;
+pub mod phys_shape;
 pub mod phys_sim;
 pub mod phys_spare;
 pub mod phys_trace;
@@ -96,6 +97,7 @@ pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
 pub mod type_fill;
+pub mod tv_signal;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -128,6 +130,9 @@ mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tv_signal_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod vignette_tests;
@@ -445,6 +450,7 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: EffectPipeline,
+    tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,

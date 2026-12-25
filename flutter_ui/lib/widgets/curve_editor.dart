@@ -471,6 +471,7 @@ class _CurveEditorState extends State<CurveEditor> {
     }
 
     return GestureDetector(
+      supportedDevices: dragDevices,
       behavior: HitTestBehavior.opaque,
       // The drag starts where the *pointer went down*, not where the slop was
       // finally exceeded: the grab has to test against the point the user

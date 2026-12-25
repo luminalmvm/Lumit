@@ -32,7 +32,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import 'effect_param_row_frb.dart' show scalarValueAt;
 import 'layer_fold_frb.dart' show effectPath;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -215,6 +215,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
               }
             }),
               child: GestureDetector(
+                supportedDevices: dragDevices,
                 behavior: HitTestBehavior.opaque,
                 onSecondaryTapUp: (d) => _menu(s, d.globalPosition),
                 onPanDown: (d) => _start(s, grip, at.topLeft, d.localPosition),

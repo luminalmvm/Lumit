@@ -9,7 +9,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/particle_wires.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -428,6 +428,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
         }),
         onExit: (_) => setState(() => _hover = null),
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (d) => _start(
               s,

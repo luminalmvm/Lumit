@@ -25,7 +25,8 @@ motion and its own row heights. One widget serves both.
 - Every colour comes from the theme. A colour that comes from the project itself goes
   through `documentColour`.
 - The accent has three jobs: the playhead, the one main action, and keyboard focus.
-  Selected and on are ink. Keyed is `t.animated`.
+  Selected and on are ink. Keyed is `t.animated`. The one exception is the keyboard on the
+  Shortcuts page, where the pressed keys and the keys they lead to take the accent.
 - Rings, not borders. A box takes its fill and edge as a pair from `t.m`, such as
   `raisedBox` and `raisedEdge`.
 - Corners come from one family that nests. A shadow only where something stands off the
@@ -95,7 +96,7 @@ rest are in `widgets/` and `shell/`.
 | Icons | `LumitIcon(LumitIcons.name)` from `icons/lumit_icon.dart`, not the older `lumitIcon()`. Glyphs are drawn in `flutter_ui/tool/icons/glyphs.json` |
 | Drag and drop | `LiftDraggable`, `DropZone`, `DropSlot`, `MarqueeSelect` |
 | Selection | `SelectionFrame` for outlines, `SelectionPaint` for sets drawn by a painter. Keep the same key as items move. |
-| Hover and twirls | `HoverFill` for rows, `HoverMark` for single marks, `TwirlTurn`, `OpenReveal` |
+| Hover and twirls | `HoverFill` for rows, `HoverMark` for single marks, `TwirlTurn`, `TwirlSweep`, `OpenReveal` |
 | Narrow toolbars | `FoldingRow` |
 | Time, paths, cut edges | `TimeReadout`, `MiddleEllipsis`, `EdgeFade` |
 

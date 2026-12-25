@@ -228,6 +228,7 @@ impl Realiser<'_> {
         (width, height): (u32, u32),
     ) -> wgpu::Texture {
         use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_SHADOW_CASTERS, MAX_STRETCH};
+        use lumit_gpu::fx::phys_map::OwnLight;
         let Some(HazeLights {
             lights, volumes, ..
         }) = lights
@@ -243,8 +244,16 @@ impl Realiser<'_> {
         let cam = crate::export::camera_mat(width, height, pose);
         // Walked here so the frame's cancelling reaches it.
         let mut boxes = crate::sim::smoke::walked_volumes(self.fx, &self.ctx, volumes);
-        let (depth, near) =
-            self.view_depth(placed, models, cam, (width, height), !boxes.is_empty());
+        let sparks = models
+            .iter()
+            .any(|m| matches!(m.veil, Some(OwnLight::All | OwnLight::Part(_))));
+        let (depth, near) = self.view_depth(
+            placed,
+            models,
+            cam,
+            (width, height),
+            sparks || !boxes.is_empty(),
+        );
         // The shafts: every casting 3D layer cuts every light that casts.
         let shadowed = lights.iter().any(|(l, _)| l.shadow_darkness > 0.0);
         let casting: Vec<(&wgpu::Texture, CasterPlane)> = layers
@@ -371,6 +380,7 @@ impl Realiser<'_> {
             volumes: Vec::new(),
             lens,
             no_shadow,
+            sparks,
         };
         let mut picture = frame;
         for k in 0..=extra {

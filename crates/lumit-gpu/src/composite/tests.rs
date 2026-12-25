@@ -93,7 +93,7 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
             colour: light.clone(),
             depth: fill([100.0 / w, 0.0, 0.0, 1.0]),
             holdout: false,
-            veil: true,
+            veil: Some(crate::fx::phys_map::OwnLight::All),
         };
         let out = compositor.composite_joined(
             &ctx,

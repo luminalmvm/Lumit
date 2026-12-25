@@ -30,7 +30,8 @@ class FootageDragData {
   final List<FootageReference> footage;
 
   final String label;
-  const FootageDragData(this.footage, this.label);
+  final List<ItemReference> items;
+  const FootageDragData(this.footage, this.label, {this.items = const []});
 }
 
 /// A composition dragged from the Project panel onto another comp's Timeline,
@@ -40,7 +41,8 @@ class CompDragData {
   final CompositionReference comp;
 
   final String label;
-  const CompDragData(this.comp, this.label);
+  final List<ItemReference> items;
+  const CompDragData(this.comp, this.label, {this.items = const []});
 }
 
 class NodeGraphDragData extends CompDragData {
@@ -51,7 +53,8 @@ class SolidDragData {
   final SolidReference solid;
 
   final String label;
-  const SolidDragData(this.solid, this.label);
+  final List<ItemReference> items;
+  const SolidDragData(this.solid, this.label, {this.items = const []});
 }
 
 List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {

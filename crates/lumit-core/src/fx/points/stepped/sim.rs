@@ -182,6 +182,17 @@ pub const LOOK_ROWS: &[&str] = &[
     "arc_motion_blur",
 ];
 
+fn seen_solid(l: &Layer) -> bool {
+    let instead = |e: &EffectInstance| {
+        wanted(e)
+            && crate::fx::effects::particulate::rows::is_scene(e)
+            && !on(e, "composite_on_original")
+    };
+    crate::fx::effects::smoke::on_layer(l).is_none()
+        && crate::fx::effects::cloud::on_layer(l).is_none()
+        && (!l.switches.fx || !l.effects.iter().any(instead))
+}
+
 pub fn hit_layers<'a>(
     comp: &'a Composition,
     inst: &EffectInstance,
@@ -194,12 +205,16 @@ pub fn hit_layers<'a>(
     };
     let named = inst.layer_ref(with);
     let every = on(inst, all);
+    let from =
+        ["physical_emitter_layer", "emitter_layer", "emit_layer"].map(|id| inst.layer_ref(id));
     comp.layers.iter().filter(move |l| {
         l.id != owner
             && (Some(l.id) == named
                 || every
                     && l.switches.three_d
                     && l.switches.visible
+                    && !from.contains(&Some(l.id))
+                    && seen_solid(l)
                     && !matches!(
                         l.kind,
                         LayerKind::Camera { .. }
@@ -235,6 +250,10 @@ pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) 
 
 pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
     let _ = serde_json::to_writer(&mut *h, &l.masks);
+    let geometry = crate::extrude::kept(l);
+    if !geometry.is_empty() {
+        let _ = serde_json::to_writer(&mut *h, geometry);
+    }
     match &l.kind {
         LayerKind::Model { item, settings } => {
             let _ = serde_json::to_writer(&mut *h, settings);
@@ -403,6 +422,8 @@ pub struct Ledger {
     pub births: u64,
     /// Whether Trigger was over a half on this frame.
     pub high: bool,
+    pub life: f64,
+    pub turns: f64,
 }
 
 /// One frame's steady births: `n` of them from index `first`, spread through

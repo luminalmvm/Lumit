@@ -41,6 +41,7 @@ import '../widgets/name_direction.dart';
 import 'timeline_clip_window.dart';
 import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
+import 'layer_link.dart';
 import 'timeline_snap.dart';
 
 /// The Timeline's **panel header strip** (§12A.1, §12A.6: 22 tall): the panel's
@@ -1171,6 +1172,13 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
+Widget _linked(double width, Widget mark, Widget picker) => SizedBox(
+      width: width,
+      child: width < layerLinkWidth * 3
+          ? picker
+          : Row(children: [mark, Expanded(child: picker)]),
+    );
+
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1200,9 +1208,24 @@ class ParentPickerFrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: width,
-      child: LayerPicker(
+    return _linked(
+      width,
+      LayerLinkMark(
+        key: ValueKey<String>('tl-parent-link-${layer.internallayerId}'),
+        kind: RowLink.parent,
+        layer: layer.internallayerId,
+        onLinked: (ui, from, to) {
+          final frame = ui.playheadFrame.value;
+          for (final e in from) {
+            if (e.info.parent == to) continue;
+            try {
+              e.layer.setParent(parent: to, frame: frame);
+            } catch (_) {}
+          }
+          onChanged();
+        },
+      ),
+      LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
         dim: info.parent == null,
@@ -1256,7 +1279,7 @@ class MattePickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     required this.toggleRoom,
-    this.width = matteFaceWidth,
+    this.width = matteCellWidth,
   });
 
   void _set(BridgeMatte? matte) {
@@ -1281,9 +1304,28 @@ class MattePickerFrb extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: faceWidth,
-            child: LayerPicker(
+          _linked(
+            faceWidth,
+            LayerLinkMark(
+              key: ValueKey<String>('tl-matte-link-${layer.internallayerId}'),
+              kind: RowLink.matte,
+              layer: layer.internallayerId,
+              onLinked: (ui, from, to) {
+                for (final e in from) {
+                  final held = e.info.matte;
+                  if (held?.layer == to) continue;
+                  try {
+                    e.layer.setMatte(
+                        matte: BridgeMatte(
+                            layer: to,
+                            luma: held?.luma ?? false,
+                            inverted: held?.inverted ?? false));
+                  } catch (_) {}
+                }
+                onChanged();
+              },
+            ),
+            LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
               dim: matte == null,
@@ -2398,6 +2440,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
         _playheadSnap.begin(axis.frameAtExact(event.localPosition.dx));
       },
       child: GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,
       // **The scrub begins where the button went down**, not where the

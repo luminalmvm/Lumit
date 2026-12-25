@@ -204,8 +204,8 @@ In the Effect Controls panel:
   alight from the start.
 - **Seed**: a different run of the same fire.
 - **Emit from**: a patch in the box, the particles of the Particulate on **Emit layer**, or the
-  surface of the Model layer on **Emit layer**. The first Particulate on that layer that is
-  switched on is the one read, with every one of its systems that is on.
+  surface of the Model layer, 3D shape or extruded layer on **Emit layer**. The first Particulate
+  on that layer that is switched on is the one read, with every one of its systems that is on.
 - **Emit layer**: the layer the gas comes from.
 - **Emitter shape**: a disc, a ring or a line.
 - **Emitter size**: how wide the patch is, as a share of the floor.
@@ -236,9 +236,10 @@ In the Effect Controls panel:
   comp pixels a second.
 - **Gusts**: how much the wind comes and goes, in comp pixels a second.
 - **Trail**: moving the box leaves the gas behind in the comp.
-- **Collide with**: a 3D layer or Model layer the gas goes round. A Model layer is gone round
-  at its surface. Any other layer is a thin flat slab, the rectangle round its shapes and
-  masks, or the layer's own rectangle with neither.
+- **Collide with**: a 3D layer or Model layer the gas goes round. A Model layer, a built-in 3D
+  shape, extruded text or an extruded Shape layer is gone round at its surface. Any other layer is
+  a thin flat slab, the rectangle round its shapes and masks, or the layer's own rectangle with
+  neither.
 - **All 3D layers**: the gas goes round every 3D layer and Model layer showing in the comp
   too, up to 32.
 - **Smoke colour**: the smoke's colour, as light falling on it shows it.

@@ -120,6 +120,7 @@ extension _Elements on _FlareWindowState {
             children: [
               const SizedBox(width: 2),
               GestureDetector(
+                supportedDevices: dragDevices,
                 key: ValueKey('flare-grip-$i'),
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragStart: (_) {

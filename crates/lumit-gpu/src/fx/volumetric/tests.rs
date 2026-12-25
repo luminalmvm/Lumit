@@ -63,6 +63,7 @@ fn smoke_in_a_box_dims_by_its_thickness_and_stops_at_depth() {
         }],
         lens: None,
         no_shadow: None,
+        sparks: false,
     };
     let walk_of = |op: &super::HazeOp, at: f32| {
         let depth = upload_linear_f32(&ctx, &[at, 0.0, 0.0, 1.0].repeat((w * h) as usize), w, h);
@@ -209,6 +210,7 @@ fn haze_matches_the_oracle_and_a_caster_cuts_the_beam() {
         volumes: Vec::new(),
         lens: None,
         no_shadow: None,
+        sparks: false,
     };
     let far = 60000.0;
     let depth = upload_linear_f32(&ctx, &[far, 0.0, 0.0, 1.0].repeat((w * h) as usize), w, h);

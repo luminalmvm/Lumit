@@ -733,7 +733,7 @@ impl Realiser<'_> {
                             .or(depth.as_ref())?
                             .clone(),
                         holdout: matches!(&l.source, DrawSource::Model(m) if m.holds_out()),
-                        veil: false,
+                        veil: None,
                     })
                 })
                 .collect();

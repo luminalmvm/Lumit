@@ -4,6 +4,7 @@ use super::{Grid, Smoke};
 pub struct Physics {
     pub steps: u32,
     pub speed: f32,
+    pub stirred: f32,
     pub emit_kind: u32,
     pub wind: [f32; 4],
     pub emit: [f32; 3],
@@ -22,7 +23,10 @@ pub struct Physics {
     pub seed: [f32; 4],
 }
 
-const NEW_MAP_SECONDS: f64 = 0.3;
+const SHORTEST_LIFE: f64 = 0.3;
+const LONGEST_LIFE: f64 = 1.2;
+const LIFE_STIRRED: f64 = 0.75;
+const LIFE_GROWS: f64 = 0.12;
 const LAUNCH_PULL: f32 = 12.0;
 const SKIN_CELLS: f32 = 1.5;
 const EMBER_THROW: f32 = 0.35;
@@ -68,7 +72,20 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
     };
     let patches = real(rows.breakup_size).min(widest);
     let seed = |k: i64| ((i64::from(rows.seed.max(0)) * k) % 1024) as f32 / 1024.0;
+    let motion = [
+        (real(rows.buoyancy) / 100.0).clamp(-4.0, 16.0) * 7.0,
+        (real(rows.smoke_weight) / 100.0).clamp(-4.0, 16.0) * 0.6,
+        share(rows.vorticity).min(4.0) * 0.16,
+    ];
+    let emit = [
+        share(rows.density) * 3.0,
+        share(rows.temperature) * 0.9,
+        share(rows.fuel),
+    ];
+    let turbulence = share(rows.turbulence).min(4.0) * 6.2;
+    let pushed = motion[0].abs() * (emit[1] + emit[2]) + motion[1].abs() * emit[0] + turbulence;
     Physics {
+        stirred: pushed.sqrt() + launch.abs() / longest,
         steps: rows.sub_steps.clamp(1, 8) as u32,
         speed: share(rows.speed).min(10.0),
         emit_kind: rows.emit_from.min(2),
@@ -78,11 +95,7 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
             real(rows.wind_depth) * per_px,
             1.0,
         ],
-        emit: [
-            share(rows.density) * 3.0,
-            share(rows.temperature) * 0.9,
-            share(rows.fuel),
-        ],
+        emit,
         middle: [
             nx * 0.5,
             ny - high * 0.55 - 1.0 - raised,
@@ -102,13 +115,13 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
             if launch == 0.0 { 0.0 } else { LAUNCH_PULL },
         ],
         motion: [
-            (real(rows.buoyancy) / 100.0).clamp(-4.0, 16.0) * longest * 7.0,
-            (real(rows.smoke_weight) / 100.0).clamp(-4.0, 16.0) * longest * 0.6,
-            share(rows.vorticity).min(4.0) * longest * 0.16,
+            motion[0] * longest,
+            motion[1] * longest,
+            motion[2] * longest,
             SKIN_CELLS,
         ],
         turb: [
-            share(rows.turbulence).min(4.0) * longest * 6.2,
+            turbulence * longest,
             25.0 / real(rows.turbulence_size).max(1.0),
             share(rows.swirls).min(4.0) * 1.2,
             share(rows.turbulence_speed),
@@ -143,25 +156,24 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Maps {
-    pub new_a: bool,
-    pub new_b: bool,
-    pub b_leads: bool,
-    pub b_share: f32,
+#[must_use]
+pub fn detail_life(was: f64, fed: bool, p: &Physics, span: f64) -> f64 {
+    let stirred =
+        (LIFE_STIRRED / f64::from(p.stirred).max(1e-3)).clamp(SHORTEST_LIFE, LONGEST_LIFE);
+    let most = if fed { stirred } else { LONGEST_LIFE };
+    if was > 0.0 {
+        (was + span * LIFE_GROWS).min(most)
+    } else if fed {
+        stirred
+    } else {
+        SHORTEST_LIFE
+    }
 }
 
 #[must_use]
-pub fn maps(from: f64, to: f64) -> Maps {
-    let (was, now) = (from / NEW_MAP_SECONDS, to / NEW_MAP_SECONDS);
-    let crosses = |at: f64| (now - at).floor() > (was - at).floor();
-    let a_share = 1.0 - (2.0 * now.rem_euclid(1.0) - 1.0).abs();
-    Maps {
-        new_a: from <= 0.0 || crosses(0.0),
-        new_b: crosses(0.5),
-        b_leads: a_share < 0.5,
-        b_share: (1.0 - a_share) as f32,
-    }
+pub fn starts_again(from: f64, to: f64) -> [bool; 2] {
+    let crosses = |at: f64| (to - at).floor() > (from - at).floor();
+    [from <= 0.0 || crosses(0.0), crosses(0.5)]
 }
 
 #[must_use]

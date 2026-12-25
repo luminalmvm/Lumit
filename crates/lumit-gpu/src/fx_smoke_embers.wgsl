@@ -106,7 +106,8 @@ fn ember_out(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> 
 
 @fragment
 fn ember_light(in: Out) -> @location(0) vec4<f32> {
-    let there = textureLoad(depth, vec2<i32>(in.pos.xy), 0).r + e.more.z;
+    let stops = textureLoad(depth, vec2<i32>(in.pos.xy), 0).rg;
+    let there = max(stops.r, stops.g) + e.more.z;
     if (there < in.away) {
         discard;
     }

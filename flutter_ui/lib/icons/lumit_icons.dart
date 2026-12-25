@@ -194,6 +194,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M5.5 5.5l5 5"/></svg>';
   static const String parentOff =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/></svg>';
+  static const String pickWhip =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.25 7a1.5 1.5 0 0 1 3 0a3 3 0 0 1-6 0a4.4 4.4 0 0 1 8.75 0C14 11 10 13.5 2 13.5"/></svg>';
   static const String matte =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5h11v11h-11z"/><path d="M2.5 2.5l11 11"/><path d="M2.5 13.5L13.5 2.5v11z" fill="currentColor" opacity=".45"/></svg>';
   static const String matteOff =
@@ -648,6 +650,7 @@ abstract final class LumitIcons {
     'Modes off': modesOff,
     'Parent': parent,
     'Parent off': parentOff,
+    'Pick whip': pickWhip,
     'Matte': matte,
     'Matte off': matteOff,
     'Label': label,

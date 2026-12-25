@@ -166,6 +166,7 @@ pub mod transform_points;
 pub mod tritone;
 pub mod turbiniu;
 pub mod turbulent_displace;
+pub mod tv_signal;
 pub mod twirl;
 pub mod type_fill;
 pub mod vary_points;

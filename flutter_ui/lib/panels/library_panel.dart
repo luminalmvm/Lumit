@@ -312,6 +312,19 @@ class _LibraryContentsState extends State<_LibraryContents> {
     return result;
   }
 
+  Set<String> _boxedOnto = const {};
+
+  void _boxSelect(Rect box, Set<Object> _) {
+    final boxed = [for (final i in layout.intersecting(box)) current[i].id];
+    final next = {..._boxedOnto, ...boxed};
+    if (setEquals(next, selected)) return;
+    selected
+      ..clear()
+      ..addAll(next);
+    if (boxed.isNotEmpty) anchor = cursor = boxed.last;
+    _redraw();
+  }
+
   void _select(LibraryAsset e,
       {bool keyboardMove = false, bool replace = false}) {
     final keys = HardwareKeyboard.instance;
@@ -761,7 +774,15 @@ class _LibraryContentsState extends State<_LibraryContents> {
                             : _addMenu),
                     child: current.isEmpty
                         ? _empty(t)
-                        : layout.content(scroll, current.length, _item));
+                        : RowMarquee(
+                            scroll: scroll,
+                            onStart: (additive) {
+                              focus.unfocus();
+                              _boxedOnto = additive ? {...selected} : const {};
+                            },
+                            onSelect: _boxSelect,
+                            child: layout.content(scroll, current.length,
+                                (context, i) => NoRowMarquee(child: _item(context, i)))));
                 return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

@@ -2,6 +2,7 @@ use lumit_core::fx::phys::settings::Settings;
 use lumit_gpu::fx::phys_draw::queue::Queue;
 use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightSum};
 use lumit_gpu::fx::phys_floor::{FloorGlow, FloorPlane, FloorState, FloorTarget, Surface, SIDE};
+use lumit_gpu::fx::phys_shape::{Shape, ShapeGlow};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -76,6 +77,43 @@ fn surface(s: &Settings, u: V, v: V) -> Surface {
     }
 }
 
+fn shapes(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    src: &Source<'_>,
+    [gain, share, soft]: [f32; 3],
+    t: f64,
+    lit: &Lit<'_>,
+    target: &FloorTarget<'_>,
+) {
+    if target.occluder.is_none() {
+        return;
+    }
+    let solids = crate::sim::colliders::solids(ctx, src, t, t);
+    let list = crate::sim::colliders::shapes(&solids, crate::sim::maps::ppm_at(src, t));
+    let Some(far) = solids.far.as_ref().filter(|_| !list.is_empty()) else {
+        return;
+    };
+    let room = || {
+        (
+            ShapeGlow::bytes(),
+            ctx.ledger().free(lumit_budget::Tier::Vram),
+        )
+    };
+    let made = || crate::sim::phys::with_room(ctx, || ShapeGlow::new(ctx), room).map(Box::new);
+    let Some(kept) = fx.take_kept::<ShapeGlow>().or_else(made) else {
+        return;
+    };
+    for shape in list {
+        let shape = Shape {
+            gain: [gain, share, soft, 0.0],
+            ..shape
+        };
+        kept.light(ctx, &shape, far, &lit.state, lit.arcs, target);
+    }
+    fx.keep(kept);
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lay(
     fx: &FxEngine,
@@ -126,6 +164,31 @@ pub(super) fn lay(
             &target,
         );
     }
+    let pick = lit.state.pick;
+    let (open, close) = if pick.still > 0.0 {
+        (-pick.still * 0.5, pick.still * 0.5)
+    } else {
+        (pick.open, pick.close)
+    };
+    let window = (close - open).max(1e-9);
+    let smooth = s.floor_glow_smoothing.max(0.0);
+    lit.state.pick.open = open - smooth * 0.5;
+    lit.state.pick.close = close + smooth * 0.5;
+    lit.state.pick.still = 0.0;
+    let gain = s.floor_glow * s.floor_albedo / std::f32::consts::PI * light.gain * light.lod;
+    let soft = s.floor_glow_softness.max(0.0);
+    if layers {
+        let share = window / (window + smooth);
+        shapes(
+            fx,
+            ctx,
+            src,
+            [gain * s.layer_glow, share, soft],
+            t,
+            &lit,
+            &target,
+        );
+    }
     if !floor && (!layers || cards.is_empty()) {
         return;
     }
@@ -144,19 +207,6 @@ pub(super) fn lay(
     }) else {
         return;
     };
-    let pick = lit.state.pick;
-    let (open, close) = if pick.still > 0.0 {
-        (-pick.still * 0.5, pick.still * 0.5)
-    } else {
-        (pick.open, pick.close)
-    };
-    let window = (close - open).max(1e-9);
-    let smooth = s.floor_glow_smoothing.max(0.0);
-    lit.state.pick.open = open - smooth * 0.5;
-    lit.state.pick.close = close + smooth * 0.5;
-    lit.state.pick.still = 0.0;
-    let gain = s.floor_glow * s.floor_albedo / std::f32::consts::PI * light.gain * light.lod;
-    let soft = s.floor_glow_softness.max(0.0);
     let plane = |(origin, u, v, n, cell): (V, V, V, V, f32), gain: f32, own: i32, shadows: u32| {
         FloorPlane {
             origin,

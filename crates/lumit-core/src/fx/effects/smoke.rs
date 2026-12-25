@@ -902,7 +902,7 @@ pub fn definition(
     inst: &EffectInstance,
 ) -> [u8; 32] {
     use crate::fx::points::stepped::sim::{feed_place, feed_shape};
-    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 4");
+    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 5");
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {

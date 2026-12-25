@@ -102,6 +102,7 @@ import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
 import 'settings_timeline_cache.dart';
+import 'settings_rows_near.dart';
 import 'settings_scheme_grid.dart';
 import 'style_import.dart';
 import 'theme_editor_frb.dart';
@@ -368,9 +369,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   String _query = '';
 
-  /// Whether the search is listing rows from every page. Not on Shortcuts,
-  /// whose table the engine filters and which keeps the search to itself.
-  bool get _everywhere => _query.isNotEmpty && _page != SettingsPage.shortcuts;
+  /// Whether the search is listing rows from every page.
+  bool get _everywhere => _query.isNotEmpty;
+
+  String get _asked =>
+      _query.isEmpty && _page == SettingsPage.shortcuts
+          ? _shortcutSearch.text
+          : _query;
 
   /// The Preview and cache page's engine readouts, captured in one sweep so
   /// `build()` never crosses the bridge (the standing rebuild-path rule —
@@ -442,9 +447,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       // obvious way to ask again.
       if (page == SettingsPage.audio) _readAudio();
       if (page == SettingsPage.export) _readExportDefaults();
-      // The keymap filters engine-side, so the shared search has to be handed
-      // over when the page it belongs to comes forward.
-      if (page == SettingsPage.shortcuts) _keymapState()?.query = _query;
+      if (page == SettingsPage.shortcuts) {
+        _keymapState()?.query = _shortcutSearch.text;
+      }
     });
     // Outside the setState above because the service notifies as it reads, and
     // a setState inside a setState is a rebuild asked for twice.
@@ -493,10 +498,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   int _audioAsks = 0;
 
   /// A press on a page's name, in the sidebar or over its rows in a search.
-  /// It ends the search, because the page is where the press was going. The
-  /// Shortcuts page takes the search with it instead.
+  /// It ends the search, because the page is where the press was going.
   void _openPage(SettingsPage page) {
-    if (page != SettingsPage.shortcuts) _search?.clear();
+    _search?.clear();
     _showPage(page);
   }
 
@@ -521,7 +525,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   bool _saysQuery(String title) =>
-      _query.isEmpty || title.toLowerCase().contains(_query.toLowerCase());
+      _asked.isEmpty || title.toLowerCase().contains(_asked.toLowerCase());
 
   /// Set while a page is built whole for [_found]: every row is built, the
   /// ones whose names say the query are noted in [_matched], and
@@ -1040,35 +1044,34 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// page.
   List<Widget> _found(LumitTheme t, LumitUiState ui) => [
         for (final page in SettingsPage.shown)
-          if (page != SettingsPage.shortcuts)
-            if (_foundOn(page, t, ui) case final sections
-                when sections.isNotEmpty) ...[
-              pageMenu(
-                  _resettable(page) ? () => _resetPage(page) : null,
-                  changed: () => _changedOn(page),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                        settingsPagePadding - 6, settingsSectionGap, 0, 0),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: HoverFill(
-                        radius: BorderRadius.circular(_navCorner(t)),
-                        child: GestureDetector(
-                          key: ValueKey<String>('settings-found-${page.name}'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openPage(page),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 4),
-                            child: Text(page.label,
-                                style: t.bodyPrimary
-                                    .copyWith(fontWeight: FontWeight.w500)),
-                          ),
+          if (_foundOn(page, t, ui) case final sections
+              when sections.isNotEmpty) ...[
+            pageMenu(
+                _resettable(page) ? () => _resetPage(page) : null,
+                changed: () => _changedOn(page),
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                      settingsPagePadding - 6, settingsSectionGap, 0, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: HoverFill(
+                      radius: BorderRadius.circular(_navCorner(t)),
+                      child: GestureDetector(
+                        key: ValueKey<String>('settings-found-${page.name}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _openPage(page),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 4),
+                          child: Text(page.label,
+                              style: t.bodyPrimary
+                                  .copyWith(fontWeight: FontWeight.w500)),
                         ),
                       ),
                     ),
-                  )),
-              ...sections,
+                  ),
+                )),
+            ...sections,
             ],
       ];
 
@@ -1089,7 +1092,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           axis: Axis.vertical,
           child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _resized.value++;
+              return false;
+            },
+            child: SingleChildScrollView(
             key: ValueKey<String>(
                 'settings-body-${_everywhere ? 'search' : _page.name}'),
             controller: _scroll,
@@ -1125,6 +1133,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               ),
             ),
           ),
+          ),
         ),
         ),
       ),
@@ -1145,6 +1154,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         bottom: _gutterEnds,
         width: _gutterThickness + scrollbarSwell,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: _dragGutter,
         ),
@@ -2522,6 +2532,29 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ],
       ),
       (
+        l10n.settingsGroupSelection,
+        [
+          _row(
+            t,
+            l10n.settingsBoxSelect,
+            _dropdown<BoxSelect>(
+              key: 'settings-box-select',
+              value: settings.boxSelect,
+              options: BoxSelect.values,
+              width: _ddWide,
+              label: (how) => switch (how) {
+                BoxSelect.window => l10n.settingsWindowSelection,
+                BoxSelect.crossing => l10n.settingsCrossingSelection,
+              },
+              onChanged: (how) => setState(() {
+                settings.boxSelect = how;
+                ui.workspace.settingsChanged();
+              }),
+            ),
+          ),
+        ],
+      ),
+      (
         l10n.settingsGroupOrbit,
         [
           _flag(t, 'settings-invert-orbit-across',
@@ -3741,78 +3774,63 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   /// Every shortcut, grouped by where it is live. The table is the engine's —
-  /// this walks what `keymap_groups` answered and draws it. The search is the
-  /// title strip's, handed to the engine as it is typed.
+  /// this walks what `keymap_groups` answered and draws it. The search over
+  /// it is handed to the engine as it is typed.
   List<Widget> _keymap(LumitTheme t, LumitUiState ui) {
     final km = ui.keymap;
-    final groups = km.visibleGroups;
-    return [
-      // Where the whole table comes from: a shipped preset, a saved set, or a
-      // file. Rows rather than buttons in a heap, so each says what it is.
-      settingsSection(
-          t,
-          l10n.settingsGroupKeymap,
-          [
-            _saying(settingsRow(
-              t,
-              l10n.settingsPreset,
-              _presetMessage ?? '',
-              _dropdown<Object?>(
-                key: 'keymap-preset',
-                value: km.inForce,
-                options: [...BridgeKeymapPreset.values, ...km.sets, _saveSet],
-                width: _ddWide,
-                label: (choice) => switch (choice) {
-                  BridgeKeymapPreset preset => _presetName(preset),
-                  String set => set,
-                  _ when identical(choice, _saveSet) => l10n.keymapSaveSet,
-                  _ => l10n.custom,
-                },
-                onChanged: (choice) => _pickKeymap(km, choice),
-              ),
-            )),
-            // What the last import said, when it had something to say. Kept beside
-            // the buttons rather than thrown as a dialogue: a keymap that would not
-            // read is a fact about the file, not an emergency.
-            _saying(settingsRow(
-              t,
-              l10n.settingsKeymapFile,
-              _keymapMessage ?? '',
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  HouseButton(
-                    key: const ValueKey('keymap-import'),
-                    small: true,
-                    onPressed: () => _importKeymap(km),
-                    child: Text(l10n.menuImport, style: t.small),
-                  ),
-                  const SizedBox(width: 6),
-                  HouseButton(
-                    key: const ValueKey('keymap-export'),
-                    small: true,
-                    onPressed: () => _exportKeymap(km),
-                    child: Text(l10n.menuExport, style: t.small),
-                  ),
-                ],
-              ),
-            )),
-            _saying(settingsRow(
-              t,
-              l10n.settingsKeymapAfterEffects,
-              _afterEffectsMessage ?? '',
-              HouseButton(
-                key: const ValueKey('keymap-import-ae'),
-                small: true,
-                onPressed: () => _importAfterEffects(km),
-                child: Text(l10n.menuImport, style: t.small),
-              ),
-            )),
+    if (_everywhere) {
+      return _sections(t, [
+        (l10n.settingsGroupKeymap, _keymapFiles(t, km)),
+        (l10n.keymapWheel, _wheelRows(t, km)),
+        (l10n.keymapDrag, _dragRows(t, km)),
+      ]);
+    }
+    final byBoard = _boardKeys.isNotEmpty && km.query.trim().isEmpty;
+    final chords = byBoard ? km.chordsOn(_boardKeys) : null;
+    final groups = [
+      for (final group in km.visibleGroups)
+        (
+          label: group.label,
+          bindings: [
+            for (final b in group.bindings)
+              if (chords == null || chords.containsKey((b.context, b.action)))
+                b,
           ],
-          first: true),
-      if (km.query.trim().isEmpty)
+        ),
+    ].where((g) => g.bindings.isNotEmpty).toList();
+    var early = 3 * settingsRowsPerBlock;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(
+            settingsPagePadding, settingsPagePadding, settingsPagePadding, 0),
+        child: SizedBox(
+          height: settingsSearchHeight,
+          child: HouseTextField(
+            key: const ValueKey('keymap-search'),
+            controller: _shortcutSearch,
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            leading: glyph.LumitIcon(LumitIcons.search,
+                size: 12, colour: t.textMuted),
+            hint: l10n.searchShortcuts,
+          ),
+        ),
+      ),
+      if (km.query.trim().isEmpty) ...[
+        settingsSection(t, l10n.settingsGroupKeymap,
+            _keymapFiles(t, km).whereType<Widget>().toList()),
         settingsSection(
-            t, l10n.keymapKeyboard, [KeymapKeyboard(keymap: km)]),
+            t, l10n.keymapKeyboard, [
+          KeymapKeyboard(
+            keymap: km,
+            chosen: _boardKeys,
+            onKey: (key) {
+              _boardKeys = boardKeysAfter(_boardKeys, key);
+              setState(_searched);
+            },
+          ),
+        ]),
+      ],
       // The clash warning. Present only when there is one, because a banner
       // that is always there is a banner nobody reads.
       if (km.conflicts.isNotEmpty)
@@ -3853,41 +3871,118 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       for (final group in groups)
         settingsSection(t, group.label, [
-          for (final binding in group.bindings)
-            _keyed(
-              binding.action,
-              settingsRow(
-                t,
-                binding.description,
-                '',
-                SettingControl(
-                  setting: _noted(SettingState(
-                    changed: binding.chord != binding.stock,
-                    reset: () async {
-                      await km.resetBinding(binding.context, binding.action);
-                      if (mounted) setState(() {});
-                    },
-                  )),
-                  child: _ChordCell(
-                    key: ValueKey('keymap-chord-${binding.context.name}-'
-                        '${binding.action}'),
-                    binding: binding,
-                    keymap: km,
-                    onChanged: () {
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                ),
-              ),
+          for (final rows in settingsBlocks(group.bindings))
+            SettingsRowsNear(
+              count: rows.length,
+              atOnce: (early -= rows.length) >= 0 ||
+                  rows.any((b) => b.action == widget.row),
+              moved: _moved,
+              rows: () => [
+                for (final b in rows)
+                  _shortcutRow(t, km, b,
+                      chords?[(b.context, b.action)] ?? b.chord),
+              ],
             ),
         ]),
-      ..._wheelSection(t, km),
-      ..._dragSection(t, km),
+      if (!byBoard) ...[
+        if (_wheelRows(t, km) case final rows when rows.isNotEmpty)
+          settingsSection(t, l10n.keymapWheel, rows),
+        if (_dragRows(t, km) case final rows when rows.isNotEmpty)
+          settingsSection(t, l10n.keymapDrag, rows),
+      ],
     ];
   }
 
-  List<Widget> _wheelSection(LumitTheme t, KeymapState km) {
-    final rows = [
+  Widget _shortcutRow(LumitTheme t, KeymapState km, BridgeKeyBinding binding,
+          String chord) =>
+      _keyed(
+      binding.action,
+      settingsRow(
+        t,
+        binding.description,
+        '',
+        SettingControl(
+          setting: _noted(SettingState(
+            changed: binding.chord != binding.stock,
+            reset: () async {
+              await km.resetBinding(binding.context, binding.action);
+              if (mounted) setState(() {});
+            },
+          )),
+          child: _ChordCell(
+            key: ValueKey('keymap-chord-${binding.context.name}-'
+                '${binding.action}'),
+            binding: binding,
+            chord: chord,
+            keymap: km,
+            onChanged: () {
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      ),
+    );
+
+  List<Widget?> _keymapFiles(LumitTheme t, KeymapState km) => [
+        _saying(_row(
+          t,
+          l10n.settingsPreset,
+          _dropdown<Object?>(
+            key: 'keymap-preset',
+            value: km.inForce,
+            options: [...BridgeKeymapPreset.values, ...km.sets, _saveSet],
+            width: _ddWide,
+            label: (choice) => switch (choice) {
+              BridgeKeymapPreset preset => _presetName(preset),
+              String set => set,
+              _ when identical(choice, _saveSet) => l10n.keymapSaveSet,
+              _ => l10n.custom,
+            },
+            onChanged: (choice) => _pickKeymap(km, choice),
+          ),
+          description: _presetMessage ?? '',
+        )),
+        // What the last import said, when it had something to say. Kept beside
+        // the buttons rather than thrown as a dialogue: a keymap that would not
+        // read is a fact about the file, not an emergency.
+        _saying(_row(
+          t,
+          l10n.settingsKeymapFile,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HouseButton(
+                key: const ValueKey('keymap-import'),
+                small: true,
+                onPressed: () => _importKeymap(km),
+                child: Text(l10n.menuImport, style: t.small),
+              ),
+              const SizedBox(width: 6),
+              HouseButton(
+                key: const ValueKey('keymap-export'),
+                small: true,
+                onPressed: () => _exportKeymap(km),
+                child: Text(l10n.menuExport, style: t.small),
+              ),
+            ],
+          ),
+          description: _keymapMessage ?? '',
+        )),
+        _saying(_row(
+          t,
+          l10n.settingsKeymapAfterEffects,
+          HouseButton(
+            key: const ValueKey('keymap-import-ae'),
+            small: true,
+            onPressed: () => _importAfterEffects(km),
+            child: Text(l10n.menuImport, style: t.small),
+          ),
+          description: _afterEffectsMessage ?? '',
+        )),
+      ];
+
+  List<Widget> _wheelRows(LumitTheme t, KeymapState km) {
+    return [
       for (final row in km.wheel)
         _row(
           t,
@@ -3915,11 +4010,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ),
         ),
     ].whereType<Widget>().toList();
-    if (rows.isEmpty) return const [];
-    return [settingsSection(t, l10n.keymapWheel, rows)];
   }
 
-  List<Widget> _dragSection(LumitTheme t, KeymapState km) {
+  List<Widget> _dragRows(LumitTheme t, KeymapState km) {
     final row = _row(
       t,
       l10n.keymapDragBreakHandles,
@@ -3937,9 +4030,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         },
       ),
     );
-    final rows = [row].whereType<Widget>().toList();
-    if (rows.isEmpty) return const [];
-    return [settingsSection(t, l10n.keymapDrag, rows)];
+    return [row].whereType<Widget>().toList();
   }
 
   static const Object _saveSet = Object();
@@ -3979,16 +4070,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   /// A row whose message arrives after a press. It opens for the line and
   /// the rows under it move down, where they used to jump.
-  Widget _saying(Widget row) {
+  Widget? _saying(Widget? row) {
+    if (row == null) return null;
     final reveal = ThemeScope.of(context).motion.reveal;
     // With motion off the spec has no length, which a size animation refuses.
     if (reveal.duration == Duration.zero) return row;
-    return AnimatedSize(
+    final opening = AnimatedSize(
       duration: reveal.duration,
       curve: reveal.curve,
       alignment: Alignment.topCenter,
       child: row,
     );
+    if (_matched.contains(row)) _matched.add(opening);
+    return opening;
   }
 
   void _presetLoaded(String name) {
@@ -4082,7 +4176,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// One controller for the search box, kept across rebuilds so typing does
   /// not reset the cursor, and released with the window.
   TextEditingController? _search;
+  Set<String> _boardKeys = const {};
+  late final TextEditingController _shortcutSearch = TextEditingController()
+    ..addListener(() {
+      _keymapState()?.query = _shortcutSearch.text;
+      if (mounted) setState(_searched);
+    });
   final ScrollController _scroll = ScrollController();
+  final ValueNotifier<int> _resized = ValueNotifier(0);
+  late final Listenable _moved = Listenable.merge([_scroll, _resized]);
 
   @override
   void dispose() {
@@ -4100,8 +4202,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       if (surfaces.learning.value != null) surfaces.stopLearning();
     }
     _search?.dispose();
+    _shortcutSearch.dispose();
     _filenameTemplate.dispose();
     _scroll.dispose();
+    _resized.dispose();
     super.dispose();
   }
 
@@ -4112,9 +4216,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       ..addListener(() {
         final was = _everywhere;
         _query = _search?.text ?? '';
-        // The keymap filters engine-side against its own query, so the shared
-        // field has to hand it over rather than filtering the rows itself.
-        _keymapState()?.query = _query;
         if (!mounted) return;
         // Into a search across the pages, every page's readings are wanted;
         // out of one, only those of the page that is left showing.
@@ -4785,12 +4886,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 /// not draw would be a key that works with nothing on screen to say so.
 class _ChordCell extends StatefulWidget {
   final BridgeKeyBinding binding;
+  final String chord;
   final KeymapState keymap;
   final VoidCallback onChanged;
 
   const _ChordCell({
     super.key,
     required this.binding,
+    required this.chord,
     required this.keymap,
     required this.onChanged,
   });
@@ -4885,7 +4988,7 @@ class _ChordCellState extends State<_ChordCell> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final chord = widget.binding.chord;
+    final chord = widget.chord;
     final label = _listening
         ? l10n.keymapPressAShortcut
         : chord.isEmpty

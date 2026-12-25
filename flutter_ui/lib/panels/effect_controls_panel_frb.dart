@@ -105,7 +105,9 @@ import 'layer_fold_frb.dart'
         stylePath,
         transformGroupPath,
         transformPath;
+import '../widgets/row_marquee.dart';
 import '../widgets/share_marks.dart';
+import '../widgets/twirl_sweep.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'group_retime_controls_frb.dart';
 import 'timeline_metrics_frb.dart' show dimmedIf, commonClipProperties;
@@ -282,11 +284,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   closeParent: done,
                   submenu: (dismiss) => FloatSurface(
                     width: 200,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _addEffectRows(done, onAdd, catalogue, accepts: effectFilter,
-                          category: target?.audioOnly(ui) == true ? 'audio' : null),
+                    child: _AddEffectMenu(
+                      close: done,
+                      onAdd: onAdd,
+                      catalogue: catalogue,
+                      accepts: effectFilter,
                     ),
                   ),
                   child: Padding(
@@ -473,6 +475,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   LumitUiState? _boundUi;
 
   final RowFilter _filter = RowFilter();
+  final ScrollController _scroll = ScrollController();
+  List<UuidValue> _boxedOnto = const [];
 
   void _onSearchRequested() {
     if (_boundUi?.searchRequestIsFor(Panel.effectControls) ?? false) {
@@ -803,6 +807,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _effects.clear();
     _share?.roster.removeListener(_onRoster);
     _filter.dispose();
+    _scroll.dispose();
     _unbindDriven();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _effects.clear();
@@ -1840,9 +1845,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 behavior: HitTestBehavior.translucent,
                 onTap: ui.clearEffectSelection,
                 onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                child: ListView(
+                child: RowMarquee(
+                  scroll: _scroll,
+                  onStart: (additive) => _boxedOnto = additive &&
+                          ui.selectedEffectsLayer?.internallayerId ==
+                              layer.internallayerId
+                      ? ui.selectedEffects.value
+                      : const [],
+                  onSelect: (_, rows) => _boxSelect(ui, layer, rows),
+                  child: ListView(
+                  controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
+                  children: noMarqueeRows([
                     ListenableBuilder(
                       listenable:
                           Listenable.merge([ui.selectedLayers, ui.cutClips]),
@@ -1976,7 +1990,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       // within the group a reorder of the chain.
                       for (final index
                           in _stackIndices(info.effects, audio: false))
-                        _effectCard(context, ui, comp, layer, info, index,
+                        _boxedCard(context, ui, comp, layer, info, index,
                             layersRead: layersRead),
                       if (_stackIndices(info.effects, audio: true)
                           case final rack when rack.isNotEmpty) ...[
@@ -1984,7 +1998,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             context, 'audio-group', l10n.workspaceAudio),
                         if (_isOpen('audio-group'))
                           for (final index in rack)
-                            _effectCard(context, ui, comp, layer, info, index,
+                            _boxedCard(context, ui, comp, layer, info, index,
                                 layersRead: layersRead),
                       ],
                     ],
@@ -1999,7 +2013,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _effectCard(context, ui, comp, layer, info, i,
                               layersRead: layersRead, style: true),
                     ],
-                  ],
+                  ]),
+                ),
                 ),
               ),
             ),
@@ -2008,6 +2023,35 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         ),
       ],
     );
+  }
+
+  Widget _boxedCard(
+    BuildContext context,
+    LumitUiState ui,
+    CompositionReference comp,
+    LayerReference layer,
+    BridgeLayerInfo info,
+    int index, {
+    required List<Object?> layersRead,
+  }) {
+    final id = info.effects[index].id;
+    return MarqueeRow(
+      key: ValueKey<String>('fx-boxed-$id'),
+      id: id,
+      child: _effectCard(context, ui, comp, layer, info, index,
+          layersRead: layersRead),
+    );
+  }
+
+  void _boxSelect(LumitUiState ui, LayerReference layer, Set<Object> rows) {
+    final next = [
+      for (final e in ui.model.byId(layer.internallayerId)?.info.effects ??
+          const <BridgeEffectInstanceInfo>[])
+        if (rows.contains(e.id) || _boxedOnto.contains(e.id)) e.id,
+    ];
+    if (!listEquals(next, ui.selectedEffects.value)) {
+      ui.setEffectSelection(layer, next);
+    }
   }
 
   List<int> _stackIndices(List<BridgeEffectInstanceInfo> effects,
@@ -2043,14 +2087,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 10 + (fxStopwatchColumn - iconSize) / 2, 8, 10, 2),
             child: Row(
               children: [
-                TwirlTurn(
+                TwirlSweep(
+                  open: open,
+                  onToggle: () => _toggle(storageKey),
+                  child: TwirlTurn(
                   open: open,
                   child: lumitIcon(
                     open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
                     size: iconSize,
                     color: ink,
                   ),
-                ),
+                )),
                 const SizedBox(width: 2),
                 Expanded(
                   child: Text(
@@ -2840,18 +2887,156 @@ Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
     position: origin,
     builder: (close) => FloatSurface(
       width: 200,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _addEffectRows(() => close(null), onAdd, catalogue, category: category, accepts: accepts),
+      child: _AddEffectMenu(
+        close: () => close(null),
+        onAdd: onAdd,
+        catalogue: catalogue,
+        category: category,
+        accepts: accepts,
       ),
     ),
   );
 }
 
-List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
-    List<BridgeEffectInfo> catalogue,
-    {String? category, bool Function(String)? accepts}) {
+class _AddEffectMenu extends StatefulWidget {
+  final VoidCallback close;
+  final ValueChanged<String> onAdd;
+  final List<BridgeEffectInfo> catalogue;
+  final String? category;
+  final bool Function(String)? accepts;
+
+  const _AddEffectMenu({
+    required this.close,
+    required this.onAdd,
+    required this.catalogue,
+    this.category,
+    this.accepts,
+  });
+
+  @override
+  State<_AddEffectMenu> createState() => _AddEffectMenuState();
+}
+
+class _AddEffectMenuState extends State<_AddEffectMenu> {
+  final TextEditingController _query = TextEditingController();
+  late final _groups =
+      _groupEffects(widget.catalogue, widget.category, widget.accepts);
+  List<BridgeEffectInfo> _found = const [];
+  String _needle = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_search);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _search() {
+    final needle = _query.text.trim().toLowerCase();
+    if (needle == _needle) return;
+    int rank(BridgeEffectInfo effect) {
+      final label = engineLabel(effect.label).toLowerCase();
+      return label.startsWith(needle)
+          ? 0
+          : label.contains(needle)
+              ? 1
+              : 2;
+    }
+
+    setState(() {
+      _needle = needle;
+      _found = needle.isEmpty
+          ? const []
+          : ([
+              for (final MapEntry(:key, :value) in _groups.effects.entries)
+                for (final effect in value)
+                  if (effectMatches(
+                      effect, _groups.headings[key] ?? key, needle))
+                    effect,
+            ]..sort((a, b) {
+              final by = rank(a).compareTo(rank(b));
+              return by != 0 ? by : byEffectLabel(a, b);
+            }));
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        FloatSurface.litRow(context)?.value = _found.firstOrNull?.name;
+      }
+    });
+  }
+
+  void _add(String name) {
+    widget.close();
+    widget.onAdd(name);
+  }
+
+  void _submit(String _) {
+    final lit = FloatSurface.litRow(context)?.value;
+    if (_found.any((effect) => effect.name == lit)) _add(lit! as String);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+          child: HouseTextField(
+            key: const ValueKey('fx-add-search'),
+            controller: _query,
+            autofocus: true,
+            hint: l10n.search,
+            onSubmitted: _submit,
+            onCancelled: widget.close,
+          ),
+        ),
+        if (_needle.isEmpty)
+          ..._addEffectRows(widget.close, widget.onAdd, _groups)
+        else if (_found.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            child: Text(l10n.noMatches,
+                style: t.small.copyWith(color: t.textMuted)),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final effect in _found)
+                    MenuRow(
+                      key: ValueKey<String>('fx-found-${effect.name}'),
+                      hoverId: effect.name,
+                      onPressed: () => _add(effect.name),
+                      child: Text(engineLabel(effect.label)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+typedef _EffectGroups = ({
+  Map<String, List<BridgeEffectInfo>> effects,
+  Map<String, String> headings,
+});
+
+_EffectGroups _groupEffects(List<BridgeEffectInfo> catalogue, String? category,
+    bool Function(String)? accepts) {
   // Grouped in schema order, so the headings come out in the order the engine
   // declares. Within a heading the effects are sorted by name below.
   final grouped = <String, List<BridgeEffectInfo>>{};
@@ -2878,33 +3063,36 @@ List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
   for (final effects in grouped.values) {
     effects.sort(byEffectLabel);
   }
-
-  return [
-    for (final entry in grouped.entries)
-      SubmenuRow(
-        key: ValueKey<String>('fx-category-${entry.key}'),
-        closeParent: close,
-        submenu: (dismiss) => FloatSurface(
-          width: 200,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final effect in entry.value)
-                MenuRow(
-                  onPressed: () {
-                    dismiss();
-                    onAdd(effect.name);
-                  },
-                  child: Text(engineLabel(effect.label)),
-                ),
-            ],
-          ),
-        ),
-        child: Text(headings[entry.key] ?? entry.key),
-      ),
-  ];
+  return (effects: grouped, headings: headings);
 }
+
+List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
+        _EffectGroups groups) =>
+    [
+      for (final entry in groups.effects.entries)
+        SubmenuRow(
+          key: ValueKey<String>('fx-category-${entry.key}'),
+          closeParent: close,
+          submenu: (dismiss) => FloatSurface(
+            width: 200,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final effect in entry.value)
+                  MenuRow(
+                    onPressed: () {
+                      dismiss();
+                      onAdd(effect.name);
+                    },
+                    child: Text(engineLabel(effect.label)),
+                  ),
+              ],
+            ),
+          ),
+          child: Text(groups.headings[entry.key] ?? entry.key),
+        ),
+    ];
 
 /// One effect: its heading row and a row per declared parameter.
 ///

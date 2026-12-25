@@ -45,8 +45,10 @@ first, under the template's name.
 ## The header
 
 The header carries the layer's name, the search mark, the keyframe strip's diamond and
-**Add effect**, which lists every effect by category. A layer with no effects shows an
-**Add effect** button in the stack's place. Dragging an effect or a preset from
+**Add effect**, which lists every effect by category. Type in the box at its top to list the
+effects whose name or category matches, then press `Enter` to add the lit one, or `↑` and
+`↓` to light another. A layer with no effects shows an **Add effect** button in the stack's
+place. Dragging an effect or a preset from
 [Effects](/panels/effects-presets/) onto the panel adds it.
 
 `Ctrl+F`, or the search mark, opens a filter that keeps the rows whose names match,
@@ -61,7 +63,7 @@ Right-click the header or empty panel:
 
 | Item | What it does |
 | --- | --- |
-| **Add effect ▸** | The same categories as the button. |
+| **Add effect ▸** | The same search box and categories as the button. |
 | **Paste** | Adds the copied effects to the end of the stack. |
 | **Select all effects** | Picks the whole stack. |
 | **Expand all**, **Collapse all** | Twirls every effect open or shut. |
@@ -79,7 +81,7 @@ A clip's and a group header's stack have **Add effect ▸**, the two folds and
 | Item | What it does |
 | --- | --- |
 | **Tick** | Switches the effect off and on. Off, the picture passes through it and its values are kept. Dragging from one tick across others sets each to match the first. |
-| **Twirl** | Folds the effect's rows away. Twirling one of several picked effects twirls them all. |
+| **Twirl** | Folds the effect's rows away. Twirling one of several picked effects twirls them all. Dragging from one twirl across others sets each to match the first. |
 | **Interface** | On an [extension](/use/extensions/)'s effect with a page of its own. Opens the page. |
 | **Design** | On [Particulate](/effects/generate/particulate/). Opens the [particle designer](/use/particle-designer/) on the system picked in its **Systems** list. |
 | **Render time** | What the effect cost in the last measured frame, while the Timeline's render-time hourglass is on. See [the Timeline](/panels/timeline/). |
@@ -89,6 +91,8 @@ A clip's and a group header's stack have **Add effect ▸**, the two folds and
 
 Click a heading to pick the effect. `Ctrl`-click toggles one, `Shift`-click picks the run
 between, and `Ctrl+A` picks the whole stack. A click on empty panel clears the pick.
+Drag a box from empty panel, or from a parameter's name, to pick every effect it touches. With
+`Shift` or `Ctrl` held it adds them.
 `Enter` renames the one picked effect and `Delete` removes the picked effects and styles.
 `Ctrl+C` and `Ctrl+V` copy and paste the picked effects, and `Ctrl+D` duplicates them. See
 [Effects](/use/effects/#copy-and-paste).

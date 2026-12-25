@@ -108,6 +108,17 @@ fn phys_white_hot(c: vec3<f32>) -> vec3<f32> {
     return top * pow(max(c / top, vec3<f32>(0.02 * min(over, 1.0))), vec3<f32>(1.0 / (1.0 + over)));
 }
 
+const PHYS_BEFORE: f32 = 0.998;
+
+fn phys_before(gid: vec2<u32>, w: f32) -> f32 {
+    if (!phys_flag(2u)) {
+        return w;
+    }
+    let dims = vec2<i32>(textureDimensions(phys_occluder));
+    let behind = textureLoad(phys_occluder, clamp(vec2<i32>(gid), vec2<i32>(0), dims - 1), 0).r + phys_view.depth.y;
+    return select(w, min(w, behind * PHYS_BEFORE), behind > 0.0);
+}
+
 fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
     if (phys_flag(1u)) {
         let drawn = phys_lum(own.xyz);
@@ -117,7 +128,7 @@ fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
         let lum = phys_lum(laid.xyz);
         var v = phys_view.depth.w;
         if (lum > 1e-9) {
-            v = select(-1.0, 1.0, solid) / max(phys_view.depth.x * laid.w / lum, 1e-9);
+            v = select(-1.0, 1.0, solid) / max(phys_before(gid, phys_view.depth.x * laid.w / lum), 1e-9);
         }
         textureStore(phys_depth_out, vec2<i32>(gid), vec4<f32>(v, 0.0, 0.0, 1.0));
     }

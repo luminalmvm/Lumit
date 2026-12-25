@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/twirl_sweep.dart';
 
 void paintTimelineChevron(
     Canvas canvas, Offset centre, bool open, Color colour, {double? progress}) {
@@ -58,7 +59,10 @@ Widget timelineLayerTwirl(
       button: true,
       expanded: open,
       label: message,
-      child: GestureDetector(
+      child: TwirlSweep(
+        open: open,
+        onToggle: onToggle,
+        child: GestureDetector(
         key: ValueKey<String>('tl-twirl-$id'),
         behavior: HitTestBehavior.opaque,
         onTap: onToggle,
@@ -96,6 +100,7 @@ Widget timelineLayerTwirl(
             ),
           );
         }),
+        ),
       ),
     ),
   );

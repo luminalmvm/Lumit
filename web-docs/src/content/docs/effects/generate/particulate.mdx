@@ -68,7 +68,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 the composition's 3D space and no picture of its own, so nothing has to be hidden behind it.
 Its anchor point is the emitter: move, turn, scale, key or parent the layer and the particles
 are born from there. **Stay behind** is on, so those in the air are left where they are as it
-moves.
+moves. **All 3D layers** is on, so they bounce off the 3D layers round them.
 
 A preset applied in Effect controls or in the particle designer keeps its emitter on the
 anchor point. While the layer has not been moved, it goes to where the preset was made to
@@ -1652,12 +1652,16 @@ A particle that lands slowly rests where it lands and slides to a stop.
 ### Layers to hit
 
 - **Layer to hit**: a layer particles bounce off, as they do off the floor.
-- **All 3D layers**: particles hit every 3D layer that is showing.
+- **All 3D layers**: particles hit every 3D layer that is showing, apart from the emitter's own
+  layer and layers of particles, smoke or cloud.
 
-A 3D layer is hit as a card. A 2D layer is hit along its shapes and masks, or its rectangle when
-it has neither, through every depth. A Model layer is hit all over its surface, in the pose its
-take starts in. At most eight cards are hit, and 32 models and 2D layers besides. A layer moving
-into particles throws them.
+A flat 3D layer is hit as a card. A 2D layer is hit along its shapes and masks, or its rectangle when
+it has neither, through every depth. A built-in 3D shape, extruded text or an extruded Shape layer
+is hit all over its surface, and so is a Model layer, in the pose its take starts in. At most eight
+cards are hit, and 32 solid shapes and 2D layers besides. A layer moving into particles throws them.
+
+A level layer to hit that lies under the emitter, at **Floor height** or lower, is the floor
+instead of **Floor**. With **Reflections** on, **Floor** stays.
 
 ### Reflections
 
@@ -1696,7 +1700,7 @@ With **Floor** on, the floor is lit by the particles and arcs above it.
 - **Floor glow smoothing**: spreads each particle's light along its path over this many
   seconds.
 - **Glow on layers**: lights the faces of layers to hit that turn towards the particles, as
-  a share of Floor glow. It works with Floor off.
+  a share of Floor glow. It works with Floor off. It lights the first eight solid shapes and models.
 
 Layers to hit cast shadows on the lit floor.
 

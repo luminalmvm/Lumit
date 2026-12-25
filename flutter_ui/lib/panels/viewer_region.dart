@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../widgets/marquee.dart';
+import '../widgets/controls.dart' show dragDevices;
 
 /// The Viewer's **region of interest** (docs/07 §2.2 item 7): the
 /// sub-rectangle of the composition the engine composites, so working on one
@@ -83,6 +84,7 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
       child: MouseRegion(
         cursor: SystemMouseCursors.precise,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanStart: (d) => setState(() {
             _from = d.localPosition;

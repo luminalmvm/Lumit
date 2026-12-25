@@ -113,7 +113,7 @@ pub struct ModelPicture {
     pub colour: wgpu::Texture,
     pub depth: wgpu::Texture,
     pub holdout: bool,
-    pub veil: bool,
+    pub veil: Option<crate::fx::phys_map::OwnLight>,
 }
 
 #[repr(C)]
@@ -756,7 +756,7 @@ impl MeshFx {
             colour,
             depth,
             holdout: false,
-            veil: false,
+            veil: None,
         }
     }
 }

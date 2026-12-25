@@ -693,6 +693,7 @@ class _EasingEditorState extends State<EasingEditor>
             if (_hovering != null) setState(() => _hovering = null);
           },
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onVerticalDragUpdate: (_) {},
             onHorizontalDragUpdate: (_) {},

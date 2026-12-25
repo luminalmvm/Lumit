@@ -103,6 +103,60 @@ fn the_collision_rows_find_what_the_gas_goes_round() {
     );
 }
 
+fn read(e: &EffectInstance, c: &Composition, doc: &Document) -> (Smoke, Grid) {
+    let context = std::sync::Arc::new(crate::expression::ExpressionContext {
+        document: std::sync::Arc::new(doc.clone()),
+        comp: None,
+        layer: None,
+        comp_time: 0.0,
+        current_depth: 0,
+        inputs: None,
+    });
+    let stack = crate::fx::resolved::resolve_instance(
+        e,
+        &Default::default(),
+        0.0,
+        2000.0,
+        1.0,
+        &crate::fx::markers::MarkerContext::NONE,
+        context,
+    );
+    let layer = crate::edits::base_layer(
+        "Smoke".into(),
+        LayerKind::Null,
+        crate::time::Rational::new(1, 1).unwrap(),
+        Default::default(),
+    );
+    let rows = Smoke::read(stack.get(0).unwrap().params);
+    (rows, grid(doc, c, &layer, e))
+}
+
+#[test]
+fn detail_lasts_as_long_as_the_gas_is_calm() {
+    let (c, doc) = (comp(), Document::new());
+    let physics = |name: &str| {
+        let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+        let def = crate::fx::builtins::def(MATCH_NAME).unwrap();
+        let preset = def.presets().iter().find(|p| p.name == name).unwrap();
+        let zero = crate::time::Rational::new(0, 1).unwrap();
+        crate::fx::presets::apply(&mut e, preset, zero, (1920.0, 1080.0));
+        let (rows, g) = read(&e, &c, &doc);
+        numbers::physics(&rows, &g)
+    };
+    let settled = |p: &numbers::Physics, fed| {
+        (0..900).fold(0.0, |life, _| {
+            numbers::detail_life(life, fed, p, 1.0 / 60.0)
+        })
+    };
+    let (fire, fog) = (physics("Bonfire"), physics("Ground fog"));
+    assert!(settled(&fire, true) < 0.6 * settled(&fog, true));
+    assert!(settled(&fire, false) >= settled(&fog, true));
+    let calm = settled(&fire, false);
+    assert!(numbers::detail_life(calm, true, &fire, 1.0 / 60.0) < 0.5 * calm);
+    assert_eq!(numbers::starts_again(0.98, 1.01), [true, false]);
+    assert_eq!(numbers::starts_again(1.48, 1.51), [false, true]);
+}
+
 #[test]
 fn every_preset_stays_in_range_and_gives_finite_numbers() {
     use crate::fx::presets::{apply, PresetValue};
@@ -127,31 +181,7 @@ fn every_preset_stays_in_range_and_gives_finite_numbers() {
         let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
         let zero = crate::time::Rational::new(0, 1).unwrap();
         apply(&mut e, preset, zero, (1920.0, 1080.0));
-        let context = std::sync::Arc::new(crate::expression::ExpressionContext {
-            document: std::sync::Arc::new(doc.clone()),
-            comp: None,
-            layer: None,
-            comp_time: 0.0,
-            current_depth: 0,
-            inputs: None,
-        });
-        let stack = crate::fx::resolved::resolve_instance(
-            &e,
-            &Default::default(),
-            0.0,
-            2000.0,
-            1.0,
-            &crate::fx::markers::MarkerContext::NONE,
-            context,
-        );
-        let rows = Smoke::read(stack.get(0).unwrap().params);
-        let layer = crate::edits::base_layer(
-            "Smoke".into(),
-            LayerKind::Null,
-            crate::time::Rational::new(1, 1).unwrap(),
-            Default::default(),
-        );
-        let g = grid(&doc, &c, &layer, &e);
+        let (rows, g) = read(&e, &c, &doc);
         let p = numbers::physics(&rows, &g);
         let (emitter, patch) = (2.0 * p.reach[0] / 96.0, 0.25 / p.more[2]);
         let split = p.more[1] < 0.75 || emitter > 2.5 * patch;

@@ -156,6 +156,18 @@ final Map<String, LogicalKeyboardKey> _keysByName = {
   for (final e in _namedKeys.entries.toList().reversed) e.value: e.key,
 };
 
+const keymapModifiers = {'Mod', 'Alt', 'Shift'};
+
+Set<String> boardKeysAfter(Set<String> chosen, String key) =>
+    chosen.contains(key)
+        ? chosen.difference({key})
+        : {
+            ...keymapModifiers.contains(key)
+                ? chosen
+                : chosen.intersection(keymapModifiers),
+            key,
+          };
+
 String _keyOf(String chord) =>
     // `Mod++` would split into an empty last part; the trailing `+` *is* the key.
     chord == '+' || chord.endsWith('++') ? '+' : chord.split('+').last;
@@ -214,6 +226,49 @@ String chordLabel(String chord) {
         _ when legend == '`' => 'Backtick',
         _ => legend,
       };
+}
+
+const Map<String, String> _modifierWords = {
+  'mod': 'Mod',
+  'cmd': 'Mod',
+  'command': 'Mod',
+  'ctrl': 'Mod',
+  'control': 'Mod',
+  'alt': 'Alt',
+  'opt': 'Alt',
+  'option': 'Alt',
+  'shift': 'Shift',
+};
+
+typedef ChordAsked = ({Set<String> mods, String key});
+
+ChordAsked? chordAsked(String typed) {
+  final spelt = typed
+      .toLowerCase()
+      .replaceAll('⌘', 'cmd ')
+      .replaceAll('⌥', 'alt ')
+      .replaceAll('⇧', 'shift ')
+      .trim();
+  final plus = spelt == '+' || RegExp(r'[+\s]\+$').hasMatch(spelt);
+  final words = spelt.split(RegExp(r'[+\s]+')).where((w) => w.isNotEmpty);
+  final mods = {for (final w in words) _modifierWords[w]}.nonNulls.toSet();
+  final key = [
+    for (final w in words)
+      if (!_modifierWords.containsKey(w)) w,
+    if (plus) '+',
+  ].join(' ');
+  return mods.isEmpty && key.length != 1 ? null : (mods: mods, key: key);
+}
+
+bool chordAnswers(String chord, ChordAsked asked) {
+  if (chord.isEmpty) return false;
+  final key = _keyOf(chord);
+  final mods = chord.substring(0, chord.length - key.length).split('+');
+  if (!asked.mods.every(mods.contains)) return false;
+  final names = [key.toLowerCase(), chordLabel(key).toLowerCase()];
+  return asked.key.length == 1
+      ? names.contains(asked.key)
+      : names.any((name) => name.contains(asked.key));
 }
 
 /// How far a wheel event moved, on whichever axis carries it. Some platforms
@@ -328,6 +383,11 @@ class KeymapState extends ChangeNotifier {
     return false;
   }
 
+  bool swipeHeld(BridgeWheelAction action) => _wheel.any((row) =>
+          row.action == action && row.modifier == BridgeWheelModifier.bare)
+      ? altActuallyHeld()
+      : wheelHeld(action);
+
   /// Give a wheel action a new modifier. Whatever shares its panel swaps.
   Future<void> setWheel(
       BridgeWheelAction action, BridgeWheelModifier modifier) async {
@@ -367,10 +427,14 @@ class KeymapState extends ChangeNotifier {
   /// chord, and only it knows all three.
   List<BridgeKeymapGroup> get visibleGroups {
     if (_query.trim().isEmpty) return _groups;
-    final hits = keymapSearch(query: _query.trim())
-        .map((b) => '${b.context}/${b.action}')
-        .toSet();
     final shown = _query.trim().toLowerCase();
+    final asked = chordAsked(shown);
+    final oneKey = shown.length == 1;
+    final hits = oneKey
+        ? const <String>{}
+        : keymapSearch(query: shown)
+            .map((b) => '${b.context}/${b.action}')
+            .toSet();
     return _groups
         .map((g) => BridgeKeymapGroup(
               context: g.context,
@@ -378,7 +442,12 @@ class KeymapState extends ChangeNotifier {
               bindings: g.bindings
                   .where((b) =>
                       hits.contains('${b.context}/${b.action}') ||
-                      chordLabel(b.chord).toLowerCase().contains(shown))
+                      (asked != null && chordAnswers(b.chord, asked)) ||
+                      (!oneKey &&
+                          (b.description.toLowerCase().contains(shown) ||
+                              chordLabel(b.chord)
+                                  .toLowerCase()
+                                  .contains(shown))))
                   .toList(),
             ))
         .where((g) => g.bindings.isNotEmpty)
@@ -428,6 +497,33 @@ class KeymapState extends ChangeNotifier {
   /// second chord too.
   List<BridgeKeyBinding> bindingsFor(String chord) =>
       _byChord[chord] ?? const [];
+
+  Map<(BridgeKeyContext, String), String> chordsOn(Set<String> keys) {
+    final modifiers = keys.intersection(keymapModifiers);
+    final key = keys.difference(keymapModifiers).firstOrNull;
+    bool answers(String chord) {
+      if (chord.isEmpty) return false;
+      final last = _keyOf(chord);
+      if (key != null && last != key) return false;
+      if (key != null && modifiers.isEmpty) return true;
+      return setEquals(
+          chord.substring(0, chord.length - last.length).split('+').toSet()
+            ..remove(''),
+          modifiers);
+    }
+
+    final chords = <(BridgeKeyContext, String), String>{};
+    for (final MapEntry(key: chord, value: bindings) in _byChord.entries) {
+      if (!answers(chord)) continue;
+      for (final b in bindings) {
+        chords.putIfAbsent((b.context, b.action), () => chord);
+      }
+    }
+    for (final b in _groups.expand((g) => g.bindings)) {
+      if (answers(b.chord)) chords[(b.context, b.action)] = b.chord;
+    }
+    return chords;
+  }
 
   /// An empty search is every binding the engine holds.
   void _indexChords() {

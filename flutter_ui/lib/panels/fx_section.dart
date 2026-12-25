@@ -29,6 +29,8 @@ import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/dashed_outline.dart';
+import '../widgets/row_marquee.dart';
+import '../widgets/twirl_sweep.dart';
 import 'fx_key_strip.dart';
 import 'keyframe_controls_frb.dart' show KeyframeControlsFrb, editPickedKeys;
 
@@ -715,7 +717,10 @@ class FxSection extends StatelessWidget {
           const SizedBox(width: 4),
         ],
         if (!inList)
-        GestureDetector(
+        TwirlSweep(
+          open: open,
+          onToggle: onToggle,
+          child: GestureDetector(
           key: twirlKey,
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
@@ -735,7 +740,7 @@ class FxSection extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
         const SizedBox(width: 2),
         Expanded(
           // **The section's name is a kicker** (§7.1): every container label
@@ -1090,8 +1095,8 @@ Widget fxTwoColumnRow({
                           child: keyframeControls),
                 ),
                 const SizedBox(width: 4),
-                _labelBox(constraints.maxWidth,
-                    FxLabelAction.beside(context, name), compactControl),
+                RowGround(child: _labelBox(constraints.maxWidth,
+                    FxLabelAction.beside(context, name), compactControl)),
                 // A long name ends short of its value rather than against it.
                 Expanded(
                   child: Padding(
@@ -1185,14 +1190,17 @@ Widget fxGroupHeaderRow(
                   alignment: AlignmentDirectional.centerStart,
                   child: Padding(
                     padding: const EdgeInsetsDirectional.only(start: 1),
-                    child: TwirlTurn(
+                    child: TwirlSweep(
+                      open: open,
+                      onToggle: onToggle,
+                      child: TwirlTurn(
                       open: open,
                       child: lumitIcon(
                         open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
                         size: iconSize,
                         color: ink,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),

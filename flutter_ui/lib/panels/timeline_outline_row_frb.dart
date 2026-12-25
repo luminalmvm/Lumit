@@ -20,6 +20,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
@@ -181,6 +182,23 @@ class OutlineRow extends StatefulWidget {
 /// The rows on screen, by layer, so a layer's bar can open its row's menu and
 /// a rename asked for from elsewhere can find the row to edit.
 final Map<UuidValue, _OutlineRowState> _rowsOnScreen = {};
+
+typedef LayerRowAt = ({BridgeLayerEntry entry, bool hasPicture, Rect box});
+
+LayerRowAt? layerRowAt(Offset position) {
+  for (final row in _rowsOnScreen.values) {
+    final box = row.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+    if (!box.size.contains(box.globalToLocal(position))) continue;
+    return (
+      entry: row.widget.entry,
+      hasPicture: row.widget.hasPicture,
+      box: Rect.fromPoints(box.localToGlobal(Offset.zero),
+          box.localToGlobal(box.size.bottomRight(Offset.zero))),
+    );
+  }
+  return null;
+}
 
 /// The layer menu for [layer] at [position], from anywhere a layer is shown:
 /// its bar, the Hierarchy, the picture. The row's own menu when the row is on
@@ -646,12 +664,13 @@ class _OutlineRowState extends State<OutlineRow> {
         // a question already answered, and the row it named did not move.
         // The row travels; nothing floats.
         Expanded(
-          child: info.switches.locked
+          child: NoRowMarquee(child: info.switches.locked
               ? _name(t, id, info)
               : widget.groupDrag
               ? Listener(
                   onPointerDown: _namePointerDown,
                   child: TimelineEntryDrag(
+                    nested: widget.depth > 0,
                     entry: (id: layer.internallayerId, group: false),
                     label: shownLayerName(info),
                     child: _name(t, id, info),
@@ -684,7 +703,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   onVerticalDragCancel: () => widget.layerDrag
                       .release(widget.blockHeights, cancelled: true),
                   child: _name(t, id, info),
-                ),
+                )),
         ),
         // No trailing gap of its own: the seam after this cluster is the gap
         // (`outlineGap`), and a second one behind it made the name's column
@@ -1147,7 +1166,10 @@ class _OutlineRowState extends State<OutlineRow> {
         child: cell,
       ),
     );
-    return tip == null ? painted : LumitTooltip(message: tip, child: painted);
+    return NoRowMarquee(
+        child: tip == null
+            ? painted
+            : LumitTooltip(message: tip, child: painted));
   }
 
   /// Alt-click on a solo switch: this layer soloed and every other layer's

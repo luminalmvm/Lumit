@@ -74,7 +74,7 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = ctx.working();
         let (run, view) = ((width, height, runs), (camera, metres_per_w, near));
-        self.depth_as(ctx, format, run, view, render_scale, under, models)
+        self.depth_as(ctx, (format, false), run, view, render_scale, under, models)
     }
 
     /// As [`Self::composite_depth_joined`] over nothing, in half floats whatever
@@ -93,14 +93,14 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = wgpu::TextureFormat::Rgba16Float;
         let (run, view) = ((width, height, runs), (camera, 1.0, near));
-        self.depth_as(ctx, format, run, view, render_scale, None, models)
+        self.depth_as(ctx, (format, true), run, view, render_scale, None, models)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn depth_as(
         &self,
         ctx: &GpuContext,
-        format: wgpu::TextureFormat,
+        (format, past_light): (wgpu::TextureFormat, bool),
         (width, height, runs): (u32, u32, &[&[CompositeLayer<'_>]]),
         (camera, metres_per_w, near): (Mat4, f32, f32),
         render_scale: f32,
@@ -153,7 +153,8 @@ impl Compositor {
                     metres_per_w,
                 ];
                 let holdout = f32::from(u8::from(model.holdout));
-                let flags = [f32::from(u8::from(clear)), holdout, 0.0, 0.0];
+                let past = f32::from(u8::from(past_light));
+                let flags = [f32::from(u8::from(clear)), holdout, 0.0, past];
                 let matrix = self.full_frame_matrix(width, height, None);
                 return (
                     true,
@@ -678,7 +679,7 @@ impl Compositor {
                 i += 1;
                 continue;
             }
-            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil);
+            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil.is_some());
             for go in [Go::Depth, Go::Behind] {
                 draws.extend((i..end).map(|j| (j, go, Some(i))));
             }
@@ -728,7 +729,7 @@ impl Compositor {
                     };
                     let params = [(l.opacity / 100.0).clamp(0.0, 1.0), z, 0.0, 0.0];
                     let matrix = self.full_frame_matrix(width, height, region);
-                    let laid = if model.veil { SOLID } else { 0.0 };
+                    let laid = if model.veil.is_some() { SOLID } else { 0.0 };
                     let flags = [0.0, f32::from(u8::from(model.holdout)), shown, laid];
                     let under = plate.as_ref().filter(|_| model.holdout);
                     Some(self.join_group(ctx, model, matrix, params, flags, under))

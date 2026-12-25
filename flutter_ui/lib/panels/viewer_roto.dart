@@ -68,6 +68,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../shell/steady_press.dart' show LumitBinding;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -562,7 +563,10 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         cursor: SystemMouseCursors.precise,
         onPointer: (at) => setState(() => _pointer = at),
         child: Listener(
-          onPointerDown: (event) => _downAt = event.localPosition,
+          onPointerDown: (event) {
+            LumitBinding.letMove(event);
+            _downAt = event.localPosition;
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => _tapSeedsTheModel

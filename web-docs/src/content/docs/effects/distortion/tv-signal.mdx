@@ -1,0 +1,485 @@
+---
+title: TV signal
+description: "Breaks the picture up like a failing television signal, with shifted blocks, pixel sorting, shapes, blur, compression, grain, warped lines and split colours."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+TV signal is a **Distortion** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+<Compare label="TV signal" category="distortion" slug="tv-signal" />
+
+{/* END GENERATED */}
+
+## What it does
+
+TV signal has eight stages, each under its own heading. They run in this order, each on what the
+one before it left:
+
+1. **Block shift** moves rectangles of the picture.
+2. **Pixel sort** sorts runs of pixels along lines, rays or circles.
+3. **Shapes 1**, **Shapes 2** and **Shapes 3** scatter shapes over the picture.
+4. **Block blur** blurs rectangles of it.
+5. **Compression** flattens square blocks to a few colours.
+6. **Grain** adds coloured grain.
+7. **Line warp** slides each row of pixels sideways.
+8. **Channel split** moves, mirrors, inverts or hides red, green and blue.
+
+A new TV signal has only **Block shift** on. Turn on **Enabled** under a heading to see its
+controls.
+
+**Glitch amount** scales every stage at once, so two keyframes bring the whole glitch in and out.
+**Mix** in a stage blends its result with the picture it was given.
+
+A frame looks the same every time it is drawn. Change **Seed** at the top for a new glitch, or a
+stage's own **Seed** to change only that stage.
+
+## Presets
+
+Pick a preset from **Presets** in the effect's menu. Its keyframes start at the playhead. **Seed**
+stays as it was, and every other control the preset doesn't set goes back to its default.
+
+These hit once and end on the clean picture:
+
+| Preset | What happens | Seconds |
+| --- | --- | --- |
+| **Hit** | The default blocks jump in and out. | 0.4 |
+| **Xelov** | Three pink flashes, then sorted strips. | 0.8 |
+| **Cyberpunk** | Cyan dashes, magenta plus signs and split colours. | 0.55 |
+| **Whiteout** | A white flash that breaks into blocks as it fades. | 0.35 |
+| **Singularity** | Pixels gather towards **Sort centre** along rays. | 0.65 |
+| **Event horizon** | Pixels slide in circles round **Sort centre**. | 0.85 |
+| **Barcode** | Upright black and white bars. | 0.65 |
+| **Spin sort** | Sorted streaks that turn right round. | 0.9 |
+| **Echo split** | Turning streaks, then a whip with red and blue apart. | 0.7 |
+| **Ghost line** | The shadows melt downwards and come back. | 2.2 |
+| **Shard rain** | Slanted streaks. | 0.9 |
+| **Crushed bits** | A sort, then bright blocks and too few colours. | 1.05 |
+| **Bad sector** | Blurred blocks, a slow sway and colours pulled apart. | 0.6 |
+| **Data rot** | Grain and damaged blocks that build up and clear. | 1 |
+| **Signal drop** | Thin strips slide sideways and settle. | 0.55 |
+| **Static wave** | A wave with grain, wide strips and blue pulled apart. | 0.7 |
+| **Torn tape** | Large pieces torn sideways. | 0.8 |
+| **Black frame** | A kick and two dips to black. | 0.35 |
+| **Cold start** | Thin slices jump three times. | 0.7 |
+| **Frost scan** | Squares slide up and down under pale blue grain. | 0.8 |
+| **Ink bleed** | Small dark dots spread and gather. | 0.4 |
+| **Lost packet** | Wide strips slide one way, flash red, then slide the other way. | 1.1 |
+| **Neon tear** | Thin bright strips tear down the picture. | 0.8 |
+| **Overdrive** | Large blocks thrown across, with blue inverted. | 0.3 |
+| **Phase drift** | Large blocks and red drift down and back. | 1.1 |
+| **Scan burn** | Wide strips burn in twice. | 0.6 |
+| **Feedback** | Green flies across, then red flips over. | 0.45 |
+| **Mirror crash** | Two jolts, with red mirrored at the second. | 0.4 |
+| **Glass break** | Thin crosses and grain flash like cracks. | 0.5 |
+| **Flicker** | The picture leans, dims and splits, twice. | 0.75 |
+| **Night shift** | High-contrast strips and blue boxes. | 0.25 |
+| **Pixel storm** | A cloud of small blocks and grain. | 0.3 |
+| **Meltdown** | Red blocks, crosses and mirrored green. | 0.7 |
+
+These last as long as the effect does:
+
+- **Standard** is the effect as you add it.
+- **Pixel melt** sorts the picture downwards over two seconds and stays sorted.
+- **CRT shutdown** shrinks the picture to a line, then a dot, and stays black.
+- **VHS** is a videotape look.
+- **Broken signal** breaks up in bursts.
+- **Data error** adds compression blocks and dashes.
+- **Ghost transmission** has faint colour echoes in short bursts.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Glitch amount** | Slider | 0 to 100 | 100 | Per cent |
+| **Change by itself** | Checkbox | On or off | Off | - |
+| **Changes per second** | Slider | 0.5 to 30; down to 0.01 and up to 240 | 8 | - |
+| **Rhythm** | Dropdown | Steady · Bursts | Steady | - |
+| **Clean moments** | Slider | 0 to 100 | 0 | Per cent |
+| **Burst chance** | Slider | 0 to 100 | 15 | Per cent |
+| **Burst length** | Slider, whole numbers | 1 to 30; up to 240 | 3 | - |
+| **Between bursts** | Slider | 0 to 100 | 0 | Per cent |
+| **Block shift › Enabled** | Checkbox | On or off | On | - |
+| **Block shift › Block count** | Slider, whole numbers | 1 to 100; down to 0 and up to 10000 | 40 | - |
+| **Shift across** | Slider | -1000 to 1000; any value by typing | 240 | Pixels at composition size |
+| **Shift down** | Slider | -1000 to 1000; any value by typing | 0 | Pixels at composition size |
+| **Direction** | Dropdown | Towards the middle · Away from the middle · Either way | Towards the middle | - |
+| **Block shift › Base width** | Slider | 1 to 1000; higher | 60 | Pixels at composition size |
+| **Block shift › Width variation** | Slider | 0 to 1000; higher | 240 | Pixels at composition size |
+| **Block shift › Base height** | Slider | 1 to 1000; higher | 20 | Pixels at composition size |
+| **Block shift › Height variation** | Slider | 0 to 1000; higher | 30 | Pixels at composition size |
+| **Block shift › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Block shift › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Block shift › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Pixel sort › Enabled** | Checkbox | On or off | Off | - |
+| **Path** | Dropdown | Straight lines · Rays · Circles | Straight lines | - |
+| **Angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Sort centre X** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
+| **Sort centre Y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
+| **Run finder** | Dropdown | Bounds · Edges | Bounds | - |
+| **Runs follow** | Dropdown | Brightness · Average · Darkest channel · Brightest channel · Red · Green · Blue · Opacity | Brightness | - |
+| **Lower bound** | Slider | 0 to 100 | 25 | Per cent |
+| **Upper bound** | Slider | 0 to 100 | 80 | Per cent |
+| **Edge sensitivity** | Slider | 0 to 100 | 60 | Per cent |
+| **Sort by** | Dropdown | Brightness · Average · Darkest channel · Brightest channel · Red · Green · Blue · Opacity | Brightness | - |
+| **Ties by** | Dropdown | Brightness · Average · Darkest channel · Brightest channel · Red · Green · Blue · Opacity | Average | - |
+| **Order** | Dropdown | Dark to light · Light to dark | Light to dark | - |
+| **Cell size** | Slider | 1 to 100; up to 1000 | 1 | Pixels at composition size |
+| **Shortest run** | Slider, whole numbers | 0 to 100; up to 100000 | 0 | - |
+| **Cap run length** | Checkbox | On or off | Off | - |
+| **Longest run** | Slider, whole numbers | 1 to 500; up to 100000 | 60 | - |
+| **Sort progress** | Slider | 0 to 100 | 100 | Per cent |
+| **Show** | Dropdown | Result · Sorted runs only · Start map · Sorted start map · Run mask | Result | - |
+| **Pixel sort › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Shapes 1 › Enabled** | Checkbox | On or off | Off | - |
+| **Shapes 1 › Shape** | Dropdown | Rings · Boxes · Plus signs · Crosses · Boxed crosses · Dashes · Centre line | Boxes | - |
+| **Shapes 1 › Count** | Slider, whole numbers | 1 to 1000; down to 0 and up to 10000 | 12 | - |
+| **Shapes 1 › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Shapes 1 › Size** | Slider | 0 to 1000; up to 30000 | 40 | Pixels at composition size |
+| **Shapes 1 › Size variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 1 › Line width** | Slider | 0 to 100; up to 30000 | 2 | Pixels at composition size |
+| **Shapes 1 › Gap** | Slider | 0 to 1000; up to 30000 | 8 | Pixels at composition size |
+| **Shapes 1 › Gap variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 1 › Dashes per line** | Slider, whole numbers | 1 to 200; up to 10000 | 16 | - |
+| **Shapes 1 › Extra dashes** | Slider, whole numbers | 0 to 200; up to 10000 | 8 | - |
+| **Shapes 1 › Colour** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Shapes 1 › Opacity** | Slider | 0 to 100 | 60 | Per cent |
+| **Shapes 1 › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Shapes 2 › Enabled** | Checkbox | On or off | Off | - |
+| **Shapes 2 › Shape** | Dropdown | Rings · Boxes · Plus signs · Crosses · Boxed crosses · Dashes · Centre line | Rings | - |
+| **Shapes 2 › Count** | Slider, whole numbers | 1 to 1000; down to 0 and up to 10000 | 12 | - |
+| **Shapes 2 › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Shapes 2 › Size** | Slider | 0 to 1000; up to 30000 | 24 | Pixels at composition size |
+| **Shapes 2 › Size variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 2 › Line width** | Slider | 0 to 100; up to 30000 | 2 | Pixels at composition size |
+| **Shapes 2 › Gap** | Slider | 0 to 1000; up to 30000 | 8 | Pixels at composition size |
+| **Shapes 2 › Gap variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 2 › Dashes per line** | Slider, whole numbers | 1 to 200; up to 10000 | 16 | - |
+| **Shapes 2 › Extra dashes** | Slider, whole numbers | 0 to 200; up to 10000 | 8 | - |
+| **Shapes 2 › Colour** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Shapes 2 › Opacity** | Slider | 0 to 100 | 60 | Per cent |
+| **Shapes 2 › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Shapes 3 › Enabled** | Checkbox | On or off | Off | - |
+| **Shapes 3 › Shape** | Dropdown | Rings · Boxes · Plus signs · Crosses · Boxed crosses · Dashes · Centre line | Dashes | - |
+| **Shapes 3 › Count** | Slider, whole numbers | 1 to 1000; down to 0 and up to 10000 | 6 | - |
+| **Shapes 3 › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Shapes 3 › Size** | Slider | 0 to 1000; up to 30000 | 10 | Pixels at composition size |
+| **Shapes 3 › Size variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 3 › Line width** | Slider | 0 to 100; up to 30000 | 4 | Pixels at composition size |
+| **Shapes 3 › Gap** | Slider | 0 to 1000; up to 30000 | 8 | Pixels at composition size |
+| **Shapes 3 › Gap variation** | Slider | 0 to 1000; up to 30000 | 0 | Pixels at composition size |
+| **Shapes 3 › Dashes per line** | Slider, whole numbers | 1 to 200; up to 10000 | 16 | - |
+| **Shapes 3 › Extra dashes** | Slider, whole numbers | 0 to 200; up to 10000 | 8 | - |
+| **Shapes 3 › Colour** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Shapes 3 › Opacity** | Slider | 0 to 100 | 60 | Per cent |
+| **Shapes 3 › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
+| **Block blur › Enabled** | Checkbox | On or off | Off | - |
+| **Blur size** | Slider | 0 to 100; up to 500 | 12 | Pixels at composition size |
+| **Block blur › Block count** | Slider, whole numbers | 1 to 100; down to 0 and up to 10000 | 8 | - |
+| **Block blur › Base width** | Slider | 1 to 1000; down to 0 and higher | 120 | Pixels at composition size |
+| **Block blur › Width variation** | Slider | 0 to 1000; higher | 80 | Pixels at composition size |
+| **Block blur › Base height** | Slider | 1 to 1000; down to 0 and higher | 40 | Pixels at composition size |
+| **Block blur › Height variation** | Slider | 0 to 1000; higher | 40 | Pixels at composition size |
+| **Block blur › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Block blur › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Compression › Enabled** | Checkbox | On or off | Off | - |
+| **Block size** | Slider | 4 to 64; up to 256 | 8 | Pixels at composition size |
+| **Damaged blocks** | Slider | 0 to 100 | 40 | Per cent |
+| **Detail kept** | Slider | 0 to 100 | 0 | Per cent |
+| **Colour levels** | Slider, whole numbers | 2 to 64; up to 256 | 8 | - |
+| **Compression › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Compression › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Grain › Enabled** | Checkbox | On or off | Off | - |
+| **Grain size** | Slider | 0.5 to 50; down to 0.1 and up to 2000 | 3 | Pixels at composition size |
+| **Strength** | Slider | 0 to 100; up to 400 | 25 | Per cent |
+| **Detail layers** | Slider, whole numbers | 1 to 6; up to 8 | 2 | - |
+| **Roughness** | Slider | 0 to 100 | 50 | Per cent |
+| **Grain › Colour** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Grain › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Line warp › Enabled** | Checkbox | On or off | Off | - |
+| **Waves** | Slider | 0 to 100; up to 10000 | 12 | - |
+| **Distance** | Slider | 0 to 500; higher | 40 | Pixels at composition size |
+| **Phase** | Slider | -100 to 100; any value by typing | 0 | - |
+| **Speed** | Slider | -10 to 10; down to -1000 and up to 1000 | 0 | - |
+| **Line warp › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
+| **Line warp › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Channel split › Enabled** | Checkbox | On or off | Off | - |
+| **Red across** | Slider | -100 to 100; any value by typing | 6 | Pixels at composition size |
+| **Red down** | Slider | -100 to 100; any value by typing | 0 | Pixels at composition size |
+| **Invert red** | Checkbox | On or off | Off | - |
+| **Hide red** | Checkbox | On or off | Off | - |
+| **Mirror red across** | Checkbox | On or off | Off | - |
+| **Mirror red down** | Checkbox | On or off | Off | - |
+| **Green across** | Slider | -100 to 100; any value by typing | 0 | Pixels at composition size |
+| **Green down** | Slider | -100 to 100; any value by typing | 0 | Pixels at composition size |
+| **Invert green** | Checkbox | On or off | Off | - |
+| **Hide green** | Checkbox | On or off | Off | - |
+| **Mirror green across** | Checkbox | On or off | Off | - |
+| **Mirror green down** | Checkbox | On or off | Off | - |
+| **Blue across** | Slider | -100 to 100; any value by typing | -6 | Pixels at composition size |
+| **Blue down** | Slider | -100 to 100; any value by typing | 0 | Pixels at composition size |
+| **Invert blue** | Checkbox | On or off | Off | - |
+| **Hide blue** | Checkbox | On or off | Off | - |
+| **Mirror blue across** | Checkbox | On or off | Off | - |
+| **Mirror blue down** | Checkbox | On or off | Off | - |
+| **Pulse** | Dropdown | Off · Invert red · Invert green · Invert blue · Mirror red across · Mirror green across · Mirror blue across | Off | - |
+| **Gate** | Slider, whole numbers | 0 to 1 | 0 | - |
+| **Channel split › Mix** | Slider | 0 to 100 | 100 | Per cent |
+| **Matte** | Layer | Any layer in the composition | None | - |
+| **Invert** | Checkbox | On or off | Off | - |
+| **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
+
+In the Effect Controls panel:
+
+- **Over time** groups **Change by itself**, **Changes per second**, **Rhythm**, **Clean moments**, **Burst chance**, **Burst length**, **Between bursts**, and starts closed.
+- **Block shift** groups **Enabled**, **Block count**, **Shift across**, **Shift down**, **Direction**, **Base width**, **Width variation**, **Base height**, **Height variation**, **Seed**, **Blend**, **Mix**, and starts closed.
+- **Pixel sort** groups **Enabled**, **Path**, **Angle**, **Sort centre X**, **Sort centre Y**, **Run finder**, **Runs follow**, **Lower bound**, **Upper bound**, **Edge sensitivity**, **Sort by**, **Ties by**, **Order**, **Cell size**, **Shortest run**, **Cap run length**, **Longest run**, **Sort progress**, **Show**, **Mix**, and starts closed.
+- **Shapes 1** groups **Enabled**, **Shape**, **Count**, **Seed**, **Size**, **Size variation**, **Line width**, **Gap**, **Gap variation**, **Dashes per line**, **Extra dashes**, **Colour**, **Opacity**, **Blend**, and starts closed.
+- **Shapes 2** groups **Enabled**, **Shape**, **Count**, **Seed**, **Size**, **Size variation**, **Line width**, **Gap**, **Gap variation**, **Dashes per line**, **Extra dashes**, **Colour**, **Opacity**, **Blend**, and starts closed.
+- **Shapes 3** groups **Enabled**, **Shape**, **Count**, **Seed**, **Size**, **Size variation**, **Line width**, **Gap**, **Gap variation**, **Dashes per line**, **Extra dashes**, **Colour**, **Opacity**, **Blend**, and starts closed.
+- **Block blur** groups **Enabled**, **Blur size**, **Block count**, **Base width**, **Width variation**, **Base height**, **Height variation**, **Seed**, **Mix**, and starts closed.
+- **Compression** groups **Enabled**, **Block size**, **Damaged blocks**, **Detail kept**, **Colour levels**, **Seed**, **Mix**, and starts closed.
+- **Grain** groups **Enabled**, **Grain size**, **Strength**, **Detail layers**, **Roughness**, **Colour**, **Seed**, and starts closed.
+- **Line warp** groups **Enabled**, **Waves**, **Distance**, **Phase**, **Speed**, **Seed**, **Mix**, and starts closed.
+- **Channel split** groups **Enabled**, **Red across**, **Red down**, **Invert red**, **Hide red**, **Mirror red across**, **Mirror red down**, **Green across**, **Green down**, **Invert green**, **Hide green**, **Mirror green across**, **Mirror green down**, **Blue across**, **Blue down**, **Invert blue**, **Hide blue**, **Mirror blue across**, **Mirror blue down**, **Pulse**, **Gate**, **Mix**, and starts closed.
+- **Changes per second** is editable while **Change by itself** is on.
+- **Rhythm** is editable while **Change by itself** is on.
+- **Clean moments** is editable while **Change by itself** is on.
+- **Burst chance** is editable while **Change by itself** is on.
+- **Burst length** is editable while **Change by itself** is on.
+- **Between bursts** is editable while **Change by itself** is on.
+- **Block count** is editable while **Enabled** is on.
+- **Shift across** is editable while **Enabled** is on.
+- **Shift down** is editable while **Enabled** is on.
+- **Direction** is editable while **Enabled** is on.
+- **Base width** is editable while **Enabled** is on.
+- **Width variation** is editable while **Enabled** is on.
+- **Base height** is editable while **Enabled** is on.
+- **Height variation** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Path** is editable while **Enabled** is on.
+- **Angle** is editable while **Enabled** is on.
+- **Sort centre X** is editable while **Enabled** is on.
+- **Sort centre Y** is editable while **Enabled** is on.
+- **Run finder** is editable while **Enabled** is on.
+- **Runs follow** is editable while **Enabled** is on.
+- **Lower bound** is editable while **Enabled** is on.
+- **Upper bound** is editable while **Enabled** is on.
+- **Edge sensitivity** is editable while **Enabled** is on.
+- **Sort by** is editable while **Enabled** is on.
+- **Ties by** is editable while **Enabled** is on.
+- **Order** is editable while **Enabled** is on.
+- **Cell size** is editable while **Enabled** is on.
+- **Shortest run** is editable while **Enabled** is on.
+- **Cap run length** is editable while **Enabled** is on.
+- **Longest run** is editable while **Enabled** is on.
+- **Sort progress** is editable while **Enabled** is on.
+- **Show** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Blur size** is editable while **Enabled** is on.
+- **Block count** is editable while **Enabled** is on.
+- **Base width** is editable while **Enabled** is on.
+- **Width variation** is editable while **Enabled** is on.
+- **Base height** is editable while **Enabled** is on.
+- **Height variation** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Block size** is editable while **Enabled** is on.
+- **Damaged blocks** is editable while **Enabled** is on.
+- **Detail kept** is editable while **Enabled** is on.
+- **Colour levels** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Grain size** is editable while **Enabled** is on.
+- **Strength** is editable while **Enabled** is on.
+- **Detail layers** is editable while **Enabled** is on.
+- **Roughness** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Waves** is editable while **Enabled** is on.
+- **Distance** is editable while **Enabled** is on.
+- **Phase** is editable while **Enabled** is on.
+- **Speed** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Red across** is editable while **Enabled** is on.
+- **Red down** is editable while **Enabled** is on.
+- **Invert red** is editable while **Enabled** is on.
+- **Hide red** is editable while **Enabled** is on.
+- **Mirror red across** is editable while **Enabled** is on.
+- **Mirror red down** is editable while **Enabled** is on.
+- **Green across** is editable while **Enabled** is on.
+- **Green down** is editable while **Enabled** is on.
+- **Invert green** is editable while **Enabled** is on.
+- **Hide green** is editable while **Enabled** is on.
+- **Mirror green across** is editable while **Enabled** is on.
+- **Mirror green down** is editable while **Enabled** is on.
+- **Blue across** is editable while **Enabled** is on.
+- **Blue down** is editable while **Enabled** is on.
+- **Invert blue** is editable while **Enabled** is on.
+- **Hide blue** is editable while **Enabled** is on.
+- **Mirror blue across** is editable while **Enabled** is on.
+- **Mirror blue down** is editable while **Enabled** is on.
+- **Pulse** is editable while **Enabled** is on.
+- **Gate** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Clean moments** is editable while **Rhythm** is set to Steady.
+- **Burst chance** is editable while **Rhythm** is set to Bursts.
+- **Burst length** is editable while **Rhythm** is set to Bursts.
+- **Between bursts** is editable while **Rhythm** is set to Bursts.
+- **Angle** is editable while **Path** is set to Straight lines.
+- **Sort centre X** is editable while **Path** is anything but Straight lines.
+- **Sort centre Y** is editable while **Path** is anything but Straight lines.
+- **Runs follow** is editable while **Run finder** is set to Bounds.
+- **Lower bound** is editable while **Run finder** is set to Bounds.
+- **Upper bound** is editable while **Run finder** is set to Bounds.
+- **Edge sensitivity** is editable while **Run finder** is set to Edges.
+- **Longest run** is editable while **Cap run length** is on.
+- **Gate** is editable while **Pulse** is anything but Off.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
+- **Gap** is editable while **Shape** is set to Dashes.
+- **Gap variation** is editable while **Shape** is set to Dashes.
+- **Dashes per line** is editable while **Shape** is set to Dashes.
+- **Extra dashes** is editable while **Shape** is set to Dashes.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
+- **Gap** is editable while **Shape** is set to Dashes.
+- **Gap variation** is editable while **Shape** is set to Dashes.
+- **Dashes per line** is editable while **Shape** is set to Dashes.
+- **Extra dashes** is editable while **Shape** is set to Dashes.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
+- **Gap** is editable while **Shape** is set to Dashes.
+- **Gap variation** is editable while **Shape** is set to Dashes.
+- **Dashes per line** is editable while **Shape** is set to Dashes.
+- **Extra dashes** is editable while **Shape** is set to Dashes.
+- **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
+
+{/* END GENERATED */}
+
+## What each control does
+
+### Over time
+
+- **Change by itself** makes a new glitch **Changes per second** times a second, without keyframes.
+- **Rhythm** set to **Steady** changes all the time. **Clean moments** is the share of changes that
+  show the clean picture.
+- **Rhythm** set to **Bursts** breaks the picture only now and then. **Burst chance** is how likely a
+  burst is to start at each change, **Burst length** how many changes it lasts, and **Between
+  bursts** how much of the glitch shows the rest of the time.
+
+### Block shift
+
+- **Block count** is how many rectangles move, each by up to **Shift across** and **Shift down**.
+- **Direction** sends them **Towards the middle**, **Away from the middle** or **Either way**.
+- **Base width** and **Base height** are the smallest a block can be. **Width variation** and
+  **Height variation** are how much larger it can get.
+- **Blend** is how the moved blocks go onto the picture.
+
+### Pixel sort
+
+- **Path** sorts along **Straight lines** at **Angle**, along **Rays** from **Sort centre**, or
+  round it in **Circles**. Drag Sort centre in the Viewer.
+- **Run finder** picks which pixels are sorted together. With **Bounds**, a run is where **Runs
+  follow** stays between **Lower bound** and **Upper bound**. With **Edges**, it ends at an edge in
+  the picture. A higher **Edge sensitivity** ends it at fainter ones.
+- **Sort by**, **Ties by** and **Order** set how a run is sorted.
+- **Cell size** sorts square cells in place of pixels.
+- **Shortest run** and **Longest run** limit a run's length, in cells. Turn on **Cap run length** to
+  use Longest run.
+- **Sort progress** is how far each cell has moved to its place. Keyframe it from 0% to 100% to
+  melt the picture into order.
+- **Show** helps you set the bounds. **Start map** is the value runs follow, **Sorted start map** is
+  the same after the sort, and **Run mask** is white where a run is.
+
+### Shapes 1, 2 and 3
+
+- **Shape** is what the set draws, **Count** how many.
+- **Size** is the smallest a shape can be and **Size variation** how much larger it can get. **Line
+  width** is how thick its outline is. An outline half as thick as the shape fills it.
+- **Dashes** are horizontal dashed lines. **Size** is the length of a dash, with a **Gap** of up to
+  **Gap variation** more after it. A line has **Dashes per line**, plus up to **Extra dashes**.
+- **Centre line** is one bar in the middle of the frame, **Size** long and **Line width** thick.
+
+### Block blur
+
+**Blur size** is the strength of the blur. The other controls work as in Block shift.
+
+### Compression
+
+- **Damaged blocks** is the share of blocks that are flattened, each **Block size** across.
+- **Colour levels** is how many steps each colour keeps.
+- **Detail kept** lets some of the picture show through.
+
+### Grain
+
+**Detail layers** adds finer grain on top, each layer **Roughness** as strong as the one before.
+
+### Line warp
+
+- **Waves** is how many waves run down the picture and **Distance** how far the rows slide.
+- **Phase** moves the waves. **Speed** moves them on its own, in waves per second.
+
+### Channel split
+
+- Each colour has an **across** and a **down** offset, and can be inverted, hidden or mirrored.
+- **Pulse** picks one checkbox to flip while **Gate** is 1. Use hold keyframes on Gate for sharp
+  cuts.
+
+## Related
+
+- [Block glitch](/effects/distortion/block-glitch/)
+- [Pixel sort](/effects/stylise/pixel-sort/)
+- [RGB split](/effects/distortion/rgb-split/)
+- [Distortion](/effects/#distortion)
+- [Effects](/use/effects/)

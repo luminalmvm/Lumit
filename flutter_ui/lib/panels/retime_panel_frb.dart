@@ -366,6 +366,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         }
 
         return GestureDetector(
+          supportedDevices: dragDevices,
           onTapDown: (d) => seek(d.localPosition.dx, press: true),
           onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
           onHorizontalDragEnd: (_) => _scrub.end(),

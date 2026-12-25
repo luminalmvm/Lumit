@@ -215,6 +215,7 @@ class _DividerState extends State<_Divider> {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         key: const ValueKey('viewer-compare-seam'),
         behavior: HitTestBehavior.opaque,
         onHorizontalDragDown: (d) => _grabX = d.localPosition.dx,

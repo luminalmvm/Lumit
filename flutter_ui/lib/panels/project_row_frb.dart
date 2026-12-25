@@ -28,8 +28,10 @@ import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_out.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/middle_ellipsis.dart';
+import '../widgets/twirl_sweep.dart';
 import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
 import 'project_columns_frb.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showLabelPicker;
@@ -270,6 +272,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// File these items into this row's folder — the drop gesture. Null on every
   /// kind but a folder, which is what makes a folder row the only drop target.
   final void Function(List<ItemReference> items)? onDropItems;
+  final void Function(List<ItemReference> items)? onFileOut;
   final Future<String?> Function()? relinkPicker;
 
   /// Bring in the library's newer version of this composition's graphics
@@ -320,6 +323,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.onLocalEdit,
     required this.onSetLabel,
     this.onDropItems,
+    this.onFileOut,
     this.relinkPicker,
     this.preview,
     this.openFolder,
@@ -472,6 +476,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,
         onPointerUp: _handlePointerUp,
+        onPointerCancel: (_) => dragOut.start(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) {
@@ -545,8 +550,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // `FootageDragData`; a composition drags onto the Timeline alone, as
     // `CompDragData`, to nest as a Precomp layer. The payload types are the
     // contract — the drop targets consume exactly these.
+    final picked = widget.selected ? widget.picked() : const <ItemReference>[];
+    final items = picked.length > 1 ? picked : <ItemReference>[item];
+    final label =
+        items.length > 1 ? l10n.projectItemCount(items.length) : widget.name;
     if (item case ItemReference_Footage(:final field0)) {
-      final name = widget.name;
       // Dragging a row that is part of the selection brings the whole selection;
       // dragging an unselected row is about that row alone, which is what every
       // file list does and what stops a stale selection following the pointer.
@@ -555,26 +563,36 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           ? List<FootageReference>.from(selection)
           : <FootageReference>[field0];
       return LiftDraggable<FootageDragData>(
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
         data: FootageDragData(
           dragged,
-          dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
+          dragged.length > 1
+              ? l10n.projectItemCount(dragged.length)
+              : widget.name,
+          items: items,
         ),
-        feedback: _DragFeedbackFrb(
-          name: dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
-        ),
+        feedback: _DragFeedbackFrb(name: label),
         child: row,
       );
     }
     if (item case ItemReference_Solid(:final field0)) {
       return LiftDraggable<SolidDragData>(
-        data: SolidDragData(field0, widget.name),
-        feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.solid),
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
+        data: SolidDragData(field0, widget.name, items: items),
+        feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
       );
     }
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
-        data: widget.nodeGraph
+        onDragStarted: dragOut.start,
+          onDragUpdate: widget.onFileOut == null ? null : _pull,
+          onDragEnd: () => _letGo(items),
+          data: widget.nodeGraph
             ? NodeGraphDragData(field0, widget.name)
             : CompDragData(field0, widget.name),
         feedback: _DragFeedbackFrb(name: widget.name,
@@ -583,16 +601,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       );
     }
     if (item case ItemReference_Folder(:final field0)) {
-      final selection = widget.selected ? widget.picked() : const [];
-      final dragged = selection.length > 1
-          ? List<ItemReference>.from(selection)
-          : <ItemReference>[item];
-      final label = dragged.length > 1
-          ? l10n.projectItemCount(dragged.length)
-          : widget.name;
       final drop = widget.onDropItems;
       return LiftDraggable<ProjectItemsDragData>(
-        data: ProjectItemsDragData(dragged, label),
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
+        data: ProjectItemsDragData(items, label),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
         child: drop == null
             ? row
@@ -612,7 +626,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                 onAcceptWithDetails: (d) {
                   _enterTimer?.cancel();
                   _enterTimer=null;
-                  drop(droppedProjectItems(d.data)!);
+                  if (!dragOut.value) drop(droppedProjectItems(d.data)!);
                 },
                 builder: (context, over, _) => Container(
                   foregroundDecoration: over.isEmpty
@@ -629,6 +643,16 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     return row;
   }
 
+  void _pull(DragUpdateDetails details) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return;
+    dragOut.move(details, left: box.localToGlobal(Offset.zero).dx);
+  }
+
+  void _letGo(List<ItemReference> items) {
+    if (dragOut.end()) widget.onFileOut?.call(items);
+  }
+
   static bool _holds(ItemReference item, UuidValue folder) =>
       item is ItemReference_Folder &&
       (item.field0.internalid == folder ||
@@ -643,7 +667,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         child: item is! ItemReference_Folder
             ? null
             : HoverMark(
-                builder: (context, lit) => GestureDetector(
+                builder: (context, lit) => TwirlSweep(
+                  open: widget.folderOpen,
+                  onToggle: widget.onToggleFolder,
+                  child: GestureDetector(
                   key:
                       ValueKey<String>('project-twirl-${projectItemId(item)}'),
                   behavior: HitTestBehavior.opaque,
@@ -658,7 +685,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),
-                ),
+                )),
               ),
       );
 
@@ -1135,7 +1162,11 @@ class _DragFeedbackFrbState extends State<_DragFeedbackFrb> {
                 size: iconSize,
                 color: icon == LumitIcon.comp ? t.textMuted : t.labelColour(1)),
             const SizedBox(width: 6),
-            Text(name, style: t.small),
+            ValueListenableBuilder<bool>(
+              valueListenable: dragOut,
+              builder: (_, out, __) =>
+                  Text(out ? l10n.moveOutOfFolder : name, style: t.small),
+            ),
             if (_replacing) ...[
               const SizedBox(width: 8),
               Text(l10n.menuReplaceSource,

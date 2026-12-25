@@ -50,6 +50,7 @@ struct Haze {
 // haze_march's half-size result, read by haze_apply.
 @group(0) @binding(7) var scatter: texture_2d<f32>;
 @group(0) @binding(22) var embers: texture_2d<f32>;
+@group(0) @binding(24) var ahead: texture_2d<f32>;
 
 // As lumit_core::haze::jitter.
 fn haze_jitter(x: u32, y: u32) -> f32 {
@@ -194,12 +195,47 @@ fn march_middle() -> vec2<i32> {
     return vec2<i32>(select(0, march_step() / 2, h.view.w > 0.5));
 }
 
+fn stops_at(at: vec2<i32>) -> vec2<f32> {
+    let z = textureLoad(depth, at, 0).rg;
+    return vec2<f32>(z.r, max(z.r, z.g));
+}
+
+const NO_SPARK: f32 = 1e30;
+const SEEN_AS: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+
+fn spark_in(texel: vec2<i32>) -> f32 {
+    let last = vec2<i32>(textureDimensions(depth)) - vec2<i32>(1);
+    let step = march_step();
+    var nearest = NO_SPARK;
+    for (var j: i32 = 0; j < step * step; j = j + 1) {
+        let z = stops_at(min(texel * step + vec2<i32>(j % step, j / step), last));
+        if (z.x < z.y) {
+            nearest = min(nearest, z.x);
+        }
+    }
+    return nearest;
+}
+
+fn to_sparks() -> bool {
+    return h.grain[3].w > 0.5;
+}
+
 struct Ray {
     at: vec2<i32>,
     d: vec3<f32>,
     z: f32,
     seen: VolumeSeen,
 };
+
+fn stop_of(texel: vec2<i32>, at: vec2<i32>) -> f32 {
+    let past = stops_at(at).y;
+    if (!to_sparks()) {
+        return past;
+    }
+    let spark = spark_in(texel);
+    let blurred = h.grain[2].w > 0.5;
+    return select(spark, select(-h.view.x, past, blurred), spark == NO_SPARK);
+}
 
 fn ray_of(gid: vec3<u32>) -> Ray {
     let full = vec2<i32>(textureDimensions(depth));
@@ -209,7 +245,7 @@ fn ray_of(gid: vec3<u32>) -> Ray {
         q = (vec2<f32>(gid.xy) + vec2<f32>(0.5)) * h.view.y;
     }
     q = q / max(h.forward.w, 1e-6);
-    let z = textureLoad(depth, at, 0).r;
+    let z = stop_of(vec2<i32>(gid.xy), at);
     let d = h.right.xyz * (q.x - h.right.w * 0.5)
         + h.up.xyz * (q.y - h.up.w * 0.5)
         + h.forward.xyz * h.eye.w;
@@ -232,9 +268,10 @@ fn march_ray(gid: vec3<u32>, ray: Ray) -> vec4<f32> {
     if (any(dir != vec3<f32>(0.0))) {
         out = haze_ray(d, dl, dir, end, jit, seen);
         out = vec4<f32>(out.rgb + seen.light, out.a * seen.left);
-        if (h.view.w > 0.5 && z < NO_SURFACE) {
+        if (h.view.w > 0.5 && z < NO_SURFACE && !to_sparks()) {
+            let refused = textureLoad(no_shadow, ray.at, 0);
             let refuses = textureDimensions(no_shadow).x > 1u
-                && abs(textureLoad(no_shadow, ray.at, 0).r - z) < 0.01;
+                && abs(max(refused.r, refused.g) - z) < 0.01;
             if (!refuses) {
                 out.a = out.a * volume_shadow(h.eye.xyz + d * end, box_jitter(gid.x, gid.y));
             }
@@ -250,12 +287,23 @@ struct Nearby {
     nearest: f32,
 }
 
-fn one_more(so_far: Nearby, at: vec2<i32>, hp: vec2<f32>, z: f32, tol: f32) -> Nearby {
+fn one_more(so_far: Nearby, at: vec2<i32>, hp: vec2<f32>, z: f32, tol: f32, sparks: bool) -> Nearby {
     let half = vec2<i32>(textureDimensions(scatter));
     let size = vec2<i32>(textureDimensions(src));
     let c = clamp(at, vec2<i32>(0), half - vec2<i32>(1));
-    let s = textureLoad(scatter, c, 0);
-    let dz = abs(textureLoad(depth, min(c * march_step() + march_middle(), size - vec2<i32>(1)), 0).r - z);
+    var s: vec4<f32>;
+    var there: f32;
+    if (sparks) {
+        there = spark_in(c);
+        if (there == NO_SPARK) {
+            return so_far;
+        }
+        s = textureLoad(ahead, c, 0);
+    } else {
+        there = stops_at(min(c * march_step() + march_middle(), size - vec2<i32>(1))).y;
+        s = textureLoad(scatter, c, 0);
+    }
+    let dz = abs(there - z);
     let wide = h.grain[1].w;
     let tent = clamp(vec2<f32>(wide) - abs(vec2<f32>(at) - hp), vec2<f32>(0.0), vec2<f32>(wide * 2.0 - 2.0));
     let w = tent.x * tent.y / (1.0 + (dz / tol) * (dz / tol));
@@ -269,15 +317,7 @@ fn one_more(so_far: Nearby, at: vec2<i32>, hp: vec2<f32>, z: f32, tol: f32) -> N
     return near;
 }
 
-@compute @workgroup_size(8, 8)
-fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
-        return;
-    }
-    let o = textureLoad(src, xy, 0);
-    let z = textureLoad(depth, xy, 0).r;
+fn haze_near(xy: vec2<i32>, z: f32, sparks: bool) -> vec4<f32> {
     let tol = 0.02 * (z + h.view.x) + 1e-4;
     let k = 1.0 / f32(march_step());
     let hp = (vec2<f32>(xy) + vec2<f32>(0.5)) * k - vec2<f32>(0.5);
@@ -288,18 +328,21 @@ fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
     // and an edge keeps its haze on the right side.
     if (march_step() == 1) {
         for (var j: i32 = 0; j < 9; j = j + 1) {
-            near = one_more(near, base + vec2<i32>(j % 3, j / 3), hp, z, tol);
+            near = one_more(near, base + vec2<i32>(j % 3, j / 3), hp, z, tol, sparks);
         }
     } else {
         for (var j: i32 = 0; j < 16; j = j + 1) {
-            near = one_more(near, base + vec2<i32>(j % 4, j / 4), hp, z, tol);
+            near = one_more(near, base + vec2<i32>(j % 4, j / 4), hp, z, tol, sparks);
         }
     }
     var s = near.best;
     if (near.weight > 1e-4) {
         s = near.sum / near.weight;
     }
-    s = vec4<f32>(s.rgb + textureLoad(embers, xy, 0).rgb, s.a);
+    return vec4<f32>(s.rgb + textureLoad(embers, xy, 0).rgb, s.a);
+}
+
+fn haze_over(o: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     // The light the haze adds covers what is behind as much as it is bright,
     // so it shows over transparency and leaves a precomp's alpha honest. Smoke
     // covers as much as it dims too, or a dark plume would be no plume.
@@ -310,5 +353,28 @@ fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (h.view.w > 0.5) {
         a = max(1.0 - (1.0 - o.a) * s.a, min(cover, 1.0));
     }
-    textureStore(dst, xy, vec4<f32>(o.rgb * s.a + s.rgb, a));
+    return vec4<f32>(o.rgb * s.a + s.rgb, a);
+}
+
+@compute @workgroup_size(8, 8)
+fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    if (xy.x >= size.x || xy.y >= size.y) {
+        return;
+    }
+    let o = textureLoad(src, xy, 0);
+    let stops = stops_at(xy);
+    let whole = haze_near(xy, stops.y, false);
+    var seen = haze_over(o, whole);
+    let hazy = whole.a < 1.0 || any(whole.rgb > vec3<f32>(0.0));
+    if (hazy && stops.x < stops.y && textureDimensions(ahead).x > 1u) {
+        let front = haze_near(xy, stops.x, true);
+        let spark = haze_over(o, front);
+        let behind = max(whole.rgb - front.rgb, vec3<f32>(0.0));
+        let short_by = dot(seen.rgb - spark.rgb, SEEN_AS) / max(dot(behind, SEEN_AS), 1e-6);
+        let clear = 1.0 - clamp(max(o.r, max(o.g, o.b)), 0.0, 1.0);
+        seen = vec4<f32>(spark.rgb + clamp(short_by, clear, 1.0) * behind, max(seen.a, spark.a));
+    }
+    textureStore(dst, xy, seen);
 }

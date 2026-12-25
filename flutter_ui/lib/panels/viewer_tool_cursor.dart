@@ -32,6 +32,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import '../icons/icons.dart';
 import '../theme/theme.dart';
 import '../widgets/controls/base.dart' show ThemeScope;
+import '../widgets/controls.dart' show dragDevices;
 
 /// Where the pointer is, for a tool that draws its own, and the hidden system
 /// cursor that goes with it.
@@ -494,6 +495,7 @@ class _ViewerHandLayerState extends State<ViewerHandLayer> {
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanStart: (d) => setState(() {
             _holding = true;

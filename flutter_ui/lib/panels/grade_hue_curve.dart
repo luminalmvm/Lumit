@@ -392,6 +392,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
     );
     if (!widget.enabled) return plot;
     return GestureDetector(
+      supportedDevices: dragDevices,
       behavior: HitTestBehavior.opaque,
       dragStartBehavior: DragStartBehavior.down,
       onTapUp: _tap,

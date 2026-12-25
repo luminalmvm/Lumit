@@ -129,7 +129,7 @@ void main() {
       expect(find.byKey(const ValueKey('keymap-key-K')), findsOneWidget);
 
       await tester.enterText(
-          find.byKey(const ValueKey('settings-search')), 'palette');
+          find.byKey(const ValueKey('keymap-search')), 'palette');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('keymap-key-K')), findsNothing);
       expect(find.text('Open the command palette'), findsOneWidget);

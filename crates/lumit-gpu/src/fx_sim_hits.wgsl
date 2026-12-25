@@ -4,6 +4,8 @@ const K_SHAPES: u32 = 2u;
 const K_FLOOR: u32 = 3u;
 const K_MODEL: u32 = 4u;
 
+const SIM_EDGE: f32 = 0.01;
+
 struct Collider {
     from0: vec4<f32>,
     from1: vec4<f32>,
@@ -38,11 +40,11 @@ struct SimHit {
 fn sim_distance(c: u32, g: vec3<f32>) -> f32 {
     let size = colliders[c].grid.yzw;
     let top = vec3<f32>(size) - vec3<f32>(1.0, 1.0, 1.0);
-    if (any(g < vec3<f32>(0.0, 0.0, 0.0)) || any(g >= top)) {
+    if (any(g < vec3<f32>(-SIM_EDGE)) || any(g > top + vec3<f32>(SIM_EDGE))) {
         return 1e9;
     }
-    let f = floor(g);
-    let x = g - f;
+    let f = clamp(floor(g), vec3<f32>(0.0), top - vec3<f32>(1.0));
+    let x = clamp(g - f, vec3<f32>(0.0), vec3<f32>(1.0));
     let i = vec3<u32>(f);
     let base = colliders[c].grid.x + i.x + i.y * size.x + i.z * size.x * size.y;
     let dy = size.x;

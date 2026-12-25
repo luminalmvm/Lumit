@@ -9,4 +9,6 @@ pub struct PhysicalHits {
     pub physical_collide_all: bool,
 }
 
-pub const HIT_ROWS: &[&str] = &["physical_collide_with", "physical_collide_all"];
+pub const HIT_ALL: &str = "physical_collide_all";
+
+pub const HIT_ROWS: &[&str] = &["physical_collide_with", HIT_ALL];

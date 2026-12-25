@@ -126,6 +126,25 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
     );
   }
 
+  Iterable<int> intersecting(Rect box) sync* {
+    if (_bands.isEmpty) return;
+    final start = getMinChildIndexForScrollOffset(box.top);
+    final end = getMaxChildIndexForScrollOffset(box.bottom);
+    for (var i = start; i <= end; i++) {
+      final item = getGeometryForChildIndex(i);
+      if (item.scrollOffset >= box.bottom ||
+          item.scrollOffset + item.mainAxisExtent <= box.top) {
+        continue;
+      }
+      if (view == _View.grid &&
+          (item.crossAxisOffset >= box.right ||
+              item.crossAxisOffset + item.crossAxisExtent <= box.left)) {
+        continue;
+      }
+      yield i;
+    }
+  }
+
   int step(int from, LogicalKeyboardKey key) {
     if (key == LogicalKeyboardKey.arrowRight) return rtl ? -1 : 1;
     if (key == LogicalKeyboardKey.arrowLeft) return rtl ? 1 : -1;

@@ -17,6 +17,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/marquee.dart';
 import 'artwork_edit_target.dart' show ArtworkEditTarget;
+import '../widgets/swipe_zoom.dart';
 import 'expression_editor.dart';
 import 'key_block.dart';
 import 'graph_editor_frb.dart';
@@ -372,6 +373,8 @@ class LayerArea extends StatelessWidget {
   /// (so the zoom can hold the frame under the cursor still). Plain wheels
   /// are left alone, so they still reach the scrollable.
   final void Function(PointerScrollEvent event, double contentX) onWheel;
+  final ValueChanged<double> onSwipeStart;
+  final ValueChanged<double> onSwipeZoom;
 
   final bool Function() wheelClaimed;
 
@@ -447,6 +450,8 @@ class LayerArea extends StatelessWidget {
     required this.fpsDen,
     required this.magnet,
     required this.onWheel,
+    required this.onSwipeStart,
+    required this.onSwipeZoom,
     required this.wheelClaimed,
     required this.onPan,
     required this.selectionMove,
@@ -767,7 +772,10 @@ class LayerArea extends StatelessWidget {
                             }
                           });
                         },
-                        child: Stack(
+                        child: SwipeZoom(
+                          onStart: (at) => onSwipeStart(at.dx),
+                          onZoom: onSwipeZoom,
+                          child: Stack(
                           children: [
                             // The ground, in two shades: the work area keeps
                             // the panel's own surface, and everything outside it is
@@ -1205,6 +1213,7 @@ class LayerArea extends StatelessWidget {
                                           onKeyMenu: onKeyMenu,
                                         ))),
                           ],
+                        ),
                         ),
                       ),
                     ),

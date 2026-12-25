@@ -23,6 +23,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/twirl_sweep.dart';
 import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import 'placeholder.dart';
 import 'timeline_extras_frb.dart';
@@ -1058,7 +1059,10 @@ class FoldRow extends StatelessWidget {
                 ],
                 if (_clipHeading)
                   timelineLayerTwirl(t, path, open, () => onToggle(path))
-                else GestureDetector(
+                else TwirlSweep(
+                  open: open,
+                  onToggle: () => onToggle(path),
+                  child: GestureDetector(
                   key: ValueKey<String>('tl-twirl-$path'),
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onToggle(path),
@@ -1077,7 +1081,7 @@ class FoldRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
+                )),
                 const SizedBox(width: 4),
                 // An effect's own heading carries what that effect cost, in the
                 // render-time column with the layer totals (docs/13 §7.1). Every

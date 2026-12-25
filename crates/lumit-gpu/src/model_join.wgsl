@@ -19,6 +19,7 @@ struct Join {
 @group(0) @binding(3) var<uniform> u: Join;
 // What was under the run, which a holdout puts back.
 @group(0) @binding(4) var plate: texture_2d<f32>;
+@group(0) @binding(5) var own: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -43,6 +44,11 @@ fn inv_w_at(uv: vec2<f32>) -> f32 {
     let size = textureDimensions(inv_w);
     let xy = min(vec2<u32>(uv * vec2<f32>(size)), size - 1u);
     return textureLoad(inv_w, xy, 0).r;
+}
+
+fn own_at(uv: vec2<f32>) -> f32 {
+    let size = textureDimensions(own);
+    return textureLoad(own, min(vec2<u32>(uv * vec2<f32>(size)), size - 1u), 0).r;
 }
 
 struct Drawn {
@@ -114,5 +120,5 @@ fn fs_join_depth(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
     let m = select((1.0 / iw - u.params.z) * u.params.w, 65504.0, u.flags.x > 0.5);
-    return vec4<f32>(m, m, m, 1.0);
+    return vec4<f32>(m, select(m, 65504.0, u.flags.w > 0.5 && own_at(in.uv) >= 0.5), m, 1.0);
 }

@@ -16,10 +16,13 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show maskRows, pickedMaskSet;
 import '../state/clipboard.dart' show ClipboardKind;
+import '../state/mask_colour.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
+import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'clip_artwork_binding.dart';
+import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'keyframe_controls_frb.dart';
@@ -42,6 +45,7 @@ BridgeMask maskWith(
   BridgeScalar? feather,
   List<BridgeScalar>? vertexFeather,
   BridgeScalar? expansion,
+  int? colour,
 }) =>
     BridgeMask(
       id: id ?? m.id,
@@ -54,6 +58,7 @@ BridgeMask maskWith(
       feather: feather ?? m.feather,
       vertexFeather: vertexFeather ?? m.vertexFeather,
       expansion: expansion ?? m.expansion,
+      colour: colour ?? m.colour,
       // Where the shape's own keys are is the engine's to say; an edit here
       // never moves them (`set_mask` patches them back).
       pathKeys: m.pathKeys,
@@ -233,6 +238,7 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
     bool? inverted,
     BridgeMaskMode? mode,
     List<BridgeScalar>? vertexFeather,
+    int? colour,
   }) {
     try {
       _editMask(widget.artwork, widget.layer, widget.mask.id, (layer, id) => layer.setMask(
@@ -241,13 +247,15 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
             name: name,
             inverted: inverted,
             mode: mode,
-            vertexFeather: vertexFeather),
+            vertexFeather: vertexFeather, colour: colour),
       ));
       widget.onChanged();
     } catch (_) {
       // The mask or its layer went away between the draw and the click.
     }
   }
+
+  static int _rgb(PickedColour c) => c.clipped.toARGB32() & 0xffffff;
 
   @override
   Widget build(BuildContext context) {
@@ -259,8 +267,23 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
       onSecondaryTapUp: (details) => _menu(context, details.globalPosition),
       child: Row(
         children: [
-          lumitIcon(LumitIcon.rectangle,
-              size: iconSize, color: t.textSecondary),
+          LumitTooltip(
+            message: l10n.tipMaskColour,
+            child: ValueListenableBuilder(
+              valueListenable: maskColourInHand,
+              builder: (context, _, __) => ColourSwatchButton(
+                key: ValueKey<String>('tl-mask-colour-${mask.id}'),
+                colour: maskColour(mask, t.animated),
+                size: const Size.square(iconSize),
+                rowMenu: true,
+                onPreview: (c) => maskColourInHand.value = (mask.id, _rgb(c)),
+                onPicked: (c) {
+                  maskColourInHand.value = null;
+                  if (_rgb(c) != widget.mask.colour) _write(colour: _rgb(c));
+                },
+              ),
+            ),
+          ),
           const SizedBox(width: 4),
           Expanded(
             child: renameName(
@@ -946,7 +969,10 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
       child: Row(
         children: [
           if (widget.onToggle case final toggle?) ...[
-            GestureDetector(
+            TwirlSweep(
+              open: widget.open,
+              onToggle: toggle,
+              child: GestureDetector(
               key: ValueKey<String>('${widget.keyPrefix}-twirl-${widget.id}'),
               behavior: HitTestBehavior.opaque,
               onTap: toggle,
@@ -961,7 +987,7 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
                   ),
                 ),
               ),
-            ),
+            )),
             const SizedBox(width: 4),
           ],
           lumitIcon(widget.icon, size: iconSize, color: t.textSecondary),

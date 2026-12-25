@@ -263,6 +263,7 @@ class _GradeSliderState extends State<GradeSlider> {
                   onEnter: (_) => setState(() => _over = true),
                   onExit: (_) => setState(() => _over = false),
                   child: GestureDetector(
+                    supportedDevices: dragDevices,
                     behavior: HitTestBehavior.opaque,
                     dragStartBehavior: DragStartBehavior.down,
                     // A double-click puts the neutral value back, as one

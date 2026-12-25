@@ -83,6 +83,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-shift-a-node-search': i.shiftAOpensNodeSearch,
     'settings-smooth-zoomed-viewer': w.smoothZoomedViewer,
     'settings-show-tone-map': i.showToneMap,
+    'settings-box-select': i.boxSelect,
     'settings-invert-orbit-across': i.invertOrbitAcross,
     'settings-invert-orbit-up-down': i.invertOrbitUpDown,
     'settings-audio-device': w.audioDevice,

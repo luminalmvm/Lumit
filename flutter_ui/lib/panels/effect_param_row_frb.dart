@@ -3457,6 +3457,13 @@ int byEffectLabel(BridgeEffectInfo a, BridgeEffectInfo b) =>
     engineLabel(a.label).toLowerCase().compareTo(
         engineLabel(b.label).toLowerCase());
 
+bool effectMatches(BridgeEffectInfo effect, String heading, String needle) => [
+      engineLabel(effect.label),
+      effect.label,
+      heading,
+      ...effect.otherNames,
+    ].any((name) => name.toLowerCase().contains(needle));
+
 /// All nine layer styles, memoised for exactly [effectSchema]'s
 /// reason: a fixed table that was crossing the bridge every time a menu tree or
 /// a panel heading was rebuilt.

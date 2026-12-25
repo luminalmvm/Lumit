@@ -11,6 +11,7 @@ import 'package:lumit_flutter/panels/viewer_layer_map.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/settings.dart' show BoxSelect;
 import 'package:lumit_flutter/state/tools.dart' show GizmoAxes;
 import 'package:uuid/uuid.dart';
 
@@ -256,9 +257,32 @@ void main() {
   group('What a marquee catches', () {
     test('a box overlapping the sweep', () {
       final b = box();
-      expect(b.overlapsRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
-      expect(b.overlapsRect(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
-      expect(b.overlapsRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+    });
+
+    test('every box it touches, with crossing selection', () {
+      final b = box();
+      bool caught(Rect rect) =>
+          layersInRect([b], rect, BoxSelect.crossing).isNotEmpty;
+      expect(caught(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
+      expect(caught(const Rect.fromLTRB(290, 190, 310, 210)), isTrue,
+          reason: 'a sweep inside the layer touches it');
+      expect(caught(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+      final turned = b.turnedTo(45);
+      final tip = turned.corners
+          .reduce((a, b) => a.dy < b.dy ? a : b);
+      expect(
+          turned.touchesRect(
+              Rect.fromCenter(center: tip, width: 4, height: 4)),
+          isTrue);
+      final extent = (Path()..addPolygon(turned.corners, true)).getBounds();
+      expect(
+          turned.touchesRect(Rect.fromLTWH(
+              extent.left + 1, extent.top + 1, 4, 4)),
+          isFalse,
+          reason: 'the corner of its extent is not on a turned layer');
     });
   });
 

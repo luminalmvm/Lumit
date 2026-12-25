@@ -27,6 +27,7 @@ fn mask(name: &str) -> BridgeMask {
         feather: BridgeScalar::Static(0.0),
         vertex_feather: Vec::new(),
         expansion: BridgeScalar::Static(0.0),
+        colour: None,
         path_keys: Vec::new(),
     }
 }

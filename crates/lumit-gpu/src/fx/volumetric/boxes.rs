@@ -60,7 +60,7 @@ fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
         .to_cols_array_2d();
         let float = |c: [u32; 3]| c.map(|c| c as f32);
         let air = float(air_of(v));
-        let mixed = v.flow.as_ref().map_or(0.0, |f| f.b_share);
+        let turns = v.flow.as_ref().map_or(0.0, |f| f.turns);
         *slot = GpuVolume {
             to_box: [to_box[0], to_box[1], to_box[2]],
             cells: v4(float(cells_of(&v.fields)), l.thickness),
@@ -75,7 +75,12 @@ fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
                 l.clock * RISE * air[1],
             ],
             scatter: [l.forward, l.bleed, l.fill, l.fire_light],
-            place: [rooms as f32, f32::from(v.flow.is_some()), mixed, 0.0],
+            place: [
+                rooms as f32,
+                f32::from(v.flow.is_some()),
+                turns,
+                (turns.fract() * std::f32::consts::PI).sin(),
+            ],
         };
         rooms += 2 * rooms_of(v);
     }

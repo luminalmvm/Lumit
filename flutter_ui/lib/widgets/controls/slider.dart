@@ -103,6 +103,7 @@ class _HouseSliderState extends State<HouseSlider>
           onEnter: (_) => _glow.mark(motion, over: true),
           onExit: (_) => _glow.mark(motion, over: false),
           child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => widget.onChanged(_fromDx(d.localPosition.dx, width)),
           onHorizontalDragStart: (_) {

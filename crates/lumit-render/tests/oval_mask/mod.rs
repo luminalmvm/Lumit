@@ -33,6 +33,7 @@ pub(super) fn oval_mask(mode: MaskMode) -> Mask {
         feather: Property::zero(),
         vertex_feather: Vec::new(),
         expansion: Property::zero(),
+        colour: None,
         extra: serde_json::Map::new(),
     }
 }

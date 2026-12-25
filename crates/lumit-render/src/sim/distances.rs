@@ -2,21 +2,21 @@
 //! particles can each ask whether they have gone in without walking a triangle.
 //! Negative inside. A surface with no inside still has a thin skin to hit.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use glam::{Mat4, Vec3};
-use lumit_core::model::Document;
-use lumit_core::model_layer::ModelSettings;
+use lumit_core::expression::ExpressionContext;
+use lumit_core::model::{Composition, Document, Layer, LayerKind};
 use lumit_scene::{Clip, ModelScene};
 
 const CELLS: f32 = 96.0;
+const CELLS_CHANGING: f32 = 40.0;
 
 const ROOM: f32 = 2.0;
 
 const SKIN: f32 = 0.75;
 
-const HELD: usize = 8;
+const HELD: usize = 36;
 
 pub(super) struct Distances {
     pub values: Vec<f32>,
@@ -24,34 +24,70 @@ pub(super) struct Distances {
     pub cell_to_model: Mat4,
 }
 
-/// Held with the scene they came from, so a relinked file works them out again.
-type Held = (Arc<ModelScene>, Arc<Distances>);
+/// Held with the scene they came from, so a relinked file works them out again,
+/// and the take it starts in, which two layers of one file can differ on.
+type Held = (Arc<ModelScene>, Option<String>, Arc<Distances>);
 
-/// The model and the take it starts in, which two layers of one file can differ on.
-type Key = (uuid::Uuid, Option<String>);
+static HOLD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 
-static HOLD: Mutex<Option<HashMap<Key, Held>>> = Mutex::new(None);
+pub(super) struct Solid {
+    pub far: Arc<Distances>,
+    pub place: Mat4,
+}
 
-pub(super) fn of(
+pub(super) fn placed(doc: &Document, comp: &Composition, layer: &Layer) -> Option<Mat4> {
+    let LayerKind::Model { item, settings } = &layer.kind else {
+        return Some(Mat4::IDENTITY);
+    };
+    let scene = crate::model::scene(doc, *item)?;
+    let size = (comp.width as f32, comp.height as f32);
+    let place = crate::model::model_to_comp(settings, &scene.bounds, size);
+    Some(Mat4::from_cols_array_2d(&place))
+}
+
+pub(super) fn solid(
     doc: &Document,
-    item: uuid::Uuid,
-    settings: &ModelSettings,
-) -> Option<Arc<Distances>> {
-    let scene = crate::model::scene(doc, item)?;
-    let take = crate::model_motion::clip_of(settings, &scene);
-    let key = (item, take.map(|clip| clip.name.clone()));
-    if let Some((from, found)) = HOLD.lock().ok()?.as_ref().and_then(|h| h.get(&key)) {
-        if Arc::ptr_eq(from, &scene) {
-            return Some(Arc::clone(found));
-        }
+    comp: &Composition,
+    layer: &Layer,
+    tc: f64,
+    context: &Arc<ExpressionContext>,
+) -> Option<Solid> {
+    if let LayerKind::Model { item, settings } = &layer.kind {
+        let scene = crate::model::scene(doc, *item)?;
+        let take = crate::model_motion::clip_of(settings, &scene);
+        return Some(Solid {
+            far: of(&scene, take, CELLS)?,
+            place: placed(doc, comp, layer)?,
+        });
     }
-    let made = Arc::new(worked_out(&scene, take)?);
-    let mut hold = HOLD.lock().ok()?;
-    let held = hold.get_or_insert_with(HashMap::new);
-    if held.len() >= HELD {
-        held.clear();
+    if !lumit_core::extrude::draws_mesh(layer) {
+        return None;
     }
-    held.insert(key, (Arc::clone(&scene), Arc::clone(&made)));
+    let lt = lumit_core::time::layer_time(tc, layer.start_offset.0);
+    let own = Arc::new(ExpressionContext {
+        layer: Some(layer.id),
+        ..(**context).clone()
+    });
+    let changing = crate::extrude::may_change(layer, lt, &own);
+    let scene = crate::extrude::scene_at(layer, lt, &own, [false; 4])?;
+    let cells = if changing { CELLS_CHANGING } else { CELLS };
+    Some(Solid {
+        far: of(&scene, None, cells)?,
+        place: Mat4::IDENTITY,
+    })
+}
+
+fn of(scene: &Arc<ModelScene>, take: Option<&Clip>, cells: f32) -> Option<Arc<Distances>> {
+    let name = take.map(|clip| clip.name.clone());
+    let same = |h: &Held| Arc::ptr_eq(&h.0, scene) && h.1 == name;
+    if let Some(found) = HOLD.lock().ok()?.iter().find(|h| same(h)) {
+        return Some(Arc::clone(&found.2));
+    }
+    let made = Arc::new(worked_out(scene, take, cells)?);
+    let mut held = HOLD.lock().ok()?;
+    held.retain(|h| !same(h));
+    held.truncate(HELD - 1);
+    held.insert(0, (Arc::clone(scene), name, Arc::clone(&made)));
     Some(made)
 }
 
@@ -93,7 +129,7 @@ fn to_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> f32 {
     }
 }
 
-fn worked_out(scene: &ModelScene, take: Option<&Clip>) -> Option<Distances> {
+fn worked_out(scene: &ModelScene, take: Option<&Clip>, cells: f32) -> Option<Distances> {
     // The take's first moment, as a skin's file lists its vertices in a bind
     // pose nothing draws. Moved parts are left out, so a part's rows draw again
     // without another shape to work out.
@@ -125,7 +161,7 @@ fn worked_out(scene: &ModelScene, take: Option<&Clip>) -> Option<Distances> {
     if !(span.is_finite() && span > 0.0) {
         return None;
     }
-    let cell = span / CELLS;
+    let cell = span / cells;
     let start = lo - Vec3::splat(cell * ROOM);
     let size = ((hi - lo) / cell).ceil() + Vec3::splat(ROOM * 2.0 + 1.0);
     let (nx, ny, nz) = (size.x as usize, size.y as usize, size.z as usize);
@@ -269,9 +305,9 @@ mod tests {
             }
         }
         let top = Vec3::new(0.0, 0.9, 0.0);
-        let bind = worked_out(&scene, None).unwrap();
+        let bind = worked_out(&scene, None, CELLS).unwrap();
         assert!(at(&bind, top) < 0.0, "at rest the top is inside");
-        let posed = worked_out(&scene, scene.clips.first()).unwrap();
+        let posed = worked_out(&scene, scene.clips.first(), CELLS).unwrap();
         assert!(at(&posed, top) > 0.0, "bent, it has moved away from there");
     }
 }

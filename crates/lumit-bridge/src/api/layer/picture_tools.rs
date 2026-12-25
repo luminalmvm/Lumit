@@ -33,7 +33,11 @@ impl LayerReference {
         let layer = self.graph_subject()?;
         let offset = layer.start_offset.0;
         let mut masks = layer.masks;
-        masks.push(mask.write(offset)?);
+        let mut mask = mask.write(offset)?;
+        if mask.colour.is_none() {
+            mask.colour = Some(lumit_core::mask::colour::next_colour(&masks));
+        }
+        masks.push(mask);
         self.commit_masks(masks)
     }
 

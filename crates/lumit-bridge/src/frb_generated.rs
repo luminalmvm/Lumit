@@ -53026,6 +53026,7 @@ impl SseDecode for crate::api::layer::BridgeMask {
         let mut var_vertexFeather =
             <Vec<crate::api::effect::BridgeScalar>>::sse_decode(deserializer);
         let mut var_expansion = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_colour = <Option<u32>>::sse_decode(deserializer);
         let mut var_pathKeys = <Vec<crate::api::effect::BridgeKeyframe>>::sse_decode(deserializer);
         return crate::api::layer::BridgeMask {
             id: var_id,
@@ -53038,6 +53039,7 @@ impl SseDecode for crate::api::layer::BridgeMask {
             feather: var_feather,
             vertex_feather: var_vertexFeather,
             expansion: var_expansion,
+            colour: var_colour,
             path_keys: var_pathKeys,
         };
     }
@@ -74405,6 +74407,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeMask {
             self.feather.into_into_dart().into_dart(),
             self.vertex_feather.into_into_dart().into_dart(),
             self.expansion.into_into_dart().into_dart(),
+            self.colour.into_into_dart().into_dart(),
             self.path_keys.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -87435,6 +87438,7 @@ impl SseEncode for crate::api::layer::BridgeMask {
         <crate::api::effect::BridgeScalar>::sse_encode(self.feather, serializer);
         <Vec<crate::api::effect::BridgeScalar>>::sse_encode(self.vertex_feather, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.expansion, serializer);
+        <Option<u32>>::sse_encode(self.colour, serializer);
         <Vec<crate::api::effect::BridgeKeyframe>>::sse_encode(self.path_keys, serializer);
     }
 }

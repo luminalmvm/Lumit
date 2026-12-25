@@ -3257,6 +3257,7 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
             feather: BridgeScalar::Static(0.0),
             vertex_feather: Vec::new(),
             expansion: BridgeScalar::Static(0.0),
+            colour: None,
             path_keys: Vec::new(),
         })
         .expect("a mask");
@@ -5950,6 +5951,7 @@ fn editing_a_mask_keeps_what_the_bridge_cannot_describe() {
         feather: BridgeScalar::Static(0.0),
         vertex_feather: Vec::new(),
         expansion: BridgeScalar::Static(0.0),
+        colour: None,
         path_keys: Vec::new(),
     };
     layer.add_mask(mask.clone()).expect("added");
@@ -7404,6 +7406,7 @@ fn a_masks_per_point_feather_crosses_and_is_clamped() {
             BridgeScalar::Static(9_999_999.0),
         ],
         expansion: BridgeScalar::Static(0.0),
+        colour: None,
         path_keys: Vec::new(),
     };
     layer.add_mask(mask.clone()).expect("added");

@@ -249,6 +249,7 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
       );
       if (!enabled) return strip;
       return GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         // The handle under the press, not where the drag was recognised.
         dragStartBehavior: DragStartBehavior.down,

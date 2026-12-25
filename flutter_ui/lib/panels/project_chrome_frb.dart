@@ -112,6 +112,7 @@ class _ColumnSeam extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         // The seam is on the column's trailing side, its left in a right to
         // left language.

@@ -163,6 +163,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else if name == "fx_phys_flake.wgsl"
             || name == "fx_phys_ribbon.wgsl"
             || name == "fx_phys_points.wgsl"
+            || name == "fx_phys_shape.wgsl"
         {
             format!(
                 "{}{}{}{}{source}",

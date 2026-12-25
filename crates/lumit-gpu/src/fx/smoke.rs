@@ -891,7 +891,7 @@ impl FxEngine {
         let steps: Vec<SmokeStep> = (0u32..)
             .zip(steps)
             .map(|(k, s)| SmokeStep {
-                maps: [s.maps[0], s.maps[1], s.maps[2], f32::from(k < fresh)],
+                solids: [s.solids[0], s.solids[1], f32::from(k < fresh), 0.0],
                 ..*s
             })
             .collect();

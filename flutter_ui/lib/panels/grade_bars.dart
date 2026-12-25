@@ -132,6 +132,7 @@ class _GradeBarsState extends State<GradeBars> {
         for (var i = 0; i < 4; i++) ...[
           if (i > 0) SizedBox(width: i == 1 ? 10 : 6),
           GestureDetector(
+            supportedDevices: dragDevices,
             key: ValueKey<String>('grade-bar-$i'),
             behavior: HitTestBehavior.opaque,
             dragStartBehavior: DragStartBehavior.down,

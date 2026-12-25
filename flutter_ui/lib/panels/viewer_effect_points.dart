@@ -32,7 +32,7 @@ import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../state/effect_target.dart';
 import '../state/grade_target.dart' show correctionName;
-import '../widgets/controls.dart' show MenuDivider, ThemeScope;
+import '../widgets/controls.dart' show MenuDivider, ThemeScope, dragDevices;
 import 'clip_curve_clock.dart';
 import 'picture_crop.dart';
 import 'viewer_artwork.dart' show clipPlacementMap, placedTransformMap;
@@ -279,6 +279,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           }),
           onExit: (_) => setState(() => _hover = null),
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onSecondaryTapUp: (d) => _menu(m, d.globalPosition),
             onPanDown: (d) => _start(m, d.localPosition),

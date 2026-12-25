@@ -69,7 +69,12 @@ class LumitIcon extends StatelessWidget {
   }
 }
 
-const _mirrored = {LumitIcons.expand, LumitIcons.undo, LumitIcons.redo};
+const _mirrored = {
+  LumitIcons.expand,
+  LumitIcons.undo,
+  LumitIcons.redo,
+  LumitIcons.pickWhip,
+};
 
 /// Grey, at less than half strength: a coloured icon on a control that
 /// can't be pressed.

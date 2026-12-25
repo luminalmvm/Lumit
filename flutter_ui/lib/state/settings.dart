@@ -36,6 +36,8 @@ enum LoopMode {
   pingPong,
 }
 
+enum BoxSelect { window, crossing }
+
 enum NewKeyframes { neighbours, linear, bezier, hold }
 
 /// The Viewer's working preferences (Settings → Performance). The shared
@@ -515,6 +517,8 @@ class InterfaceSettings {
   /// rather than the edge of the box round them all.
   bool alignToFirstPicked;
 
+  BoxSelect boxSelect;
+
   bool invertOrbitAcross;
   bool invertOrbitUpDown;
 
@@ -685,6 +689,7 @@ class InterfaceSettings {
     this.viewerGuidesLocked = false,
     this.alignToFirstPicked = false,
     this.viewerRulerPercent = false,
+    this.boxSelect = BoxSelect.window,
     this.invertOrbitAcross = false,
     this.invertOrbitUpDown = false,
     this.easingInPopup = false,
@@ -771,6 +776,7 @@ class InterfaceSettings {
         'viewer_guides_locked': viewerGuidesLocked,
         'align_to_first_picked': alignToFirstPicked,
         'viewer_ruler_percent': viewerRulerPercent,
+        'box_select': boxSelect.name,
         'invert_orbit_across': invertOrbitAcross,
         'invert_orbit_up_down': invertOrbitUpDown,
         'easing_in_popup': easingInPopup,
@@ -902,6 +908,8 @@ class InterfaceSettings {
         viewerGuidesLocked: j['viewer_guides_locked'] as bool? ?? false,
         alignToFirstPicked: j['align_to_first_picked'] as bool? ?? false,
         viewerRulerPercent: j['viewer_ruler_percent'] as bool? ?? false,
+        boxSelect: BoxSelect.values.asNameMap()[j['box_select']] ??
+            BoxSelect.window,
         invertOrbitAcross: j['invert_orbit_across'] as bool? ?? false,
         invertOrbitUpDown: j['invert_orbit_up_down'] as bool? ?? false,
         // Absent means off: the panel is the default, and the popup

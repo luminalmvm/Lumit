@@ -34,6 +34,8 @@ pub enum PresetValue {
     /// The same, eased out only: each step starts at once and settles, for
     /// something arriving or leaving.
     KeysOut(&'static [(f64, f64)]),
+    KeysLinear(&'static [(f64, f64)]),
+    KeysHold(&'static [(f64, f64)]),
 }
 
 #[must_use]
@@ -89,8 +91,16 @@ pub fn apply_over(
             PresetValue::Choice(c) => EffectValue::Choice(c),
             PresetValue::Bool(b) => EffectValue::Bool(b),
             PresetValue::Colour(c) => EffectValue::Colour(c.map(Property::fixed)),
-            PresetValue::Keys(keys) | PresetValue::KeysOut(keys) => {
+            PresetValue::Keys(keys)
+            | PresetValue::KeysOut(keys)
+            | PresetValue::KeysLinear(keys)
+            | PresetValue::KeysHold(keys) => {
                 let out = matches!(value, PresetValue::KeysOut(_));
+                let side = match value {
+                    PresetValue::KeysLinear(_) => SideInterp::Linear,
+                    PresetValue::KeysHold(_) => SideInterp::Hold,
+                    _ => EASY_EASE,
+                };
                 let mut keys: Vec<Keyframe> = keys
                     .iter()
                     .filter_map(|&(t, value)| {
@@ -98,8 +108,8 @@ pub fn apply_over(
                         Some(Keyframe {
                             time: at.checked_add(after).ok()?,
                             value,
-                            interp_in: EASY_EASE,
-                            interp_out: EASY_EASE,
+                            interp_in: side,
+                            interp_out: side,
                         })
                     })
                     .collect();
@@ -171,7 +181,11 @@ mod tests {
                                 | ParamKind::Int { .. }
                                 | ParamKind::Angle { .. },
                             ),
-                            PresetValue::Float(_) | PresetValue::Keys(_) | PresetValue::KeysOut(_),
+                            PresetValue::Float(_)
+                            | PresetValue::Keys(_)
+                            | PresetValue::KeysOut(_)
+                            | PresetValue::KeysLinear(_)
+                            | PresetValue::KeysHold(_),
                         ) => true,
                         (Some(ParamKind::Choice { options, .. }), PresetValue::Choice(c)) => {
                             (*c as usize) < options.len()
@@ -184,15 +198,22 @@ mod tests {
                     let within = |v: f64, lo: Option<f64>, hi: Option<f64>| {
                         lo.is_none_or(|lo| v >= lo) && hi.is_none_or(|hi| v <= hi)
                     };
-                    let in_range = match (row.map(|r| &r.kind), value) {
-                        (Some(ParamKind::Float { hard, .. }), PresetValue::Float(v)) => {
-                            within(*v, hard.0, hard.1)
+                    let (lo, hi) = match row.map(|r| &r.kind) {
+                        Some(ParamKind::Float { hard, .. }) => *hard,
+                        Some(ParamKind::Slider { range, .. }) => (Some(range.0), Some(range.1)),
+                        Some(ParamKind::Int { hard, .. }) => {
+                            (hard.0.map(|x| x as f64), hard.1.map(|x| x as f64))
                         }
-                        (Some(ParamKind::Slider { range, .. }), PresetValue::Float(v)) => {
-                            within(*v, Some(range.0), Some(range.1))
-                        }
-                        (Some(ParamKind::Int { hard, .. }), PresetValue::Float(v)) => {
-                            within(*v, hard.0.map(|x| x as f64), hard.1.map(|x| x as f64))
+                        _ => (None, None),
+                    };
+                    let in_range = match value {
+                        PresetValue::Float(v) => within(*v, lo, hi),
+                        PresetValue::Keys(keys)
+                        | PresetValue::KeysOut(keys)
+                        | PresetValue::KeysLinear(keys)
+                        | PresetValue::KeysHold(keys) => {
+                            keys.windows(2).all(|k| k[0].0 < k[1].0)
+                                && keys.iter().all(|k| within(k.1, lo, hi))
                         }
                         _ => true,
                     };

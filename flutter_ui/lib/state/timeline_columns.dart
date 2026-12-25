@@ -169,8 +169,10 @@ Set<ModeCell> modeCellsFor(double width) =>
 /// one.
 const double matteToggleWidth = 28;
 const double matteFaceWidth = 84;
+const double layerLinkWidth = 16;
+const double matteCellWidth = layerLinkWidth + matteFaceWidth;
 const double blendCellWidth = 84;
-const double parentCellWidth = matteFaceWidth;
+const double parentCellWidth = matteCellWidth;
 
 /// The compose group at rest — a comp with no matte set anywhere in view. The
 /// panel adds [matteToggleWidth] to whatever width this group is at (dragged
@@ -178,7 +180,7 @@ const double parentCellWidth = matteFaceWidth;
 ///
 /// **Two cells, not three**: the parent picker is its own group, so that the
 /// bottom bar's Parent toggle can hide it on its own.
-const double composeGroupWidth = matteFaceWidth + cellGap + blendCellWidth;
+const double composeGroupWidth = matteCellWidth + cellGap + blendCellWidth;
 
 const double parentGroupWidth = parentCellWidth;
 
@@ -371,7 +373,7 @@ double outlineWidthOf(Map<TimelineGroup, double> widths) =>
 /// The header and the rows are handed the same answer, so they agree.
 (double, double) composeCellWidths(double width, {required bool matteToggles}) {
   final usable = (width - cellGap).clamp(40.0, 1e6);
-  final matte = matteFaceWidth + (matteToggles ? matteToggleWidth : 0);
+  final matte = matteCellWidth + (matteToggles ? matteToggleWidth : 0);
   final total = matte + blendCellWidth;
   return (usable * matte / total, usable * blendCellWidth / total);
 }

@@ -9,6 +9,7 @@ pub const SIDE: u32 = 1024;
 const WORDS: u64 = 14;
 const LEVELS: u32 = 8;
 const LANES: u32 = 64;
+const COARSE: u64 = 600_000;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -63,10 +64,12 @@ pub struct FloorTarget<'a> {
 
 pub struct FloorGlow {
     layout: wgpu::BindGroupLayout,
+    reading: wgpu::BindGroupLayout,
     ground: wgpu::BindGroupLayout,
     state: wgpu::ComputePipeline,
     jobs: wgpu::ComputePipeline,
     reduce: wgpu::ComputePipeline,
+    coarse: wgpu::ComputePipeline,
     shade: wgpu::ComputePipeline,
     average: wgpu::ComputePipeline,
     fixed: wgpu::Buffer,
@@ -85,10 +88,10 @@ fn fixed_bytes() -> u64 {
 }
 
 fn level_bytes() -> u64 {
-    cells_above_zero() * 32
+    cells_above_zero() * 32 + COARSE * 16
 }
 
-fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+pub(super) fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -97,7 +100,7 @@ fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn buffer(read_only: bool) -> wgpu::BindingType {
+pub(super) fn buffer(read_only: bool) -> wgpu::BindingType {
     wgpu::BindingType::Buffer {
         ty: wgpu::BufferBindingType::Storage { read_only },
         has_dynamic_offset: false,
@@ -105,23 +108,26 @@ fn buffer(read_only: bool) -> wgpu::BindingType {
     }
 }
 
-const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
+pub(super) const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
     ty: wgpu::BufferBindingType::Uniform,
     has_dynamic_offset: false,
     min_binding_size: None,
 };
 
-const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
+pub(super) const PICTURE: wgpu::BindingType = wgpu::BindingType::Texture {
     sample_type: wgpu::TextureSampleType::Float { filterable: false },
     view_dimension: wgpu::TextureViewDimension::D2,
     multisampled: false,
 };
 
-fn bind<'a>(binding: u32, resource: wgpu::BindingResource<'a>) -> wgpu::BindGroupEntry<'a> {
+pub(super) fn bind<'a>(
+    binding: u32,
+    resource: wgpu::BindingResource<'a>,
+) -> wgpu::BindGroupEntry<'a> {
     wgpu::BindGroupEntry { binding, resource }
 }
 
-fn spread(threads: u32) -> (u32, u32) {
+pub(super) fn spread(threads: u32) -> (u32, u32) {
     let g = threads.div_ceil(LANES).max(1);
     (g.min(65_535), g.div_ceil(65_535))
 }
@@ -166,37 +172,51 @@ impl FloorGlow {
                 .into(),
             ),
         });
+        let entries = [
+            entry(8, buffer(false)),
+            entry(9, buffer(false)),
+            entry(10, UNIFORM),
+            entry(13, buffer(true)),
+            entry(14, UNIFORM),
+            entry(15, PICTURE),
+            entry(16, UNIFORM),
+            entry(18, PICTURE),
+            entry(20, buffer(false)),
+            entry(21, buffer(false)),
+            entry(22, UNIFORM),
+            entry(23, buffer(true)),
+            entry(24, buffer(true)),
+            entry(25, UNIFORM),
+            entry(29, buffer(true)),
+        ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-phys-floor"),
-            entries: &[
-                entry(8, buffer(false)),
-                entry(9, buffer(false)),
-                entry(10, UNIFORM),
-                entry(13, buffer(true)),
-                entry(14, UNIFORM),
-                entry(15, PICTURE),
-                entry(16, UNIFORM),
-                entry(18, PICTURE),
-                entry(20, buffer(false)),
-                entry(21, buffer(false)),
-                entry(22, UNIFORM),
-                entry(23, buffer(true)),
-                entry(24, buffer(true)),
-                entry(25, UNIFORM),
-                entry(29, buffer(true)),
-            ],
+            entries: &entries,
+        });
+        let reading = entries.map(|e| {
+            if e.binding == 20 {
+                entry(34, buffer(true))
+            } else {
+                e
+            }
+        });
+        let reading = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-phys-floor-read"),
+            entries: &reading,
         });
         let ground = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-phys-floor-surface"),
             entries: &[entry(25, UNIFORM), entry(27, buffer(false))],
         });
-        let pipeline =
-            |name: &'static str| super::phys_pipes::compile(device, &module, &[&layout], name);
-        let (state, jobs, reduce, shade) = (
-            pipeline("phys_floor_state"),
-            pipeline("phys_floor_jobs"),
-            pipeline("phys_floor_sum"),
-            pipeline("phys_floor_paint"),
+        let pipeline = |name: &'static str, layout: &wgpu::BindGroupLayout| {
+            super::phys_pipes::compile(device, &module, &[layout], name)
+        };
+        let (state, jobs, reduce, coarse, shade) = (
+            pipeline("phys_floor_state", &layout),
+            pipeline("phys_floor_jobs", &layout),
+            pipeline("phys_floor_sum", &reading),
+            pipeline("phys_floor_spread", &reading),
+            pipeline("phys_floor_paint", &reading),
         );
         let average =
             super::phys_pipes::compile(device, &module, &[&ground], "phys_surface_average");
@@ -226,9 +246,11 @@ impl FloorGlow {
             state: state.wait(),
             jobs: jobs.wait(),
             reduce: reduce.wait(),
+            coarse: coarse.wait(),
             shade: shade.wait(),
             average: average.wait(),
             layout,
+            reading,
             ground,
             mean: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("fx-phys-floor-mean"),
@@ -298,10 +320,10 @@ impl FloorGlow {
             .occluder
             .unwrap_or(&self.blank)
             .create_view(&Default::default());
-        let group = |args: &wgpu::Buffer| {
+        let group = |args: &wgpu::Buffer, reads: bool| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("fx-phys-floor"),
-                layout: &self.layout,
+                layout: if reads { &self.reading } else { &self.layout },
                 entries: &[
                     bind(8, job_list.as_entire_binding()),
                     bind(9, target.light.as_entire_binding()),
@@ -311,7 +333,7 @@ impl FloorGlow {
                     bind(15, wgpu::BindingResource::TextureView(&heat)),
                     bind(16, pick.as_entire_binding()),
                     bind(18, wgpu::BindingResource::TextureView(&occluder)),
-                    bind(20, self.fixed.as_entire_binding()),
+                    bind(if reads { 34 } else { 20 }, self.fixed.as_entire_binding()),
                     bind(21, self.levels.as_entire_binding()),
                     bind(22, args.as_entire_binding()),
                     bind(23, card_list.as_entire_binding()),
@@ -321,22 +343,26 @@ impl FloorGlow {
                 ],
             })
         };
-        let args = |level: u32, count: u32, scale: f32| {
-            group(&init(
-                "fx-phys-floor-args",
-                bytemuck::bytes_of(&FloorPlane {
-                    level,
-                    count,
-                    scale,
-                    ..*plane
-                }),
-                uniform,
-            ))
+        let args = |level: u32, count: u32, scale: f32, reads: bool| {
+            group(
+                &init(
+                    "fx-phys-floor-args",
+                    bytemuck::bytes_of(&FloorPlane {
+                        level,
+                        count,
+                        scale,
+                        ..*plane
+                    }),
+                    uniform,
+                ),
+                reads,
+            )
         };
-        let deposit = args(0, 0, plane.scale);
-        let deposit_jobs = args(0, batch_count, 1.0);
-        let shade = args(0, cards.len() as u32, plane.scale);
-        let reduce: Vec<wgpu::BindGroup> = (1..LEVELS).map(|l| args(l, 0, plane.scale)).collect();
+        let deposit = args(0, 0, plane.scale, false);
+        let deposit_jobs = args(0, batch_count, 1.0, false);
+        let shade = args(0, cards.len() as u32, plane.scale, true);
+        let reduce: Vec<wgpu::BindGroup> =
+            (1..LEVELS).map(|l| args(l, 0, plane.scale, true)).collect();
         let mut enc = ctx.encoder("fx-phys-floor");
         enc.clear_buffer(&self.fixed, 0, None);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -379,6 +405,11 @@ impl FloorGlow {
                 label: Some("fx-phys-floor-shade"),
                 timestamp_writes: None,
             });
+        }
+        if plane.shadows == 0 {
+            pass.set_pipeline(&self.coarse);
+            pass.set_bind_group(0, &shade, &[]);
+            pass.dispatch_workgroups(target.w.div_ceil(32) + 1, target.h.div_ceil(32) + 1, 1);
         }
         pass.set_pipeline(&self.shade);
         pass.set_bind_group(0, &shade, &[]);

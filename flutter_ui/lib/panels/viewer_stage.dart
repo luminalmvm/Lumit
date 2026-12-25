@@ -51,6 +51,8 @@ import 'viewer_dropper_layer.dart';
 import 'viewer_grade.dart';
 import 'viewer_grade_grid.dart';
 import 'viewer_grade_windows.dart';
+import '../state/dock.dart' show WorkspacePreset;
+import 'viewer_effect_drop.dart';
 import 'viewer_effect_points.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'viewer_mesh_warp.dart';
@@ -816,6 +818,7 @@ class ViewerStage extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       // Panning the picture, not the layer: the overlay's own handle takes
       // the gesture first when it is hit, so this only fires on empty space.
+      supportedDevices: dragDevices,
       onPanUpdate: picking ? null : (d) => onPan(d.delta),
       // Whatever tool is in hand, a right click on the picture opens its menu,
       // unless the tool has taken it first. Not while picking a colour.
@@ -1535,6 +1538,14 @@ class ViewerStage extends StatelessWidget {
               onPan: onPan,
               mark: t.textPrimary,
               outline: t.surface0,
+            ),
+            ViewerEffectDrop(
+              uiState: uiState,
+              enabled:
+                  uiState.workspace.activePreset != WorkspacePreset.cut,
+              boxes: _boxes,
+              colour: t.m.drop,
+              onChanged: onChanged,
             ),
             // Above both, because while the dropper is armed the whole
             // picture is a target: a drag handle under the pointer must not

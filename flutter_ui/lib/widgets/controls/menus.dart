@@ -375,9 +375,14 @@ class _FloatSurfaceState extends State<FloatSurface> {
   /// as in the search picker, and the rest are the box's.
   static bool _typing() {
     final focused = FocusManager.instance.primaryFocus?.context;
-    return focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null);
+    if (focused == null) return false;
+    final widget = focused.widget;
+    final box = widget is EditableText
+        ? widget
+        : focused.findAncestorWidgetOfExactType<EditableText>();
+    if (box == null) return false;
+    final menu = focused.findAncestorStateOfType<_FloatSurfaceState>();
+    return box.controller.text.isNotEmpty || !_up.contains(menu);
   }
 
   bool _key(LogicalKeyboardKey key) {

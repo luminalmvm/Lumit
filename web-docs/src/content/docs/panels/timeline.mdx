@@ -105,7 +105,7 @@ layer's Transform and Masks headings and leaves each effect shut.
 
 A twirl pressed on a selected layer twirls every selected layer with it, and one pressed on
 a selected heading, such as an effect's, twirls every selected heading. All take the state
-of the one pressed. Shutting a layer or a heading deselects the rows and keyframes under it.
+of the one pressed. Dragging from one twirl across others sets each to match the first. Shutting a layer or a heading deselects the rows and keyframes under it.
 
 ## The ruler
 
@@ -170,10 +170,18 @@ A matte or parent picker shows the number and name of the layer it points at, an
 numbers every layer the same way. A layer's number is its place in the composition, and it
 keeps that number while a search or the shy filter hides other layers.
 
+Drag the pick whip, the coil beside a matte or parent picker, onto another layer's row to pick
+that layer. A line runs from it to the pointer, and a row that can be picked is outlined. On
+a selected layer, the drop sets every selected layer, as one undo step. The list scrolls when
+the pointer nears its edge, and `Esc` lets go without a pick.
+
 ## The outline rows
 
 - Click a layer's row to select it. `Ctrl`+click adds or drops one, and `Shift`+click
   selects the run between.
+- Drag a box from the empty ground under the layers, or from an empty switch cell, to select
+  every layer it touches. With `Shift` or `Ctrl` held it adds them. A folded group's row
+  selects the layers in it.
 - Double-click a layer's name to open a Precomp layer's composition or a Sequence layer's
   clips. On any other layer it renames the layer, as `Enter` does.
 - **Clips** turns a Sequence layer's overview into an editable clip strip. Each clip's
@@ -357,6 +365,8 @@ With it off, nothing snaps and a keyframe can sit between frames.
 - **Ctrl+wheel** zooms time, anchored on the pointer, or on the playhead with **Scroll wheel
   zooms about the playhead** on in [Settings](/use/settings/#timeline). The After Effects
   shortcuts use **Alt+wheel**.
+- **A two-finger swipe** on a trackpad, or a swipe on a Magic Mouse, scrolls the rows or
+  sideways. With the key that zooms with the wheel held, `Ctrl` as shipped, it zooms time.
 - **A middle-button drag** pans both ways at once, and so does a drag with the **Hand**
   tool. The outline moves with the lanes.
 - `=` and `-` zoom time in and out about the playhead. `\` shows the whole composition, and

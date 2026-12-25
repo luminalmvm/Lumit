@@ -40,6 +40,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../shell/steady_press.dart' show LumitBinding;
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_gizmo.dart';
@@ -266,6 +267,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
         onPointer: (at) => setState(() => _pointer = at),
         child: Listener(
           onPointerDown: (event) {
+            LumitBinding.letMove(event);
             _downAt = event.localPosition;
             _pressure = stylusPressure(event);
           },

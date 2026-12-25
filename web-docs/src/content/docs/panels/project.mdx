@@ -171,12 +171,14 @@ Import those from the menu.
 | `Shift`-click | Every row between the last row clicked and this one. |
 | `Ctrl+A` | Every row the tree is showing. |
 | `Up`, `Down` | The row above or below. With `Shift`, adds it. |
+| Drag on empty space | Every row the box touches. With `Shift` or `Ctrl`, adds them. |
 | Click on empty space | Clears the selection. |
 
 A command from the row menu on a row that is part of the selection acts on the whole
-selection. A footage row dragged from it takes the selected footage with it, and a folder
-row takes every selected row. On a row that is not, each takes that row alone. With several
-rows selected the count on the bottom bar reads how many, as `3 of 10`.
+selection. A row dragged from it to a folder, or out of one, takes every selected row. On
+a row that is not, each takes that row alone. Dragged to the Timeline, a footage row takes
+the selected footage with it. With several rows selected the count on the bottom bar reads
+how many, as `3 of 10`.
 
 **Reveal in Project panel**, on a layer's menu in the Timeline, the Hierarchy and the
 Viewer, selects the layer's source here and opens the folders it is filed in.
@@ -237,11 +239,14 @@ selected. It is named *Folder* and the next unused number.
 
 - Drag rows onto a folder row to file them there. A folder brings everything inside it.
 - Drag rows onto empty space in the tree to take them out of their folder.
+- Drag a row to the left to take it out of its folder, one level up. With several rows
+  selected they all move, and the name under the pointer changes to **Move out of folder**.
 - **Move to folder** on the row menu lists every folder in the project.
 - **Move to root** takes a row out of its folder.
 
 Lumit refuses to file a folder inside itself. `Left` and `Right` close and open the
-folder the selection is on, and so does the twirl beside its name.
+folder the selection is on, and so does the twirl beside its name. Drag from one twirl over the
+ones above or below it to open or close those folders with it.
 
 New compositions are filed in a folder named *Compositions* and new solids in one named
 *Solids*. Each is made the first time it is needed, and is still the one used after it is

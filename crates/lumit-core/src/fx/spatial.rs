@@ -15,6 +15,8 @@ fn basis(name: &str, id: &str) -> Option<(usize, f64)> {
         ("particulate", "target_x") => x(0.8125),
         ("dof" | "dof_pro", "focus_point_x") => x(0.5),
         ("dof" | "dof_pro", "focus_point_y") => y(0.5),
+        ("tv_signal", "sort_centre_x") => x(0.5),
+        ("tv_signal", "sort_centre_y") => y(0.5),
         ("corner_pin", "upper_left_x") => x(0.05),
         ("corner_pin", "upper_left_y" | "upper_right_y") => y(0.05),
         ("corner_pin", "upper_right_x") => x(0.95),

@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 
 import '../widgets/marquee.dart';
 import 'viewer_tool_cursor.dart';
+import '../widgets/controls.dart' show dragDevices;
 
 /// The magnification a Viewer can be taken to. Below the floor the picture is
 /// a speck; above the ceiling a comp pixel is a tile and every further step
@@ -184,6 +185,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           // `_alt`, not the platform's answer: what the pointer showed is
           // what the click must do, or the tool does the opposite of what it

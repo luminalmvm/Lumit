@@ -170,6 +170,8 @@ class SmoothZoom extends ChangeNotifier {
     goTo(_target * math.pow(factorPerNotch, boost).toDouble(), motion: motion);
   }
 
+  void scaleBy(double factor) => jumpTo(_target * factor);
+
   void jumpTo(double to) => goTo(to, motion: MotionSpec.still);
 
   @override

@@ -1668,7 +1668,7 @@
   "crates/lumit-render/src/sidecar.rs": 17,
   "crates/lumit-render/src/sim.rs": 27,
   "crates/lumit-render/src/sim/bake.rs": 17,
-  "crates/lumit-render/src/sim/colliders.rs": 11,
+  "crates/lumit-render/src/sim/colliders.rs": 9,
   "crates/lumit-render/src/sim/distances.rs": 9,
   "crates/lumit-render/src/sim/smoke.rs": 35,
   "crates/lumit-render/src/sim/volume_file.rs": 5,

@@ -205,7 +205,7 @@ impl FxEngine {
             colour,
             depth,
             holdout: picture.holdout,
-            veil: picture.veil,
+            veil: picture.veil.clone(),
         }
     }
 }

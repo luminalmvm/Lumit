@@ -10332,6 +10332,10 @@
   "@maskFeatherOneWidth": {
     "description": "Item in a mask row's right-click menu: go back to a single feather width all the way round the shape, dropping the per-point widths."
   },
+  "tipMaskColour": "Mask colour",
+  "@tipMaskColour": {
+    "description": "Tooltip on the colour chip of a mask's row in the Timeline: the colour its outline is drawn in on the picture."
+  },
   "maskFeatherPerPoint": "Feather per point",
   "@maskFeatherPerPoint": {
     "description": "Item in a mask row's right-click menu: give every point of the shape a feather width of its own, so one edge can be sharp and another soft."
@@ -18582,6 +18586,10 @@
   "@welcomeWhatsNew": {
     "description": "Welcome screen: the outlined button at the bottom right that opens the release notes page in the machine's own browser."
   },
+  "searchShortcuts": "Search shortcuts",
+  "@searchShortcuts": {
+    "description": "Placeholder in the search box at the top of the Settings window's Shortcuts page; it finds commands by name or by key."
+  },
   "searchSettings": "Search settings",
   "@searchSettings": {
     "description": "Placeholder in the search box in the Settings window's title strip; it finds settings by name on every page and lists them under their page names."
@@ -18597,6 +18605,22 @@
   "settingsGroupKeymap": "Keymap",
   "@settingsGroupKeymap": {
     "description": "Settings window, Shortcuts: the heading over the preset and import/export rows. A keymap is the whole set of keyboard shortcuts."
+  },
+  "settingsGroupSelection": "Selection",
+  "@settingsGroupSelection": {
+    "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
+  },
+  "settingsBoxSelect": "Selection box",
+  "@settingsBoxSelect": {
+    "description": "Settings window, Viewer, under the Selection heading: whether a box dragged on the picture picks the layers wholly inside it or every layer it touches."
+  },
+  "settingsWindowSelection": "Layers inside it",
+  "@settingsWindowSelection": {
+    "description": "Choice for Selection box: only the layers wholly inside the box are picked."
+  },
+  "settingsCrossingSelection": "Layers it touches",
+  "@settingsCrossingSelection": {
+    "description": "Choice for Selection box: every layer the box touches is picked."
   },
   "settingsGroupOrbit": "Orbit",
   "@settingsGroupOrbit": {
@@ -23311,6 +23335,10 @@
   "moveToGroup": "Move to group",
   "@moveToGroup": {
     "description": "Opens the list of groups that can receive the selection."
+  },
+  "moveOutOfFolder": "Move out of folder",
+  "@moveOutOfFolder": {
+    "description": "Project panel: replaces the dragged item's name while letting go would take it out of its folder, one level up."
   },
   "moveOutOfGroup": "Move out of group",
   "@moveOutOfGroup": {
@@ -41356,5 +41384,477 @@
   "fxWhiteHotCores": "White-hot cores",
   "@fxWhiteHotCores": {
     "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
+  },
+  "fxAverage": "Average",
+  "@fxAverage": {
+    "description": "Effect controls — a measure on TV signal's pixel sort: the mean of red, green and blue"
+  },
+  "fxAwayFromTheMiddle": "Away from the middle",
+  "@fxAwayFromTheMiddle": {
+    "description": "Effect controls — a Direction choice on TV signal's block shift: blocks move towards the nearer edge"
+  },
+  "fxBaseHeight": "Base height",
+  "@fxBaseHeight": {
+    "description": "Effect controls — a slider on TV signal, in pixels: the height every block starts from"
+  },
+  "fxBaseWidth": "Base width",
+  "@fxBaseWidth": {
+    "description": "Effect controls — a slider on TV signal, in pixels: the width every block starts from"
+  },
+  "fxBlockBlur": "Block blur",
+  "@fxBlockBlur": {
+    "description": "Effect controls — a heading on TV signal: rectangles of the picture that are blurred"
+  },
+  "fxBlockCount": "Block count",
+  "@fxBlockCount": {
+    "description": "Effect controls — a number on TV signal: how many blocks are placed"
+  },
+  "fxBlockShift": "Block shift",
+  "@fxBlockShift": {
+    "description": "Effect controls — a heading on TV signal: rectangles of the picture copied a little further along"
+  },
+  "fxBlueAcross": "Blue across",
+  "@fxBlueAcross": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far blue moves across"
+  },
+  "fxBlueDown": "Blue down",
+  "@fxBlueDown": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far blue moves down"
+  },
+  "fxBoxedCrosses": "Boxed crosses",
+  "@fxBoxedCrosses": {
+    "description": "Effect controls — a Shape choice on TV signal: an X inside a square outline"
+  },
+  "fxBoxes": "Boxes",
+  "@fxBoxes": {
+    "description": "Effect controls — a Shape choice on TV signal: square outlines"
+  },
+  "fxCapRunLength": "Cap run length",
+  "@fxCapRunLength": {
+    "description": "Effect controls — a checkbox on TV signal's pixel sort: turns on Longest run"
+  },
+  "fxChangeByItself": "Change by itself",
+  "@fxChangeByItself": {
+    "description": "Effect controls — a checkbox on TV signal: the glitch picks new blocks, shapes and grain several times a second, without keyframes"
+  },
+  "fxChangesPerSecond": "Changes per second",
+  "@fxChangesPerSecond": {
+    "description": "Effect controls — a slider on TV signal: how many times a second the glitch changes by itself"
+  },
+  "fxChannelSplit": "Channel split",
+  "@fxChannelSplit": {
+    "description": "Effect controls — a heading on TV signal: red, green and blue each moved or mirrored on their own"
+  },
+  "fxCircles": "Circles",
+  "@fxCircles": {
+    "description": "Effect controls — a Path choice on TV signal's pixel sort: runs go around the sort centre"
+  },
+  "fxCleanMoments": "Clean moments",
+  "@fxCleanMoments": {
+    "description": "Effect controls — a slider on TV signal, in percent: the share of changes that show the picture clean"
+  },
+  "fxBetweenBursts": "Between bursts",
+  "@fxBetweenBursts": {
+    "description": "Effect controls — a slider on TV signal, in percent: how much of the glitch shows outside a burst"
+  },
+  "fxBrokenSignal": "Broken signal",
+  "@fxBrokenSignal": {
+    "description": "Effect controls — a preset of TV signal: bursts of warp, split and compression"
+  },
+  "fxBurstChance": "Burst chance",
+  "@fxBurstChance": {
+    "description": "Effect controls — a slider on TV signal, in percent: how likely a burst is to start at each change"
+  },
+  "fxBurstLength": "Burst length",
+  "@fxBurstLength": {
+    "description": "Effect controls — a counter on TV signal: how many changes a burst lasts"
+  },
+  "fxColourLevels": "Colour levels",
+  "@fxColourLevels": {
+    "description": "Effect controls — a counter on TV signal's Compression: how many steps each colour falls to"
+  },
+  "fxCompression": "Compression",
+  "@fxCompression": {
+    "description": "Effect controls — a group heading on TV signal: blocks flattened as by heavy compression"
+  },
+  "fxDamagedBlocks": "Damaged blocks",
+  "@fxDamagedBlocks": {
+    "description": "Effect controls — a slider on TV signal's Compression, in percent: the share of blocks flattened"
+  },
+  "fxDataError": "Data error",
+  "@fxDataError": {
+    "description": "Effect controls — a preset of TV signal: compression blocks, dashes and a small split"
+  },
+  "fxXelov": "Xelov",
+  "@fxXelov": {
+    "description": "Effect controls — a preset of TV signal: three pink flashes, then sorted strips; a name, so it stays as it is"
+  },
+  "fxSingularity": "Singularity",
+  "@fxSingularity": {
+    "description": "Effect controls — a preset of TV signal: pixels gather towards one point along rays"
+  },
+  "fxEventHorizon": "Event horizon",
+  "@fxEventHorizon": {
+    "description": "Effect controls — a preset of TV signal: pixels slide round in circles, as round a black hole"
+  },
+  "fxCyberpunk": "Cyberpunk",
+  "@fxCyberpunk": {
+    "description": "Effect controls — a preset of TV signal: cyan dashes, magenta plus signs and colours pulled apart"
+  },
+  "fxCrtShutdown": "CRT shutdown",
+  "@fxCrtShutdown": {
+    "description": "Effect controls — a preset of TV signal: the picture shrinks to a bright line and then a dot, as an old television does when switched off"
+  },
+  "fxBarcode": "Barcode",
+  "@fxBarcode": {
+    "description": "Effect controls — a preset of TV signal: black and white upright bars"
+  },
+  "fxGhostTransmission": "Ghost transmission",
+  "@fxGhostTransmission": {
+    "description": "Effect controls — a preset of TV signal: faint colour echoes in short bursts"
+  },
+  "fxWhiteout": "Whiteout",
+  "@fxWhiteout": {
+    "description": "Effect controls — a preset of TV signal: a white flash that breaks up as it fades"
+  },
+  "fxCentreLine": "Centre line",
+  "@fxCentreLine": {
+    "description": "TV signal shape drawn horizontally through the centre of the frame"
+  },
+  "fxBadSector": "Bad sector",
+  "@fxBadSector": {
+    "description": "Effect controls — a preset of TV signal: blurred blocks, a slow sway and colours pulled apart, as from a damaged part of a disk"
+  },
+  "fxBlackFrame": "Black frame",
+  "@fxBlackFrame": {
+    "description": "Effect controls — a preset of TV signal: the picture kicks and drops to black for a moment"
+  },
+  "fxColdStart": "Cold start",
+  "@fxColdStart": {
+    "description": "Effect controls — a preset of TV signal: thin slices jump in three bursts, as a screen does when it starts up"
+  },
+  "fxCrushedBits": "Crushed bits",
+  "@fxCrushedBits": {
+    "description": "Effect controls — a preset of TV signal: a sort, then bright blocks and too few colours"
+  },
+  "fxDataRot": "Data rot",
+  "@fxDataRot": {
+    "description": "Effect controls — a preset of TV signal: grain and damaged blocks that build up and clear"
+  },
+  "fxEchoSplit": "Echo split",
+  "@fxEchoSplit": {
+    "description": "Effect controls — a preset of TV signal: streaks that turn, then a whip with red and blue apart"
+  },
+  "fxFrostScan": "Frost scan",
+  "@fxFrostScan": {
+    "description": "Effect controls — a preset of TV signal: squares moving up and down under a pale blue grain"
+  },
+  "fxGhostLine": "Ghost line",
+  "@fxGhostLine": {
+    "description": "Effect controls — a preset of TV signal: the shadows melt slowly downwards and come back"
+  },
+  "fxGlassBreak": "Glass break",
+  "@fxGlassBreak": {
+    "description": "Effect controls — a preset of TV signal: thin crosses and grain flash like cracks in glass"
+  },
+  "fxInkBleed": "Ink bleed",
+  "@fxInkBleed": {
+    "description": "Effect controls — a preset of TV signal: small dark dots spread over the picture"
+  },
+  "fxLostPacket": "Lost packet",
+  "@fxLostPacket": {
+    "description": "Effect controls — a preset of TV signal: wide strips slide one way, flash red, then slide the other way"
+  },
+  "fxMeltdown": "Meltdown",
+  "@fxMeltdown": {
+    "description": "Effect controls — a preset of TV signal: red blocks, crosses and mirrored green while the picture jumps"
+  },
+  "fxMirrorCrash": "Mirror crash",
+  "@fxMirrorCrash": {
+    "description": "Effect controls — a preset of TV signal: two jolts, with red mirrored at the second"
+  },
+  "fxNeonTear": "Neon tear",
+  "@fxNeonTear": {
+    "description": "Effect controls — a preset of TV signal: thin bright strips that tear down the picture"
+  },
+  "fxNightShift": "Night shift",
+  "@fxNightShift": {
+    "description": "Effect controls — a preset of TV signal: tall high-contrast strips and blue boxes, like a camera in the dark"
+  },
+  "fxOverdrive": "Overdrive",
+  "@fxOverdrive": {
+    "description": "Effect controls — a preset of TV signal: large blocks thrown across the picture, with blue inverted"
+  },
+  "fxPhaseDrift": "Phase drift",
+  "@fxPhaseDrift": {
+    "description": "Effect controls — a preset of TV signal: large blocks and the red channel drift down and back"
+  },
+  "fxPixelStorm": "Pixel storm",
+  "@fxPixelStorm": {
+    "description": "Effect controls — a preset of TV signal: a cloud of small blocks and grain"
+  },
+  "fxScanBurn": "Scan burn",
+  "@fxScanBurn": {
+    "description": "Effect controls — a preset of TV signal: wide dark strips that burn into the picture twice"
+  },
+  "fxShardRain": "Shard rain",
+  "@fxShardRain": {
+    "description": "Effect controls — a preset of TV signal: slanted streaks fall across the picture"
+  },
+  "fxSignalDrop": "Signal drop",
+  "@fxSignalDrop": {
+    "description": "Effect controls — a preset of TV signal: thin strips slide sideways and settle"
+  },
+  "fxSpinSort": "Spin sort",
+  "@fxSpinSort": {
+    "description": "Effect controls — a preset of TV signal: streaks that turn right round once"
+  },
+  "fxStaticWave": "Static wave",
+  "@fxStaticWave": {
+    "description": "Effect controls — a preset of TV signal: a wave with grain, strips and blue pulled apart"
+  },
+  "fxTornTape": "Torn tape",
+  "@fxTornTape": {
+    "description": "Effect controls — a preset of TV signal: large pieces of the picture torn sideways, as when a tape jams"
+  },
+  "fxDetailKept": "Detail kept",
+  "@fxDetailKept": {
+    "description": "Effect controls — a slider on TV signal's Compression, in percent: how much of the picture shows through a damaged block"
+  },
+  "fxGlitchAmount": "Glitch amount",
+  "@fxGlitchAmount": {
+    "description": "Effect controls — a slider on TV signal, in percent: scales every stage at once"
+  },
+  "fxPixelMelt": "Pixel melt",
+  "@fxPixelMelt": {
+    "description": "Effect controls — a preset of TV signal: the picture melts downwards into sorted columns"
+  },
+  "fxRhythm": "Rhythm",
+  "@fxRhythm": {
+    "description": "Effect controls — a choice on TV signal: whether it changes steadily or in bursts"
+  },
+  "fxSortProgress": "Sort progress",
+  "@fxSortProgress": {
+    "description": "Effect controls — a slider on TV signal's Pixel sort, in percent: how far the cells have moved towards their sorted places"
+  },
+  "fxVhs": "VHS",
+  "@fxVhs": {
+    "description": "Effect controls — a preset of TV signal: a videotape look, warp, split and grain"
+  },
+  "fxCrosses": "Crosses",
+  "@fxCrosses": {
+    "description": "Effect controls — a Shape choice on TV signal: X marks"
+  },
+  "fxDarkToLight": "Dark to light",
+  "@fxDarkToLight": {
+    "description": "Effect controls — an Order choice on TV signal's pixel sort: runs go from the lowest value to the highest"
+  },
+  "fxDarkestChannel": "Darkest channel",
+  "@fxDarkestChannel": {
+    "description": "Effect controls — a measure on TV signal's pixel sort: the lowest of red, green and blue"
+  },
+  "fxDashes": "Dashes",
+  "@fxDashes": {
+    "description": "Effect controls — a Shape choice on TV signal: horizontal dashed lines"
+  },
+  "fxDashesPerLine": "Dashes per line",
+  "@fxDashesPerLine": {
+    "description": "Effect controls — a number on TV signal's shapes: the fewest dashes a dashed line has"
+  },
+  "fxDetailLayers": "Detail layers",
+  "@fxDetailLayers": {
+    "description": "Effect controls — a number on TV signal's grain: how many layers of ever finer grain are added up"
+  },
+  "fxEdgeSensitivity": "Edge sensitivity",
+  "@fxEdgeSensitivity": {
+    "description": "Effect controls — a slider on TV signal's pixel sort, in percent: how small a change in brightness already ends a run"
+  },
+  "fxEitherWay": "Either way",
+  "@fxEitherWay": {
+    "description": "Effect controls — a Direction choice on TV signal's block shift: each block picks a side at random"
+  },
+  "fxEnabled": "Enabled",
+  "@fxEnabled": {
+    "description": "Effect controls — a checkbox at the top of each TV signal heading: turns that stage on or off"
+  },
+  "fxExtraDashes": "Extra dashes",
+  "@fxExtraDashes": {
+    "description": "Effect controls — a number on TV signal's shapes: how many more dashes a line may randomly have"
+  },
+  "fxGapVariation": "Gap variation",
+  "@fxGapVariation": {
+    "description": "Effect controls — a slider on TV signal's shapes, in pixels: how much wider a gap may randomly be"
+  },
+  "fxGreenAcross": "Green across",
+  "@fxGreenAcross": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far green moves across"
+  },
+  "fxGreenDown": "Green down",
+  "@fxGreenDown": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far green moves down"
+  },
+  "fxHeightVariation": "Height variation",
+  "@fxHeightVariation": {
+    "description": "Effect controls — a slider on TV signal, in pixels: how much taller a block may randomly be"
+  },
+  "fxHideBlue": "Hide blue",
+  "@fxHideBlue": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: leaves blue out"
+  },
+  "fxHideGreen": "Hide green",
+  "@fxHideGreen": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: leaves green out"
+  },
+  "fxHideRed": "Hide red",
+  "@fxHideRed": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: leaves red out"
+  },
+  "fxInvertBlue": "Invert blue",
+  "@fxInvertBlue": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: turns blue to its negative"
+  },
+  "fxInvertGreen": "Invert green",
+  "@fxInvertGreen": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: turns green to its negative"
+  },
+  "fxInvertRed": "Invert red",
+  "@fxInvertRed": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: turns red to its negative"
+  },
+  "fxLightToDark": "Light to dark",
+  "@fxLightToDark": {
+    "description": "Effect controls — an Order choice on TV signal's pixel sort: runs go from the highest value to the lowest"
+  },
+  "fxLineWarp": "Line warp",
+  "@fxLineWarp": {
+    "description": "Effect controls — a heading on TV signal: each row of pixels slid sideways by a smooth noise"
+  },
+  "fxLongestRun": "Longest run",
+  "@fxLongestRun": {
+    "description": "Effect controls — a number on TV signal's pixel sort, in cells: the longest a sorted run may be"
+  },
+  "fxLowerBound": "Lower bound",
+  "@fxLowerBound": {
+    "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells below it stay out of the runs"
+  },
+  "fxMirrorBlueAcross": "Mirror blue across",
+  "@fxMirrorBlueAcross": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors blue left to right"
+  },
+  "fxMirrorBlueDown": "Mirror blue down",
+  "@fxMirrorBlueDown": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors blue top to bottom"
+  },
+  "fxMirrorGreenAcross": "Mirror green across",
+  "@fxMirrorGreenAcross": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors green left to right"
+  },
+  "fxMirrorGreenDown": "Mirror green down",
+  "@fxMirrorGreenDown": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors green top to bottom"
+  },
+  "fxMirrorRedAcross": "Mirror red across",
+  "@fxMirrorRedAcross": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors red left to right"
+  },
+  "fxMirrorRedDown": "Mirror red down",
+  "@fxMirrorRedDown": {
+    "description": "Effect controls — a checkbox on TV signal's channel split: mirrors red top to bottom"
+  },
+  "fxOverTime": "Over time",
+  "@fxOverTime": {
+    "description": "Effect controls — a heading on TV signal: whether and how often the glitch changes by itself"
+  },
+  "fxTvSignal": "TV signal",
+  "@fxTvSignal": {
+    "description": "Effect name: glitches like those of a failing television signal, in several stages"
+  },
+  "fxPlusSigns": "Plus signs",
+  "@fxPlusSigns": {
+    "description": "Effect controls — a Shape choice on TV signal: plus marks"
+  },
+  "fxRedAcross": "Red across",
+  "@fxRedAcross": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far red moves across"
+  },
+  "fxRedDown": "Red down",
+  "@fxRedDown": {
+    "description": "Effect controls — a slider on TV signal's channel split, in pixels: how far red moves down"
+  },
+  "fxRunFinder": "Run finder",
+  "@fxRunFinder": {
+    "description": "Effect controls — a menu on TV signal's pixel sort: whether runs are found by the bounds or by the picture's edges"
+  },
+  "fxRunMask": "Run mask",
+  "@fxRunMask": {
+    "description": "Effect controls — a Show choice on TV signal's pixel sort: white where a run is, black elsewhere"
+  },
+  "fxRunsFollow": "Runs follow",
+  "@fxRunsFollow": {
+    "description": "Effect controls — a menu on TV signal's pixel sort: the value compared with the bounds to find the runs"
+  },
+  "fxShapes1": "Shapes 1",
+  "@fxShapes1": {
+    "description": "Effect controls — a heading on TV signal: the first set of shapes scattered over the picture"
+  },
+  "fxShapes2": "Shapes 2",
+  "@fxShapes2": {
+    "description": "Effect controls — a heading on TV signal: the second set of shapes scattered over the picture"
+  },
+  "fxShapes3": "Shapes 3",
+  "@fxShapes3": {
+    "description": "Effect controls — a heading on TV signal: the third set of shapes scattered over the picture"
+  },
+  "fxShiftAcross": "Shift across",
+  "@fxShiftAcross": {
+    "description": "Effect controls — a slider on TV signal's block shift, in pixels: how far a block may move across"
+  },
+  "fxShiftDown": "Shift down",
+  "@fxShiftDown": {
+    "description": "Effect controls — a slider on TV signal's block shift, in pixels: how far a block may move down"
+  },
+  "fxShortestRun": "Shortest run",
+  "@fxShortestRun": {
+    "description": "Effect controls — a number on TV signal's pixel sort, in cells: a run is never shorter than this"
+  },
+  "fxSortCentre": "Sort centre",
+  "@fxSortCentre": {
+    "description": "Effect controls — a point on TV signal's pixel sort: the centre the rays or circles go around"
+  },
+  "fxSortCentreX": "Sort centre X",
+  "@fxSortCentreX": {
+    "description": "Effect controls — a slider on TV signal's pixel sort, in pixels: the centre the rays or circles go around, across"
+  },
+  "fxSortCentreY": "Sort centre Y",
+  "@fxSortCentreY": {
+    "description": "Effect controls — a slider on TV signal's pixel sort, in pixels: the centre the rays or circles go around, down"
+  },
+  "fxSortedRunsOnly": "Sorted runs only",
+  "@fxSortedRunsOnly": {
+    "description": "Effect controls — a Show choice on TV signal's pixel sort: only the sorted runs, the rest transparent"
+  },
+  "fxSortedStartMap": "Sorted start map",
+  "@fxSortedStartMap": {
+    "description": "Effect controls — a Show choice on TV signal's pixel sort: the value runs follow, moved as the sort moved the pixels"
+  },
+  "fxStartMap": "Start map",
+  "@fxStartMap": {
+    "description": "Effect controls — a Show choice on TV signal's pixel sort: the value runs follow, as a grey picture"
+  },
+  "fxStraightLines": "Straight lines",
+  "@fxStraightLines": {
+    "description": "Effect controls — a Path choice on TV signal's pixel sort: runs follow parallel lines at the Angle"
+  },
+  "fxTiesBy": "Ties by",
+  "@fxTiesBy": {
+    "description": "Effect controls — a menu on TV signal's pixel sort: the value that settles ties in Sort by"
+  },
+  "fxTowardsTheMiddle": "Towards the middle",
+  "@fxTowardsTheMiddle": {
+    "description": "Effect controls — a Direction choice on TV signal's block shift: blocks move towards the middle of the picture"
+  },
+  "fxUpperBound": "Upper bound",
+  "@fxUpperBound": {
+    "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
   }
 }

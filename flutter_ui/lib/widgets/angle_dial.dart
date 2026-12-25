@@ -122,6 +122,7 @@ class _AngleDialState extends State<AngleDial> {
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (d) {
             _shift = HardwareKeyboard.instance.isShiftPressed;

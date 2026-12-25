@@ -197,7 +197,7 @@ pub fn distances_buffer(ctx: &GpuContext, values: &[f32]) -> wgpu::Buffer {
         .create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fx-particulate-sim-distances"),
             contents: bytemuck::cast_slice(values),
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         })
 }
 

@@ -570,6 +570,7 @@ class _SendLineState extends State<_SendLine> {
         final muted = widget.send.muted;
         return LayoutBuilder(
           builder: (context, box) => GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onHorizontalDragStart: (_) {
               final old = _level();

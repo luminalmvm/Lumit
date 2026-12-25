@@ -389,6 +389,7 @@ extension _Side on _ParticleDesignerState {
                       builder: (stop) => LumitTooltip(
                         message: engineLabel(params[_lifeColours[i]]!.label),
                         child: GestureDetector(
+                          supportedDevices: dragDevices,
                           key: ValueKey<String>('particle-designer-stop-$i'),
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _pickColour(

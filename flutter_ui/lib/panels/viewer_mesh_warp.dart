@@ -30,6 +30,7 @@ import 'viewer_animation.dart';
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
+import '../widgets/controls.dart' show dragDevices;
 
 /// The id of one crossing's `axis`, as the engine's `mesh_warp::vertex_id`
 /// spells it.
@@ -224,6 +225,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
       child: MouseRegion(
         cursor: SystemMouseCursors.move,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (_) => _start(m, i, grip),
           // The pointer's travel, not its place: a drag's events keep the

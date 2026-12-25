@@ -97,7 +97,9 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/middle_ellipsis.dart';
+import '../widgets/drag_out.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
 import 'project_menu_frb.dart';
@@ -838,6 +840,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _publishSelection();
   }
 
+  Set<String> _boxedOnto = const {};
+
+  void _boxSelect(Rect box) {
+    final boxed = [for (final i in _layout.intersecting(box)) _visibleIds[i]];
+    final next = {..._boxedOnto, ...boxed};
+    if (setEquals(next, _selectedIds)) return;
+    _selectedIds
+      ..clear()
+      ..addAll(next);
+    if (boxed.isNotEmpty) _anchorId = _cursorId = boxed.last;
+    _publishPicks();
+    _publishSelection();
+  }
+
   /// Hand the rows the selection as it now stands.
   ///
   /// A fresh set each time, because a notifier holding the value it already
@@ -1360,6 +1376,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               child: ScrollConfiguration(
                 behavior:
                     ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: RowMarquee(
+                scroll: _vScroll,
+                onStart: (additive) =>
+                    _boxedOnto = additive ? {..._selectedIds} : const {},
+                onSelect: (box, _) => _boxSelect(box),
                 child: Stack(
             children: [
               Positioned.fill(
@@ -1374,6 +1395,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                   onLeave: (_) => setState(() => _rootHover = false),
                   onAcceptWithDetails: (d) {
                     setState(() => _rootHover = false);
+                    if (dragOut.value) return;
                     final items = droppedProjectItems(d.data)!;
                     if (_itemById[_browse.folder] case final folder?) {
                       _fileInto(folder,items);
@@ -1394,7 +1416,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                   ),
                 ),
               if(!list)
-                _layout.content(_vScroll,rows.length,(context,i)=>_treeRow(rows[i],cols))
+                _layout.content(_vScroll,rows.length,(context,i)=>NoRowMarquee(child: _treeRow(rows[i],cols)))
               else SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 controller: _hScroll,
@@ -1420,13 +1442,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols),
+                        NoRowMarquee(child: _treeRow(rows[i], cols)),
                   ),
                   ),
                 ),
               ),
             ],
-          ),
+          )),
               ),
             ),
           ),
@@ -1527,6 +1549,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         onDropItems: item is ItemReference_Folder
             ? (dropped) => _fileInto(item, dropped)
             : null,
+        onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
         relinkPicker: widget.relinkPicker,
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
@@ -2000,6 +2023,32 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     eachInOneUndo(Provider.of<LumitState>(context, listen: false), moving,
         (item) => item.moveToFolder(folder: id));
     _documentChanged();
+  }
+
+  void _fileOut(ItemReference from, List<ItemReference> items) {
+    final state = Provider.of<LumitState>(context, listen: false);
+    final id = projectItemId(from);
+    List<ItemReference>? above(List<ItemReference> trail, ItemReference at) {
+      if (projectItemId(at) == id) return trail;
+      if (at is! ItemReference_Folder) return null;
+      for (final child in at.field0.getChildren()) {
+        final found = above([...trail, at], child);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
+    for (final root in state.project?.getItems() ?? const <ItemReference>[]) {
+      final trail = above(const [], root);
+      if (trail == null) continue;
+      if (trail.length > 1) {
+        _fileInto(trail[trail.length - 2], items);
+      } else if (trail.isNotEmpty) {
+        eachInOneUndo(state, items, (item) => item.moveToRoot());
+        _documentChanged();
+      }
+      return;
+    }
   }
 
   /// The folders a **Move to folder** menu may offer, in the order the panel

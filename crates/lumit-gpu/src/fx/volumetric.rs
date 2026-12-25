@@ -87,7 +87,7 @@ pub struct VolumeOp {
 #[derive(Clone)]
 pub struct VolumeFlow {
     pub maps: [wgpu::Texture; 2],
-    pub b_share: f32,
+    pub turns: f32,
     pub rooms: wgpu::Buffer,
     /// Its embers, once any have been born.
     pub embers: Option<wgpu::Buffer>,
@@ -116,6 +116,7 @@ pub struct HazeOp {
     pub lens: Option<HazeLens>,
     /// The depth of the layers that take no shadow, if any don't.
     pub no_shadow: Option<wgpu::Texture>,
+    pub sparks: bool,
 }
 
 #[repr(C)]
@@ -256,6 +257,7 @@ impl HazeFx {
                 uniform(6),
                 tex(7, false, D::D2),
                 tex(22, false, D::D2),
+                tex(24, false, D::D2),
             ],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -411,7 +413,7 @@ impl FxEngine {
         super::common::upload_linear_f32(ctx, &[far, 0.0, 0.0, 1.0].repeat((w * h) as usize), w, h)
     }
 
-    fn haze_uniform(ctx: &GpuContext, op: &HazeOp) -> wgpu::Buffer {
+    fn haze_uniform(ctx: &GpuContext, op: &HazeOp, to_sparks: bool) -> wgpu::Buffer {
         use wgpu::util::DeviceExt;
         let mut look = [[0.0; 4]; super::lighting::MAX_LIT_LIGHTS];
         let mut grain = look;
@@ -421,6 +423,7 @@ impl FxEngine {
         }
         grain[1][3] = tent(op);
         grain[2][3] = f32::from(lens::widest(op).is_some());
+        grain[3][3] = f32::from(to_sparks);
         ctx.device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("fx-haze-params"),
@@ -455,23 +458,26 @@ impl FxEngine {
         casters: Option<&ShadowCasters>,
         maps: Option<&ShadowMaps>,
     ) -> wgpu::Texture {
+        self.scattered(ctx, depth, op, casters, maps, &[false])
+            .swap_remove(0)
+    }
+
+    fn scattered(
+        &self,
+        ctx: &GpuContext,
+        depth: &wgpu::Texture,
+        op: &HazeOp,
+        casters: Option<&ShadowCasters>,
+        maps: Option<&ShadowMaps>,
+        walks: &[bool],
+    ) -> Vec<wgpu::Texture> {
         use wgpu::util::DeviceExt;
         let fx = self.haze.get(ctx);
         let textures = self.haze.textures(ctx);
         let step = march_step(op);
         let (w, h) = (depth.width().div_ceil(step), depth.height().div_ceil(step));
         let volumes = &op.volumes[..op.volumes.len().min(MAX_VOLUMES)];
-        let out = if volumes.is_empty() {
-            work_texture(ctx, w, h, "fx-haze-scatter")
-        } else {
-            wide_texture(ctx, "fx-haze-scatter-wide", w, h)
-        };
         let lens = lens::widest(op);
-        let middle = lens.map(|_| wide_texture(ctx, "fx-haze-middle", w, h));
-        let v_middle = middle
-            .as_ref()
-            .unwrap_or(&textures.no_middle)
-            .create_view(&Default::default());
         let lights: Vec<LightingLight> = op.lights.iter().map(|(l, _)| *l).collect();
         let pbuf = ctx
             .device
@@ -480,61 +486,73 @@ impl FxEngine {
                 contents: &air_params(&lights, casters, maps),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let hbuf = Self::haze_uniform(ctx, op);
         let array = casters.map_or(&self.lighting.empty, |c| &c.texture);
         let v_array = array.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let (v_depth, v_out) = (
-            depth.create_view(&Default::default()),
-            out.create_view(&Default::default()),
-        );
+        let v_depth = depth.create_view(&Default::default());
         let v_maps = self.lighting.map_view(maps);
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(&v_depth),
-            },
-            wgpu::BindGroupEntry {
-                binding: if volumes.is_empty() { 2 } else { 20 },
-                resource: wgpu::BindingResource::TextureView(&v_out),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: pbuf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::TextureView(&v_array),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: wgpu::BindingResource::Sampler(&self.lighting.sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: hbuf.as_entire_binding(),
-            },
-        ];
-        entries.extend(self.lighting.map_entries(8, &v_maps, maps));
-        if !volumes.is_empty() {
-            entries.push(view_entry(23, &v_middle));
-        }
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-haze-march"),
-            layout: if volumes.is_empty() {
-                &fx.march_layout
+        let walk = |&to_sparks: &bool| {
+            let out = if volumes.is_empty() {
+                work_texture(ctx, w, h, "fx-haze-scatter")
             } else {
-                &fx.wide_layout
-            },
-            entries: &entries,
-        });
+                wide_texture(ctx, "fx-haze-scatter-wide", w, h)
+            };
+            let middle = lens.map(|_| wide_texture(ctx, "fx-haze-middle", w, h));
+            let v_middle = middle
+                .as_ref()
+                .unwrap_or(&textures.no_middle)
+                .create_view(&Default::default());
+            let v_out = out.create_view(&Default::default());
+            let hbuf = Self::haze_uniform(ctx, op, to_sparks);
+            let mut entries = vec![
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&v_depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: if volumes.is_empty() { 2 } else { 20 },
+                    resource: wgpu::BindingResource::TextureView(&v_out),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: pbuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&v_array),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.lighting.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: hbuf.as_entire_binding(),
+                },
+            ];
+            entries.extend(self.lighting.map_entries(8, &v_maps, maps));
+            if !volumes.is_empty() {
+                entries.push(view_entry(23, &v_middle));
+            }
+            let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-haze-march"),
+                layout: if volumes.is_empty() {
+                    &fx.march_layout
+                } else {
+                    &fx.wide_layout
+                },
+                entries: &entries,
+            });
+            (out, middle, bind)
+        };
+        let made: Vec<_> = walks.iter().map(walk).collect();
         let boxes = Boxes::new(ctx, &fx.boxes, textures, volumes, op.no_shadow.as_ref());
         let pipes = (!volumes.is_empty()).then(|| fx.boxes(ctx));
         let mut enc = ctx.encoder("fx-haze-march");
         if let Some(pipes) = pipes {
-            boxes.prepare(&mut enc, pipes, &bind, volumes);
+            boxes.prepare(&mut enc, pipes, &made[0].2, volumes);
         }
         {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -542,18 +560,24 @@ impl FxEngine {
                 timestamp_writes: None,
             });
             pass.set_pipeline(pipes.map_or_else(|| fx.march(ctx), |p| &p.march));
-            pass.set_bind_group(0, &bind, &[]);
             pass.set_bind_group(1, &boxes.march, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            for (_, _, bind) in &made {
+                pass.set_bind_group(0, bind, &[]);
+                pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            }
         }
         drop(enc);
         boxes.give_back(textures);
-        match (lens, &middle) {
-            (Some(lens), Some(middle)) => {
-                fx.lens(ctx).blurred(ctx, (&out, middle, depth), op, lens)
-            }
-            _ => out,
-        }
+        made.into_iter()
+            .zip(walks)
+            .map(|((out, middle, _), &to_sparks)| match (lens, &middle) {
+                (Some(lens), Some(middle)) => {
+                    let seen = (&out, middle, depth);
+                    fx.lens(ctx).blurred(ctx, seen, op, lens, to_sparks)
+                }
+                _ => out,
+            })
+            .collect()
     }
 
     /// `frame` with the haze laid over it: dimmed by what the haze takes
@@ -568,12 +592,16 @@ impl FxEngine {
         casters: Option<&ShadowCasters>,
         maps: Option<&ShadowMaps>,
     ) -> wgpu::Texture {
-        let scatter = self.haze_scatter(ctx, depth, op, casters, maps);
+        let walks: &[bool] = if op.sparks { &[false, true] } else { &[false] };
+        let scatter = self.scattered(ctx, depth, op, casters, maps, walks);
+        let textures = self.haze.textures(ctx);
         let fx = self.haze.get(ctx);
         let (w, h) = (frame.width(), frame.height());
         let out = work_texture(ctx, w, h, "fx-haze-out");
-        let hbuf = Self::haze_uniform(ctx, op);
-        let views = [frame, depth, &out, &scatter].map(|t| t.create_view(&Default::default()));
+        let hbuf = Self::haze_uniform(ctx, op, false);
+        let ahead = scatter.get(1).unwrap_or(&textures.no_middle);
+        let views =
+            [frame, depth, &out, &scatter[0], ahead].map(|t| t.create_view(&Default::default()));
         let alight: Vec<&VolumeOp> = op
             .volumes
             .iter()
@@ -608,12 +636,8 @@ impl FxEngine {
                     binding: 7,
                     resource: wgpu::BindingResource::TextureView(&views[3]),
                 },
-                view_entry(
-                    22,
-                    embers
-                        .as_ref()
-                        .unwrap_or(&self.haze.textures(ctx).takes_all),
-                ),
+                view_entry(22, embers.as_ref().unwrap_or(&textures.takes_all)),
+                view_entry(24, &views[4]),
             ],
         });
         let mut enc = ctx.encoder("fx-haze-apply");

@@ -17,6 +17,7 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
   final T data;
   final Widget feedback;
   final Widget child;
+  final VoidCallback? onDragStarted;
   final DragUpdateCallback? onDragUpdate;
   final VoidCallback? onDragEnd;
 
@@ -25,6 +26,7 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
     required this.data,
     required this.feedback,
     required this.child,
+    this.onDragStarted,
     this.onDragUpdate,
     this.onDragEnd,
   });
@@ -34,6 +36,7 @@ class LiftDraggable<T extends Object> extends StatelessWidget {
         data: data,
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Carried(child: feedback),
+        onDragStarted: onDragStarted,
         onDragUpdate: onDragUpdate,
         onDragEnd: (details) => _end(context, details),
         child: child,

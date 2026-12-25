@@ -723,6 +723,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       child: MouseRegion(
         cursor: cursor,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           onPanStart:

@@ -803,6 +803,7 @@ class _FlareWindowState extends State<FlareWindow>
         return ClipRRect(
           borderRadius: BorderRadius.circular(t.tokens.rSm),
           child: GestureDetector(
+            supportedDevices: dragDevices,
             key: const ValueKey('flare-preview'),
             behavior: HitTestBehavior.opaque,
             onPanDown: (d) => _dragLight(d.localPosition),
