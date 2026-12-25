@@ -18,7 +18,6 @@ import 'package:lumit_flutter/src/rust/lib.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
-import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'shots_common.dart';
 
@@ -132,26 +131,11 @@ Future<void> _workspaceAndExport() async {
   await captureUi('workspace.png');
 
   // ---- Shot: the export settings ------------------------------------------
-  // Opened through the dialogue's own picker seam — the same call the Choose…
-  // button makes — so the destination row reads as a file somebody has chosen.
-  final comp = ui.selectedComp!;
-  unawaited(showExportDialogFrb(
-    context: _context,
-    comp: comp,
-    picker: () async => 'D:/Projects/Northern lights/Opening titles.mp4',
-  ));
-  await pause(2);
-  await tapKey('export-choose', settle: 1.5);
-  await captureUi('export.png', scale: 2, crop: _window());
-  await tapKey('export-close', settle: 1.5);
-}
-
-Rect _window() {
-  final root = shotRootKey.currentContext!.findRenderObject()! as RenderBox;
-  final screen = Offset.zero & root.size;
-  final box = boxOfType(FloatSurface);
-  if (box == null) return screen;
-  return box.inflate(56).intersect(screen);
+  await openExportForShots(_context, ui.selectedComp!);
+  await captureUi('export.png',
+      scale: 2, crop: boxOfType(ExportSettingsPanel));
+  ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+  await pause(1.5);
 }
 
 Future<void> _blendKeysAndWaveform() async {
