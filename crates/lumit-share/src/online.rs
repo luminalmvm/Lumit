@@ -4184,7 +4184,9 @@ mod tests {
         until("B is told its edit was not taken", || {
             heard.lock().contains(&Event::Writable(false)) && b.0.away()
         });
-        assert!(b.1.saving_apart().is_some(), "kept as edits made away are");
+        until("its edits are kept as edits made away are", || {
+            b.1.saving_apart().is_some()
+        });
         freeze(false);
         b.0.reinvite(b.0.invite());
         until("B is told edits are taken again", || {
