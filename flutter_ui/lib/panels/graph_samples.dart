@@ -2,11 +2,20 @@ import 'dart:math' as math;
 
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/effect/samples.dart';
+import '../state/group_clock.dart';
 import 'curve_window.dart';
 import 'graph_channels.dart';
 import 'graph_maths.dart';
 
 typedef DrawnCurve = double Function(double);
+
+(double, double) ownSecondsOf(
+    GraphChannel channel, double start, double end, double fps) {
+  final clock = clockIn(channel.on);
+  if (clock == null || fps <= 0) return (start, end);
+  final (from, to) = clock.ownWindow(start * fps, end * fps);
+  return (from / fps, to / fps);
+}
 
 class GraphSamples {
   final void Function() refresh;
@@ -21,8 +30,8 @@ class GraphSamples {
     _windows.clear();
   }
 
-  GraphSamples visible(List<GraphChannel> channels, int? revision, double start,
-      double end, double width) {
+  GraphSamples visible(List<GraphChannel> channels, int? revision,
+      double start, double end, double width, double fps) {
     final active = <String>{};
     for (final channel in channels) {
       if (!channel.needsSamples) continue;
@@ -36,10 +45,11 @@ class GraphSamples {
       final placement = artwork == null
           ? null
           : (artwork.target.owner.layer, artwork.target.clip.id);
+      final (from, to) = ownSecondsOf(channel, start, end, fps);
       window.visible(
           (revision, layer, scalar, row, placement),
-          start,
-          end,
+          from,
+          to,
           (width * 0.75).ceil().clamp(64, 4096),
           ({
             required start,
@@ -85,9 +95,17 @@ class GraphSamples {
         (step * step);
   }
 
-  Iterable<double> values(
-      GraphChannel channel, GraphLens lens, (double, double)? visible) sync* {
-    if (channel.isStatic || (!channel.needsSamples && !channel.followsRetime)) {
+  Iterable<double> values(GraphChannel channel, GraphLens lens,
+      (double, double)? visible) sync* {
+    if (channel.isStatic) return;
+    if (!channel.needsSamples && !channel.followsRetime) {
+      final keys = channel.keys;
+      if (lens != GraphLens.value || visible == null || keys.length < 2) return;
+      final read = channel.curve(keys, lens);
+      final (a, b) = visible;
+      for (var i = 0; i <= 64; ++i) {
+        yield read(a + (b - a) * i / 64);
+      }
       return;
     }
     final read = curve(channel, channel.keys, lens);

@@ -2727,7 +2727,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (carrier == null) return null;
     final path = '$id/retime';
     return GraphChannel(path: path, id: path, label: '${group.name} · ${l10n.retime}',
-      colourIndex: 0, scalar: curve, entry: carrier, retime: true,
+      colourIndex: 0, scalar: curve, entry: carrier, retime: true, scope: ui.propertyScope,
       groupRetime: (comp, id),
     );
   }
