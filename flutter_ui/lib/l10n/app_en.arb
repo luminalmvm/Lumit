@@ -39930,7 +39930,7 @@
   "@otioExportReport": {
     "description": "Heading for the confirmation before writing an OpenTimelineIO file."
   },
-  "otioPicture": "{name} — picture adjustments omitted",
+  "otioPicture": "{name}: picture adjustments omitted",
   "@otioPicture": {
     "description": "Visual changes tied to a layer or clip do not transfer.",
     "placeholders": {
@@ -39939,7 +39939,7 @@
       }
     }
   },
-  "otioMix": "{name} — audio processing omitted",
+  "otioMix": "{name}: audio processing omitted",
   "@otioMix": {
     "description": "Mixing, automation or audio effects do not transfer.",
     "placeholders": {
@@ -39948,7 +39948,7 @@
       }
     }
   },
-  "otioRetime": "{name} — original speed, edit duration kept",
+  "otioRetime": "{name}: original speed, edit duration kept",
   "@otioRetime": {
     "description": "Retime is replaced by a source range of the same duration.",
     "placeholders": {
@@ -39957,7 +39957,7 @@
       }
     }
   },
-  "otioPlaceholder": "{name} — offline placeholder",
+  "otioPlaceholder": "{name}: offline placeholder",
   "@otioPlaceholder": {
     "description": "Generated or nested content becomes a missing media reference.",
     "placeholders": {
@@ -39966,7 +39966,7 @@
       }
     }
   },
-  "otioOmitted": "{name} — omitted",
+  "otioOmitted": "{name}: omitted",
   "@otioOmitted": {
     "description": "A bus or item without a usable range cannot transfer.",
     "placeholders": {
@@ -40090,10 +40090,6 @@
   "presetBrowserList": "List view",
   "@presetBrowserList": {
     "description": "Presets panel. List view."
-  },
-  "presetBrowserKind": "Preset type",
-  "@presetBrowserKind": {
-    "description": "Presets panel. Preset type."
   },
   "presetBrowserMine": "My presets",
   "@presetBrowserMine": {
@@ -40364,7 +40360,7 @@
   "@cutMicBusy": {
     "description": "Notice when someone tries to start a second microphone recording."
   },
-  "cutMicDeviceError": "Couldn't open the microphone. Check your system microphone permissions and input settings.",
+  "cutMicDeviceError": "Couldn't open the microphone",
   "@cutMicDeviceError": {
     "description": "Notice when the system refuses to record."
   },
@@ -40789,29 +40785,13 @@
   "@exportUnschedule": {
     "description": "Leave the pending exports in the queue without starting them."
   },
-  "exportKeepOpen": "Keep Lumit open until the queue starts.",
+  "exportKeepOpen": "Starts only while Lumit is open",
   "@exportKeepOpen": {
     "description": "Scheduling reminder in the export queue."
   },
   "nodeExposeInput": "Expose as input",
   "@nodeExposeInput": {
     "description": "Connect this socket to a new external input of the graph."
-  },
-  "captionScopeRegion": "Timeline region",
-  "@captionScopeRegion": {
-    "description": "Create captions for speech inside the timeline region."
-  },
-  "captionScopeClips": "Selected audio clips",
-  "@captionScopeClips": {
-    "description": "Create captions from selected audio clips."
-  },
-  "captionScopeAudio": "Dialogue across audio layers",
-  "@captionScopeAudio": {
-    "description": "Create one caption layer from several audio layers."
-  },
-  "captionDialogue": "Which layer contains the dialogue?",
-  "@captionDialogue": {
-    "description": "Choose the sound to caption."
   },
   "captionsUseTrackStyle": "Use caption track style",
   "@captionsUseTrackStyle": {
@@ -41022,7 +41002,7 @@
       }
     }
   },
-  "settingsAddonsRestart": "Restart Lumit to change the runtime.",
+  "settingsAddonsRestart": "The runtime changes after a restart",
   "@settingsAddonsRestart": {
     "description": "Why updates and removal are locked while a model is loaded."
   },
@@ -41035,7 +41015,7 @@
       }
     }
   },
-  "textEmojiStyle": "Emoji Style",
+  "textEmojiStyle": "Emoji style",
   "@textEmojiStyle": {
     "description": "Font for emoji in a text layer or caption."
   },
@@ -41477,10 +41457,6 @@
   "@assetsView": {
     "description": "Display and ordering menu for media."
   },
-  "assetsViewProject": "Show Project",
-  "@assetsViewProject": {
-    "description": "Open the current project panel from Library."
-  },
   "assetsLibrary": "Library",
   "@assetsLibrary": {
     "description": "Project and Library browser. Library."
@@ -41638,10 +41614,6 @@
   "@assetsPoster": {
     "description": "Project and Library browser. Set poster frame."
   },
-  "assetsSidebar": "Folders",
-  "@assetsSidebar": {
-    "description": "Project and Library browser. Folders."
-  },
   "assetsRoot": "All folders",
   "@assetsRoot": {
     "description": "Project and Library browser. All folders."
@@ -41710,21 +41682,9 @@
   "@assetsBusy": {
     "description": "Project and Library browser. Adding to Library."
   },
-  "assetsSelect": "Save selected items",
-  "@assetsSelect": {
-    "description": "Project and Library browser. Save selected items."
-  },
   "assetsLocation": "Show Library folder",
   "@assetsLocation": {
     "description": "Project and Library browser. Show Library folder."
-  },
-  "assetsType": "Type",
-  "@assetsType": {
-    "description": "Project and Library browser. Type."
-  },
-  "assetsFolder": "Folder",
-  "@assetsFolder": {
-    "description": "Project and Library browser. Folder."
   },
   "assetsByName": "Name",
   "@assetsByName": {
@@ -41737,10 +41697,6 @@
   "assetsRefresh": "Refresh",
   "@assetsRefresh": {
     "description": "Project and Library browser. Refresh."
-  },
-  "assetsUp": "Parent folder",
-  "@assetsUp": {
-    "description": "Project and Library browser. Parent folder."
   },
   "fxStayBehind": "Stay behind",
   "@fxStayBehind": {
