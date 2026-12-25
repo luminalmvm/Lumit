@@ -903,6 +903,24 @@ pub(crate) mod tests {
             pool.keep(file, at / file.block_frames, stale, now());
             assert_eq!(source.read(at, RATE as usize, false), tail);
         }
+
+        let sound = std::fs::read(&path).unwrap();
+        let back = dir.0.join("back.wav");
+        let saved = std::time::SystemTime::now();
+        let put = |bytes: &[u8]| {
+            std::fs::write(&back, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&back).unwrap();
+            file.set_modified(saved).unwrap();
+        };
+        put(&vec![0; sound.len()]);
+        let source = pool.file(&back, RATE);
+        assert_eq!(source.frames_exactly(), 0);
+        assert!(source.read(0, 100, true).is_empty());
+        put(&sound);
+        assert!(source.read(0, 100, true).is_empty());
+        assert!(Arc::ptr_eq(&source, &pool.file(&back, RATE)));
+        assert!(source.read(0, 100, true) == whole.samples[..200]);
+
         let gone = pool.file(Path::new("/definitely/not/a/file.wav"), RATE);
         assert!(gone.block(0, false, now()).is_none());
         assert_eq!(gone.read_runs(0, 100, |_, _| {}), 0);
