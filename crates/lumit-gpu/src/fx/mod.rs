@@ -32,6 +32,7 @@ mod engine;
 pub mod environment;
 mod fft;
 pub mod film;
+pub mod film_strip;
 mod flare_keep;
 pub mod flicker;
 mod gaussian;
@@ -237,6 +238,7 @@ pub struct FxEngine {
     tile: engine::Pipeline,
     offset: engine::Pipeline,
     mirror: engine::Pipeline,
+    film_strip: engine::Pipeline,
     kaleidoscope: engine::Pipeline,
     lens_distort: engine::Pipeline,
     corner_pin: engine::Pipeline,

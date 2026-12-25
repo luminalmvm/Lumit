@@ -446,6 +446,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Noise,
     &FractalNoise,
     &Echo,
+    &crate::gpufx_film_strip::FilmStripFx,
     &MotionBlur,
     &MatteKey,
     &SetMatte,

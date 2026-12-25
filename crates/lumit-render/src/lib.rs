@@ -71,6 +71,7 @@ mod gpufx_crop;
 mod gpufx_denoise;
 mod gpufx_dof;
 mod gpufx_film;
+mod gpufx_film_strip;
 mod gpufx_flicker;
 mod gpufx_grade;
 mod gpufx_headroom;

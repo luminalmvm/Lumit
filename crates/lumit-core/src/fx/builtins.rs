@@ -337,6 +337,8 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             // the identity on all the others.
             ("tile", "tile_width" | "output_width") => w,
             ("tile", "tile_height" | "output_height") => h,
+            ("film_strip", "width") => w,
+            ("film_strip", "cell_width") => w / 8.0,
             // A Correction's windows start in the middle at 40% of the frame.
             ("correction", id) if id.starts_with("win") => match id.rsplit('_').next() {
                 Some("x") => w * 0.5,

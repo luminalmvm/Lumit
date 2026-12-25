@@ -50,6 +50,7 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
         channels: None,
         shutter: Vec::new(),
         shutter_flow: None,
+        cells: None,
         cuts: Vec::new(),
     };
     let frame = pool

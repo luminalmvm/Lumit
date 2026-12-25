@@ -40274,5 +40274,17 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "fxFilmStrip": "Film strip",
+  "@fxFilmStrip": {
+    "description": "Effect name in the Add effect menu: the layer drawn as a row of its own frames, side by side."
+  },
+  "fxFirstFrame": "First frame",
+  "@fxFirstFrame": {
+    "description": "Effect controls: a slider on Film strip, the frame of the layer the first cell shows."
+  },
+  "fxStep": "Step",
+  "@fxStep": {
+    "description": "Effect controls: a slider on Film strip, how many frames lie between one cell and the next."
   }
 }

@@ -305,7 +305,9 @@ impl Realiser<'_> {
             // route below, unchanged.
             let one_by_one = super::neighbour_textures::one_at_a_time(l);
             let cut = |picture| self.cut(picture, l.mask_cov.as_ref());
+            let own = tex.clone();
             let fetch = |offset: i32| match &l.source {
+                DrawSource::Nested { .. } if offset == 0 => Some(cut(own.clone())),
                 DrawSource::Nested {
                     width,
                     height,
@@ -318,7 +320,7 @@ impl Realiser<'_> {
                     .map(cut),
                 _ => self.decoded_neighbour(l, offset),
             };
-            let (neighbours, flow) = match &l.source {
+            let (mut neighbours, flow) = match &l.source {
                 _ if one_by_one => (Vec::new(), Vec::new()),
                 DrawSource::Nested {
                     width,
@@ -364,6 +366,10 @@ impl Realiser<'_> {
                     (neighbours, flow)
                 }
             };
+            let nested = matches!(l.source, DrawSource::Nested { .. });
+            if nested && !one_by_one && super::neighbour_textures::shows_cells(l) {
+                neighbours.push((0, own.clone()));
+            }
             let cut_too = neighbours.into_iter().map(|(offset, p)| (offset, cut(p)));
             let neighbours: Vec<(i32, wgpu::Texture)> = cut_too.collect();
             let tex = cut(tex);

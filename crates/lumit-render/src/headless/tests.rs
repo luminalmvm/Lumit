@@ -247,6 +247,7 @@ mod cache;
 mod clip_shutter;
 mod depths;
 mod edges;
+mod film_strip;
 mod fixtures;
 mod graph_fixtures;
 mod graph_host;

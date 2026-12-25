@@ -174,10 +174,7 @@ impl Spliced {
             Some((*o, Arc::clone(&p.rgba), p.width, p.height))
         };
         if self.echoes.is_empty() {
-            let frames = now.temporal.iter();
-            return frames
-                .map(|(o, rgba)| (*o, Arc::clone(rgba), now.width, now.height))
-                .collect();
+            return now.temporal.clone();
         }
         let seen = self.echoes.iter().filter(|(o, _)| self.sees(*o));
         seen.filter_map(then).collect()

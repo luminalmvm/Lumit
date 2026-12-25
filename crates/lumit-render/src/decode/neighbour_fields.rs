@@ -51,7 +51,7 @@ pub(super) fn neighbour_fields(
     gpu: Option<&lumit_gpu::GpuContext>,
     job: &CompJob,
     px: &FramePixels,
-    temporal: &[(i32, Arc<Vec<u8>>)],
+    temporal: &[(i32, Arc<Vec<u8>>, u32, u32)],
     stood_in: u64,
 ) -> Result<Vec<(i32, FlowFieldData)>, String> {
     if job.slate {
@@ -87,7 +87,7 @@ pub(super) fn neighbour_fields(
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.to_owned());
         }
-        let Some((_, other)) = temporal.iter().find(|(o, _)| *o == offset) else {
+        let Some((_, other, ..)) = temporal.iter().find(|(o, ..)| *o == offset) else {
             continue;
         };
         let nb = job
@@ -109,10 +109,10 @@ pub(super) fn neighbour_fields(
             FlowWant::Measured => {
                 let side = if offset > 0 { &mut ahead } else { &mut behind };
                 let (from, from_px) = match side.as_ref() {
-                    Some((f, o, _)) => (*f, temporal.iter().find(|(t, _)| t == o)),
+                    Some((f, o, _)) => (*f, temporal.iter().find(|(t, ..)| t == o)),
                     None => (job.source_frame, None),
                 };
-                let from_px = from_px.map_or(px.rgba.as_slice(), |(_, p)| p.as_slice());
+                let from_px = from_px.map_or(px.rgba.as_slice(), |(_, p, ..)| p.as_slice());
                 let link = link(
                     (flow_engine, flow_cache, gpu),
                     job,

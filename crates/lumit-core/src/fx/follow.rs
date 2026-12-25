@@ -116,7 +116,7 @@ pub fn neighbour_offsets(
         let shown = fx
             .first()
             .filter(|e| live(e, ECHO))
-            .map_or(16, |e| crate::fx::effects::echo::shown(e, lt));
+            .map_or(i32::MAX, |e| crate::fx::effects::echo::shown(e, lt));
         offsets.extend(
             crate::fx::temporal::stack_temporal_window(fx, true, lt / dt, 1.0 / dt)
                 .into_iter()

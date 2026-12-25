@@ -521,6 +521,7 @@ impl FxEngine {
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
             mirror: kernel!("mirror", "fx-mirror", "mirror"),
+            film_strip: kernel!("film_strip", "fx-film-strip", "film_strip"),
             kaleidoscope: kernel!("kaleidoscope", "fx-kaleidoscope", "kaleidoscope"),
             lens_distort: kernel!("lensdistort", "fx-lens-distort", "lens_distort"),
             corner_pin: kernel!("cornerpin", "fx-corner-pin", "corner_pin"),

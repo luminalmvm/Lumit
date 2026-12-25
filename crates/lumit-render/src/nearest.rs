@@ -46,11 +46,13 @@ fn swap(pool: &DecodePool, job: &mut CompJob) -> Result<(), String> {
         let near =
             |frame: usize| pool.nearest_held(job.item, frame, job.target_width, &job.channels);
         let own = near(job.source_frame).ok_or(NOTHING_NEAR)?;
+        let neighbour_width = job.neighbour_width();
         job.blend = None;
         job.flow = None;
         job.source_frame = own;
         for (_, frame) in &mut job.temporal {
-            *frame = near(*frame).unwrap_or(own);
+            let held = |width| pool.nearest_held(job.item, *frame, width, &job.channels);
+            *frame = held(neighbour_width).unwrap_or(own);
         }
         for sample in &mut job.shutter {
             sample.source_frame = near(sample.source_frame).unwrap_or(own);

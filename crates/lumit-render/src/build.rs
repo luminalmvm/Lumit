@@ -3122,10 +3122,7 @@ fn comp_walk(
                             extras(own, (lt, frame_lt), Some(own), frame)
                                 .onto(d, resolve(own, lt, &[]));
                             if let Some(lp) = lp {
-                                let (w, h) = (lp.width, lp.height);
-                                let temporal = lp.temporal.iter();
-                                d.neighbours =
-                                    temporal.map(|(o, px)| (*o, Arc::clone(px), w, h)).collect();
+                                d.neighbours = lp.temporal.clone();
                                 d.flow_fields = lp.flow_fields.clone();
                                 return;
                             }

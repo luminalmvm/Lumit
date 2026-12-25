@@ -37592,6 +37592,95 @@
       "matte_role": "own"
     },
     {
+      "slug": "film-strip",
+      "match_name": "film_strip",
+      "label": "Film strip",
+      "version": 1,
+      "category": "Temporal",
+      "category_slug": "temporal",
+      "params": [
+        {
+          "id": "width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "px",
+          "default": 1920.0,
+          "slider_min": 1.0,
+          "slider_max": 3840.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "cell_width",
+          "label": "Cell width",
+          "kind": "float",
+          "unit": "px",
+          "default": 240.0,
+          "slider_min": 16.0,
+          "slider_max": 960.0,
+          "hard_min": 8.0
+        },
+        {
+          "id": "gap",
+          "label": "Gap",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "first_frame",
+          "label": "First frame",
+          "kind": "float",
+          "unit": "frames",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0
+        },
+        {
+          "id": "step",
+          "label": "Step",
+          "kind": "float",
+          "unit": "frames",
+          "default": 12.0,
+          "slider_min": 0.0,
+          "slider_max": 120.0
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
       "slug": "time-loop",
       "match_name": "time_loop",
       "label": "Time loop",
