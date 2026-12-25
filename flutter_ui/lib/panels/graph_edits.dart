@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 
 import '../src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -14,7 +15,6 @@ import 'clip_curve_clock.dart';
 import 'key_block.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
-import '../src/rust/api/cut/selection.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
@@ -110,7 +110,11 @@ BridgeScalar linkedPartnerScalar(
       t = rationalSeconds(key.time);
     }
   }
-  return scaledScalar(next, x == 0 ? 1 : evaluateScalar(partner, t) / x);
+  final result=scaledScalar(next, x == 0 ? 1 : evaluateScalar(partner, t) / x);
+  if(result is BridgeScalar_Layered && next.baseCurve==lead) {
+    return BridgeScalar.layered(partner,result.field1);
+  }
+  return result;
 }
 
 /// Commit new scalars for a set of channels in the fewest ops: one
@@ -184,23 +188,24 @@ bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
         scope: scope);
   }
   final ordinary = <GraphChannel, BridgeScalar>{};
-  final timing = <BridgeClipCurve>[];
+  final timing = <GraphChannel,BridgeScalar>{};
   final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
   for (final MapEntry(key: channel, value: scalar) in edits.entries) {
     if (channel.artwork case (target: final target, source: final source)) {
       (artwork[target] ??= {})[source] =
-          sourceKeys ? scalar : target.onSourceClock(scalar, source.scalar);
-    } else if (channel.retime && channel.clip != null) {
-      timing.add(localCurve(
-          (entry: channel.entry, clip: channel.clip!),
-          replace ? scalar : keptUnderExpression(channel.scalar, scalar)));
+          sourceKeys ? scalar : target.onSourceClock(scalar, scalar is BridgeScalar_Layered ? source.stored : source.scalar);
+    } else if ((channel.laneOwner ?? channel).retime && channel.clip != null) {
+      timing[channel]=scalar;
     } else {
       ordinary[channel] = scalar;
     }
   }
-  if (timing.isNotEmpty &&
-      (scope == null || !scope.stageCurves(changes.draft, timing))) {
-    return false;
+  if (timing.isNotEmpty) {
+    final curves = [
+      for(final MapEntry(key:c,value:v) in mergedLaneEdits(timing,replace:replace).entries)
+        localCurve((entry:c.entry,clip:c.clip!),v)
+    ];
+    if(scope==null || !scope.stageCurves(changes.draft,curves))return false;
   }
   _commitChannelEdits(ordinary, replace: replace, changes: changes);
   for (final MapEntry(key: target, value: channels) in artwork.entries) {
@@ -212,6 +217,29 @@ bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     }
   }
   return true;
+}
+
+Map<GraphChannel,BridgeScalar> mergedLaneEdits(Map<GraphChannel,BridgeScalar> edits, {bool replace=false}) {
+  final owners=<String,GraphChannel>{};
+  final merged=<GraphChannel,BridgeScalar>{};
+  edits.forEach((c,value){
+    for(final root in c.weightOwners.isEmpty ? [c.laneOwner ?? c] : c.weightOwners) {
+    final owner=owners.putIfAbsent(root.id,()=>root);
+    final old=merged[owner] ?? owner.stored;
+    if(c.laneId==null){
+      merged[owner]=old.replaceBase(replace ? value : keptUnderExpression(old.baseCurve,value));
+    }else{
+      if(old.lane(c.laneId!)==null) PropertyChanges.refuse();
+      merged[owner]=BridgeScalar.layered(old.baseCurve,[
+        for(final lane in old.lanes)
+          if(lane.id.toString()!=c.laneId)lane
+          else if(c.laneWeight) lane.change(weight:value)
+          else lane.change(value:value)
+      ]);
+    }
+    }
+  });
+  return merged;
 }
 
 void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
@@ -231,9 +259,8 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
   final masks = <String, (LayerReference, BridgeMask)>{};
-  (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
-    final next =
-        replace ? edited : keptUnderExpression(channel.scalar, edited);
+  final merged=mergedLaneEdits(edits,replace:replace);
+  (replace ? merged : withLinkedPartners(merged)).forEach((channel, next) {
     final writer = artworkLayer ?? changes.bind(channel.entry.layer);
     final layerId = writer.internallayerId.toString();
     if (channel.prop != null) {
@@ -371,7 +398,7 @@ void previewChannelEdits({
 (UuidValue, BridgeTransform)? liveTransformOf(
     Map<GraphChannel, BridgeScalar> edits) {
   if (edits.isEmpty || edits.keys.first.prop == null || edits.keys.any((c) => c.clip != null)) return null;
-  final all = withLinkedPartners(edits);
+  final all = withLinkedPartners(mergedLaneEdits(edits));
   final entry = all.keys.first.entry;
   final id = entry.layer.internallayerId;
   var transform = entry.info.transform;
@@ -887,29 +914,7 @@ void applyEasingToSelection({
           !selectedKeys.contains('${channel.id}#${i + 1}')) {
         continue;
       }
-      final t1 = rationalSeconds(keys[i].time);
-      final t2 = rationalSeconds(keys[i + 1].time);
-      final dt = t2 - t1;
-      // Two keys on the same frame have no travel to shape, and dividing by
-      // that gap is how a curve becomes infinities. Leave the pair alone.
-      if (dt <= 0) continue;
-      final eased = curve.sidesFor((keys[i + 1].value - keys[i].value) / dt);
-      next[i] = BridgeKeyframe(
-        time: next[i].time,
-        value: next[i].value,
-        interpIn: next[i].interpIn,
-        interpOut: sides == EaseSides.into ? next[i].interpOut : eased.out,
-      );
-      next[i + 1] = BridgeKeyframe(
-        time: next[i + 1].time,
-        value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ||
-                eased.out is BridgeSideInterp_Dynamic
-            ? next[i + 1].interpIn
-            : eased.inTo,
-        interpOut: next[i + 1].interpOut,
-      );
-      touched = true;
+      if (easeSpan(next, i, curve, sides)) touched = true;
     }
     if (touched) edits[channel] = BridgeScalar.keyframed(next);
   }

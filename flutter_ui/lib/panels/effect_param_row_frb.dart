@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // One effect parameter as an editable row — shared by the Effect controls panel
 // and the Timeline's fold-out, so a parameter behaves the same wherever it is
 // shown.
@@ -376,11 +378,16 @@ class EffectParamRowFrb extends StatelessWidget {
     // sample and no key to sit on, so the row draws the same at every frame —
     // and `scalarWithValueAt` ignores the frame when it writes one. Most rows in
     // most stacks are still, so this is most of what a scrub used to cost here.
-    if (_still) return _build(context, playhead.value);
-    return ValueListenableBuilder<int>(
+    final child=_still ? _build(context, playhead.value) : ValueListenableBuilder<int>(
       valueListenable: playhead,
       builder: (context, frame, _) => _build(context, frame),
     );
+    if(!twoColumn || valueColumn!=null || !enabled || driven!=null) return child;
+    final axes=_animatableScalarsOf(value);
+    if(axes==null || axes.isEmpty)return child;
+    final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
+    return effectAnimationRows(context,child,path,comp,axes,onSeek,
+      ()=>context.read<LumitUiState>().model.refreshIfMoved());
   }
 
   bool get _still {
@@ -462,9 +469,9 @@ class EffectParamRowFrb extends StatelessWidget {
     Widget name(double lit) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onLabelTap,
-          child: nameGroup == null && controlRow == null
+          child: nameGroup == null && controlRow == null && valueColumn == null
               ? labelText(lit)
-              : Row(children: [
+              : Row(mainAxisSize: MainAxisSize.min, children: [
                   propertyLabel(t, nameGroup, labelText(lit)),
                   ControlMark(controlRow),
                 ]),
@@ -1827,6 +1834,7 @@ class EffectParamRowFrb extends StatelessWidget {
     void Function()? setExpression,
     bool integer = false,
   }) {
+    scalar = scalar.baseCurve;
     // The drag paces itself by the declared slider span, so a 0–1 parameter and
     // a 0–500 one both feel the same under the pointer. An integer row steps
     // whole numbers and never shows decimals (docs/08 §1.2's Int kind).
@@ -1859,8 +1867,7 @@ class EffectParamRowFrb extends StatelessWidget {
           // holds the value already there, so nothing moves — and the drag
           // then has a key to carry in the graph.
           onStart: () {
-            if (scalar.field0
-                .any((k) => comp.frameAtTime(time: k.time) == frame)) {
+            if (keysOfScalar(scalar)!.any((k) => comp.frameAtTime(time: k.time) == frame)) {
               return false;
             }
             write(scalarWithValueAt(scalar, sampled, comp, frame));
@@ -2712,8 +2719,10 @@ class EffectPointRowFrb extends StatelessWidget {
   /// engine cannot.
   final BridgeRowRef? controlRow;
 
+  final String? rowPath;
   const EffectPointRowFrb({
     super.key,
+    this.rowPath,
     this.ownerLayerId,
     this.controlRow,
     required this.effectId,
@@ -2764,14 +2773,17 @@ class EffectPointRowFrb extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     // Still on both axes: nothing here follows a scrub. See the note on
     // `EffectParamRowFrb.build`.
-    if (_scalar(xValue) is BridgeScalar_Static &&
-        _scalar(yValue) is BridgeScalar_Static) {
-      return _build(context, playhead.value);
-    }
-    return ValueListenableBuilder<int>(
-      valueListenable: playhead,
-      builder: (context, frame, _) => _build(context, frame),
-    );
+    final x=_scalar(xValue);
+    final y=_scalar(yValue);
+    final child=x is BridgeScalar_Static && y is BridgeScalar_Static
+        ? _build(context,playhead.value)
+        : ValueListenableBuilder<int>(valueListenable:playhead,
+          builder:(context,frame,_)=>_build(context,frame));
+    if(!twoColumn || !enabled || ownerLayerId==null || x==null || y==null)return child;
+    final path=rowPath ?? ParamRowPath.of(context) ?? "${effectPath('$ownerLayerId','$effectId')}/${xParam.id}";
+    return effectAnimationRows(context,child,path,comp,[x,if(!linked)y],onSeek,
+        ()=>context.read<LumitUiState>().model.refreshIfMoved(),
+        components:linked? const {}:{path:'X',"${path.substring(0,path.lastIndexOf('/'))}/${yParam.id}":'Y'});
   }
 
   void _altExpression(BuildContext context, BridgeScalar sx, BridgeScalar sy) {
@@ -2879,8 +2891,8 @@ class EffectPointRowFrb extends StatelessWidget {
   Widget _build(BuildContext context, int frame) {
     final t = ThemeScope.of(context).theme;
     final id = effectId;
-    final sx = _scalar(xValue);
-    final sy = _scalar(yValue);
+    final sx = _scalar(xValue)?.baseCurve;
+    final sy = _scalar(yValue)?.baseCurve;
     final stem = pointStem(xParam.label);
 
     // Both halves as one op where the caller can commit one, so a point moved
@@ -2921,7 +2933,7 @@ class EffectPointRowFrb extends StatelessWidget {
     );
     final Widget label = controlRow == null
         ? words
-        : Row(children: [Flexible(child: words), ControlMark(controlRow)]);
+        : Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: words), ControlMark(controlRow)]);
 
     // Deaf, not faded (docs/15 §5): a control that still answers a drag while
     // looking disabled is worse than one that never changed, and the label's
@@ -3211,7 +3223,7 @@ class EffectPointRowFrb extends StatelessWidget {
             ],
       graphPath: ownerLayerId == null
           ? null
-          : ParamRowPath.of(context) ??
+          : rowPath ?? ParamRowPath.of(context) ??
               '${effectPath('$ownerLayerId', '$id')}/${xParam.id}',
     );
     if (twoColumn) {
@@ -3266,8 +3278,8 @@ double? scalarValueAt(
         BridgeScalar? scalar, CompositionReference comp, int frame) =>
     switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
-      final BridgeScalar_Keyframed keyed =>
-        sampledScalar(keyed, timeOfFrame(comp, frame)),
+      final BridgeScalar s when s is! BridgeScalar_Expression =>
+        sampledScalar(s, timeOfFrame(comp, frame)),
       _ => null,
     };
 
@@ -4014,6 +4026,10 @@ String _basename(String path) {
 List<BridgeEffectInstance> graphInputsOf(LayerReference layer) =>
     [if (layer.getGraphInputs() case final inputs?) inputs];
 
+const transformCropParams = {
+  'left', 'top', 'right', 'bottom', 'feather', 'radius', 'top_left', 'top_right', 'bottom_left', 'bottom_right',
+};
+
 /// The staging behind a drag on an effect parameter, and the writes that end it.
 ///
 /// Held by whichever panel is showing the rows — the Effect controls card and
@@ -4022,6 +4038,16 @@ List<BridgeEffectInstance> graphInputsOf(LayerReference layer) =>
 /// value), and every call that consumes a stack gets a freshly read one with
 /// that edit written into it.
 class EffectStackEditor {
+  bool creatingCrop = false;
+
+  BridgeEffectInstance _newCrop(LayerReference layer, UuidValue? clip) {
+    final crop = layer.stageTransformCrop(clip: clip);
+    for (final entry in _staged.entries) {
+      crop.setValue(id: entry.key.$2, value: entry.value);
+    }
+    return crop;
+  }
+
   /// Where a **group header's** stack is read from
   /// (docs/impl/group-effects.md §6), set by whichever panel is showing a
   /// header's rows — the third place [stackWith] can look, after the layer's
@@ -4125,6 +4151,12 @@ class EffectStackEditor {
 
   List<BridgeEffectInstance>? _stackAt(
       LayerReference layer, UuidValue? clip, bool onCompClock) {
+    if (creatingCrop) {
+      final EffectTarget target = (layer: layer, clip: clip);
+      final stack = target.instances(onCompClock: onCompClock, includeTransform: true);
+      return [...stack]..insert(clip != null && stack.isNotEmpty && stack.first.id() == clip ? 1 : 0,
+          _newCrop(layer, clip));
+    }
     if (clip == null) return stackWith(layer);
     try {
       final EffectTarget target = (layer: layer, clip: clip);
@@ -4217,7 +4249,7 @@ class EffectStackEditor {
     }
     // The stack is read *inside* the closure: a held tick must send the newest
     // staged value, not the one that was current when it was held.
-    if (clip!=null || occurrence!=null){
+    if (creatingCrop || clip!=null || occurrence!=null){
     _throttle.request(() {
       if (_stackAt(layer, clip, onCompClock) case final stack?) {
         comp.renderFrameWithPreview(
@@ -4267,7 +4299,10 @@ return;}
     }
     var committed = false;
     try {
-      if (_stackAt(layer, clip, onCompClock) case final stack?) {
+      if (creatingCrop) {
+        layer.adoptTransformCrop(clip: clip, crop: _newCrop(layer, clip));
+        committed = true;
+      } else if (_stackAt(layer, clip, onCompClock) case final stack?) {
         layer.setEffects(effects: stack, lightNames: modelLightNames());
         committed = true;
       }

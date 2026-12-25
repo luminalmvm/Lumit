@@ -221,6 +221,11 @@ fn integral(p: &Property, lt: f64) -> f64 {
     };
     let mut cuts = vec![from];
     match &p.animation {
+        Animation::Layered(_) => {
+            p.animation.visit_times(&mut |t| {let t=t.to_f64(); if t>from && t<to {cuts.push(t);} });
+            cuts.sort_by(f64::total_cmp);
+            cuts.dedup();
+        }
         Animation::Static(_) | Animation::Expression(_) => return p.value_at(lt) * lt,
         Animation::Keyframed(keys) => cuts.extend(
             keys.iter()

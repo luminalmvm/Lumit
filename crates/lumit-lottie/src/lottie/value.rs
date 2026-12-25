@@ -163,7 +163,7 @@ impl<'a> Clock<'a> {
     #[must_use]
     pub fn value(&self, p: &Property, lt: f64) -> f64 {
         match p.animation {
-            Animation::Expression(_) => p.value_at_with_context(lt, self.context(lt)),
+            Animation::Layered(_) | Animation::Expression(_) => p.value_at_with_context(lt, self.context(lt)),
             _ => p.value_at(lt),
         }
     }
@@ -208,7 +208,7 @@ impl<'a> Clock<'a> {
                 [a, b] => a.value != b.value,
                 _ => false,
             }),
-            Animation::Expression(_) => true,
+            Animation::Layered(_) | Animation::Expression(_) => true,
         }
     }
 
@@ -297,7 +297,7 @@ impl<'a> Clock<'a> {
         }
         if rgb
             .iter()
-            .any(|p| matches!(p.animation, Animation::Expression(_)))
+            .any(|p| matches!(p.animation, Animation::Layered(_) | Animation::Expression(_)))
         {
             self.baked.set(true);
         }
@@ -511,7 +511,7 @@ pub fn curve(p: &Property) -> Option<Curve> {
             last: *v,
         }),
         Animation::Keyframed(k) => Some(keys::curve(k)),
-        Animation::Expression(_) => None,
+        Animation::Layered(_) | Animation::Expression(_) => None,
     }
 }
 

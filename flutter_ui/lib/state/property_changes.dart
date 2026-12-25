@@ -27,6 +27,7 @@ extension PropertyLayer on LayerReference {
       internalprojectId: internalprojectId,
       internalcompId: internalcompId,
       internallayerId: internallayerId,
+      graphClip: graphClip,
       edit: change);
 }
 

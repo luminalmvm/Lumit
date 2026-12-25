@@ -1,14 +1,6 @@
 //! What an effect *is*, as a value rather than as a variant
 //! (docs/impl/effect-registry.md §2.4, §2.6).
 //!
-//! **In plain terms.** Lumit used to know its effects the way a switchboard knows
-//! its lines: one giant list written into the program, with a matching entry in
-//! four other places, and no way for a line to exist that was not soldered in.
-//! This module is the replacement — an effect is a **value** implementing
-//! [`EffectDef`], and the catalogue is a list of those values. Looking an effect
-//! up by name gives you something you can call, so the places that used to ask
-//! "which of the thirty-four effects is this?" now simply ask the effect.
-//!
 //! The catalogue itself is deliberately an explicit list ([`catalogue!`] in
 //! `catalogue.rs`) rather than something assembled before `main` runs: the
 //! Add-effect menu, the command palette and the preset browser are all driven
@@ -17,6 +9,7 @@
 //! (docs/12), and in time the user's own — arrive through the same trait object
 //! at run time, which is the seam this arrangement exists for.
 
+pub mod working;
 use std::sync::Arc;
 
 use super::markers::MarkerContext;
@@ -322,6 +315,16 @@ pub struct AudioOpenContext {
 }
 
 pub trait EffectDef: Sync + Send + 'static {
+    fn device_pass(&self) -> Option<&dyn working::DevicePass> {
+        None
+    }
+
+    fn apply_working(&self, frame: working::Frame<'_>) -> Result<Vec<half::f16>, String> {
+        frame.apply_cpu(self)
+    }
+    fn transition(&self) -> Option<&dyn crate::sequence::transition::edge::Plugin> {
+        None
+    }
     fn audio_sidechain(&self) -> Option<(&str, u32)> {
         None
     }

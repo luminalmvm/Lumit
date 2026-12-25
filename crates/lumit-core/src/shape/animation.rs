@@ -21,7 +21,11 @@ impl Visitor for Sample<'_> {
         }
         Some(())
     }
-    fn paths(self, _: &mut [crate::mask::PathKeyframe]) -> Option<()> {
+    fn path_keys(
+        self,
+        _: &mut crate::mask::BezierPath,
+        _: &mut Vec<crate::mask::PathKeyframe>,
+    ) -> Option<()> {
         Some(())
     }
 }
@@ -34,7 +38,11 @@ macro_rules! properties {
 
 pub(crate) trait Visitor: Copy {
     fn property(self, p: &mut Property) -> Option<()>;
-    fn paths(self, keys: &mut [crate::mask::PathKeyframe]) -> Option<()>;
+    fn path_keys(
+        self,
+        path: &mut crate::mask::BezierPath,
+        keys: &mut Vec<crate::mask::PathKeyframe>,
+    ) -> Option<()>;
     fn properties<'a>(self, values: impl IntoIterator<Item = &'a mut Property>) -> Option<()> {
         for p in values {
             self.property(p)?;
@@ -67,7 +75,7 @@ pub(crate) trait Visitor: Copy {
             gradient_highlight,
             gradient_highlight_angle
         )?;
-        self.paths(&mut item.path_keys)?;
+        self.path_keys(&mut item.path, &mut item.path_keys)?;
         self.properties(&mut item.dashes)?;
         for channels in [&mut item.fill, &mut item.stroke, &mut item.gradient_colour]
             .into_iter()

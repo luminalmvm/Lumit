@@ -182,49 +182,6 @@ pub fn fresh_seed() -> u32 {
 /// [`instantiate`] keeps the pure schema defaults (tests, presets).
 pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<EffectInstance> {
     let mut inst = instantiate(match_name)?;
-    if match_name == "transform" {
-        for p in &mut inst.params {
-            let v = match p.id.as_str() {
-                "anchor_x" | "position_x" => w * 0.5,
-                "anchor_y" | "position_y" => h * 0.5,
-                _ => continue,
-            };
-            p.value = EffectValue::Float(Property::fixed(v));
-        }
-    }
-    // The flare's light is px@comp, so its tasteful default — the
-    // upper-left third (§1.2) — needs the actual raster.
-    if match_name == "lens_flare" {
-        for p in &mut inst.params {
-            let v = match p.id.as_str() {
-                "light_x" => w * 0.33,
-                "light_y" => h * 0.30,
-                _ => continue,
-            };
-            p.value = EffectValue::Float(Property::fixed(v));
-        }
-    }
-    // Depth of field's Focus point is the same shape of default: a fresh
-    // instance should focus on the middle of the frame, which is where the
-    // subject usually is and is the only guess that is never absurd. The schema
-    // declares (0, 0) because it cannot know the raster; landing focus in the
-    // top-left corner is exactly the "drop it on and it already looks right"
-    // failure (§1.2).
-    if match_name == "dof" || match_name == "dof_pro" {
-        for p in &mut inst.params {
-            let v = match p.id.as_str() {
-                "focus_point_x" => w * 0.5,
-                "focus_point_y" => h * 0.5,
-                _ => continue,
-            };
-            p.value = EffectValue::Float(Property::fixed(v));
-        }
-    }
-    // **A fresh Custom shader opens with an example** (owner, 2026-09-01). Here
-    // rather than in `instantiate` for the reason the arms above are here: this
-    // is the UI's apply path, and the pure schema default is what a preset, a
-    // saved project and every test should still get - `a_custom_shader_with_no_
-    // source_is_a_passthrough` says so and stays true.
     if match_name == "custom_shader" {
         inst.extra.insert(
             crate::fx::effects::custom_shader::EXTRA_KEY.to_owned(),
@@ -241,107 +198,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
     // on and it already looks right" failure §1.2 names. The keystone below is
     // §3.48's declared default expressed as fractions of the actual raster.
     for p in &mut inst.params {
-        let v = match (match_name, p.id.as_str()) {
-            ("corner_pin", "upper_left_x") => w * 0.05,
-            ("corner_pin", "upper_left_y" | "upper_right_y") => h * 0.05,
-            ("corner_pin", "upper_right_x") => w * 0.95,
-            ("corner_pin", "lower_left_x") => 0.0,
-            ("corner_pin", "lower_left_y" | "lower_right_y") => h * 0.95,
-            ("corner_pin", "lower_right_x") => w,
-            // Planar track's quad (docs/08 §3.87) is the same default
-            // for the same reason, and a rectangle in the middle third rather
-            // than the corner pin's near-full-frame keystone: a fresh quad is
-            // a thing to drag onto a surface, and one starting at the frame's
-            // own edges is harder to grab than one starting inside it.
-            ("planar_track", "upper_left_x" | "lower_left_x") => w * 0.34,
-            ("planar_track", "upper_right_x" | "lower_right_x") => w * 0.66,
-            ("planar_track", "upper_left_y" | "upper_right_y") => h * 0.34,
-            ("planar_track", "lower_left_y" | "lower_right_y") => h * 0.66,
-            // The two search points are px@comp for the same reason,
-            // and start apart in the middle third so a fresh two-point track has
-            // a line between them to measure a turn along.
-            ("planar_track", "point1_x") => w * 0.44,
-            ("planar_track", "point1_y") => h * 0.44,
-            ("planar_track", "point2_x") => w * 0.56,
-            ("planar_track", "point2_y") => h * 0.56,
-            // Wave 2's Transitions batch (docs/08 §3.71) joins them: an Iris
-            // wipe's centre is px@comp for the same reason; its two radii
-            // are lengths, not positions, so they need no centring.
-            ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_x") => w * 0.5,
-            ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_y") => h * 0.5,
-            ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_x") => w * 0.5,
-            ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_y") => h * 0.5,
-            // The Point control is the same default once more: a fresh
-            // crosshair belongs in the middle of the frame, which is the only
-            // guess that is never absurd, and a schema constant cannot know the
-            // raster.
-            ("point_control", "point_x") => w * 0.5,
-            ("point_control", "point_y") => h * 0.5,
-            // Points sample's query point is the same default for the
-            // same reason: "how far is the nearest particle from here" wants a
-            // "here" somebody can see, and the schema cannot know the raster.
-            ("points_sample", "position_x") => w * 0.5,
-            ("points_sample", "position_y") => h * 0.5,
-            // Radial blur's centre is px@comp as well, so it joins the
-            // list for the reason every other member is on it: a stored 960,
-            // 540 is the middle of a 1080p comp and the top-left quarter of a
-            // 4K one, and a fresh radial blur must spin about the middle of
-            // whatever frame it landed on.
-            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_x")
-            | ("jolt", "origin_x")
-            | ("light_rays", "source_x") => w * 0.5,
-            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_y")
-            | ("jolt", "origin_y")
-            | ("light_rays", "source_y") => h * 0.5,
-            // Denoise's sample starts in the middle until Learn moves it.
-            ("denoise", "sample_x") => w * 0.5,
-            ("denoise", "sample_y") => h * 0.5,
-            // Card wipe's Transition width is a distance across the frame,
-            // and its declared half-a-frame default is only *half a frame* on
-            // the comp it landed on. The default Flip order runs left to
-            // right, so the width is the axis it is measured along.
-            ("card_wipe", "transition_width") => w * 0.5,
-            // Tile's centre is the same default for a stronger reason:
-            // its whole-frame default tile is only the *identity* if it is cut
-            // from the middle of the frame, so a schema constant of 960, 540 on
-            // a 4K comp would make a fresh Tile shift the picture — the one
-            // thing §1.2 says dropping an effect on must never do.
-            ("tile", "tile_centre_x") => w * 0.5,
-            ("tile", "tile_centre_y") => h * 0.5,
-            // The tile's own size and the output window's join it too, for
-            // that same reason: they are sizes, so they are px@comp,
-            // and the identity is *one whole frame* — which is 1920 × 1080 on
-            // exactly one comp. The actual raster is what makes a fresh Tile
-            // the identity on all the others.
-            ("tile", "tile_width" | "output_width") => w,
-            ("tile", "tile_height" | "output_height") => h,
-            // A Correction's windows start in the middle at 40% of the frame.
-            ("correction", id) if id.starts_with("win") => match id.rsplit('_').next() {
-                Some("x") => w * 0.5,
-                Some("y") => h * 0.5,
-                Some("w") => w * 0.4,
-                Some("h") => h * 0.4,
-                _ => continue,
-            },
-            // Wave 2's Distort II batch (docs/08 §3.55): a Bezier warp's twelve
-            // points are the frame's own corners with the handles at the
-            // thirds — the patch that is exactly the identity — and every one
-            // of them is px@comp, so all twelve need the actual raster.
-            ("bezier_warp", "upper_left_x" | "lower_left_x") => 0.0,
-            ("bezier_warp", "upper_left_y" | "upper_right_y") => 0.0,
-            ("bezier_warp", "upper_right_x" | "lower_right_x") => w,
-            ("bezier_warp", "lower_left_y" | "lower_right_y") => h,
-            ("bezier_warp", "top_left_tangent_x" | "bottom_left_tangent_x") => w / 3.0,
-            ("bezier_warp", "top_right_tangent_x" | "bottom_right_tangent_x") => w * 2.0 / 3.0,
-            ("bezier_warp", "top_left_tangent_y" | "top_right_tangent_y") => 0.0,
-            ("bezier_warp", "bottom_left_tangent_y" | "bottom_right_tangent_y") => h,
-            ("bezier_warp", "left_top_tangent_x" | "left_bottom_tangent_x") => 0.0,
-            ("bezier_warp", "right_top_tangent_x" | "right_bottom_tangent_x") => w,
-            ("bezier_warp", "left_top_tangent_y" | "right_top_tangent_y") => h / 3.0,
-            ("bezier_warp", "left_bottom_tangent_y" | "right_bottom_tangent_y") => h * 2.0 / 3.0,
-            _ => continue,
-        };
-        p.value = EffectValue::Float(Property::fixed(v));
+        if let Some(value) = super::spatial::default_value(match_name, &p.id, w, h) {
+            p.value = EffectValue::Float(Property::fixed(value));
+        }
     }
     // An LFX effect's points are written for a 1920 x 1080 frame, so a fresh
     // one has them moved onto the raster it lands on. A saved instance keeps
@@ -675,6 +534,7 @@ pub fn migrate_document(doc: &mut crate::model::Document) {
         .flat_map(|c| (c.layers.iter()).map(move |l| (l.id, picture_size(read, c, l))))
         .collect();
     let none = |_: uuid::Uuid, _: &str| false;
+    let empty_puppet = |p: &crate::puppet::PuppetBlock| p.pins.is_empty() && p.extra.is_empty();
     for item in &mut doc.items {
         let ProjectItem::Composition(comp) = item else {
             continue;
@@ -694,8 +554,14 @@ pub fn migrate_document(doc: &mut crate::model::Document) {
             migrate_in(layer.graph_inputs.as_mut_slice(), size, size, &none);
             migrate_in(&mut layer.graph.nodes, size, size, &none);
             layer.graph.prune_rows(&layer.effects);
+            if layer.puppet.as_ref().is_some_and(empty_puppet) {
+                layer.puppet = None;
+            }
             if let LayerKind::Sequence { clips } = &mut layer.kind {
                 for clip in clips {
+                    if clip.puppet.as_deref().is_some_and(empty_puppet) {
+                        clip.puppet = None;
+                    }
                     migrate_in(&mut clip.effects, size, size, &none);
                 }
             }

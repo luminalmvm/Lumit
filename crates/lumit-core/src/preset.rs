@@ -121,14 +121,9 @@ pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rationa
     let mut earliest: Option<crate::time::Rational> = None;
     for param in effects.iter().flat_map(|e| &e.params) {
         param.for_each_property(|property| {
-            if let crate::anim::Animation::Keyframed(keys) = &property.animation {
-                if let Some(first) = keys.first() {
-                    earliest = Some(match earliest {
-                        Some(held) if held <= first.time => held,
-                        _ => first.time,
-                    });
-                }
-            }
+            property.animation.visit_times(&mut |time| {
+                earliest = Some(earliest.map_or(time, |old| old.min(time)));
+            });
         });
     }
     earliest
@@ -160,9 +155,8 @@ pub(crate) fn shift_property(
         }
         Some(())
     };
-    if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-        move_keys(keys)?;
-    } else if let Some(mut keys) = property.keys_under_expression() {
+    property.animation.map_clock(&mut |k| move_keys(k))?;
+    if let Some(mut keys) = property.keys_under_expression() {
         move_keys(&mut keys)?;
         property.set_keys_under_expression(&keys);
     }

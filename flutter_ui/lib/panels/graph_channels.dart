@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 
 import '../state/text_documents.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -16,6 +17,7 @@ import '../state/property_changes.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import 'clip_curve_clock.dart';
 import 'artwork_edit_target.dart';
+import '../state/effect_target.dart' show StackGraphReference;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
@@ -105,7 +107,12 @@ class GraphChannel {
   /// Its stroke: an index into the theme's `curve` palette, assigned in
   /// selection order so the outline can tint the row's text to match.
   final int colourIndex;
-  final BridgeScalar scalar;
+  final BridgeScalar stored;
+  BridgeScalar get scalar => stored.baseCurve;
+  final GraphChannel? laneOwner;
+  final String? laneId;
+  final bool laneWeight;
+  final List<GraphChannel> weightOwners;
   final BridgeLayerEntry entry;
   final BridgeClip? clip;
   final ({ArtworkEditTarget target, GraphChannel source})? artwork;
@@ -208,7 +215,11 @@ class GraphChannel {
     required this.id,
     required this.label,
     required this.colourIndex,
-    required this.scalar,
+    required BridgeScalar scalar,
+    this.laneOwner,
+    this.laneId,
+    this.laneWeight=false,
+    this.weightOwners=const [],
     required this.entry,
     this.clip,
     this.artwork,
@@ -233,7 +244,7 @@ class GraphChannel {
     this.shapeValue,
     this.shapeStop = 0,
     this.component = -1,
-  });
+  }) : stored=scalar;
 
   factory GraphChannel.forArtwork(
       ArtworkEditTarget target, GraphChannel source, int index) {
@@ -244,7 +255,7 @@ class GraphChannel {
       id: path + source.id.substring(source.path.length),
       label: source.label,
       colourIndex: index,
-      scalar: target.onProgrammeClock(source.scalar),
+      scalar: target.onProgrammeClock(source.stored),
       entry: source.entry,
       artwork: (target: target, source: source),
       prop: source.prop,
@@ -281,7 +292,7 @@ class GraphChannel {
   /// clamped, and a line that overshot on the way was the drawing disagreeing
   /// with both. A transform, a mask value and the Retime are unbounded here,
   /// which is the honest answer — their limits are not a parameter's range.
-  (double?, double?) get hardBounds => switch (param?.kind) {
+  (double?, double?) get hardBounds => laneWeight ? (0.0,100.0) : switch (param?.kind) {
         BridgeParamKind_Float(:final hardMin, :final hardMax) => (
             hardMin,
             hardMax
@@ -354,7 +365,7 @@ class GraphChannel {
   double get staticValue => switch (scalar) {
         BridgeScalar_Static(:final field0) => field0,
         BridgeScalar_Keyframed() => 0,
-        BridgeScalar_Expression() => 0,
+        BridgeScalar_Expression() || BridgeScalar_Layered() => 0,
       };
 }
 
@@ -368,7 +379,7 @@ List<GraphChannel> currentGraphChannels(
     layers: layers,
     scope: ui.propertyScope,
     selected: paths,
-    artworkOf: artworkOf ?? ui.heldArtwork,
+    artworkOf: artworkOf ?? (id) => ui.artworkTargets.heldClip(ui.selectedComp,ui.model,id),
   );
 }
 
@@ -379,6 +390,53 @@ List<GraphChannel> currentGraphChannels(
 /// red/green pair); a float effect parameter yields one, and so does the
 /// Volume row, off the same `volumeDb` the rubber band draws.
 List<GraphChannel> graphChannels({
+  required List<BridgeLayerEntry> layers,
+  required List<String> selected,
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
+  PropertyScope? scope,
+}) {
+  if(!selected.any((path)=>path.contains('/lane/'))) {
+    return _graphChannels(layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
+  }
+  final out=<GraphChannel>[];
+  for(final path in selected) {
+    final split=path.lastIndexOf('/lane/');
+    final base=split<0?path:path.substring(0,split);
+    final parents=_graphChannels(layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
+    if(split<0){out.addAll(parents);continue;}
+    final parts=path.substring(split+6).split('/');
+    if(parts.length!=2)continue;
+    final id=parts.first;
+    final weight=parts.last=='weight';
+    final rows=rowKeysOf([
+      for(final p in parents)
+        if(p.stored.lane(id) case final l?) weight ? l.weight : l.value
+    ]);
+    for(final parent in parents) {
+      final child=laneChannel(parent,id,weight,out.length,rows,weight ? parents : const []);
+      if(child==null)continue;
+      out.add(child);
+      if(weight) break;
+    }
+  }
+  return out;
+}
+
+GraphChannel? laneChannel(GraphChannel parent,String id,bool weight,int index,List<BridgeKeyframe>? rowKeys,List<GraphChannel> owners) {
+  final lane=parent.stored.lane(id);
+  if(lane==null)return null;
+  final art=parent.artwork;
+  final source=art==null ? null : laneChannel(art.source,id,weight,index,null,[for(final p in owners)if(p.artwork case final a?)a.source]);
+  final path=lanePath(parent.path,lane,weight);
+  return GraphChannel(
+    path:path,id:'$path@${parent.id}',label:'${parent.label} · ${lane.title}${weight ? " · ${l10n.animationWeight}" : ""}',
+    colourIndex:index,scalar:weight ? lane.weight : lane.value,
+    entry:parent.entry,scope:parent.scope,clip:parent.clip,
+    artwork:art==null || source==null ? null : (target:art.target,source:source),
+    laneOwner:parent,laneId:id,laneWeight:weight,rowKeys:rowKeys,weightOwners:owners);
+}
+
+List<GraphChannel> _graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
@@ -417,6 +475,12 @@ List<GraphChannel> graphChannels({
       }
     }
     if (entry == null) continue;
+    final tools = placement?.placementTransform;
+    if (placement != null && (path.startsWith('${masksPath(layerId)}/') ||
+        path.startsWith('${paintPath(layerId)}/') || path.startsWith('${puppetPath(layerId)}/'))) {
+      if (tools == null) continue;
+      entry = BridgeLayerEntry(layer: entry.layer.forGraph(placement.id), info: entry.info, cutInfo: entry.cutInfo);
+    }
 
     String busName(String id) =>
         layers.where((e) => e.layer.internallayerId.toString() == id)
@@ -435,15 +499,15 @@ List<GraphChannel> graphChannels({
           info.flow != null)
         (FoldFlowRow(FlowRowKind.inputRate, rate: info.flowInputRate,
             params: info.flow!, depth: 2), l10n.flowInputRate),
-      if (path.startsWith('${textSourcePath(layerId)}/') && info.textSource != null)
+      if (path.startsWith('${textSourcePath(layerId)}/') && info.textSource != null && !info.captionRow)
         (FoldTextRow(info.textSource!, depth: 2),
           info.textSource!.counts ? l10n.sourceTextValue : l10n.sourceText),
       if (path.startsWith('${paintPath(layerId)}/'))
-        for (final stroke in entry.info.paint)
+        for (final stroke in tools?.paint ?? entry.info.paint)
           for (final value in StrokeValue.values)
             (FoldStrokeValueRow(stroke, value, depth: 3), strokeValueLabel(value)),
       if (path.startsWith('${puppetPath(layerId)}/'))
-        for (final pin in entry.info.puppet?.pins ?? const <BridgePuppetPin>[])
+        for (final pin in (tools == null ? entry.info.puppet : tools.puppet)?.pins ?? const <BridgePuppetPin>[])
           for (final value in puppetValuesFor(pin.kind))
             (FoldPuppetValueRow(pin, value, depth: 3), puppetValueLabel(value)),
     ];
@@ -708,10 +772,10 @@ List<GraphChannel> graphChannels({
       final value = TextAnimatorValue.values
           .where((v) => v.name == valueName)
           .firstOrNull;
-      if (value == null) continue;
       final animator = entry.info.textAnimators[index];
       if (selector >= selectorCount(animator)) continue;
       final s = selectorAt(animator, selector);
+      if (value == null) continue;
       var copies = const <double>[];
       if (value == TextAnimatorValue.staggerAmount &&
           s.kind == BridgeSelectorKind.stagger) {
@@ -825,7 +889,7 @@ List<GraphChannel> graphChannels({
       final valueName = tail < 0 ? rawValue : rawValue.substring(0, tail);
       final vertex =
           tail < 0 ? -1 : int.tryParse(rawValue.substring(tail + 1)) ?? -1;
-      for (final mask in entry.info.masks) {
+      for (final mask in tools?.masks ?? entry.info.masks) {
         if (mask.id.toString() != maskId) continue;
         final value =
             MaskValue.values.where((v) => v.name == valueName).firstOrNull;

@@ -33,6 +33,10 @@ impl EffectParam {
             return false;
         };
         let keys = match animation {
+            Animation::Layered(_) => {
+                self.seed_keys = Some(Property {animation,extra:Default::default()});
+                return true;
+            }
             Animation::Static(v) => {
                 *seed = whole(v);
                 Vec::new()

@@ -69,8 +69,9 @@ pub fn worn_for_picture(
     doc: &Document,
     layer: &Layer,
     picture: crate::sequence::Shown<'_>,
+    lt: f64,
 ) -> Option<Layer> {
-    let worn = crate::sequence::effect_stack::worn_for_picture(doc, layer, picture);
+    let worn = crate::sequence::effect_stack::worn_for_picture(doc, layer, picture, lt);
     expand_worn(doc, layer, worn)
 }
 

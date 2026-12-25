@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 // The graph editor's maths, all pure so it unit-tests without a widget tree
 // and never crosses the bridge from a build or a paint.
 //
@@ -61,6 +62,7 @@ List<BridgeKeyframe> keysInTimeOrder(List<BridgeKeyframe> keys) {
 }
 
 List<BridgeKeyframe> keysOf(BridgeScalar scalar) => switch (scalar) {
+      BridgeScalar_Layered(:final field0) => keysOf(field0),
       BridgeScalar_Keyframed(:final field0) => field0,
       BridgeScalar_Static() => const [],
       BridgeScalar_Expression() => const [],
@@ -322,6 +324,7 @@ double evaluateKeys(List<BridgeKeyframe> keys, double t) {
 }
 
 double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
+      final BridgeScalar_Layered stack => evaluateStack(stack,t),
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed(:final field0) => evaluateKeys(field0, t),
       // An expression has no curve to draw here: only the engine can run it,
@@ -1975,7 +1978,7 @@ BridgeSideInterp inheritedSide(BridgeSideInterp? facing) => switch (facing) {
 List<BridgeKeyframe> rowKeysOf(Iterable<BridgeScalar> axes) {
   final keyed = [
     for (final axis in axes)
-      if (axis case BridgeScalar_Keyframed(:final field0)) field0,
+      if (axis.baseCurve case BridgeScalar_Keyframed(:final field0)) field0,
   ];
   if (keyed.isEmpty) return const [];
   final lead = keyed.first;

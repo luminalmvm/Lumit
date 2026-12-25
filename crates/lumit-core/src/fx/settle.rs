@@ -39,15 +39,15 @@ pub fn keep(fx: &mut EffectInstance, pressed: Pressed, at: Rational) {
 /// there, and a row an expression drives stays the expression's.
 pub fn write_row(value: &mut EffectValue, written: Value, at: Rational) {
     fn set(property: &mut Property, v: f64, at: Rational) {
-        if let Animation::Static(held) = &mut property.animation {
+        if let Animation::Static(held) = property.animation.base_mut() {
             *held = v;
             return;
         }
-        if matches!(property.animation, Animation::Expression(_)) {
+        if matches!(property.animation.base(), Animation::Expression(_)) {
             return;
         }
         property.insert_key_preserving_shape(at);
-        if let Animation::Keyframed(keys) = &mut property.animation {
+        if let Animation::Keyframed(keys) = property.animation.base_mut() {
             let there = keys
                 .iter_mut()
                 .find(|key| (key.time.to_f64() - at.to_f64()).abs() < 1e-9);

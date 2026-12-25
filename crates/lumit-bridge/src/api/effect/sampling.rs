@@ -52,6 +52,13 @@ pub(super) fn keys_of(keys: Option<&[BridgeKeyframe]>) -> Option<Vec<Keyframe>> 
 /// `seconds`, with no expression context.
 pub(super) fn sample_at(scalar: BridgeScalar, seconds: f64) -> f64 {
     match scalar {
+        BridgeScalar::Layered(base,lanes) => {
+            let v = sample_at(*base,seconds);
+            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes,Rational::ZERO) {
+                Ok(Animation::Layered(s)) => s.apply(v,seconds),
+                _ => v,
+            }
+        }
         BridgeScalar::Static(value) => value,
         BridgeScalar::Keyframed(keys) => {
             let keys: Vec<Keyframe> = keys
@@ -161,6 +168,13 @@ pub(super) fn sample_scalar_with_context(
     }
     let seconds = seconds_of(time);
     match scalar {
+        BridgeScalar::Layered(base,lanes) => {
+            let v = sample_scalar_with_context(*base,time,layer,held,row);
+            match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes,Rational::ZERO) {
+                Ok(Animation::Layered(s)) => s.apply(v,seconds),
+                _ => v,
+            }
+        }
         BridgeScalar::Static(value) => value,
         BridgeScalar::Keyframed(keys) => {
             let keys: Vec<Keyframe> = keys

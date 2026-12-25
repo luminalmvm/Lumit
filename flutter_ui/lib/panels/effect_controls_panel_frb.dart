@@ -89,6 +89,7 @@ import 'shader_editor.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'project_graph_drop.dart';
+import 'template_place.dart';
 import 'layer_fold_frb.dart'
     show
         asOneUndoStep,
@@ -119,11 +120,14 @@ import 'effect_commands.dart';
 import 'param_row_menu.dart' show menuGroups;
 import 'placeholder.dart';
 import 'preset_save.dart';
+import 'preset_actions.dart';
 import 'row_filter.dart';
 import 'flow_rows_frb.dart';
 import 'source_rows_frb.dart';
 import 'text_animator_rows_frb.dart';
 import 'timeline_timings.dart';
+
+part 'transform_crop.dart';
 
 class EffectControlsPanelFrb extends StatefulWidget {
   const EffectControlsPanelFrb({super.key});
@@ -234,6 +238,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final app = Provider.of<LumitState>(context, listen: false);
     final ws = ui.workspace;
     final target = clipTarget ?? (layer == null ? null : (layer: layer, clip: null));
+    final text=target==null?null:(presetArtwork(ui,target)?.layer??layer);
     final pastable = ui.clipboard.kind == ClipboardKind.effects;
     void changed() {
       app.notifyDocumentChanged();
@@ -325,18 +330,19 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 ),
               ],
               [
-                if (layer != null && effects.isNotEmpty)
+                if (text?.getText()!=null)
+                  row('save-text',MenuLabel(l10n.presetBrowserText,ticked:false),
+                      ()=>saveTextStylePreset(context,ui,text!)),
+                if (target != null && effects.isNotEmpty)
                   row('save', MenuLabel(l10n.savePresetEllipsis, ticked: false),
-                      () => _saveStackPreset(ui, layer)),
-                if (layer != null)
+                      () => saveLayerPreset(context,ui,target.layer.forGraph(target.clip))),
+                if (target != null)
                   row('load', MenuLabel(l10n.loadPresetEllipsis, ticked: false),
                       () async {
                     final path = await pickPresetToOpen();
                     if (path == null) return;
                     try {
-                      layer.pasteEffects(
-                          text: await readEffectPreset(path: path),
-                          atFrame: ui.playheadFrame.value);
+                      target.paste(await readEffectPreset(path:path),ui.playheadFrame.value);
                     } catch (_) {
                       app.postNotice(l10n.presetFileNotPreset, error: true);
                       return;
@@ -359,9 +365,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       },
     );
   }
-
-  Future<void> _saveStackPreset(LumitUiState ui, LayerReference layer) =>
-      saveLayerPreset(context, ui, layer);
 
   UuidValue? _renamingEffect;
 
@@ -668,7 +671,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (layer == null) return;
     final target = selectedEffectTargets(ui, [layer]).singleOrNull;
     if (target == null) return;
-    ui.setEffectSelection(target.layer, [for (final e in target.instances()) e.id()], clip: target.clip);
+    ui.setEffectSelection(target.layer, [for (final e in target.appliedInstances()) e.id()], clip: target.clip);
   }
 
   /// The one read behind the *driven* rows. A wire's colour is its **source**
@@ -945,17 +948,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         if (group.length < 2 || group.any((p) => !p.clip.controlsLoaded)) continue;
         final owner = commonClipProperties(group, _isOpen, height);
         for (final row in owner.drawnRows) {
-          controls.add(timelinePropertyRow(owner: owner, row: row, comp: comp,
+          final paths = (owner.shared[row] ?? [row]).map(owner.pathOf).toList();
+          controls.add(PropertyPick.rows(ui.selectedProperties, paths).controls(context, ui.pickControlProperties,
+              timelinePropertyRow(owner: owner, row: row, comp: comp,
               clipLayers: layers, onPointerDown: (_) {},
               valueColumn: const ValueColumn(renderGroupWidth, 2),
               timingsColumn: const ValueColumn(0, 0), baseIndent: 0,
               others: const [], selected: const [], colours: const {},
-              onSelectProperty: (_) {}, onEditProperty: (_) {}, keysPickedOn: (_) => const {},
+              onSelectProperty: (_) {},
+              onEditProperty: (_) => ui.pickControlProperties(paths, editing: true), keysPickedOn: (_) => const {},
               playheadFrame: ui.playheadFrame.value, onSeek: ui.scrubTo,
               onToggle: _toggle, onFoldPaths: null, onChanged: () {
                 context.read<LumitState>().notifyDocumentChanged();
                 ui.model.refresh();
-              }));
+              })));
         }
       }
       final (num, den) = ui.model.fpsExact;
@@ -984,7 +990,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   Widget _orOverlap(
       BuildContext context, CompositionReference comp, Widget child) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    return ValueListenableBuilder<({LayerReference layer, UuidValue clip})?>(
+    return ValueListenableBuilder<({LayerReference layer, UuidValue clip, bool? edge})?>(
       valueListenable: ui.cutOverlap,
       builder: (context, overlap, _) =>
           overlap == null || overlap.layer.internalcompId != comp.internalid
@@ -993,21 +999,22 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     );
   }
 
-  ({int? revision, UuidValue clip, BridgeEffectInstanceInfo? info})? _overlapRead;
+  ({int? revision, UuidValue clip, bool? edge, BridgeEffectInstanceInfo? info})? _overlapRead;
 
   BridgeEffectInstanceInfo? _overlapInfo(
       LumitUiState ui, LayerReference layer, UuidValue clip) {
     final revision = ui.model.revision;
     final held = _overlapRead;
-    if (held != null && held.revision == revision && held.clip == clip) {
+    final edge = ui.cutOverlap.value?.edge;
+    if (held != null && held.revision == revision && held.clip == clip && held.edge == edge) {
       return held.info;
     }
     BridgeEffectInstanceInfo? info;
     try {
-      info = layer.getClipTransition(clip: clip)?.getInfo();
+      info = layer.getClipTransition(clip: clip, edge: edge)?.getInfo();
     } catch (_) {
     }
-    _overlapRead = (revision: revision, clip: clip, info: info);
+    _overlapRead = (revision: revision, clip: clip, edge: edge, info: info);
     return info;
   }
 
@@ -1026,7 +1033,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
           if (c.id == clipId) clip = c;
         }
-        final fx = clip?.transition == null
+        final edge = ui.cutOverlap.value?.edge;
+        final nameOnClip = switch (edge) {null => clip?.transition, true => clip?.transitionOut, false => clip?.transitionIn};
+        final fx = nameOnClip == null
             ? null
             : _overlapInfo(ui, layer, clipId);
         if (entry == null || clip == null || fx == null) {
@@ -1036,12 +1045,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         }
         _effects.groupStack = null;
         _effects.clipStack = () => [
-              if (layer.getClipTransition(clip: clipId) case final t?) t,
+              if (layer.getClipTransition(clip: clipId, edge: edge) case final t?) t,
             ];
         var swept = const <String>{};
         var name = fx.name;
         for (final kind in transitionKinds) {
-          if (kind.matchName == clip.transition) {
+          if (kind.matchName == nameOnClip) {
             swept = kind.sweptRows.toSet();
             name = engineLabel(kind.label);
           }
@@ -1061,7 +1070,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               layerName: name,
               clipOn: entry.info.name,
               mark: l10n.effectControlsTransition,
-              onMenu: (_) {},
+              onMenu: (at) => showMenuAt<void>(context:context,position:at,rows:(close)=>[
+                MenuRow(onPressed:(){
+                  close(null);
+                  saveTransitionPreset(context,ui,clip!);
+                },child:MenuLabel(l10n.presetBrowserTransition))
+              ]),
             ),
             Expanded(
               child: FxKeyStripHost(
@@ -1103,7 +1117,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
         if (entry == null || clip == null) return const SizedBox.shrink();
         final stack = _clipRead.read((entry: entry, clip: clip));
-        final applied = stack.where((fx) => clip.isAppliedEffect(fx.id)).toList();
+        final applied = stack.where((fx) => !fx.transformCrop && clip.isAppliedEffect(fx.id)).toList();
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
         final span = (first, length < 1 ? 1 : length);
@@ -1197,7 +1211,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
-                              if (clip.isAppliedEffect(stack[i].id))
+                              if (!stack[i].transformCrop && clip.isAppliedEffect(stack[i].id))
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -1503,6 +1517,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             ),
             Expanded(
               child: DragTarget<EffectDragData>(
+                onWillAcceptWithDetails: (d) => d.data.name.isNotEmpty,
                 onAcceptWithDetails: (details) {
                   try {
                     comp.addGroupEffect(group: gid, name: details.data.name);
@@ -1672,8 +1687,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final layersRead = _layersRead(ui.model.layers);
     void addToLayer(String name) => ui.addEffect(layer, name);
     void stackMenu(Offset at) => _showStackMenu(context, at,
-        effects:
-            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
+        effects: (ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects)
+            .where((fx) => !fx.transformCrop).toList(),
         onAdd: addToLayer,
         layer: layer);
 
@@ -1745,7 +1760,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     // the *layer*, and this panel is about the effects on it.
                     // Settings → Interface brings them back together. The
                     // filter reaches Transform's rows either way.
-                    if (hasAuthoredProperties(info.kind))
+                    if (hasAuthoredProperties(info))
                       LayerPropertySections(
                         entry: entry!,
                         comp: comp,
@@ -1819,7 +1834,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     // layer that is not a Text layer has no letters to animate.
                     // Its rows listen to the playhead one at a time, so the card
                     // itself does not have to.
-                    if (!hasAuthoredProperties(info.kind) && _filter.needle.isEmpty)
+                    if (!hasAuthoredProperties(info) && _filter.needle.isEmpty)
                     TextAnimatorRowsFrb(
                       key: ValueKey<String>(
                           'anim-card-${layer.internallayerId}'),
@@ -1849,7 +1864,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                               style: true,
                               material: true),
                     ],
-                    if (info.effects.isEmpty)
+                    if (info.effects.every((fx) => fx.transformCrop))
                       _EmptyStack(onAdd: addToLayer)
                     else ...[
                       // The rack sits under its own Audio heading at the foot
@@ -1898,7 +1913,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           {required bool audio}) =>
       [
         for (var i = 0; i < effects.length; i++)
-          if (effects[i].audio == audio) i,
+          if (!effects[i].transformCrop && effects[i].audio == audio) i,
       ];
 
   /// One twirling heading over a group of cards — the Audio rack's and the
@@ -3214,16 +3229,16 @@ class _EffectSection extends StatelessWidget {
     );
     if (style || inputs || material || group != null) return section;
     final target = (layer: layer, clip: clip);
-    return FxDropZone<NodeGraphDragData>(
-      accepts: (_) => target.acceptsGraph(context.read<LumitUiState>()),
-      onDropped: (data, after) {
+    return FxDropZone<Object>(
+      accepts: (data) => graphEffectDrop(data) && target.acceptsGraph(context.read<LumitUiState>()),
+      onDropped: (data, after) async {
         final stack = _instances();
         final index = stack.indexWhere((fx) => fx.id() == id);
         if (index < 0) return;
         final slot = after ? index + 1 : index;
         final ui = context.read<LumitUiState>();
-        if (ui.applySavedGraph(target, data.comp,
-            before: slot < stack.length ? stack[slot].id() : null)) {
+        if (await applyGraphDrop(context.read<LumitState>(), ui, target, data,
+            before: slot < stack.length ? stack[slot].id() : null) && context.mounted) {
           onStackChanged();
         }
       },
@@ -3547,6 +3562,7 @@ class _EffectSection extends StatelessWidget {
               param.id,
               next.id,
               EffectPointRowFrb(
+            rowPath: base.isEmpty ? _rowPathBase(id) == null ? null : '${_rowPathBase(id)}/${param.id}' : '$base/${param.id}',
             key: ValueKey<String>('fx-row-$id-${param.id}-pair'),
             controlRow: !onStack
                 ? null
@@ -3969,6 +3985,10 @@ class TransformCard extends StatelessWidget {
     final share = ShareRows.maybeOf(context);
     final named = share != null && share.active ? share : null;
     final owner = layer.internallayerId.toString();
+    final ui = context.read<LumitUiState>();
+    final path = placement == null
+        ? artwork?.placement.propertyPath(transformPath(owner)) ?? transformPath(owner)
+        : effectPath(clipFoldPrefix(placement!.id), '${placement!.transformEffect ?? placement!.id}');
     final title = engineLabel('Transform');
     final needle = title.toLowerCase().contains(filter) ? '' : filter;
     final rows = TransformRowsFrb(
@@ -3990,10 +4010,16 @@ class TransformCard extends StatelessWidget {
       twoColumn: true,
       filter: needle,
     ).rows(context);
-    if (rows.isEmpty) return const SizedBox.shrink();
+    final crop = artwork == null && const {
+      BridgeLayerKind.footage, BridgeLayerKind.solid, BridgeLayerKind.precomp,
+      BridgeLayerKind.sequence, BridgeLayerKind.text, BridgeLayerKind.shape,
+    }.contains(kind) && (needle.isEmpty || engineLabel('Crop').toLowerCase().contains(needle));
+    if (rows.isEmpty && !crop) return const SizedBox.shrink();
     return FxSection(
         title: title,
         open: open || needle.isNotEmpty,
+        onSelect: () => ui.focusPictureProperty(path),
+        pick: PropertyPick(ui.selectedProperties, path),
         onToggle: onToggle,
         onContextMenu: artwork != null || placement != null ? null : (at) =>
             showTransformMenu(context, at, layer, onChanged: onChanged),
@@ -4031,10 +4057,17 @@ class TransformCard extends StatelessWidget {
         ],
         theirs: named == null ? const [] : named.under(transformPath(owner)),
         rows: [
+          if (placement?.placementTransform != null && l10n.clipPictureSizing.toLowerCase().contains(needle))
+            clipSizingRow(context, layer, placement!, onChanged),
           for (final row in rows)
             named != null && row is TransformRowFrb
                 ? named.row(transformGroupPath(owner, row.group), row)
                 : row,
+          if (crop) _TransformCrop(
+            key: ValueKey((layer, placement?.id)),
+            comp: comp, layer: layer, clip: placement, onChanged: onChanged,
+            onSeek: onSeek, playhead: playheadFrame, filtered: needle.isNotEmpty,
+          ),
         ],
       );
   }

@@ -1413,6 +1413,10 @@ void main() {
       p.uiState.setEffectSelection(p.layer, [stack[2].id(), stack[3].id()]);
       await tester.pump();
 
+      final list = tester.stateList<ScrollableState>(find.byType(Scrollable))
+          .firstWhere((s) => s.position.axis == Axis.vertical);
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
       await tester.tapAt(
         tester.getCenter(heading(effectLabelOf(stack[2].name()))),
         buttons: kSecondaryButton,

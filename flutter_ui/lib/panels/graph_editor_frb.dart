@@ -1391,13 +1391,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
     // On a curve the span is cut in two where the key goes, so the curve
     // keeps its course through the new key instead of being bent by it.
-    plantKeyOnChannels(
+    final planted = plantKeyOnChannels(
         channels: [channel],
         frame: frame,
         fps: widget.fps,
         fpsNum: widget.fpsNum,
         fpsDen: widget.fpsDen,
         animateStatic: true);
+    if (planted) widget.onPick?.call(channel.path);
   }
 
   /// Take one key off [channel], keeping every other key exactly as it is.

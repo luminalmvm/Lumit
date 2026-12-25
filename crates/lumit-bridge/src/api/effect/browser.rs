@@ -45,7 +45,22 @@ pub(super) fn presets_in(dir: &std::path::Path, extension: &str) -> Vec<BridgePr
                 .name
                 .filter(|n| !n.trim().is_empty())
                 .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))?;
+            let audio_only = named.effects.as_ref().and_then(|v| v.as_array()).map(|fx| {
+                !fx.is_empty()
+                    && fx.iter().all(|effect| {
+                        effect
+                            .pointer("/effect/match_name")
+                            .and_then(|n| n.as_str())
+                            .is_some_and(lumit_core::fx::builtins::is_audio_effect)
+                    })
+            });
             Some(BridgePresetInfo {
+                audio_only,
+                has_animators: named
+                    .animators
+                    .as_ref()
+                    .and_then(|v| v.as_array())
+                    .map(|a| !a.is_empty()),
                 name,
                 path: path.to_string_lossy().into_owned(),
                 group: group.clone(),

@@ -808,7 +808,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
         Some(EffectValue::Float(p)) if !wired(id) => match &p.animation {
             Animation::Static(v) => v * k <= max,
             Animation::Keyframed(keys) => keys.iter().all(|key| key.value * k <= max),
-            Animation::Expression(_) => false,
+            Animation::Expression(_) | Animation::Layered(_) => false,
         },
         _ => false,
     };

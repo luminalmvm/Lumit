@@ -102,7 +102,16 @@ impl BridgeScalar {
     /// has no layer cannot forget one.
     #[frb(ignore)]
     pub(crate) fn read_at(property: &Property, offset: Rational) -> BridgeScalar {
-        match &property.animation {
+        Self::read_curve(&property.animation,property,offset)
+    }
+
+    #[frb(ignore)]
+    pub(super) fn read_curve(animation: &Animation, property: &Property, offset: Rational) -> Self {
+        match animation {
+            Animation::Layered(stack) => BridgeScalar::Layered(
+                Box::new(Self::read_curve(&stack.base,property,offset)),
+                stack.lanes.iter().map(|lane| BridgeAnimationLane::read(lane,property,offset)).collect(),
+            ),
             Animation::Static(value) => BridgeScalar::Static(*value),
             // A keyframed property with no keys is not a curve anything can
             // evaluate, and the editing ops never produce one (removing the last
@@ -138,6 +147,8 @@ impl BridgeScalar {
     #[frb(ignore)]
     pub(crate) fn animation_at(&self, offset: Rational) -> Result<Animation, BridgeError> {
         match self {
+            BridgeScalar::Layered(base, lanes) => Self::stack_at(base,lanes,offset),
+            BridgeScalar::Static(value) if !value.is_finite() => Err(BridgeError::InvalidKeyframes),
             BridgeScalar::Static(value) => Ok(Animation::Static(*value)),
             BridgeScalar::Keyframed(keys) => {
                 let keys = keys
@@ -155,7 +166,7 @@ impl BridgeScalar {
     /// is no keys). `None` for anything else, which leaves a property's keys.
     #[frb(ignore)]
     pub(crate) fn keys_under_at(&self, offset: Rational) -> Option<Vec<Keyframe>> {
-        let BridgeScalar::Expression(_, _, Some(keys)) = self else {
+        let BridgeScalar::Expression(_, _, Some(keys)) = self.base_scalar() else {
             return None;
         };
         let keys: Vec<Keyframe> = keys
@@ -186,9 +197,10 @@ impl BridgeScalar {
     /// the engine can evaluate are left as they were.
     #[frb(ignore)]
     pub(crate) fn put(&self, property: &mut Property, animation: Animation, offset: Rational) {
-        let was_expression = matches!(property.animation, Animation::Expression(_));
+        let was_expression = matches!(property.animation.base(), Animation::Expression(_));
+        let animation = if matches!(self, BridgeScalar::Layered(..)) {animation} else {property.animation.with_base(animation)};
         property.set_animation(animation);
-        if let BridgeScalar::Expression(_, language, _) = self {
+        if let BridgeScalar::Expression(_, language, _) = self.base_scalar() {
             property.set_expression_language(language.read());
             if let (true, Some(keys)) = (was_expression, self.keys_under_at(offset)) {
                 property.set_keys_under_expression(&keys);
@@ -416,6 +428,10 @@ fn clamp_animation(animation: Animation, bounds: (Option<f64>, Option<f64>)) -> 
         return animation;
     }
     match animation {
+        Animation::Layered(mut stack) => {
+            stack.base = clamp_animation(stack.base, bounds);
+            Animation::Layered(stack)
+        }
         Animation::Static(value) => Animation::Static(value.clamp(lo, hi)),
         Animation::Keyframed(keys) => Animation::Keyframed(
             keys.into_iter()

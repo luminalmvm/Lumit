@@ -64,6 +64,8 @@ import '../shell/fx_console_frb.dart';
 import '../state/comp_time.dart' show timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import 'template_place.dart';
+import 'preset_actions.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import '../state/staged_edit.dart';
@@ -625,6 +627,17 @@ class GraphLayout {
 /// always, and a parameter socket when a wire is on it or when the box is
 /// twirled open. An open box draws a control on each of its [params] rows, as
 /// a node graph composition's does.
+({List<Rect> boxes, List<(Offset,Offset)> wires}) presetGraphLayout(BridgeLayerGraph graph) {
+  final layout = _layoutOf(graph, {
+    for(final p in graph.wiring.layout) graphNodeKey(p.node):Offset(p.x,p.y)
+  }, {}, {}, '', {}, clip:false);
+  final wires = _layerWires(layout,graph.wiring.edges);
+  return (
+    boxes:[for(final box in layout.boxes) box.rect],
+    wires:[for(final (wire,_,_) in wires) (wire.from,wire.to)]
+  );
+}
+
 GraphLayout _layoutOf(
   BridgeLayerGraph graph,
   Map<String, Offset> positions,
@@ -2894,7 +2907,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (_dropChain != key) setState(() => _dropChain = key);
   }
 
-  void _dropGraph(NodeGraphDragData data, Offset global, GraphLayout layout) {
+  Future<void> _dropGraph(Object data, Offset global, GraphLayout layout) async {
     final layer = _layer;
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || layer == null || _graph == null) return;
@@ -2903,7 +2916,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final before = key == null ? null : _effectIdOf(_refOf(key.split('/').first));
     final at = graphClearSpot(_toCanvas(box.globalToLocal(global)),
         layout.boxes.map((b) => b.rect));
-    if (_ui!.applySavedGraph(layer.graphTarget, data.comp, before: before, at: at)) {
+    if (await applyGraphDrop(context.read<LumitState>(), _ui!, layer.graphTarget, data, before: before, at: at) && mounted) {
       _reload();
     }
   }
@@ -2913,6 +2926,12 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _dropped(EffectDragData data, Offset global) {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
+    if(data is PresetDrag){
+      final layer=_layer;
+      if(layer!=null){applyLibraryPreset(data.app,data.ui,data.item,target:layer.graphTarget,
+        point:_toCanvas(box.globalToLocal(global))).then((_){if(mounted)_reload();});}
+      return;
+    }
     final driver = (widget.driversLister ?? listDrivers)()
         .where((d) => d.name == data.name)
         .firstOrNull;
@@ -4103,17 +4122,19 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           // other press still reaches the canvas under it.
           Positioned.fill(
             child: DragTarget<Object>(
-              onWillAcceptWithDetails: (details) => details.data is EffectDragData ||
-                  details.data is NodeGraphDragData && _layer?.graphTarget.acceptsGraph(_ui!) == true,
+              onWillAcceptWithDetails: (details) => details.data is PresetDrag
+                  ? !(details.data as PresetDrag).item.composition && _layer!=null
+                  : details.data is EffectDragData ||
+                  graphEffectDrop(details.data) && _layer?.graphTarget.acceptsGraph(_ui!) == true,
               onMove: (details) {
-                if (details.data is NodeGraphDragData) {
+                if (graphEffectDrop(details.data)) {
                   _aimProjectWire(_projectWire(layout, details.offset));
                 }
               },
               onLeave: (_) => _aimProjectWire(null),
               onAcceptWithDetails: (details) {
                 switch (details.data) {
-                  case final NodeGraphDragData data:
+                  case final data when graphEffectDrop(data):
                     _dropGraph(data, details.offset, layout);
                   case final EffectDragData data:
                     _dropped(data, details.offset);

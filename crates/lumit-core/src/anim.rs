@@ -15,6 +15,7 @@ use crate::{expression::ExpressionContext, time::Rational};
 use serde::{Deserialize, Serialize};
 
 pub mod dynamic;
+pub mod lanes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SideInterp {
@@ -533,6 +534,7 @@ pub enum Animation {
     /// Sorted by time, unique times (enforced by the editing ops).
     Keyframed(Vec<Keyframe>),
     Expression(String),
+    Layered(Box<lanes::Stack>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -546,6 +548,7 @@ pub struct Property {
 impl Animation {
     pub fn scale_values(&mut self, factor: f64) {
         match self {
+            Self::Layered(stack) => stack.scale_values(factor),
             Self::Static(value) => *value *= factor,
             Self::Keyframed(keys) => {
                 for key in keys {
@@ -578,23 +581,15 @@ impl Property {
     }
 
     pub fn value_at(&self, t: f64) -> f64 {
-        match &self.animation {
-            Animation::Static(v) => *v,
-            Animation::Keyframed(keys) => evaluate(keys, t).unwrap_or(0.0),
-            Animation::Expression(expression) => {
-                crate::expression::evaluate_property_at(expression, None, &self.extra, t)
-            }
-        }
+        self.animation.sample(t, &|expression| {
+            crate::expression::evaluate_property_at(expression, None, &self.extra, t)
+        })
     }
 
     pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
-        match &self.animation {
-            Animation::Static(v) => *v,
-            Animation::Keyframed(keys) => evaluate(keys, t).unwrap_or(0.0),
-            Animation::Expression(expression) => {
-                crate::expression::evaluate_property_at(expression, Some(context), &self.extra, t)
-            }
-        }
+        self.animation.sample(t, &|expression| {
+            crate::expression::evaluate_property_at(expression, Some(context.clone()), &self.extra, t)
+        })
     }
 
     /// Change what drives this property, and keep the note an expression reads
@@ -616,13 +611,13 @@ impl Property {
     /// a keyed animation, and a plain number leaves only the number.
     pub fn set_animation(&mut self, animation: Animation) {
         use crate::expression::{script::Slot, script::SLOT_KEY};
-        match (&self.animation, &animation) {
+        match (self.animation.base(), animation.base()) {
             (Animation::Expression(_), Animation::Expression(_)) => {}
             (was, Animation::Expression(_)) => {
                 // A seed of its own, so two properties given the same text
                 // do not wander in step.
                 let seed = (uuid::Uuid::now_v7().as_u128() as u32).max(1);
-                Slot::new(&[self.value_at(0.0)], 0, seed).write(&mut self.extra);
+                Slot::new(&[self.animation.base().sample(0.0, &|_| 0.0)], 0, seed).write(&mut self.extra);
                 let keys = match was {
                     Animation::Keyframed(keys) => keys.clone(),
                     _ => Vec::new(),
@@ -641,7 +636,7 @@ impl Property {
     /// animation's are.
     #[must_use]
     pub fn keys_under_expression(&self) -> Option<Vec<Keyframe>> {
-        if !matches!(self.animation, Animation::Expression(_)) {
+        if !matches!(self.animation.base(), Animation::Expression(_)) {
             return None;
         }
         keys_kept_in(&self.extra)
@@ -650,7 +645,7 @@ impl Property {
     /// Replace the keys under this property's expression; an empty list takes
     /// them away. Nothing happens to a property with no expression.
     pub fn set_keys_under_expression(&mut self, keys: &[Keyframe]) {
-        if matches!(self.animation, Animation::Expression(_)) {
+        if matches!(self.animation.base(), Animation::Expression(_)) {
             self.put_keys_under(keys);
         }
     }
@@ -689,7 +684,7 @@ impl Property {
     }
 
     pub fn is_animated(&self) -> bool {
-        matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
+        matches!(self.animation, Animation::Layered(_)) || matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
     }
 
     /// Put a keyframe at `t` **without changing the curve**.
@@ -715,7 +710,7 @@ impl Property {
     ///
     /// Returns whether a key was added.
     pub fn insert_key_preserving_shape(&mut self, t: Rational) -> bool {
-        let Animation::Keyframed(keys) = &mut self.animation else {
+        let Animation::Keyframed(keys) = self.animation.base_mut() else {
             return false;
         };
         if keys.is_empty() {
@@ -834,11 +829,11 @@ impl Property {
         floor: f64,
         rising: bool,
     ) -> Option<Property> {
-        if to.to_f64() <= from.to_f64() || matches!(self.animation, Animation::Expression(_)) {
+        if to.to_f64() <= from.to_f64() || matches!(self.animation.base(), Animation::Expression(_)) {
             return None;
         }
         let loud_at = if rising { to } else { from };
-        let level = self.value_at(loud_at.to_f64());
+        let level = self.animation.base().sample(loud_at.to_f64(), &|_| 0.0);
         let (loud_side, quiet_side) = shape.sides();
         let key = |time: Rational, value: f64, side: SideInterp| Keyframe {
             time,
@@ -852,7 +847,7 @@ impl Property {
             [key(from, level, loud_side), key(to, floor, quiet_side)]
         };
 
-        let mut keys: Vec<Keyframe> = match &self.animation {
+        let mut keys: Vec<Keyframe> = match self.animation.base() {
             Animation::Keyframed(existing) => existing
                 .iter()
                 .filter(|k| k.time.to_f64() < from.to_f64() || k.time.to_f64() > to.to_f64())
@@ -871,7 +866,7 @@ impl Property {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         Some(Property {
-            animation: Animation::Keyframed(keys),
+            animation: self.animation.with_base(Animation::Keyframed(keys)),
             extra: self.extra.clone(),
         })
     }
@@ -950,6 +945,18 @@ pub fn remapped(animation: &Animation, gain: f64, offset: f64) -> Option<Animati
         other => other,
     };
     match animation {
+        Animation::Layered(stack) => {
+            let mut next = stack.clone();
+            next.base = remapped(&next.base,gain,offset)?;
+            for lane in &mut next.lanes {
+                match lane.blend {
+                    lanes::Blend::Additive => lane.value.scale_values(gain),
+                    lanes::Blend::Override => lane.value = remapped(&lane.value,gain,offset)?,
+                    lanes::Blend::Multiply => {}
+                }
+            }
+            Some(Animation::Layered(next))
+        }
         Animation::Static(v) => Some(Animation::Static(gain * v + offset)),
         Animation::Keyframed(keys) => Some(Animation::Keyframed(
             keys.iter()

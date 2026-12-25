@@ -539,6 +539,7 @@ pub(super) fn affine(p: &mut Property, a: f64, b: f64) {
                 }
             }
         }
+        Animation::Layered(_) => { if let Some(next) = lumit_core::anim::remapped(&p.animation,a,b) {p.animation=next;} },
         Animation::Expression(_) => {}
     }
 }

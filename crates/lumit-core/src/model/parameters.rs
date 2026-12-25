@@ -57,6 +57,7 @@ macro_rules! stored_effects {
                 self.effects.$iter()
                     .chain(self.graph.$iter().flat_map(|g| &$($m)? g.nodes))
                     .chain(&$($m)? self.transition)
+                    .chain(self.edges.$iter().flatten().map(|e| &$($m)? **e))
                     .chain(&$($m)? self.inputs)
                     .chain(self.grade_versions.$iter().flat_map(|g| &$($m)? g.versions)
                         .flat_map(|v| &$($m)? v.effects))

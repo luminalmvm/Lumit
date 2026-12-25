@@ -54,7 +54,7 @@ pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
     ROWS.iter()
         .filter_map(|&prop| {
             let property = group.get(prop)?;
-            matches!(property.animation, Animation::Keyframed(_)).then(|| KeyedRow {
+            property.is_animated().then(|| KeyedRow {
                 prop,
                 animation: property.animation.clone(),
             })
@@ -152,13 +152,10 @@ impl PresetParts {
     /// The earliest key in either list, in layer-local seconds.
     pub fn first_key_time(&mut self) -> Option<Rational> {
         let mut first: Option<Rational> = None;
-        self.for_each_keys(|keys| {
-            if let Some(key) = keys.first() {
-                first = Some(match first {
-                    Some(held) if held <= key.time => held,
-                    _ => key.time,
-                });
-            }
+        self.for_each_animation(|animation| {
+            animation.visit_times(&mut |time| {
+                first = Some(first.map_or(time, |old| old.min(time)));
+            });
         });
         first
     }
@@ -166,26 +163,24 @@ impl PresetParts {
     /// Move every key by `delta` layer-local seconds. A key that can't move
     /// without overflowing stays, as [`crate::preset::shift_keys`] leaves one.
     pub fn shift_keys(&mut self, delta: Rational) {
-        self.for_each_keys(|keys| {
-            for key in keys {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
+        let shift = |time: Rational| time.checked_add(delta).ok();
+        self.for_each_animation(|animation| {
+            let _ = animation.map_clock(&mut |keys| {
+                for key in keys {
+                    key.time = shift(key.time).unwrap_or(key.time);
                 }
-            }
+                Some(())
+            });
         });
     }
 
-    fn for_each_keys(&mut self, mut visit: impl FnMut(&mut Vec<crate::anim::Keyframe>)) {
+    fn for_each_animation(&mut self, mut visit: impl FnMut(&mut Animation)) {
         for row in &mut self.transform {
-            if let Animation::Keyframed(keys) = &mut row.animation {
-                visit(keys);
-            }
+            visit(&mut row.animation);
         }
         for animator in &mut self.animators {
             for row in animator_rows(animator) {
-                if let Animation::Keyframed(keys) = &mut row.animation {
-                    visit(keys);
-                }
+                visit(&mut row.animation);
             }
         }
     }

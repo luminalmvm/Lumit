@@ -5,6 +5,7 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'preset_actions.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -21,7 +22,7 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
-import 'graph_channels.dart' show currentGraphChannels;
+import 'graph_channels.dart' show GraphChannel, currentGraphChannels;
 import 'keyframe_controls_frb.dart';
 import 'property_link.dart';
 import '../state/expression_language.dart' show PropertyRef;
@@ -241,7 +242,7 @@ ParamMenu scalarRowMenu(
               expressionTakenOff(
                   scalars.single, keys.valuesAtFrame(playhead.value).first),
             ]),
-    graphPath: held ? null : path,
+    graphPath: path,
   );
 }
 
@@ -587,8 +588,8 @@ List<Widget> _rows(
   // A row the graph has no curve for can't go there, and the Animation menu's
   // expression row, which works on curves, can't reach it either.
   final path = menu.graphPath;
-  final hasCurve = path != null &&
-      currentGraphChannels(ui, [path]).isNotEmpty;
+  final channels = path == null ? <GraphChannel>[] : currentGraphChannels(ui, [path]);
+  final hasCurve = channels.isNotEmpty;
   return menuGroups([
     menu.own?.call(done) ?? const [],
     [
@@ -601,6 +602,16 @@ List<Widget> _rows(
     ],
     [
       ...paramCopyRows(context, menu, done, clip: clip ?? ''),
+      if (presetExpression(channels) case final expression?)
+        _row('param-save-expression', l10n.presetSaveExpression, () {
+          done();
+          saveExpressionPreset(context, ui, expression);
+        }),
+      if(hasCurve && presetChannels(ui,path).isNotEmpty)
+        _row('param-save-preset',l10n.presetBrowserSelection,(){
+          done();
+          savePropertyPreset(context,ui,path);
+        }),
       if (menu.colour case final colour?) ...[
         _row('param-menu-copy-colour', l10n.swatchCopyColour, () {
           done();
@@ -707,7 +718,9 @@ class ParamRowMenu extends StatelessWidget {
   const ParamRowMenu({super.key, required this.menu, required this.child});
 
   @override
-  Widget build(BuildContext context) => ValueMenuScope(
+  Widget build(BuildContext context) {
+    final path=menu.graphPath??ParamRowPath.of(context);
+    final content=ValueMenuScope(
         open: (context, at) => showParamMenu(context, at, menu),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -716,4 +729,24 @@ class ParamRowMenu extends StatelessWidget {
           child: child,
         ),
       );
+    if(path==null)return content;
+    return DragTarget<Object>(
+      onWillAcceptWithDetails:(d){
+        final item=switch(d.data){
+          PropertyPresetDrag(:final item)=>item,
+          PresetDrag(:final item) when item.data?['rows']!=null=>item,
+          _=>null,
+        };
+        if(item==null)return false;
+        final channels=currentGraphChannels(Provider.of<LumitUiState>(context,listen:false),[path]);
+        final rows=item.data?['rows'];
+        return channels.isNotEmpty&&channels.every((c)=>!c.isPath&&!c.isWords)&&(rows==null||rows is List&&rows.length==channels.length);
+      },
+      onAcceptWithDetails:(d){
+        final item=d.data is PresetDrag?(d.data as PresetDrag).item:(d.data as PropertyPresetDrag).item;
+        applyLibraryPreset(Provider.of<LumitState>(context,listen:false),Provider.of<LumitUiState>(context,listen:false),item,path:path);
+      },
+      builder:(_,c,__)=>DropZone(lit:c.isNotEmpty,child:content),
+    );
+  }
 }

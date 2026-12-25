@@ -392,6 +392,7 @@ fn reach(p: &lumit_core::anim::Property) -> f64 {
     match &p.animation {
         Animation::Static(v) => v.abs(),
         Animation::Keyframed(keys) => keys.iter().map(|k| k.value.abs()).fold(0.0, f64::max),
+        Animation::Layered(_) => p.value_at(0.0).abs(),
         Animation::Expression(_) => 0.0,
     }
 }

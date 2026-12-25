@@ -29,7 +29,7 @@ pub(super) fn rectangle(drawn: &Drawn) -> Option<ShapePrimitive> {
     let plain = |p: &LumProperty| match &p.animation {
         Animation::Static(v) => *v >= 0.0,
         Animation::Keyframed(keys) => keys.iter().all(|key| key.value >= 0.0),
-        Animation::Expression(_) => false,
+        Animation::Layered(_) | Animation::Expression(_) => false,
     };
     let round_zero = fixed(round) == Some(0.0);
     let even = (k[0].abs() - k[1].abs()).abs() < 1e-9;

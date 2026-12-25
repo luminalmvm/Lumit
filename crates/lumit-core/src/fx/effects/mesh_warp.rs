@@ -150,6 +150,7 @@ pub fn grid_of(inst: &EffectInstance) -> (u32, u32) {
                 crate::anim::Animation::Keyframed(keys) => {
                     keys.first().map_or(default, |k| k.value.round() as i64)
                 }
+                crate::anim::Animation::Layered(_) => p.value_at(0.0).round() as i64,
                 crate::anim::Animation::Expression(_) => default,
             },
             _ => default,

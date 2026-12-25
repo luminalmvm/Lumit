@@ -33,7 +33,6 @@ use uuid::Uuid;
 use crate::api::{
     layer::{BridgeTransformProp, LayerReference},
     shader_fault::{BridgeShaderFault, BridgeShaderGraphError},
-    state::PROJECTS,
     BridgeError,
 };
 use crate::effect_seed;
@@ -129,6 +128,7 @@ mod parameters;
 mod sampling;
 mod shader;
 mod values;
+mod lanes;
 
 use browser::badge_of;
 use parameters::{
@@ -212,6 +212,8 @@ pub struct BridgePresetInfo {
     pub path: String,
     pub group: String,
     pub keyed: bool,
+    pub audio_only: Option<bool>,
+    pub has_animators: Option<bool>,
 }
 
 #[frb(sync)]
@@ -367,9 +369,7 @@ pub fn expression_fault(
 }
 
 pub(crate) fn document_for(layer: &LayerReference) -> Option<Arc<lumit_core::model::Document>> {
-    let projects = PROJECTS.read().ok()?;
-    let project = projects.get(&layer.project_id)?.clone();
-    drop(projects);
+    let project = crate::api::state::lookup::project(layer.project_id).ok()?;
     let state = project.read().ok()?;
     Some(state.store.snapshot())
 }
@@ -641,6 +641,7 @@ pub enum BridgeExpressionLanguage {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum BridgeScalar {
+    Layered(Box<BridgeScalar>, Vec<BridgeAnimationLane>),
     Static(f64),
     Keyframed(Vec<BridgeKeyframe>),
     Expression(
@@ -648,6 +649,25 @@ pub enum BridgeScalar {
         BridgeExpressionLanguage,
         Option<Vec<BridgeKeyframe>>,
     ),
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub enum BridgeLaneBlend {
+    Additive,
+    Multiply,
+    Override,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeAnimationLane {
+    pub id: Uuid,
+    pub name: String,
+    pub enabled: bool,
+    pub blend: BridgeLaneBlend,
+    pub value: BridgeScalar,
+    pub weight: BridgeScalar,
 }
 
 #[frb(non_opaque)]
@@ -734,6 +754,7 @@ pub struct BridgeParamValue {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeEffectInstanceInfo {
+    pub transform_crop: bool,
     pub id: Uuid,
     pub name: String,
     pub custom_name: Option<String>,

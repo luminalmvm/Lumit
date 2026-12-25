@@ -76,6 +76,7 @@ pub(super) const PROPERTIES: &[(&str, &[TransformProp])] = &[
 /// comp's clock, or an expression.
 pub(super) fn animation_json(property: &Property, offset: Rational) -> Value {
     match &property.animation {
+        Animation::Layered(stack) => json!({"stack": stack, "offset": exact(offset)}),
         Animation::Static(value) => json!(value),
         Animation::Keyframed(keys) => keys
             .iter()

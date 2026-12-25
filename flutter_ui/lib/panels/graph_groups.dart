@@ -429,7 +429,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       // The library is the user's own folder. A write it refused leaves the
       // group on the canvas, which is the half that did land.
     }
-    refreshShelf();
+    savedGroupsChanged.value++;
   }
 
   Future<void> _openSaved() async {
@@ -443,7 +443,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       ),
     );
     if (!mounted) return;
-    refreshShelf();
+    savedGroupsChanged.value++;
     if (path != null) insertSavedGroup(path);
   }
 

@@ -99,7 +99,7 @@ pub fn mix_keys(channels: &[Property], values: &mut [f64], t: f64, mode: u32) ->
                 }
                 (from[c], to[c]) = (a.value, b.value);
             }
-            Animation::Expression(_) => return false,
+            Animation::Expression(_) | Animation::Layered(_) => return false,
         }
     }
     let (mut along, mut length) = (0.0, 0.0);

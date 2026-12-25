@@ -25,6 +25,7 @@ pub(crate) fn instance(
         .unwrap_or_default();
     let owned = |ids: Vec<&'static str>| ids.into_iter().map(str::to_owned).collect();
     BridgeEffectInstanceInfo {
+        transform_crop: lumit_core::sequence::effect_stack::is_transform_crop(effect),
         id: effect.id,
         name: effect.effect.match_name.clone(),
         custom_name: effect.custom_name.clone(),

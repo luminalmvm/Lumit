@@ -52,6 +52,8 @@ import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import 'template_place.dart';
+import 'preset_actions.dart';
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
@@ -2551,43 +2553,57 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     if (_dropWire != edge) setState(() => _dropWire = edge);
   }
 
+  void _dropComposition(CompositionReference dropped, Offset at, GraphLayout layout, BridgeCompEdge? edge) {
+    // Never this graph itself: a box naming the comp it is in can only
+    // ever degrade to a passthrough, and the console leaves it out too.
+    if (dropped.internalid == widget.comp.internalid) return;
+    var nodeGraph = false;
+    try {
+      nodeGraph = dropped.isNodeGraph();
+    } catch (_) {
+      return;
+    }
+    if (!nodeGraph) {
+      _addRead([ItemReference.composition(dropped)], at);
+      return;
+    }
+    // A node graph is applied rather than read, so it lands as a nested
+    // Node graph box bound to that comp.
+    final entry =
+        listGraphNodes().where((e) => e.name == 'node_graph').firstOrNull;
+    if (entry == null) return;
+    _aimProjectWire(null);
+    GraphSocket? wire;
+    if (edge != null) {
+      final target = layout.byKey[_toKey(edge)];
+      final port = target?.inputs.where((p) => p.id == edge.toPort).firstOrNull;
+      if (port == null) return;
+      wire = GraphSocket(_toKey(edge), port, true, at);
+    }
+    _addFx(entry, graphClearSpot(at, layout.boxes.map((b) => b.rect)),
+        graph: dropped, wire: wire, insertOn: edge, dropped: true);
+  }
+
   void _dropped(Object data, Offset global, GraphLayout layout) {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
     final at = _toCanvas(box.globalToLocal(global));
     switch (data) {
+      case TemplateDragData(:final path, :final pictureInput):
+        final owner = widget.comp;
+        final edge = pictureInput ? _projectWire(layout, global) : null;
+        _aimProjectWire(null);
+        useGenerator(context.read<LumitState>(), context.read<LumitUiState>(), path, (comp) {
+          if (!mounted || widget.comp != owner || _graph == null) return false;
+          _dropComposition(comp, at, layout, edge);
+          return true;
+        });
+      case final PresetDrag p:
+        applyLibraryPreset(p.app,p.ui,p.item,point:at).then((_){if(mounted)_reload();});
       case FootageDragData(:final footage):
         _addRead([for (final clip in footage) ItemReference.footage(clip)], at);
       case CompDragData(comp: final dropped):
-        // Never this graph itself: a box naming the comp it is in can only
-        // ever degrade to a passthrough, and the console leaves it out too.
-        if (dropped.internalid == widget.comp.internalid) return;
-        var nodeGraph = false;
-        try {
-          nodeGraph = dropped.isNodeGraph();
-        } catch (_) {
-          return;
-        }
-        if (!nodeGraph) {
-          _addRead([ItemReference.composition(dropped)], at);
-          return;
-        }
-        // A node graph is applied rather than read, so it lands as a nested
-        // Node graph box bound to that comp.
-        final entry =
-            listGraphNodes().where((e) => e.name == 'node_graph').firstOrNull;
-        if (entry == null) return;
-        final edge = _projectWire(layout, global);
-        _aimProjectWire(null);
-        GraphSocket? wire;
-        if (edge != null) {
-          final target = layout.byKey[_toKey(edge)];
-          final port = target?.inputs.where((p) => p.id == edge.toPort).firstOrNull;
-          if (port == null) return;
-          wire = GraphSocket(_toKey(edge), port, true, at);
-        }
-        _addFx(entry, graphClearSpot(at, layout.boxes.map((b) => b.rect)),
-            graph: dropped, wire: wire, insertOn: edge, dropped: true);
+        _dropComposition(dropped, at, layout, _projectWire(layout, global));
       case EffectDragData(:final name):
         // From Effects & presets: the box the console would add, where it
         // was let go.
@@ -2791,12 +2807,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         children: [
       DragTarget<Object>(
         onWillAcceptWithDetails: (details) =>
-            details.data is FootageDragData ||
+            details.data is FootageDragData || details.data is TemplateDragData ||
             (details.data is CompDragData &&
                 (details.data as CompDragData).comp != widget.comp) ||
-            details.data is EffectDragData,
+            (details.data is PresetDrag ? (details.data as PresetDrag).item.composition : details.data is EffectDragData),
         onMove: (details) {
-          if (details.data is NodeGraphDragData) {
+          if (graphEffectDrop(details.data)) {
             _aimProjectWire(_projectWire(layout, details.offset));
           }
         },

@@ -137,9 +137,9 @@ impl Reader<'_> {
     /// and a still number or an expression read once.
     fn smoothing(&self, a: &Analysis, rate: f64) -> Smoothness {
         if let Some(EffectValue::Float(p)) = self.inst.param("smoothness") {
-            if let Animation::Keyframed(keys) = &p.animation {
+            if p.is_animated() {
                 return Smoothness::Keyed {
-                    keys: keys.clone(),
+                    curve: p.animation.clone(),
                     rate,
                     times: self.shown_times(a, rate),
                 };
