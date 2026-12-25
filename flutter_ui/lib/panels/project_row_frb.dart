@@ -460,7 +460,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final row = HoverFill(
+    final row = Semantics(
+      container: true,
+      button: true,
+      selected: widget.selected,
+      child: HoverFill(
       selected: widget.selected,
       inset: widget.preview == null,
       radius: widget.preview == null ? null : BorderRadius.circular(t.m.rSm),
@@ -526,6 +530,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             ),
           ),
         ),
+      ),
       ),
     );
 

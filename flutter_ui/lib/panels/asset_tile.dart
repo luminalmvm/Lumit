@@ -88,6 +88,7 @@ class _AssetTile extends StatefulWidget {
       this.onStar,
       this.onPosition,
       this.missing = false,
+      this.version = 0,
       this.onFacts});
   final _View view;
   final Widget title;
@@ -103,7 +104,7 @@ class _AssetTile extends StatefulWidget {
   final Widget? disclosure;
   bool get folder => openFolder != null || disclosure != null;
   final bool package, favourite, missing, filmstrip;
-  final int poster;
+  final int poster, version;
   final double duration;
   final VoidCallback? onStar;
   final void Function(int)? onPosition;
@@ -114,29 +115,41 @@ class _AssetTile extends StatefulWidget {
 
 class _AssetTileState extends State<_AssetTile> {
   ui.Image? poster, strip, live;
-  final film = <ui.Image>[];
+  List<ui.Image> film = const [];
+  int? filmed;
   final filmKey = Object();
   Future<void> _film() async {
+    final version = widget.version;
     if (!mounted ||
         !preview ||
         audio ||
         count < 3 ||
         !widget.filmstrip ||
-        film.isNotEmpty) {
+        filmed == version) {
       return;
     }
+    final next = <ui.Image>[];
     try {
       for (final part in [.1, .5, .9]) {
         final image = await picture((part * (count - 1)).round());
-        if (!mounted) {
-          image?.dispose();
-          return;
-        }
-        if (image == null) return;
-        film.add(image);
+        if (image != null) next.add(image);
+        if (!mounted || image == null) break;
       }
-      setState(() {});
     } catch (_) {}
+    if (!mounted || next.length < 3) {
+      for (final image in next) {
+        image.dispose();
+      }
+      return;
+    }
+    final old = film;
+    setState(() {
+      film = next;
+      filmed = version;
+    });
+    for (final image in old) {
+      image.dispose();
+    }
   }
 
   BridgeMediaInfo? facts;
@@ -154,6 +167,20 @@ class _AssetTileState extends State<_AssetTile> {
   void initState() {
     super.initState();
     if (!widget.folder) _TileQueue.add(this, load);
+  }
+
+  @override
+  void didUpdateWidget(_AssetTile old) {
+    super.didUpdateWidget(old);
+    if (old.version != widget.version && !widget.folder) {
+      _TileQueue.add(this, load);
+    }
+  }
+
+  void _show(ui.Image? image) {
+    if (image == null) return;
+    poster?.dispose();
+    poster = image;
   }
 
   @override
@@ -196,13 +223,13 @@ class _AssetTileState extends State<_AssetTile> {
       if (!mounted || widget.view == _View.list && widget.package) return;
       if (widget.package) {
         if (preview) {
-          poster =
-              await decodeAssetTile(await templatePoster(path: widget.path!));
+          _show(
+              await decodeAssetTile(await templatePoster(path: widget.path!)));
         }
         count = 24;
       } else if (widget.comp case final comp?) {
         count = comp.durationFrames().toInt();
-        if (preview) poster = await picture(widget.poster);
+        if (preview) _show(await picture(widget.poster));
       } else if (widget.path != null || widget.footage != null) {
         facts = widget.info ??
             await (widget.footage?.mediaInfo() ??
@@ -217,12 +244,13 @@ class _AssetTileState extends State<_AssetTile> {
         if (audio) {
           count = (_seconds(facts) * 30).ceil().clamp(1, 1 << 40);
         } else if (preview) {
-          poster = await _cached();
+          _show(await _cached());
         }
       }
     } catch (_) {}
     if (!mounted) {
       poster?.dispose();
+      poster = null;
       return;
     }
     if (widget.filmstrip && !widget.package) _TileQueue.add(filmKey, _film);
@@ -242,7 +270,7 @@ class _AssetTileState extends State<_AssetTile> {
           widget.poster
         ].join('|')))
         .toString();
-    final root = assetJoin(Workspace.storeFile().parent.path, 'asset-posters');
+    final root = assetPosterFolder().path;
     final file = File(assetJoin(root, '${hash.substring(0, 3)}.tile'));
     try {
       final bytes = await file.readAsBytes();
@@ -591,7 +619,12 @@ class _AssetTileState extends State<_AssetTile> {
                 ],
               ]));
         }));
-    return widget.view == _View.list ? _skim(row, seconds) : row;
+    return Semantics(
+        label: [
+          if (missing && !details) l10n.projectItemMissing,
+          if (widget.favourite) l10n.assetsFavourites,
+        ].join(', '),
+        child: widget.view == _View.list ? _skim(row, seconds) : row);
   }
 }
 
