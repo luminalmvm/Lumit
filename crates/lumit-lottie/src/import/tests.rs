@@ -495,9 +495,13 @@ fn merged_paths_backwards_trims_and_difference_masks_still_draw() {
         {"ty": 4, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
          "hasMask": true, "masksProperties": [{"mode": "f"}, {"mode": "f"}], "shapes": [
             rect(100.0), rect(20.0), {"ty": "mm", "mm": 3}, {"ty": "mm", "mm": 4}, fill, trim]},
-        {"ty": 1, "ind": 2, "tt": 1, "sw": 9, "sh": 9, "sc": "#fff", "ip": 0, "op": 60, "ks": {}}]});
+        {"ty": 1, "ind": 2, "tt": 1, "sw": 9, "sh": 9, "sc": "#fff", "ip": 0, "op": 60, "ks": {}},
+        {"ty": 0, "ind": 3, "refId": "big", "w": 20000, "h": 20000, "ip": 0, "op": 60, "ks": {}}],
+        "assets": [{"id": "big", "layers": []}]});
     let imported = import(file.to_string().as_bytes(), Path::new("mm.json")).unwrap();
-    let layer = &main_comp(&imported.items).layers[0];
+    let layers = &main_comp(&imported.items).layers;
+    assert!(layers[2].switches.collapse, "too large to draw whole");
+    let layer = &layers[0];
     use lumit_core::mask::MaskMode::{Add, Difference};
     let masks: Vec<_> = layer.masks.iter().map(|m| m.mode).collect();
     assert_eq!(masks, [Add, Difference]);

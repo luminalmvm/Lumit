@@ -325,6 +325,9 @@ fn layer(
             out_point.checked_sub(start).unwrap_or(out_point),
         );
         layer.retime = retime(cx, &path, v, local)?;
+        layer.switches.collapse = ["w", "h"]
+            .iter()
+            .any(|side| num(v.get(*side)).is_some_and(|n| n > super::LARGEST));
     }
 
     // A group that moves of its own became layers of its own; anything the
