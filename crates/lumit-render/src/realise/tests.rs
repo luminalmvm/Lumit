@@ -466,3 +466,34 @@ fn a_spread_cut_to_the_frame_is_the_same_picture_inside_it() {
         }
     }
 }
+
+#[test]
+fn a_layer_faded_right_out_is_not_drawn() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let mut l = draw(&plate());
+    let size = |l: &CompLayerDraw| {
+        let none = (None, None, None);
+        let (picture, ..) = realiser.layer_picture(l, None, (W, H), none, &mut None, None);
+        picture.width()
+    };
+    assert_eq!(size(&l), W);
+    l.opacity = 0.0;
+    assert_eq!(size(&l), 1);
+    let frame = |layers: &[CompLayerDraw]| {
+        let out = realiser.realise(None, W, H, [0.2, 0.4, 0.6, 1.0], layers);
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("reads back")
+    };
+    for blend in [
+        lumit_gpu::composite::Blend::Normal,
+        lumit_gpu::composite::Blend::Multiply,
+    ] {
+        l.blend = blend;
+        assert_eq!(frame(std::slice::from_ref(&l)), frame(&[]));
+    }
+}
