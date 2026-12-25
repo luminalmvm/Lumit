@@ -319,8 +319,8 @@ class _BootGateState extends State<BootGate> {
     if (_welcoming) {
       return WindowDragStrip(
         theme: theme,
-        child: Stack(children: [
-          Positioned.fill(child: WelcomeScreenFrb(onDone: _standDown)),
+        child: Stack(fit: StackFit.expand, children: [
+          WelcomeScreenFrb(onDone: _standDown),
           const _OpeningCard(),
           const PositionedDirectional(
               end: 14, bottom: 28, child: NoticeCorner()),
