@@ -1053,6 +1053,9 @@ impl GpuContext {
     /// **Never on a frame path.** It blocks until the card is done, which on a
     /// busy one is exactly the stall the non-blocking version exists to avoid.
     pub fn settle(&self) {
+        if self.device_lost() {
+            return;
+        }
         let done = self.device.poll(wgpu::Maintain::Wait);
         self.forget_finished(done);
     }
