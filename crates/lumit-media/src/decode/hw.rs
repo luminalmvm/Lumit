@@ -830,14 +830,67 @@ mod tests {
     use crate::index::build_frame_index;
     use crate::index::tests_support::fixture_as;
 
-    /// Hardware decode is an implementation detail, never a look: the frames
-    /// a device hands back must match the software decoder's. H.264 decoding
-    /// is bit-exact by spec, so the two only differ if the transfer or the
-    /// repack is wrong; a byte of slack per channel forgives a driver's
-    /// chroma rounding without letting a real defect through. Tried on the
-    /// platform's device and on CUDA, in 4:2:0 at both depths and ten-bit 4:2:2.
-    /// Skips where there is no hardware or no ffmpeg CLI, where the
-    /// fallback is the software path.
+    fn on_card(
+        ctx: &lumit_gpu::GpuContext,
+        yuv: &super::super::planes::YuvFrame,
+        expected: &[u8],
+    ) -> bool {
+        let [grey, ky, oy, rv, gu, gv, bu] = yuv.matrix;
+        let size = wgpu::Extent3d {
+            width: yuv.width,
+            height: yuv.height,
+            depth_or_array_layers: 1,
+        };
+        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: if yuv.wide {
+                wgpu::TextureFormat::Rgba16Float
+            } else {
+                wgpu::TextureFormat::Rgba8Unorm
+            },
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let planes = lumit_gpu::yuv::YuvPlanes {
+            width: yuv.width,
+            height: yuv.height,
+            across: yuv.across,
+            down: yuv.down,
+            wide: yuv.wide,
+            planes: [&yuv.planes[0], &yuv.planes[1], &yuv.planes[2]],
+            matrix: lumit_gpu::yuv::YuvMatrix {
+                grey,
+                ky,
+                oy,
+                rv,
+                gu,
+                gv,
+                bu,
+            },
+        };
+        let engine = lumit_gpu::yuv::YuvEngine::new(ctx);
+        let view = target.create_view(&Default::default());
+        engine.convert(ctx, &planes, &view);
+        if yuv.wide {
+            let actual = lumit_gpu::ColourEngine::new(ctx)
+                .readback_linear_f32(ctx, &target)
+                .unwrap();
+            let expected = super::super::depth::linear_f32_of(expected);
+            actual.len() * 4 == expected.len()
+                && actual
+                    .iter()
+                    .enumerate()
+                    .all(|(i, v)| (v - lumit_core::pixels::f32_at(&expected, i)).abs() <= 0.0005)
+        } else {
+            lumit_gpu::readback::read8(ctx, &target, wgpu::Origin3d::ZERO, size).unwrap()
+                == expected
+        }
+    }
+
     #[test]
     fn jumping_back_from_the_second_last_frame_drops_the_leftover_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -857,6 +910,14 @@ mod tests {
         assert!(back.rgba == expected.rgba);
     }
 
+    /// Hardware decode is an implementation detail, never a look: the frames
+    /// a device hands back must match the software decoder's. H.264 decoding
+    /// is bit-exact by spec, so the two only differ if the transfer or the
+    /// repack is wrong; a byte of slack per channel forgives a driver's
+    /// chroma rounding without letting a real defect through. Tried on the
+    /// platform's device and on CUDA, in 4:2:0 at both depths and ten-bit 4:2:2.
+    /// Skips where there is no hardware or no ffmpeg CLI, where the
+    /// fallback is the software path.
     #[test]
     fn hardware_and_software_decode_agree_on_the_pixels() {
         for pix_fmt in ["yuv420p", "yuv422p10le", "yuv420p10le"] {
@@ -883,6 +944,12 @@ mod tests {
                     );
                     assert!(!sw.is_hardware());
                     assert_eq!((a.width, a.height), (b.width, b.height));
+                    if let (Some(yuv), Some(ctx)) = (
+                        hw.frame_yuv(n, None).unwrap(),
+                        lumit_gpu::test_support::lease(),
+                    ) {
+                        assert!(on_card(&ctx, &yuv, &a.rgba), "{pix_fmt} frame {n}");
+                    }
                     let a = a.narrowed();
                     let b = b.narrowed();
                     let worst = a

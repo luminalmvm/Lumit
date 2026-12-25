@@ -59,5 +59,9 @@ zune-jpeg = "0.5"
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8"
 
+[dev-dependencies]
+lumit-gpu = { path = "../lumit-gpu", features = ["test-fixtures"] }
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
+
 [lints]
 workspace = true
