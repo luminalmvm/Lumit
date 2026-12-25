@@ -227,6 +227,17 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         assert!(plan(&alone).is_empty());
         let missing = HashMap::from([(item, crate::source::SourceProbe::Missing)]);
         assert!(plan_comp_frame(&doc, &alone, 0.0, Quality::default(), &missing)[0].slate);
+        let mut cut = alone.clone();
+        cut.layers[0].kind = LayerKind::Sequence {
+            clips: vec![lumit_core::sequence::Clip::new(
+                lumit_core::sequence::ClipSource::Footage(item),
+                Rational::ZERO,
+                Rational::new(1, 1).unwrap(),
+                Rational::ZERO,
+                Rational::new(1, 1).unwrap(),
+            )],
+        };
+        assert!(plan_comp_frame(&doc, &cut, 0.0, Quality::default(), &missing)[0].slate);
         alone.layers[0].switches.motion_blur = true;
         assert_eq!(plan(&alone).len(), 1);
         alone.layers[0].switches.motion_blur = false;

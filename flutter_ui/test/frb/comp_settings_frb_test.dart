@@ -20,11 +20,13 @@ import 'frb_test_support.dart';
 void main() {
   group('the rate field reads a decimal as an exact rate', () {
     test('the NTSC family comes back exact, not as the rounded decimal', () {
-      // 23.976 is a *rounding* of 24000/1001, so no arithmetic on the rounded
-      // number recovers the rate — it has to be matched by name.
       expect(parseRate('23.976'), (24000, 1001));
       expect(parseRate('29.97'), (30000, 1001));
       expect(parseRate('59.94'), (60000, 1001));
+      expect(parseRate('119.88'), (120000, 1001));
+      expect(parseRate('12.5'), (25, 2));
+      expect(parseRate('1000'), (1000, 1));
+      expect(parseRate('0.2'), (1, 5));
     });
   });
 

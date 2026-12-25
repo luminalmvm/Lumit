@@ -408,7 +408,11 @@ pub(super) fn walk(
                     // item's pixels come from, and the probe to believe about
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
-                    let (fps, nat_w, nat_h, src_frames) = probe.video()?;
+                    let (fps, nat_w, nat_h, src_frames) = if probe.slates() {
+                        (1.0, comp.width, comp.height, 1)
+                    } else {
+                        probe.video()?
+                    };
                     let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
@@ -454,7 +458,7 @@ pub(super) fn walk(
                         flow,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
-                        slate: false,
+                        slate: probe.slates(),
                         channels: lumit_core::fx::temporal::stack_extracted_channels(
                             &layer.effects,
                             layer.switches.fx,
