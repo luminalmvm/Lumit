@@ -54,6 +54,7 @@ const GAS_THICK: f32 = 0.7;
 const GAS_PARTS: f32 = 8.0;
 const GAS_STRIDE: f32 = 2.0;
 const GAS_CLOSE: u32 = 5u;
+const GAS_NEAR: f32 = 0.1;
 const GAS_LONGEST: f32 = 0.08;
 const GAS_MAP: u32 = 1024u;
 const GAS_AIR: vec3<u32> = vec3<u32>(256u, 64u, 256u);
@@ -201,13 +202,17 @@ fn gas_cover(i: u32, p: vec3<f32>) -> vec2<f32> {
   return vec2<f32>(cov, hg);
 }
 
-fn gas_shaped(i: u32, p: vec3<f32>, ch: vec2<f32>) -> f32 {
+fn gas_margin(i: u32, p: vec3<f32>, ch: vec2<f32>) -> f32 {
   let c = gas.clouds[i];
   let l = gas_lay(i, p);
   let s = textureSampleLevel(gas_shape, gas_samp, (l + gas_curl(i, l)) / c.scale.x + c.off_shape.xyz, 0.0);
   let lf = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
   let base = clamp(gas_remap(s.r, -(1.0 - lf) * (c.shape.y / 0.6), 1.0, 0.0, 1.0), 0.0, 1.0);
-  return clamp(gas_remap(base * ch.y, 1.0 - ch.x, 1.0, 0.0, 1.0), 0.0, 1.0) * ch.x;
+  return gas_remap(base * ch.y, 1.0 - ch.x, 1.0, 0.0, 1.0);
+}
+
+fn gas_shaped(i: u32, p: vec3<f32>, ch: vec2<f32>) -> f32 {
+  return clamp(gas_margin(i, p, ch), 0.0, 1.0) * ch.x;
 }
 
 fn gas_base(i: u32, p: vec3<f32>) -> f32 {
@@ -604,6 +609,7 @@ fn gas_put(v: vec4<f32>, i: u32, x: f32) -> vec4<f32> {
 
 fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, ray: ptr<function, GasRay>) -> vec4<f32> {
   var sigma = 0.0;
+  var near = false;
   var light = vec3<f32>(0.0);
   for (var i = 0u; i < count; i = i + 1u) {
     if (m < max(gas_pick((*ray).near, i), gas_pick((*ray).skip, i)) || m > gas_pick((*ray).far, i)) { continue; }
@@ -615,8 +621,10 @@ fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, ray: ptr<funct
       continue;
     }
     let ch = gas_cover(i, p);
-    if (ch.x <= 0.0 || ch.y <= 1.0 - ch.x) { continue; }
-    let b = gas_shaped(i, p, ch);
+    if (ch.x <= 0.0 || ch.y <= 1.0 - (1.0 + GAS_NEAR) * ch.x) { continue; }
+    let margin = gas_margin(i, p, ch);
+    near = near || margin > -GAS_NEAR;
+    let b = clamp(margin, 0.0, 1.0) * ch.x;
     if (b <= 0.0) { continue; }
     let crisp = gas_crisp(i, m);
     var e = gas_eroded(i, p, b, crisp);
@@ -633,7 +641,7 @@ fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, ray: ptr<funct
     let lit = vec3<f32>(gas_pick((*ray).lit[0], i), gas_pick((*ray).lit[1], i), gas_pick((*ray).lit[2], i));
     light += e * gas_light(i, p, view, lit, sky, past, b);
   }
-  return vec4<f32>(light, sigma);
+  return vec4<f32>(light, select(sigma, -1.0, near && sigma <= 0.0));
 }
 
 fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
@@ -719,7 +727,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         let ds = dt / f32(parts);
         let m = s + (f32(part) + 0.5) * ds;
         let seen = gas_seen(eye.xyz + dir * m, dir, m, count, &ray);
-        if (stride > 1.0 && seen.w > 0.0) {
+        if (stride > 1.0 && seen.w != 0.0) {
           close = GAS_CLOSE;
           n = max(n - 0.5 * GAS_STRIDE, began);
           ray.skip = min(ray.skip, vec4<f32>(gas_at(n, g)));
@@ -737,6 +745,8 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
           out.light += out.left * (1.0 - st) * seen.rgb / seen.w;
           out.middle += out.left * (1.0 - st) * m / dl;
           out.left *= st;
+        } else if (seen.w < 0.0) {
+          close = max(close, 2u);
         }
         part += 1u;
         if (part >= parts || out.left < GAS_OPAQUE) { break; }
