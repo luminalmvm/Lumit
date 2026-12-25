@@ -2473,6 +2473,7 @@ dependencies = [
  "bytemuck",
  "cpal",
  "lumit-media",
+ "objc2",
  "parking_lot",
  "realfft",
  "thiserror 2.0.18",

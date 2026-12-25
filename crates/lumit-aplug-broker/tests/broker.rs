@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumit_aplug::def::{BlockJob, BrokerHost};
+use lumit_aplug::def::{BlockJob, BrokerHost, EXPORT_MARGIN, LOOKAHEAD_MARGIN};
 use lumit_aplug::exclusive::Exclusive;
 use lumit_aplug::ipc::proto::Bring;
 use lumit_aplug::{
@@ -168,10 +168,20 @@ fn a_flat_block(value: f32) -> Vec<f32> {
 }
 
 fn a_batch(host: &BrokerHost, count: usize, value: f32) -> (Vec<f32>, Vec<Option<String>>) {
+    a_batch_within(host, count, value, LOOKAHEAD_MARGIN)
+}
+
+fn a_batch_within(
+    host: &BrokerHost,
+    count: usize,
+    value: f32,
+    margin: Duration,
+) -> (Vec<f32>, Vec<Option<String>>) {
     let input = a_flat_block(value);
     let jobs: Vec<BlockJob<'_>> = (0..count)
-        .map(|index| {
-            BlockJob::new(
+        .map(|index| BlockJob {
+            margin,
+            ..BlockJob::new(
                 &input,
                 &[],
                 Transport::new((index * 512) as i64, 0, 48_000, None),
@@ -258,7 +268,7 @@ fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
     };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
 
-    let (outputs, failures) = a_batch(&host, 3, 0.25);
+    let (outputs, failures) = a_batch_within(&host, 3, 0.25, EXPORT_MARGIN);
 
     assert_eq!(
         failures.iter().filter(|failure| failure.is_some()).count(),
@@ -390,7 +400,7 @@ fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
         ..InstanceSetup::default()
     };
     let host = BrokerHost::open(Arc::new(Exclusive::new(broker)), &setup).expect("an instance");
-    let (_, failures) = a_batch(&host, 3, 0.25);
+    let (_, failures) = a_batch_within(&host, 3, 0.25, EXPORT_MARGIN);
     let failed: Vec<bool> = failures.iter().map(Option::is_some).collect();
     assert_eq!(failed, [false, true, false], "{failures:?}");
 }

@@ -9,21 +9,23 @@ use super::Vst3Instance;
 impl Vst3Instance {
     pub(crate) fn describe_compatible_ports(&self) -> Option<Ports> {
         [false, true].into_iter().find_map(|mono| {
-            self.arrange_ports(PortSetup {
+            let setup = PortSetup {
                 mono,
                 sidechain: false,
-            })
-            .ok()?;
-            Some(self.ports())
+            };
+            self.arrange_ports(setup).ok().map(|(_, ports)| ports)
         })
     }
 
-    pub(super) fn arrange_ports(&self, setup: PortSetup) -> Result<PortRouting, HostError> {
+    pub(super) fn arrange_ports(
+        &self,
+        setup: PortSetup,
+    ) -> Result<(PortRouting, Ports), HostError> {
         let ports = self.ports();
         let route = PortRouting::from_ports(&ports, setup)?;
         let main = arrangement(route.channels);
-        let mut inputs = self.arrangements(true);
-        let mut outputs = self.arrangements(false);
+        let mut inputs = self.arrangements(true, ports.inputs.len());
+        let mut outputs = self.arrangements(false, ports.outputs.len());
         *inputs.get_mut(route.main_in).ok_or(HostError::BusRefused)? = main;
         *outputs
             .get_mut(route.main_out)
@@ -48,19 +50,19 @@ impl Vst3Instance {
                 .is_some_and(|port| port.channels == route.channels)
             && (route.key.is_none() || arranged == kResultOk || arranged == kResultTrue)
         {
-            Ok(route)
+            Ok((route, actual))
         } else {
             Err(HostError::BusRefused)
         }
     }
 
-    fn arrangements(&self, input: bool) -> Vec<u64> {
+    fn arrangements(&self, input: bool, buses: usize) -> Vec<u64> {
         let direction = if input {
             BusDirections_::kInput
         } else {
             BusDirections_::kOutput
         };
-        (0..self.bus_count(input))
+        (0..buses as i32)
             .map(|index| {
                 let mut arrangement = 0;
                 unsafe {
