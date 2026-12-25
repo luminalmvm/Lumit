@@ -92,6 +92,12 @@ struct Params {
 
 pub(super) type LazyShatterBurst = OnceLock<wgpu::ComputePipeline>;
 
+pub(super) fn build(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::ComputePipeline {
+    let module = ctx.effect_shader("fx-shatter-burst", include_str!("../fx_shatter_burst.wgsl"));
+    let pl = ctx.effect_layout("fx-shatter-burst", &[layout]);
+    ctx.compute_pipeline("fx-shatter-burst", Some(&pl), &module, "shatter_burst")
+}
+
 impl FxEngine {
     pub fn shatter_burst(
         &self,
@@ -101,12 +107,7 @@ impl FxEngine {
         h: u32,
         op: &ShatterBurstOp,
     ) -> wgpu::Texture {
-        let pipeline = self.shatter_burst.get_or_init(|| {
-            let module =
-                ctx.effect_shader("fx-shatter-burst", include_str!("../fx_shatter_burst.wgsl"));
-            let pl = ctx.effect_layout("fx-shatter-burst", &[&self.layout]);
-            ctx.compute_pipeline("fx-shatter-burst", Some(&pl), &module, "shatter_burst")
-        });
+        let pipeline = self.shatter_burst.get_or_init(|| build(ctx, &self.layout));
         let four = |c: [f32; 3]| [c[0], c[1], c[2], 0.0];
         let p = Params {
             centre: op.centre,

@@ -460,7 +460,6 @@ class _ExportDialogState extends State<_ExportDialog> {
   int _quality = 1;
   bool _effects = true;
   bool _honourSolo = true;
-  bool _diskCache = false;
   int _depth = 8;
   bool _alphaChannel = false;
   bool _straightAlpha = false;
@@ -877,7 +876,6 @@ class _ExportDialogState extends State<_ExportDialog> {
             BridgeMetadataField(key: field.key, value: field.value.text.trim()),
       ],
       qualityDivisor: _quality,
-      diskCacheReadOnly: _diskCache,
       effects: _effects,
       honourSolo: _honourSolo,
       makeANoise: _makeANoise,
@@ -1264,7 +1262,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             close();
             _nameAPreset('');
           },
-          child: MenuLabel(l10n.exportPresetSaveAs, ticked: false),
+          child: MenuLabel(l10n.exportPresetSaveAs),
         ),
       MenuRow(
         key: const ValueKey('export-preset-edit'),
@@ -1273,7 +1271,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _nameAPreset(_preset);
         },
-        child: MenuLabel(l10n.exportPresetEdit, ticked: false, enabled: own),
+        child: MenuLabel(l10n.exportPresetEdit, enabled: own),
       ),
       MenuRow(
         key: const ValueKey('export-preset-set-default'),
@@ -1292,7 +1290,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _deletePreset();
         },
-        child: MenuLabel(l10n.delete, ticked: false, enabled: own),
+        child: MenuLabel(l10n.delete, enabled: own),
       ),
     ];
   }
@@ -1474,25 +1472,11 @@ class _ExportDialogState extends State<_ExportDialog> {
         _columns(
           _row(
             t,
-            l10n.exportDiskCache,
-            dialogDropdown<bool>(
-              t,
-              id: 'export-disk-cache',
-              value: _diskCache,
-              options: const [false, true],
-              label: (on) =>
-                  on ? l10n.exportDiskCacheReadOnly : l10n.exportDiskCacheOff,
-              onChanged: (on) => _edit(() => _diskCache = on),
-            ),
-            dimmed: dim,
-          ),
-          _row(
-            t,
             l10n.exportColourDepth,
             _depthDropdown(t, 'export-colour-depth'),
-            labelColumn: exportLabelColumnPaired,
             dimmed: dim,
           ),
+          null,
         ),
         if (_hasCaptions) _captionsRow(t, dim),
       ],
@@ -2891,7 +2875,6 @@ class _ExportDialogState extends State<_ExportDialog> {
       _cropBottom = stored.cropBottom;
       _cropRight = stored.cropRight;
       _quality = stored.qualityDivisor;
-      _diskCache = stored.diskCacheReadOnly;
       _effects = stored.effects;
       _honourSolo = stored.honourSolo;
     });

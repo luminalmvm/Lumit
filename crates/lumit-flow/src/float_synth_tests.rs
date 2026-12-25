@@ -96,3 +96,49 @@ fn float_synthesis_keeps_values_above_white() {
         );
     }
 }
+
+#[test]
+fn a_dark_float_clip_is_followed_like_any_other() {
+    let (w, h) = (192usize, 128usize);
+    let shade = |x: f32, y: f32| 0.04 + 0.16 * testutil::perlin(x, y, 3);
+    let linear = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let scene = |dx: f32| -> Vec<u8> {
+        (0..w * h)
+            .flat_map(|i| {
+                let v = linear(shade((i % w) as f32 - dx, (i / w) as f32));
+                [v, v, v, 1.0].map(f32::to_le_bytes).concat()
+            })
+            .collect()
+    };
+    let (a, b, between) = (scene(0.0), scene(12.0), scene(6.0));
+    let off = |px: &[u8]| -> f32 {
+        let inside = |i: &usize| (24..w - 24).contains(&(i % w));
+        let apart = |i: usize| (read(px, i, 0) - read(&between, i, 0)).abs();
+        (0..w * h).filter(inside).map(apart).sum()
+    };
+    let set = FlowSettings::default();
+    let (ga, gb, _) = flow_grays_f32(&a, &b, w, h, &set);
+    assert!((ga.data[0] - shade(0.0, 0.0)).abs() < 1e-4);
+    let (f, g) = flow_pair_with(&ga, &gb, &set);
+    let (f, g) = (borrow_uncertain(&f, &g), borrow_uncertain(&g, &f));
+    let mut cpu = FlowEngine::cpu();
+    let mut made = vec![cpu.synthesize_at_f32(&a, &b, w, h, &f, &g, 0.5, &set)];
+    if let Some(ctx) = lumit_gpu::test_support::lease() {
+        let mut engine = FlowEngine::with_context(&ctx);
+        let pair = engine.pair_of_frames(&a, &b, (w, h), between::Depth::Float, &set);
+        if let Ok(pair) = pair {
+            made.push(engine.paint(&pair, 0.5, &set).unwrap());
+        }
+    }
+    let faded = off(&crossfade_as::<Floats>(&a, &b, 0.5));
+    for (n, frame) in made.iter().enumerate() {
+        let left = off(frame) / faded;
+        assert!(left < 0.25, "frame {n} is {left} of the way to a crossfade");
+    }
+}

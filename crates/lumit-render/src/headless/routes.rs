@@ -184,7 +184,7 @@ fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, wa
         offset_s,
         fade: None,
         driven: super::audio_jobs::driven_volume_of(doc, comp, bus, offset_s, base_s),
-        chain: super::bus_chain_of(doc, comp, bus, offset_s, base_s),
+        chain: super::audio_jobs::audio_chain_of(doc, comp, bus, offset_s, base_s),
         retime: None,
         scope: ExpressionScope::of(doc, comp.id, bus.id, base_s),
     };
@@ -295,10 +295,13 @@ pub(super) fn strip(
         retime: None,
         scope: ExpressionScope::of(doc, comp.id, layer.id, base_s),
     };
+    let stacked = layer.switches.fx && !layer.effects.is_empty();
     let mut made: Option<Option<Arc<AudioChain>>> = None;
     let mut rack = || {
-        made.get_or_insert_with(|| super::bus_chain_of(doc, comp, layer, offset_s, base_s))
-            .clone()
+        made.get_or_insert_with(|| {
+            super::audio_jobs::audio_chain_of(doc, comp, layer, offset_s, base_s)
+        })
+        .clone()
     };
     let row = matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. });
     for job in jobs {
@@ -319,7 +322,7 @@ pub(super) fn strip(
             }
             continue;
         }
-        let keyed = job.chain.is_some() || moves(&job.volume) || moves(&job.pan);
+        let keyed = stacked || moves(&job.volume) || moves(&job.pan);
         if job.driven.is_none() && gain == 0.0 && !(job.clip.is_some() && keyed) {
             continue;
         }

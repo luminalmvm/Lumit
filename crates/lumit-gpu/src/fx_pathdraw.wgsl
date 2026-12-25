@@ -76,8 +76,8 @@ fn warp(pt: vec2<f32>) -> vec2<f32> {
         return pt;
     }
     let q = pt * p.wiggle_freq;
-    let wx = nc_value3(p.seed, 0u, q.x, q.y, p.wiggle_tick, 0) * 2.0 - 1.0;
-    let wy = nc_value3(p.seed, 1u, q.x, q.y, p.wiggle_tick, 0) * 2.0 - 1.0;
+    let wx = nc_value3(p.seed, 0u, q.x, q.y, p.wiggle_tick, 0);
+    let wy = nc_value3(p.seed, 1u, q.x, q.y, p.wiggle_tick, 0);
     return pt + vec2<f32>(wx, wy) * p.wiggle_amp;
 }
 

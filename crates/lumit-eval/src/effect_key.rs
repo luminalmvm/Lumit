@@ -799,6 +799,7 @@ pub(super) fn feed_effect_stack(
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
                             let clocks = GroupClocks::new(comp);
+                            h.update(&[u8::from(clocks.in_span(src, t))]);
                             let slt = clocks.local_time(src, t);
                             let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
@@ -807,6 +808,9 @@ pub(super) fn feed_effect_stack(
                             }
                             let comp_time = clocks.comp_time(src.id, t);
                             feed_placement(h, doc, comp, src, slt, comp_time);
+                            if src.parent.is_some() {
+                                feed_parents(h, doc, comp, src, t, stamper);
+                            }
                             h.update(&[u8::from(src.switches.three_d)]);
                             // Layer-input source mode: None / Masks /
                             // Effects and masks. The discriminant is content
@@ -845,7 +849,7 @@ pub(super) fn feed_effect_stack(
                             }
                         }
                         None => {
-                            h.update(&[0]);
+                            h.update(&[if lref.is_some() { 3 } else { 0 }]);
                         }
                     }
                 }

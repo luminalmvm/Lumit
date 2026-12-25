@@ -77,6 +77,12 @@ void main() {
       expect(stackOf(root).isOpen(Panel.text.pane()), isTrue);
       expect(activatePanelTab(root, Panel.text), isFalse,
           reason: 'already open and in front, so nothing moved');
+      final two = DockTabs([
+        DockPane(Panel.viewer),
+        DockPane(Panel.viewer, instance: 1),
+      ]);
+      activatePanelTab(two, Panel.viewer, pane: two.children[1].id);
+      expect(two.active, 1, reason: 'the second Viewer, not the first');
     });
 
     test('a panel shown from the Window menu joins the stack, open', () {

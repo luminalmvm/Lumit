@@ -32,12 +32,12 @@
 // where the eye looks for it and the broken half beside it.
 //
 // **What the panel reads and when.** The handles *are* the identity: a row
-// holds an `ItemReference` and calls `rename`/`delete`/`moveToRoot` straight on
+// holds an `ItemReference` and calls `rename`/`delete`/`duplicate` straight on
 // it. Everything a row *draws* — its name, its column values, its badge — is
 // handed to it by the panel's own walk, and every engine answer that walk needs
 // (a status probe, a media probe, a comp's settings, a folder's child count) is
-// cached until the document changes. That is what keeps a hover, which rebuilds
-// one row, costing nothing at the bridge (the budget test expects zero).
+// cached until a change could have altered it. That is what keeps a hover, which
+// rebuilds one row, costing nothing at the bridge (the budget test expects zero).
 
 import 'dart:async';
 import 'dart:io';
@@ -233,9 +233,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // That is the point of the scoped-change stream: no panel has to be told
     // about an edit it did not make, and none has to poll.
     //
-    // Only `items` changes concern this panel. Rebuilding on every change meant a
-    // layer tweak in the Timeline dropped the whole missing-media cache and
-    // re-probed every footage file on disk — see `op_scope` in api/state.rs.
+    // Only `items` changes concern this panel, and each drops what is known of
+    // the items it names — see `op_scope` and `touched_items` in
+    // api/state/scope.rs.
     //
     // This panel's own edits do *not* wait for the round trip; each calls
     // `_documentChanged` directly. Waiting would put a Rust→Dart hop between a
@@ -244,13 +244,32 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // never delivers an FFI stream event.
     final state = Provider.of<LumitState>(context, listen: false);
     _changes = state.onChange.listen((event) {
-      if (!event.items) return;
+      if (!event.items) {
+        final held = _heldAt;
+        if (held == null || held.$1 != event.project) return;
+        final now = _revision();
+        if (now != null && now.$1 == held.$1 && now.$2 > held.$2) {
+          _heldAt = (held.$1, held.$2 + 1);
+        }
+        return;
+      }
+      final touched = event.touched?.map((id) => '$id').toSet();
       // This panel's own edits are answered before the stream carries them back.
       final own = event.local &&
           event.converted == null &&
           _answered != null &&
           _answered == _revision();
-      if (!own) _documentChanged();
+      if (own && _answeredFor == null) return;
+      if (!own || touched == null) {
+        _documentChanged(touched);
+        return;
+      }
+      final more = touched.where(_answeredFor!.add).toSet();
+      if (more.isEmpty) return;
+      setState(() {
+        _dropAnswers(more);
+        _dropScrub();
+      });
     });
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(() {
@@ -340,7 +359,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _selectedIds.clear();
       _publishPicks();
       _publishSelection();
-      _documentChanged();
+      _documentChanged(picked.map(projectItemId));
     });
     return true;
   }
@@ -446,7 +465,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _anchorId = _cursorId = ids.last;
     _publishPicks();
     _publishSelection();
-    _documentChanged();
+    _documentChanged(ids);
   }
 
   void _onSearchRequested() {
@@ -565,7 +584,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               : l10n.interpretSeveral(footage.length),
           colour: ui.colourSummary,
         ).then((applied) {
-          if (applied && mounted) _documentChanged();
+          if (applied && mounted) {
+            _documentChanged([for (final f in footage) '${f.internalid}']);
+          }
         });
         return true;
       case 'footage.interpretation.remember':
@@ -574,7 +595,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       case 'footage.interpretation.apply':
         if (rememberedInterpretation == null) return false;
         applyRememberedInterpretation(footage);
-        _documentChanged();
+        _documentChanged([for (final f in footage) '${f.internalid}']);
         return true;
     }
     return false;
@@ -638,8 +659,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   final Map<String, ItemReference> _itemById = {};
 
   /// Decoded media facts per footage id, for the preview card and the Size and
-  /// fps columns. Cached because `mediaInfo` probes the file; cleared with the
-  /// epoch.
+  /// fps columns. Cached because `mediaInfo` probes the file; dropped when the
+  /// item changes.
   final Map<String, BridgeMediaInfo?> _mediaInfo = {};
 
   /// When each footage file was last changed, in seconds since 1970, for the
@@ -663,14 +684,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   /// Which items a composition places, for the `in use` badge, and each item's
   /// colour tag, for the row-icon tint and the chip filter. Both are one walk
-  /// of the document engine-side, so they are asked once per document change
-  /// and never in a rebuild.
+  /// of the document engine-side, so they are asked at most once per document
+  /// change and never in a rebuild.
   final Map<String, bool> _used = {};
   final Map<String, int> _labels = {};
 
-  /// Each item's name, remembered until the document changes. Reading one is
-  /// the dearest question this panel asks - the engine clones the whole item to
-  /// answer it - and it can only change when the document does.
+  /// Each item's name, remembered until the item changes. Reading one is the
+  /// dearest question this panel asks - the engine clones the whole item to
+  /// answer it.
   final Map<String, String> _names = {};
 
   /// Which comps are node graphs, for the row's glyph and the card's type word
@@ -723,8 +744,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// Decoded poster frames by footage id, held in RAM for the session so the
   /// preview card never re-decodes for a selection change. A null entry claims
   /// the slot while the decode is in flight (or records that the item has no
-  /// picture to give). Cleared — and every image disposed — with the epoch.
+  /// picture to give). Dropped, and its image disposed, when the item changes.
   final Map<String, ui.Image?> _thumbs = {};
+  final Set<String> _oldThumbs = {};
 
   /// Whether the rows wear those poster frames too (Settings, **Thumbnails on
   /// footage rows**). Read once per build; the rows are handed the picture
@@ -1040,9 +1062,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   ///
   /// Cached because `getStatus` probes the file, which is far too slow to do in a
   /// build — and because the missing-only filter has to know every item's status
-  /// at once to decide what to draw. Dropped when the item list changes, and only
-  /// then: a probe of every footage file is far too expensive to repeat because
-  /// someone nudged a layer value.
+  /// at once to decide what to draw. An item's answer is dropped when that item
+  /// changes: a probe of every footage file is far too expensive to repeat
+  /// because someone nudged a layer value.
   final Map<String, bool> _missing = {};
 
   final Set<String> _undecodable = {};
@@ -1055,13 +1077,60 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   final Set<String> _reading = {};
   Timer? _blenderPoll;
 
-  /// Back in front, a 3D model may have been saved over elsewhere, so each is
-  /// checked again, and one being converted shows it.
+  /// Back in front, a file may have been changed elsewhere, so each is checked
+  /// again, and a 3D model being converted shows it.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     _missing.removeWhere((id, _) => _models[id] ?? false);
+    _oldThumbs.addAll(_thumbs.keys);
     _bookRebuild();
+    unawaited(_checkFiles());
+  }
+
+  int _check = 0;
+
+  Future<void> _checkFiles() async {
+    final check = ++_check;
+    final files = <FootageReference>[];
+    void walk(ItemReference item) {
+      if (item is ItemReference_Footage) files.add(item.field0);
+      if (item is ItemReference_Folder) _childrenOf(item).forEach(walk);
+    }
+
+    _roots.forEach(walk);
+    for (var at = 0; at < files.length && check == _check; at += 4) {
+      await Future.wait(files.skip(at).take(4).map(_checkFile));
+      if (!mounted) return;
+    }
+  }
+
+  Future<void> _checkFile(FootageReference footage) async {
+    final id = footage.internalid.toString();
+    final epoch = _epoch;
+    try {
+      final date = await footage.modified();
+      if (!mounted || _stale(id, epoch)) return;
+      if (date != null && date != _modified[id]) {
+        _modified[id] = date;
+        _bookRebuild();
+      }
+      final status = await footage.getStatus();
+      if (!mounted || _stale(id, epoch)) return;
+      if (_missing.containsKey(id) && _takeStatus(id, status)) {
+        setState(() {
+          _edits[id] = ++_epoch;
+          _mediaInfo.remove(id);
+          _thumbs.remove(id)?.dispose();
+          _dropScrub();
+        });
+        return;
+      }
+      if (status == LumitMediaStatus.missing) return;
+    } catch (_) {
+      return;
+    }
+    if (_mediaInfo.containsKey(id)) _refreshMediaInfo(footage, again: true);
   }
 
   void _pollBlender() {
@@ -1133,6 +1202,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// relink re-decodes rather than showing the stale picture. The frb equivalent
   /// of v0's `documentEpoch`.
   int _epoch = 0;
+  int _cleared = 0;
+  final Map<String, int> _edits = {};
+
+  bool _stale(String id, int epoch) =>
+      epoch < _cleared || epoch < (_edits[id] ?? 0);
 
   bool _dropHover = false;
 
@@ -1187,17 +1261,29 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               state, rest.where((path) => !isScriptFile(path)).toList());
     });
     if (!mounted) return;
-    if (imported) _documentChanged();
+    if (imported) _documentChanged(const []);
     if (mounted) await runDroppedScripts(context, paths);
   }
 
+  (ProjectReference, int)? _heldAt;
+  List<ItemReference> _roots = const [];
+  final Map<String, List<ItemReference>> _children = {};
+
   List<ItemReference> _rootsOf(ProjectReference? project) {
+    final now = _revision();
+    if (now != null && now == _heldAt) return _roots;
+    _heldAt = now;
+    _children.clear();
     try {
-      return project?.getItems() ?? const [];
+      return _roots = project?.getItems() ?? const [];
     } catch (_) {
-      return const [];
+      _heldAt = null;
+      return _roots = const [];
     }
   }
+
+  List<ItemReference> _childrenOf(ItemReference_Folder folder) =>
+      _children[projectItemId(folder)] ??= folder.field0.getChildren();
 
   Widget _build(BuildContext context, double width, double height) {
     final t = ThemeScope.of(context).theme;
@@ -1316,7 +1402,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // reads this cache, so counting afterwards left the column one build
       // behind — a folder just filed into still said what it held before.
       final children = item is ItemReference_Folder
-          ? item.field0.getChildren()
+          ? _childrenOf(item)
           : const <ItemReference>[];
       if (item is ItemReference_Folder) _childCounts[id] = children.length;
       if (show) {
@@ -1412,11 +1498,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                   onAcceptWithDetails: (d) {
                     setState(() => _rootHover = false);
                     if (dragOut.value) return;
-                    eachInOneUndo(
+                    moveProjectItems(
                         Provider.of<LumitState>(context, listen: false),
-                        outermostItems(droppedProjectItems(d.data)!),
-                        (item) => item.moveToRoot());
-                    _documentChanged();
+                        outermostItems(droppedProjectItems(d.data)!));
+                    _documentChanged(const []);
                   },
                   builder: (context, _, __) =>
                       _importOnDoubleTap(child: const SizedBox.expand()),
@@ -1549,7 +1634,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ? (dropped) => _fileInto(item, dropped)
             : null,
         onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
-        relinkPicker: widget.relinkPicker,
+        onRelink: _relink,
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
               when _updates.forComp(field0.internalid) != null =>
@@ -1634,12 +1719,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       label: _labels[id] ?? 0,
       inherited: row?.inherited ?? 0,
       onRelink: switch (item) {
-        ItemReference_Footage(:final field0) => () async {
-            if (await relinkFootage(field0, picker: widget.relinkPicker) &&
-                mounted) {
-              _documentChanged();
-            }
-          },
+        ItemReference_Footage(:final field0) => () => _relink(field0),
         _ => null,
       },
       proxy: _proxies[id],
@@ -1705,13 +1785,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               // The one funnel every route to a node graph goes through: it
               // asks for the settings, makes the comp and fronts it.
               await state.newNodeGraph(context);
-              if (mounted) _documentChanged();
+              if (mounted) _documentChanged(const []);
             }
           : null,
       onNewFolder: hasProject
           ? () {
-              project.newFolder(name: '', parent: null);
-              _documentChanged();
+              final made = project.newFolder(name: '', parent: null);
+              _documentChanged(['${made.internalid}']);
             }
           : null,
       onImport: hasProject ? _import : null,
@@ -1941,7 +2021,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// holds a hit stays visible as the path to it.
   bool _subtreeMatches(ItemReference_Folder folder) {
     if (_search.isEmpty) return true;
-    for (final child in folder.field0.getChildren()) {
+    for (final child in _childrenOf(folder)) {
       if ((_names[projectItemId(child)] ??= _nameOf(child))
           .toLowerCase()
           .contains(_search)) {
@@ -2045,21 +2125,22 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         child: child,
       );
 
-  void _refreshMediaInfo(FootageReference footage) {
+  void _refreshMediaInfo(FootageReference footage, {bool again = false}) {
     final id = footage.internalid.toString();
-    if (_mediaInfo.containsKey(id)) return;
+    if (_mediaInfo.containsKey(id) && !again) return;
     // Claim the slot first, so a rebuild mid-probe does not probe twice.
-    _mediaInfo[id] = null;
+    _mediaInfo.putIfAbsent(id, () => null);
     final epoch = _epoch;
     footage.mediaInfo().then((info) {
-      if (!mounted || info == null || epoch != _epoch) return;
+      if (!mounted || _stale(id, epoch) || info == _mediaInfo[id]) return;
       _mediaInfo[id] = info;
       _bookRebuild();
-    });
+    }, onError: (_) {});
+    if (again) return;
     footage.modified().then((seconds) {
       if (!mounted ||
           seconds == null ||
-          epoch != _epoch ||
+          _stale(id, epoch) ||
           _modified[id] == seconds) {
         return;
       }
@@ -2113,9 +2194,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   }
 
   /// This item's colour tag, and whether a composition places it. Both are
-  /// document questions with document answers, so both are cached with the
-  /// epoch rather than asked per rebuild; the same calm-on-a-deleted-item rule
-  /// the name read follows applies to both.
+  /// document questions with document answers, so both are cached rather than
+  /// asked per rebuild; the same calm-on-a-deleted-item rule the name read
+  /// follows applies to both.
   int _labelOf(ItemReference item) {
     try {
       return item.label();
@@ -2172,18 +2253,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _selectedIds.contains(projectItemId(item)) ? _picked : [item];
 
   void _setLabel(ItemReference item, int label) {
-    eachInOneUndo(Provider.of<LumitState>(context, listen: false),
-        _targets(item), (target) {
+    final targets = _targets(item);
+    eachInOneUndo(Provider.of<LumitState>(context, listen: false), targets,
+        (target) {
       if (target.label() != label) target.setLabel(label: label);
     });
-    _documentChanged();
+    _documentChanged(targets.map(projectItemId));
   }
 
   /// File `items` into `folder` — the drag onto a folder row, and the row
   /// menu's **Move to folder**.
   ///
-  /// One undo step for the whole gesture: the seam files one item per call, so
-  /// several are wrapped in an undo group and undo takes the drop back whole
+  /// One undo step for the whole gesture, so undo takes the drop back whole
   /// rather than one item at a time.
   ///
   /// A refusal is calm and silent: the engine turns down a folder dropped into
@@ -2192,7 +2273,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _fileInto(ItemReference folder, List<ItemReference> picked) {
     final items = outermostItems(picked);
     if (folder is! ItemReference_Folder) return;
-    final id = folder.field0.internalid;
     // What's in there already stays where it is, rather than being shuffled.
     final inside = {
       for (final c in folder.field0.getChildren()) projectItemId(c),
@@ -2202,9 +2282,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         if (!inside.contains(projectItemId(item))) item,
     ];
     if (moving.isEmpty) return;
-    eachInOneUndo(Provider.of<LumitState>(context, listen: false), moving,
-        (item) => item.moveToFolder(folder: id));
-    _documentChanged();
+    moveProjectItems(Provider.of<LumitState>(context, listen: false), moving,
+        folder.field0.internalid);
+    _documentChanged(const []);
   }
 
   void _fileOut(ItemReference from, List<ItemReference> items) {
@@ -2226,9 +2306,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       if (trail.length > 1) {
         _fileInto(trail[trail.length - 2], items);
       } else if (trail.isNotEmpty) {
-        eachInOneUndo(
-            state, outermostItems(items), (item) => item.moveToRoot());
-        _documentChanged();
+        moveProjectItems(state, outermostItems(items));
+        _documentChanged(const []);
       }
       return;
     }
@@ -2269,15 +2348,15 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         (_selectedIds.contains(_anchorId) ? _itemById[_anchorId] : null);
     final parent =
         anchor is ItemReference_Folder ? anchor.field0.internalid : null;
-    state.project?.newFolder(name: '', parent: parent);
-    _documentChanged();
+    final made = state.project?.newFolder(name: '', parent: parent);
+    _documentChanged([if (made != null) '${made.internalid}']);
   }
 
   Future<void> _import() async {
     final state = Provider.of<LumitState>(context, listen: false);
     if (await importFootageFrb(context, state, picker: widget.importPicker) &&
         mounted) {
-      _documentChanged();
+      _documentChanged(const []);
     }
   }
 
@@ -2288,19 +2367,17 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final comp = await state.newComposition(context, footage: footage);
     if (comp == null || !mounted) return;
     Provider.of<LumitUiState>(context, listen: false).setSelectedComp(comp);
-    _documentChanged();
+    _documentChanged(['${comp.internalid}']);
   }
 
   Future<void> _importFolder() async {
     final state = Provider.of<LumitState>(context, listen: false);
     final folder = await pickFolder();
     if (folder != null && await importDroppedPaths(state, [folder]) && mounted) {
-      _documentChanged();
+      _documentChanged(const []);
     }
   }
 
-  /// An edit landed: re-probe and re-decode. Bumping the epoch is what makes a
-  /// relink show the new picture rather than the cached one.
   /// Which footage items are read from a stand-in someone sent, by id. Read
   /// once a row and again when the document changes, which a stand-in
   /// arriving counts as.
@@ -2317,6 +2394,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   }
 
   (ProjectReference, int)? _answered;
+  Set<String>? _answeredFor;
 
   (ProjectReference, int)? _revision() {
     final project = Provider.of<LumitState>(context, listen: false).project;
@@ -2327,38 +2405,73 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     }
   }
 
-  void _documentChanged() {
+  Future<void> _relink(FootageReference footage) async {
+    (ProjectReference, int)? before;
+    final relinked = await relinkFootage(
+      Provider.of<LumitState>(context, listen: false),
+      footage,
+      picker: widget.relinkPicker,
+      onPicked: () => before = mounted ? _revision() : null,
+    );
+    if (!relinked || !mounted) return;
+    final now = _revision();
+    if (now == before || now != _answered) _documentChanged();
+  }
+
+  void _documentChanged([Iterable<String>? touched]) {
+    final ids = touched?.toSet();
     _answered = _revision();
+    _answeredFor = ids;
     if (_watched.isNotEmpty) {
       Provider.of<LumitState>(context, listen: false)
           .project
           ?.stopUnusedBlenders();
     }
     setState(() {
-      _epoch++;
-      _missing.clear();
+      _heldAt = null;
+      if (ids == null) {
+        _cleared = ++_epoch;
+        _edits.clear();
+        _missing.clear();
+        _undecodable.clear();
+        _mediaInfo.clear();
+        _labels.clear();
+        _names.clear();
+        _models.clear();
+        _dropThumbs();
+      } else {
+        _dropAnswers(ids);
+      }
       _standIns.clear();
-      _undecodable.clear();
-      _mediaInfo.clear();
       _compCells.clear();
       _childCounts.clear();
       _paths.clear();
       _used.clear();
-      _labels.clear();
-      _names.clear();
       _nodeGraphs.clear();
       _multicams.clear();
       _proxies.clear();
-      _models.clear();
       _useProxies = null;
       _uses.clear();
-      _dropThumbs();
       _dropScrub();
       _stopSound();
     });
     if (_itemById[_cardItem.value]
         case ItemReference_Composition(:final field0)) {
       _askCompStill(field0, _cardItem.value!);
+    }
+  }
+
+  void _dropAnswers(Set<String> ids) {
+    _epoch++;
+    for (final id in ids) {
+      _edits[id] = _epoch;
+      _missing.remove(id);
+      _undecodable.remove(id);
+      _mediaInfo.remove(id);
+      _labels.remove(id);
+      _names.remove(id);
+      _models.remove(id);
+      _thumbs.remove(id)?.dispose();
     }
   }
 
@@ -2371,28 +2484,56 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   void _refreshThumb(FootageReference footage) {
     final id = footage.internalid.toString();
-    if (_thumbs.containsKey(id)) return;
+    final again = _oldThumbs.remove(id);
+    if (_thumbs.containsKey(id) && !again) return;
     // Claim the slot first, so a rebuild mid-decode does not decode twice.
-    _thumbs[id] = null;
+    _thumbs.putIfAbsent(id, () => null);
     final epoch = _epoch;
     footage.thumbnail(maxEdge: _thumbMaxEdge, frame: 0).then((frame) {
-      if (!mounted || epoch != _epoch) return;
-      if (frame == null || frame.width == 0 || frame.height == 0) return;
+      if (!mounted || _stale(id, epoch)) return;
+      if (frame == null || frame.width == 0 || frame.height == 0) {
+        _takeThumb(id, null);
+        return;
+      }
       ui.decodeImageFromPixels(
         frame.rgba,
         frame.width,
         frame.height,
         ui.PixelFormat.rgba8888,
         (image) {
-          if (!mounted || epoch != _epoch) {
+          if (!mounted || _stale(id, epoch)) {
             image.dispose();
             return;
           }
-          _thumbs[id] = image;
-          _bookRebuild();
+          _takeThumb(id, image);
         },
       );
-    });
+    }, onError: (_) {});
+  }
+
+  void _takeThumb(String id, ui.Image? image) {
+    final old = _thumbs[id];
+    _thumbs[id] = image;
+    if (old != null) {
+      setState(old.dispose);
+    } else if (image != null) {
+      _bookRebuild();
+    }
+  }
+
+  bool _takeStatus(String id, LumitMediaStatus status) {
+    final isMissing = status == LumitMediaStatus.missing;
+    final undecodable = status == LumitMediaStatus.undecodable;
+    if (_missing[id] == isMissing && _undecodable.contains(id) == undecodable) {
+      return false;
+    }
+    _missing[id] = isMissing;
+    if (undecodable) {
+      _undecodable.add(id);
+    } else {
+      _undecodable.remove(id);
+    }
+    return true;
   }
 
   /// Fill in any footage status we do not yet know, off the build.
@@ -2400,29 +2541,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// `getStatus` probes the file, so this must never be awaited inside `build`.
   /// Statuses arrive over one or more frames and each one that changes triggers a
   /// rebuild; an item already known is not re-probed until [_documentChanged]
-  /// clears the cache.
+  /// drops it or the window comes back to the front.
   void _refreshMissing(List<ItemReference> roots) {
+    final here = <String>{};
     void walk(ItemReference item) {
       if (item is ItemReference_Footage) {
         final id = projectItemId(item);
+        here.add(id);
         if (!_missing.containsKey(id)) {
           // Claim the slot first, so a rebuild mid-probe does not probe twice.
           _missing[id] = false;
           final epoch = _epoch;
           item.field0.getStatus().then((status) {
-            if (!mounted || epoch != _epoch) return;
-            final isMissing = status == LumitMediaStatus.missing;
-            final undecodable = status == LumitMediaStatus.undecodable;
-            if (_missing[id] != isMissing ||
-                _undecodable.contains(id) != undecodable) {
-              _missing[id] = isMissing;
-              if (undecodable) {
-                _undecodable.add(id);
-              } else {
-                _undecodable.remove(id);
-              }
-              _bookRebuild();
-            }
+            if (!mounted || _stale(id, epoch)) return;
+            if (_takeStatus(id, status)) _bookRebuild();
             // A probe can outlive its document: opening a project clears the
             // engine's registry and every reference held from the outgoing one
             // throws. Nothing is missing in a document that is gone, and the
@@ -2455,11 +2587,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         }
       }
       if (item is ItemReference_Folder) {
-        item.field0.getChildren().forEach(walk);
+        _childrenOf(item).forEach(walk);
       }
     }
 
     roots.forEach(walk);
+    if (_missing.length > here.length) {
+      _missing.removeWhere((id, _) => !here.contains(id));
+    }
   }
 }
 

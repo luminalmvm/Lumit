@@ -95,11 +95,6 @@ List<String> modelPartReveal(
   ];
 }
 
-String? modelPartOfPath(String layerId, String path) {
-  final head = '${modelPartsPath(layerId)}/';
-  return path.startsWith(head) ? path.substring(head.length) : null;
-}
-
 void setModelPartShown(LayerReference layer, String part, bool shown) {
   EffectStackEditor().write(layer, UuidValue.fromString(part), 'visible',
       BridgeEffectValue.float(BridgeScalar.static_(shown ? 1.0 : 0.0)));

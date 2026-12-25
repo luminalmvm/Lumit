@@ -72,7 +72,6 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
         region: Float64List(0),
         metadata: const [],
         qualityDivisor: 1,
-        diskCacheReadOnly: false,
         effects: true,
         honourSolo: true,
         makeANoise: false,

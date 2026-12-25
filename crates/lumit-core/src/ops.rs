@@ -12,7 +12,7 @@ use crate::time::{CompTime, Duration, FrameRate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-mod folders;
+pub mod folders;
 mod groups;
 mod guards;
 pub mod keys;
@@ -2818,8 +2818,7 @@ pub fn new_folder_ops(doc: &Document, name: &str, parent: Option<Uuid>) -> (Uuid
     (id, ops)
 }
 
-/// The ops that file `item` into `folder` — the Project panel's drag onto a
-/// folder row, and its **Move to folder** menu entry (docs/07 §3.1).
+/// The ops that file `item` into `folder` (docs/07 §3.1).
 ///
 /// # In plain terms
 ///
@@ -2845,26 +2844,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
         return None;
     }
 
-    Some(
-        doc.items
-            .iter()
-            .filter_map(|i| match i {
-                ProjectItem::Folder(f) => Some(f),
-                _ => None,
-            })
-            .filter_map(|f| {
-                let mut children: Vec<Uuid> =
-                    f.children.iter().copied().filter(|c| *c != item).collect();
-                if f.id == folder {
-                    children.push(item);
-                }
-                (children != f.children).then_some(Op::SetFolderChildren {
-                    folder: f.id,
-                    children,
-                })
-            })
-            .collect(),
-    )
+    folders::move_items_ops(doc, &[item], Some(folder))
 }
 
 /// The ops that delete `item`: a folder takes everything filed inside it, and
@@ -2876,9 +2856,9 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     use crate::comp_graph::GraphNode;
-    use crate::fx::effects::template::let_go;
+    use crate::fx::effects::template::{let_go, pictures};
     use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
-    use crate::sequence::ClipSource;
+    use crate::sequence::{Clip, ClipSource};
 
     doc.item(item)?;
     let mut gone = vec![item];
@@ -2908,33 +2888,40 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     }) {
         for layer in &comp.layers {
             let removed = if let LayerKind::Sequence { clips } = &layer.kind {
-                let lives = |s: &ClipSource| {
-                    let (ClipSource::Footage(id) | ClipSource::Comp(id) | ClipSource::Solid(id)) =
-                        s;
-                    !gone.contains(id)
+                let lives = |s: ClipSource| !gone.contains(&s.id());
+                let whole = |c: &Clip| {
+                    c.sources().all(lives)
+                        && !c
+                            .inputs
+                            .iter()
+                            .flat_map(pictures)
+                            .any(|(_, id)| gone.contains(&id))
                 };
-                // A clip goes with the item it shows; a take of a removed
-                // item just leaves the clip.
-                let kept: Vec<_> = clips
-                    .iter()
-                    .filter(|c| lives(&c.source))
-                    .map(|c| {
-                        let mut c = c.clone();
-                        c.takes.retain(|t| lives(&t.source));
-                        if let Some(inputs) = &mut c.inputs {
-                            let_go(inputs, &gone);
-                        }
-                        c
-                    })
-                    .collect();
-                if !kept.is_empty() && kept != *clips {
-                    ops.push(Op::SetSequenceClips {
-                        comp: comp.id,
-                        layer: layer.id,
-                        clips: kept.clone(),
-                    });
+                !clips.iter().all(whole) && {
+                    // A clip goes with the item it shows; a take of a removed
+                    // item just leaves the clip.
+                    let kept: Vec<_> = clips
+                        .iter()
+                        .filter(|c| lives(c.source))
+                        .map(|c| {
+                            let mut c = c.clone();
+                            c.takes.retain(|t| lives(t.source));
+                            if let Some(inputs) = &mut c.inputs {
+                                let_go(inputs, &gone);
+                            }
+                            c
+                        })
+                        .collect();
+                    let emptied = kept.is_empty();
+                    if !emptied {
+                        ops.push(Op::SetSequenceClips {
+                            comp: comp.id,
+                            layer: layer.id,
+                            clips: kept,
+                        });
+                    }
+                    emptied
                 }
-                kept.is_empty() && !clips.is_empty()
             } else {
                 gone.iter().any(|id| layer_names_item(layer, *id))
             };

@@ -77,6 +77,7 @@ const String _outWhite = 'out_white';
 const double _gammaExtreme = 9.99;
 
 const double _plotWidth = 200;
+const double _handleReach = 9;
 const double _plotHeight = 54;
 const double _handleStrip = 9;
 const double _outputBar = 8;
@@ -140,6 +141,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   late final LumitUiState _ui;
 
   String? _held;
+  double _grip = 0;
   final DragEscape _escape = DragEscape();
 
   int _channel = 0;
@@ -347,7 +349,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
             close(null);
             _resetChannel();
           },
-          child: MenuLabel(l10n.reset, ticked: false),
+          child: MenuLabel(l10n.reset),
         ),
       ],
     );
@@ -368,7 +370,10 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
         // panel this sits in is a vertical list that would win a pan's larger
         // slop every time (curve_editor.dart carries the long version).
         onHorizontalDragStart: (d) {
-          _held = _grab(_fractionOf(d.localPosition.dx), output);
+          final x = d.localPosition.dx;
+          final held = _held = _grab(_fractionOf(x), output);
+          final off = held == null ? 0.0 : _positions()[held]! * _plotWidth - x;
+          _grip = off.abs() > _handleReach ? 0 : off;
           _escape.begin(() {
             _held = null;
             EffectStackEditor.abandon();
@@ -378,7 +383,8 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
           final held = _held;
           if (held == null) return;
           widget.onLive(widget.effectId, _id(held),
-              _written(held, _valueAt(held, _fractionOf(d.localPosition.dx))));
+              _written(held,
+                  _valueAt(held, _fractionOf(d.localPosition.dx + _grip))));
         },
         onHorizontalDragEnd: (d) {
           _escape.end();
@@ -386,7 +392,8 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
           _held = null;
           if (held == null) return;
           widget.onWrite(widget.effectId, _id(held),
-              _written(held, _valueAt(held, _fractionOf(d.localPosition.dx))));
+              _written(held,
+                  _valueAt(held, _fractionOf(d.localPosition.dx + _grip))));
         },
         onHorizontalDragCancel: () {
           _escape.end();

@@ -426,7 +426,8 @@ pub struct Settings {
     pub event2_life: f32,
     pub grain_trail_life: f32,
     pub feather: f32,
-    pub reserved: [u32; 2],
+    pub grid_points: [u32; 3],
+    pub reserved: [u32; 3],
     pub carried: u32,
     pub carry_at: f32,
     pub carry_over: f32,
@@ -435,7 +436,7 @@ pub struct Settings {
     pub carry_to: Rows,
 }
 
-const _: () = assert!(size_of::<Settings>() == 2352);
+const _: () = assert!(size_of::<Settings>() == 2368);
 const _: () = assert!(std::mem::offset_of!(Settings, shape_turn) == 16);
 const _: () = assert!(std::mem::offset_of!(Settings, shape_density) == 36);
 const _: () = assert!(size_of::<Settings>().is_multiple_of(16));

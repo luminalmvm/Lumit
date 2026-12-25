@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -515,7 +516,7 @@ class _PanCropState extends State<_PanCrop> {
       position: at,
       width: 180,
       rows: (close) => [
-        row(close, 'ctl-crop-fill', l10n.cutPanCropFill, _fill, ticked: false),
+        row(close, 'ctl-crop-fill', l10n.cutPanCropFill, _fill),
         row(
             close,
             'ctl-crop-centre',
@@ -527,16 +528,14 @@ class _PanCropState extends State<_PanCrop> {
                   sy: f.sy,
                   rot: f.rot,
                 ), write: true),
-            enabled: !centred,
-            ticked: false),
+            enabled: !centred),
         row(
             close,
             'ctl-crop-unturn',
             l10n.cutPanCropResetRotation,
             () => _set(
                 (cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: 0), write: true),
-            enabled: f.rot != 0,
-            ticked: false),
+            enabled: f.rot != 0),
         const MenuDivider(),
         row(close, 'ctl-crop-lock', l10n.cutPanCropLockAspect,
             () => setState(() => _lock = !_lock),
@@ -557,6 +556,7 @@ class _PanCropState extends State<_PanCrop> {
       cursor: _cursor,
       onHover: (e) => _hover(e.localPosition),
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: _live ? (d) => _menu(d.globalPosition) : null,

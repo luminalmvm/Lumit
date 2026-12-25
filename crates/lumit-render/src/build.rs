@@ -693,7 +693,6 @@ fn comp_walk(
         video: None,
         values: &[],
         quiet: &[],
-        held: false,
         seen_through: Some(seen),
         chain: None,
         through: None,
@@ -717,7 +716,7 @@ fn comp_walk(
     // where the planner fetched it.
     let clocks = GroupClocks::new(comp);
     let times = (t_comp, frame_t);
-    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, with.on);
+    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, with.on);
     let pixels_by_layer = at_moment.as_ref().unwrap_or(pixels_by_layer);
     // A Sequence layer in a gap now draws nothing, and may still be in the
     // map for a clip it shows a frame away. `fetched` keeps it, for the
@@ -909,6 +908,7 @@ fn comp_walk(
                 // Do not make this predicate cleverer: a cleverer predicate is how
                 // the bug happened.
                 let plain = layer.masks.is_empty()
+                    && layer.puppet.is_none()
                     && layer.paint.is_empty()
                     && !layer.effects.iter().any(|e| e.enabled)
                     // A style draws on the layer's own raster exactly as an
@@ -1917,6 +1917,7 @@ fn comp_walk(
             if instances.is_empty() {
                 return Vec::new();
             }
+            let frame_lt = graph_boxes::frame_time(doc, comp, host, frame_lt);
             let placed =
                 crate::placed::pixels_on_clock(doc, effects, lt, frame_lt, lower.pixels_by_layer);
             // **The host layer's clock, not the comp's.** The decode plan and the
@@ -1937,7 +1938,6 @@ fn comp_walk(
             // header carries no graph, so nothing substitutes there.
             let drivers = owner.map(|l| drivers_for(l, lt, context_of(l.id)));
             let applied = graph_host::Applied {
-                held: with.held,
                 drivers: drivers.as_ref(),
                 owner,
                 asks,
@@ -2132,9 +2132,11 @@ fn comp_walk(
             input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&run, src_frame);
             input.planes = planes_for(&run, src_frame, plane_blend(pixels_by_layer, src.id));
-            // Its birth schedules, so a Particulate above a Time loop or a
-            // Timewarp draws its particles at the other moment too.
+            let (hosts, frame_slt) = ((Some(src), Some(src)), clocks.local_time(src, frame_t));
+            let feed = &layer_slot_plain;
             input.points_schedules = points_schedules_for(Some(src), &run, slt, slt, None);
+            input.mask_paths = mask_paths_for(&run, Some(src), slt);
+            input.graph_fx = graph_fx_with(hosts, &run, slt, frame_slt, None, feed);
         }
         Some(input)
     };
@@ -2828,6 +2830,7 @@ fn comp_walk(
                 Default::default()
             };
             fx.set_corner(corner_of(src.id, mlt));
+            fx.set_room(m_rgba.margin());
             // Everything its own effects are handed, as its own draw's are.
             // Empty when its stack is not being folded in, which is when there
             // are no ops to carry them to.
@@ -3574,7 +3577,7 @@ fn comp_walk(
                     idx,
                     t_comp,
                     filed_t,
-                    pixels_by_layer,
+                    frame_pixels,
                     visited,
                     (clone_number, with.on, with.magnified),
                     with.sampled,
@@ -3892,16 +3895,20 @@ fn comp_walk(
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
                 DrawSource::Pixels { tex_w, tex_h, .. },
-            ) if effect_room.is_none() && !layer.styles.iter().any(|s| s.enabled) => points_room(
-                (comp.width as f32, comp.height as f32),
-                natural,
-                (*tex_w, *tex_h),
-                {
-                    let p = crate::placement::drawn_placement(layer, lt, &context);
-                    let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
-                    (corner.0 as f32, corner.1 as f32)
-                },
-            ),
+            ) if !lumit_core::fx::room::wanted(layer)
+                && !layer.styles.iter().any(|s| s.enabled) =>
+            {
+                points_room(
+                    (comp.width as f32, comp.height as f32),
+                    natural,
+                    (*tex_w, *tex_h),
+                    {
+                        let p = crate::placement::drawn_placement(layer, lt, &context);
+                        let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
+                        (corner.0 as f32, corner.1 as f32)
+                    },
+                )
+            }
             _ => None,
         };
 
@@ -4481,6 +4488,7 @@ pub(crate) mod motion_blur;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;
+pub(crate) mod shared_moments;
 pub(crate) mod walk;
 
 #[cfg(test)]

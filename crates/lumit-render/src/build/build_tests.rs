@@ -689,10 +689,11 @@ fn a_puppet_pin_carries_the_layers_pixels() {
         let DrawSource::Pixels { rgba, tex_w, .. } = &draws[0].source else {
             panic!("a solid draws pixels");
         };
-        let w = *tex_w;
+        let [left, top] = rgba.margin();
+        let w = *tex_w + left * 2;
         let rgba = rgba.clone();
         move |x: u32, y: u32| {
-            let i = ((y * w + x) as usize) * 4;
+            let i = (((y + top) * w + x + left) as usize) * 4;
             [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
         }
     };

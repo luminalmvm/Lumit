@@ -300,6 +300,10 @@ impl RackStream for NodeStream {
         self
     }
 
+    fn wants_reopen(&self) -> bool {
+        self.links.iter().any(|l| l.processor.wants_reopen())
+    }
+
     fn quick(&self) -> bool {
         self.links.iter().all(|l| l.quick)
     }

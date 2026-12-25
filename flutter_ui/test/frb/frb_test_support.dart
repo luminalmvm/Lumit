@@ -224,6 +224,9 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
   @override
   void dispose() {
     widget.uiState.previewProgress.stop();
+    for (final ui in {widget.uiState, ..._liveUis}) {
+      ui.workspace.flushSession();
+    }
     super.dispose();
   }
 
@@ -328,6 +331,9 @@ Future<void> settleFrb(
     if (round + 1 >= minRounds && (until == null || until())) break;
   }
   await _settleProgress(tester, slice);
+  for (final ui in _liveUis) {
+    ui.workspace.flushSession();
+  }
 }
 
 final List<LumitUiState> _liveUis = [];

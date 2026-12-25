@@ -226,7 +226,7 @@ pub fn build(
     let pose = emit_plan::pose(s, time);
     let c = px(pose.pos);
     let shape = s.shape;
-    let positioned = matches!(shape, 0..=4 | 6);
+    let positioned = matches!(shape, 0..=4 | 6 | emit_plan::GRID);
     let size = e.emitter_size;
     let radius = s.circle_radius * ppm;
     let (sn, cs) = (-s.shape_turn).sin_cos();
@@ -281,7 +281,7 @@ pub fn build(
                 },
             );
         }
-        2 => {
+        2 | emit_plan::GRID => {
             let half = times(flipped(s.box_extent), 0.5 * ppm).map(f32::abs);
             let [hx, hy, hz] = half;
             w.cube(
@@ -289,7 +289,19 @@ pub fn build(
                 [rot(times(X, hx)), rot(times(Y, hy)), times(Z, hz)],
                 true,
             );
-            if size > 0.0 {
+            if shape == emit_plan::GRID {
+                let per = s.grid_points.map(|n| 2.0 / n.saturating_sub(1) as f32);
+                let sides = [
+                    (rot(X), hx, "grid_spacing_x", e.grid_spacing_x),
+                    (rot(UP), hy, "grid_spacing_y", e.grid_spacing_y),
+                    (Z, hz, "grid_spacing_z", e.grid_spacing_z),
+                ];
+                for ((dir, reach, row, was), per) in sides.into_iter().zip(per) {
+                    if per.is_finite() {
+                        w.length_grip(flat, c, dir, reach, row, per, was);
+                    }
+                }
+            } else if size > 0.0 {
                 let per = 200.0 / size;
                 w.length_grip(flat, c, rot(X), hx, "box_width", per, e.box_width);
                 w.length_grip(flat, c, rot(UP), hy, "box_height", per, e.box_height);
@@ -366,7 +378,7 @@ pub fn build(
     }
 
     let launch = s.launch_speed * ppm * CONE_SECONDS;
-    if shape <= 4 && launch > 0.0 {
+    if (shape <= 4 || shape == emit_plan::GRID) && launch > 0.0 {
         let d = unit(flipped(s.aim));
         let h = s.cone.clamp(0.0, 179.9).to_radians();
         let (p1, p2) = (across(d), cross(d, across(d)));

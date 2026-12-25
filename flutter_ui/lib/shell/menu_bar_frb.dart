@@ -1166,7 +1166,12 @@ class LumitMenuBarFrb extends StatelessWidget {
         run: () {
           if (!ui.extensionShown(extension.id)) {
             ui.toggleExtension(extension.id);
+            return;
           }
+          final pane = ui.extensions.pane(extension.id);
+          activatePanelTab(ui.split, pane.panel, pane: pane);
+          ui.activePane.value = pane;
+          ui.panelsChanged();
         },
       ));
     }
@@ -1323,7 +1328,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                       )
                   : null,
             ),
-          for (final effect in listEffects())
+          for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
@@ -2711,11 +2716,8 @@ bool _dirty(ProjectReference? project) {
 void addEffectToLayers(LumitState app, LumitUiState ui,
     Iterable<LayerReference> layers, String name,
     {bool onPickedClip = true}) {
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: onPickedClip);
-    }
-  });
+  asOneUndoStep(app.project,
+      () => ui.addEffects([...layers], name, onPickedClip: onPickedClip));
   app.notifyDocumentChanged();
 }
 
@@ -3725,6 +3727,10 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  if (app.relinking) {
+    await app.settleRelinks();
+    if (app.project != project) return;
+  }
   app.sendHeldTyping();
 
   var target = '';
@@ -4357,13 +4363,18 @@ class _MenuListState extends State<_MenuList> {
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;
-    // A tick column only where something in this menu is a toggle, so an
-    // ordinary menu is not indented for a mark it never shows.
-    final ticks = items.any((i) => i.checked != null);
+    // Counted off the entries, as a live row is built out of the box's sight.
+    var inGroup = 0;
+    var ticks = false;
+    for (final item in items) {
+      if (item.isDivider) inGroup = 0;
+      if (item.checked != null && ++inGroup > 1) ticks = true;
+    }
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
       width: widget.width,
+      tickColumn: ticks,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4465,7 +4476,8 @@ class _MenuListState extends State<_MenuList> {
         style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     return Row(
       children: [
-        if (ticks) menuTick(item.checked == true, colour: style?.color),
+        if (ticks || item.checked != null)
+          MenuTick(item.checked == true, colour: style?.color),
         if (item.icon case final icon?) ...[
           lumitIcon(icon,
               size: iconSize,

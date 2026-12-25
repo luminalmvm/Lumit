@@ -718,7 +718,7 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel);
+    activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
     // Which tab a group fronts is part of the arrangement, and the arrangement
     // persists — `touch` both redraws the dock and writes it down.
@@ -2880,38 +2880,52 @@ class LumitUiState extends ChangeNotifier {
   /// add from a menu takes. False when the engine refused it. [onPickedClip]
   /// sends it to the picked Cut clip when that clip is on [layer].
   bool addEffect(LayerReference layer, String name,
+          {bool onPickedClip = false}) =>
+      addEffects([layer], name, onPickedClip: onPickedClip);
+
+  bool addEffects(List<LayerReference> layers, String name,
       {bool onPickedClip = false}) {
+    final ids = {for (final layer in layers) layer.internallayerId};
     final before = {
-      for (final fx
-          in model.byId(layer.internallayerId)?.info.effects ?? const [])
-        fx.id
+      for (final entry in model.layers)
+        if (ids.contains(entry.layer.internallayerId))
+          for (final fx in entry.info.effects) fx.id,
     };
     // Effect controls shows the picked Cut clip, so the add lands on that clip.
     final pick = cutClip.value;
-    final onClip = onPickedClip &&
-        pick != null &&
-        pick.layer.internallayerId == layer.internallayerId;
-    try {
-      asOneUndoStep(
-          _app.project,
-          () => onClip
-              ? layer.addClipEffect(clip: pick.clip, name: name)
-              : layer.addEffect(name: name),
-          name: l10n.histAddNamed(effectLabelOf(name)));
-    } catch (_) {
-      return false;
+    var added = false;
+    final own = <UuidValue, LayerReference>{};
+    for (final layer in layers) {
+      final onClip = onPickedClip &&
+          pick != null &&
+          pick.layer.internallayerId == layer.internallayerId;
+      try {
+        asOneUndoStep(
+            _app.project,
+            () => onClip
+                ? layer.addClipEffect(clip: pick.clip, name: name)
+                : layer.addEffect(name: name),
+            name: l10n.histAddNamed(effectLabelOf(name)));
+      } catch (_) {
+        continue;
+      }
+      added = true;
+      EffectDragData.last = name;
+      usage.effect(name);
+      if (!onClip) own[layer.internallayerId] = layer;
     }
-    EffectDragData.last = name;
-    usage.effect(name);
+    if (!added) return false;
     model.refresh();
-    if (onClip) return true;
-    final added = model
-        .byId(layer.internallayerId)
-        ?.info
-        .effects
-        .where((fx) => !before.contains(fx.id))
-        .firstOrNull;
-    if (added != null) setEffectSelection(layer, [added.id]);
+    final fresh = {
+      for (final entry in model.heldLayers)
+        if (own.containsKey(entry.layer.internallayerId))
+          entry.layer.internallayerId: entry.info.effects
+              .where((fx) => !before.contains(fx.id))
+              .firstOrNull,
+    };
+    for (final MapEntry(key: id, value: layer) in own.entries) {
+      if (fresh[id] case final fx?) setEffectSelection(layer, [fx.id]);
+    }
     return true;
   }
 
@@ -3407,7 +3421,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
-    _app.leavingProject = rememberSession;
+    _app.leavingProject = _writeSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3446,7 +3460,7 @@ class LumitUiState extends ChangeNotifier {
         }
       },
       onInactive: () {
-        rememberSession();
+        _writeSession();
         _keepWatched();
       },
       // Pro may have come back while the window was away: bought on the
@@ -3465,7 +3479,7 @@ class LumitUiState extends ChangeNotifier {
         unawaited(account.refreshAccount());
       },
       onExitRequested: () async {
-        rememberSession();
+        _writeSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
           return AppExitResponse.cancel;
@@ -3946,7 +3960,8 @@ class LumitUiState extends ChangeNotifier {
   void dispose() {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
-    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
+    if (_app.leavingProject == _writeSession) _app.leavingProject = null;
+    workspace.flushSession();
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
@@ -5965,6 +5980,11 @@ class LumitUiState extends ChangeNotifier {
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
+  }
+
+  void _writeSession() {
+    rememberSession();
+    workspace.flushSession();
   }
 
   SavedSession session() {

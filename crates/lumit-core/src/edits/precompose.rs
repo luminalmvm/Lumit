@@ -54,6 +54,32 @@ fn shared<T: PartialEq>(packed: &[Layer], of: impl Fn(&Layer) -> T) -> Option<T>
     heard.all(|l| of(l) == first).then_some(first)
 }
 
+fn art_reach(
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    length: lumit_core::time::Duration,
+    lead: Rational,
+) -> Option<(u32, u32)> {
+    const MOST_LOOKS: usize = 2000;
+    let LayerKind::Shape { contents } = &layer.kind else {
+        return None;
+    };
+    let bounds = |t: f64| {
+        let _on = lumit_core::expression::OnLayer::of(layer, t);
+        lumit_core::shape::contents_bounds(contents, t)
+    };
+    let (left, top, ..) = bounds(0.0)?;
+    let fps = comp.frame_rate.fps();
+    let frames = (length.0.to_f64() * fps).ceil() as usize;
+    let (w, h) = (0..=frames)
+        .step_by((frames / MOST_LOOKS).max(1))
+        .filter_map(|frame| bounds(frame as f64 / fps - lead.to_f64()))
+        .fold((0.0f64, 0.0f64), |(w, h), (_, _, right, bottom)| {
+            (w.max(right - left), h.max(bottom - top))
+        });
+    Some((w.ceil() as u32, h.ceil() as u32))
+}
+
 pub(super) fn precompose_ops(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
@@ -168,10 +194,9 @@ pub(super) fn precompose_ops(
     // nought and runs the whole of the new comp, which is made long enough to
     // hold all that shows. `lead` is what shows from before nought.
     let kept = packed.first().filter(|_| leave_attributes);
-    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
     let mut lead = Rational::ZERO;
     let mut duration = duration;
-    if let Some(src) = kept.filter(|_| own_clock) {
+    if let Some(src) = kept {
         let needed = if src.retime.is_some() {
             source_length(src).unwrap_or(duration)
         } else {
@@ -192,6 +217,12 @@ pub(super) fn precompose_ops(
         LayerKind::Solid { .. } | LayerKind::Precomp { .. } => {
             let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, src);
             (w as u32, h as u32)
+        }
+        LayerKind::Shape { .. } | LayerKind::Text { .. } => {
+            let (w, h) = art_reach(comp, src, duration, lead)
+                .or_else(|| source_size(src))
+                .unwrap_or(own);
+            (w.min(16384).max(own.0), h.min(16384).max(own.1))
         }
         _ => own,
     });
@@ -235,7 +266,7 @@ pub(super) fn precompose_ops(
             layer.audio_routes = Default::default();
             layer.duck = None;
         }
-        if own_clock {
+        if leave_attributes {
             layer.in_point = CompTime::ZERO;
             layer.out_point = CompTime(duration.0);
             layer.start_offset = CompTime(lead);
@@ -416,11 +447,9 @@ pub(super) fn precompose_ops(
         layer.adjustment = src.is_adjustment();
         layer.audio_routes = src.audio_routes.clone();
         layer.duck = src.duck;
-        if own_clock {
-            layer.in_point = src.in_point;
-            layer.out_point = src.out_point;
-            layer.start_offset = src.start_offset;
-        }
+        layer.in_point = src.in_point;
+        layer.out_point = src.out_point;
+        layer.start_offset = src.start_offset;
         if !lead.is_zero() {
             let mut map =
                 Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);

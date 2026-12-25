@@ -424,6 +424,7 @@ impl Layered {
             let ai = match how {
                 BridgeAiImport::Layers => lumit_media::ai::open(path),
                 BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                BridgeAiImport::Shapes => lumit_media::ai::open_shapes(path),
                 _ => lumit_media::ai::open_sublayers(path, true),
             }
             .ok()?;

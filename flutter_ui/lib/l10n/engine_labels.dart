@@ -1265,6 +1265,7 @@ Map<String, String> get _built => {
       "Blur swirl": l10n.fxBlurSwirl,
       "Bounce scatter": l10n.fxBounceScatter,
       "Box outline": l10n.fxBoxOutline,
+      "Burst on every point": l10n.fxBurstOnEveryPoint,
       "Burning time": l10n.fxBurningTime,
       "Burning time jitter": l10n.fxBurningTimeJitter,
       "Calm centre": l10n.fxCalmCentre,

@@ -587,7 +587,7 @@ pub fn register_dir(dir: &Path) -> Vec<String> {
         .filter(|path| {
             let extension = path.extension().and_then(|e| e.to_str());
             extension.is_some_and(|e| {
-                ["ttf", "otf", "ttc"]
+                ["ttf", "otf", "ttc", "otc"]
                     .iter()
                     .any(|font| e.eq_ignore_ascii_case(font))
             })

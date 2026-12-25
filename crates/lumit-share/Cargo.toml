@@ -34,8 +34,9 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 getrandom = "0.4"
 # An invite's key is written as text. Already in the lock.
 hex = "0.4"
-# Deflate, for the whole document a project kept online stores. Already in
-# the lock, and what lumit-media inflates with.
+# Deflate, for the whole document a project kept online stores and the long
+# messages between a host and its guests. Already in the lock, and what
+# lumit-media inflates with.
 miniz_oxide = "0.8"
 parking_lot = "0.12"
 # Reading what a router says about itself when it is asked to open a port.

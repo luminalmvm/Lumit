@@ -17,7 +17,7 @@
 //! Two entry points, and the difference between them is the whole design:
 //!
 //! - [`request`] says "this file will be asked about soon" and returns at once.
-//!   Importing a file, opening a project and relinking all say it, so the
+//!   Importing a file, opening a project and reloading all say it, so the
 //!   answers are usually already waiting by the time a panel asks.
 //! - [`ensure_probed`] says "I need the answer now". It takes a cached answer
 //!   when there is one and otherwise probes on the spot — the **fallback** that
@@ -39,6 +39,8 @@
 //! only to file the result (docs/14 §3).
 
 #[cfg(feature = "media")]
+use crate::api::footage::FootageReference;
+#[cfg(feature = "media")]
 use lumit_media::sequence::MediaSource;
 #[cfg(feature = "media")]
 use std::{
@@ -56,8 +58,7 @@ use std::{
 /// The failure is remembered as well as the success: a file that does not probe
 /// is asked about just as often as one that does (every Project panel rebuild
 /// asks its status), and re-opening a broken container each time is the same
-/// cost with none of the reward. It is remembered against the file's own stamp,
-/// so relinking or repairing it is picked up on the next question.
+/// cost with none of the reward. It is remembered against the file's own stamp.
 #[cfg(feature = "media")]
 #[derive(Clone)]
 pub(crate) enum Probed {
@@ -111,6 +112,7 @@ struct Cache {
     /// five times in one rebuild is queued once.
     queued: HashSet<MediaSource>,
     probing: HashSet<MediaSource>,
+    absent: HashSet<MediaSource>,
 }
 
 #[cfg(feature = "media")]
@@ -167,9 +169,8 @@ fn jobs() -> Option<&'static Sender<Job>> {
 fn run(rx: &Mutex<Receiver<Job>>) {
     while let Some(job) = rx.lock().ok().and_then(|rx| rx.recv().ok()) {
         let wanted = job.generation == generation().load(Ordering::Relaxed);
-        // A stamp is one `stat`; a file that has gone away since it was
-        // queued is not probed at all, and nothing is remembered for it.
-        let stamp = wanted.then(|| stamp(&job.src)).flatten();
+        // A stamp is one `stat`; a file that is not there is not probed at all.
+        let stamp = wanted.then(|| stamp_or_absent(&job.src)).flatten();
         let Some(stamp) = stamp else {
             unqueue(&job.src);
             continue;
@@ -195,15 +196,25 @@ fn stamp(src: &MediaSource) -> Option<Stamp> {
     if lumit_media::is_file(path) && lumit_ingress::files::len(path).is_err() {
         return Some((0, None));
     }
-    if !lumit_ingress::files::is_file(path) {
-        return None;
-    }
+    let file = lumit_ingress::files::stamp(path)?;
     // A run still being exported is longer each time it is asked about.
     if src.sequence_fps.is_some() {
         return src.stamp_now().map(|(files, at)| (files, Some(at)));
     }
-    let len = lumit_ingress::files::len(path).ok()?;
-    Some((len, lumit_ingress::files::modified(path).ok()))
+    Some(file)
+}
+
+#[cfg(feature = "media")]
+fn stamp_or_absent(src: &MediaSource) -> Option<Stamp> {
+    let stamp = stamp(src);
+    if stamp.is_none() {
+        if let Ok(mut held) = cache().lock() {
+            if held.absent.len() < MAX_ENTRIES {
+                held.absent.insert(src.clone());
+            }
+        }
+    }
+    stamp
 }
 
 #[cfg(feature = "media")]
@@ -269,6 +280,7 @@ fn store(src: &MediaSource, stamp: Stamp, probed: Probed, off_thread: bool) {
         return;
     };
     held.queued.remove(src);
+    held.absent.remove(src);
     let replaced = held
         .by_path
         .insert(
@@ -323,9 +335,9 @@ fn whole_file(mut src: MediaSource) -> MediaSource {
 
 /// Ask the worker to probe `path` in the background. Returns at once, always.
 ///
-/// A file already answered for, already queued, or queued past the budget is
-/// not queued again. Nothing depends on this having run: it only decides
-/// whether [`ensure_probed`] finds its answer waiting or pays for it.
+/// A file already queued, or queued past the budget, is not queued again.
+/// Nothing depends on this having run: it only decides whether
+/// [`ensure_probed`] finds its answer waiting or pays for it.
 #[cfg(feature = "media")]
 pub(crate) fn request(src: impl Into<MediaSource>) {
     let src = whole_file(src.into());
@@ -333,20 +345,10 @@ pub(crate) fn request(src: impl Into<MediaSource>) {
     if lumit_scene::is_model(&src.path) {
         return;
     }
-    let Some(stamp) = stamp(&src) else {
-        return;
-    };
     {
         let Ok(mut held) = cache().lock() else {
             return;
         };
-        if held
-            .by_path
-            .get(&src)
-            .is_some_and(|entry| entry.stamp == stamp)
-        {
-            return;
-        }
         if held.queued.len() >= MAX_QUEUED || !held.queued.insert(src.clone()) {
             return;
         }
@@ -387,7 +389,7 @@ pub(crate) fn ensure_probed(
     src: impl Into<MediaSource>,
 ) -> Option<Arc<lumit_media::probe::MediaProbe>> {
     let src = whole_file(src.into());
-    let stamp = stamp(&src)?;
+    let stamp = stamp_or_absent(&src)?;
     let probed = match lookup(&src, stamp) {
         Some(hit) => hit,
         None => probe_once(&src, stamp, false),
@@ -434,6 +436,41 @@ pub(crate) fn held_or_probed(
 }
 
 #[cfg(feature = "media")]
+pub(crate) fn last_known(src: &MediaSource) -> Option<Probed> {
+    let src = whole_file(src.clone());
+    let known = cache().lock().ok().and_then(|held| {
+        let entry = held.by_path.get(&src).map(|entry| entry.probed.clone());
+        entry.or_else(|| held.absent.contains(&src).then_some(Probed::Unreadable))
+    })?;
+    (matches!(known, Probed::Ready(_)) || jobs().is_some()).then_some(known)
+}
+
+pub(crate) fn drawn_length(
+    state: &crate::api::state::LumitBridgeState,
+    doc: &lumit_core::model::Document,
+    source: lumit_core::sequence::ClipSource,
+) -> Option<lumit_core::time::Rational> {
+    #[cfg(feature = "media")]
+    if let lumit_core::sequence::ClipSource::Footage(id) = source {
+        let lumit_core::model::ProjectItem::Footage(f) = doc.item(id)? else {
+            return None;
+        };
+        let place = FootageReference::stored_path(state.path.as_deref(), f)?;
+        let stored = FootageReference::source_at(place, f);
+        let found = match last_known(&stored) {
+            Some(Probed::Unreadable) => None,
+            Some(Probed::Ready(info)) if !f.media.absolute_path.is_empty() => Some(info),
+            _ => FootageReference::resolve_source(state, f).and_then(held_or_probed),
+        };
+        if found.is_none() {
+            request(stored);
+        }
+        return lumit_core::time::Rational::from_f64_on_grid(found?.duration_seconds, 1000).ok();
+    }
+    crate::api::layer::clip_source_duration(state, doc, source)
+}
+
+#[cfg(feature = "media")]
 pub(crate) fn held(src: impl Into<MediaSource>) -> Option<Arc<lumit_media::probe::MediaProbe>> {
     let src = whole_file(src.into());
     match &cache().lock().ok()?.by_path.get(&src)?.probed {
@@ -453,6 +490,7 @@ pub(crate) fn clear() {
             held.by_path.clear();
             held.order.clear();
             held.queued.clear();
+            held.absent.clear();
         }
     }
 }
@@ -579,8 +617,18 @@ mod tests {
         assert_eq!(
             probed_off_thread(&absent),
             None,
-            "a file that is not there is not remembered as anything"
+            "a file that is not there is not remembered as one that would not read"
         );
+
+        let missing = MediaSource::file(&absent);
+        assert!(matches!(last_known(&missing), Some(Probed::Unreadable)));
+        std::fs::write(&absent, b"back, and still not a container").expect("write");
+        let read = (0..400).any(|_| {
+            request(&missing);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            probed_off_thread(&absent).is_some()
+        });
+        assert!(read, "a file that comes back is read again");
     }
 
     #[test]

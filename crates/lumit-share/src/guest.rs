@@ -8,7 +8,7 @@ use crate::bulk::{self, Footage, Held, Limits, Wanted};
 use crate::host::VERSION;
 use crate::kept::{Finding, Kept, Pair};
 use crate::local::{carry, place, sane, sane_document, settle};
-use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender};
+use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender, Waiting};
 use crate::{
     dialled, invite::Invite, invite::MAX_ADDRESSES, room, Ending, Event, Events, Person, Presence,
     ShareError, CLOUD_RELAY,
@@ -31,7 +31,7 @@ use uuid::Uuid;
 pub(crate) const LONGEST_WAIT: u64 = 15;
 
 struct Connected {
-    sender: Sender,
+    sender: Waiting,
     receiver: Receiver,
     socket: TcpStream,
     you: u32,
@@ -245,8 +245,10 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
         name: seat.name.clone(),
         token: seat.token,
     };
-    sender.send(&encode(&hello, &seat.names)?)?;
-    let welcome = receiver.recv(wire::DOCUMENT_LIMIT)?;
+    sender.send(encode(&hello, &seat.names)?.wire())?;
+    let sender = Waiting::new(sender, &seat.names)?;
+    receiver.patience(wire::QUIET);
+    let welcome = receiver.read(wire::DOCUMENT_LIMIT)?;
     match decode(&welcome, &seat.names, seat.root.as_deref())? {
         Message::Welcome {
             you,
@@ -257,7 +259,6 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
             if !sane_document(&document) {
                 return Err(ShareError::Unsafe);
             }
-            receiver.patience(wire::QUIET);
             let connected = Connected {
                 sender,
                 receiver,
@@ -711,7 +712,7 @@ impl Inner {
                         token: self.seat.token,
                     };
                     let said = encode(&hello, &self.seat.names)
-                        .is_ok_and(|bytes| sender.send(&bytes).is_ok());
+                        .is_ok_and(|bytes| sender.send(bytes.wire()).is_ok());
                     if said {
                         hub.link(0, socket, sender, receiver);
                     }
@@ -799,16 +800,18 @@ impl Inner {
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
         let writing = self.clone();
-        let sender = connected.sender;
-        let spawned = thread::Builder::new()
-            .name("lumit-share-send".into())
-            .spawn(move || {
-                wire::write_loop(sender, &outbox, &writing.seat.names, || {
-                    let presence = writing.presence.lock().take()?;
-                    Some(Message::Presence { peer: 0, presence })
-                });
-            });
-        if spawned.is_err() {
+        let spawned = connected.sender.sender().and_then(|sender| {
+            thread::Builder::new()
+                .name("lumit-share-send".into())
+                .spawn(move || {
+                    wire::write_loop(sender, &outbox, &writing.seat.names, || {
+                        let presence = writing.presence.lock().take()?;
+                        Some(Message::Presence { peer: 0, presence })
+                    });
+                })
+                .ok()
+        });
+        if spawned.is_none() {
             self.hang_up();
             return None;
         }
@@ -951,7 +954,7 @@ impl Inner {
     fn listen(&self, receiver: &mut Receiver) -> Option<Ending> {
         let me = self.me.load(Ordering::Relaxed);
         while !self.stop.load(Ordering::Relaxed) {
-            let Ok(bytes) = receiver.recv(wire::DOCUMENT_LIMIT) else {
+            let Ok(bytes) = receiver.read(wire::DOCUMENT_LIMIT) else {
                 break;
             };
             match decode(&bytes, &self.seat.names, self.seat.root.as_deref()) {

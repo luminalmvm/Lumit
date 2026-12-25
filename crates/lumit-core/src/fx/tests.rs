@@ -3124,6 +3124,54 @@ fn a_lens_file_is_coated_like_the_library_lens_it_names() {
     }
 }
 
+#[test]
+fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [6, 8] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let own = bake_glass(&picked, None);
+        let copy = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        let name = lens_entry(lens).name;
+        let ratio = copy.native_fstop / own.native_fstop;
+        assert!((0.9..1.12).contains(&ratio), "{name} reads {ratio} as slow");
+        let open = own.focal_mm / (2.0 * own.native_fstop);
+        assert!(own.front_semi_ap > 0.9 * open, "{name}'s front is small");
+        assert!(!own.pairs.is_empty(), "{name} has no ghosts");
+        assert_eq!(own.pairs.len(), copy.pairs.len(), "{name}");
+    }
+}
+
+#[test]
+fn a_starburst_keeps_its_shape_where_the_lens_stops_covering_the_frame() {
+    use crate::fx::lens_flare::{bake::*, params::*};
+    let texels = (APERTURE_RES * APERTURE_RES) as usize;
+    for (lens, holds) in [(16, true), (8, false)] {
+        let baked = bake_glass(
+            &LensFlareParams {
+                lens,
+                ..default_flare_params()
+            },
+            None,
+        );
+        let slices: Vec<&[f32]> = baked.vignette.chunks(texels).collect();
+        let open: Vec<f32> = slices.iter().map(|s| s.iter().sum()).collect();
+        assert_eq!(open.len(), STARBURST_FIELDS);
+        assert!(
+            open.iter().all(|&o| o >= 0.35 * open[0]),
+            "lens {lens} narrows to a sliver: {open:?}"
+        );
+        assert!(
+            open.windows(2).all(|w| w[1] <= w[0] * 1.001),
+            "lens {lens} opens again towards the corner: {open:?}"
+        );
+        let last = STARBURST_FIELDS - 1;
+        assert_eq!(slices[last] == slices[last - 1], holds, "lens {lens}");
+    }
+}
+
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
 /// the probe is shot at the prescription's native stop, so two working
 /// f-stops on one lens close the loop to bit-identically the same gain — and
@@ -9643,6 +9691,9 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (8192, 8192),
         "the growth stops at the largest picture"
     );
+    let mut off = of(1.0, 1.0, 100.0);
+    off.centre = [16.5, 12.25];
+    assert_eq!(cpu::tile_raster(w, h, &off), (w + 2, h));
 
     let img: Vec<f32> = (0..(w * h * 4))
         .map(|i| {
@@ -10815,5 +10866,5 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
     let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
         2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
     let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.4));
 }

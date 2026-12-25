@@ -609,7 +609,8 @@ fn tangents(scene: &mut ModelScene) {
             vert: usize,
         ) {
             if let (Some(t), Some(slot)) = (t, self.out.get_mut(face * 3 + vert)) {
-                *slot = t.tangent_encoded();
+                let [x, y, z, w] = t.tangent_encoded();
+                *slot = [x, y, z, -w];
             }
         }
     }
