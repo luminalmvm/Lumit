@@ -8,6 +8,7 @@ const PATCH_FALL: f32 = 0.14;
 const NO_BETTER: [f32; 2] = [0.8, 1.4];
 const APART: [f32; 2] = [0.02, 0.06];
 const DIFFER: [f32; 2] = [0.04, 0.08];
+const AT_ODDS: [f32; 2] = [0.3, 0.6];
 
 #[derive(Clone, Copy)]
 pub(crate) struct Passing {
@@ -137,9 +138,12 @@ pub(crate) fn brightness<T: Texel>([r, g, b, _]: [f32; 4]) -> f32 {
     }
 }
 
-pub(crate) fn differ<T: Texel>(a: [f32; 4], b: [f32; 4]) -> f32 {
-    let apart = (brightness::<T>(a) - brightness::<T>(b)).abs();
-    crate::smoothstep(DIFFER[0], DIFFER[1], apart)
+pub(crate) fn at_odds<T: Texel>(ends: [[f32; 4]; 2], made: [f32; 4], plain: [f32; 4]) -> f32 {
+    let [a, b, made, plain] = [ends[0], ends[1], made, plain].map(brightness::<T>);
+    let differ = (a - b).abs();
+    let ratio = differ / (made - plain).abs().max(1e-3);
+    crate::smoothstep(DIFFER[0], DIFFER[1], differ)
+        * crate::smoothstep(AT_ODDS[0], AT_ODDS[1], ratio)
 }
 
 fn cubic(t: f32) -> [f32; 4] {

@@ -312,6 +312,7 @@ const PATCH_FALL: f32 = 0.14;
 const NO_BETTER: [f32; 2] = [0.8, 1.4];
 const APART: [f32; 2] = [0.02, 0.06];
 const DIFFER: [f32; 2] = [0.04, 0.08];
+const AT_ODDS: [f32; 2] = [0.3, 0.6];
 
 #[derive(Clone, Copy)]
 struct Passing {
@@ -336,6 +337,12 @@ fn smoothstep(low: f32, high: f32, v: f32) -> f32 {
 
 fn brightness([r, g, b, _]: &[f32; 4]) -> f32 {
     (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0).sqrt()
+}
+
+fn at_odds(ends: [&[f32; 4]; 2], made: &[f32; 4], plain: &[f32; 4]) -> f32 {
+    let differ = (brightness(ends[0]) - brightness(ends[1])).abs();
+    let ratio = differ / (brightness(made) - brightness(plain)).abs().max(1e-3);
+    smoothstep(DIFFER[0], DIFFER[1], differ) * smoothstep(AT_ODDS[0], AT_ODDS[1], ratio)
 }
 
 fn motion_fails(
@@ -513,19 +520,18 @@ pub fn timewarp_synth(
                 (1.0 - (1.0 - seen[k]) * trust[k]) * best.there[k] + SHARE_FLOOR
             });
             let (wa, wb) = ((1.0 - phase) * kept[0], phase * kept[1]);
+            let (la, lb) = (pa.load(x as i64, y as i64), pb.load(x as i64, y as i64));
+            let plain: [f32; 4] = std::array::from_fn(|c| la[c] * (1.0 - phase) + lb[c] * phase);
+            let made: [f32; 4] = std::array::from_fn(|c| (wa * sa[c] + wb * sb[c]) / (wa + wb));
             let shown: [f32; 2] = std::array::from_fn(|k| seen[k] * best.there[k]);
-            let differ = (brightness(&sa) - brightness(&sb)).abs();
-            let both = shown[0].min(shown[1]) * smoothstep(DIFFER[0], DIFFER[1], differ);
+            let both = shown[0].min(shown[1]) * at_odds([&sa, &sb], &made, &plain);
             let mut sure = (2.0 * (shown[0] + shown[1])).min(1.0);
             if both > 0.0 {
                 sure *= 1.0 - both * motion_fails([&lit[0], &lit[1]], (w, h), [x, y], ends);
             }
-            let (la, lb) = (pa.load(x as i64, y as i64), pb.load(x as i64, y as i64));
             let i = (y * w + x) * 4;
             for c in 0..4 {
-                let plain = la[c] * (1.0 - phase) + lb[c] * phase;
-                let made = (wa * sa[c] + wb * sb[c]) / (wa + wb);
-                out[i + c] = plain * (1.0 - sure) + made * sure;
+                out[i + c] = plain[c] * (1.0 - sure) + made[c] * sure;
             }
         }
     }

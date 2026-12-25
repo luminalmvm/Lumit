@@ -10,6 +10,8 @@ const APART_LO: f32 = 0.02;
 const APART_HI: f32 = 0.06;
 const DIFFER_LO: f32 = 0.04;
 const DIFFER_HI: f32 = 0.08;
+const AT_ODDS_LO: f32 = 0.3;
+const AT_ODDS_HI: f32 = 0.6;
 
 struct Passing {
     m: vec2f,
@@ -128,6 +130,13 @@ fn motion_fails(pixel: vec2f, back: vec2f, onto: vec2f, size: vec2f) -> f32 {
     return smoothstep(NO_BETTER_LO, NO_BETTER_HI, ratio) * smoothstep(APART_LO, APART_HI, moved / max(total, 1.0));
 }
 
+fn at_odds(a: vec4f, b: vec4f, made: vec4f, pixel: vec2i, phase: f32) -> f32 {
+    let differ = abs(brightness(a) - brightness(b));
+    let plain = mix(picture_at(0u, pixel), picture_at(1u, pixel), phase);
+    let ratio = differ / max(abs(brightness(made) - brightness(plain)), 1e-3);
+    return smoothstep(DIFFER_LO, DIFFER_HI, differ) * smoothstep(AT_ODDS_LO, AT_ODDS_HI, ratio);
+}
+
 struct Made {
     picture: vec4f,
     sure: f32,
@@ -149,7 +158,7 @@ fn in_between(at: vec2f, pixel: vec2f, pixels_per_motion: f32, size: vec2f, phas
     let picture = (share.x * a + share.y * b) / (share.x + share.y);
     let shown = seen * best.there;
     var sure = min(2.0 * (shown.x + shown.y), 1.0);
-    let both = min(shown.x, shown.y) * smoothstep(DIFFER_LO, DIFFER_HI, abs(brightness(a) - brightness(b)));
+    let both = min(shown.x, shown.y) * at_odds(a, b, picture, vec2i(pixel), phase);
     if (both > 0.0) {
         sure *= 1.0 - both * motion_fails(pixel, pixels_per_motion * back, pixels_per_motion * onto, size);
     }

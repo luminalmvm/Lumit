@@ -706,13 +706,6 @@ pub fn synthesize_with_as<T: Texel>(
             let ends = [-phi, 1.0 - phi].map(|by| passing::along(here, best.m, by));
             let sa = passing::sharp::<T>(a, (w, h), ends[0]);
             let sb = passing::sharp::<T>(b, (w, h), ends[1]);
-            let shown = best.shown();
-            let both = shown[0].min(shown[1]) * passing::differ::<T>(sa, sb);
-            let mut sure = (2.0 * (shown[0] + shown[1])).min(1.0);
-            if both > 0.0 {
-                sure *=
-                    1.0 - both * passing::motion_fails([&lit[0], &lit[1]], (w, h), [x, y], ends);
-            }
             let [ga, gb] = match set.occlusion {
                 OcclusionMode::VisibleOnly => best.kept(std::array::from_fn(|k| {
                     sample_scalar(&trust[k], w, h, ends[k][0], ends[k][1])
@@ -723,17 +716,23 @@ pub fn synthesize_with_as<T: Texel>(
             let wb = phi * (gb + SYNTH_EPS);
             let guard = hud.map_or(0.0, |g| g.get(i).copied().unwrap_or(0.0));
             let (at_a, at_b) = (weighed::<T>(a, i), weighed::<T>(b, i));
+            let plain: [f32; 4] = std::array::from_fn(|c| at_a[c] * (1.0 - phi) + at_b[c] * phi);
+            let made: [f32; 4] = std::array::from_fn(|c| (wa * sa[c] + wb * sb[c]) / (wa + wb));
+            let shown = best.shown();
+            let both = shown[0].min(shown[1]) * passing::at_odds::<T>([sa, sb], made, plain);
+            let mut sure = (2.0 * (shown[0] + shown[1])).min(1.0);
+            if both > 0.0 {
+                sure *=
+                    1.0 - both * passing::motion_fails([&lit[0], &lit[1]], (w, h), [x, y], ends);
+            }
+            let rest = match set.fallback {
+                Fallback::Blend => plain,
+                Fallback::Nearest if phi < 0.5 => at_a,
+                Fallback::Nearest => at_b,
+            };
             let mixed = std::array::from_fn(|c| {
-                let (la, lb) = (at_a[c], at_b[c]);
-                let plain = la * (1.0 - phi) + lb * phi;
-                let rest = match set.fallback {
-                    Fallback::Blend => plain,
-                    Fallback::Nearest if phi < 0.5 => la,
-                    Fallback::Nearest => lb,
-                };
-                let made = (wa * sa[c] + wb * sb[c]) / (wa + wb);
-                let synth = rest * (1.0 - sure) + made * sure;
-                synth * (1.0 - guard) + plain * guard
+                let synth = rest[c] * (1.0 - sure) + made[c] * sure;
+                synth * (1.0 - guard) + plain[c] * guard
             });
             put_weighed::<T>(row, x, mixed);
         }
