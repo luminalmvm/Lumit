@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub(super) struct Video {
     engine: Option<YuvEngine>,
     last: HashMap<(Uuid, usize, Option<u32>), Picture>,
+    unpainted: HashSet<Uuid>,
+    made: u128,
     #[cfg(test)]
     pub(super) bypass: bool,
     #[cfg(all(test, windows, feature = "vulkan-video"))]
@@ -23,11 +25,16 @@ struct Picture {
     natural: (u32, u32),
     texture: wgpu::Texture,
     held: Arc<Reservation>,
+    name: u128,
 }
 
 impl DecodePool {
     pub(super) fn forget_video(&mut self) {
         self.decoders.target.yuv.last.clear();
+    }
+
+    pub(super) fn try_painting_again(&mut self) {
+        self.decoders.target.yuv.unpainted.clear();
     }
 
     pub(crate) fn begin_video(&mut self, jobs: &[CompJob], raw: &HashSet<Uuid>) {
@@ -38,7 +45,11 @@ impl DecodePool {
         let keep: HashSet<_> = jobs
             .iter()
             .filter(|j| raw.contains(&j.layer))
-            .map(|j| (j.item, j.source_frame, j.target_width))
+            .flat_map(|j| {
+                std::iter::once(j.source_frame)
+                    .chain(j.blend.map(|(next, _)| next))
+                    .map(|frame| (j.item, frame, j.target_width))
+            })
             .collect();
         self.decoders
             .target
@@ -49,12 +60,67 @@ impl DecodePool {
         self.trim_under_pressure();
     }
 
+    pub(crate) fn paints_video(&self, item: Uuid) -> bool {
+        !self.decoders.target.yuv.unpainted.contains(&item)
+    }
+
     pub(crate) fn video_source(
         &mut self,
         ctx: &GpuContext,
         job: &CompJob,
     ) -> Option<(wgpu::Texture, Arc<Reservation>)> {
-        let key = (job.item, job.source_frame, job.target_width);
+        let end = match job.blend {
+            None => job.source_frame,
+            Some((_, phase)) if phase.is_nan() || phase <= 0.0 => job.source_frame,
+            Some((next, phase)) if phase >= 1.0 => next,
+            Some((next, phase)) => return self.video_between(ctx, job, next, phase),
+        };
+        if self.only_as_rgba(job, end) {
+            return None;
+        }
+        let (texture, held, _) = self.video_frame(ctx, job, end)?;
+        Some((texture, held))
+    }
+
+    fn video_between(
+        &mut self,
+        ctx: &GpuContext,
+        job: &CompJob,
+        next: usize,
+        phase: f32,
+    ) -> Option<(wgpu::Texture, Arc<Reservation>)> {
+        let set = super::flow_settings(job.flow.as_ref()?);
+        if self.only_as_rgba(job, job.source_frame) && self.only_as_rgba(job, next) {
+            return None;
+        }
+        let (a, _a, first) = self.video_frame(ctx, job, job.source_frame)?;
+        let (b, _b, second) = self.video_frame(ctx, job, next)?;
+        let bytes = lumit_gpu::texture_bytes(a.format(), a.width(), a.height());
+        let held = ctx.ledger().try_reserve(Tier::Vram, bytes)?;
+        let engine = self.flow_engine.get(Some(ctx)).ok()?;
+        let made = engine.between_video(ctx, [&a, &b], [first, second], phase, &set);
+        if made.is_none() {
+            self.decoders.target.yuv.unpainted.insert(job.item);
+        }
+        Some((made?, Arc::new(held)))
+    }
+
+    fn only_as_rgba(&mut self, job: &CompJob, frame: usize) -> bool {
+        let key = (job.item, frame, job.target_width);
+        let natural = (job.natural_w, job.natural_h);
+        let last = &self.decoders.target.yuv.last;
+        last.get(&key).is_none_or(|p| p.natural != natural)
+            && !self.planes_of(job, frame)
+            && self.holds(job.item, frame, job.target_width)
+    }
+
+    fn video_frame(
+        &mut self,
+        ctx: &GpuContext,
+        job: &CompJob,
+        frame: usize,
+    ) -> Option<(wgpu::Texture, Arc<Reservation>, u128)> {
+        let key = (job.item, frame, job.target_width);
         let natural = (job.natural_w, job.natural_h);
         if let Some(last) = self
             .decoders
@@ -64,22 +130,19 @@ impl DecodePool {
             .get(&key)
             .filter(|p| p.natural == natural)
         {
-            return Some((last.texture.clone(), Arc::clone(&last.held)));
+            return Some((last.texture.clone(), Arc::clone(&last.held), last.name));
         }
-        let ahead = self.planes_of(job);
-        if !ahead && self.holds(job.item, job.source_frame, job.target_width) {
-            return None;
-        }
+        let ahead = self.planes_of(job, frame);
         let read;
         let data = if let Some(planes) = self.planes.peek(&key).filter(|_| ahead) {
             &planes.0
         } else {
             let _decoding = crate::prefetch::Decoding::begin();
             let dec = self.decoders.open(job.item, &job.source).ok()?;
-            if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
+            if dec.frame_count() <= 1 || frame >= dec.frame_count() {
                 return None;
             }
-            read = dec.frame_yuv(job.source_frame, job.target_width).ok()??;
+            read = dec.frame_yuv(frame, job.target_width).ok()??;
             if read.natural != natural || crate::cancel::requested() {
                 return None;
             }
@@ -104,15 +167,18 @@ impl DecodePool {
             self.comp_decodes += 1;
         }
         let held = Arc::new(held);
+        video.made += 1;
+        let name = video.made;
         video.last.insert(
             key,
             Picture {
                 natural,
                 texture: texture.clone(),
                 held: Arc::clone(&held),
+                name,
             },
         );
-        Some((texture, held))
+        Some((texture, held, name))
     }
 
     #[cfg(test)]
@@ -169,7 +235,9 @@ impl Video {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: if data.wide {
                 &[]
             } else {

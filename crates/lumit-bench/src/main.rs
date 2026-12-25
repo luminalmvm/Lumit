@@ -44,7 +44,26 @@ use std::process::ExitCode;
 use lumit_bench::baseline::{self, Baseline};
 use lumit_bench::scenarios::{Harness, Measurement};
 
+const HELP: &str = "\
+Runs every speed target and writes the results as JSON. It takes no options.
+Set these in the environment:
+
+  BENCH_OUT                where the results go (target/bench-results.json)
+  BENCH_MEDIA              where the made clips are kept
+  BENCH_BASELINE           a results file to compare this run with
+  BENCH_SPAN_FRACTION      per cent of the long targets to run, 1 to 100 (100)
+  LUMIT_BENCH_GATE_FACTOR  how much slower than the baseline fails (1.6)
+  LUMIT_REFERENCE_HW       also check the targets for the reference PC";
+
 fn main() -> ExitCode {
+    if let Some(arg) = std::env::args().nth(1) {
+        if matches!(arg.as_str(), "--help" | "-h") {
+            println!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        eprintln!("lumit-bench: no option is called {arg}. --help lists what can be set.");
+        return ExitCode::FAILURE;
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

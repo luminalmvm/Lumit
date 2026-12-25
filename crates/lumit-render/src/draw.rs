@@ -212,6 +212,19 @@ impl DofInputDraw {
         self.rgba.raster_name().filter(|_| plain)
     }
 
+    pub(crate) fn name_at(
+        &self,
+        working: wgpu::TextureFormat,
+        raster: (u32, u32),
+        of: (f32, f32),
+    ) -> Option<u128> {
+        let name = self.plain_name().filter(|_| self.colour_space.is_none())?;
+        let lie = (self.tex_w, self.tex_h, self.format, self.natural);
+        let place = self.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let words = format!("{:?}", (lie, place, working, raster, of));
+        Some(crate::cache::folded(b"layerinput/", name, words.as_bytes()))
+    }
+
     pub(crate) fn lies_like(&self, other: &Self) -> bool {
         let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
         lie(self) == lie(other)
@@ -538,7 +551,7 @@ pub struct TemporalBelow {
 /// on every ordinary draw and every non-accumulation adjustment.
 pub struct AccumulationBelow {
     /// One below-stack draw list + camera per sub-frame sample time `τ_k`.
-    pub samples: Vec<(Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>)>,
+    pub samples: Vec<std::sync::Arc<ShutterSample>>,
     /// The Blend row's mode, and its Mix, 0..1 (1 = full accumulation blur).
     pub mix: (u32, f32),
     /// **The Matte, scaling Shutter angle per pixel** (docs/08 §2.6).
@@ -557,6 +570,12 @@ pub struct AccumulationBelow {
     /// (`AccumulationMbParams::shutter_anchor`): the point a darker matte
     /// shrinks the shutter toward, so black is the unblurred frame.
     pub anchor: f32,
+}
+
+pub struct ShutterSample {
+    pub draws: Vec<CompLayerDraw>,
+    pub camera: Option<lumit_core::model::CameraPose>,
+    pub name: std::sync::OnceLock<u128>,
 }
 
 pub struct CompLayerDraw {
