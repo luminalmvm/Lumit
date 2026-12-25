@@ -330,3 +330,14 @@ fn a_linked_picture_with_a_space_in_its_name_is_found() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!((comp(&got).layers.len(), got.report.len()), (1, 0));
 }
+
+#[test]
+fn a_loop_of_one_curve_is_drawn() {
+    let got = read(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <path d="M5 9C-5 0 15 0 5 9Z"/></svg>"#,
+    );
+    let entries = contents(&comp(&got).layers[0]);
+    let path = &items(entries)[0].path;
+    assert_eq!((path.vertices.len(), path.closed), (2, true));
+}
