@@ -265,7 +265,7 @@ class InsertRows extends StatelessWidget {
           enabled: act != null,
           onPressed: act ?? () {},
           child:
-              MenuLabel(label, ticked: ticked ?? false, enabled: act != null),
+              MenuLabel(label, ticked: ticked, enabled: act != null),
         );
     showMenuAt<void>(
       context: context,
@@ -370,7 +370,7 @@ class SendRows extends StatelessWidget {
         MenuRow(
           key: ValueKey<String>('send-menu-$key'),
           onPressed: act,
-          child: MenuLabel(label, ticked: ticked ?? false),
+          child: MenuLabel(label, ticked: ticked),
         );
     showMenuAt<void>(
       context: context,

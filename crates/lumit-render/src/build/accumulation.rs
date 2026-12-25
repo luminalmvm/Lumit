@@ -58,6 +58,7 @@ pub(super) fn below(
             let warped: Vec<Uuid> = below.iter().filter(warped).map(|l| l.id).collect();
             for lp in pixels_by_layer
                 .values()
+                .filter(|lp| comp.layers.iter().any(|l| l.id == lp.layer))
                 .filter(|lp| !warped.contains(&lp.layer))
             {
                 match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {

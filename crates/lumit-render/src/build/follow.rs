@@ -255,7 +255,6 @@ pub(super) fn wrap(
                 Walk {
                     rebuild,
                     sampled: with.sampled || sampled,
-                    held: how == Follow::Hold && !with.rebuild,
                     video: None,
                     through: None,
                     on: tau.on.or(with.on),
@@ -327,7 +326,7 @@ pub(super) fn wrap(
     let at_moment = moment.and_then(|tau| {
         let on = tau.on.or(with.on);
         let times = (tau.time, on.map_or(frame_t, |on| on.frame));
-        pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, on)
+        pixels_at_moment(doc, comp, times, pixels_by_layer, on)
     });
     if let Some(tau) = moment {
         let clocked = clocks.on_clock(comp, tau.on);

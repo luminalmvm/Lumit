@@ -704,12 +704,12 @@ Future<void> showGroupMenuFrb(
       MenuRow(
           key: const ValueKey('tl-group-menu-select'),
           onPressed: () => close('select'),
-          child: Text(l10n.menuSelectAll)),
+          child: MenuLabel(l10n.menuSelectAll)),
       const MenuDivider(),
       if (destinations.isNotEmpty)
-        MenuRow(onPressed: () => close('move'), child: Text(l10n.moveToGroup)),
+        MenuRow(onPressed: () => close('move'), child: MenuLabel(l10n.moveToGroup)),
       if (comp != null && group.parent != null)
-        MenuRow(onPressed: () => close('outside'), child: Text(l10n.moveOutOfGroup)),
+        MenuRow(onPressed: () => close('outside'), child: MenuLabel(l10n.moveOutOfGroup)),
       if (comp != null)
         MenuRow(onPressed: () => close('retime'),
             child: MenuLabel(l10n.retime, ticked: group.retime != null)),
@@ -735,7 +735,7 @@ Future<void> showGroupMenuFrb(
       MenuRow(
           key: const ValueKey('tl-group-menu-label'),
           onPressed: () => close('label'),
-          child: Text(l10n.menuLabelColour)),
+          child: MenuLabel(l10n.menuLabelColour)),
       const MenuDivider(),
       MenuRow(
           key: const ValueKey('tl-group-menu-delete'),

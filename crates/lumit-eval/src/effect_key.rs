@@ -808,6 +808,9 @@ pub(super) fn feed_effect_stack(
                             }
                             let comp_time = clocks.comp_time(src.id, t);
                             feed_placement(h, doc, comp, src, slt, comp_time);
+                            if src.parent.is_some() {
+                                feed_parents(h, doc, comp, src, t, stamper);
+                            }
                             h.update(&[u8::from(src.switches.three_d)]);
                             // Layer-input source mode: None / Masks /
                             // Effects and masks. The discriminant is content

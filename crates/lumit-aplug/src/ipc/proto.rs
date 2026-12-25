@@ -26,7 +26,7 @@ use crate::transport::Transport;
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Which instance a message is about — the bits of a
 /// [`Handle`](crate::ipc::handles::Handle), which the host mints and the broker
@@ -141,6 +141,7 @@ pub enum BrokerMessage {
     },
     Processed {
         slot: Slot,
+        restart: bool,
     },
     /// The blob, byte for byte. Never parsed, always round-tripped.
     Saved {

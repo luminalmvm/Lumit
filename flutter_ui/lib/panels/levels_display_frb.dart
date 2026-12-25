@@ -349,7 +349,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
             close(null);
             _resetChannel();
           },
-          child: MenuLabel(l10n.reset, ticked: false),
+          child: MenuLabel(l10n.reset),
         ),
       ],
     );

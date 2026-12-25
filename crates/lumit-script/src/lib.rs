@@ -263,6 +263,10 @@ pub trait Host {
         ))
     }
 
+    fn may_write_over(&self, _comp: Uuid, _out: &Path) -> Result<(), ScriptError> {
+        Ok(())
+    }
+
     fn export_frame(
         &self,
         _comp: Uuid,
@@ -312,6 +316,10 @@ pub trait Host {
     fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<Duration> {
         let _ = (comp, layer);
         None
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        let _ = (doc, comp, ops);
     }
 
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {

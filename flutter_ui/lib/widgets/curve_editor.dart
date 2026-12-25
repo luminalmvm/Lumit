@@ -294,7 +294,6 @@ class _CurveEditorState extends State<CurveEditor> {
       builder: (close) {
         void done() => close(null);
         final more = widget.moreRows?.call(done) ?? const <Widget>[];
-        final ticks = more.isEmpty ? null : false;
         return FloatSurface(
           child: IntrinsicWidth(
             child: Column(
@@ -310,7 +309,7 @@ class _CurveEditorState extends State<CurveEditor> {
                       _addAt(local);
                     },
                     child: MenuLabel(l10n.curveAddPoint,
-                        ticked: ticks, enabled: points.length < curveMaxPoints),
+                        enabled: points.length < curveMaxPoints),
                   )
                 else
                   MenuRow(
@@ -324,7 +323,7 @@ class _CurveEditorState extends State<CurveEditor> {
                       ]);
                     },
                     child: MenuLabel(l10n.curveDeletePoint,
-                        ticked: ticks, enabled: middle),
+                        enabled: middle),
                   ),
                 MenuRow(
                   key: const ValueKey('curve-menu-reset'),
@@ -334,7 +333,7 @@ class _CurveEditorState extends State<CurveEditor> {
                     widget.onCommit(widget.rest);
                   },
                   child: MenuLabel(l10n.tipResetCurve,
-                      ticked: ticks, enabled: bent),
+                      enabled: bent),
                 ),
                 const MenuDivider(),
                 MenuRow(
@@ -343,7 +342,7 @@ class _CurveEditorState extends State<CurveEditor> {
                     done();
                     Clipboard.setData(ClipboardData(text: asText));
                   },
-                  child: MenuLabel(l10n.curveCopy, ticked: ticks),
+                  child: MenuLabel(l10n.curveCopy),
                 ),
                 MenuRow(
                   key: const ValueKey('curve-menu-paste'),
@@ -354,7 +353,7 @@ class _CurveEditorState extends State<CurveEditor> {
                     final parsed = _pointsIn(data?.text ?? '');
                     if (parsed != null && mounted) widget.onCommit(parsed);
                   },
-                  child: MenuLabel(l10n.curvePaste, ticked: ticks),
+                  child: MenuLabel(l10n.curvePaste),
                 ),
                 if (more.isNotEmpty) ...[const MenuDivider(), ...more],
               ],

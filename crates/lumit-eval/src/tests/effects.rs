@@ -740,3 +740,27 @@ fn switching_a_plugin_off_or_updating_it_renames_the_frames_it_draws() {
     BUILD.store(2, Ordering::SeqCst);
     assert_ne!(on, key(&doc, &comp, 1.0));
 }
+
+#[test]
+fn a_read_layer_is_named_with_its_hidden_parent() {
+    let doc = Document::new();
+    let mut parent = text_layer("p", 0.0, 10.0, 0.0);
+    let mut map = text_layer("m", 0.0, 10.0, 0.0);
+    (parent.switches.visible, map.switches.visible) = (false, false);
+    map.parent = Some(parent.id);
+    let mut reader = text_layer("r", 0.0, 10.0, 0.0);
+    let mut fx = lumit_core::fx::builtins::instantiate("displacement_map").unwrap();
+    let mut rows = 0;
+    for p in &mut fx.params {
+        if let lumit_core::model::EffectValue::Layer(id) = &mut p.value {
+            *id = Some(map.id);
+            rows += 1;
+        }
+    }
+    assert!(rows > 0);
+    reader.effects.push(fx);
+    let comp = comp_with(vec![reader, map, parent]);
+    let mut moved = comp.clone();
+    moved.layers[2].transform.position_x = lumit_core::anim::Property::fixed(40.0);
+    assert_ne!(key(&doc, &comp, 1.0), key(&doc, &moved, 1.0));
+}

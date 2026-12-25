@@ -883,31 +883,28 @@ class VolumeBandState extends State<VolumeBand> {
           MenuRow(
               key: const ValueKey('band-set-point'),
               onPressed: () => close('set'),
-              child: MenuLabel(l10n.envelopePointSet, ticked: false)),
+              child: MenuLabel(l10n.envelopePointSet)),
           MenuRow(
               key: const ValueKey('band-reset-point'),
               onPressed: () => close('reset'),
-              child: MenuLabel(l10n.envelopePointReset, ticked: false)),
+              child: MenuLabel(l10n.envelopePointReset)),
           const MenuDivider(),
           MenuRow(
               key: const ValueKey('band-delete-point'),
               onPressed: () => close('delete'),
-              child: MenuLabel(l10n.delete, ticked: false)),
+              child: MenuLabel(l10n.delete)),
         ] else ...[
           MenuRow(
               key: const ValueKey('band-add-point'),
               onPressed: () => close('add'),
-              child: MenuLabel(l10n.speedPointAdd, ticked: false)),
+              child: MenuLabel(l10n.speedPointAdd)),
           if (span != null) ...[
             const MenuDivider(),
             for (final MapEntry(key: curve, value: name) in names.entries)
               MenuRow.option(
                 key: ValueKey<String>('band-curve-${curve.name}'),
                 onPressed: () => close(curve),
-                child: Row(children: [
-                  menuTick(curve == current),
-                  Expanded(child: Text(name)),
-                ]),
+                child: MenuLabel(name, ticked: curve == current),
               ),
           ],
           const MenuDivider(),
@@ -915,29 +912,27 @@ class VolumeBandState extends State<VolumeBand> {
             MenuRow(
                 key: const ValueKey('band-thin'),
                 onPressed: () => close('thin'),
-                child: MenuLabel(l10n.envelopeThin, ticked: false)),
+                child: MenuLabel(l10n.envelopeThin)),
           if (_pan)
             MenuRow(
                 key: const ValueKey('band-flip'),
                 enabled: changed,
                 onPressed: () => close('flip'),
                 child: MenuLabel(l10n.envelopeFlipAll,
-                    enabled: changed, ticked: false)),
+                    enabled: changed)),
           if (!_target.clip) ...[
             MenuRow(
                 key: const ValueKey('band-copy'),
                 onPressed: () => close('copy'),
                 child: MenuLabel(
-                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
-                    ticked: false)),
+                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume)),
             MenuRow(
                 key: const ValueKey('band-paste'),
                 enabled: _bandClipboard[_target.kind] != null,
                 onPressed: () => close('paste'),
                 child: MenuLabel(
                     _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
-                    enabled: _bandClipboard[_target.kind] != null,
-                    ticked: false)),
+                    enabled: _bandClipboard[_target.kind] != null)),
           ],
           MenuRow(
               key: const ValueKey('band-reset-all'),
@@ -949,8 +944,7 @@ class VolumeBandState extends State<VolumeBand> {
                       : _pan
                           ? l10n.audioResetPan
                           : l10n.audioResetVolume,
-                  enabled: changed,
-                  ticked: false)),
+                  enabled: changed)),
           if (widget.onHide != null) ...[
             const MenuDivider(),
             MenuRow(

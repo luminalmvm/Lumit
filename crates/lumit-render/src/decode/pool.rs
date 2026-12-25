@@ -383,6 +383,7 @@ impl DecodePool {
             &mut self.flow_engine,
             &mut self.synthesis,
             self.refuse_substitution,
+            &mut None,
             &mut self.flow_cache,
             self.gpu.as_ref(),
             comp,
@@ -531,6 +532,7 @@ fn decode_comp(
         Result<lumit_ml::synthesis::Synthesis, lumit_ml::error::MlError>,
     )>,
     refuse: bool,
+    refused: &mut Option<SynthesisRefusal>,
     flow_cache: &mut flow_store::FlowCache,
     gpu: Option<&lumit_gpu::GpuContext>,
     comp: Uuid,
@@ -613,7 +615,6 @@ fn decode_comp(
         // A shutter moment that will not decode is left out, as it always has
         // been, so the refusal an export must not swallow is carried out of the
         // closure rather than read off the error the moment was dropped with.
-        let mut refused: Option<SynthesisRefusal> = None;
         let mut shutter: Vec<(f64, Option<Box<CompLayerPixels>>)> = job
             .shutter
             .iter()
@@ -646,7 +647,7 @@ fn decode_comp(
                             flow_engine,
                             synthesis,
                             refuse,
-                            &mut refused,
+                            refused,
                             flow_cache,
                             gpu,
                             job,
@@ -692,7 +693,7 @@ fn decode_comp(
         // A moment the model would not paint is a moment missing from an
         // exported frame's blur, which is the same silent downgrade one frame
         // further down (docs/08 §3.1).
-        if let Some(why) = &refused {
+        if let Some(why) = refused {
             return Err(refusal_sentence(why));
         }
         // A Sequence layer across an edit point: the other clip is decoded as
@@ -707,6 +708,7 @@ fn decode_comp(
                     flow_engine,
                     synthesis,
                     refuse,
+                    refused,
                     flow_cache,
                     gpu,
                     comp,
@@ -738,6 +740,9 @@ fn decode_comp(
                     under = Some((*gain, clip.as_ref().and_then(&mut other)));
                 }
             }
+            if let Some(why) = refused {
+                return Err(refusal_sentence(why));
+            }
         }
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.to_owned());
@@ -749,7 +754,7 @@ fn decode_comp(
             flow_engine,
             synthesis,
             refuse,
-            &mut refused,
+            refused,
             flow_cache,
             gpu,
             job,
