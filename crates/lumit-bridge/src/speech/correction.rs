@@ -115,9 +115,16 @@ impl Aligner<'_> {
         let mut high = end;
         let mut passage = Vec::new();
         let words = &transcript.words;
-        let left = words.partition_point(|w| w.end.0 <= from);
+        let mut left = words.partition_point(|w| w.start.0 < from);
+        while left > 0 && words[left - 1].end.0 > from {
+            left -= 1;
+        }
         let right = words.partition_point(|w| w.start.0 < to);
-        let context = 5.min((256 - text.len()) / 2);
+        let context = if transcript.speakers.len() > 1 {
+            0
+        } else {
+            5.min((256 - text.len()) / 2)
+        };
         let reach = 64000.min((480000 - length) / 2);
         for w in words[..left].iter().rev().take(context) {
             let pos = sample(w.start.0)?;

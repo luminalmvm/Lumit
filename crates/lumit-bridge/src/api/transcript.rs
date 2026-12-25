@@ -85,6 +85,7 @@ pub struct BridgeTranscribeOptions {
     /// Nought tells speakers apart by ear, one puts every word to one
     /// speaker, more puts them to that many.
     pub speakers: u32,
+    pub separate_overlap: Option<bool>,
     /// Which audio stream of each file to hear, or `None` for its first.
     pub stream: Option<u32>,
     /// Write the words down in English, whatever was said.
@@ -139,6 +140,7 @@ pub enum BridgeTranscribeStage {
     Passage,
     /// Telling the voices apart.
     Speakers,
+    Separating,
     /// One file finished and landed.
     Done,
     /// One file could not be heard.

@@ -17,7 +17,15 @@ fn htk() -> Vec<f32> {
     weights
 }
 
-pub(super) fn extract(x: &[f32], cohere: bool) -> Result<(usize, Vec<f32>), MlError> {
+pub(super) enum Frontend {
+    Cohere,
+    VoiceActivity,
+    GigaSpeech,
+}
+
+pub(super) fn extract(x: &[f32], mode: Frontend) -> Result<(usize, Vec<f32>), MlError> {
+    let cohere = matches!(mode, Frontend::Cohere);
+    let hop = if matches!(mode, Frontend::GigaSpeech) { 128 } else { HOP };
     let minimum = if cohere { 480 } else { 320 };
     if x.len() < minimum || x.len() > MAX_SAMPLES {
         return Err(MlError::ShapeMismatch);
@@ -25,7 +33,7 @@ pub(super) fn extract(x: &[f32], cohere: bool) -> Result<(usize, Vec<f32>), MlEr
     let (n, w, bands, frames, weights) = if cohere {
         (512, 400, 128, x.len() / HOP, slaney(128, 512))
     } else {
-        (320, 320, 64, x.len() / HOP - 1, htk())
+        (320, 320, 64, 1 + (x.len() - 320) / hop, htk())
     };
     let bins = n / 2 + 1;
     let filters: Vec<_> = weights
@@ -52,7 +60,7 @@ pub(super) fn extract(x: &[f32], cohere: bool) -> Result<(usize, Vec<f32>), MlEr
     for t in 0..frames {
         buf.fill(0.);
         for (i, &win) in hann.iter().enumerate() {
-            let pos = t * HOP + i;
+            let pos = t * hop + i;
             let sample = if cohere {
                 if let Some(k) = pos.checked_sub(w / 2).filter(|k| *k < x.len()) {
                     x[k] - if k > 0 { 0.97 * x[k - 1] } else { 0. }

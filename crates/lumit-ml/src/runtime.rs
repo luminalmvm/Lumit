@@ -98,6 +98,7 @@ impl Device {
     ) -> impl Iterator<Item = Self> + 'a {
         use Device::{CoreMl, Cpu, Cuda, DirectMl, Vulkan};
         let order: &[Self] = match speech {
+            Some(Arch::Diarization) => &[Cuda, Vulkan, Cpu],
             Some(Arch::Cohere { .. }) => &[Cuda, Vulkan, CoreMl, DirectMl, Cpu],
             Some(
                 Arch::GigaAm

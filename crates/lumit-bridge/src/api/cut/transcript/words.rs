@@ -7,10 +7,21 @@ use lumit_core::transcript::{Transcript, TranscriptEdit, Word};
 use super::*;
 
 #[frb(ignore)]
+fn timed(original: &Word, start: Rational, end: Rational) -> Word {
+    let mut word = original.clone();
+    word.start = SourceTime(start);
+    word.end = SourceTime(end);
+    word.extra.insert("manual_edges".into(), true.into());
+    word.extra.remove("review");
+    word.confidence = 1.;
+    word
+}
+
+#[frb(ignore)]
 fn corrected(
     transcript: &Transcript,
     edit: &BridgeWordsEdit,
-    aligner: &mut crate::speech::correction::Aligner<'_>,
+    aligner: Option<&mut crate::speech::correction::Aligner<'_>>,
 ) -> Result<Vec<Word>, BridgeError> {
     let at = edit.at as usize;
     let end = at
@@ -27,15 +38,43 @@ fn corrected(
     {
         return Err(BridgeError::InvalidItem);
     }
+    if let Some(boundary) = edit.boundary {
+        let [left, right] = old else {
+            return Err(BridgeError::InvalidParam);
+        };
+        if left.speaker != right.speaker
+            || edit.start.is_some()
+            || edit.end.is_some()
+            || old.iter().map(|w| &w.text).ne(&edit.texts)
+        {
+            return Err(BridgeError::InvalidParam);
+        }
+        let edge = crate::speech::time_of(boundary)?;
+        if edge <= left.start.0 || edge >= right.end.0 {
+            return Err(BridgeError::InvalidTime);
+        }
+        return Ok(vec![
+            timed(left, left.start.0, edge),
+            timed(right, edge, right.end.0),
+        ]);
+    }
     let texts = &edit.texts;
     if texts.is_empty() {
         return Ok(vec![]);
     }
-    let prev = at
-        .checked_sub(1)
-        .and_then(|i| transcript.words.get(i))
+    let speaker = old.first().and_then(|w| w.speaker);
+    if old.iter().any(|w| w.speaker != speaker) {
+        return Err(BridgeError::InvalidParam);
+    }
+    let prev = transcript.words[..at]
+        .iter()
+        .rev()
+        .find(|w| w.speaker == speaker)
         .map_or(Rational::ZERO, |w| w.end.0);
-    let next = transcript.words.get(end).map(|w| w.start.0);
+    let next = transcript.words[end..]
+        .iter()
+        .find(|w| w.speaker == speaker)
+        .map(|w| w.start.0);
     let from = old.first().map_or(prev, |w| w.start.0);
     let to = old.last().map_or(next.unwrap_or(from), |w| w.end.0);
     if edit.start.is_some() || edit.end.is_some() {
@@ -55,14 +94,9 @@ fn corrected(
         if a < prev || a >= b || next.is_some_and(|n| b > n) {
             return Err(BridgeError::InvalidTime);
         }
-        let mut word = old[0].clone();
-        word.start = SourceTime(a);
-        word.end = SourceTime(b);
-        word.extra.insert("manual_edges".into(), true.into());
-        word.extra.remove("review");
-        word.confidence = 1.;
-        return Ok(vec![word]);
+        return Ok(vec![timed(&old[0], a, b)]);
     }
+    let aligner = aligner.ok_or(BridgeError::InvalidParam)?;
     let folded = |s: &str| {
         s.chars()
             .filter(|c| c.is_alphanumeric())
@@ -83,7 +117,12 @@ fn corrected(
     let low = from.checked_sub(pad).unwrap_or(from).max(prev);
     let high = to.checked_add(pad).unwrap_or(to);
     let high = next.map_or(high, |n| n.min(high));
-    let spans = if equivalent || manual {
+    let competing = transcript.speakers.len() > 1
+        && transcript.words[..transcript.words.partition_point(|w| w.start.0 < high)]
+            .iter()
+            .rev()
+            .any(|w| w.end.0 > low && w.speaker != speaker);
+    let spans = if equivalent || manual || competing {
         None
     } else {
         aligner.measure(&edit.item, transcript, low, high, texts)
@@ -141,7 +180,7 @@ fn corrected(
 pub(super) fn correct(
     project: &ProjectReference,
     edits: Vec<BridgeWordsEdit>,
-    aligner: &mut crate::speech::correction::Aligner<'_>,
+    mut aligner: Option<&mut crate::speech::correction::Aligner<'_>>,
 ) -> Result<(), BridgeError> {
     let state = project.state()?;
     let mut pending = state
@@ -175,20 +214,27 @@ pub(super) fn correct(
             .transcripts
             .get(&item)
             .ok_or(BridgeError::InvalidItem)?;
-        let words = corrected(transcript, edit, aligner)?;
-        if aligner.cancelled() {
-            return Ok(());
+        let words = corrected(transcript, edit, aligner.as_deref_mut())?;
+        if let Some(worker) = aligner.as_deref_mut() {
+            if worker.cancelled() {
+                return Ok(());
+            }
+            worker.advance();
         }
-        aligner.advance();
-        changed.push((
-            item,
-            transcript.stream,
-            transcript.words[at..at + remove].to_vec(),
-            words.clone(),
-        ));
+        let mut first = at;
+        let mut last = at + remove;
+        let mut words = words;
+        if let (Some(a), Some(z)) = (words.first(), words.last()) {
+            first = transcript.words[..at].partition_point(|w| w.start <= a.start);
+            last += transcript.words[last..].partition_point(|w| w.start < z.start);
+            words.extend_from_slice(&transcript.words[first..at]);
+            words.extend_from_slice(&transcript.words[at + remove..last]);
+            words.sort_by_key(|w| w.start);
+        }
+        changed.push((item, first, last - first, words.clone()));
         drop(view);
         pending = pending
-            .stage(replacement(item, at, remove, words))
+            .stage(replacement(item, first, last - first, words))
             .map_err(BridgeError::OpError)?;
     }
     if changed.is_empty() {
@@ -204,29 +250,13 @@ pub(super) fn correct(
             return Err(BridgeError::InvalidItem);
         }
         pending = state.store.begin_edit();
-        for (edit, (item, _, old, words)) in edits.iter().zip(&changed) {
+        for (item, first, remove, words) in &changed {
             pending = pending
-                .stage(replacement(
-                    *item,
-                    edit.at as usize,
-                    old.len(),
-                    words.clone(),
-                ))
+                .stage(replacement(*item, *first, *remove, words.clone()))
                 .map_err(BridgeError::OpError)?;
         }
     }
-    let linked = {
-        let view = pending.snapshot();
-        let updated: Vec<_> = sources
-            .iter()
-            .filter_map(|id| Some((*id, view.transcripts.get(id)?.as_ref())))
-            .collect();
-        crate::captioning::edit::corrections(&live, &changed, &updated)
-    };
-    for op in linked {
-        pending = pending.stage(op).map_err(BridgeError::OpError)?;
-    }
-    if aligner.cancelled() {
+    if aligner.is_some_and(|worker| worker.cancelled()) {
         return Ok(());
     }
     state

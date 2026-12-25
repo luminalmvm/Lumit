@@ -103,15 +103,21 @@ impl Transcript {
     #[must_use]
     pub fn word_at(&self, t: SourceTime) -> Option<usize> {
         let after = self.words.partition_point(|w| w.start <= t);
-        let index = after.checked_sub(1)?;
-        (self.words[index].end > t).then_some(index)
+        self.words[..after].iter().rposition(|w| w.end > t)
     }
 
     /// The words any part of which falls between `from` and `to`.
     #[must_use]
     pub fn words_between(&self, from: SourceTime, to: SourceTime) -> Range<usize> {
-        let first = self.words.partition_point(|w| w.end <= from);
         let last = self.words.partition_point(|w| w.start < to);
+        let first = if self.speakers.len() <= 1 {
+            self.words.partition_point(|w| w.end <= from)
+        } else {
+            self.words[..last]
+                .iter()
+                .position(|w| w.end > from)
+                .unwrap_or(last)
+        };
         first..last.max(first)
     }
 
@@ -180,27 +186,23 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
             if end > current.words.len() {
                 return Err(OpError::BadIndex);
             }
-            check_words(words)?;
-            if words
-                .first()
-                .is_some_and(|first| *at > 0 && current.words[*at - 1].end > first.start)
-                || words.last().is_some_and(|last| {
-                    current
-                        .words
-                        .get(end)
-                        .is_some_and(|after| last.end > after.start)
-                })
-                || words
+            check_order(
+                current.words[..*at]
                     .iter()
-                    .filter_map(|w| w.speaker)
-                    .any(|id| !current.speakers.iter().any(|s| s.id == id))
+                    .chain(words)
+                    .chain(&current.words[end..]),
+            )?;
+            if words
+                .iter()
+                .filter_map(|w| w.speaker)
+                .any(|id| !current.speakers.iter().any(|s| s.id == id))
             {
                 return Err(OpError::InvalidSpan);
             }
             let removed = Arc::make_mut(current)
                 .words
                 .splice(*at..end, words.iter().cloned())
-                .collect();
+                .collect::<Vec<_>>();
             TranscriptEdit::Words {
                 at: *at,
                 remove: words.len(),
@@ -262,16 +264,26 @@ fn check(transcript: &Transcript) -> Result<(), OpError> {
     check_speakers(transcript)
 }
 
-/// Every word starts before it ends, and each ends before the next starts.
 fn check_words(words: &[Word]) -> Result<(), OpError> {
-    let ordered = words.iter().all(|w| {
-        w.start <= w.end && w.confidence.is_finite() && (0.0..=1.0).contains(&w.confidence)
-    }) && words.windows(2).all(|pair| pair[0].end <= pair[1].start);
-    if ordered {
-        Ok(())
-    } else {
-        Err(OpError::InvalidSpan)
+    check_order(words.iter())
+}
+
+fn check_order<'a>(words: impl Iterator<Item = &'a Word>) -> Result<(), OpError> {
+    let mut ends = std::collections::BTreeMap::new();
+    let mut previous = None;
+    for word in words {
+        if word.start > word.end
+            || !(0.0..=1.0).contains(&word.confidence)
+            || previous.is_some_and(|start| start > word.start)
+            || ends
+                .insert(word.speaker, word.end)
+                .is_some_and(|end| end > word.start)
+        {
+            return Err(OpError::InvalidSpan);
+        }
+        previous = Some(word.start);
     }
+    Ok(())
 }
 
 /// Speakers have different ids, and every word names one of them or nobody.

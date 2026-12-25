@@ -38,6 +38,7 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
       speechRoutes(), options.language, ui.workspace.interface.speechModel);
   var language = options.translate ? options.language : choices.language;
   var speakers = options.speakers;
+  var separate = options.separateOverlap ?? true;
   var stream = options.stream;
   var selection = options.start != null || options.end != null;
   if (!configured) {
@@ -115,7 +116,8 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
                           t,
                           id: 'transcript-speaker-count',
                           value: speakers,
-                          options: {0, 1, 2, 3, 4, speakers}.toList(),
+                          options:
+                              {0, 1, 2, 3, 4, 5, 6, 7, 8, speakers}.toList(),
                           label: (n) => switch (n) {
                             0 => l10n.captionsDetect,
                             1 => l10n.transcriptSpeakersOne,
@@ -124,6 +126,18 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
                           onChanged: (v) => update(() => speakers = v),
                         ),
                       ),
+                      if (speakers != 1)
+                        row(
+                            l10n.speechSeparateOverlap,
+                            Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: LumitTooltip(
+                                    message: l10n.speechSeparateOverlapTip,
+                                    maxWidth: 280,
+                                    child: HouseCheckbox(
+                                        value: separate,
+                                        onChanged: (v) =>
+                                            update(() => separate = v))))),
                       if (options.start != null || options.end != null)
                         row(
                           l10n.speechSourceRange,
@@ -180,6 +194,7 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
             : choices.aligner,
     language: language,
     speakers: speakers,
+    separateOverlap: separate,
     stream: stream,
     translate: options.translate,
     speakerName: options.speakerName,
@@ -329,16 +344,30 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
             .firstOrNull;
   }
 
+  bool get _needsSpeakers =>
+      widget.options != null &&
+      widget.options!.speakers != 1 &&
+      !_service.packs.any((p) => p.task == 'diarization' && !p.broken);
+  Addon? get _speakers => _needsSpeakers
+      ? _service.entries
+          .where((e) => e.task == 'diarization' && e.manifest != null)
+          .firstOrNull
+      : null;
+
   List<Addon> get _wanted => [
         if (_runtimeMissing)
           if (_service.runtimeOffered case final runtime?) runtime,
         if (_packMissing)
           if (_picked case final pack?) pack,
         if (_alignment case final alignment?) alignment,
+        if (_speakers case final speakers?) speakers,
       ];
 
   bool get _ready =>
-      !_runtimeMissing && !_packMissing && _missingAligner == null;
+      !_runtimeMissing &&
+      !_packMissing &&
+      _missingAligner == null &&
+      !_needsSpeakers;
 
   Future<void> _install() async {
     setState(() => _installing = true);
@@ -393,6 +422,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     final none = !checking &&
         ((_packMissing && packs.isEmpty) ||
             (_missingAligner != null && _alignment == null) ||
+            (_needsSpeakers && _speakers == null) ||
             (_runtimeMissing && runtime == null));
 
     final rows = <Widget>[
@@ -410,7 +440,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
       if (_packMissing)
         for (final pack in packs)
           _packRow(t, pack, selected: pack.id == picked?.id, enabled: !busy),
-      if (_alignment case final alignment?)
+      for (final alignment in [_alignment, _speakers].whereType<Addon>())
         dialogRow(
             t,
             alignment.name,
@@ -544,8 +574,12 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
 }
 
 String transcriptionStep(BridgeTranscribeEvent event, String file,
-    BridgeSpeechActivity? model, bool cancelling, {bool showModel = true}) {
+    BridgeSpeechActivity? model, bool cancelling,
+    {bool showModel = true}) {
   if (cancelling) return l10n.speechStopping;
+  if (event.stage == BridgeTranscribeStage.separating) {
+    return [l10n.speechSeparating, if (file.isNotEmpty) file].join(" · ");
+  }
   if (event.stage == BridgeTranscribeStage.speakers) {
     return file.isEmpty
         ? l10n.transcriptStageSpeakers
@@ -562,8 +596,11 @@ String transcriptionStep(BridgeTranscribeEvent event, String file,
     BridgeSpeechActivity(detecting: true) => l10n.speechDetecting,
     _ => l10n.speechWriting,
   };
-  return [stage, if (file.isNotEmpty) file, if (showModel && model != null) model.name]
-      .join(' · ');
+  return [
+    stage,
+    if (file.isNotEmpty) file,
+    if (showModel && model != null) model.name
+  ].join(' · ');
 }
 
 String? transcriptionTimeLeft(BridgeTranscribeEvent event) {

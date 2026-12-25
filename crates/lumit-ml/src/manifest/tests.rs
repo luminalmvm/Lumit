@@ -172,11 +172,14 @@ const PUBLISHED: [(&str, Task); 7] = [
            "decoder": "decoder_model_merged_fp16.onnx",
            "tokenizer": "tokenizer.json", "generation": "generation_config.json",
            "config": "config.json", "translates": false,
-           "vad": "silero_vad.onnx",
-           "voices": "voices.onnx""#,
+           "vad": "silero_vad.onnx""#,
         Task::Speech,
     ),
     (r#""task":"alignment","arch":"nemotron""#, Task::Alignment),
+    (
+        r#""task":"diarization","arch":"diarization""#,
+        Task::Diarization,
+    ),
 ];
 
 /// **Every model block the catalogue publishes parses.** A key named one

@@ -234,6 +234,7 @@ pub struct BridgeRemovedRun {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeWordsEdit {
+    pub boundary: Option<BridgeRational>,
     pub expected: Option<Vec<String>>,
     pub start: Option<BridgeRational>,
     pub end: Option<BridgeRational>,
@@ -884,9 +885,13 @@ impl ProjectReference {
         &self,
         edits: Vec<BridgeWordsEdit>,
     ) -> Result<BridgeCorrection, BridgeError> {
+        if edits.iter().all(|edit| edit.boundary.is_some() || edit.start.is_some() || edit.end.is_some()) {
+            words::correct(self, edits, None)?;
+            return Ok(BridgeCorrection::Applied);
+        }
         let project = self.clone();
         crate::speech::correction::run(self.id, edits.len(), move |aligner| {
-            words::correct(&project, edits, aligner)
+            words::correct(&project, edits, Some(aligner))
         })
     }
 

@@ -1,4 +1,4 @@
-mod features;
+pub(super) mod features;
 mod fusion;
 mod heads;
 mod path;

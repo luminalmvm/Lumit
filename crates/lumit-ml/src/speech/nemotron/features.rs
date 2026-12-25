@@ -7,7 +7,7 @@ const MARGIN: usize = 64;
 type Bank = Vec<Vec<(usize, f32)>>;
 
 #[derive(Debug)]
-pub(super) struct Filters {
+pub(in crate::speech) struct Filters {
     windows: [Vec<f32>; 2],
     banks: [Bank; 2],
     pub mean: Vec<f32>,
@@ -16,7 +16,7 @@ pub(super) struct Filters {
     pub dense_std: Vec<f32>,
 }
 
-pub(super) struct Features {
+pub(in crate::speech) struct Features {
     pub frames: usize,
     pub mel: Vec<f32>,
     pub ticks: usize,

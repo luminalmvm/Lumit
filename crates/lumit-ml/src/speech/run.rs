@@ -26,7 +26,7 @@ use super::{
     decode,
     mel::{RATE, WINDOW},
     vad::{Stretch, Tracker, CHUNK},
-    voices, Heard, HeardWord, Options, Run, Speakers, Voice,
+    Heard, HeardWord, Options, Run,
 };
 use crate::error::MlError;
 
@@ -42,25 +42,9 @@ const VOICED: f32 = 0.5;
 const SHORT: usize = 5 * RATE;
 /// A pause this long starts a paragraph.
 const PARAGRAPH: f64 = 1.0;
-/// Each fingerprint hears this much: 1.5 s.
-const PRINT: usize = 3 * RATE / 2;
-/// And the next starts this much later: 0.75 s.
-const PRINT_HOP: usize = 3 * RATE / 4;
 /// The most prompt pieces Whisper takes: half its reach, less the start of
 /// prompt token.
 const PROMPT: usize = 223;
-/// A piece shorter than this gives no fingerprint: 0.5 s.
-const PRINT_SHORTEST: usize = RATE / 2;
-/// Fingerprints further apart than this are different voices. Measured with
-/// ERes2Net on three synthetic voices, 0.6 split one voice into several and
-/// 0.9 joined two women's voices, and 0.7 to 0.8 told all three apart.
-const BETWEEN_PRINTS: f32 = 0.75;
-/// Stretches of one voice further apart than this are different speakers,
-/// on the same measurement.
-pub(super) const BETWEEN_STRETCHES: f32 = 0.75;
-/// A run of one speaker's words shorter than this, inside another's, is
-/// taken as the other's: 0.5 s.
-const FLIP: f64 = 0.5;
 /// A word's edge further than this from the speech it belongs to has slid
 /// into the quiet beside it: 130 ms.
 const ADRIFT: usize = RATE * 13 / 100;
@@ -90,13 +74,6 @@ struct Word {
     opens: bool,
 }
 
-#[derive(Debug, Clone)]
-struct Print {
-    start: f64,
-    end: f64,
-    print: Vec<f32>,
-}
-
 #[derive(Debug)]
 pub(super) struct State {
     options: Options,
@@ -124,8 +101,7 @@ pub(super) struct State {
     pending: Vec<Piece>,
     windows: usize,
     words: Vec<Word>,
-    prints: Vec<Print>,
-    reported: (usize, usize),
+    reported: usize,
 }
 
 impl State {
@@ -150,8 +126,7 @@ impl State {
             pending: Vec::new(),
             windows: 0,
             words: Vec::new(),
-            prints: Vec::new(),
-            reported: (0, 0),
+            reported: 0,
         }
     }
 
@@ -384,7 +359,7 @@ impl Run<'_> {
         if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
             self.native(true, progress)?;
             self.check_cancel()?;
-            return Ok(self.result(0, 0));
+            return Ok(self.result(0));
         }
         let heard_to = self.state.chunks * CHUNK;
         if self.state.received > heard_to {
@@ -409,23 +384,22 @@ impl Run<'_> {
             self.write_window()?;
         }
 
-        Ok(self.result(0, 0))
+        Ok(self.result(0))
     }
 
     pub fn checkpoint(&mut self) -> Option<Heard> {
-        let (words, prints) = self.state.reported;
+        let words = self.state.reported;
         if words >= self.state.words.len()
             || self.state.pending.first().is_some_and(|piece| piece.again)
         {
             return None;
         }
-        self.state.reported = (self.state.words.len(), self.state.prints.len());
-        Some(self.result(words, prints))
+        self.state.reported = self.state.words.len();
+        Some(self.result(words))
     }
 
-    fn result(&self, first: usize, from: usize) -> Heard {
+    fn result(&self, first: usize) -> Heard {
         let state = &self.state;
-        let prints = &state.prints[from..];
         let mut words = state.words[first..].to_vec();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
 
@@ -438,7 +412,7 @@ impl Run<'_> {
                 words[at].end = words[at].start;
             }
         }
-        let mut heard: Vec<HeardWord> = words
+        let heard: Vec<HeardWord> = words
             .iter()
             .enumerate()
             .map(|(at, word)| {
@@ -459,15 +433,10 @@ impl Run<'_> {
                 }
             })
             .collect();
-        let voices = match state.options.speakers {
-            Speakers::Off => Vec::new(),
-            Speakers::Detect => speakers(&mut heard, prints, None),
-            Speakers::Count(n) => speakers(&mut heard, prints, Some(n.max(1) as usize)),
-        };
         Heard {
             language: state.language.clone().unwrap_or_default(),
             words: heard,
-            voices,
+            voices: Vec::new(),
         }
     }
 
@@ -496,9 +465,6 @@ impl Run<'_> {
             // its own, once.
             let skipped = take(&mut pieces, from, to);
             self.state.pending.splice(0..0, skipped);
-        }
-        if self.state.options.speakers != Speakers::Off {
-            self.prints_of(&pieces)?;
         }
         self.state.forget();
         Ok(())
@@ -635,43 +601,6 @@ impl Run<'_> {
         let first_try = !on_retry(pieces, gap.0);
         Ok((gap.1 - gap.0 >= SHORT && first_try).then_some(gap))
     }
-
-    fn prints_of(&mut self, pieces: &[Piece]) -> Result<(), MlError> {
-        let Some(model) = self.speech.voices.as_mut() else {
-            return Ok(());
-        };
-        let mut spans: Vec<(usize, &[f32])> = Vec::new();
-        for piece in pieces {
-            let len = piece.end - piece.start;
-            if len < PRINT_SHORTEST {
-                continue;
-            }
-            let mut starts: Vec<usize> =
-                (0..=len.saturating_sub(PRINT)).step_by(PRINT_HOP).collect();
-            if let Some(last) = starts.last() {
-                if len > PRINT && last + PRINT < len {
-                    starts.push(len - PRINT);
-                }
-            }
-            for offset in starts {
-                let from = piece.start + offset - self.state.base;
-                if let Some(heard) = self.state.audio.get(from..from + PRINT.min(len)) {
-                    spans.push((piece.start + offset, heard));
-                }
-            }
-        }
-        let audio: Vec<&[f32]> = spans.iter().map(|(_, heard)| *heard).collect();
-        let prints = model.fingerprints(&audio)?;
-        for ((start, heard), print) in spans.iter().zip(prints) {
-            let start = *start as f64 / RATE as f64;
-            self.state.prints.push(Print {
-                start,
-                end: start + heard.len() as f64 / RATE as f64,
-                print,
-            });
-        }
-        Ok(())
-    }
 }
 
 /// Take the stretch from `from` to `to` samples into a window out of its
@@ -790,119 +719,6 @@ fn settle(
         return (start, end);
     }
     settled
-}
-
-fn speakers(words: &mut [HeardWord], prints: &[Print], count: Option<usize>) -> Vec<Voice> {
-    if prints.is_empty() || words.is_empty() {
-        return Vec::new();
-    }
-    let refs: Vec<&[f32]> = prints.iter().map(|p| p.print.as_slice()).collect();
-    let groups = voices::group(&refs, count, BETWEEN_PRINTS);
-    let speakers = groups.iter().copied().max().map_or(0, |m| m as usize + 1);
-
-    // Each word takes the voice heard most over it, or the nearest one.
-    let mut label: Vec<usize> = words
-        .iter()
-        .map(|word| {
-            let mut votes = vec![0.0f64; speakers];
-            for (print, group) in prints.iter().zip(&groups) {
-                let overlap = word.end.min(print.end) - word.start.max(print.start);
-                if overlap > 0.0 {
-                    votes[*group as usize] += overlap;
-                }
-            }
-            let best = votes
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)));
-            match best {
-                Some((group, votes)) if *votes > 0.0 => group,
-                _ => {
-                    let middle = (word.start + word.end) / 2.0;
-                    prints
-                        .iter()
-                        .zip(&groups)
-                        .min_by(|a, b| {
-                            let d = |p: &Print| ((p.start + p.end) / 2.0 - middle).abs();
-                            d(a.0).total_cmp(&d(b.0))
-                        })
-                        .map_or(0, |(_, group)| *group as usize)
-                }
-            }
-        })
-        .collect();
-
-    // A short run of one voice inside another's is the other's.
-    let mut at = 0;
-    while at < label.len() {
-        let mut end = at;
-        while end + 1 < label.len() && label[end + 1] == label[at] {
-            end += 1;
-        }
-        let short = words[end].end - words[at].start < FLIP;
-        let neighbour = if at > 0 {
-            Some(label[at - 1])
-        } else {
-            label.get(end + 1).copied()
-        };
-        if let (true, Some(other)) = (short, neighbour) {
-            for slot in &mut label[at..=end] {
-                *slot = other;
-            }
-        }
-        at = end + 1;
-    }
-
-    // Each run of one voice is one stretch, fingerprinted by the mean of
-    // what was heard during it, or of everything that voice said.
-    let mean_of = |chosen: &mut dyn Iterator<Item = &Print>| {
-        let mut sum: Vec<f32> = Vec::new();
-        for print in chosen {
-            if sum.is_empty() {
-                sum = vec![0.0; print.print.len()];
-            }
-            for (slot, value) in sum.iter_mut().zip(&print.print) {
-                *slot += value;
-            }
-        }
-        voices::unit(sum)
-    };
-    let mut out: Vec<Voice> = Vec::new();
-    let mut at = 0;
-    while at < words.len() {
-        let mut end = at;
-        while end + 1 < words.len() && label[end + 1] == label[at] {
-            end += 1;
-        }
-        let (start, stop, group) = (words[at].start, words[end].end, label[at]);
-        let mut during = prints
-            .iter()
-            .zip(&groups)
-            .filter(|(p, g)| **g as usize == group && p.end > start && p.start < stop)
-            .map(|(p, _)| p)
-            .peekable();
-        let embedding = if during.peek().is_some() {
-            mean_of(&mut during)
-        } else {
-            mean_of(
-                &mut prints
-                    .iter()
-                    .zip(&groups)
-                    .filter(|(_, g)| **g as usize == group)
-                    .map(|(p, _)| p),
-            )
-        };
-        for word in &mut words[at..=end] {
-            word.voice = Some(out.len());
-        }
-        out.push(Voice {
-            start,
-            end: stop,
-            embedding,
-        });
-        at = end + 1;
-    }
-    out
 }
 
 #[cfg(test)]

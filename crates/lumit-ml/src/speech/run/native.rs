@@ -1,4 +1,4 @@
-use super::{Piece, Run, Speakers, Word, CHUNK, RATE, WINDOW};
+use super::{Run, Word, CHUNK, RATE, WINDOW};
 use crate::{
     error::MlError,
     session::Session,
@@ -330,7 +330,6 @@ impl Run<'_> {
         }
         let offset = span.start as f64 / RATE as f64;
         let limit = span.end as f64 / RATE as f64;
-        let mut pieces: Vec<Piece> = Vec::new();
         for w in timed {
             let start = (offset + w.start).max(offset);
             let end = (offset + w.end).min(limit);
@@ -345,28 +344,8 @@ impl Run<'_> {
                 window: state.windows,
                 opens: false,
             });
-            if state.options.speakers != Speakers::Off {
-                let start = ((start * RATE as f64) as usize)
-                    .saturating_sub(super::PAD)
-                    .max(span.start);
-                let end = ((end * RATE as f64) as usize + super::PAD).min(span.end);
-                if let Some(piece) = pieces.last_mut().filter(|p| p.end >= start) {
-                    piece.end = piece.end.max(end);
-                } else {
-                    pieces.push(Piece {
-                        start,
-                        end,
-                        after_silence: true,
-                        cut: false,
-                        again: false,
-                    });
-                }
-            }
         }
         state.windows += 1;
-        if !pieces.is_empty() {
-            self.prints_of(&pieces)?;
-        }
         Ok(())
     }
 }

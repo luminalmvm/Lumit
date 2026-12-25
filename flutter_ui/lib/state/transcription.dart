@@ -123,13 +123,14 @@ class TranscriptionState extends ChangeNotifier {
     if (project == null || running || items.isEmpty) return null;
     final ready = speechReady();
     bool installed() =>
+        (options.speakers == 1 || speechReady().speakers) &&
         speechPackFor(
-          language: options.language,
-          model: options.model,
-          aligner: options.aligner,
-          translate: options.translate,
-        ) !=
-        null;
+              language: options.language,
+              model: options.model,
+              aligner: options.aligner,
+              translate: options.translate,
+            ) !=
+            null;
     if (!ready.runtime || !installed()) {
       if (!await install()) return null;
       if (!installed()) return null;

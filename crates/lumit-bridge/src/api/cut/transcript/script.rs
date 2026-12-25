@@ -134,7 +134,7 @@ impl Edit<'_> {
                     doc,
                     ClipSource::Footage(item),
                 )
-                .duration)
+                .span.duration())
             };
             let Some(best) = matches.first() else {
                 missing.push(line.clone());

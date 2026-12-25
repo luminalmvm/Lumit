@@ -71,6 +71,7 @@ pub enum Task {
     Segmentation,
     Speech,
     Alignment,
+    Diarization,
     Voice,
 }
 
@@ -82,6 +83,7 @@ impl fmt::Display for Task {
             Task::Matte => "matte",
             Task::Segmentation => "segmentation",
             Task::Speech => "speech",
+            Task::Diarization => "diarization",
             Task::Alignment => "alignment",
             Task::Voice => "voice",
         })
@@ -394,10 +396,6 @@ pub struct Whisper {
     /// sound counts as speech.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vad: Option<String>,
-    /// A speaker model, which turns a second of a voice into a fingerprint.
-    /// Without it nobody is told apart.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub voices: Option<String>,
     /// The log-mel spectrogram, `[1, mels, 3000]`.
     pub features: String,
     /// What the encoder hands the decoder, `[1, 1500, width]`.
@@ -427,10 +425,6 @@ pub struct Whisper {
     pub vad_output: String,
     /// Silero's state out, fed back on the next chunk.
     pub vad_state_out: String,
-    /// The speaker model's filterbank in, `[1, frames, 80]`.
-    pub voices_input: String,
-    /// The speaker model's fingerprint out, `[1, width]`.
-    pub voices_output: String,
 }
 
 impl Default for Whisper {
@@ -443,7 +437,6 @@ impl Default for Whisper {
             config: "config.json".into(),
             translates: true,
             vad: None,
-            voices: None,
             features: "input_features".into(),
             hidden: "last_hidden_state".into(),
             input_ids: "input_ids".into(),
@@ -458,8 +451,6 @@ impl Default for Whisper {
             vad_rate: "sr".into(),
             vad_output: "output".into(),
             vad_state_out: "stateN".into(),
-            voices_input: "x".into(),
-            voices_output: "embedding".into(),
         }
     }
 }
@@ -506,6 +497,7 @@ pub enum Arch {
     GigaAm,
     Parakeet,
     Nemotron,
+    Diarization,
     QwenLarge,
     QwenSmall,
     QwenAlign,
@@ -529,6 +521,7 @@ impl Arch {
             | Arch::Parakeet
             | Arch::QwenLarge
             | Arch::QwenSmall => Task::Speech,
+            Arch::Diarization => Task::Diarization,
             Arch::DeepFilter(_) => Task::Voice,
             Arch::Nemotron | Arch::QwenAlign | Arch::OmniAlign => Task::Alignment,
         }
@@ -544,6 +537,12 @@ impl Arch {
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],
+            Arch::Diarization => vec![
+                "diarization.onnx",
+                "eres2net.onnx",
+                "sr-corrnet.onnx",
+                "features.bin",
+            ],
             Arch::Nemotron => crate::speech::nemotron::FILES.to_vec(),
             Arch::Cohere { nano, weights } => {
                 let mut files = weights.graphs().to_vec();
@@ -557,11 +556,7 @@ impl Arch {
                         "decoder_model_merged_int8.onnx_data",
                     ],
                 });
-                files.extend([
-                    "tokenizer.json",
-                    "alignment_tokenizer.json",
-                    "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
-                ]);
+                files.extend(["tokenizer.json", "alignment_tokenizer.json"]);
                 if !nano {
                     files.push("encoder_model_q4.onnx_data_1");
                 }
@@ -572,7 +567,6 @@ impl Arch {
                 "v4_ctc_vocab.txt",
                 "v4_ctc_e2e_vocab.txt",
                 "vad.onnx",
-                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
             ],
             Arch::OmniAlign => vec!["alignment.onnx", "vocab.json"],
             Arch::QwenAlign => vec![
@@ -586,7 +580,6 @@ impl Arch {
                 "decoder.onnx",
                 "pieces.json",
                 "silero_vad.onnx",
-                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
             ],
             Arch::Parakeet => vec![
                 "encoder-model.int8.onnx",
@@ -594,7 +587,6 @@ impl Arch {
                 "nemo128.onnx",
                 "vocab.txt",
                 "silero_vad.onnx",
-                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
             ],
             Arch::Whisper(m) => [
                 Some(&m.encoder),
@@ -603,7 +595,6 @@ impl Arch {
                 Some(&m.generation),
                 Some(&m.config),
                 m.vad.as_ref(),
-                m.voices.as_ref(),
             ]
             .into_iter()
             .flatten()

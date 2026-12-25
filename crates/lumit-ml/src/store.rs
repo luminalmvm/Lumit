@@ -227,7 +227,12 @@ pub fn identity(manifest: &Manifest) -> [u8; 32] {
     }
     let (provider, numbers) = match manifest.model.as_ref().map(|model| &model.arch) {
         Some(Arch::DeepFilter(names)) => (runtime::CPU, serde_json::to_string(names).ok()),
-        Some(arch) if matches!(arch.task(), Task::Speech | Task::Alignment) => {
+        Some(arch)
+            if matches!(
+                arch.task(),
+                Task::Speech | Task::Alignment | Task::Diarization
+            ) =>
+        {
             (runtime::speech_provider(arch), None)
         }
         _ => (runtime::provider(), None),

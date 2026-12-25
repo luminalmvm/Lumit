@@ -5,14 +5,61 @@ use std::sync::atomic::AtomicBool;
 #[derive(Debug, Default)]
 pub struct Draft {
     pub(super) spans: VecDeque<Passage>,
+    pub(super) dialogue: Option<Box<super::dialogue::Plan>>,
     pub(super) samples: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct Step {
+    pub phase: Phase,
     pub first: bool,
     pub last: bool,
     pub(super) detect: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Activity,
+    Separation,
+    Identity,
+    Speech,
+    Alignment,
+}
+
+pub enum Stream<'a> {
+    Single(Run<'a>),
+    Dialogue(Box<super::dialogue::Stream<'a>>),
+}
+
+impl Stream<'_> {
+    pub fn enable_checkpoints(&mut self) {
+        if let Self::Single(run) = self {
+            run.enable_checkpoints();
+        }
+    }
+    pub fn feed_with_progress(
+        &mut self,
+        audio: &[f32],
+        report: &mut Report<'_>,
+    ) -> Result<(), MlError> {
+        match self {
+            Self::Single(run) => run.feed_with_progress(audio, report),
+            Self::Dialogue(run) => run.feed(audio, false, report),
+        }
+    }
+    pub fn finish_step(
+        self,
+        draft: &mut Draft,
+        report: &mut Report<'_>,
+    ) -> Result<Option<Heard>, MlError> {
+        match self {
+            Self::Single(run) => run.finish_step(draft, report),
+            Self::Dialogue(mut run) => {
+                run.feed(&[], true, report)?;
+                run.finish(draft)
+            }
+        }
+    }
 }
 
 impl Speech {
@@ -26,11 +73,33 @@ impl Speech {
         let detect = options.language.is_none() && self.russian.is_some();
         let align = self.timing.is_some() && !matches!(self.primary.arch, Arch::Whisper(_));
         let n = 1 + usize::from(detect) + usize::from(align);
-        Ok((0..n)
-            .map(|i| Step {
+        let mut phases = Vec::new();
+        if options.speakers != super::Speakers::Off {
+            if super::store::find(super::Task::Diarization).is_none() {
+                return Err(MlError::PackMissing(super::Task::Diarization));
+            }
+            phases.push(Phase::Activity);
+            if !matches!(options.speakers, super::Speakers::Turns(_)) {
+                phases.push(Phase::Separation);
+            }
+            phases.push(Phase::Identity);
+        }
+        let offset = phases.len();
+        phases.extend((0..n).map(|i| {
+            if align && i + 1 == n {
+                Phase::Alignment
+            } else {
+                Phase::Speech
+            }
+        }));
+        Ok(phases
+            .into_iter()
+            .enumerate()
+            .map(|(i, phase)| Step {
                 first: i == 0,
-                last: i + 1 == n,
-                detect: i == 0 && detect,
+                last: i + 1 == offset + n,
+                detect: i == offset && detect,
+                phase,
             })
             .collect())
     }
@@ -41,10 +110,15 @@ impl Speech {
         cancel: &'a AtomicBool,
         step: Step,
         draft: &mut Draft,
-    ) -> Result<Run<'a>, MlError> {
+    ) -> Result<Stream<'a>, MlError> {
+        if options.speakers != super::Speakers::Off {
+            return Ok(Stream::Dialogue(Box::new(super::dialogue::Stream::new(
+                self, options, cancel, step, draft,
+            ))));
+        }
         let mut run = self.begin(options, Some(cancel), Some(step))?;
         run.state.batch.input = std::mem::take(draft);
-        Ok(run)
+        Ok(Stream::Single(run))
     }
 
     pub fn end_step(&mut self) {

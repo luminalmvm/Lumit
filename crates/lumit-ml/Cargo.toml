@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+tempfile = "3"
 lumit-budget = { path = "../lumit-budget" }
 # The addons folder, and nothing else from it. One answer about where a pack
 # lives, shared by the engine and the bridge (docs/impl/addons.md §4).
@@ -60,11 +61,6 @@ ort = { version = "2.0.0-rc.13", default-features = false, features = [
 ort = { version = "2.0.0-rc.13", default-features = false, features = [
     "coreml",
 ] }
-
-[dev-dependencies]
-# Every test that writes a pack writes it into a folder of its own, never the
-# user's.
-tempfile = "3"
 
 [lints]
 workspace = true

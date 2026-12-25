@@ -39,7 +39,10 @@ pub(super) fn words(
         if last.replace(id) == Some(id) || id == 145 {
             continue;
         }
-        if id == 0 {
+        let sentence = id != 0 && pieces[id].starts_with(char::is_alphabetic)
+            && text.ends_with(['.', '!', '?', '…'])
+            && text.chars().filter(|ch| ch.is_alphabetic()).count() > 1;
+        if id == 0 || sentence {
             if count > 0 {
                 result.push(Timed {
                     text: std::mem::take(&mut text),
@@ -55,7 +58,8 @@ pub(super) fn words(
                     text.clear();
                 }
             }
-        } else {
+        }
+        if id != 0 {
             text.push_str(&pieces[id]);
             if !pieces[id].chars().any(char::is_alphanumeric) {
                 continue;
@@ -91,7 +95,7 @@ impl Stream {
         while self.next + BLOCK + HOP <= end || (finish && self.next + 2 * HOP <= end) {
             let from = self.next.checked_sub(base).ok_or(MlError::ShapeMismatch)?;
             let to = (from + BLOCK + HOP).min(audio.len());
-            let (n, data) = features::extract(&audio[from..to], false)?;
+            let (n, data) = features::extract(&audio[from..to], features::Frontend::VoiceActivity)?;
             let out = model.bound(
                 &[
                     ("features", Feed::F32(&[1, 64, n], &data)),

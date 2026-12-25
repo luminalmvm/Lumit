@@ -299,6 +299,7 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
     project
         .correct_words(vec![
             BridgeWordsEdit {
+                boundary: None,
                 start: None,
                 end: None,
                 expected: None,
@@ -308,6 +309,7 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
                 texts: vec!["house".into()],
             },
             BridgeWordsEdit {
+                boundary: None,
                 start: None,
                 end: None,
                 expected: None,

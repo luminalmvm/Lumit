@@ -85,7 +85,8 @@ class TranscriptToken {
   bool get isWord =>
       kind == TranscriptKind.word || kind == TranscriptKind.removed;
   bool get isFiller => filler != TranscriptFiller.none;
-  bool pauseLongerThan(int ms) => kind == TranscriptKind.pause && silenceMs > ms;
+  bool pauseLongerThan(int ms) =>
+      kind == TranscriptKind.pause && silenceMs > ms;
   int get frames => endFrame - startFrame;
 
   /// The same word across reads, by item and index, which an edit elsewhere
@@ -112,14 +113,55 @@ class TranscriptModel {
   static final empty =
       TranscriptModel(tokens: [], speakers: [], fpsNum: 60, fpsDen: 1);
 
-  double secondsOf(int frames) =>
-      fpsNum <= 0 ? 0 : frames * fpsDen / fpsNum;
+  double secondsOf(int frames) => fpsNum <= 0 ? 0 : frames * fpsDen / fpsNum;
 
   double silenceSeconds(TranscriptToken t) => t.kind == TranscriptKind.pause
       ? t.silenceMs / 1000
       : secondsOf(t.heardEndFrame - t.heardStartFrame);
 
   late final _speech = _indexSpeech();
+  late final overlaps = _overlaps();
+
+  Set<int> _overlaps() {
+    final marks = <int>{};
+    final active = <int>[];
+    for (final (i, word) in tokens.indexed) {
+      if (word.kind != TranscriptKind.word) continue;
+      active
+          .removeWhere((j) => tokens[j].heardEndFrame <= word.heardStartFrame);
+      for (final j in active) {
+        if (tokens[j].speaker != word.speaker || tokens[j].item != word.item) {
+          marks
+            ..add(i)
+            ..add(j);
+        }
+      }
+      active.add(i);
+    }
+    return marks;
+  }
+
+  bool cutsOtherSpeech(
+      List<(int, int)> ranges, List<({int start, int end})> spans) {
+    if (spans.isEmpty || overlaps.isEmpty) return false;
+    final chosen = {
+      for (final (a, b) in ranges)
+        for (var i = a; i < b; i++) i
+    };
+    var at = 0;
+    for (final entry in _speech) {
+      if (!overlaps.contains(entry.token) || chosen.contains(entry.token)) {
+        continue;
+      }
+      final t = tokens[entry.token];
+      while (at < spans.length && spans[at].end <= t.heardStartFrame) {
+        at++;
+      }
+      if (at == spans.length) break;
+      if (spans[at].start < t.heardEndFrame) return true;
+    }
+    return false;
+  }
 
   List<({int token, int endSoFar})> _indexSpeech() {
     final words = <({int token, int endSoFar})>[];
@@ -133,14 +175,14 @@ class TranscriptModel {
   }
 
   int? wordAtFrame(int frame, {int? preferred}) {
-    if (preferred != null) {
-      final t = tokens[preferred];
-      if (t.kind == TranscriptKind.word &&
-          t.heardStartFrame <= frame &&
-          frame < t.heardEndFrame) {
-        return preferred;
-      }
-    }
+    final hits = wordsAtFrame(frame);
+    return preferred != null && hits.contains(preferred)
+        ? preferred
+        : hits.firstOrNull;
+  }
+
+  List<int> wordsAtFrame(int frame) {
+    final hits = <int>[];
     var lo = 0, hi = _speech.length;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
@@ -152,9 +194,9 @@ class TranscriptModel {
     }
     for (var i = lo - 1; i >= 0 && _speech[i].endSoFar > frame; i--) {
       final index = _speech[i].token;
-      if (tokens[index].heardEndFrame > frame) return index;
+      if (tokens[index].heardEndFrame > frame) hits.add(index);
     }
-    return null;
+    return hits;
   }
 
   String textOf(int from, int to) {
@@ -223,7 +265,8 @@ class TranscriptModel {
 
   List<int> saidBy(int speaker) => [
         for (var i = 0; i < tokens.length; i++)
-          if (tokens[i].speaker == speaker && tokens[i].kind != TranscriptKind.gap)
+          if (tokens[i].speaker == speaker &&
+              tokens[i].kind != TranscriptKind.gap)
             i,
       ];
 
@@ -303,8 +346,7 @@ class TranscriptSelection {
 
   bool get isEmpty => ranges.isEmpty;
 
-  bool contains(int token) =>
-      ranges.any((r) => token >= r.$1 && token < r.$2);
+  bool contains(int token) => ranges.any((r) => token >= r.$1 && token < r.$2);
 
   (int, int)? get bounds {
     if (ranges.isEmpty) return null;
@@ -380,7 +422,9 @@ class TranscriptBreakBlock extends TranscriptBlock {
 
 /// A run of words and pauses, with a heading when the speaker changed or a
 /// minute has passed since the last one, laid out as one paragraph of text.
-class TranscriptParagraph extends TranscriptBlock {
+class TranscriptParagraph extends TranscriptBlock with ChangeNotifier {
+  void refreshCursor() => notifyListeners();
+
   final bool heading;
   final int? speaker;
   final double headingHeight;
@@ -486,9 +530,8 @@ class TranscriptParagraph extends TranscriptBlock {
     final mid = (box.left + box.right) / 2;
     return (
       token: from + i,
-      after: box.direction == TextDirection.rtl
-          ? local.dx < mid
-          : local.dx > mid,
+      after:
+          box.direction == TextDirection.rtl ? local.dx < mid : local.dx > mid,
     );
   }
 
@@ -577,9 +620,8 @@ class TranscriptLayout {
     final lineHeight = styles.size * TranscriptStyles.lineHeight;
     // A heading comes back after a minute without one, so a long turn still
     // has a timecode to find a place by.
-    final minute = model.fpsDen <= 0
-        ? 0
-        : (60 * model.fpsNum / model.fpsDen).round();
+    final minute =
+        model.fpsDen <= 0 ? 0 : (60 * model.fpsNum / model.fpsDen).round();
     int? lastSpeaker;
     int? lastHeading;
     var i = 0;
@@ -618,12 +660,14 @@ class TranscriptLayout {
       blocks.add(paragraph);
       i = j;
     }
-    return TranscriptLayout._(model, styles, width, blocks, blockOf, pauseLabels);
+    return TranscriptLayout._(
+        model, styles, width, blocks, blockOf, pauseLabels);
   }
 
   static int? _speakerFrom(List<TranscriptToken> tokens, int i) {
     for (var k = i; k < tokens.length; k++) {
-      if (tokens[k].kind == TranscriptKind.gap || (k > i && tokens[k].paragraph)) {
+      if (tokens[k].kind == TranscriptKind.gap ||
+          (k > i && tokens[k].paragraph)) {
         return null;
       }
       if (tokens[k].speaker != null) return tokens[k].speaker;
@@ -669,7 +713,8 @@ class TranscriptLayout {
         var h = chipHeight(styles.size);
         if (pauseLabels) {
           final label = TextPainter(
-              text: TextSpan(text: pauseText(seconds), style: styles.pauseLabel),
+              text:
+                  TextSpan(text: pauseText(seconds), style: styles.pauseLabel),
               textDirection: TextDirection.ltr)
             ..layout();
           w = math.max(w, label.width + 8);
@@ -720,7 +765,8 @@ class TranscriptLayout {
     );
   }
 
-  static String pauseText(num seconds) => '${(seconds * 1000).round() / 1000} s';
+  static String pauseText(num seconds) =>
+      '${(seconds * 1000).round() / 1000} s';
 
   double heightOf(int block) => blocks[block].height;
 
@@ -785,9 +831,8 @@ class TranscriptLayout {
     final atEnd = token >= model.tokens.length;
     var block = blockOfToken[atEnd ? model.tokens.length - 1 : at];
     var here = blocks[block];
-    var line = here is TranscriptParagraph
-        ? here.lineOf(atEnd ? here.to : token)
-        : 0;
+    var line =
+        here is TranscriptParagraph ? here.lineOf(atEnd ? here.to : token) : 0;
     while (true) {
       if (here is TranscriptParagraph) {
         final next = down ? line + 1 : line - 1;
@@ -806,19 +851,41 @@ class TranscriptLayout {
     }
   }
 
+  void refreshWords(List<int> previous, List<int> active) {
+    final changed = <TranscriptParagraph>{};
+    for (final word in [...previous, ...active]) {
+      if (previous.contains(word) && active.contains(word)) continue;
+      final paragraph = paragraphOf(word);
+      if (paragraph != null) changed.add(paragraph);
+    }
+    for (final paragraph in changed) {
+      paragraph.refreshCursor();
+    }
+  }
+
   void dispose() {
     for (final b in blocks) {
-      if (b is TranscriptParagraph) b.painter.dispose();
+      if (b is TranscriptParagraph) {
+        b.painter.dispose();
+        b.dispose();
+      }
     }
   }
 }
 
 typedef TranscriptMatchPart = ({int result, int start, int? end});
 
+class TranscriptCursor {
+  int? current;
+  List<int> active = const [];
+  bool caretOn = true;
+}
+
 class TranscriptMarks {
   final TranscriptSelection selection;
 
-  final int? current;
+  final TranscriptCursor cursor;
+  int? get current => cursor.current;
 
   final Map<int, List<TranscriptMatchPart>> found;
   final int? foundCurrent;
@@ -827,16 +894,13 @@ class TranscriptMarks {
 
   final int? drop;
 
-  final bool caretOn;
-
   const TranscriptMarks({
     this.selection = TranscriptSelection.none,
-    this.current,
+    required this.cursor,
     this.found = const {},
     this.foundCurrent,
     this.pickedClips = const {},
     this.drop,
-    this.caretOn = true,
   });
 }
 
@@ -866,14 +930,14 @@ class TranscriptParagraphPainter extends CustomPainter {
   final TextStyle pauseLabel;
   final bool pauseLabels;
 
-  const TranscriptParagraphPainter({
+  TranscriptParagraphPainter({
     required this.paragraph,
     required this.model,
     required this.marks,
     required this.colours,
     required this.pauseLabel,
     required this.pauseLabels,
-  });
+  }) : super(repaint: paragraph);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -926,7 +990,8 @@ class TranscriptParagraphPainter extends CustomPainter {
       final lo = math.max(a, p.from), hi = math.min(b, p.to);
       if (hi > lo) fill(p.rectsOfRun(lo, hi), colours.selectionFill, inset: 1);
     }
-    if (marks.current case final c? when c >= p.from && c < p.to) {
+    for (final c in marks.cursor.active) {
+      if (c < p.from || c >= p.to) continue;
       if (marks.selection.contains(c)) {
         final underline = Paint()..color = colours.accent;
         for (final r in p.rectsOf(c)) {
@@ -962,17 +1027,16 @@ class TranscriptParagraphPainter extends CustomPainter {
           ..layout();
         label.paint(
             canvas,
-            Offset(r.center.dx - label.width / 2,
-                r.center.dy - label.height / 2));
+            Offset(
+                r.center.dx - label.width / 2, r.center.dy - label.height / 2));
         label.dispose();
       }
     }
     final edit = Paint()
       ..color = colours.hairlineStrong
       ..strokeWidth = 1;
-    final xHeight = TranscriptLayout.chipHeight(model.tokens.isEmpty
-        ? 13
-        : (p.painter.text?.style?.fontSize ?? 13));
+    final xHeight = TranscriptLayout.chipHeight(
+        model.tokens.isEmpty ? 13 : (p.painter.text?.style?.fontSize ?? 13));
     for (var i = p.from; i < p.to; i++) {
       if (!model.tokens[i].editBefore || i == p.from) continue;
       // Removed words share one edit point: the mark stands before the
@@ -993,8 +1057,7 @@ class TranscriptParagraphPainter extends CustomPainter {
       final c = p.caretAt(token);
       if (c == null) return;
       final x = c.x.roundToDouble();
-      canvas.drawRect(
-          Rect.fromLTRB(x - 0.5, c.top + 1, x + 1, c.bottom - 1),
+      canvas.drawRect(Rect.fromLTRB(x - 0.5, c.top + 1, x + 1, c.bottom - 1),
           Paint()..color = colour);
     }
 
@@ -1002,7 +1065,7 @@ class TranscriptParagraphPainter extends CustomPainter {
     final c = marks.selection.caret;
     if (drop != null && drop >= p.from && drop <= p.to) {
       caret(drop, colours.accent);
-    } else if (marks.caretOn && c != null && c >= p.from && c <= p.to) {
+    } else if (marks.cursor.caretOn && c != null && c >= p.from && c <= p.to) {
       // A caret at a paragraph's end is the next paragraph's start too, and
       // the later paragraph draws it. Only the page's end is drawn here.
       if (c < p.to || p.to == model.tokens.length) caret(c, colours.accent);
@@ -1018,8 +1081,11 @@ class TranscriptParagraphPainter extends CustomPainter {
       if (out.isNotEmpty &&
           (out.last.top - r.top).abs() < 1 &&
           r.left - out.last.right < 4) {
-        out.last = Rect.fromLTRB(math.min(out.last.left, r.left), out.last.top,
-            math.max(out.last.right, r.right), math.max(out.last.bottom, r.bottom));
+        out.last = Rect.fromLTRB(
+            math.min(out.last.left, r.left),
+            out.last.top,
+            math.max(out.last.right, r.right),
+            math.max(out.last.bottom, r.bottom));
       } else {
         out.add(r);
       }

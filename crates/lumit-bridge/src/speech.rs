@@ -331,8 +331,7 @@ pub(crate) fn rename_speaker(
     }
     let speaker = speaker_id(speaker)?;
     let doc = document(project)?;
-    let mut ops = lumit_core::transcript::rename_speaker(&doc, speaker, &name);
-    ops.extend(crate::captioning::edit::renamed(&doc, speaker, &name));
+    let ops = lumit_core::transcript::rename_speaker(&doc, speaker, &name);
     if ops.is_empty() {
         return Ok(());
     }

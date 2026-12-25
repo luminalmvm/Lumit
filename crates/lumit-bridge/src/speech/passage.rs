@@ -76,9 +76,18 @@ pub(super) fn publish(
                             || w.extra.contains_key("manual_edges")))
             })
             .collect::<Vec<_>>();
+        let mut occupied = BTreeMap::new();
+        for p in &preserved {
+            occupied
+                .entry(p.speaker)
+                .or_insert_with(Vec::new)
+                .push((p.start, p.end));
+        }
         next.words.retain(|w| {
-            let i = preserved.partition_point(|p| p.end <= w.start);
-            preserved.get(i).is_none_or(|p| w.end <= p.start)
+            occupied.get(&w.speaker).is_none_or(|v| {
+                let i = v.partition_point(|p| p.1 <= w.start);
+                v.get(i).is_none_or(|p| w.end <= p.0)
+            })
         });
         next.words.append(&mut preserved);
         next.words.sort_by_key(|w| w.start);
@@ -101,18 +110,8 @@ pub(super) fn publish(
     if !other.is_empty() {
         next.extra.insert("other_streams".into(), other.into());
     }
-    let mut linked = Vec::new();
-    if let (Some(to), Some(old)) = (plan.to, current.filter(|t| t.stream == plan.stream)) {
-        let samples = |v| {
-            Rational::from_i128(i128::from(v), i128::from(RATE))
-                .map_err(|_| BridgeError::InvalidTime)
-        };
-        let (start, end) = (samples(plan.from)?, samples(to)?);
-        let changes = retry_changes(plan.item, old, &next, start, end);
-        linked = crate::captioning::edit::corrections(&before, &changes, &[(plan.item, &next)]);
-    }
     let next = Arc::new(next);
-    let unchanged = linked.is_empty() && current == Some(&next);
+    let unchanged = current == Some(&next);
     let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
     let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
     let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -123,38 +122,38 @@ pub(super) fn publish(
     if cancel.load(Ordering::Relaxed)
         || FootageReference::resolve_path(&state, f).as_ref() != Some(&plan.path)
         || live.transcripts.get(&plan.item) != current
-        || (!linked.is_empty() && !Arc::ptr_eq(&before, &live))
     {
         return Err(BridgeError::InvalidItem);
     }
     if unchanged {
         return Ok(next);
     }
-    let mut op = Op::EditTranscript {
+    let op = Op::EditTranscript {
         item: plan.item,
         edit: Box::new(TranscriptEdit::Set(Some(next.clone()))),
     };
-    if !linked.is_empty() {
-        linked.insert(0, op);
-        op = Op::Batch { ops: linked };
-    }
     state.store.commit(op).map_err(BridgeError::OpError)?;
     Ok(next)
 }
 
 fn keep_speakers(old: &Transcript, next: &mut Transcript) {
     let mut votes = BTreeMap::new();
+    let mut active = Vec::new();
     let mut before = old.words.iter().peekable();
     for word in &next.words {
-        let centre = lumit_core::sequence::spoken::middle(word.start.0, word.end.0);
-        while before.peek().is_some_and(|w| w.end.0 <= centre) {
-            before.next();
+        while before.peek().is_some_and(|w| w.start <= word.start) {
+            if let Some(w) = before.next() {
+                active.push(w);
+            }
         }
-        let Some(prior) = before.peek().filter(|w| w.start.0 <= centre) else {
-            continue;
-        };
-        if let (Some(a), Some(b)) = (prior.speaker, word.speaker) {
-            *votes.entry((a, b)).or_insert(0usize) += 1;
+        active.retain(|w| w.end > word.start);
+        let mut matches = active
+            .iter()
+            .filter(|w| active.len() == 1 || w.text == word.text);
+        if let (Some(prior), None) = (matches.next(), matches.next()) {
+            if let (Some(a), Some(b)) = (prior.speaker, word.speaker) {
+                *votes.entry((a, b)).or_insert(0usize) += 1;
+            }
         }
     }
     let mut candidates = Vec::new();
@@ -188,35 +187,4 @@ fn keep_speakers(old: &Transcript, next: &mut Transcript) {
             word.speaker = Some(*id);
         }
     }
-}
-
-fn retry_changes(
-    item: Uuid,
-    old: &Transcript,
-    next: &Transcript,
-    start: Rational,
-    end: Rational,
-) -> Vec<crate::captioning::edit::Correction> {
-    use lumit_core::sequence::spoken::middle;
-    let range = |words: &[Word]| {
-        words.partition_point(|w| w.end.0 <= start)..words.partition_point(|w| w.start.0 < end)
-    };
-    let before = &old.words[range(&old.words)];
-    let after = &next.words[range(&next.words)];
-    let mut changes = Vec::new();
-    let mut first = 0;
-    for (i, word) in before.iter().enumerate() {
-        let until = before.get(i + 1).map_or(after.len(), |following| {
-            let cut = middle(word.end.0, following.start.0);
-            after.partition_point(|w| middle(w.start.0, w.end.0) < cut)
-        });
-        let Some(replacement) = after.get(first..until) else {
-            continue;
-        };
-        if replacement != std::slice::from_ref(word) {
-            changes.push((item, old.stream, vec![word.clone()], replacement.to_vec()));
-        }
-        first = until;
-    }
-    changes
 }

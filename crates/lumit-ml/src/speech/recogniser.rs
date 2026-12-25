@@ -257,7 +257,12 @@ impl Recogniser {
 
     fn encode(&mut self, audio: &[f32]) -> Result<Vec<Held>, MlError> {
         let cohere = self.decoder.is_some();
-        let (n, data) = features::extract(audio, cohere)?;
+        let frontend = if cohere {
+            features::Frontend::Cohere
+        } else {
+            features::Frontend::GigaSpeech
+        };
+        let (n, data) = features::extract(audio, frontend)?;
         if cohere {
             self.encoder.bound(
                 &[("input_features", Feed::F32(&[1, n, 128], &data))],

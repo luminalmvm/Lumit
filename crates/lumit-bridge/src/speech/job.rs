@@ -82,7 +82,9 @@ pub(super) fn run(
         |p| format!("{} {}", p.manifest.id, p.manifest.version),
     );
     let model = format!("{} {} {timing}", pack.manifest.id, pack.manifest.version);
-    let tells_speakers = lumit_ml::speech::supports_speakers(&pack);
+    if options.speakers != 1 && !lumit_ml::speech::supports_speakers(&pack) {
+        return Err(BridgeError::AddonMissing);
+    }
     let plans = plan(project, items, options, &pack, alignment.as_ref(), &model);
 
     let heard_options = lumit_ml::speech::Options {
@@ -90,8 +92,11 @@ pub(super) fn run(
         translate: options.translate,
         vocabulary: options.vocabulary.trim().to_owned(),
         speakers: match options.speakers {
-            0 if tells_speakers => lumit_ml::speech::Speakers::Detect,
-            n if n >= 2 && tells_speakers => lumit_ml::speech::Speakers::Count(n),
+            n if n != 1 && options.separate_overlap == Some(false) => {
+                lumit_ml::speech::Speakers::Turns(n)
+            }
+            0 => lumit_ml::speech::Speakers::Detect,
+            n if n >= 2 => lumit_ml::speech::Speakers::Count(n),
             _ => lumit_ml::speech::Speakers::Off,
         },
     };
@@ -136,29 +141,21 @@ pub(super) fn run(
                 *slot = Some(pending);
                 continue;
             }
-            voices.begin_item();
-            say(event(
-                item,
-                behind / total,
-                BridgeTranscribeStage::Listening,
-                0.,
-                0.,
-            ));
+            use lumit_ml::speech::stages::Phase;
+            let phase = match step.phase {
+                Phase::Activity | Phase::Identity => BridgeTranscribeStage::Speakers,
+                Phase::Separation => BridgeTranscribeStage::Separating,
+                _ => BridgeTranscribeStage::Listening,
+            };
+            say(event(item, behind / total, phase, 0., 0.));
             let mut last_report = -1.0f64;
             let mut expected = plan.previous.clone();
             let mut report = |seconds_in: f64,
                               passage: Option<lumit_ml::speech::Checkpoint>|
              -> Result<(), Stop> {
                 if let Some(part) = passage {
-                    let mut transcript = transcript_of_heard(
-                        plan,
-                        part.heard,
-                        &model,
-                        &heard_options,
-                        options,
-                        &mut voices,
-                        true,
-                    );
+                    let mut transcript =
+                        transcript_of_heard(plan, part.heard, &model, options, &mut voices);
                     let cursor = plan.from.saturating_add(part.sample);
                     transcript
                         .extra
@@ -197,13 +194,7 @@ pub(super) fn run(
                 } else {
                     0.0
                 };
-                say(event(
-                    item,
-                    heard / total,
-                    BridgeTranscribeStage::Listening,
-                    speed,
-                    remaining,
-                ));
+                say(event(item, heard / total, phase, speed, remaining));
                 Ok(())
             };
             let cached = pending.cached.is_some();
@@ -254,24 +245,7 @@ pub(super) fn run(
                 save(plan, &heard);
             }
             behind += plan.seconds;
-            if !heard.voices.is_empty() {
-                say(event(
-                    item,
-                    behind / total,
-                    BridgeTranscribeStage::Speakers,
-                    0.0,
-                    0.0,
-                ));
-            }
-            let transcript = transcript_of_heard(
-                plan,
-                heard,
-                &model,
-                &heard_options,
-                options,
-                &mut voices,
-                false,
-            );
+            let transcript = transcript_of_heard(plan, heard, &model, options, &mut voices);
             let landed =
                 super::passage::publish(project, plan, expected.as_ref(), transcript, cancel);
             if landed.is_ok() {
@@ -491,7 +465,14 @@ fn cache_path(
                 (v ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             })
     };
-    let pack = model_key(pack);
+    let pack = model_key(pack)
+        ^ if options.speakers == 1 {
+            0
+        } else {
+            lumit_ml::store::find(lumit_ml::manifest::Task::Diarization)
+                .as_ref()
+                .map_or(0, model_key)
+        };
     let hash: String = fingerprint.head_tail_hash.chars().take(32).collect();
     let language = Some(options.language.trim())
         .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -514,7 +495,13 @@ fn cache_path(
     } else {
         0
     };
-    let version = 10;
+    let version = if options.speakers == 1 {
+        10
+    } else if options.separate_overlap == Some(false) {
+        13
+    } else {
+        14
+    };
     let name = format!(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack:x}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
@@ -676,25 +663,19 @@ fn decode_and_hear(
 }
 
 /// What the model heard, as the document keeps it: times on the model's
-/// own sample grid, in order and never overlapping, each word's voice
+/// own sample grid, in start order, each word's voice
 /// turned into the job's speaker for it.
 fn transcript_of_heard(
     plan: &Plan,
     heard: lumit_ml::speech::Heard,
     model: &str,
-    heard_options: &lumit_ml::speech::Options,
     options: &BridgeTranscribeOptions,
     voices: &mut super::voices::Voices,
-    partial: bool,
 ) -> Transcript {
-    let count = match heard_options.speakers {
-        lumit_ml::speech::Speakers::Count(n) => Some(n),
-        _ => None,
-    };
     let by_voice = if options.speakers == 1 {
         Vec::new()
     } else {
-        voices.speakers_for(heard.voices, count, &options.speaker_name, partial)
+        voices.speakers_for(heard.voices, &options.speaker_name)
     };
     let only = (options.speakers == 1).then(|| {
         let prior = plan
@@ -720,6 +701,7 @@ fn transcript_of_heard(
         )
     };
     let mut words: Vec<Word> = Vec::with_capacity(heard.words.len());
+    let mut ends = std::collections::BTreeMap::new();
     for w in heard.words {
         let text = w.text.trim().to_owned();
         if text.is_empty() {
@@ -727,10 +709,11 @@ fn transcript_of_heard(
         }
         let mut start = grid(w.start);
         let mut end = grid(w.end);
-        if let Some(last) = words.last() {
-            start = start.max(last.end);
-        }
+        let speaker = only.or_else(|| w.voice.and_then(|v| by_voice.get(v).copied()));
+        let prior = ends.entry(speaker).or_insert(start);
+        start = start.max(*prior);
         end = end.max(start);
+        *prior = end;
         let confidence = if w.confidence == 0.0 {
             0.0
         } else {
@@ -740,13 +723,14 @@ fn transcript_of_heard(
         if confidence < 0.08 {
             word.extra.insert("review".into(), true.into());
         }
-        word.speaker = only.or_else(|| w.voice.and_then(|v| by_voice.get(v).copied()));
+        word.speaker = speaker;
         word.paragraph = w.paragraph
             || words
                 .last()
                 .is_some_and(|last| last.speaker.is_some() && last.speaker != word.speaker);
         words.push(word);
     }
+    words.sort_by_key(|w| w.start);
     let used: Vec<Uuid> = words.iter().filter_map(|w| w.speaker).collect();
     let speakers = voices.named(&used);
     Transcript {
