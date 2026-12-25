@@ -176,6 +176,7 @@ impl FootageReference {
     /// than the bare path, because for an image sequence the two are different
     /// questions — the path is the file that gets stat-ed and relinked, the run
     /// is what actually plays.
+    #[cfg(feature = "media")]
     pub(crate) fn resolve_source(
         p: &LumitBridgeState,
         f: &FootageItem,
