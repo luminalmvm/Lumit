@@ -26,7 +26,6 @@ import '../icons/icons.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/caption_tracks.dart';
-import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
 import '../state/group_clock.dart';
 import '../state/timecode.dart';
@@ -84,7 +83,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     }
     if (_combined) {
       _shown.sort((a, b) {
-        final c = a.row.start.compareTo(b.row.start);
+        final c = a.row.shown.from.compareTo(b.row.shown.from);
         return c == 0 ? a.source.order.compareTo(b.source.order) : c;
       });
     }
@@ -125,6 +124,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   List<(int, int)> _found = const [];
   Set<int>? _findScope;
   int _foundAt = -1;
+  String _foundText = '';
 
   int? _typing;
   String _typed = '';
@@ -204,7 +204,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       final current = _sources[key];
       if (current != null &&
           identical(data, current.track) &&
-          current.fps == _fps) {
+          current.fps == _fps &&
+          current.clock == clockOf(layer.layer)) {
         changed |= current.order != i || current.entry.info != layer.info;
         current.entry = layer;
         current.order = i;
@@ -223,7 +224,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final track = id == null ? null : tracks.track(id.toString());
     final canCreate = comp != null;
     final other = id != _readLayer;
-    final moved = other || !identical(track, _track);
+    final moved = other ||
+        !identical(track, _track) ||
+        !identical(_sources[id]?.rows ?? const <CaptionRow>[], _rows);
     if (moved) {
       if (other) {
         _commitTyping();
@@ -231,6 +234,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         _timing = null;
         _anchor = null;
       }
+      _entry = entry;
       _readLayer = id;
       _findScope = null;
       _foundAt = -1;
@@ -270,12 +274,12 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   int _rowOf(int cue) => _track?.placeOf(cue) ?? -1;
 
   void _updateCursor() {
-    final frame = _ui.playheadFrame.value.toDouble();
     var follow = -1;
-    _current = _rowAt(_ui.playheadFrame.value);
+    _current = _rowAt(_frame);
     _canSplit.value = _current >= 0;
     for (final source in _sources.values) {
       final track = source.track;
+      final frame = _ui.frameOn(source.entry.layer).toDouble();
       final at = track.at(frame);
       final i = track.speechAt(frame);
       final hit = i == null ? null : track.speech[i];
@@ -379,8 +383,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({cue});
       _anchor = row;
     }
+    final shown = _rows[row].shown;
     final start = word == null ? null : _rows[row].cue.words[word].start;
-    _ui.scrubTo(start == null ? _rows[row].start : captionFrame(start, _fps));
+    if (start == null) {
+      _ui.scrubTo(shown.from);
+    } else {
+      final own = captionFrame(start, _fps);
+      final clock = _sources[_readLayer]?.clock;
+      _ui.scrubTo(clock
+              ?.compAt(own.toDouble(), near: shown.from.toDouble())
+              .floorNear ??
+          own);
+    }
   }
 
   bool _step(int by) {
@@ -458,7 +472,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final text = _typeText.text.trim();
     if (!closing) setState(() {});
     if (layer == null || text == _typed.trim()) return;
-    _try(() => layer.setCueText(cue: cue, text: text));
+    void save() => _try(() => layer.setCueText(cue: cue, text: text));
+    // The save redraws panels, which nothing may while this one is taken down.
+    closing ? scheduleMicrotask(save) : save();
   }
 
   void _cancelTyping() => setState(() => _typing = null);
@@ -579,6 +595,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _findChanged() {
+    if (_find.text == _foundText) return;
+    _foundText = _find.text;
+    _foundAt = -1;
     setState(_refind);
   }
 
@@ -648,6 +667,11 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       if (all) {
         _app.postNotice(l10n.captionsReplaced(matches.length));
       } else {
+        final (row, offset) = matches.single;
+        final past = offset + _with.text.length;
+        final next = _found.indexWhere(
+            (hit) => hit.$1 > row || (hit.$1 == row && hit.$2 >= past));
+        _foundAt = next < 0 ? 0 : next;
         _stepFound(0);
       }
     }
@@ -1170,7 +1194,10 @@ class _CaptionSource {
   int order;
   final CaptionTrack track;
   final (int, int) fps;
-  late final rows = [for (final cue in track.cues) for(final span in captionSpans(cue, fps, clockOf(entry.layer))) CaptionRow.of(cue, fps, span)];
+  late final clock = clockOf(entry.layer);
+  late final rows = [
+    for (final cue in track.cues) CaptionRow.of(cue, fps, clock),
+  ];
   final cursor =
       ValueNotifier<CaptionCursor>((cue: null, spoken: null, word: null));
   UuidValue get id => entry.layer.internallayerId;

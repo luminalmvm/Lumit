@@ -21,7 +21,7 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Captions', () {
-    test('a saved style keeps the whole look', () {
+    test('a saved style keeps the whole look', () async {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final layer = comp.addTextLayer();
@@ -63,7 +63,7 @@ void main() {
       final workspace = p.uiState.workspace;
       final was = workspace.captionStyles;
       addTearDown(() => workspace.setCaptionStyles(was));
-      saveCaptionStyle(workspace, 'Mine', layer);
+      await saveCaptionStyle(workspace, 'Mine', layer);
       final look = savedCaptionStyles(workspace)
           .singleWhere((style) => style.name == 'Mine')
           .look;
@@ -198,8 +198,8 @@ void main() {
       }
       expect(texts(), ['One cats and a cats', 'A cats again']);
 
-      await tester.tap(
-          find.byKey(ValueKey<int>(layer.captions()!.cues.last.index)));
+      await tester.tap(find.byKey(ValueKey<String>(
+          'caption-row-${layer.captions()!.cues.last.index}')));
       await tester.pump(const Duration(milliseconds: 400));
       FocusManager.instance.primaryFocus?.unfocus();
       layer.removeCues(cues: [layer.captions()!.cues.last.index]);
