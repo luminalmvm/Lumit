@@ -2608,6 +2608,7 @@ fn comp_walk(
                 paint_time: t_comp,
                 flow: None,
                 scale: 1.0,
+                held: false,
             },
             natural_size: (w, h),
             position: (w * 0.5, h * 0.5),
@@ -3075,6 +3076,7 @@ fn comp_walk(
                             paint_time: lt,
                             flow: None,
                             scale: 1.0,
+                            held: false,
                         },
                         (nested.width as f32, nested.height as f32),
                     ))
@@ -3513,6 +3515,7 @@ fn comp_walk(
                         paint_time: lt,
                         flow,
                         scale,
+                        held: false,
                     },
                     (nested.width as f32, nested.height as f32),
                 )

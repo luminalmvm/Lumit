@@ -28,6 +28,20 @@ fn named_inputs(list: &[LayerInputDraw]) -> Option<Vec<LayerInput>> {
         .collect()
 }
 
+pub(super) fn shows_only_moments(l: &CompLayerDraw) -> bool {
+    use lumit_core::fx::effects::correction::combine::joins;
+    use lumit_core::fx::schema::{BLEND_ID, MIX_ID};
+    let moments = matches!(l.dof_inputs.first(), Some(LayerInputDraw::Several(list))
+        if matches!(list.first(), Some(LayerInputDraw::Layer(d)) if d.moment));
+    let replaced = l.fx.get(0).is_some_and(|op| {
+        op.def.schema().match_name == "timewarp"
+            && op.params.float(MIX_ID, 100.0) >= 100.0
+            && op.params.choice(BLEND_ID, 0) == 0
+    });
+    let unmasked = l.mattes.iter().all(|m| matches!(m, LayerInputDraw::Absent));
+    moments && replaced && unmasked && !joins(&l.fx, 1)
+}
+
 impl Realiser<'_> {
     pub(super) fn nested_marks(&self) -> (u64, u64, u64, u64) {
         (
@@ -141,6 +155,7 @@ impl Realiser<'_> {
     }
 
     fn feed_draw(&self, h: &mut blake3::Hasher, l: &CompLayerDraw) -> Option<()> {
+        let mut inside = None;
         match &l.source {
             DrawSource::Pixels {
                 tex_w,
@@ -168,8 +183,14 @@ impl Realiser<'_> {
                 paint,
                 flow: None,
                 scale,
+                key,
+                draws,
                 ..
             } if paint.is_empty() => {
+                if key.is_none() {
+                    let size = (*width, *height);
+                    inside = Some(self.composite_name(*camera, size, *background, draws)?);
+                }
                 h.update(b"nest");
                 h.update(&width.to_le_bytes());
                 h.update(&height.to_le_bytes());
@@ -184,7 +205,7 @@ impl Realiser<'_> {
         if l.matte.is_some() || l.mask_cov.is_some() || !self.plain_carriage(l) {
             return None;
         }
-        let input = l.fx_input_key?;
+        let input = l.fx_input_key.or(inside)?;
         h.update(&self.stack_key(l, input)?.to_le_bytes());
         self.feed_placement(h, l);
         for s in &l.mb {

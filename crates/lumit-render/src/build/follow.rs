@@ -408,6 +408,7 @@ pub(super) fn wrap(
             paint_time: t,
             flow: None,
             scale: 1.0,
+            held: how == Follow::Hold,
         },
         natural_size: (w, h),
         position: (w * 0.5, h * 0.5),

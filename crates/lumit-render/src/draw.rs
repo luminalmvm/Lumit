@@ -459,6 +459,7 @@ pub enum DrawSource {
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
         scale: f32,
+        held: bool,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,

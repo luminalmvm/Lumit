@@ -446,12 +446,17 @@ fn an_earlier_moment_is_drawn_once_for_all_the_frames_that_show_it() {
         above.effects = vec![effect];
         [vec![above], below.clone()].concat()
     };
-    let mut nested = matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h);
-    nested.effects = vec![echo()];
+    let on_nested = |effect| {
+        let mut nested = matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h);
+        nested.effects = vec![effect];
+        vec![nested]
+    };
     let rows = [
         ("Echo above", above(echo()), 12),
-        ("Echo on a Precomp", vec![nested], 12),
+        ("Echo on a Precomp", on_nested(echo()), 12),
         ("Posterize time above", above(hold()), 3),
+        ("Posterize time on a Precomp", on_nested(hold()), 3),
+        ("Timewarp on a Precomp", on_nested(with("timewarp", &[])), 3),
     ];
     for (name, layers, again) in rows {
         let comp = push_comp(&mut doc, name, w, h);
