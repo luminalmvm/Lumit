@@ -27,24 +27,21 @@ ProjectCells _mediaCells(BridgeMediaInfo info, {String? date, String? path}) {
 }
 
 extension _ProjectBrowser on _ProjectPanelFrbState {
-  Map<String, dynamic> get _prefs => _browse.workspace.assetBrowser;
-  bool _starred(String id) => _prefs['fav.$id'] == true;
+  bool _starred(String id) => _boundUi!.projectStars.contains(id);
   void _toggleStars(List<String> ids) {
-    final remove = ids.every(_starred);
-    for (final id in ids) {
-      if (remove) {
-        _prefs.remove('fav.$id');
-      } else {
-        _prefs['fav.$id'] = true;
-      }
+    final stars = _boundUi!.projectStars;
+    if (ids.every(stars.contains)) {
+      stars.removeAll(ids);
+    } else {
+      stars.addAll(ids);
     }
-    _browse.save();
+    _boundUi!.rememberSession();
     _redraw();
   }
 
   void _setPoster(String id) {
-    _prefs['poster.$id'] = _positions[id];
-    _browse.save();
+    _boundUi!.projectPosters[id] = _positions[id]!;
+    _boundUi!.rememberSession();
     _redraw();
   }
 
@@ -120,9 +117,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       onAcceptWithDetails: (d) {
         final items = droppedProjectItems(d.data)!;
         if (id.isEmpty) {
-          eachInOneUndo(
-              context.read<LumitState>(), items, (e) => e.moveToRoot());
-          _documentChanged();
+          moveProjectItems(context.read<LumitState>(), outermostItems(items));
+          _documentChanged(const []);
         } else if (_itemById[id] case final folder?) {
           _fileInto(folder, items);
         }
@@ -132,7 +128,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   void _filterRows(List<_TreeRow> rows) {
     final b = _browse;
     if (b.folder.isNotEmpty && !_parents.containsKey(b.folder)) b.folder = '';
-    final recent = _prefs['recent'] as List? ?? const [];
+    final recent = _boundUi!.recentProjectItems;
     final kinds = context.read<LumitState>().compositionKinds;
     bool inside(String id) {
       var parent = _parents[id] ?? '';
@@ -172,10 +168,15 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   }
 
   void _requestRow(FootageReference f, String id) {
+    final picture = _thumbnails || _browse.info;
+    if (_mediaInfo.containsKey(id) &&
+        (!picture || _thumbs.containsKey(id) && !_oldThumbs.contains(id))) {
+      return;
+    }
     if (!_probeQueue.add(id)) return;
-    final epoch = _epoch;
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || epoch != _epoch) return;
+      _probeQueue.remove(id);
+      if (!mounted || _itemById[id] == null) return;
       _refreshMediaInfo(f);
       if (_thumbnails || _browse.info) {
         _refreshThumb(f);
@@ -202,7 +203,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       _Filter.video => LumitIcons.footage,
       _ => item is ItemReference_Folder ? LumitIcons.folder : LumitIcons.solid
     };
-    final poster = _prefs['poster.$id'] as int? ?? 0;
+    final poster = _boundUi!.projectPosters[id] ?? 0;
     final path = footage != null ? _paths[id] : null;
     final tag = _labels[id] ?? 0;
     final inherited = _rowById[id]?.inherited ?? 0;
@@ -221,8 +222,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           poster,
           path,
           missing,
-          comp == null ? 0 : _epoch
         )),
+        version: comp == null ? 0 : math.max(_cleared, _edits[id] ?? 0),
         view: _browse.view,
         title: title,
         disclosure: disclosure,

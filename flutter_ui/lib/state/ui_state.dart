@@ -542,6 +542,7 @@ class LumitUiState extends ChangeNotifier {
       // No engine to tell, in a test that has none.
     }
     pushDiscordStatus();
+    notifyListeners();
   }
 
   void applyLiveEndpoint() =>
@@ -6139,6 +6140,10 @@ class LumitUiState extends ChangeNotifier {
   /// so no tick makes a project dirty and Ctrl+Z never undoes one.
   final Map<String, ViewerOverlays> viewerOverlaysByComp = {};
 
+  final Set<String> projectStars = {};
+  final Map<String, int> projectPosters = {};
+  final List<String> recentProjectItems = [];
+
   ViewerOverlays get viewerOverlays =>
       viewerOverlaysByComp[_selectedComp?.internalid.toString()] ??
       noViewerOverlays;
@@ -6952,6 +6957,9 @@ class LumitUiState extends ChangeNotifier {
         guides: {
           for (final e in guidesByComp.entries) e.key: List.of(e.value),
         },
+        stars: projectStars.toList(),
+        posters: Map.of(projectPosters),
+        recentItems: List.of(recentProjectItems),
         folds: folds.toJson());
   }
 
@@ -7066,6 +7074,9 @@ class LumitUiState extends ChangeNotifier {
       regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
+      projectStars.clear();
+      projectPosters.clear();
+      recentProjectItems.clear();
       // The views go with the project: what each was showing is a reference to
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
@@ -7109,6 +7120,9 @@ class LumitUiState extends ChangeNotifier {
       final session = here ?? _embeddedSession(project!);
       if (session?.dock == null) workspace.giveBackDock();
       if (session == null) return;
+      projectStars.addAll(session.stars);
+      projectPosters.addAll(session.posters);
+      recentProjectItems.addAll(session.recentItems);
       final forSetup = session.setupDocks[displaySetup];
       final dock =
           forSetup != null && (_floats(forSetup) || _floats(session.dock))
