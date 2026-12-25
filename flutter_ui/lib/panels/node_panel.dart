@@ -1368,6 +1368,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                 ? null
                 : pointControlRow(owner, id, param, next,
                     engineLabel(pointStem(param.label))),
+            isPoint: pairIsPoint(picked.info.name, param.id),
             effectId: id,
             xParam: param,
             yParam: next,

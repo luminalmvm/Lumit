@@ -1780,6 +1780,7 @@ pub struct BridgeParamPair {
     pub stem: String,
     pub x: String,
     pub y: String,
+    pub is_point: bool,
 }
 
 /// An effect's vector pairs, in schema order — the fourth static list beside
@@ -1805,6 +1806,7 @@ pub fn list_pairs(effect: String) -> Vec<BridgeParamPair> {
     schema
         .pairs()
         .map(|p| BridgeParamPair {
+            is_point: schema.drags_as_a_point(&p),
             stem: p.stem.to_owned(),
             x: p.x.to_owned(),
             y: p.y.to_owned(),

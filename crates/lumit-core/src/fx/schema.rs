@@ -1001,6 +1001,12 @@ impl EffectSchema {
     }
 
     #[must_use]
+    pub fn drags_as_a_point(&self, pair: &ParamPair) -> bool {
+        let moves_the_picture = matches!(pair.stem, "shift" | "offset" | "position");
+        moves_the_picture || !is_distance(self.match_name, pair.stem)
+    }
+
+    #[must_use]
     pub fn mask_path(&self) -> Option<(&'static str, bool)> {
         self.mask_paths().next()
     }
