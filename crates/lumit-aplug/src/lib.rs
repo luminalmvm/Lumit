@@ -122,11 +122,10 @@ mod tests_vst3;
 /// The list assumes one plugin with one input port, one output port, one
 /// parameter and one block; the reporter personality of the test plugin records
 /// exactly this.
-pub const HOST_ACTIONS: [&str; 25] = [
+pub const HOST_ACTIONS: [&str; 31] = [
     "factory",
-    // Describe: create it, ask, destroy it. The latency is deliberately *not*
-    // asked for here — CLAP's `latency.get` is an active-state call, and a
-    // describe never activates.
+    // Describe: create it, ask, destroy it. It is made active before its
+    // parameters are read, since some plugins only take their settings up then.
     "create",
     "init",
     "audio_ports.count",
@@ -135,6 +134,12 @@ pub const HOST_ACTIONS: [&str; 25] = [
     "audio_ports.get",
     "params.count",
     "params.get_info",
+    "audio_ports.count",
+    "audio_ports.get",
+    "audio_ports.count",
+    "audio_ports.get",
+    "activate",
+    "deactivate",
     "destroy",
     "create",
     "init",
@@ -174,11 +179,9 @@ pub const HOST_ACTIONS: [&str; 25] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 43] = [
+pub const VST3_HOST_ACTIONS: [&str; 55] = [
     "factory",
-    // Describe: create both halves, ask, throw them away. The latency is
-    // deliberately *not* asked for here — it is an active-state number, and a
-    // describe never activates.
+    // Describe: create both halves, ask, throw them away.
     "create",
     "initialize",
     "controller.initialize",
@@ -187,10 +190,22 @@ pub const VST3_HOST_ACTIONS: [&str; 43] = [
     "getBusInfo",
     "getBusCount",
     "getBusInfo",
-    "getState",
-    "setComponentState",
     "getParameterCount",
     "getParameterInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "setBusArrangements",
+    "getBusCount",
+    "activateBus",
+    "getBusCount",
+    "activateBus",
+    "setupProcessing",
+    "setActive",
+    "getState",
+    "setComponentState",
+    "setActive",
     "disconnect",
     "controller.terminate",
     "terminate",
