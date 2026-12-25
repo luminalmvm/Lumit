@@ -351,6 +351,7 @@ impl FxEngine {
         fx: &CloudFx,
         noise: &Noise,
         (bakes, mapped): (&[GpuCloud], &[Option<&CloudMap>]),
+        unseen: &[bool],
         grids: &[wgpu::TextureView],
         environment: Option<&EnvironmentLight>,
         light: &super::CloudLight<'_>,
@@ -380,7 +381,7 @@ impl FxEngine {
         let deferred = self.cloud.deferred.load(Ordering::Relaxed);
         let mut running = self.cloud.running.lock().ok().and_then(|mut r| r.take());
         for k in 0..count {
-            if found[k].is_some() {
+            if found[k].is_some() || unseen[k] {
                 continue;
             }
             let mine = running
@@ -452,7 +453,7 @@ impl FxEngine {
                 (used, cache_bytes(PLANES))
             });
         }
-        if found.iter().any(Option::is_none) {
+        if found.iter().zip(unseen).any(|(f, u)| f.is_none() && !u) {
             self.stand_in(&keys, maps, &mut found);
             self.cloud.substitutions.fetch_add(1, Ordering::Relaxed);
             self.cloud.generation.fetch_add(1, Ordering::Relaxed);
