@@ -73,20 +73,12 @@ pub fn walk<'a>(
     tb: &Timebase,
     report: &mut Report,
 ) -> Vec<Out<'a>> {
-    let any_solo = comp
-        .layers
-        .iter()
-        .any(|l| l.switches.solo && l.switches.visible && !l.audio_only);
     let drawn: Vec<bool> = comp
         .layers
         .iter()
         .map(|l| {
             let place = at.layer(l.id, &l.name);
-            let viewer_draws = l.switches.visible
-                && !l.switches.guide
-                && !l.audio_only
-                && (!any_solo || l.switches.solo);
-            if !viewer_draws {
+            if l.switches.guide || !lumit_core::occlusion::shown(comp, l) {
                 return false;
             }
             if !overlaps(l, tb) {
