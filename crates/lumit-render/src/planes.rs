@@ -729,7 +729,10 @@ pub(crate) fn write_sidecar(dir: &Path, key: PlaneKey, run: &PlaneRun) {
 
 fn folder_of(fx: &EffectInstance) -> Option<PathBuf> {
     match fx.param("folder") {
-        Some(lumit_core::model::EffectValue::File(file)) => file.path_at(0.0).map(PathBuf::from),
+        Some(lumit_core::model::EffectValue::File(file)) => {
+            let folder = file.path_at(0.0).map(PathBuf::from);
+            folder.filter(|folder| folder.is_absolute())
+        }
         _ => None,
     }
 }

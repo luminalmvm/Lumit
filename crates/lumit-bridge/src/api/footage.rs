@@ -137,6 +137,9 @@ impl FootageReference {
     /// it is; it is not an error worth surfacing separately.
     pub(crate) fn resolve_in(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
+            if f.media.by_name_only() {
+                return None;
+            }
             let dir = p?.parent()?;
             dir.join(&f.media.relative_path).canonicalize().ok()
         } else {
@@ -266,6 +269,7 @@ impl FootageReference {
 
             let folder = picked.parent().map(std::path::Path::to_path_buf);
             let project_dir = p.path.as_deref().and_then(|p| p.parent());
+            let shared = p.store.is_shared();
 
             // Where the picked file used to be, and so where everything else
             // moved to. Read before the sweep because it is a fact about the
@@ -288,6 +292,9 @@ impl FootageReference {
                 let candidate = if is_target {
                     picked.clone()
                 } else {
+                    if other.media.by_name_only() {
+                        continue;
+                    }
                     // Only sweep items that are actually broken, and only to a
                     // file that really exists beside the picked one.
                     if Self::resolve_path(&p, other).is_some_and(|p| p.is_file()) {
@@ -299,17 +306,23 @@ impl FootageReference {
                         .as_ref()
                         .zip(Self::stored_path(&p, other))
                         .and_then(|(mapping, old)| lumit_project::apply_mapping(mapping, &old));
-                    let beside = folder.as_ref().map(|folder| {
+                    let beside = folder.as_ref().and_then(|folder| {
                         // Split on both separators: a path written on the other
                         // sort of machine comes back whole from `file_name`.
                         let name = lumit_project::file_name_of(&other.media.relative_path)
-                            .unwrap_or(other.name.as_str());
-                        folder.join(name)
+                            .or_else(|| lumit_project::file_name_of(&other.name))?;
+                        let file = folder.join(name);
+                        (file.parent() == Some(folder.as_path())).then_some(file)
                     });
+                    let same = |file: &std::path::Path| match &other.media.fingerprint {
+                        Some(print) if shared => lumit_project::fingerprint_path(file)
+                            .is_ok_and(|found| found.likely_same_content(print)),
+                        _ => true,
+                    };
                     let Some(candidate) = moved
                         .into_iter()
                         .chain(beside)
-                        .find(|candidate| candidate.is_file())
+                        .find(|candidate| candidate.is_file() && same(candidate))
                     else {
                         continue;
                     };
@@ -324,6 +337,9 @@ impl FootageReference {
                     }
                 }
                 media.fingerprint = lumit_project::fingerprint_path(&candidate).ok();
+                media
+                    .extra
+                    .remove(lumit_core::model::MediaRef::SENT_BY_NAME);
                 let same_file = Self::resolve_path(&p, other).as_ref() == Some(&candidate);
                 // A run still wearing its import name is renamed for its new span.
                 // The old name is matched with any digits, so a name the user chose is kept.

@@ -1,5 +1,5 @@
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumit_ingress::Budget;
@@ -9,6 +9,8 @@ use crate::{Image, SceneError};
 /// Roughly what one vertex costs with every attribute filled, so a mesh is
 /// charged before it is read rather than after.
 pub(crate) const VERTEX_BYTES: usize = 128;
+
+const SENT: &str = "shared-footage";
 
 pub(crate) struct Reader<'a> {
     pub path: &'a Path,
@@ -138,7 +140,11 @@ pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     } else {
         dir.join(as_named)
     };
-    if direct.is_file() {
+    let inside = as_named
+        .components()
+        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
+    let sent = dir.iter().any(|part| part == SENT);
+    if (inside || !sent) && direct.is_file() {
         return Some(direct);
     }
     // Split on both slashes: a path written on Windows still reads elsewhere.
@@ -199,4 +205,35 @@ pub(crate) fn obj_libraries(obj: &[u8]) -> Vec<String> {
         .map(|rest| rest.trim().to_string())
         .filter(|name| !name.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_model_reads_the_files_beside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let picture = root.path().join("theirs").join("wood.png");
+        let own = root.path().join("models").join("chair");
+        let sent = root.path().join(SENT).join("0a").join("original");
+        for folder in [picture.parent().unwrap(), &own, &sent.join("textures")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(&picture, b"wood").unwrap();
+        let whole = picture.to_str().unwrap();
+        let up = "../../theirs/wood.png";
+        assert_eq!(find(&own, whole), Some(picture.clone()));
+        assert!(find(&own, up).unwrap().is_file());
+        for named in [whole, up, "../../../theirs/wood.png"] {
+            assert_eq!(find(&sent, named), None, "{named}");
+        }
+        let beside = sent.join("textures").join("wood.png");
+        std::fs::write(&beside, b"wood").unwrap();
+        for named in ["textures/wood.png", whole] {
+            let found = find(&sent, named).unwrap();
+            assert!(found.starts_with(&sent) && found.is_file(), "{named}");
+        }
+    }
 }

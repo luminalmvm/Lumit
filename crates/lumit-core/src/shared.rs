@@ -5,9 +5,11 @@
 
 use crate::model::{Composition, Document, ProjectItem};
 use crate::ops::{apply, Op, OpError};
+use crate::template::feed::Data;
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// One part of the document an edit touched: the entity, and a path inside it
@@ -586,7 +588,8 @@ pub struct Merge {
 /// edits on it, which is the one it was made on top of, and held with
 /// whichever of them it touches.
 #[must_use]
-pub fn plan_merge(base: &Document, theirs: Document, mine: &[(Op, Op)]) -> Merge {
+pub fn plan_merge(base: &Document, mut theirs: Document, mine: &[(Op, Op)]) -> Merge {
+    keep_data_files(&mut theirs, base, mine);
     let their_keys = footprint(base, &theirs);
     let mut merge = Merge {
         merged: theirs,
@@ -650,4 +653,35 @@ pub fn plan_merge(base: &Document, theirs: Document, mine: &[(Op, Op)]) -> Merge
         }
     }
     merge
+}
+
+fn keep_data_files(theirs: &mut Document, base: &Document, mine: &[(Op, Op)]) {
+    fn name(path: &str) -> Option<&str> {
+        path.rsplit(['/', '\\', ':']).next()
+    }
+    fn linked(op: &Op, to: Uuid) -> Option<&Data> {
+        match op {
+            Op::Batch { ops } => ops.iter().rev().find_map(|op| linked(op, to)),
+            Op::SetCompTemplateData { comp, data } if *comp == to => data.as_deref(),
+            _ => None,
+        }
+    }
+    for item in &mut theirs.items {
+        let ProjectItem::Composition(comp) = item else {
+            continue;
+        };
+        let Some(file) = comp.template_data_file() else {
+            continue;
+        };
+        let same = |had: &&str| name(had) == name(file);
+        let had = base.comp(comp.id).and_then(|c| c.template_data_file());
+        let own = had.filter(same).or_else(|| {
+            let mut links = mine.iter().rev().filter_map(|(op, _)| linked(op, comp.id));
+            let link = links.find(|link| same(&link.file.as_str()))?;
+            (comp.template_data()?.table == link.table).then_some(link.file.as_str())
+        });
+        if let Some(own) = own.filter(|own| *own != file) {
+            Arc::make_mut(comp).set_template_data_file(own);
+        }
+    }
 }

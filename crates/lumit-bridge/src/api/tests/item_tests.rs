@@ -203,6 +203,75 @@ fn relinking_one_clip_rewrites_the_prefix_for_every_other_lost_clip() {
 }
 
 #[test]
+fn relinking_looks_for_the_other_clips_in_the_picked_folder() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let at = |folder: &str, name: &str| dir.path().join(folder).join(name);
+    for folder in ["new", "sent"] {
+        std::fs::create_dir_all(dir.path().join(folder)).expect("a folder");
+        std::fs::write(at(folder, "mine.txt"), b"mine").expect("a file");
+    }
+    let (away, near) = (at("sent", "mine.txt"), at("new", "mine.txt"));
+    let picked = at("new", "depth.mov");
+    std::fs::write(&picked, b"depth").expect("a file");
+    let taken =
+        |name: &str, print: Option<lumit_core::model::Fingerprint>, sent: bool, shared: bool| {
+            let project = LumitBridgeState::new_project(None).expect("a new project");
+            let clip = |name: &str| {
+                let id = Uuid::now_v7();
+                let value =
+                    serde_json::json!({ "id": id, "name": name, "media": { "relative_path": "" } });
+                serde_json::from_value::<FootageItem>(value).expect("footage")
+            };
+            let (target, mut other) = (clip("depth.mov"), clip(name));
+            other.media.fingerprint = print;
+            if sent {
+                let mark = MediaRef::SENT_BY_NAME.to_owned();
+                other.media.extra.insert(mark, true.into());
+            }
+            let (target_id, other_id) = (target.id, other.id);
+            let state = project.state().expect("state");
+            {
+                let state = state.write().expect("write");
+                for item in [target, other] {
+                    let item = Box::new(ProjectItem::Footage(item));
+                    let add = Op::AddItem { index: 0, item };
+                    state.store.commit(add).expect("seeded");
+                }
+                if shared {
+                    state.store.share(false, std::sync::Arc::new(|_| {}));
+                }
+            }
+            FootageReference::new(project.id, target_id)
+                .relink(picked.to_string_lossy().into_owned())
+                .expect("relinked");
+            let doc = state.read().expect("read").store.snapshot();
+            let Some(ProjectItem::Footage(other)) = doc.item(other_id) else {
+                panic!("footage");
+            };
+            let path = &other.media.absolute_path;
+            (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+        };
+    let own = || lumit_project::fingerprint_path(&near).ok();
+    let another = || {
+        own().map(|own| lumit_core::model::Fingerprint {
+            head_tail_hash: "00".into(),
+            ..own
+        })
+    };
+    let whole = away.to_string_lossy().into_owned();
+    for shared in [false, true] {
+        assert_eq!(taken(&whole, own(), false, shared), Some(near.clone()));
+        let up = taken("../sent/mine.txt", own(), false, shared);
+        assert_eq!(up, Some(near.clone()));
+        assert_eq!(taken("..", own(), false, shared), None);
+        assert_eq!(taken("mine.txt", None, true, shared), None);
+    }
+    assert_eq!(taken("mine.txt", another(), false, true), None, "shared");
+    let theirs = taken("mine.txt", another(), false, false);
+    assert_eq!(theirs, Some(near.clone()), "their own");
+}
+
+#[test]
 fn relinking_to_another_file_drops_the_proxy() {
     let dir = tempfile::tempdir().expect("temp dir");
     let file = |name: &str, bytes: &[u8]| {

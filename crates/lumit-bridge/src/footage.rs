@@ -387,14 +387,13 @@ impl Footage for Carrier {
         // Only ever the file the item is of. Anyone in the project can add an
         // item by any name, and a file of that name beside the project is
         // found for it. Its fingerprint is what they could not have made up
-        // without holding the file already. An item with none was brought in
-        // on this machine and not saved yet: one that came from someone else
-        // with none is never pointed at a file here (`lumit-share`'s `find`).
-        let own = |path: &Path| {
-            item.media.fingerprint.as_ref().is_none_or(|print| {
-                lumit_project::fingerprint_path(path)
-                    .is_ok_and(|found| found.likely_same_content(print))
-            })
+        // without holding the file already. An item with none is sent only
+        // when it was brought in on this machine, not when a name was all
+        // that came with it.
+        let own = |path: &Path| match &item.media.fingerprint {
+            Some(print) => lumit_project::fingerprint_path(path)
+                .is_ok_and(|found| found.likely_same_content(print)),
+            None => !item.media.by_name_only(),
         };
         match (wanted, here(item)) {
             (Wanted::StandIn { .. }, Here::StandIn(path)) => Some(path),
@@ -482,6 +481,13 @@ impl Footage for Carrier {
                 let _ = self.jobs.send(Job::News(news));
             }
         }
+    }
+}
+
+fn may_hold(item: &FootageItem, bytes: u64) -> bool {
+    match &item.media.fingerprint {
+        Some(print) => print.size == bytes,
+        None => !item.media.by_name_only(),
     }
 }
 
@@ -598,10 +604,15 @@ impl Carrier {
                 continue;
             };
             match here(item) {
-                Here::Original(path) => held.push(Held {
-                    item: item.id,
-                    bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
-                }),
+                Here::Original(path) => {
+                    let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+                    if may_hold(item, bytes) {
+                        held.push(Held {
+                            item: item.id,
+                            bytes,
+                        });
+                    }
+                }
                 Here::Missing if doc.item_is_used(item.id) => {
                     wants.push(Wanted::StandIn { item: item.id });
                 }

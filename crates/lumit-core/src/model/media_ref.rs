@@ -3,6 +3,13 @@
 use super::*;
 
 impl MediaRef {
+    pub const SENT_BY_NAME: &str = "sent_by_name";
+
+    #[must_use]
+    pub fn by_name_only(&self) -> bool {
+        self.fingerprint.is_none() && self.extra.contains_key(Self::SENT_BY_NAME)
+    }
+
     /// The path to *show* for this reference — the Project panel's Path column
     /// (docs/07 §3.1, docs/15 §12A.3a).
     ///
