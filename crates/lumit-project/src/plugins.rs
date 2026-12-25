@@ -89,7 +89,8 @@ impl PluginPrefs {
         }
         let text =
             serde_json::to_string_pretty(self).map_err(|e| format!("plugin preferences: {e}"))?;
-        std::fs::write(path, text).map_err(|e| format!("plugin preferences: {e}"))
+        lumit_ingress::files::write_whole(path, text.as_bytes())
+            .map_err(|e| format!("plugin preferences: {e}"))
     }
 
     /// Save to [`plugin_prefs_path`]; a platform with no home directory keeps
@@ -126,6 +127,24 @@ mod tests {
         assert_eq!(read, prefs);
         assert!(read.is_disabled("com.vendor.nagware"));
         assert!(!read.is_disabled("com.vendor.good"));
+    }
+
+    #[test]
+    fn a_save_puts_a_whole_new_list_in_place_of_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plugins.json");
+        let old = dir.path().join("old.json");
+
+        let mut prefs = PluginPrefs::default();
+        prefs.set_enabled("com.vendor.crashes", false);
+        prefs.save(&path).unwrap();
+        std::fs::hard_link(&path, &old).unwrap();
+        let before = prefs.clone();
+        prefs.set_enabled("com.vendor.nagware", false);
+        prefs.save(&path).unwrap();
+
+        assert_eq!(PluginPrefs::load(&old), before, "it was written over");
+        assert_eq!(PluginPrefs::load(&path), prefs);
     }
 
     #[test]

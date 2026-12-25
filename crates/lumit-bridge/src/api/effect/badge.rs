@@ -113,7 +113,13 @@ pub(super) fn switched_off(name: &str) -> bool {
     })
 }
 
-type Usable = std::collections::HashMap<(bool, String), (Option<std::time::SystemTime>, bool)>;
+const ANSWER_HOLDS: std::time::Duration = std::time::Duration::from_secs(2);
+const CHECKS_IT_OUTLASTS: u32 = 20;
+
+type Usable = std::collections::HashMap<
+    (bool, String),
+    (web_time::Instant, Option<std::time::SystemTime>, bool),
+>;
 
 fn unusable_file(effect: &EffectInstance) -> Option<String> {
     static READ: std::sync::LazyLock<std::sync::Mutex<Usable>> =
@@ -129,21 +135,29 @@ fn unusable_file(effect: &EffectInstance) -> Option<String> {
     let mut read = READ.lock().ok()?;
     file.paths
         .iter()
-        .find(|path| {
-            let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            let key = (ocio, (*path).clone());
-            match read.get(&key) {
-                Some((at, usable)) if *at == stamp => !usable,
-                _ => {
-                    let usable = if ocio {
-                        lumit_render::colour::file_artefact(path, false).is_some()
-                    } else {
-                        lumit_render::fxops::cube_of(path).is_some()
-                    };
-                    read.insert(key, (stamp, usable));
-                    !usable
-                }
-            }
-        })
+        .find(|path| !file_usable(&mut read, ocio, path))
         .cloned()
 }
+
+fn file_usable(read: &mut Usable, ocio: bool, path: &str) -> bool {
+    let key = (ocio, path.to_owned());
+    let last = read.get(&key).copied();
+    let asked = web_time::Instant::now();
+    if let Some((_, _, usable)) = last.filter(|(until, _, _)| asked < *until) {
+        return usable;
+    }
+    let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let answered = web_time::Instant::now();
+    let holds = ANSWER_HOLDS.max(answered.duration_since(asked) * CHECKS_IT_OUTLASTS);
+    let usable = match last {
+        Some((_, at, usable)) if at == stamp => usable,
+        _ if ocio => lumit_render::colour::file_artefact(path, false).is_some(),
+        _ => lumit_render::fxops::cube_of(path).is_some(),
+    };
+    read.insert(key, (answered + holds, stamp, usable));
+    usable
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

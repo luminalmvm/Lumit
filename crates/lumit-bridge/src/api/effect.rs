@@ -626,6 +626,11 @@ fn finish_audio_plugins(first: &lumit_aplug::discover::ScanOutcome) -> BridgePlu
 fn keep_audio_cache(cache: &lumit_aplug::discover::ScanCache) {
     // Read again so a switch flicked during the scan is not overwritten.
     let mut latest = lumit_project::plugins::PluginPrefs::load_default();
+    let kept: lumit_aplug::discover::ScanCache =
+        serde_json::from_value(std::mem::take(&mut latest.audio_cache)).unwrap_or_default();
+    if kept == *cache {
+        return;
+    }
     latest.audio_cache = serde_json::to_value(cache).unwrap_or_default();
     let _ = latest.save_default();
 }
@@ -3797,6 +3802,9 @@ impl BridgeEffectInstance {
 mod badge;
 pub mod dynamic_side;
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod audio_cache_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
