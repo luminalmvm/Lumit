@@ -60,6 +60,29 @@ List<BridgeKeyframe> keysInTimeOrder(List<BridgeKeyframe> keys) {
   return keys;
 }
 
+List<BridgeKeyframe>? keysApartInOrder(List<BridgeKeyframe> keys) {
+  final sorted = keysInTimeOrder(keys);
+  for (var i = 1; i < sorted.length; i++) {
+    if (rationalSeconds(sorted[i].time) <=
+        rationalSeconds(sorted[i - 1].time)) {
+      return null;
+    }
+  }
+  return sorted;
+}
+
+Map<String, String> keyIdsAfter(String rowId, List<BridgeKeyframe> rowKeys,
+    Map<int, BridgeRational> times) {
+  final now = [
+    for (final (i, key) in rowKeys.indexed)
+      rationalSeconds(times[i] ?? key.time),
+  ];
+  final order = now.toSet().toList()..sort();
+  return {
+    for (final i in times.keys) '$rowId#$i': '$rowId#${order.indexOf(now[i])}',
+  };
+}
+
 List<BridgeKeyframe> keysOf(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Keyframed(:final field0) => field0,
       BridgeScalar_Static() => const [],

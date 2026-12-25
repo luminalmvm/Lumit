@@ -84,7 +84,7 @@ class SelectedKey {
 /// One writer for the block stretch and for a lane key's drag (6.24), because
 /// they are one act — a set of keys, and a rule saying where each of them
 /// lands. Grouped by row before anything is written, so a row's keys move
-/// together and the strictly-ascending check inside [moveLaneKeys] sees the
+/// together and the check inside [moveLaneKeys] sees the
 /// finished list rather than one key at a time.
 ///
 /// Returns whether anything was written.
@@ -98,6 +98,7 @@ bool commitKeyGesture({
   // Only a group header's rows read it — their list lives on the
   // comp, not on any layer.
   CompositionReference? comp,
+  Map<String, String>? ids,
 }) {
   final byRow = <String, (SelectedKey, Map<int, BridgeRational>)>{};
   for (final place in places) {
@@ -124,6 +125,7 @@ bool commitKeyGesture({
           comp: comp,
           alsoMoving: {...byRow.keys})) {
         changed = true;
+        ids?.addAll(keyIdsAfter(place.rowId, laneKeysOf(place.row), times));
       }
     }
   });
@@ -504,10 +506,17 @@ class LayerArea extends StatelessWidget {
   /// rows and layers, and a lane knows only its own — the same reason the
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
-    if (_writeHeldKeys(moved)) onChanged();
+    final ids = <String, String>{};
+    if (!_writeHeldKeys(moved, ids)) return;
+    if (ids.entries.any((e) => e.key != e.value)) {
+      onKeysSelected({for (final id in selectedKeys.value) ids[id] ?? id});
+    }
+    onChanged();
   }
 
-  bool _writeHeldKeys(KeyStretch moved) => commitKeyGesture(
+  bool _writeHeldKeys(KeyStretch moved, [Map<String, String>? ids]) =>
+      commitKeyGesture(
+        ids: ids,
         places: _selectedKeyPlaces(),
         moved: moved,
         whole: magnet &&
@@ -803,6 +812,7 @@ class LayerArea extends StatelessWidget {
                                   axis: axis,
                                   stretch: stretch,
                                   magnet: magnet,
+                                  snapTargets: snap,
                                   onMove: _moveHeldKeys,
                                   onStage: _writeHeldKeys,
                                   project: project,
@@ -1227,12 +1237,10 @@ class LayerArea extends StatelessWidget {
                                           stretch: stretch,
                                           magnet: magnet,
                                           snapTargets: snap,
-                                          fpsNum: fpsNum,
-                                          fpsDen: fpsDen,
                                           project: project,
-                                          comp: comp,
                                           onEase: onEase,
-                                          onChanged: onChanged,
+                                          onMove: _moveHeldKeys,
+                                          onStage: _writeHeldKeys,
                                           onSelectKey: _selectKey,
                                           onKeyMenu: onKeyMenu,
                                         ))),

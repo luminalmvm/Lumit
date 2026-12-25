@@ -517,18 +517,24 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final path = await (widget.loadPicker ?? pickPresetToOpen)();
     if (path == null) return;
     if (!File(path).existsSync()) return;
+    void refuse() {
+      if (!mounted) return;
+      context
+          .read<LumitState>()
+          .postNotice(l10n.presetFileNotPreset, error: true);
+    }
+
     final String text;
     try {
       text = await readEffectPreset(path: path);
     } catch (_) {
-      return;
+      return refuse();
     }
     try {
       layers.first.pasteEffects(
           text: text, atFrame: _boundUi!.playheadFrame.value);
     } catch (_) {
-      // Not a preset: the picker will take any file, so this is a normal
-      // thing for a user to do and not something to shout about.
+      return refuse();
     }
     _refreshPresets();
   }
@@ -700,7 +706,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             enabled: canApply,
             onPressed: () => run(() => _applyPreset(ui, preset)),
             child: MenuLabel(l10n.effectAddToSelected,
-                enabled: canApply, ticked: false),
+                enabled: canApply),
           ),
           MenuRow(
             key: const ValueKey('preset-favourite'),
@@ -713,12 +719,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-rename'),
               onPressed: () => run(() => renamePreset(context, ui, preset)),
-              child: MenuLabel(l10n.renameEllipsis, ticked: false),
+              child: MenuLabel(l10n.renameEllipsis),
             ),
           MenuRow(
             key: const ValueKey('preset-reveal'),
             onPressed: () => run(() => revealInFolder(path: preset.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           if (own)
             presetMoveToRow(
@@ -735,7 +741,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             MenuRow(
               key: const ValueKey('preset-delete'),
               onPressed: () => run(() => deletePreset(context, ui, preset)),
-              child: MenuLabel(l10n.delete, ticked: false),
+              child: MenuLabel(l10n.delete),
             ),
           ],
         ];
@@ -1193,7 +1199,7 @@ class _EffectRow extends StatelessWidget {
                   onApply();
                 },
                 child: MenuLabel(l10n.effectAddToSelected,
-                    enabled: applies, ticked: false),
+                    enabled: applies),
               ),
               MenuRow(
                 key: ValueKey<String>('fx-favourite-${effect.name}'),
@@ -1210,12 +1216,12 @@ class _EffectRow extends StatelessWidget {
                     close(null);
                     openExternalLink(page);
                   },
-                  child: MenuLabel(l10n.effectManualPage, ticked: false),
+                  child: MenuLabel(l10n.effectManualPage),
                 ),
               if (effect.namespace != 'builtin') ...[
                 const MenuDivider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 4, 10, 4),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                   child: Text(
                     audio
                         ? l10n.effectFromAudioPlugin
@@ -1253,7 +1259,7 @@ class _EffectRow extends StatelessWidget {
                     effectSchema.forget();
                     onCatalogueChanged();
                   },
-                  child: MenuLabel(l10n.switchPluginOff, ticked: false),
+                  child: MenuLabel(l10n.switchPluginOff),
                 ),
             ],
           ),
@@ -1270,7 +1276,7 @@ class _EffectRow extends StatelessWidget {
       onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
       child: _libraryRow(
         context,
-        label: effect.label,
+        label: engineLabel(effect.label),
         favourite: favourite,
         onToggleFavourite: onToggleFavourite,
         onApply: onApply,
@@ -1283,7 +1289,7 @@ class _EffectRow extends StatelessWidget {
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(effect.label, style: t.small),
+          child: Text(engineLabel(effect.label), style: t.small),
         ),
       ),
       child: row,

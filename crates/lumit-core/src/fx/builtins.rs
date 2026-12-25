@@ -575,24 +575,8 @@ fn keep_saved_edges(e: &mut EffectInstance) {
 /// is exactly the same curve scaled — provided the speeds go with it. Times and
 /// influences are untouched: they live on the other axis.
 pub(crate) fn scale_property(p: &mut Property, k: f64) {
-    use crate::anim::{Animation, SideInterp};
-    let scale_side = |s: &mut SideInterp| {
-        if let SideInterp::Bezier { speed, .. } = s {
-            *speed *= k;
-        }
-    };
-    match &mut p.animation {
-        Animation::Static(v) => *v *= k,
-        Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value *= k;
-                scale_side(&mut key.interp_in);
-                scale_side(&mut key.interp_out);
-            }
-        }
-        // An expression computes its own number; rewriting someone's script is
-        // worse than leaving it, and the row is now read as pixels either way.
-        Animation::Expression(_) => {}
+    if let Some(scaled) = crate::anim::remapped(&p.animation, k, 0.0) {
+        p.animation = scaled;
     }
 }
 

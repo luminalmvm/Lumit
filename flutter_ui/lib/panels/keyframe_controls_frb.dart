@@ -257,6 +257,8 @@ class KeyedValueField extends StatefulWidget {
 
   final VoidCallback? onEnd;
 
+  final VoidCallback? onCancel;
+
   final ValueChanged<double>? onStage;
 
   const KeyedValueField({
@@ -267,6 +269,7 @@ class KeyedValueField extends StatefulWidget {
     this.onLive,
     this.onStart,
     this.onEnd,
+    this.onCancel,
     this.onStage,
     this.min = -1000000,
     this.max = 1000000,
@@ -328,7 +331,13 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
             _ordinary(() => (widget.onStage ?? widget.onCommit)(v.toDouble())),
         onDragCancel: () {
           setState(() => _staged = null);
-          widget.onEnd?.call();
+          (widget.onCancel ?? widget.onEnd)?.call();
+          if (_planted) {
+            Provider.of<LumitState>(context, listen: false)
+                .project
+                ?.abandonUndoGroup();
+            Provider.of<LumitUiState>(context, listen: false).model.refresh();
+          }
           _planted = false;
         },
       );

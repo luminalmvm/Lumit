@@ -1426,6 +1426,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _onSelectAllRequested() {
     final ui = _ui;
     if (!mounted || ui == null || _showsCompGraph) return;
+    if (ui.shaderGraphEntry.value != null) return;
     if (!ui.selectAllRequestIsFor(Panel.graph)) return;
     setState(() => _pick([for (final n in _graph?.nodes ?? const []) n.node]));
   }
@@ -1626,7 +1627,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       ownerLayerId: layer.internallayerId,
       ownerLayers: ui.model.layers,
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       onWrite: (_, param, value) =>
           _writeParams(key, info, chained(param, value)),
       onLive: (_, param, value) =>
@@ -1635,10 +1636,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
-      riders: [
-        for (final r in held.riders[param] ?? const <BridgeParamInfo>[])
-          (r, valueOf(r.id)),
-      ],
       onAction: (effect, param) => _pressParam(info, driver, effect, param),
     );
   }
@@ -4133,7 +4130,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               ),
             ),
           ),
-          handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+          handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        setState(() => _pan += d);
+      }),
           graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),

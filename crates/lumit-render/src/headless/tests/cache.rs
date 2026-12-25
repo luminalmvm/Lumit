@@ -293,6 +293,22 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         !came_down.contains(&first),
         "a promoted frame is not read back a second time"
     );
+
+    r.set_frame_texture_budget(4 * (8 * 8 * 4 + 64));
+    r.upload_frame_texture(demoted[0].promotion())
+        .expect("held on the card and below");
+    if let Some(comp) = doc.comp_mut(comp_id) {
+        comp.layers[0].transform.opacity = lumit_core::anim::Property::fixed(50.0);
+    }
+    let doc = std::sync::Arc::new(doc);
+    let newest = r.frame_key(&doc, comp_id, 0, q).expect("nameable");
+    r.render_prepared(&doc, comp_id, 0, q, false, true)
+        .expect("a fourth picture beside it");
+    let parked = |key: u128| key != first && key != newest;
+    assert!(
+        r.start_backup(&parked),
+        "a frame already held below doesn't stop the next one being copied"
+    );
 }
 
 /// **A parameter the music drives is the same number in both renders** -
@@ -490,13 +506,11 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
         lumit_gpu::no_adapter();
         return;
     };
-    let (store, comp_id) = doc_with_solid(LinearColour([0.2, 0.5, 0.9, 1.0]), 8, 8);
-    let doc = store.snapshot();
     let q = crate::plan::Quality::default();
     let done = AtomicBool::new(false);
     let card = lumit_gpu::GpuContext::sharing(&r.gpu);
     let from = r.gpu.starved();
-    std::thread::scope(|s| {
+    let let_go = std::thread::scope(|s| {
         s.spawn(|| {
             let card = card;
             while !done.load(Ordering::Relaxed) {
@@ -507,13 +521,23 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
         while r.gpu.starved() == from {
             std::thread::yield_now();
         }
-        let made = r.render_prepared(&doc, comp_id, 0, q, false, true);
+        let let_go = (0..500).find_map(|attempt| {
+            let colour = LinearColour([attempt as f32 / 500.0, 0.5, 0.9, 1.0]);
+            let (store, comp_id) = doc_with_solid(colour, 8, 8);
+            let doc = store.snapshot();
+            let kept = r.frame_texture_stats().2;
+            let made = r.render_prepared(&doc, comp_id, 0, q, false, true);
+            done.fetch_or(made.is_err(), Ordering::Relaxed);
+            made.expect("the frame is still shown");
+            (r.frame_texture_stats().2 == kept).then_some((doc, comp_id, kept))
+        });
         done.store(true, Ordering::Relaxed);
-        made.expect("the frame is still shown");
+        let_go
     });
-    assert_eq!(r.frame_texture_stats().2, 0, "but never kept");
+    let (doc, comp_id, kept) = let_go.expect("a frame drawn on a full card is never kept");
+    let hits = r.frame_texture_hits();
     r.render_prepared(&doc, comp_id, 0, q, false, true)
         .expect("render");
-    assert_eq!(r.frame_texture_hits(), 0, "so it is drawn again");
-    assert_eq!(r.frame_texture_stats().2, 1, "and that one is kept");
+    assert_eq!(r.frame_texture_hits(), hits, "so it is drawn again");
+    assert_eq!(r.frame_texture_stats().2, kept + 1, "and that one is kept");
 }

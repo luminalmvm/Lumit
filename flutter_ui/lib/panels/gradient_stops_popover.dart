@@ -629,8 +629,8 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
         under(
           l10n.shapeGradientStopColour,
           52,
-          IgnorePointer(
-            ignoring: fixed,
+          Inert(
+            inert: fixed,
             child: ColourSwatchButton(
               key: const ValueKey<String>('grad-stop-colour'),
               colour: _shown(stop.colour, 100),

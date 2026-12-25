@@ -1,9 +1,8 @@
-// Sphere: wraps the layer round a ball and lights it, as the CC Sphere of
-// After Effects. The layer is the skin of the ball, left to right round it and
-// top to bottom from pole to pole. Rotation turns the ball; Render shows the
-// outside, the inside seen through the clear parts of the skin, or both. One
-// light gives the ball its shading, and Reflective mirrors the Reflection map
-// (the layer itself when none is chosen) in its surface.
+// Sphere: wraps the layer round a ball and lights it. The layer is the skin,
+// left to right round it and top to bottom from pole to pole. Rotation turns
+// the ball; Render shows the outside, the inside seen through the clear parts
+// of the skin, or both. One light shades the ball, and Reflective mirrors the
+// Reflection map (the layer itself when none is chosen) in its surface.
 
 struct Params {
     /// @dial @default(0) Rotation X
@@ -110,18 +109,28 @@ fn sp_skin(flat: vec2<f32>, side: f32, undo: mat3x3<f32>) -> vec4<f32> {
     let dx = undo * vec3<f32>(1.0, 0.0, -flat.x / z) * step;
     let dy = undo * vec3<f32>(0.0, 1.0, -flat.y / z) * step;
     let ring = max(d.x * d.x + d.z * d.z, 1e-4);
-    let around = lumit_size().x / (2.0 * SP_PI) / ring;
-    let along = lumit_size().y / SP_PI / sqrt(ring);
-    let wide = vec2<f32>(length(vec2<f32>((d.z * dx.x - d.x * dx.z) * around, dx.y * along)),
-        length(vec2<f32>((d.z * dy.x - d.x * dy.z) * around, dy.y * along)));
+    let turn = vec2<f32>(1.0 / (2.0 * SP_PI * ring), 1.0 / (SP_PI * sqrt(ring)));
+    let across = vec2<f32>(d.z * dx.x - d.x * dx.z, dx.y) * turn;
+    let down = vec2<f32>(d.z * dy.x - d.x * dy.z, dy.y) * turn;
+    let wide = vec2<f32>(length(across * lumit_size()), length(down * lumit_size()));
     let n = clamp(ceil(wide - 0.2), vec2<f32>(1.0), vec2<f32>(8.0));
+    // Within a pixel the skin is as good as flat, but for the rim and the poles.
+    let bend = 0.125 * step * max(wide.x, wide.y) * (1.0 / abs(z * z * z) + 1.0 / ring);
+    let is_flat = bend < 0.1;
+    let mid = sp_wrap(d);
     var sum = vec4<f32>(0.0);
     for (var y = 0.0; y < n.y; y += 1.0) {
         for (var x = 0.0; x < n.x; x += 1.0) {
-            var at = flat + ((vec2<f32>(x, y) + 0.5) / n - 0.5) * step;
-            at /= max(length(at), 1.0);
-            let deep = sqrt(max(1.0 - dot(at, at), 0.0)) * side;
-            sum += lumit_sample(sp_wrap(undo * vec3<f32>(at, deep)));
+            let off = (vec2<f32>(x, y) + 0.5) / n - 0.5;
+            var at = mid + across * off.x + down * off.y;
+            if (is_flat) {
+                at.x -= floor(at.x);
+            } else {
+                var spot = flat + off * step;
+                spot /= max(length(spot), 1.0);
+                at = sp_wrap(undo * vec3<f32>(spot, sqrt(max(1.0 - dot(spot, spot), 0.0)) * side));
+            }
+            sum += lumit_sample(at);
         }
     }
     return sum / (n.x * n.y);

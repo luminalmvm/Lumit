@@ -264,7 +264,7 @@ fn paint_from_an_older_file_loads_unchanged_and_a_keyed_fill_moves() {
 fn the_dashes_are_cut_by_length_and_the_offset_slides_them() {
     let line: Vec<(f64, f64)> = vec![(0.0, 0.0), (100.0, 0.0)];
     let cut = |offset: f64| -> Vec<Vec<(f64, f64)>> {
-        dashed(&line, &[], &[10.0, 10.0], offset)
+        dashed(&line, &[], &[10.0, 10.0], offset, true)
             .into_iter()
             .map(|d| d.0)
             .collect()
@@ -279,12 +279,14 @@ fn the_dashes_are_cut_by_length_and_the_offset_slides_them() {
     assert_eq!(slid[1], vec![(15.0, 0.0), (25.0, 0.0)]);
 
     assert_eq!(cut(20.0), pieces);
+    let dots = |capped| dashed(&line, &[], &[0.0, 20.0], 0.0, capped).len();
+    assert_eq!((dots(true), dots(false)), (5, 0));
 }
 
 #[test]
 fn a_pattern_too_fine_to_see_is_drawn_solid_rather_than_cut_to_pieces() {
     let line: Vec<(f64, f64)> = vec![(0.0, 0.0), (1_000_000.0, 0.0)];
-    let pieces = dashed(&line, &[], &[1.0, 1.0], 0.0);
+    let pieces = dashed(&line, &[], &[1.0, 1.0], 0.0, true);
     assert_eq!(pieces.len(), 1, "one solid piece, not half a million");
     assert_eq!(pieces[0].0, line);
 }
@@ -961,6 +963,24 @@ fn a_keyed_path_moves_the_layers_picture_with_it() {
     };
     let placed = crate::model::placement(&layer, 2.0, &read);
     assert_eq!((placed.anchor.0, placed.anchor.1), (-230.0, -230.0));
+
+    let mut doc = crate::model::Document::new();
+    let (id, ops) = crate::edits::new_comp_ops(&doc, Default::default(), None);
+    for op in &ops {
+        crate::ops::apply(&mut doc, op).expect("a comp");
+    }
+    let mut comp = doc.comp(id).expect("the comp").clone();
+    let mut child = crate::edits::base_layer(
+        "Child".to_owned(),
+        crate::model::LayerKind::Null,
+        crate::time::Rational::new(2, 1).expect("two seconds"),
+        crate::model::TransformGroup::default(),
+    );
+    child.parent = Some(layer.id);
+    comp.layers = vec![layer, child];
+    let parents = crate::model::parent_placements(&comp, &comp.layers[1], 2.0, &read, None);
+    let anchor = parents[0].1.anchor;
+    assert_eq!((anchor.0, anchor.1), (0.0, 0.0), "its children stay put");
 }
 
 #[test]

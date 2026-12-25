@@ -893,6 +893,13 @@ class LumitState extends ChangeNotifier {
         // Said then, in the words it was told on joining, so the two read
         // as one fact. The engine says it once for a run of edits.
         _sayShare(l10n.shareLookJoined);
+      case BridgeShareEvent_Dropped(:final what):
+        share.readReturnCopies();
+        share.setDropped(what.length, what);
+        _sayShare(l10n.shareDropped(what.length),
+            error: true,
+            sticky: true,
+            onTap: () => share.showActivity?.call());
       case BridgeShareEvent_LookInvite():
         share.onlineSaid();
       case BridgeShareEvent_TooLarge(:final tooLarge):
@@ -1205,7 +1212,7 @@ class LumitState extends ChangeNotifier {
     _openProgressWatch = progress.stream.listen(_reportOpenProgress);
     // Anything but opened leaves the previous project loaded, rather than the
     // app being left with none.
-    final outcome = await pending;
+    final outcome = await _orNull(pending);
     offer.cancel();
     openCancel.value = null;
     if (outcome is! BridgeOpened_Opened) {
@@ -1328,7 +1335,7 @@ class LumitState extends ChangeNotifier {
         onProgressStream: progress);
     _openProgressWatch?.cancel();
     _openProgressWatch = progress.stream.listen(_reportOpenProgress);
-    final imported = await pending;
+    final imported = await _orNull(pending);
     offer.cancel();
     openCancel.value = null;
     if (imported == null && _openCancelled) {
@@ -1365,6 +1372,14 @@ class LumitState extends ChangeNotifier {
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(imported.project);
     return imported.report;
+  }
+
+  Future<T?> _orNull<T>(Future<T> call) async {
+    try {
+      return await call;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The sink Rust pushes scoped document changes down. Held for the call so

@@ -234,7 +234,7 @@ pub(crate) fn rasterise_line_grown(
         return rasterise_line(text, size, rgb8);
     }
     let font = font();
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, crate::styled::MAX_SIZE);
     let margin = animator_margin(size);
 
     // The same measuring walk as `rasterise_line`, so the un-animated words
@@ -302,12 +302,16 @@ pub(crate) fn rasterise_line_grown(
 const GROWN_PIXELS: f64 = 4096.0 * 4096.0;
 
 /// How far past their room a block's animated letters reach at this frame, in
-/// whole layer pixels: left, top, right and bottom. Nothing when they stay
-/// inside it, which is every block nobody animates.
+/// whole layer pixels: left, top, right and bottom. Letters nobody animates
+/// reach only where the font draws them past it, as a script's long tails do.
 #[must_use]
 pub fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4] {
     if xforms.is_empty() {
-        [0; 4]
+        if block.plain() {
+            [0; 4]
+        } else {
+            crate::styled::reach::swashes(block)
+        }
     } else if block.plain() {
         line_reach(block.text, block.size, xforms)
     } else {
@@ -317,7 +321,7 @@ pub fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4] {
 
 /// [`overhang`] for an unstyled line, from each letter's own ink.
 fn line_reach(text: &str, size: f32, xforms: &[GlyphXform]) -> [u32; 4] {
-    let size = size.clamp(4.0, 512.0);
+    let size = size.clamp(1.0, crate::styled::MAX_SIZE);
     let margin = animator_margin(size);
     let Walk {
         glyphs,
@@ -405,6 +409,27 @@ pub fn trimmed(reach: [u32; 4], (w, h): (u32, u32), zoom: f32) -> [u32; 4] {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_unstyled_line_is_measured_as_it_is_drawn() {
+        let of = |size| {
+            let laid = crate::line_layout("Lumit", size, false);
+            let ink = crate::rasterise_line("Lumit", size, [255; 3]);
+            assert_eq!((laid.width, laid.height), (ink.width, ink.height));
+            let mut ys = Vec::new();
+            for glyph in crate::glyph_outlines("Lumit", size, None, 300.0) {
+                for vertex in glyph.contours.iter().flat_map(|c| &c.vertices) {
+                    assert!(vertex.pos.0 <= f64::from(laid.width));
+                    ys.push(vertex.pos.1);
+                }
+            }
+            let bottom = ys.iter().copied().fold(0.0, f64::max);
+            assert!((bottom - f64::from(laid.height)).abs() < f64::from(size) * 0.03);
+            laid.height as f32
+        };
+        let (small, big) = (of(100.0), of(1000.0));
+        assert!((big / small - 10.0).abs() < 0.2, "{small} {big}");
+    }
 
     /// A letter thrown past the line's room grows the raster on that side,
     /// rather than being clipped, and the letters inside it keep their pixels.

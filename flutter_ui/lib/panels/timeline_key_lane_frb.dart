@@ -1,5 +1,6 @@
 
 import '../state/os_keys.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -250,6 +251,11 @@ class _KeyLaneState extends State<KeyLane> {
     _escape.dispose();
     _hoverIx.dispose();
     _tick.cancel();
+    if (_dragging != null) {
+      final stretch = widget.stretch;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => stretch.value = null);
+    }
     super.dispose();
   }
 
@@ -587,6 +593,7 @@ class _KeyLaneState extends State<KeyLane> {
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
               onExit: (_) => _hoverIx.value = null,
               child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 behavior: HitTestBehavior.deferToChild,
                 supportedDevices: dragDevices,
                 onSecondaryTapUp: (d) {

@@ -82,11 +82,9 @@ impl FxEngine {
             enc.copy_texture_to_texture(src.as_image_copy(), out.as_image_copy(), out.size());
             return out;
         }
-        let pipes = self.points_field.get_or_init(|| {
-            let module =
-                ctx.effect_shader("fx-points-field", include_str!("../fx_pointsfield.wgsl"));
-            PointsFieldPipelines::new(ctx, &module)
-        });
+        let pipes = self
+            .points_field
+            .get_or_init(|| PointsFieldPipelines::new(ctx));
         let seed_buf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -252,7 +250,8 @@ pub(super) struct PointsFieldPipelines {
 }
 
 impl PointsFieldPipelines {
-    fn new(ctx: &GpuContext, module: &wgpu::ShaderModule) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
+        let module = ctx.effect_shader("fx-points-field", include_str!("../fx_pointsfield.wgsl"));
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -294,7 +293,7 @@ impl PointsFieldPipelines {
                 ],
             });
         let pl = ctx.effect_layout("fx-points-field-pl", &[&layout]);
-        let compute = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), module, entry);
+        let compute = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             seed: compute("pf_seed"),
             jump: compute("pf_jump"),

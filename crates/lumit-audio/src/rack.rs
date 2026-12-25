@@ -53,6 +53,9 @@ pub trait RackStream: Send {
     fn rewind(&mut self, frames: usize) {
         let _ = frames;
     }
+    fn wants_reopen(&self) -> bool {
+        false
+    }
 }
 
 pub trait RackOpener: Send + Sync {
@@ -235,6 +238,7 @@ struct Pull {
     /// again in the next plan.
     ring: Option<Arc<RackRing>>,
     opened: Option<u64>,
+    reopened: bool,
     stream: Option<Box<dyn RackStream>>,
     latency: usize,
     /// Output frames from `out_from`, stereo.
@@ -315,6 +319,7 @@ impl RackPuller {
                     .position(|p| p.ring.as_ref().is_some_and(|r| Arc::ptr_eq(r, &rack.ring)));
                 let mut pull = found.map(|i| old.swap_remove(i)).unwrap_or_default();
                 pull.ring = Some(Arc::clone(&rack.ring));
+                pull.reopened = false;
                 if pull.opened == Some(rack.opener.identity()) {
                     if let Some(stream) = pull.stream.as_mut() {
                         let updated = rack.opener.update(stream.as_mut());
@@ -446,9 +451,13 @@ impl RackPuller {
                 }
             }
         }
+        let heard = match (&self.looping, usize::try_from(at)) {
+            (Some(span), Ok(at)) => span.frame(at) as i64,
+            _ => at,
+        };
         let processed = stream
             .as_mut()
-            .is_some_and(|s| s.process(&input, &mut output, at));
+            .is_some_and(|s| s.process(&input, &mut output, heard));
         let Some(pull) = self.racks.get_mut(r) else {
             return;
         };
@@ -458,6 +467,10 @@ impl RackPuller {
             pull.out.extend(output.iter().copied());
         } else {
             pull.out.extend(dry);
+        }
+        let moved = stream.as_ref().is_some_and(|s| s.wants_reopen());
+        if moved && !self.offline && !pull.reopened {
+            (pull.opened, pull.reopened) = (None, true);
         }
         pull.stream = stream;
         pull.work = Some(work);
@@ -632,6 +645,124 @@ mod tests {
                 line: std::iter::repeat_n(0.0, self.0 as usize * 2).collect(),
             }))
         }
+    }
+
+    struct Told;
+
+    impl RackStream for Told {
+        fn latency(&self) -> u32 {
+            0
+        }
+        fn tail(&self) -> u32 {
+            0
+        }
+        fn process(&mut self, _input: &[f32], output: &mut [f32], at: i64) -> bool {
+            output.fill(at as f32);
+            true
+        }
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    impl RackOpener for Told {
+        fn identity(&self) -> u64 {
+            1
+        }
+        fn open(&self, _rate: u32, _offline: bool) -> Option<Box<dyn RackStream>> {
+            Some(Box::new(Told))
+        }
+    }
+
+    struct Changes(Arc<AtomicU32>);
+
+    impl RackOpener for Changes {
+        fn identity(&self) -> u64 {
+            1
+        }
+        fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>> {
+            let now = self.0.load(Ordering::Relaxed);
+            let line = Opens(now).open(rate, offline)?;
+            Some(Box::new(Changing(line, now, Arc::clone(&self.0))))
+        }
+        fn update(&self, _stream: &mut dyn RackStream) -> bool {
+            true
+        }
+    }
+
+    struct Changing(Box<dyn RackStream>, u32, Arc<AtomicU32>);
+
+    impl RackStream for Changing {
+        fn latency(&self) -> u32 {
+            self.1
+        }
+        fn tail(&self) -> u32 {
+            0
+        }
+        fn process(&mut self, input: &[f32], output: &mut [f32], at: i64) -> bool {
+            self.0.process(input, output, at)
+        }
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+        fn wants_reopen(&self) -> bool {
+            self.2.load(Ordering::Relaxed) != self.1
+        }
+    }
+
+    #[test]
+    fn a_rack_whose_delay_changes_is_opened_again() {
+        let delay = Arc::new(AtomicU32::new(0));
+        let plan = MixPlan {
+            nodes: vec![MixNode {
+                rack: Some(0),
+                ..MixNode::default()
+            }],
+            total_frames: 48_000,
+            racks: vec![PlanRack {
+                node: 0,
+                opener: Arc::new(Changes(Arc::clone(&delay))),
+                ring: Arc::new(RackRing::new(48_000)),
+            }],
+            ..MixPlan::default()
+        }
+        .finish()
+        .unwrap();
+        let mut puller = RackPuller::new(48_000, false);
+        let mut out = vec![0.0; AUDIO_BLOCK_FRAMES * 2];
+        assert!(puller.output(&plan, 0, 0, &[], &mut out));
+        delay.store(300, Ordering::Relaxed);
+        for n in 1..4 {
+            assert!(puller.output(&plan, 0, n * AUDIO_BLOCK_FRAMES, &[], &mut out));
+        }
+        assert_eq!(puller.latency(0), 300);
+    }
+
+    #[test]
+    fn a_looped_rack_is_told_the_moment_that_is_heard() {
+        let plan = MixPlan {
+            nodes: vec![MixNode {
+                rack: Some(0),
+                ..MixNode::default()
+            }],
+            total_frames: 5_000,
+            racks: vec![PlanRack {
+                node: 0,
+                opener: Arc::new(Told),
+                ring: Arc::new(RackRing::new(48_000)),
+            }],
+            ..MixPlan::default()
+        }
+        .finish()
+        .unwrap();
+        let mut puller = RackPuller::new(48_000, false);
+        puller.looping = Some(Arc::new(crate::looping::Span {
+            first: 1_000,
+            end: 2_000,
+        }));
+        let mut out = vec![0.0; 6_000 * 2];
+        assert!(puller.output(&plan, 0, 1_000, &[], &mut out));
+        assert!(out.iter().all(|at| (1_000.0..2_000.0).contains(at)));
     }
 
     #[test]

@@ -2214,8 +2214,8 @@ class EffectParamRowFrb extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: ColourPickerTap(
               key: ValueKey<String>('fx-colour-$id-${param.id}'),
               initial: now,
@@ -2246,8 +2246,8 @@ class EffectParamRowFrb extends StatelessWidget {
           // it (docs/07 §6.1). **Dragging sweeps it**: the parameter
           // takes the colour under the pointer as it travels, previewed the
           // whole way, and the release is the one edit.
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
@@ -3396,6 +3396,12 @@ class EffectSchemaMemo {
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
 
+Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
+      for (final p in warp.derivedParams)
+        if (p.kind case BridgeParamKind_Float(:final default_))
+          p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
+    };
+
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {
   try {
@@ -4473,7 +4479,7 @@ class _PartsFieldState extends State<_PartsField> {
                       },
                       child: Row(
                         children: [
-                          menuTick(_kept(kept).contains(part.key)),
+                          MenuTick(_kept(kept).contains(part.key)),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(part.value,
@@ -4814,7 +4820,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     final t = ThemeScope.of(context).theme;
     final fault = _fault;
     final Widget readout = Text(
-      _value.toStringAsFixed(widget.decimals),
+      fixedText(_value, widget.decimals),
       style: t.mono.copyWith(color: fault == null ? t.textMuted : t.error),
       softWrap: false,
       overflow: TextOverflow.ellipsis,
@@ -4828,8 +4834,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               close();
               _edit();
             },
-            child: MenuLabel(l10n.expressionEdit,
-                ticked: false),
+            child: MenuLabel(l10n.expressionEdit),
           ),
           MenuRow(
             onPressed: () {
@@ -4845,7 +4850,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                   row: widget.row);
               if (keys != null) widget.set(BridgeEffectValue.float(keys));
             },
-            child: MenuLabel(l10n.expressionConvertToKeyframes, ticked: false),
+            child: MenuLabel(l10n.expressionConvertToKeyframes),
           ),
           MenuRow(
             onPressed: () {
@@ -4857,7 +4862,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               }
               close();
             },
-            child: MenuLabel(l10n.removeExpression, ticked: false),
+            child: MenuLabel(l10n.removeExpression),
           ),
           const MenuDivider(),
           // A row has no room for a dropdown, so the language is two

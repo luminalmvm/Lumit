@@ -81,12 +81,22 @@ $script:Dir = $null
 
 # ---------------------------------------------------------------- JSON, both ways
 
+# fxWindY and fxWindy are two strings. [ordered]@{} and @{} would make them one.
+function New-Map { return New-Object System.Collections.Specialized.OrderedDictionary ([StringComparer]::Ordinal) }
+
 function Read-JsonMap([string]$file) {
-    # ConvertFrom-Json keeps the document's order in the PSCustomObject it returns, which
-    # is what lets an .arb be rewritten without shuffling 2,000 lines.
-    $obj = ConvertFrom-Json ([IO.File]::ReadAllText($file, [Text.Encoding]::UTF8))
-    $map = [ordered]@{}
-    foreach ($p in $obj.PSObject.Properties) { $map[$p.Name] = $p.Value }
+    # Both readers keep the document's order, which is what lets an .arb be rewritten
+    # without shuffling 2,000 lines. Windows PowerShell has no -AsHashtable.
+    $text = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8)
+    if ($PSVersionTable.PSVersion.Major -ge 7) { $obj = ConvertFrom-Json $text -AsHashtable }
+    else {
+        Add-Type -AssemblyName System.Web.Extensions
+        $reader = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $reader.MaxJsonLength = [int]::MaxValue
+        $obj = $reader.DeserializeObject($text)
+    }
+    $map = New-Map
+    foreach ($p in (Get-Pairs $obj)) { $map[$p.Name] = $p.Value }
     return $map
 }
 
@@ -96,7 +106,7 @@ function ConvertTo-JsonString([string]$s) {
 }
 
 # Name/value pairs in document order, from either shape JSON arrives in - the ordered
-# dictionaries this script builds, and the PSCustomObjects ConvertFrom-Json returns.
+# dictionaries this script builds and reads, and the PSCustomObjects the self-test writes.
 # Objects rather than two-element arrays because a one-property object's pair array
 # flattens on the way out of the pipeline, and then [0] is the first letter of the key.
 function Get-Pairs($value) {
@@ -148,11 +158,11 @@ function Get-MessageKeys($map) { return @($map.Keys | Where-Object { -not $_.Sta
 
 function Read-State {
     $p = Get-StatePath
-    if (-not (Test-Path $p)) { return [ordered]@{} }
+    if (-not (Test-Path $p)) { return New-Map }
     $raw = Read-JsonMap $p
-    $out = [ordered]@{}
+    $out = New-Map
     foreach ($loc in $raw.Keys) {
-        $inner = [ordered]@{}
+        $inner = New-Map
         foreach ($pair in (Get-Pairs $raw[$loc])) { $inner[$pair.Name] = $pair.Value }
         $out[$loc] = $inner
     }
@@ -160,10 +170,10 @@ function Read-State {
 }
 
 function Write-State($state) {
-    $sorted = [ordered]@{}
+    $sorted = New-Map
     foreach ($loc in $script:Locales) {
         if (-not $state.Contains($loc)) { continue }
-        $inner = [ordered]@{}
+        $inner = New-Map
         foreach ($k in ($state[$loc].Keys | Sort-Object -CaseSensitive)) { $inner[$k] = $state[$loc][$k] }
         $sorted[$loc] = $inner
     }
@@ -187,8 +197,7 @@ function Get-Status {
     $rows = @()
     foreach ($loc in $script:Locales) {
         $arb = Read-JsonMap (Get-ArbPath $loc)
-        $seen = @{}
-        foreach ($k in $state[$loc].Keys) { $seen[$k] = $state[$loc][$k] }
+        $seen = if ($state.Contains($loc)) { $state[$loc] } else { New-Map }
         $translated = 0; $stale = 0; $orphan = 0
         foreach ($k in (Get-MessageKeys $arb)) {
             if (-not $en.Contains($k)) { $orphan++; continue }
@@ -196,8 +205,8 @@ function Get-Status {
             # records an answer for the key, because sRGB is sRGB in German too. This is
             # the same test the page makes, and the two must agree or a row a translator
             # has already answered comes back to them for ever.
-            if ($arb[$k] -ceq $en[$k] -and -not $seen.ContainsKey($k)) { continue }
-            if ($seen.ContainsKey($k) -and -not ($seen[$k] -ceq $en[$k])) { $stale++ } else { $translated++ }
+            if ($arb[$k] -ceq $en[$k] -and -not $seen.Contains($k)) { continue }
+            if ($seen.Contains($k) -and -not ($seen[$k] -ceq $en[$k])) { $stale++ } else { $translated++ }
         }
         $rows += [pscustomobject]@{
             Locale     = $loc
@@ -220,7 +229,7 @@ function Invoke-Seed {
     $state = Read-State
     $added = 0
     foreach ($loc in $script:Locales) {
-        if (-not $state.Contains($loc)) { $state[$loc] = [ordered]@{} }
+        if (-not $state.Contains($loc)) { $state[$loc] = New-Map }
         $arb = Read-JsonMap (Get-ArbPath $loc)
         foreach ($k in (Get-MessageKeys $arb)) {
             if (-not $en.Contains($k)) { continue }
@@ -251,7 +260,7 @@ function Invoke-Ingest([string]$file) {
 
     $en = Read-JsonMap (Get-ArbPath 'en')
     $entries = @(Get-Pairs $sub['entries'])
-    $sources = @{}
+    $sources = New-Map
     if ($sub.Contains('sourceHashes')) {
         foreach ($p in (Get-Pairs $sub['sourceHashes'])) { $sources[$p.Name] = [string]$p.Value }
     }
@@ -279,7 +288,7 @@ function Invoke-Ingest([string]$file) {
 
     $arb = Read-JsonMap (Get-ArbPath $locale)
     $state = Read-State
-    if (-not $state.Contains($locale)) { $state[$locale] = [ordered]@{} }
+    if (-not $state.Contains($locale)) { $state[$locale] = New-Map }
 
     $new = 0; $changed = 0; $arrivedStale = 0
     foreach ($a in $accept) {
@@ -295,7 +304,7 @@ function Invoke-Ingest([string]$file) {
         # What this translation was made from. If the translator worked from an English
         # string that has since been reworded, that is recorded as-is: the entry arrives
         # already stale rather than pretending to be current.
-        $src = if ($sources.ContainsKey($key)) { $sources[$key] } else { [string]$en[$key] }
+        $src = if ($sources.Contains($key)) { $sources[$key] } else { [string]$en[$key] }
         if (-not ($src -ceq [string]$en[$key])) { $arrivedStale++ }
         $state[$locale][$key] = $src
         # A line a translator has answered is theirs now, not the machine's.
@@ -321,7 +330,7 @@ function Invoke-Ingest([string]$file) {
 # would be a 2,000-line diff that says nothing about what a translator sent.
 function Add-ArbKey($arb, [string]$key, [string]$text, $en) {
     $meta = if ($en.Contains("@$key")) { $en["@$key"] } else { $null }
-    $out = [ordered]@{}
+    $out = New-Map
     $placed = $false
     foreach ($k in @($arb.Keys)) {
         if (-not $placed -and -not $k.StartsWith('@') -and [string]::CompareOrdinal($k, $key) -gt 0) {
@@ -345,7 +354,7 @@ function Invoke-Prune {
     $dropped = 0; $expired = 0
     foreach ($loc in $script:Locales) {
         $arb = Read-JsonMap (Get-ArbPath $loc)
-        if (-not $state.Contains($loc)) { $state[$loc] = [ordered]@{} }
+        if (-not $state.Contains($loc)) { $state[$loc] = New-Map }
         foreach ($k in (Get-MessageKeys $arb)) {
             $gone = -not $en.Contains($k)
             $isStale = (-not $gone) -and $state[$loc].Contains($k) -and -not ($state[$loc][$k] -ceq [string]$en[$k]) -and -not ($arb[$k] -ceq [string]$en[$k])
@@ -455,6 +464,22 @@ function Invoke-SelfTest {
         Assert (-not (Read-State)['de'].Contains('zoom')) 'and the sidecar line went with it'
         $s = (Get-Status | Where-Object { $_.Locale -eq 'de' })
         Assert ($s.Stale -eq 0 -and $s.Missing -eq 1) 'the expired string is simply missing again'
+
+        # Two strings whose names differ only by a capital stay two, all the way round.
+        $en = New-Map
+        $en['fxWindY'] = 'Wind Y'; $en['fxWindy'] = 'Windy'
+        Write-JsonMap (Join-Path $tmp 'app_en.arb') $en
+        $entries = New-Map
+        $entries['fxWindy'] = 'Windig'; $entries['fxWindY'] = 'Wind-Y'
+        $pair = Join-Path $tmp 'pair.json'
+        Write-JsonMap $pair ([ordered]@{ locale = 'de'; entries = $entries; sourceHashes = $en })
+        Invoke-Ingest $pair | Out-Null
+        Invoke-Prune | Out-Null
+        $de = Read-JsonMap (Get-ArbPath 'de'); $st = (Read-State)['de']
+        Assert ($de['fxWindY'] -ceq 'Wind-Y' -and $de['fxWindy'] -ceq 'Windig') 'names that differ only by a capital keep their own translations'
+        Assert ($st['fxWindY'] -ceq 'Wind Y' -and $st['fxWindy'] -ceq 'Windy') 'and their own English in the sidecar'
+        $s = (Get-Status | Where-Object { $_.Locale -eq 'de' })
+        Assert ($s.Translated -eq 2 -and $s.Stale -eq 0 -and $s.Missing -eq 0) 'and status counts both'
 
         Write-Host 'self-test passed' -ForegroundColor Green
     }

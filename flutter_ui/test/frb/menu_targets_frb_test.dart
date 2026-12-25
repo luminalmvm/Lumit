@@ -19,6 +19,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/source_asks.dart';
 import 'package:uuid/uuid.dart';
 
@@ -39,6 +40,54 @@ Future<BuildContext> _host(WidgetTester tester, ({LumitState state, LumitUiState
 
 void main() {
   setUpAll(initEngineForTests);
+
+  testWidgets('Ramp and Freeze frame reach a clip in a slowed group',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final inner = project.newComposition(name: 'Inner');
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    comp.cutPlaceComp(comp: inner, atFrame: 60);
+    final layer = comp.getLayers().single;
+    comp.cutStretch(
+        clip: layer.getClips().single.id,
+        startFrame: 60,
+        endFrame: 120,
+        ripple: false,
+        linked: false);
+    final group = comp.createLayerGroup(name: 'Slow');
+    comp.moveGroupEntries(
+        entries: [layer.internallayerId],
+        target: group,
+        drop: BridgeGroupDrop.inside);
+    final fps = ui.model.fps;
+    comp.setGroupRetime(
+        group: group,
+        enabled: true,
+        value: BridgeScalar.keyframed([
+          for (final (frame, value) in [(0, 0.0), (240, 120 / fps)])
+            BridgeKeyframe(
+                time: comp.timeOfFrame(frame: frame),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear()),
+        ]));
+    clearGroupClocks();
+    ui.model.refresh();
+    RetimeClip clip() => (layer: layer, clip: layer.getClips().first);
+    expect((clip().clip.startFrame, clip().clip.endFrame), (60, 120));
+    ui.playheadFrame.value = 150;
+    final context = await _host(tester, p);
+    rampClips(context, [clip()], 50, 20, SpeedCurve.linear);
+    expect(
+        keysOf(clip().clip.retime).map((k) => rationalSeconds(k.time) * fps),
+        containsAll([closeTo(15, .01), closeTo(25, .01)]));
+    freezeClips(context, [clip()]);
+    expect(layer.getClips().length, greaterThan(1));
+    clearGroupClocks();
+  });
 
   testWidgets('Enable Retime keeps the Retime a selected layer has',
       (tester) async {

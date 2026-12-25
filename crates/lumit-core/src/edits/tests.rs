@@ -438,6 +438,37 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
 }
 
 #[test]
+fn a_copy_left_as_a_matte_keeps_its_own_matte() {
+    let matted = |name: &str, by: &Layer| Layer {
+        matte: Some(lumit_core::model::MatteRef {
+            layer: by.id,
+            channel: lumit_core::model::MatteChannel::Luma,
+            inverted: true,
+            source: Default::default(),
+        }),
+        ..named(name)
+    };
+    let grey = named("grey");
+    let white = matted("white", &grey);
+    let red = matted("red", &white);
+    let layers = [red.clone(), white.clone(), grey.clone()];
+
+    let one = link_copies(&layers, &[white.id]);
+    assert_eq!(one.outside.len(), 1);
+    assert_eq!(one.outside[0].matte, white.matte);
+
+    let both = link_copies(&layers, &[white.id, grey.id]);
+    let grey_copy = both.outside_ids[&grey.id];
+    let white_copy = (both.outside.iter()).find(|l| l.name == "white").unwrap();
+    let matte = white_copy.matte.unwrap();
+    assert_eq!((matte.layer, matte.inverted), (grey_copy, true));
+
+    let alone = link_copies(&layers, &[red.id]);
+    let white_copy = (alone.inside.iter()).find(|l| l.name == "white").unwrap();
+    assert_eq!(white_copy.matte.unwrap().layer, alone.inside_ids[&grey.id]);
+}
+
+#[test]
 fn text_packed_without_its_attributes_keeps_the_path_it_runs_along() {
     use lumit_core::mask::{Mask, MaskMode};
     let mut doc = Document::new();
@@ -942,6 +973,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
         )
     };
     assert_eq!(kept(pre), kept(&a));
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
     let LayerKind::Precomp { comp: inner } = pre.kind else {
         panic!("a Precomp layer");
     };

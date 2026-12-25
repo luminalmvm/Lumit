@@ -499,6 +499,10 @@ fn sliding_between_neighbours_trims_one_and_extends_the_other() {
             (rat(10, 1), rat(14, 1))
         ]
     );
+
+    let clips = [clip(src, 0, 4), clip(src, 4, 2), clip(src, 7, 1)];
+    let past = slide_between(&clips, &[clips[1].id], rat(5, 1));
+    assert!(past.is_none(), "not past a clip across a gap");
 }
 
 #[test]

@@ -8,7 +8,8 @@
 // that the frb API deliberately does not have (a whole `BridgeScalar` goes
 // across instead), so there is nothing here to translate.
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -344,6 +345,37 @@ void main() {
       expect(after, isA<BridgeScalar_Static>());
       expect((after as BridgeScalar_Static).field0, closeTo(50, 0.001),
           reason: 'the value at the playhead, not the first key');
+    });
+
+    testWidgets('Escape on a value drag leaves no key behind', (tester) async {
+      final p = withLayer();
+      p.uiState.playheadFrame.value = 0;
+      await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 60;
+      await tester.pump();
+
+      final value = find.ancestor(
+          of: find.byKey(const ValueKey('kf-stopwatch-tf-opacity')),
+          matching: find.byWidgetPredicate((w) => w is Row));
+      final field = find
+          .descendant(of: value.last, matching: find.byType(KeyedValueField))
+          .first;
+      final drag = await tester.startGesture(tester.getCenter(field),
+          kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(1));
     });
 
     testWidgets('the diamond adds a key, then removes it', (tester) async {

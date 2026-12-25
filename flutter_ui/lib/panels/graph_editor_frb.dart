@@ -917,7 +917,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       !(widget.picked?.contains(channel.path) ?? true);
 
   (double, double) _fitRange([(double, double)? window]) {
-    final keys = _channelKeysWithin(window ?? _visibleSeconds);
+    final shown = window ?? _visibleSeconds;
+    final keys = _channelKeysWithin(shown);
     // Only shapes on screen means only speeds on screen.
     final allPaths = _channels.isNotEmpty &&
         _channels.every((c) => c.isPath);
@@ -927,6 +928,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         [
           for (final c in _channels)
             if (c.isStatic) c.staticValue,
+          if (shown case (final from, final to))
+            for (final c in _channels)
+              if (c.keys case final own when own.length > 1)
+                for (var i = 0; i <= 64; i++)
+                  c.drawnValueAt(
+                      own,
+                      c.secondsAt((from + (to - from) * i / 64) * widget.fps,
+                          widget.fps)),
         ],
       );
     }
@@ -1586,9 +1595,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       // and it is each curve's own scale the hand was working against.
       final own = range;
       final span = (own.$2 - own.$1).abs() < 1e-12 ? 1.0 : own.$2 - own.$1;
-      final dValue = widget.lens == GraphLens.value && height > 0
-          ? -drag.dyPx / height * span
-          : 0.0;
+      final dValue =
+          widget.lens == GraphLens.value && height > 0 && !channel.isPath
+              ? -drag.dyPx / height * span
+              : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
       if (widget.magnet) moved = moved.roundToDouble();
       return (moved, value + dValue);
@@ -3131,8 +3141,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // that drops the selection also takes the handles away.
               // Speed lens: the dot is on top — it is the keyframe itself, and
               // its influence bar runs out sideways from underneath it.
-              if (widget.otherKeys.isNotEmpty)
-                ..._otherKeyRings(t, range, height),
+              Positioned.fill(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.otherKeys.isNotEmpty)
+                      ..._otherKeyRings(t, range, height),
+                    ..._valueHint(range, height, constraints.maxWidth),
+                  ],
+                ),
+              ),
               if (widget.lens == GraphLens.value) ...[
                 _keyHandleLayer(t, range, height),
                 ..._tangentHandles(range, height),
@@ -3141,7 +3159,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 _keyHandleLayer(t, range, height),
               ],
               ..._snapCapture(t),
-              ..._valueHint(range, height, constraints.maxWidth),
               ..._speedHint(range, height),
             ],
           ),
@@ -3512,6 +3529,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     side: widget.lens == GraphLens.value ? null : isOut);
               },
               supportedDevices: dragDevices,
+              dragStartBehavior: DragStartBehavior.down,
               onPanStart: (_) {
                 _near = place.frame;
                 _grabbed = (id, place.nth);
@@ -3862,7 +3880,7 @@ class _GraphPainter extends CustomPainter {
         ..style = PaintingStyle.stroke;
 
       if (channel.scalar is! BridgeScalar_Expression) {
-        if (channel.isStatic || keys.isEmpty) {
+        if (keys.isEmpty) {
           // A static property is a flat line of its value (a flat 0 as speed).
           final y = _yOf(
               chLens == GraphLens.value ? channel.staticValue : 0, range, size);

@@ -12,11 +12,9 @@ import 'stagger.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'key_block.dart';
 import 'timeline_extras_frb.dart';
-import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_lane_area_frb.dart';
@@ -66,14 +64,10 @@ class KeyBlockOverlay extends StatefulWidget {
   /// handle used to reach whole frames and nothing else, so a block could not
   /// be pulled onto the marker or the playhead it was being aligned to.
   final List<SnapTarget> snapTargets;
-  final int fpsNum;
-  final int fpsDen;
   final ProjectReference? project;
-
-  /// For a group header's rows, whose stack lives on the comp.
-  final CompositionReference? comp;
   final ValueChanged<Offset> onEase;
-  final VoidCallback onChanged;
+  final ValueChanged<KeyStretch> onMove;
+  final void Function(KeyStretch moved) onStage;
 
   /// A click on a handle falls through to the key beneath it: a handle stands
   /// exactly over the block's first and last key, and a control that took the
@@ -88,12 +82,10 @@ class KeyBlockOverlay extends StatefulWidget {
     required this.stretch,
     required this.magnet,
     required this.snapTargets,
-    required this.fpsNum,
-    required this.fpsDen,
     required this.project,
-    this.comp,
     required this.onEase,
-    required this.onChanged,
+    required this.onMove,
+    required this.onStage,
     required this.onSelectKey,
     required this.onKeyMenu,
   });
@@ -152,27 +144,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
       widget.magnet &&
       !snapSuspended(
           controlPressed: ctrlHeld());
-
-  /// Commit a finished stretch: every touched row re-timed, the whole set one
-  /// undo step.
-  ///
-  /// Grouped by row before anything is written, so a row's keys move together
-  /// and the strictly-ascending check inside [moveLaneKeys] sees the finished
-  /// list rather than one key at a time.
-  void commit(KeyStretch moved) {
-    if (_write(moved)) widget.onChanged();
-    _tick.cancel();
-  }
-
-  bool _write(KeyStretch moved) => commitKeyGesture(
-        places: widget.places,
-        moved: moved,
-        whole: _whole,
-        fpsNum: widget.fpsNum,
-        fpsDen: widget.fpsDen,
-        project: widget.project,
-        comp: widget.comp,
-      );
 
   void _abandon() {
     _tick.cancel();
@@ -397,7 +368,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 to: snapped.frame,
               ));
               widget.stretch.value = moved;
-              _tick.tick(widget.project, () => _write(moved));
+              _tick.tick(widget.project, () => widget.onStage(moved));
             },
             onHorizontalDragEnd: (_) {
               final held = widget.stretch.value;
@@ -406,7 +377,10 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               // Nothing to commit when `Escape` already took the gesture: it
               // put the block back, and put back is put back whatever the
               // pointer did afterwards.
-              if (_escape.end() && held != null) commit(held);
+              if (_escape.end() && held != null) {
+                widget.onMove(held);
+                _tick.cancel();
+              }
             },
             onHorizontalDragCancel: () {
               _escape.end();
@@ -501,6 +475,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
   final TimelineAxis axis;
   final ValueNotifier<KeyStretch?> stretch;
   final bool magnet;
+  final List<SnapTarget> snapTargets;
 
   final ValueChanged<KeyStretch> onMove;
 
@@ -516,6 +491,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.axis,
     required this.stretch,
     required this.magnet,
+    required this.snapTargets,
     required this.onMove,
     this.onStage,
     this.project,
@@ -551,10 +527,16 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld())) {
-      by = by.roundToDouble();
+    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+      final moving = {for (final p in widget.places) p.frame};
+      by = snappedDelta(
+        rawFrames: by,
+        perFrame: perFrame,
+        sources: _units == null ? [block.first, block.last] : const [],
+        targets: widget.snapTargets.where((s) =>
+            s.kind != SnapKind.keyframe || !moving.contains(s.frame)),
+        magnet: true,
+      ).delta.toDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
     final room = widget.axis.frames - block.last;

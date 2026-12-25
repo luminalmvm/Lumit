@@ -100,6 +100,21 @@ pub(super) fn raster(p: lumit_gpu::composite::MbSample, pre: Option<Place>) -> P
     pre.map_or(own, |pre| concat_place(pre, own))
 }
 
+pub(crate) fn round(
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    (natural, origin): ((f32, f32), (f32, f32)),
+    (lt, tc): (f64, f64),
+    context: &std::sync::Arc<lumit_core::expression::ExpressionContext>,
+) -> [u32; 2] {
+    let frame = (comp.width as f32, comp.height as f32);
+    let tex = (natural.0.ceil() as u32, natural.1.ceil() as u32);
+    let placed = crate::placement::drawn(layer, lt, context);
+    let placed = super::kept_raster::lifted(placed, Some(origin));
+    let pre = crate::placement::parent_world_placement(comp, layer, tc, context.clone());
+    effect_room(frame, raster(placed, pre), natural, tex).map_or([0; 2], |r| r.texels)
+}
+
 pub(super) fn of(
     comp: &lumit_core::model::Composition,
     layer: &lumit_core::model::Layer,

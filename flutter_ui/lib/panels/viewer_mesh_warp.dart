@@ -17,16 +17,17 @@
 // holds the whole mesh, as After Effects' stopwatch on Distortion Mesh does.
 // With it off, a row already keyed takes a key and the others stay still.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 import '../widgets/drag_escape.dart';
-import 'effect_param_row_frb.dart' show EffectStackEditor, scalarValueAt;
+import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_maths.dart' show keyframeAmong;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'viewer_anchor.dart' show constrainToAxis;
@@ -229,6 +230,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
       child: MouseRegion(
         cursor: SystemMouseCursors.move,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (_) => _start(m, i, grip),
@@ -377,7 +379,9 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
             BridgeEffectValue_Float(:final field0) => field0,
             _ => held(id),
           };
-          return scalarValueAt(s, comp, frame) ?? fallback;
+          return s == null
+              ? fallback
+              : sampledScalar(s, timeOfFrame(comp, frame), on: entry.layer);
         }
 
         final rows = number('rows', 7).round().clamp(1, 31);

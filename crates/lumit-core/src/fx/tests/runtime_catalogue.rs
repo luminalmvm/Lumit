@@ -195,3 +195,18 @@ fn a_plugin_instance_resolves_between_two_builtins() {
         "the op carries the layer time its values were read at"
     );
 }
+
+#[test]
+fn a_vst3_effect_saved_on_another_system_is_found() {
+    let schema = a_registered_schema("vst3:0123456789abcdef0011223344556677", &[0]);
+    let def: &'static RegisteredDef = Box::leak(Box::new(RegisteredDef {
+        schema,
+        window: None,
+    }));
+    assert!(BUILTIN_DEFS.register(def));
+    for name in [schema.match_name, "vst3:67452301ab89efcd0011223344556677"] {
+        let found = BUILTIN_DEFS.get(name).expect(name);
+        assert_eq!(found.schema().match_name, schema.match_name);
+    }
+    assert!(BUILTIN_DEFS.get("vst3:67452301").is_none());
+}

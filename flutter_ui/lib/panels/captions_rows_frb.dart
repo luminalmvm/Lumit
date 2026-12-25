@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
 
 import '../l10n/strings.dart';
+import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -21,6 +22,7 @@ class CaptionRow {
   final BridgeCue cue;
   final int start;
   final int end;
+  final CaptionSpan shown;
   final List<List<BridgeCueWord>> lines;
 
   /// Its words as typed: lines on lines of their own, no speaker label.
@@ -29,9 +31,10 @@ class CaptionRow {
   final List<bool> spaced;
 
   CaptionRow._(
-      this.cue, this.start, this.end, this.lines, this.spaced, this.text);
+      this.cue, this.start, this.end, this.shown, this.lines, this.spaced,
+      this.text);
 
-  factory CaptionRow.of(BridgeCue cue, (int, int) fps) {
+  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [GroupClock? clock]) {
     final lines = <List<BridgeCueWord>>[];
     if (cue.words.isEmpty) {
       for (final line in cue.text.split('\n')) {
@@ -59,8 +62,14 @@ class CaptionRow {
         typed.write(word.text);
       }
     }
-    return CaptionRow._(cue, captionFrame(cue.start!, fps),
-        captionFrame(cue.end!, fps), lines, spaced, typed.toString());
+    return CaptionRow._(
+        cue,
+        captionFrame(cue.start!, fps),
+        captionFrame(cue.end!, fps),
+        captionSpans(cue, fps, clock).first,
+        lines,
+        spaced,
+        typed.toString());
   }
 
   int get index => cue.index;
@@ -296,7 +305,7 @@ class _CaptionRowViewState extends State<CaptionRowView> {
         child: SizedBox(
           width: w.timeWidth + 8,
           height: captionLineHeight,
-          child: Text(_time(end ? row.end : row.start),
+          child: Text(_time(end ? row.shown.to : row.shown.from),
               key: ValueKey<String>(
                   'caption-${end ? 'out' : 'in'}-${row.index}'),
               maxLines: 1,

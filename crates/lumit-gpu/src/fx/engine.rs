@@ -431,9 +431,12 @@ impl FxEngine {
                 ),
                 "fx-particulate",
             );
-            deferred(move || {
+            let make = Arc::new(move || {
                 super::particulate_pipes::ParticulatePipelines::new(&device, working, &shader)
-            })
+            });
+            let ahead = Arc::clone(&make);
+            kernels.borrow_mut().push(Arc::new(move || drop(ahead())));
+            deferred(move || make())
         };
         Self {
             points_field: Default::default(),

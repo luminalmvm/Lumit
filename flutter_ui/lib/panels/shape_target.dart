@@ -72,10 +72,11 @@ Set<UuidValue> _pickedItems(
 BridgeShapeItem shownShape(ShapeTarget target) =>
     target.contents.items.lastWhere((i) => target.items.contains(i.id));
 
-double _now(BridgeScalar s, CompositionReference comp, int frame) =>
+double _now(BridgeScalar s, CompositionReference comp, int frame,
+        [LayerReference? on]) =>
     s is BridgeScalar_Static
         ? s.field0
-        : sampledScalar(s, timeOfFrame(comp, frame));
+        : sampledScalar(s, timeOfFrame(comp, frame), on: on);
 
 ShapePaint paintOfShape(BridgeShapeItem item, ToolPaint tools,
     LayerReference layer, CompositionReference comp, int frame) {
@@ -88,7 +89,7 @@ ShapePaint paintOfShape(BridgeShapeItem item, ToolPaint tools,
     fill: item.fill == null ? tools.fill : colour(item.fill!),
     strokeOn: item.stroke != null && !item.strokeHidden,
     stroke: item.stroke == null ? tools.stroke : colour(item.stroke!),
-    width: _now(item.strokeWidth, comp, frame),
+    width: _now(item.strokeWidth, comp, frame, layer),
   );
 }
 
