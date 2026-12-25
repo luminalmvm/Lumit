@@ -2235,7 +2235,7 @@ pub struct TileParams {
 /// centred on the frame, so a tile cut from anywhere but the middle needs the
 /// raster to reach the further of the window's two edges — twice the centre's
 /// own offset, on top of the window. With the centre where it lands by default
-/// the offset is zero and this is the plain output size.
+/// the offset is zero and this is the plain output size, in whole pixels a side.
 #[must_use]
 pub fn tile_raster(w: u32, h: u32, p: &TileParams) -> (u32, u32) {
     // Mix 0 is the identity, and an identity that reallocated the raster would
@@ -2249,7 +2249,9 @@ pub fn tile_raster(w: u32, h: u32, p: &TileParams) -> (u32, u32) {
         if needed <= side {
             n
         } else {
-            crate::largest_picture::fit(needed.round() as u32).max(n)
+            let each = ((needed - side) * 0.5 - 0.01).ceil().max(0.0) as u32;
+            let grown = crate::largest_picture::fit(n.saturating_add(each.saturating_mul(2)));
+            n + (grown.max(n) - n) / 2 * 2
         }
     };
     (

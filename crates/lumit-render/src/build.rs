@@ -2903,8 +2903,8 @@ fn comp_walk(
         // members, and that picture is built again at each moment the effect
         // reads; the effect and every effect after it run on it, in comp
         // space (`follow`).
-        if !adjusts && !with.rebuild && !spliced && comp.graph.is_none() {
-            if let Some(split) = follow::split(doc, layer) {
+        if !adjusts && !spliced && comp.graph.is_none() {
+            if let Some(split) = follow::split_in(doc, layer, with.rebuild) {
                 if let Some(d) = follow::wrap(
                     follow::Frame {
                         doc,
@@ -2914,7 +2914,7 @@ fn comp_walk(
                         t: (t_comp, filed_t),
                         lt: (lt, effect_lt, frame_lt),
                     },
-                    pixels_by_layer,
+                    (placed.as_ref().unwrap_or(frame_pixels), pixels_by_layer),
                     visited,
                     &with,
                     |tail, at| resolve(tail, at, shared_at(layer.id)),
@@ -3177,7 +3177,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
                         let filed = clocks.filed_at(layer.id, t_comp, o);
@@ -3415,7 +3415,7 @@ fn comp_walk(
                     };
                 flow_below = offsets
                     .into_iter()
-                    .filter(|_| !with.rebuild)
+                    .filter(|(o, _)| !with.rebuild && spliced_reads.sees(*o))
                     .map(|(offset, measure)| {
                         let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);

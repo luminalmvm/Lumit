@@ -51,7 +51,7 @@ use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
 use crate::ipc::broker::{Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT};
 use crate::schema::{match_name, schema_of};
 
-const DESCRIBE_VERSION: u32 = 2;
+const DESCRIBE_VERSION: u32 = 3;
 const PATIENCE_LATER: Duration = Duration::from_secs(30);
 
 pub const SILENT_LINE: &str =

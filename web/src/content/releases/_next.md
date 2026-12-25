@@ -80,9 +80,11 @@ section below, and when the release note is written the lines move into it.
 - Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
 - Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
 - Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Echo in a collapsed Precomp layer shows no echoes from before its layer starts or after it ends, as it does on its own.
 - Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
 - A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
 - Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Datamosh on a Precomp or adjustment layer shows the composition's first frame, which was blank.
 - Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
 - An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
@@ -92,12 +94,13 @@ section below, and when the release note is written the lines move into it.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
 - Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
+- A layer with its own Posterize time steps below Posterize time, Accumulation motion blur or Echo on an adjustment layer as it does without them, where its movement, and some video, played on. Timewarp on a layer with a node graph shows the right frames there too.
 - Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
 - Scribble's lines waver evenly to both sides, where they leaned to one.
 - Water drop starts with its first drop, where rings from an earlier one could show.
 - Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
 - Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
-- Scene pass set to **Normal** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
+- Scene pass set to **Normals** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
 - One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
 - A look that a colour config describes only in reverse is applied the right way round.
 - A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
@@ -108,6 +111,30 @@ section below, and when the release note is written the lines move into it.
 - Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
 - A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
 - Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
+- ProRes and JPEG 2000 clips in an MXF, and Ogg Theora videos, play, where they came in as a single still. Replace or import a clip again to pick it up.
+- MPEG-1 and MPEG-2 files such as .mpg and .vob show the right frame after a jump, where they could be one behind, and play to their last frame.
+- A clip whose picture starts later than its file does no longer ends in a freeze.
+- An AVI copied from an MP4 plays at its own speed, where some played far too fast and then froze.
+- An animated AVIF plays, and a PFM picture shows, where it came in black.
+- A clip or photo stored mirrored, as some front cameras write them, is shown the right way up.
+- A PNG, TIFF or WebP picture that says which way up it goes is shown that way, as a JPEG is.
+- VST3 plugins whose controls are a separate part, as most made with JUCE are, show their settings, where they came in with none.
+- A CLAP plugin with a sidechain, or one that finishes loading a moment after it opens, works, where it could crash, give an error or stay silent.
+- A VST3 plugin gives its memory back when it is closed.
+- An audio plugin that applies a change through the system's message queue, as many made with JUCE do, applies it, where it was kept waiting.
+- A plugin reverb or echo on one clip rings on past the clip's end, where it was cut off. An export of part of a composition also hears what was still ringing at its start.
+- A copy of a template with your own clip in it has a mute switch, a Volume and Detach audio when that clip has sound, and soloing it silences the rest.
+- A clip that starts between keyframes, as a cut from a TV recording or a stream does, opens on its first whole picture, and one whose last frame can't be read holds the one before. Both failed to draw there.
+- An Ogg Theora clip keeps its colours in every frame, where patches of a frame could now and then show the colours of an earlier one.
+- A frame saved by a script, and the pictures made from a template's data rows, wait for Stabilise to finish analysing, where they went out unsteadied.
+- Custom shader never makes a pixel more than fully opaque. With the starter shader's **Gain** above 1, the layers underneath were taken away from the picture.
+- Tile keeps the picture sharp and in place when **Output width**, **Output height** or **Tile centre** takes it past the layer's edge, where it could move by half a pixel, or tremble while they were keyed.
+- An export waits for a Stabilise inside a node graph, a group or a clip's effects to finish analysing, where its first frames could go out unsteadied.
+- An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
+- See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
+- An export with transparency keeps the colour of soft edges and part-clear areas, where **Straight** came out too bright and **Premultiplied** left a pale fringe. EXR files were already right. A new export looks different from an older one at its soft edges, glows and shadows.
+- A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
+- A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
 - Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.

@@ -98,7 +98,7 @@ fn fs_decode_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_ocio_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
-    return alpha_in(ocio_shade(in));
+    return alpha_in(ocio_straight(in));
 }
 
 fn srgb_decode(c: f32) -> f32 {
@@ -139,7 +139,17 @@ fn ocio_shade(in: VsOut) -> vec4<f32> {
     return vec4<f32>(ocio_apply(s.rgb), s.a);
 }
 
-/// The input variant, and the eight-bit display variants. The display targets
+fn ocio_straight(in: VsOut) -> vec4<f32> {
+    let s = shade(in);
+    return vec4<f32>(ocio_apply(s.rgb), s.a);
+}
+
+@fragment
+fn fs_ocio_in(in: VsOut) -> @location(0) vec4<f32> {
+    return ocio_straight(in);
+}
+
+/// The eight-bit display variants. The display targets
 /// are viewed as plain `Unorm` rather than `UnormSrgb`, because a baked view's
 /// output is ALREADY display-encoded — letting the hardware encode it a second
 /// time is the pale-washed-out bug ocio.md §5.2 names, and it looks exactly

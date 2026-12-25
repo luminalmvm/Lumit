@@ -1095,10 +1095,8 @@ fn open_video(
         }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
-        stream.set_time_base(AVRational {
-            num: video.fps_den,
-            den: video.fps_num,
-        });
+        stream.set_time_base(ctx.time_base);
+        stream.set_avg_frame_rate(ctx.framerate);
     }
 
     let width = i32::try_from(video.width)
@@ -1381,7 +1379,7 @@ fn open_audio(
     // PCM has no bitrate to choose — it is exactly rate × channels × depth —
     // and asking for one confuses the encoder rather than obeying.
     if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
-        ctx.set_bit_rate(a.bit_rate);
+        ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
     }
     ctx.set_time_base(AVRational { num: 1, den: rate });
     if global_header {

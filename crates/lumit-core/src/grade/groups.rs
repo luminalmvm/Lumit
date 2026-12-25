@@ -58,7 +58,7 @@ impl GradeGroup {
 }
 
 /// `layer` as it draws at layer time `lt`: wearing the clip it shows
-/// ([`crate::sequence::worn_at`]), and with each group reference in its stack
+/// ([`crate::sequence::worn::at`]), and with each group reference in its stack
 /// replaced by that group's effects. `None` where it draws as it is stored.
 ///
 /// The render and the frame key both read a layer through this, so a change

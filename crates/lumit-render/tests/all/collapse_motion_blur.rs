@@ -478,17 +478,19 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
     };
     place(art, inner, &|_| {});
     place(inner, outer, &|l| l.switches.collapse = true);
-    let mut shown = |doc: &Document, comp: Uuid| {
+    let mut shown = |doc: &Document, comp: Uuid, frame: u64| {
         let doc = Arc::new(doc.clone());
-        r.render_rgba(&doc, comp, 7, 1.0).unwrap().0
+        r.render_rgba(&doc, comp, frame, 1.0).unwrap().0
     };
-    let plain = shown(&doc, outer);
-    for name in [
-        "echo",
-        "posterize_time",
-        "timewarp",
-        "datamosh",
-        "motion_blur",
+    let opening = shown(&doc, inner, 0);
+    let plain = shown(&doc, outer, 7);
+    for (name, start) in [
+        ("echo", 0),
+        ("echo", 6),
+        ("posterize_time", 0),
+        ("timewarp", 0),
+        ("datamosh", 0),
+        ("motion_blur", 0),
     ] {
         let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
         if name == "motion_blur" {
@@ -496,11 +498,17 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
             shutter.unwrap().value = EffectValue::Float(Property::fixed(720.0));
         }
         let mut doc = doc.clone();
-        doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
-        let direct = shown(&doc, inner);
+        let inside = doc.comp_mut(inner).unwrap();
+        inside.layers[0].in_point = inside.frame_rate.time_of_frame(start).unwrap();
+        inside.layers[0].effects = vec![effect];
+        let direct = shown(&doc, inner, 7);
         assert_ne!(direct, plain, "{name} does nothing here");
-        let collapsed = shown(&doc, outer);
+        let collapsed = shown(&doc, outer, 7);
         let worst = direct.iter().zip(&collapsed).map(|(a, b)| a.abs_diff(*b));
-        assert!(worst.max().unwrap() <= 1, "{name}");
+        assert!(worst.max().unwrap() <= 1, "{name} from frame {start}");
+        if name == "datamosh" {
+            let first = shown(&doc, inner, 0);
+            assert!(first == opening, "nothing comes before the first frame");
+        }
     }
 }
