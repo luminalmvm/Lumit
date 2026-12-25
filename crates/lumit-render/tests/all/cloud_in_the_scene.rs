@@ -191,9 +191,8 @@ fn scene(look: Look) -> (Arc<Document>, Uuid) {
     (Arc::new(doc), comp)
 }
 
-fn draw(look: Look) -> Vec<u8> {
+fn draw(shared: &mut HeadlessRenderer, look: Look) -> Vec<u8> {
     let (doc, comp) = scene(look);
-    let mut shared = HeadlessRenderer::shared().unwrap();
     let (rgba, ..) = shared.render_rgba(&doc, comp, 0, 1.0).unwrap();
     rgba
 }
@@ -216,10 +215,11 @@ fn edges(rgba: &[u8]) -> u64 {
 
 #[test]
 fn a_cloud_shades_the_scene_and_blurs_in_front_of_it() {
-    if HeadlessRenderer::shared().is_err() {
+    let Ok(mut shared) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
-    }
+    };
+    let mut draw = |look: Look| draw(&mut shared, look);
     let hidden = Look {
         cloud: ShadowMode::Only,
         ..PLAIN
