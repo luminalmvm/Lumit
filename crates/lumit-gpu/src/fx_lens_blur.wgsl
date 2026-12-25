@@ -409,6 +409,10 @@ fn lb_pack(
         let side = 1u << lvl;
         let at = vec2<u32>(li % across, li / across);
         let corner = at * side;
+        let first = gid.xy - lid.xy + corner;
+        if (first.x >= p.w || first.y >= p.h) {
+            continue;
+        }
         var light = vec4<f32>(0.0);
         var sum = vec2<f32>(0.0);
         var least = vec2<f32>(3.4e38);
@@ -427,7 +431,7 @@ fn lb_pack(
             && most.y - least.y <= 0.05 * least.y;
         let one = block_info[corner.y * 8u + corner.x];
         let block = vec4<f32>(select(NO_BLOCK, sum.x * share, alike), sum.y * share, one.zw);
-        let to = vec2<i32>((gid.xy - lid.xy) / side + at) + block_corner(lvl);
+        let to = vec2<i32>(first / side) + block_corner(lvl);
         textureStore(blocks_out, to, packed(light * share, block));
     }
 }
