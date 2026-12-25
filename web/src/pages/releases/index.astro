@@ -11,7 +11,7 @@ const rendered = await Promise.all(
     release,
     Content: (await render(release)).Content,
     // A long note earns more columns on a wide window, up to four.
-    cols: Math.min(1, Math.ceil((release.body?.length ?? 0) / 2500)),
+    cols: Math.min(4, Math.ceil((release.body?.length ?? 0) / 2500)),
   })),
 );
 // The newest three are on the page in full. The rest are behind the picker
