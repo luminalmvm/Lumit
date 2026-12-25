@@ -1,5 +1,38 @@
 use super::*;
 
+pub(super) fn collect_placed_graph(
+    ctx: &PlanContext<'_>,
+    (comp, graph): (&Composition, &lumit_core::comp_graph::CompGraph),
+    t: f64,
+    moments: &[f64],
+    jobs: &mut Vec<CompJob>,
+    visited: &mut Vec<Uuid>,
+) {
+    let drawn: Vec<f64> = ctx.filed.map(|_| t).into_iter().collect();
+    let moments = &[&drawn, moments].concat()[..];
+    let t = ctx.filed.unwrap_or(t);
+    let ctx = &PlanContext {
+        filed: None,
+        ..*ctx
+    };
+    if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) {
+        let clock = lumit_core::comp_graph::time::Clock::of(comp);
+        let values = |at| ctx.inputs.map_or_else(Vec::new, |inputs| inputs(at));
+        let times = (t, moments);
+        graph_time::collect(
+            ctx,
+            (comp, graph),
+            (&values, false),
+            clock,
+            times,
+            jobs,
+            visited,
+        );
+    } else {
+        collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn collect_graph_jobs(
     ctx: &PlanContext<'_>,
@@ -41,7 +74,13 @@ pub(super) fn collect_graph_jobs(
         .unwrap_or_default();
     for node in graph.nodes.iter().filter(|n| live.contains(&n.id())) {
         if let lumit_core::comp_graph::GraphNode::Fx(inst) = node {
-            nested_graph_jobs(ctx, inst, t, moments, jobs, visited);
+            let host = graph_time::Host {
+                comp,
+                layer: None,
+                t,
+                between: ctx.between,
+            };
+            nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
         }
         let (id, item) = match node {
@@ -71,18 +110,20 @@ pub(super) fn collect_graph_jobs(
                 if !ctx.media.needs_decode(doc, nested) {
                     continue;
                 }
-                let start = jobs.len();
-                visited.push(*nested_id);
-                collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false);
-                visited.pop();
-                if jobs[start..].iter().any(|job| !job.slate)
-                    && moments.is_empty()
+                if moments.is_empty()
                     && held
                         .zip(shared)
                         .is_some_and(|(held, read)| held(read, nested, t, None, ctx.chain))
                 {
-                    jobs.truncate(start);
+                    continue;
                 }
+                visited.push(*nested_id);
+                let ctx = &PlanContext {
+                    inputs: None,
+                    ..*ctx
+                };
+                collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false);
+                visited.pop();
             }
             LayerKind::Footage { item } => {
                 let Some((media, probe)) = crate::source::effective_media(doc, probes, *item)
@@ -155,6 +196,7 @@ pub(super) fn collect_graph_jobs(
 
 pub(super) fn nested_graph_jobs(
     ctx: &PlanContext<'_>,
+    host: &graph_time::Host<'_>,
     inst: &lumit_core::model::EffectInstance,
     t: f64,
     moments: &[f64],
@@ -174,11 +216,26 @@ pub(super) fn nested_graph_jobs(
         return;
     };
     let ctx = &PlanContext {
-        between: &[],
+        between: host.between,
+        filed: None,
+        inputs: None,
         ..*ctx
     };
     visited.push(named);
     match nested.graph.as_ref() {
+        Some(graph) if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) => {
+            let values = |at| host.values(ctx, inst, graph, at);
+            let (clock, times) = (host.clock(), (t, moments));
+            graph_time::collect(
+                ctx,
+                (nested, graph),
+                (&values, true),
+                clock,
+                times,
+                jobs,
+                visited,
+            );
+        }
         Some(graph) => collect_graph_jobs(ctx, nested, graph, t, moments, jobs, visited, true),
         None => collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false),
     }

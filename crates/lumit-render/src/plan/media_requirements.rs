@@ -6,13 +6,15 @@ use uuid::Uuid;
 
 pub(super) struct MediaRequirements<'a> {
     document: &'a Document,
+    pictures: bool,
     needs_decode: RefCell<HashMap<Uuid, bool>>,
 }
 
 impl<'a> MediaRequirements<'a> {
-    pub(super) fn new(document: &'a Document) -> Self {
+    pub(super) fn new(document: &'a Document, pictures: bool) -> Self {
         Self {
             document,
+            pictures,
             needs_decode: RefCell::new(HashMap::new()),
         }
     }
@@ -37,7 +39,9 @@ impl<'a> MediaRequirements<'a> {
             || comp.layers.iter().any(|layer| {
                 layer.graph_inputs.is_some()
                     || lumit_core::model_material::and_effects(layer).any(graph_effect)
+                    || self.pictures && layer.effects.iter().any(custom_shader)
                     || match layer.kind {
+                        LayerKind::Shape { .. } => self.pictures,
                         LayerKind::Footage { .. } | LayerKind::Sequence { .. } => true,
                         LayerKind::Precomp { comp } => document
                             .comp(comp)
@@ -52,4 +56,8 @@ impl<'a> MediaRequirements<'a> {
 
 fn graph_effect(effect: &EffectInstance) -> bool {
     effect.enabled && effect.effect.match_name == lumit_core::comp_graph::NODE_GRAPH
+}
+
+fn custom_shader(effect: &EffectInstance) -> bool {
+    effect.enabled && effect.effect.match_name == "custom_shader"
 }

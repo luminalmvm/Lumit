@@ -15,12 +15,14 @@ pub(super) struct Input<'a> {
 pub(super) fn collect<'a>(
     doc: &Document,
     comp: &'a Composition,
-    times: &[f64],
+    clocks: &lumit_core::group::retime::GroupClocks<'_>,
+    sampled: (&[lumit_core::fx::temporal::Sampled], &[f64]),
     environment: [Option<Uuid>; 2],
     visible: impl Fn(usize, &Layer) -> bool,
     active: impl Fn(usize, &Layer) -> bool,
     mut graph: impl FnMut(usize, &Layer, &EffectInstance, f64),
 ) -> Vec<Input<'a>> {
+    let (sampled, times) = sampled;
     let mut inputs: Vec<Input<'a>> = comp.layers.iter().map(|_| Input::default()).collect();
     let mut pending = Vec::new();
     for (index, layer) in comp.layers.iter().enumerate() {
@@ -29,6 +31,7 @@ pub(super) fn collect<'a>(
             && (visible(index, layer) || environment.contains(&Some(layer.id)))
         {
             inputs[index].inspect = true;
+            inputs[index].referenced = environment.contains(&Some(layer.id));
             pending.push(index);
         }
     }
@@ -37,7 +40,7 @@ pub(super) fn collect<'a>(
     while let Some(&index) = pending.get(next) {
         next += 1;
         let original = &comp.layers[index];
-        let lt = lumit_core::time::layer_time(times[index], original.start_offset.0);
+        let lt = sampled[index].local_near(clocks, original, times[index], 0.0);
         let picture = match &original.kind {
             LayerKind::Sequence { clips } => Some(shown_at(clips, lt)),
             _ => None,
@@ -59,7 +62,8 @@ pub(super) fn collect<'a>(
             });
             let Some(at) = order.get(&id).copied().or_else(|| {
                 comp.layers.iter().enumerate().position(|(i, l)| {
-                    lumit_core::sequence::list::picture_clip(l, id, times[i]).is_some()
+                    let at = clocks.comp_time(l.id, times[i]);
+                    lumit_core::sequence::list::picture_clip(l, id, at).is_some()
                 })
             }) else {
                 return;
@@ -89,12 +93,7 @@ pub(super) fn collect<'a>(
                     }
                 }
                 if effect.effect.match_name == lumit_core::comp_graph::NODE_GRAPH {
-                    let at = lumit_core::fx::temporal::this_layer_effect_time(
-                        &layer.effects,
-                        layer.switches.fx,
-                        lt,
-                        layer.start_offset.0,
-                    );
+                    let at = lumit_core::fx::temporal::effect_time_on(layer, lt);
                     graph(index, layer, effect, at);
                 }
             }

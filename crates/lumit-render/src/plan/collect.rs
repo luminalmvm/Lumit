@@ -2,7 +2,6 @@ use super::outside::{faded_out, outside_frame};
 use super::*;
 use lumit_core::fx::temporal::{shutter::Open, Hold};
 use lumit_core::group::retime::Moment;
-use lumit_core::model::{BlendMode, Layer};
 
 pub(super) fn walk(
     ctx: &PlanContext<'_>,
@@ -32,21 +31,17 @@ pub(super) fn walk(
         t,
     );
     let shown_size = lumit_core::shown_size::ShownSize::new(doc);
-    // **A node graph composition** (docs/impl/node-graph-comp.md §2.1). It has
-    // no layers, so the walk below would find nothing: what it has is Read
-    // boxes, each the layer it behaves like, and each planned by that layer.
-    if let Some(graph) = &comp.graph {
-        // Viewed on its own or placed as a Precomp layer, so a picture Input's
-        // preview item is drawn and has to be decoded (§5.11).
-        collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
-        return;
-    }
-    let seen = held.and(shared).map(|shared| {
-        ctx.seen_through.filter(|_| spliced).unwrap_or_else(|| {
-            crate::build::raster_scale::Seen::own(crate::track::camera_pose(shared, comp, t), comp)
+    let seen = shared
+        .filter(|_| held.is_some() || ctx.shaders.is_some())
+        .map(|shared| {
+            ctx.seen_through.filter(|_| spliced).unwrap_or_else(|| {
+                crate::build::raster_scale::Seen::own(
+                    crate::track::camera_pose(shared, comp, t),
+                    comp,
+                )
                 .magnified(ctx.magnified)
-        })
-    });
+            })
+        });
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t);
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
@@ -195,9 +190,9 @@ pub(super) fn walk(
     // cut, which is the neighbour a temporal effect above the two reads. It
     // is planned all the same, or that neighbour is drawn without it.
     let moment_in_span = |idx: usize, l: &lumit_core::model::Layer| {
-        layer_moments
-            .get(idx)
-            .is_some_and(|moments| moments.iter().any(|at| clocks.in_span_at(l, at)))
+        clocks.in_span(l, sample_times[idx])
+            || opened[idx].iter().any(|open| clocks.in_span(l, open.time))
+            || layer_moments[idx].iter().any(|at| clocks.in_span_at(l, at))
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
@@ -212,7 +207,8 @@ pub(super) fn walk(
     let inputs = inputs::collect(
         doc,
         comp,
-        &sample_times,
+        &clocks,
+        (&sampled, &sample_times),
         [comp.environment_source(t), comp.environment_backdrop(t)],
         |idx, l| {
             !occluder.is_some_and(|o| idx > o)
@@ -233,19 +229,21 @@ pub(super) fn walk(
     {
         hosts.on_group(ctx, group, jobs, visited);
     }
-    // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
-    // layer's footage is wanted at by the adjustments above it, in comp
-    // frames. Empty everywhere in an ordinary comp.
+    let any_hold = sampled.iter().any(|s| s.hold.is_some());
+    let from_pixels = PlanContext { held: None, ..*ctx };
     let filed = ctx.filed.unwrap_or(t);
     for (idx, layer) in comp.layers.iter().enumerate() {
         let input = &inputs[idx];
         if !input.decode {
             continue;
         }
-        let lt = clocks.local_time(layer, sample_times[idx]);
+        let held = sampled[idx].hold.is_some() || sample_times[idx] != t;
+        let read = any_hold && input.referenced;
+        let ctx = if held || read { &from_pixels } else { ctx };
+        let at = sample_times[idx];
+        let lt = sampled[idx].local_near(&clocks, layer, at, 0.0);
         let placement = input.picture;
         let layer = input.effective.as_deref().unwrap_or(layer);
-        let at = sample_times[idx];
         let mut others = match at == t {
             true => layer_moments[idx].clone(),
             false => across[idx].clone(),
@@ -261,6 +259,31 @@ pub(super) fn walk(
         if sampled[idx].hold == Some(Hold::Own) {
             others.extend(moments::under_hold(doc, comp, &clocks, layer, t));
         }
+        if let Some(batch) = ctx
+            .shaders
+            .filter(|_| layer.switches.fx && !layer.effects.is_empty())
+        {
+            use lumit_core::fx::effects::custom_shader;
+            let mut sources = batch.get();
+            for e in &layer.effects {
+                if sources[1].is_some() {
+                    break;
+                }
+                if !e.enabled
+                    || e.effect.match_name != "custom_shader"
+                    || custom_shader::graph_of(e).is_some()
+                {
+                    continue;
+                }
+                if let Some(program) = custom_shader::program_of(e) {
+                    let source = program.assembled.as_str();
+                    if sources[0] != Some(source) {
+                        sources[usize::from(sources[0].is_some())] = Some(source);
+                        batch.set(sources);
+                    }
+                }
+            }
+        }
         let needs_host = crate::build::needs_host_pixels(layer);
         let only_drawn = flat
             && !input.referenced
@@ -271,6 +294,11 @@ pub(super) fn walk(
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
+            LayerKind::Shape { contents } if sample_times[idx] == t && in_span(layer) => {
+                if let Some(((batch, seen), shared)) = ctx.shaders.zip(seen).zip(shared) {
+                    batch.add_shape(shared, (comp, layer, contents), t, &seen);
+                }
+            }
             LayerKind::Solid { .. }
             | LayerKind::Text { .. }
             | LayerKind::Shape { .. }
@@ -409,7 +437,7 @@ pub(super) fn walk(
                 let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
                 let whole = Some(&Interpolation::Nearest);
                 let mixed = Some(&Interpolation::Blend);
-                let lt_of = |tau: f64| clocks.local_time(layer, tau);
+                let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let pick = |o: &Open| if o.held { whole } else { mixed };
@@ -432,7 +460,7 @@ pub(super) fn walk(
                 let own = crate::overlap::neighbours(doc, seen, &clocks, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
                 moments.extend(own.map(|(o, _)| {
-                    let at = lt_of(f64::from(o));
+                    let at = lt_of(o);
                     (clocks.filed_at(layer.id, t, o), at, whole)
                 }));
                 let apart = match shown {
@@ -446,7 +474,7 @@ pub(super) fn walk(
                 };
                 let own_at = |clip: &Clip| {
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
-                    let own = own.flat_map(own_of).map(|(o, _)| lt_of(f64::from(o)));
+                    let own = own.flat_map(own_of).map(|(o, _)| lt_of(o));
                     own.collect::<Vec<f64>>()
                 };
                 let placements = |shown| match shown {
@@ -473,7 +501,7 @@ pub(super) fn walk(
                 if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
                     let own = |job: &mut CompJob, clip: &Clip| {
                         for (o, _) in own_of(clip) {
-                            let at = lt_of(f64::from(o));
+                            let at = lt_of(o);
                             if let Some(n) = footage_job(clip, at, whole) {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -661,22 +689,9 @@ pub(super) fn walk(
                         filed: (!live || ctx.filed.is_some()).then(frame_st),
                         ..inner
                     };
-                    let start = jobs.len();
-                    visited.push(*nested_id);
-                    collect_comp_jobs(
-                        &inner,
-                        nested,
-                        st,
-                        &nested_moments,
-                        jobs,
-                        visited,
-                        collapsed,
-                    );
-                    visited.pop();
                     // A rebuild at another moment is made from pixels, so a
                     // held frame only saves the decodes when there is none.
-                    if jobs[start..].iter().any(|job| !job.slate)
-                        && live
+                    if live
                         && !collapsed
                         && nested_moments.is_empty()
                         && inner
@@ -691,8 +706,19 @@ pub(super) fn walk(
                                 held(read, nested, st, inputs, inner.chain)
                             })
                     {
-                        jobs.truncate(start);
+                        continue;
                     }
+                    visited.push(*nested_id);
+                    collect_comp_jobs(
+                        &inner,
+                        nested,
+                        st,
+                        &nested_moments,
+                        jobs,
+                        visited,
+                        collapsed,
+                    );
+                    visited.pop();
                 }
             }
             LayerKind::Footage { item } => {
