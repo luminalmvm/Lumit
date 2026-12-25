@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -59,7 +60,7 @@ pub(super) fn build(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::C
         bind_group_layouts: &[layout],
         push_constant_ranges: &[],
     });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("fx-lens-warp"),
         layout: Some(&pl),
         module: &module,

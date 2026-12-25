@@ -123,6 +123,7 @@ impl SolvePipelines {
         self.kernels(ctx, false);
     }
 
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub(super) fn build(&self, ctx: &GpuContext) {
         self.kernels(ctx, false);
         self.kernels(ctx, true);

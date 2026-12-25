@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::lens_blur::{bind_layout, LensBlurOp, Slot};
@@ -96,7 +97,7 @@ impl DepthFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

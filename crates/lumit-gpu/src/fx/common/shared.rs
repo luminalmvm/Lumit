@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use ash::vk;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -181,7 +182,7 @@ fn main(@builtin(global_invocation_id) p:vec3<u32>){
         label,
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label,
         layout: None,
         module: &module,

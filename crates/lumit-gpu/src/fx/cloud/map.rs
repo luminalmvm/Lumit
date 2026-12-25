@@ -2,6 +2,7 @@ use super::cache::storage;
 use super::{entry, loaded};
 use crate::fx::FxEngine;
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use std::sync::atomic::Ordering;
 
@@ -43,7 +44,7 @@ impl Pack {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("cloud-map"),
             layout: Some(&pl),
             module: &module,

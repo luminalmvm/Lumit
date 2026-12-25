@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders;
+use crate::pipeline_cache::DevicePipelines as _;
 /// Detection tile side — must equal `lens_flare::DETECT_TILE` (pinned by
 /// the same test).
 pub(in crate::fx) const DETECT_TILE: u32 = 16;
@@ -74,7 +75,7 @@ pub(in crate::fx) fn depth_pass(
         bind_group_layouts: &[&bgl],
         push_constant_ranges: &[],
     });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("fx-lens-flare-depth"),
         layout: Some(&pl),
         module: &module,

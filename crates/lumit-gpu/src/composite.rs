@@ -708,7 +708,7 @@ impl Compositor {
                 });
         let adding_pipeline = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("composite-accum-f32"),
                 layout: Some(&adding_pipeline_layout),
                 vertex: wgpu::VertexState {
