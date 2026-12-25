@@ -2,17 +2,6 @@
 //! (docs/06-RENDER-PIPELINE.md §5.1), and the cross-thread controls for the two
 //! tiers the worker owns.
 //!
-//! # In plain terms
-//!
-//! Rendering a whole composited comp is the single most expensive thing the
-//! Viewer does, so a frame already made should never be made twice. Three stores
-//! hold finished frames, each cheaper to reach and smaller than the next:
-//! textures still on the graphics card (the worker's renderer owns those), the
-//! bytes in this module's map, and files on disk. This module is the middle rung
-//! plus the switchboard: the RAM store itself, and the atomics and mirrors
-//! through which the settings ops and the cache bar talk to the tiers living on
-//! the worker thread.
-//!
 //! ## Named by content, which is the whole design (docs/06 §5.2)
 //!
 //! Every frame is filed under a **content hash** — a hash of everything that
@@ -21,23 +10,15 @@
 //! inherits, and the preview resolution ([`lumit_render::cache::frame_key`]).
 //! Nothing about *where* the frame sits enters the name.
 //!
-//! Three consequences, and they are the reason the cache feels the way it does:
+//! Three consequences:
 //!
-//! * **An edit that cannot change a pixel costs nothing.** Renaming a layer,
-//!   nudging the work area, changing a hidden layer's opacity, adding sound to a
-//!   layer, moving a marker: all of them produce the same names, so every held
-//!   frame stays held and the cache bar stays green. This module used to empty
-//!   itself on *every* commit, because the names were positional and an edit did
-//!   not change them — so a rename retired the whole composition.
+//! * **An edit that cannot change a pixel costs nothing.**
 //! * **An undo is instantly valid again.** The restored document asks for the
 //!   names it asked for before the edit, and if they have not been evicted they
-//!   are still here. Nothing has to be re-rendered to get back to where you
-//!   were, which is the After Effects Global Performance Cache lesson taken
-//!   whole (docs/06 §5.2).
+//!   are still here.
 //! * **There is no invalidation machinery at all.** An edit changes values,
 //!   values change hashes, and old entries simply stop being addressed and age
-//!   out through eviction. No dirty flags, no dependency walk, nothing to get
-//!   wrong.
+//!   out through eviction.
 //!
 //! A frame is only nameable once its footage is probed; until then it renders
 //! live and is banked nowhere, so a cache entry can never be a promise the
@@ -259,11 +240,7 @@ static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
 /// **Tests that clear, resize or assert on this global take this first**.
 /// Cargo runs a binary's tests on parallel threads, and there is one
 /// cache in the process: a test that clears it while another is asserting a
-/// frame is held in it fails the other — which is what
-/// `the_fill_keeps_going_into_memory_once_the_card_is_full` did twice running
-/// on the macOS runner, two seconds after
-/// `the_cache_readout_answers_and_the_budget_takes_effect` had called `clear`.
-/// The same price the keymap tests pay for their global, in the same shape.
+/// frame is held in it fails the other.
 #[cfg(test)]
 static TESTS: Mutex<()> = Mutex::new(());
 
@@ -436,8 +413,7 @@ pub(crate) fn contains(key: FrameKey) -> bool {
 /// near the GPU or the FFI boundary (docs/14 §"no locks across GPU").
 ///
 /// Does not count as a hit or a miss: those numbers describe how well the Viewer
-/// is being served, and mixing a second consumer into them would make the meter
-/// mean nothing.
+/// is being served.
 pub(crate) fn best_frame(
     comp: uuid::Uuid,
     frame: u64,
@@ -466,8 +442,7 @@ pub(crate) fn best_frame(
 /// The reader takes its small window first and puts that right instead.
 ///
 /// Stamps most-recently-used, like [`best_frame`], and counts as neither a hit
-/// nor a miss for the same reason: those numbers describe how well the Viewer
-/// is served.
+/// nor a miss.
 pub(crate) fn with_best_frame<R>(
     comp: uuid::Uuid,
     frame: u64,
@@ -568,11 +543,6 @@ pub(crate) fn comp_decodes() -> u64 {
 /// touches); what crosses threads is three atomics the settings ops write and
 /// the worker applies, plus the used/entries numbers the worker publishes for the
 /// meter.
-///
-/// What no longer crosses is a list of held keys. The cache bar used to merge one
-/// (the keys were positions, so a position could be read off them); under content
-/// keying a hash says nothing about where its frame sits, so the bar is built by
-/// the worker — which can name each frame — and published whole. See [`bar`].
 pub(crate) mod vram {
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -643,9 +613,6 @@ pub(crate) mod vram {
     }
 }
 
-/// The disk tier's controls and mirror — the same shape as [`vram`], because the
-/// tier lives on the worker's IO thread and the settings ops run on whichever
-/// thread frb gave them.
 /// The decoded-source-frame pool's numbers, as the worker last published them.
 ///
 /// Published rather than asked, for the same reason [`vram`] is: the pool lives
@@ -781,8 +748,6 @@ pub(crate) mod disk {
     static CLEARS: AtomicU64 = AtomicU64::new(0);
     static USED: AtomicU64 = AtomicU64::new(0);
     static ENTRIES: AtomicU64 = AtomicU64::new(0);
-    /// The wanted location, and a counter the worker watches so a change is
-    /// noticed exactly once.
     /// How many frames are in the write-behind queue, as the worker last
     /// published — the depth that queue is bounded to, in the memory report.
     static PENDING_PARKS: AtomicU64 = AtomicU64::new(0);
@@ -795,6 +760,8 @@ pub(crate) mod disk {
         PENDING_PARKS.load(Ordering::Relaxed)
     }
 
+    /// The wanted location, and a counter the worker watches so a change is
+    /// noticed exactly once.
     static LOCATION: Mutex<Option<(u64, Location)>> = Mutex::new(None);
     static LOCATION_EPOCH: AtomicU64 = AtomicU64::new(0);
     /// The folder the tier actually resolved to, for Settings to show. `None`

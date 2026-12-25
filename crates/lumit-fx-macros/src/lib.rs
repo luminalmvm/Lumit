@@ -1,16 +1,9 @@
 //! `#[derive(Effect)]` — one declaration per built-in effect.
 //!
-//! **In plain terms.** An effect used to be written down five times in five
-//! files. This macro is what makes one of those five the source of the rest: you
-//! write a struct whose fields are the effect's controls, with the slider range
-//! and the default written on each field, and the macro produces the catalogue
-//! entry, the compile-time parameter ids, and the reader that pulls the controls
-//! back out of a rendered frame's numbers.
-//!
-//! The generated code is deliberately boring — a `const` struct literal and a
-//! field-by-field constructor — so that what an effect *is* stays readable in the
-//! expansion. See `docs/impl/effect-registry.md` §2.1 for the shape and the full
-//! attribute table.
+//! You write a struct whose fields are the effect's controls, with the slider
+//! range and the default written on each field, and the macro produces the
+//! catalogue entry, the compile-time parameter ids, and the reader that pulls
+//! the controls back out of a rendered frame's numbers.
 //!
 //! Four parameters are **injected** rather than declared: the Matte layer row,
 //! its Invert switch and its Channel choice, which every effect
@@ -298,13 +291,6 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     // not work. There is no field to read back, so `read()` is untouched — the
     // layer binding rides beside the op and the switch is read out of
     // the bag by whoever consumes the matte, not by `read()`.
-    //
-    // **Injected only where it is wanted and missing.** An effect that claims
-    // the matte inside its own maths still takes the generic row (Gaussian blur
-    // and Glow do), so the test is the role's parameter *id*, not whether the
-    // meaning is generic. An effect that owned the idea first already declares
-    // the row itself — the Lens flare's `matte`, Depth of field's `depth` —
-    // and injecting a second one would give it two rows with one id.
     let matte_role = matte.tokens();
     let inject = matte.role() == Some(MATTE_PARAM) && !declared.iter().any(|d| d == MATTE_PARAM);
     if inject {

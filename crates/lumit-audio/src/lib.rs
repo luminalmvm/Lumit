@@ -335,12 +335,6 @@ impl OutputDevices {
     /// Which output a stored choice actually resolves to: the chosen one while
     /// it is still here, else the system default, else the first output there
     /// is. `None` only when the machine has no output at all.
-    ///
-    /// This is the whole of the falling-back rule, and it is a plain function
-    /// over a list so it can be tested without a sound card: a device that has
-    /// been unplugged since the choice was made lands on the default calmly,
-    /// and the caller can see it happened by comparing the answer with what it
-    /// asked for.
     #[must_use]
     pub fn resolve(&self, wanted: Option<&str>) -> Option<String> {
         let known = |id: &str| self.devices.iter().any(|d| d.id == id);
@@ -667,9 +661,7 @@ impl AudioEngine {
     }
 }
 
-/// A read-only, `Send + Sync` view of an [`AudioEngine`]'s playback clock —
-/// see [`AudioEngine::clock`]. Holding one does not keep audio playing; it
-/// only observes the frames the realtime callback has consumed.
+/// See [`AudioEngine::clock`]. Holding one does not keep audio playing.
 #[derive(Clone)]
 pub struct ClockHandle {
     shared: Arc<Shared>,
@@ -679,7 +671,6 @@ pub struct ClockHandle {
 /// **One step of the filling thread**: make a waiting scrub ready, then decode
 /// the block the playhead will need soonest. `true` when it decoded one, which
 /// means there may be another and it should be called again at once.
-///
 fn fill_ahead(shared: &Shared, rate: u32) -> bool {
     let plan = shared.plan.load_full();
     let Some(plan) = plan else {
@@ -874,9 +865,8 @@ fn fill(
         playhead += frames;
         at += frames;
     }
-    // Only if nothing moved the playhead meanwhile. A seek that landed while
-    // this buffer was being mixed used to be written over here, and the
-    // sound then carried on from where it had been.
+    // Only if nothing moved the playhead meanwhile, such as a seek that landed
+    // while this buffer was being mixed.
     if shared
         .playhead
         .compare_exchange(began, playhead, Ordering::Relaxed, Ordering::Relaxed)

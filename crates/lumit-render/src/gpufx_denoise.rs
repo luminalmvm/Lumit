@@ -1,5 +1,3 @@
-//! Denoise's GPU pass, kept beside the dispatch table rather than in it.
-//!
 //! The neighbour frames and the motion measured to each arrive whole
 //! ([`AuxKind::FlowFields`]). A neighbour is averaged in only when a field came
 //! with it: the decode files none for the other side of a cut, for the same

@@ -2,16 +2,8 @@
 //! the speech into windows, writing each window down as it fills, and at the
 //! end putting the fillers, paragraphs and speakers in.
 //!
-//! A stretch of speech is padded by a fifth of a second either side and kept
-//! until the stretches waiting add up to more than thirty seconds; then as
-//! many as fit go into one window, the silence between them left out. A
-//! stretch that runs past thirty seconds on its own is cut where the listener
-//! was least sure it was speech, in its last ten seconds. Each window's word
-//! times are worked out inside the window and then mapped back onto the
-//! recording through the pieces it was made from. When Whisper skips five
-//! seconds or more of a window, that stretch goes back to the front of the
-//! queue and is written on its own. Audio that every window has
-//! finished with is let go, so an hour costs what one window costs.
+//! Audio that every window has finished with is let go, so an hour costs what
+//! one window costs.
 //!
 //! # Thread role and contract
 //!
