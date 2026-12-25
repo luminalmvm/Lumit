@@ -20,6 +20,7 @@
 //! they share, locked for one push, pop or read at a time.
 
 pub mod frames;
+mod pieces;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -36,7 +37,8 @@ use lumit_core::model::{
 use lumit_core::sequence::ClipSource;
 use lumit_core::stabilise::analysis::{self, Analysis};
 use lumit_core::stabilise::resolve::{forward, reversed};
-use lumit_core::stabilise::rows::choice;
+use lumit_core::stabilise::rows::{choice, Reader};
+use lumit_core::stabilise::span::{reads, Reads};
 use lumit_track::exclude::ExclusionMask;
 use lumit_track::solve::SolveError;
 use lumit_track::stabilise::{analyse as fit_analysis, to_tracked, Shape, StabiliseError};
@@ -71,7 +73,8 @@ pub struct Job {
     /// A press of Analyse: the clip is analysed again even when the sidecar
     /// has an answer. Every automatic start reads the sidecar first.
     pub fresh: bool,
-    pub range: Option<(f64, f64)>,
+    pub reads: Reads,
+    pub family: Key,
     /// The rate the source plays at now where the item sets one over the
     /// file's own, which the range's seconds are counted in.
     pub rate: Option<f64>,
@@ -88,7 +91,7 @@ pub fn key_for(
     fingerprint: &Fingerprint,
     settings: AnalysisSettings,
     masks: &MaskTrack,
-    range: Option<(f64, f64)>,
+    reads: Reads,
     rate: Option<f64>,
 ) -> Key {
     let mut h = blake3::Hasher::new();
@@ -99,8 +102,12 @@ pub fn key_for(
             .file_name()
             .as_bytes(),
     );
-    if let Some((a, b)) = range {
-        h.update(b"frames/");
+    if let Reads::Between((a, b)) | Reads::Pieces((a, b)) = reads {
+        h.update(if matches!(reads, Reads::Pieces(_)) {
+            b"pieces/"
+        } else {
+            b"frames/"
+        });
         h.update(&a.to_le_bytes());
         h.update(&b.to_le_bytes());
         h.update(&rate.unwrap_or(0.0).to_le_bytes());
@@ -123,7 +130,7 @@ pub fn job_for(
     path: impl Into<lumit_media::sequence::MediaSource>,
     fingerprint: &Fingerprint,
     fresh: bool,
-    range: Option<(f64, f64)>,
+    reads: Reads,
 ) -> Option<Job> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
@@ -146,13 +153,14 @@ pub fn job_for(
     Some(Job {
         effect: fx.id,
         source: item,
-        key: key_for(fingerprint, settings, &masks, range, rate),
+        key: key_for(fingerprint, settings, &masks, reads, rate),
+        family: pieces::family(fingerprint, settings, &masks, rate, rate_scale),
         on_disk: true,
         settings,
         masks,
         open: Box::new(move || MediaLuma::open(&path).map(|s| Box::new(s) as Box<dyn LumaFrames>)),
         fresh,
-        range,
+        reads,
         rate,
         rate_scale,
     })
@@ -164,7 +172,7 @@ pub fn job_for_precomp(
     layer: &Layer,
     fx: &EffectInstance,
     fresh: bool,
-    range: Option<(f64, f64)>,
+    reads: Reads,
 ) -> Option<Job> {
     let LayerKind::Precomp { comp: nested } = layer.kind else {
         return None;
@@ -186,7 +194,8 @@ pub fn job_for_precomp(
     Some(Job {
         effect: fx.id,
         source: nested,
-        key: key_for(&named, settings, &masks, range, None),
+        key: key_for(&named, settings, &masks, reads, None),
+        family: pieces::family(&named, settings, &masks, None, 1.0),
         on_disk: false,
         settings,
         masks,
@@ -194,9 +203,24 @@ pub fn job_for_precomp(
             CompLuma::open(doc, nested).map(|s| Box::new(s) as Box<dyn LumaFrames>)
         }),
         fresh,
-        range,
+        reads,
         rate: None,
         rate_scale: 1.0,
+    })
+}
+
+#[must_use]
+pub fn asked_of(
+    doc: &Arc<Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    inst: &EffectInstance,
+) -> Reads {
+    reads(&Reader {
+        doc,
+        comp,
+        layer,
+        inst,
     })
 }
 
@@ -206,7 +230,7 @@ fn job_in(
     layer: &Layer,
     fx: &EffectInstance,
 ) -> Option<Job> {
-    let range = lumit_core::planes::source_span(fx, Some(layer), comp);
+    let reads = asked_of(doc, comp, layer, fx);
     match layer.kind {
         LayerKind::Footage { item: media } => {
             let footage = doc.items.iter().find_map(|i| match i {
@@ -222,9 +246,9 @@ fn job_in(
                 PathBuf::from(&footage.media.absolute_path),
                 fingerprint,
             );
-            job_for(layer, fx, path, &fingerprint, false, range)
+            job_for(layer, fx, path, &fingerprint, false, reads)
         }
-        LayerKind::Precomp { .. } => job_for_precomp(doc, layer, fx, false, range),
+        LayerKind::Precomp { .. } => job_for_precomp(doc, layer, fx, false, reads),
         _ => None,
     }
 }
@@ -337,6 +361,7 @@ pub fn forget(keep: impl Fn(&Uuid) -> bool) {
         q.asked.retain(|id, _| keep(id));
     }
     analysis::retain(&keep);
+    pieces::retain(&keep);
     lumit_core::stabilise::plan::retain(&keep);
     lumit_core::stabilise::rows::retain(&keep);
 }
@@ -535,26 +560,14 @@ fn read_by(
     }
 }
 
-fn pending(doc: &Document, of: &[(Uuid, Uuid)]) -> usize {
-    of.iter()
-        .filter(|(comp, layer)| {
-            let Some(l) = doc
-                .comp(*comp)
-                .and_then(|c| c.layers.iter().find(|l| l.id == *layer))
-            else {
-                return false;
-            };
-            let Some(fx) = forward(l) else {
-                return false;
-            };
-            let running = matches!(
-                progress(fx.id),
-                Some(Progress::Queued | Progress::Tracking { .. } | Progress::Solving)
-            );
-            let source = lumit_core::fx::effects::stabilise::source_of(l);
-            running && analysis::filed(fx.id).is_none_or(|f| Some(f.source) != source)
-        })
-        .count()
+fn pending(of: &[(Uuid, Key)]) -> bool {
+    of.iter().any(|(effect, key)| {
+        let running = matches!(
+            progress(*effect),
+            Some(Progress::Queued | Progress::Tracking { .. } | Progress::Solving)
+        );
+        running && analysis::filed(*effect).is_none_or(|f| f.key != *key)
+    })
 }
 
 pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
@@ -566,14 +579,15 @@ pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
 /// any that are missing, then waits. `false` when `stop` said to give up.
 pub fn wait_for(doc: &Arc<Document>, comp: Option<Uuid>, stop: &dyn Fn() -> bool) -> bool {
     let of = drawn(doc, comp);
+    let mut asked = Vec::new();
     for job in open_jobs(doc, Some(&of)) {
-        let source = job.source;
-        if analysis::filed(job.effect).is_none_or(|f| f.source != source) {
+        asked.push((job.effect, job.key));
+        if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
             ask(job);
         }
     }
     loop {
-        if pending(doc, &of) == 0 {
+        if !pending(&asked) {
             return true;
         }
         if stop() {
@@ -644,6 +658,9 @@ fn spawn_runner() -> bool {
 /// what was asked, a frame that would not decode, is filed for the session
 /// but never written as the whole.
 fn run(job: Job, cancel: &Arc<AtomicBool>) -> Progress {
+    if let Reads::Pieces(span) = job.reads {
+        return pieces::run(job, span, cancel);
+    }
     let dir = crate::track::cache_dir();
     if job.on_disk && !job.fresh {
         if let Some(found) = dir.as_deref().and_then(|d| read_sidecar(d, &job.key)) {
@@ -687,6 +704,22 @@ fn frames_in(range: Option<(f64, f64)>, fps: f64, clip: usize) -> (usize, usize)
     range.map_or((0, clip.saturating_sub(1)), |(a, b)| (pick(a), pick(b)))
 }
 
+fn shrunk(masks: Vec<ExclusionMask>, scale: f64) -> Vec<ExclusionMask> {
+    masks
+        .into_iter()
+        .map(|m| {
+            let (contours, inverted) = m.outlines();
+            ExclusionMask::from_contours(
+                contours
+                    .iter()
+                    .map(|c| c.iter().map(|p| to_tracked(*p, scale)).collect())
+                    .collect(),
+                inverted,
+            )
+        })
+        .collect()
+}
+
 /// Read, follow and fit. A pure function of the frames and the settings.
 /// Answers the analysis and whether every frame asked for was read.
 fn analyse(
@@ -694,15 +727,19 @@ fn analyse(
     cancel: &Arc<AtomicBool>,
     report: &dyn Fn(Progress),
 ) -> Result<(Analysis, bool), AnalysisError> {
-    let (range, rate) = (job.range, job.rate);
+    let rate = job.rate;
+    let range = match job.reads {
+        Reads::Whole => None,
+        Reads::Between(span) | Reads::Pieces(span) => Some(span),
+    };
     let feed = frames::start(
         job.open,
-        move |clip, fps| frames_in(range, rate.unwrap_or(fps), clip),
+        move |o| vec![frames_in(range, rate.unwrap_or(o.fps), o.clip)],
         Arc::clone(cancel),
     )
     .ok_or(AnalysisError::Unreadable)?;
     let o = feed.opened;
-    let (first, last) = frames_in(job.range, job.rate.unwrap_or(o.fps), o.clip);
+    let (first, last) = frames_in(range, rate.unwrap_or(o.fps), o.clip);
     let total = last.saturating_sub(first) + 1;
     let (tw, th) = o.tracked();
     if tw < 32 || th < 32 {
@@ -711,21 +748,7 @@ fn analyse(
     // Masks arrive in layer pixels; the tracker works `div` decoded pixels to
     // one, and a nested comp is decoded smaller than its layer.
     let scale = o.to_layer * o.div as f64;
-    let shrink = |masks: Vec<ExclusionMask>| -> Vec<ExclusionMask> {
-        masks
-            .into_iter()
-            .map(|m| {
-                let (contours, inverted) = m.outlines();
-                ExclusionMask::from_contours(
-                    contours
-                        .iter()
-                        .map(|c| c.iter().map(|p| to_tracked(*p, scale)).collect())
-                        .collect(),
-                    inverted,
-                )
-            })
-            .collect()
-    };
+    let shrink = |masks| shrunk(masks, scale);
     let mut tracker = Tracker::new(tracker_settings(job.settings.density));
     let animated = job.masks.animated();
     if !animated {
@@ -857,3 +880,7 @@ pub fn open_jobs(doc: &Arc<Document>, of: Option<&[(Uuid, Uuid)]>) -> Vec<Job> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod pieces_tests;
