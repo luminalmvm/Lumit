@@ -689,7 +689,6 @@ pub mod double_types {
     pub const ANGLE: &str = "OfxParamDoubleTypeAngle";
     pub const SCALE: &str = "OfxParamDoubleTypeScale";
     pub const TIME: &str = "OfxParamDoubleTypeTime";
-    pub const ABSOLUTE_TIME: &str = "OfxParamDoubleTypeAbsoluteTime";
     pub const X: &str = "OfxParamDoubleTypeX";
     pub const X_ABSOLUTE: &str = "OfxParamDoubleTypeXAbsolute";
     pub const Y: &str = "OfxParamDoubleTypeY";
@@ -707,7 +706,6 @@ pub mod coordinates {
 
 pub mod string_modes {
     pub const SINGLE_LINE: &str = "OfxParamStringIsSingleLine";
-    pub const MULTI_LINE: &str = "OfxParamStringIsMultiLine";
     pub const FILE_PATH: &str = "OfxParamStringIsFilePath";
     pub const DIRECTORY_PATH: &str = "OfxParamStringIsDirectoryPath";
     pub const LABEL: &str = "OfxParamStringIsLabel";
@@ -727,10 +725,6 @@ pub mod prop_values {
     pub const CONTEXT_GENERAL: &str = "OfxImageEffectContextGeneral";
     pub const CONTEXT_GENERATOR: &str = "OfxImageEffectContextGenerator";
     pub const CONTEXT_TRANSITION: &str = "OfxImageEffectContextTransition";
-    /// The retimer context, which docs/12 §2.1 defers: real retimers ship as
-    /// filter or general effects.
-    pub const CONTEXT_RETIMER: &str = "OfxImageEffectContextRetimer";
-    pub const CONTEXT_PAINT: &str = "OfxImageEffectContextPaint";
     pub const RENDER_THREAD_SAFETY_FULLY_SAFE: &str = "OfxImageEffectRenderFullySafe";
     pub const RENDER_THREAD_SAFETY_INSTANCE_SAFE: &str = "OfxImageEffectRenderInstanceSafe";
     pub const RENDER_THREAD_SAFETY_UNSAFE: &str = "OfxImageEffectRenderUnsafe";
@@ -745,15 +739,10 @@ pub mod prop_values {
     pub const IMAGE_UN_PRE_MULTIPLIED: &str = "OfxImageAlphaUnPremultiplied";
     /// Macro `kOfxImageFieldNone`, string `OfxFieldNone`.
     pub const IMAGE_FIELD_NONE: &str = "OfxFieldNone";
-    /// Macro `kOfxImageFieldBoth`, string `OfxFieldBoth`.
-    pub const IMAGE_FIELD_BOTH: &str = "OfxFieldBoth";
     pub const CHANGE_USER_EDITED: &str = "OfxChangeUserEdited";
-    pub const CHANGE_PLUGIN_EDITED: &str = "OfxChangePluginEdited";
-    pub const CHANGE_TIME: &str = "OfxChangeTime";
 }
 
 pub mod message_types {
-    pub const FATAL: &str = "OfxMessageFatal";
     pub const ERROR: &str = "OfxMessageError";
     pub const WARNING: &str = "OfxMessageWarning";
     pub const MESSAGE: &str = "OfxMessageMessage";

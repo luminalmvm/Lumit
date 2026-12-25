@@ -359,15 +359,6 @@ impl Metadata {
     pub const AUTHOR: &'static str = "artist";
     pub const COPYRIGHT: &'static str = "copyright";
     pub const COMMENT: &'static str = "comment";
-    pub const CREATION_TIME: &'static str = "creation_time";
-
-    pub const STANDARD_KEYS: [&'static str; 5] = [
-        Self::TITLE,
-        Self::AUTHOR,
-        Self::COPYRIGHT,
-        Self::COMMENT,
-        Self::CREATION_TIME,
-    ];
 
     pub fn new() -> Self {
         Self::default()
@@ -392,23 +383,8 @@ impl Metadata {
         self.0.retain(|(k, _)| k != key);
     }
 
-    pub fn get(&self, key: &str) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-    }
-
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 }
 
@@ -749,7 +725,7 @@ impl ImageSequenceEncoder {
         self.next_pts += 1;
 
         self.video.send_frame(Some(&frame))?;
-        drain_packets(&mut self.video, &mut self.output, 0, false)
+        drain_packets(&mut self.video, &mut self.output, 0)
     }
 
     /// Flush the encoder and close the muxer. Idempotent, like the mp4 finish.
@@ -759,7 +735,7 @@ impl ImageSequenceEncoder {
         }
         self.finished = true;
         self.video.send_frame(None)?;
-        drain_packets(&mut self.video, &mut self.output, 0, true)?;
+        drain_packets(&mut self.video, &mut self.output, 0)?;
         self.output
             .write_trailer()
             .map_err(at("finishing the file"))?;
@@ -870,10 +846,6 @@ impl Encoder {
             (None, Some(a)) => a.codec.label(),
             (None, None) => "",
         }
-    }
-
-    pub fn has_video(&self) -> bool {
-        self.video.is_some()
     }
 
     /// Encode one tightly-packed RGBA frame (sRGB-encoded display output), at
@@ -990,12 +962,12 @@ impl Encoder {
         } = self;
         if let Some(track) = video.as_mut() {
             track.ctx.send_frame(None)?;
-            drain_packets(&mut track.ctx, output, 0, true)?;
+            drain_packets(&mut track.ctx, output, 0)?;
         }
         for track in audio.iter_mut().chain(more_audio) {
             pump_audio(track, output, true)?;
             track.ctx.send_frame(None)?;
-            drain_packets(&mut track.ctx, output, track.stream_index, true)?;
+            drain_packets(&mut track.ctx, output, track.stream_index)?;
         }
         self.output
             .write_trailer()
@@ -1015,7 +987,7 @@ fn send_picture(
     track.next_pts += 1;
     stamp_colour(&mut picture, track.colour);
     track.ctx.send_frame(Some(&picture))?;
-    drain_packets(&mut track.ctx, output, 0, false)
+    drain_packets(&mut track.ctx, output, 0)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1154,9 +1126,6 @@ fn sliced_scaler(width: i32, height: i32, from: i32, to: i32) -> Result<SwsConte
 /// these bytes land in the file.
 #[cfg(not(target_arch = "wasm32"))]
 fn set_container_metadata(output: &mut AVFormatContextOutput, metadata: &Metadata) {
-    if metadata.is_empty() {
-        return;
-    }
     let mut dict: *mut ffi::AVDictionary = std::ptr::null_mut();
     for (key, value) in metadata.iter() {
         let (Ok(k), Ok(v)) = (CString::new(key), CString::new(value)) else {
@@ -1313,19 +1282,15 @@ fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaEr
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);
         ctx.send_frame(Some(&frame))?;
-        read_packets(&mut ctx, false, &mut keep)?;
+        read_packets(&mut ctx, &mut keep)?;
     }
     ctx.send_frame(None)?;
-    read_packets(&mut ctx, true, &mut keep)?;
+    read_packets(&mut ctx, &mut keep)?;
     Ok(headers)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_packets(
-    ctx: &mut AVCodecContext,
-    at_eof: bool,
-    seen: &mut impl FnMut(&[u8]),
-) -> Result<(), MediaError> {
+fn read_packets(ctx: &mut AVCodecContext, seen: &mut impl FnMut(&[u8])) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
             Ok(packet) => {
@@ -1335,7 +1300,6 @@ fn read_packets(
                     seen(unsafe { std::slice::from_raw_parts(packet.data, len) });
                 }
             }
-            Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),
             Err(e) => return Err(e.into()),
@@ -1489,7 +1453,7 @@ fn encode_audio_frame(
     frame.set_pts(track.next_pts);
     track.next_pts += i64::try_from(n).unwrap_or(0);
     track.ctx.send_frame(Some(&frame))?;
-    drain_packets(&mut track.ctx, output, track.stream_index, false)
+    drain_packets(&mut track.ctx, output, track.stream_index)
 }
 
 /// Move every ready packet from `ctx` into the container, interleaved with
@@ -1501,7 +1465,6 @@ fn drain_packets(
     ctx: &mut AVCodecContext,
     output: &mut AVFormatContextOutput,
     stream_index: usize,
-    at_eof: bool,
 ) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
@@ -1528,7 +1491,6 @@ fn drain_packets(
                     .interleaved_write_frame(&mut packet)
                     .map_err(at("writing to the file"))?;
             }
-            Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),
             Err(e) => return Err(e.into()),

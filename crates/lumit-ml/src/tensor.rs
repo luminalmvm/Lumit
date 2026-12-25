@@ -69,20 +69,6 @@ pub(crate) fn unpack_u16(planes: &[f32], pixels: usize) -> Vec<u8> {
 }
 
 #[must_use]
-pub fn pack_f32(rgba: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<f32> {
-    let pixels = width * height;
-    let mut out = vec![0.0f32; 3 * pixels];
-    for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
-        for pixel in 0..pixels {
-            let value = rgba.get(pixel * 4 + channel).copied().unwrap_or(0.0);
-            out[channel * pixels + pixel] = (value - mean) / std;
-        }
-    }
-    out
-}
-
-#[must_use]
 pub fn unpack_u8(planes: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<u8> {
     let pixels = width * height;
     let mut out = vec![255u8; 4 * pixels];
@@ -93,26 +79,6 @@ pub fn unpack_u8(planes: &[f32], width: usize, height: usize, norm: Option<Norma
                 .get(channel * pixels + pixel)
                 .map_or(0.0, |v| v * std + mean);
             out[pixel * 4 + channel] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-        }
-    }
-    out
-}
-
-#[must_use]
-pub fn unpack_f32(
-    planes: &[f32],
-    width: usize,
-    height: usize,
-    norm: Option<Normalise>,
-) -> Vec<f32> {
-    let pixels = width * height;
-    let mut out = vec![1.0f32; 4 * pixels];
-    for channel in 0..3 {
-        let (mean, std) = scale(norm, channel);
-        for pixel in 0..pixels {
-            out[pixel * 4 + channel] = planes
-                .get(channel * pixels + pixel)
-                .map_or(0.0, |v| v * std + mean);
         }
     }
     out
@@ -305,14 +271,10 @@ fn resample(src: &[u8], pixel: Pixel, from: (usize, usize), to: (usize, usize)) 
     }
     for y in 0..out_height {
         let y0 = y * height / out_height;
-        let y1 = (((y + 1) * height).div_ceil(out_height))
-            .max(y0 + 1)
-            .min(height);
+        let y1 = ((y + 1) * height).div_ceil(out_height);
         for x in 0..out_width {
             let x0 = x * width / out_width;
-            let x1 = (((x + 1) * width).div_ceil(out_width))
-                .max(x0 + 1)
-                .min(width);
+            let x1 = ((x + 1) * width).div_ceil(out_width);
             let mut sum = [0u32; 4];
             let mut count = 0u32;
             for row in y0..y1 {

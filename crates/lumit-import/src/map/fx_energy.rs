@@ -62,8 +62,8 @@ pub(super) fn energy_line(
     {
         fx.set("paths", EffectValue::Choice(1));
     }
-    fx.point(conv, &id("Core Start", 0), "start_x", "start_y", 1.0);
-    fx.point(conv, &id("Core End", 0), "end_x", "end_y", 1.0);
+    fx.point(conv, &id("Core Start", 0), "start_x", "start_y");
+    fx.point(conv, &id("Core End", 0), "end_x", "end_y");
     // Core Size 3 is Energy line's 10 px core.
     fx.float(conv, &id("Core Size", 0), "core_size", 10.0 / 3.0, 0.0);
     // 0 to 25 onto Energy line's 40 to 100 per cent: its softest core is
