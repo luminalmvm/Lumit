@@ -46,6 +46,93 @@ class _FootagePreview {
 }
 
 extension _CutLandings on _CutTimelinePanelFrbState {
+  int _itemFrames(LumitUiState ui, ItemReference item) {
+    final still = (5 * ui.model.fps).round();
+    return switch (item) {
+      ItemReference_Footage(:final field0) =>
+        ui.footageFramesHere(field0) ?? still,
+      ItemReference_Composition(:final field0) => ui.framesHere(field0),
+      ItemReference_Solid() => still,
+      _ => 0,
+    };
+  }
+
+  Future<void> _dropItems(
+      CompositionReference comp, List<ItemReference> items, Offset global,
+      CutLanding landing) async {
+    final ui = _ui;
+    if (ui == null) return;
+    final footage = [
+      for (final item in items)
+        if (item case ItemReference_Footage(:final field0)) field0,
+    ];
+    if (widget.audio || !items.any((item) =>
+        item is ItemReference_Composition || item is ItemReference_Solid)) {
+      if (footage.isNotEmpty) {
+        await _dropFootage(comp, footage, _planFootage(ui, landing, global));
+      }
+      return;
+    }
+    final revision = comp.documentRevision();
+    var onto = landing.track == null ? null : _tracks[landing.track!].entry.layer;
+    var frame = landing.frame;
+    final facts = <FootageReference, BridgeMediaInfo>{};
+    for (final f in footage.toSet()) {
+      try {
+        final read = ui.itemFacts(f) ?? await f.mediaInfo();
+        if (read != null) facts[f] = read;
+      } catch (_) {}
+    }
+    if (!mounted || ui.selectedComp != comp) return;
+    if (revision != comp.documentRevision()) {
+      ui.reportCut(BridgeCutResult.stale);
+      return;
+    }
+    if (!footage.every(facts.containsKey)) {
+      ui.reportCut(BridgeCutResult.missingStreams);
+      return;
+    }
+    var result = BridgeCutResult.nothing;
+    var placed = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
+      for (final item in items) {
+        final CutPlaced done;
+        switch (item) {
+          case ItemReference_Footage(:final field0):
+            final read = facts[field0];
+            if (read == null) continue;
+            done = cutPlaceFootage(ui, comp, [(field0, read)],
+                target: onto, frame: frame);
+          case ItemReference_Composition() || ItemReference_Solid():
+            final landed = _cut(() => item is ItemReference_Composition
+                ? comp.cutPlaceComp(
+                    target: onto, comp: item.field0, atFrame: frame)
+                : comp.cutPlaceSolid(
+                    target: onto,
+                    solid: (item as ItemReference_Solid).field0,
+                    atFrame: frame));
+            final went = landed == BridgeCutResult.done;
+            done = (
+              result: landed,
+              placed: went,
+              onto: onto ?? (went ? comp.getLayers().firstOrNull : null),
+              frame: frame + _itemFrames(ui, item),
+            );
+          default:
+            continue;
+        }
+        result = done.result;
+        placed |= done.placed;
+        if (result != BridgeCutResult.done) break;
+        (onto, frame) = (done.onto, done.frame);
+      }
+    });
+    _afterCut(result);
+    if (placed && result != BridgeCutResult.done) {
+      _afterCut(BridgeCutResult.done);
+    }
+  }
+
   _FootagePlan _planFootage(LumitUiState ui, CutLanding landing, Offset global) {
     final track = landing.track == null ? null : _tracks[landing.track!];
     final at = _pointOnLanes(global);
@@ -72,7 +159,8 @@ extension _CutLandings on _CutTimelinePanelFrbState {
   void _previewDrop(CompositionReference comp, Object data, CutLanding? landing, Offset global) {
     final ui = _ui;
     final revision = _tracksRevision;
-    if (data is! FootageDragData || ui == null || revision == null || landing == null) {
+    if (data is! FootageDragData || ui == null || revision == null || landing == null ||
+        data.items.any((item) => item is! ItemReference_Footage)) {
       _footagePreview.clear();
       _landing.value = [if (landing != null) landing];
       return;

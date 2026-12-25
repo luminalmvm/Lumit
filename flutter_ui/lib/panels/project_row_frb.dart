@@ -551,9 +551,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onDragEnd: () => _letGo(items),
         data: FootageDragData(
           dragged,
-          dragged.length > 1
-              ? l10n.projectItemCount(dragged.length)
-              : widget.name,
+          label,
           items: items,
         ),
         feedback: _DragFeedbackFrb(name: label),
@@ -565,7 +563,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onDragStarted: dragOut.start,
         onDragUpdate: widget.onFileOut == null ? null : _pull,
         onDragEnd: () => _letGo(items),
-        data: SolidDragData(field0, widget.name, items: items),
+        data: SolidDragData(field0, label, items: items),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
       );
@@ -577,7 +575,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           onDragEnd: () => _letGo(items),
           data: widget.nodeGraph
             ? NodeGraphDragData(field0, widget.name)
-            : CompDragData(field0, widget.name),
+            : CompDragData(field0, label, items: items),
         feedback: _DragFeedbackFrb(name: widget.name,
             icon: widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp),
         child: row,

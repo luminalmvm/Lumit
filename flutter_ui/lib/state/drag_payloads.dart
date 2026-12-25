@@ -58,6 +58,11 @@ class SolidDragData {
 }
 
 List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final items) ||
+      CompDragData(:final items) ||
+      SolidDragData(:final items)
+          when items.isNotEmpty =>
+        items,
       FootageDragData(:final footage) => [
           for (final f in footage) ItemReference.footage(f),
         ],

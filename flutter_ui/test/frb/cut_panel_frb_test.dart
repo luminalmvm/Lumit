@@ -279,7 +279,8 @@ void main() {
       await gesture.up();
       await tester.pump(const Duration(seconds: 1));
 
-      final clips = layer.getClips();
+      final clips = layer.getClips().toList()
+        ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
       expect(clips, hasLength(3));
       expect([for (final c in clips) c.endFrame - c.startFrame],
           [240, 240, 240]);

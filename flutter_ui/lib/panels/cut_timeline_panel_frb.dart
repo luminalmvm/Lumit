@@ -134,6 +134,7 @@ import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
+import 'insert_footage.dart' show CutPlaced, cutPlaceFootage;
 import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix,
     retimePath, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
@@ -3851,27 +3852,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final index = cutTrackAt(_tracks, at.dy, _tops);
     if (index != null && at.dy >= _tops[index] + _heightOf(_tracks[index])) return null;
     final fps = ui.model.fps;
-    // A still or a file not yet probed has no length of its own, so it is
-    // drawn as long as a still lands.
     final still = (5 * fps).round();
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || facts.duration.den <= 0 || facts.duration.num <= 0) return still;
-      return max(1, (rationalSeconds(facts.duration) * fps).round());
-    }
-
     final (length, label, picture) = switch (data) {
-      FootageDragData(:final footage, :final label) => (
-          footage.fold<int>(0, (n, f) => n + footageFrames(f)),
+      FootageDragData(:final label) ||
+      CompDragData(:final label) ||
+      SolidDragData(:final label) => (
+          droppedProjectItems(data)!
+              .fold<int>(0, (n, item) => n + _itemFrames(ui, item)),
           label,
-          false,
+          data is! FootageDragData,
         ),
-      CompDragData(:final comp, :final label) => (
-          comp.durationFrames().toInt(),
-          label,
-          true,
-        ),
-      SolidDragData(:final label) => (still, label, true),
       LibraryDragData(:final label,:final seconds)=>(seconds>0?(seconds*fps).round():still,label,false),
       TemplateDragData(:final label, :final seconds) => (
           seconds > 0 ? (seconds * fps).round() : still,
@@ -3891,11 +3881,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             kind != CutTrackKind.layerSound;
     final axis = _laneAxis;
     final snapped = snappedDelta(
-      rawFrames: axis.frameAtExact(at.dx),
+      rawFrames: at.dx < 0 ? ui.playheadFrame.value.toDouble() : axis.frameAtExact(at.dx),
       perFrame: axis.perFrame,
       sources: [0, length.toDouble()],
       targets: _snapTargets,
-      magnet: _magnet,
+      magnet: _magnet && at.dx >= 0,
       drag: _landingSnap,
     );
     return (
@@ -3992,22 +3982,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     ui.commitClipEdit(action, revision: revision);
   }
 
-  void _dropComp(
-      CompositionReference comp, CompositionReference dropped, Offset global,
-      {int? atFrame}) {
-    final ui = _ui;
-    if (ui == null) return;
-    final at = _pointOnLanes(global);
-    final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
-    final track = index == null ? null : _tracks[index];
-    final target =
-        track?.takesClips == true ? track!.entry.layer : null;
-    final frame = atFrame ??
-        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    _afterCut(_cut(() =>
-        comp.cutPlaceComp(target: target, comp: dropped, atFrame: frame)));
-  }
-
   Future<void> _dropTemplate(
       CompositionReference comp, String path, Offset global,
       {int? atFrame}) async {
@@ -4024,22 +3998,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         Provider.of<LumitState>(context, listen: false), ui, comp, path,
         target: target, frame: frame);
     if (mounted) _afterWrite();
-  }
-
-  void _dropSolid(
-      CompositionReference comp, SolidReference solid, Offset global,
-      {int? atFrame}) {
-    final ui = _ui;
-    if (ui == null) return;
-    final at = _pointOnLanes(global);
-    final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
-    final track = index == null ? null : _tracks[index];
-    final target =
-        track?.kind == CutTrackKind.picture ? track!.entry.layer : null;
-    final frame = atFrame ??
-        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    _afterCut(_cut(() =>
-        comp.cutPlaceSolid(target: target, solid: solid, atFrame: frame)));
   }
 
   ({CutTrack track, BridgeClip? clip})? _effectTargetAt(
@@ -4271,14 +4229,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                   final files=await resolveLibraryDrop(context.read<LumitState>(),ui,comp,drag,landing.frame);
                   if(!mounted||ui.selectedComp!=comp)return;
                   if(files.isNotEmpty){await _dropFootage(comp,files,plan);}else if(drag.arrangement){_afterWrite();}
-                case FootageDragData(:final footage):
+                case FootageDragData() || CompDragData() || SolidDragData():
                   if (landing != null) {
-                    await _dropFootage(comp, footage, _planFootage(ui, landing, details.offset));
+                    await _dropItems(comp, droppedProjectItems(details.data)!,
+                        details.offset, landing);
                   }
-                case CompDragData(comp: final dropped):
-                  _dropComp(comp, dropped, details.offset, atFrame: frame);
-                case SolidDragData(:final solid):
-                  _dropSolid(comp, solid, details.offset, atFrame: frame);
                 case TemplateDragData(:final path):
                   await _dropTemplate(comp, path, details.offset,
                       atFrame: frame);
