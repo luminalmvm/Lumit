@@ -176,6 +176,28 @@ extension PanelPane on Panel {
 
 enum DockAxis { horizontal, vertical }
 
+const presetsStamp = 'presets_panel';
+
+bool _lacksPresets(DockSplit root) {
+  final panes = panesIn(root);
+  return panes.contains(Panel.effectsAndPresets.pane()) &&
+      !panes.contains(Panel.presets.pane());
+}
+
+void _addPresets(DockSplit root) {
+  if (!_lacksPresets(root)) return;
+  final effects = Panel.effectsAndPresets.pane();
+  final (:split, :tile, :index) = _tileOf(root, effects)!;
+  if (tile is DockTabs) {
+    final front = tile.activePane.id;
+    final at = tile.children.indexWhere((c) => c.id == effects) + 1;
+    tile.children.insert(at, DockPane(Panel.presets));
+    tile.active = tile.children.indexWhere((c) => c.id == front);
+  } else {
+    split.children[index] = DockTabs([tile as DockPane, DockPane(Panel.presets)]);
+  }
+}
+
 sealed class DockNode {
   Map<String, dynamic> toJson();
 
@@ -187,7 +209,13 @@ sealed class DockNode {
   /// go, and every workspace saved while one existed still names it. Read as a
   /// fault, that stored layout would take the settings down with it. Dropped,
   /// the arrangement opens as it was minus the panel that has gone.
-  static DockNode? fromJson(Map<String, dynamic> j) => switch (j['kind']) {
+  static DockNode? fromJson(Map<String, dynamic> j) {
+    final read = _read(j);
+    if (read is DockSplit && j[presetsStamp] != true) _addPresets(read);
+    return read;
+  }
+
+  static DockNode? _read(Map<String, dynamic> j) => switch (j['kind']) {
         'pane' => switch (Panel.values.asNameMap()[j['panel']]) {
             // A missing or nonsense instance is the first one, which is what
             // every arrangement written before panes had numbers means.
@@ -212,7 +240,7 @@ sealed class DockNode {
     final open = <PaneId>{};
     final shares = <PaneId, double>{};
     for (var i = 0; i < raw.length; i++) {
-      final pane = fromJson(raw[i] as Map<String, dynamic>);
+      final pane = _read(raw[i] as Map<String, dynamic>);
       if (pane is! DockPane) continue;
       children.add(pane);
       if (wasOpen.contains(i)) open.add(pane.id);
@@ -244,7 +272,7 @@ sealed class DockNode {
     final children = <DockNode>[];
     final shares = <double>[];
     for (var i = 0; i < raw.length; i++) {
-      final child = fromJson(raw[i] as Map<String, dynamic>);
+      final child = _read(raw[i] as Map<String, dynamic>);
       if (child == null) continue;
       children.add(child);
       shares.add(i < weights.length ? (weights[i] as num).toDouble() : 1);
@@ -396,6 +424,7 @@ class DockSplit extends DockNode {
   @override
   Map<String, dynamic> toJson() => {
         'kind': 'split',
+        if (_lacksPresets(this)) presetsStamp: true,
         'axis': axis.name,
         // A copy: the live list is mutated in place as splitters are dragged,
         // and a caller that keeps this map — the per-project session
@@ -568,7 +597,7 @@ class DockWindow {
     if (id is! num || tree is! Map) return null;
     final DockNode? parsed;
     try {
-      parsed = DockNode.fromJson(tree.cast<String, dynamic>());
+      parsed = DockNode._read(tree.cast<String, dynamic>());
     } catch (_) {
       return null;
     }
