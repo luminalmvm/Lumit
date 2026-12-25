@@ -87,7 +87,7 @@ pub(super) fn feed_layer(
     for graph in layer.effects.iter().filter_map(node_graph::comp_of) {
         feed_comp(h, doc, &graph, |_| (now, then), visited);
     }
-    let mut within = |id: &Uuid, at: &dyn Fn(&Composition, f64) -> f64| {
+    let mut within = |h: &mut blake3::Hasher, id: &Uuid, at: &dyn Fn(&Composition, f64) -> f64| {
         let times = |nested: &Composition| (at(nested, now), at(nested, then));
         feed_comp(h, doc, id, times, visited);
     };
@@ -95,14 +95,14 @@ pub(super) fn feed_layer(
         LayerKind::Footage { .. } => {
             feed(h, (layer.source_time_at(now), layer.source_time_at(then)));
         }
-        LayerKind::Precomp { comp } => within(comp, &|nested, lt| {
+        LayerKind::Precomp { comp } => within(h, comp, &|nested, lt| {
             lumit_core::model::nested_source_time(layer, nested, lt)
         }),
         LayerKind::Sequence { clips } => {
             for clip in clips.iter().filter(|c| c.contains(now)) {
                 match &clip.source {
                     ClipSource::Comp(comp) => {
-                        within(comp, &|nested, lt| clip.nested_time(nested, lt));
+                        within(h, comp, &|nested, lt| clip.nested_time(nested, lt));
                     }
                     ClipSource::Footage(_) => {
                         feed(h, (clip.held_source_time(now), clip.held_source_time(then)))

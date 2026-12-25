@@ -1505,17 +1505,13 @@ fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
     let mut gain = 1.0;
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
-    if since < head {
-        if !joined[0] {
-            gain *= opacity(clip.fade_in.shape, since / head);
-        }
+    if since < head && !joined[0] {
+        gain *= opacity(clip.fade_in.shape, since / head);
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
-    if left < tail {
-        if !joined[1] {
-            gain *= opacity(clip.fade_out.shape, left / tail);
-        }
+    if left < tail && !joined[1] {
+        gain *= opacity(clip.fade_out.shape, left / tail);
     }
     gain
 }
