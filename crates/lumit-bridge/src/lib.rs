@@ -103,12 +103,14 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod gathered;
 #[cfg(windows)]
 mod heap;
 mod lanes;
 #[cfg(feature = "media")]
 mod layered;
 mod light_settings;
+mod listing;
 mod live;
 mod mask_shape;
 mod media;

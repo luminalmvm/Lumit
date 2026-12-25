@@ -470,51 +470,9 @@ impl ProjectReference {
             let Some(layered) = crate::layered::Layered::open(&file, BridgeAiImport::Layers) else {
                 return Ok(None);
             };
-            self.place_layers(file, &layered)
-                .map(|(left_out, _)| Some(left_out))
+            self.place(|gathered| gathered.layered(&file, &layered, None))
+                .map(Some)
         }
-    }
-
-    /// The second half of [`Self::import_layers`], for a file already read.
-    #[cfg(feature = "media")]
-    #[frb(ignore)]
-    fn place_layers(
-        &self,
-        file: std::path::PathBuf,
-        layered: &crate::layered::Layered,
-    ) -> Result<(u32, Vec<Uuid>), BridgeError> {
-        let state = self.state()?;
-        let placed = {
-            let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-            let (ops, left_out) = layered.place(&state.store.snapshot(), &file)?;
-            let mut folders = Vec::new();
-            for op in &ops {
-                match op {
-                    Op::AddItem { item, .. } => {
-                        if let lumit_core::model::ProjectItem::Folder(folder) = item.as_ref() {
-                            folders.push(folder.id);
-                        }
-                    }
-                    Op::SetFolderChildren { children, .. } => {
-                        folders.retain(|id| !children.contains(id));
-                    }
-                    _ => {}
-                }
-            }
-            state
-                .store
-                .commit(Op::Batch { ops })
-                .map_err(BridgeError::OpError)?;
-            let auto = &state.store.snapshot().auto_folders;
-            folders.retain(|id| ![auto.compositions, auto.solids].contains(&Some(*id)));
-            (left_out, folders)
-        };
-
-        // Outside the lock: one probe answers for every layer of an artboard.
-        for source in layered.sources(&file) {
-            crate::probe::request(source);
-        }
-        Ok(placed)
     }
 
     /// Import each of `paths`, as one undo step: a layered file as a
@@ -586,6 +544,14 @@ impl ProjectReference {
     pub(crate) fn footage_from_disk(
         path: &str,
     ) -> Result<lumit_core::model::FootageItem, BridgeError> {
+        Self::footage_listed(path, &mut crate::listing::Listing::default())
+    }
+
+    #[frb(ignore)]
+    fn footage_listed(
+        path: &str,
+        listing: &mut crate::listing::Listing,
+    ) -> Result<lumit_core::model::FootageItem, BridgeError> {
         use lumit_core::model::{FootageItem, MediaRef, SequenceRef};
 
         if path.trim().is_empty() {
@@ -601,14 +567,7 @@ impl ProjectReference {
         // recognising a sequence and playing one are the same crate's work, so
         // a build that cannot play a run does not pretend to import one, and
         // the picked file comes in as the single still it is.
-        #[cfg(feature = "media")]
-        let run: Option<(std::path::PathBuf, String)> = lumit_media::sequence::is_still(&picked)
-            .then(|| lumit_media::sequence::detect(&picked))
-            .flatten()
-            .filter(|run| run.count > 1)
-            .map(|run| (run.first.clone(), run.display_name()));
-        #[cfg(not(feature = "media"))]
-        let run: Option<(std::path::PathBuf, String)> = None;
+        let run = listing.run(&picked);
 
         let (file, name) = match &run {
             Some((first, display)) => (first.clone(), display.clone()),
@@ -664,19 +623,11 @@ impl ProjectReference {
             let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
             let doc = state.store.snapshot();
 
-            // Selecting a whole folder calls this once per file. Every call
+            // A script adding a whole folder calls this once per file. Every call
             // after the first finds the run already imported and returns it,
             // rather than filing two thousand items that all mean one shot.
             if run {
-                if let Some(existing) = doc.items.iter().find_map(|i| match i {
-                    ProjectItem::Footage(f)
-                        if f.sequence.is_some()
-                            && std::path::Path::new(&f.media.absolute_path) == file =>
-                    {
-                        Some(f.id)
-                    }
-                    _ => None,
-                }) {
+                if let Some(existing) = crate::gathered::run_in(&doc, &file) {
                     return Ok(FootageReference::new(self.id, existing));
                 }
             }
@@ -694,15 +645,7 @@ impl ProjectReference {
         // Outside the lock, and after the item exists: start reading the file
         // now so the first question about it is a look-up.
         #[cfg(feature = "media")]
-        crate::probe::request(lumit_media::sequence::MediaSource {
-            path: file,
-            sequence_fps: run.then(|| {
-                let r = lumit_core::model::SequenceRef::default().frame_rate;
-                (r.num(), r.den())
-            }),
-            source_layer: None,
-            ..Default::default()
-        });
+        crate::probe::request(crate::gathered::source(file, run));
         // Nothing to probe without a decoder, and the call says so itself.
         #[cfg(not(feature = "media"))]
         crate::probe::request(file);

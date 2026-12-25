@@ -135,7 +135,17 @@ pub(crate) enum Message {
 ///
 /// Bounded by the distinct files the project's effects name, and dropped when
 /// sharing stops.
-pub(crate) type Names = Mutex<HashMap<String, String>>;
+pub(crate) type Names = Mutex<Named>;
+
+#[derive(Default)]
+pub(crate) struct Named {
+    here: HashMap<String, String>,
+    missed: HashMap<String, Instant>,
+}
+
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+
+const MOST_MISSED: usize = 1024;
 
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\', ':']).next().unwrap_or(path)
@@ -153,12 +163,7 @@ fn file_name(path: &str) -> &str {
 ///   name in `root`, the folder it keeps the project's footage under.
 /// - the cache folder is each machine's own. An edit to it becomes an empty
 ///   batch, which keeps its place in the order and changes nothing.
-fn scrub(
-    value: &mut Value,
-    names: &mut HashMap<String, String>,
-    root: Option<&Path>,
-    outgoing: bool,
-) {
+fn scrub(value: &mut Value, names: &Names, root: Option<&Path>, outgoing: bool) {
     match value {
         Value::Object(map) => {
             map.remove("absolute_path");
@@ -173,17 +178,11 @@ fn scrub(
                         let name = file_name(path).to_owned();
                         if outgoing {
                             if name != *path {
-                                names.insert(name.clone(), path.clone());
+                                names.lock().here.insert(name.clone(), path.clone());
                             }
                             *path = name;
                         } else {
-                            let found = names.get(&name).cloned().or_else(|| {
-                                let here = named_under(root?, &name)?;
-                                let here = here.to_string_lossy().into_owned();
-                                names.insert(name.clone(), here.clone());
-                                Some(here)
-                            });
-                            *path = found.unwrap_or(name);
+                            *path = path_here(&name, names, root).unwrap_or(name);
                         }
                     }
                 }
@@ -204,6 +203,29 @@ fn scrub(
         }
         _ => {}
     }
+}
+
+fn path_here(name: &str, names: &Names, root: Option<&Path>) -> Option<String> {
+    let known = |held: &Named| {
+        let missed = held.missed.get(name);
+        let lately = missed.is_some_and(|at| at.elapsed() < LOOK_AGAIN);
+        (held.here.get(name).cloned(), lately)
+    };
+    let (path, lately) = known(&names.lock());
+    if path.is_some() || lately {
+        return path;
+    }
+    let found = named_under(root?, name);
+    let mut held = names.lock();
+    let Some(found) = found else {
+        if held.missed.len() >= MOST_MISSED {
+            held.missed.clear();
+        }
+        held.missed.insert(name.to_owned(), Instant::now());
+        return None;
+    };
+    let found = found.to_string_lossy().into_owned();
+    Some(held.here.entry(name.to_owned()).or_insert(found).clone())
 }
 
 const MOST_ENTRIES_LOOKED_AT: usize = 20_000;
@@ -248,7 +270,7 @@ pub(crate) fn decode(
 /// message, or what a project kept online stores.
 pub(crate) fn scrubbed(value: &impl Serialize, names: &Names) -> Result<Vec<u8>, ShareError> {
     let mut value = serde_json::to_value(value)?;
-    scrub(&mut value, &mut names.lock(), None, true);
+    scrub(&mut value, names, None, true);
     Ok(serde_json::to_vec(&value)?)
 }
 
@@ -258,7 +280,7 @@ pub(crate) fn unscrubbed<T: serde::de::DeserializeOwned>(
     root: Option<&Path>,
 ) -> Result<T, ShareError> {
     let mut value: Value = serde_json::from_slice(bytes)?;
-    scrub(&mut value, &mut names.lock(), root, false);
+    scrub(&mut value, names, root, false);
     Ok(serde_json::from_value(value)?)
 }
 
