@@ -380,7 +380,7 @@ mod tests {
         }
     }
 
-    fn one_comp() -> (Document, Uuid, CompTime) {
+    fn one_comp() -> (Document, Uuid, Rational) {
         let mut doc = Document::new();
         let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
         for op in &ops {
