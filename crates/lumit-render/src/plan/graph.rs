@@ -146,6 +146,7 @@ pub(super) fn collect_graph_jobs(
                         flow: None,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
+                        share: 1.0,
                         slate: true,
                         shutter: Vec::new(),
                         shutter_flow: None,
@@ -183,6 +184,7 @@ pub(super) fn collect_graph_jobs(
                     flow: None,
                     temporal: Vec::new(),
                     flow_neighbours: Vec::new(),
+                    share: 1.0,
                     slate: false,
                     shutter,
                     shutter_flow: None,
@@ -217,6 +219,7 @@ pub(super) fn nested_graph_jobs(
     };
     let ctx = &PlanContext {
         between: host.between,
+        ahead: &[],
         filed: None,
         inputs: None,
         ..*ctx

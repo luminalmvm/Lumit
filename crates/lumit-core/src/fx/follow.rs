@@ -228,6 +228,26 @@ pub fn neighbour_moments(
         .collect()
 }
 
+#[must_use]
+pub fn measured_times(
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+) -> Vec<Moment> {
+    let Some((at, how @ Follow::Neighbours)) = split(doc, layer) else {
+        return Vec::new();
+    };
+    let dt = comp.frame_seconds();
+    let lt = clocks.local_time(layer, t);
+    neighbour_moments(clocks, &tail(layer, at, how), (t, t), lt, dt)
+        .into_iter()
+        .filter(|(_, _, m)| matches!(m, Some((_, crate::fx::temporal::FlowWant::Full))))
+        .map(|(_, at, _)| at)
+        .collect()
+}
+
 /// The moments the picture of `layer` is built at around comp time `t`,
 /// other than `t` itself: its neighbours, its moments, or the time it is held
 /// at. Empty for a layer that follows nothing. `frame` is the frame's time.
