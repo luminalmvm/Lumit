@@ -61,10 +61,10 @@ use std::sync::Arc;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentHandlerTrait, IComponentTrait, IEditController,
-    IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParamValueQueue,
-    IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_, ParamID,
-    ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
-    ProcessSetup, String128, SymbolicSampleSizes_, TChar,
+    IEditControllerTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
+    IParameterChangesTrait, MediaTypes_, ParamID, ParamValue, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_, ProcessSetup,
+    SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream, IBStreamTrait,
@@ -79,6 +79,7 @@ use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::vst3_buses::Buses;
 use crate::vst3_handle::Handle;
+use crate::vst3_link::{HostContext, Link};
 use crate::vst3_units::Units;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
@@ -320,6 +321,7 @@ pub struct Vst3Instance {
     /// wearing a second face. It decides one thing, and it decides it twice: a
     /// single-object plugin is initialised once and terminated once.
     split: bool,
+    link: Option<Link>,
     /// The handler the controller was given, kept alive for as long as it holds
     /// the pointer.
     handler: ComWrapper<Handler>,
@@ -400,6 +402,8 @@ impl Vst3Instance {
                 unsafe { controller.setComponentHandler(pointer.as_ptr()) };
             }
         }
+        let halves = controller.as_ref().filter(|_| split);
+        let link = halves.and_then(|controller| Link::between(&component, controller));
 
         Ok(Self {
             module,
@@ -407,6 +411,7 @@ impl Vst3Instance {
             processor,
             controller,
             split,
+            link,
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
@@ -840,6 +845,7 @@ impl Vst3Instance {
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
         self.deactivate();
+        drop(self.link.take());
         if let Some(controller) = self.controller.as_ref() {
             // SAFETY: the controller's own functions — the handler is dropped
             // after this, so it is still alive while the controller lets go of
@@ -858,38 +864,6 @@ impl Drop for Vst3Instance {
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
         let _ = (&self.context, &self.handler, &self.changes);
-    }
-}
-
-/// The host, as the plugin sees it.
-///
-/// It answers its name and refuses to build anything, which is a complete and
-/// honest answer: the objects a plugin asks a host to create — messages,
-/// attribute lists — belong to the connection between the two halves, and v1
-/// does not wire one (see [`Vst3Instance::create`]).
-struct HostContext;
-
-impl Class for HostContext {
-    type Interfaces = (IHostApplication,);
-}
-
-impl IHostApplicationTrait for HostContext {
-    unsafe fn getName(&self, name: *mut String128) -> tresult {
-        if name.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees a writable `String128`.
-        unsafe { write_wide(&mut *name, "Lumit") };
-        kResultOk
-    }
-
-    unsafe fn createInstance(
-        &self,
-        _cid: *mut TUID,
-        _iid: *mut TUID,
-        _obj: *mut *mut c_void,
-    ) -> tresult {
-        kNotImplemented
     }
 }
 
@@ -1316,7 +1290,7 @@ pub(crate) fn wide_text(field: &[TChar]) -> String {
 }
 
 /// One of ours into a `String128`, nul-terminated and never overrun.
-fn write_wide(field: &mut [TChar], text: &str) {
+pub(crate) fn write_wide(field: &mut [TChar], text: &str) {
     let mut written = 0;
     for (slot, unit) in field.iter_mut().zip(text.encode_utf16()) {
         *slot = unit;

@@ -114,6 +114,7 @@ section below, and when the release note is written the lines move into it.
 - An animated AVIF plays, and a PFM picture shows, where it came in black.
 - A clip or photo stored mirrored, as some front cameras write them, is shown the right way up.
 - A PNG, TIFF or WebP picture that says which way up it goes is shown that way, as a JPEG is.
+- VST3 plugins whose controls are a separate part, as most made with JUCE are, show their settings, where they came in with none.
 - A copy of a template with your own clip in it has a mute switch, a Volume and Detach audio when that clip has sound, and soloing it silences the rest.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
