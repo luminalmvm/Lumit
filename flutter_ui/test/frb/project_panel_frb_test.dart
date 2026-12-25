@@ -588,8 +588,9 @@ void main() {
       final folder = p.state.project!.newFolder(name: 'Old');
       ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
       await tester.pumpAndSettle();
-      await doubleClick(tester, rowText('Old'));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find
+          .byKey(ValueKey<String>('project-twirl-${folder.internalid}')));
+      await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
